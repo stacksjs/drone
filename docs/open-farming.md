@@ -318,3 +318,32 @@ area or fence length, missed/false findings, unknown coverage, follow-up time an
 decision. Keep farm locations, imagery, participant details and ground records in the farm's
 private trial record. Use aggregate outcomes to compare cost per accepted hectare or checked
 fence length before specifying a fleet.
+
+## Verify a retained synthetic collection
+
+Keep the attempt SHA-256 from the original collector's JSON delivery. Supply it
+with the completed collection directory to verify the retained evidence:
+
+```sh
+./buddy farming:verify /operator/attempts/completed-collection "$attempt_sha256"
+drone farming:verify /operator/attempts/completed-collection "$attempt_sha256"
+```
+
+The verifier uses the original request, retained raw recording and existing
+compact mission replay to recompute the version 1 layer and dataset. It checks
+the exact attempt and dataset markers, camera images, red/NIR raw bands,
+calibration, and all derived files. It requires the original directory layout
+and refuses extra entries, symbolic links to files or directories and
+inconsistent data. Keep the input in an operator-controlled directory during
+verification. The command opens no application storage and writes no files.
+
+The result is a bounded `farming-synthetic-collection-verification` JSON record
+with the verified attempt identity, full recomputed layer and checked dataset
+file count. Exit 0 reports an intact completed synthetic survey. Exit 2 reports
+intact incomplete, blocked or aborted evidence with its actual missingness.
+Exit 1 refuses unusable evidence and emits a fixed diagnostic.
+
+The digest identifies the supplied bytes. Producer identity and farm ownership
+still need their own evidence. The output retains the original synthetic and
+physical-qualification flags. Use the same qualified format and encoder
+release when transferring a collection for byte-for-byte verification.

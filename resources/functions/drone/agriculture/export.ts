@@ -8,9 +8,8 @@ import { processAgriculture } from './layer'
 
 function hash(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
-/** Exclusive private source, point-sample layer and explicit operator records, published with a completion manifest last. */
-export async function writeAgricultureDataset(directory: string, input: AgricultureRun, declarations: readonly LivestockObservation[] = []): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
-  if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid agriculture export directory')
+/** Compute the exact version 1 dataset files and manifest for publication or readback. */
+export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = []) {
   const run = validateAgricultureRun(input)
   // Batch validation synchronously snapshots all operator declarations before its first digest awaits.
   const observations = await validateLivestockObservations(run, declarations), layer = processAgriculture(run)
@@ -70,6 +69,13 @@ export async function writeAgricultureDataset(directory: string, input: Agricult
   }
   const manifestJson = json(manifest)
   if (Buffer.byteLength(manifestJson) > 16 * 1024 * 1024) throw new RangeError('Agriculture manifest resource bound')
+  return { entries, manifestJson, layer, images: images.length }
+}
+
+/** Exclusive private source, point-sample layer and explicit operator records, published with a completion manifest last. */
+export async function writeAgricultureDataset(directory: string, input: AgricultureRun, declarations: readonly LivestockObservation[] = []): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
+  if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid agriculture export directory')
+  const { entries, manifestJson, images } = await buildAgricultureDataset(input, declarations)
   const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'bands'] })
-  return { ...output, recording: join(output.directory, 'recording.json'), images: images.length, manifestSha256: hash(manifestJson) }
+  return { ...output, recording: join(output.directory, 'recording.json'), images, manifestSha256: hash(manifestJson) }
 }

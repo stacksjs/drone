@@ -27,7 +27,7 @@ export interface FarmingProducerObservation extends FarmingProducerSnapshot {
 
 // A finite named content scope, including type-only files. No loaded-graph or dependency attestation.
 // Bare packages, builtins, preloads and unrelated host imports are outside this profile.
-const sourcePaths = [
+export const farmingProducerSourcePaths = [
   'app/Commands/FarmingCollect.ts',
   'bin/drone.ts',
   'resources/functions/artifacts/completed-directory.ts',
@@ -120,11 +120,11 @@ export async function observeFarmingProducer(): Promise<FarmingProducerSnapshot>
       implementation: { method: 'observed-standalone-process-executable' },
     }
     if (!snapshot.process.standalone) {
-      if (sourcePaths.length > 256) throw new Error('Profile limit')
+      if (farmingProducerSourcePaths.length > 256) throw new Error('Profile limit')
       const root = resolve(import.meta.dir, '../../../..')
       const files: (FarmingFileIdentity & { path: string })[] = []
       let total = 0
-      for (const path of sourcePaths) {
+      for (const path of farmingProducerSourcePaths) {
         if (path.length > 240) throw new Error('Profile path limit')
         const identity = await observeFile(resolve(root, path), 8 * 1024 * 1024 - total)
         total += identity.byteLength

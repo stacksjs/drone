@@ -492,6 +492,18 @@ jobs:
           test "$status" -eq 2
           test ! -s incomplete.stderr
           bun -e 'const p = await Bun.file("incomplete.json").json(), r = p.record; if (r.outcome.status !== "incomplete" || r.outcome.boardNeutral !== true || r.outcome.captures !== 0 || r.outcome.lastMissionResult.state !== "running" || r.outcome.lastMissionResult.targetM === null || r.layer.cells.length !== 256 || r.layer.observedAreaM2 !== 0 || r.layer.meanNdvi !== null || r.operationalMissionCompleted !== false || r.layer.cells.some(c => c.source !== null || c.ndvi !== null || c.reason !== "uncovered")) throw new Error("Invalid noncompleted evidence"); if (!(await Bun.file("incomplete/attempt/manifest.json").exists())) throw new Error("Missing noncompleted attempt")'
+          nominal_digest="$(bun -e 'console.log((await Bun.file("result.json").json()).attempt.manifestSha256)')"
+          ./drone farming:verify nominal "$nominal_digest" > verified.json 2> verified.stderr
+          test ! -s verified.stderr
+          bun -e 'const expected = await Bun.file("result.json").json(), actual = await Bun.file("verified.json").json(); if (actual.kind !== "farming-synthetic-collection-verification" || actual.attempt.manifestSha256 !== expected.attempt.manifestSha256 || JSON.stringify(actual.record) !== JSON.stringify(expected.record) || actual.producerAuthenticated !== false || actual.verifiedDatasetFiles < actual.record.outcome.captures) throw new Error("Invalid retained evidence verification")'
+          incomplete_digest="$(bun -e 'console.log((await Bun.file("incomplete.json").json()).attempt.manifestSha256)')"
+          set +e
+          ./drone farming:verify incomplete "$incomplete_digest" > verified-incomplete.json 2> verified-incomplete.stderr
+          status=$?
+          set -e
+          test "$status" -eq 2
+          test ! -s verified-incomplete.stderr
+          bun -e 'const p = await Bun.file("verified-incomplete.json").json(); if (p.record.outcome.status !== "incomplete" || p.record.layer.observedAreaM2 !== 0 || p.record.layer.cells.some(cell => cell.ndvi !== null)) throw new Error("Invalid verified incomplete evidence")'
           printf '%s\n' '{"version":1}' > invalid.json
           set +e
           ./drone farming:collect invalid.json rejected > invalid.stdout 2> invalid.stderr
