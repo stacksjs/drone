@@ -341,7 +341,9 @@ The result is a bounded `farming-synthetic-collection-verification` JSON record
 with the verified attempt identity, full recomputed layer and checked dataset
 file count. Exit 0 reports an intact completed synthetic survey. Exit 2 reports
 intact incomplete, blocked or aborted evidence with its actual missingness.
-Exit 1 refuses unusable evidence and emits a fixed diagnostic.
+Exit 1 refuses unusable evidence and emits a fixed diagnostic. Pass `--summary`
+for a `farming-synthetic-collection-verification-summary` response carrying the
+same identities, outcome, and coverage totals. Both forms check every file.
 
 The digest identifies the supplied bytes. Producer identity and farm ownership
 still need their own evidence. The output retains the original synthetic and

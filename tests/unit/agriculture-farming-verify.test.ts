@@ -47,6 +47,18 @@ test('the farming verifier joins retained bytes to a recomputed layer and refuse
     expect(evidence.producerAuthenticated).toBe(false)
     expect(evidence.verifiedDatasetFiles).toBe(Object.keys(before).filter(path => path.startsWith(join(root, 'dataset'))).length - 1)
     expect(run(command).stdout).toBe(verified.stdout)
+    const compact = run([...command, '--summary'])
+    expect(compact.status).toBe(0)
+    expect(compact.stderr).toBe('')
+    expect(Buffer.byteLength(compact.stdout)).toBeLessThan(16384)
+    expect(JSON.parse(compact.stdout)).toEqual({
+      ...evidence,
+      kind: 'farming-synthetic-collection-verification-summary',
+      record: {
+        ...evidence.record,
+        layer: { fieldAreaM2: evidence.record.layer.fieldAreaM2, observedAreaM2: evidence.record.layer.observedAreaM2 },
+      },
+    })
     for (const [path, identity] of Object.entries(before))
       expect(hash(readFileSync(path))).toBe(identity)
 
