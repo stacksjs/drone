@@ -210,6 +210,14 @@ No in-stock X500 development bundle at the manufacturer's price was verified in 
 915 MHz X500 with Pixhawk 6C at $1,299. For the first development purchase, wait for the complete
 kit or price the exact ARF components and regional equivalents before ordering.
 
+Holybro listed the equivalent parts at **$649.97 before tax and shipping**. That adds a
+$217.99 Pixhawk 6C with PM02, a $43.99 M10 Standard GPS and a $58.99 SiK radio set to the
+$329 ARF kit. The controller and power module set was sold out when checked.
+[ARF kit](https://holybro.com/products/x500-v2-kits?variant=42541212041405),
+[Pixhawk and PM02](https://holybro.com/products/pixhawk-6c?variant=45417175580861),
+[GPS](https://holybro.com/products/m10-gps?variant=42991226192061),
+[regional radio options](https://holybro.com/products/sik-telemetry-radio-v3).
+
 For the first multispectral benchmark, compare a shared aircraft or a local operator quote with
 purchase. As a price reference, [one Minnesota rental supplier](https://www.maverickdrone.com/products/dji-mavic-3-multispectral-rental)
 lists $159 per day with a three-day minimum ($477), a refundable deposit and additional terms.
