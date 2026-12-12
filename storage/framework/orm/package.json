@@ -45,10 +45,10 @@
     "prepublishOnly": "bun run build"
   },
   "dependencies": {
-    "@stacksjs/bun-router": "^0.1.24",
-    "@stacksjs/cache": "^0.75.633",
-    "@stacksjs/database": "^0.75.633",
-    "@stacksjs/error-handling": "^0.75.633"
+    "@stacksjs/bun-router": "^0.1.25",
+    "@stacksjs/cache": "^0.75.829",
+    "@stacksjs/database": "^0.75.829",
+    "@stacksjs/error-handling": "^0.75.829"
   },
   "devDependencies": {
     "better-dx": "^0.2.24"
