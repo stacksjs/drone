@@ -165,3 +165,21 @@ describe('real loopback UDP boundary', () => {
     finally { adapter.close(); peer.close(); other.close() }
   })
 })
+
+test('a late complete UDP burst cannot refresh the last snapshot after heartbeat expiry', async () => {
+  const peer = await bindPeer()
+  let now = 100
+  const adapter = await createUdpAdapter({ kind: 'sitl', listenPort: 0, now: () => now })
+  try {
+    const burst = Buffer.concat(dataFrames())
+    peer.send(burst, adapter.localPort, '127.0.0.1')
+    await waitUntil(() => adapter.read()?.receivedAtMs === 100)
+    now += 1501
+    peer.send(burst, adapter.localPort, '127.0.0.1')
+    await waitUntil(() => !!adapter.protocol.snapshot().fault)
+    expect(adapter.read()?.receivedAtMs).toBe(100)
+    expect(adapter.read()?.positionHealthy).toBe(false)
+    await expect(adapter.protocol.discover()).rejects.toHaveProperty('code', 'transport-lost')
+  }
+  finally { adapter.close(); peer.close() }
+})

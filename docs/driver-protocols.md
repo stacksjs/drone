@@ -27,9 +27,20 @@ COPYFILE_DISABLE=1 tar --no-xattrs -cf - resources/functions/drone scripts/quali
 ```
 
 The test checks the child process owns the listener, discovers version and
-capabilities, requests local position at 5 Hz and system status at 2 Hz,
-then waits for fresh disarmed telemetry before changing any simulation
-state. Acknowledgment of a rate request does not establish measured cadence.
+capabilities and requests local position at 5 Hz, system status at 2 Hz
+and heartbeat at 2 Hz, in that order. The firmware's
+[default heartbeat interval](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/GCS_MAVLink/GCS_Common.cpp#L7114-L7120)
+is one second. A [baseline run](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-default-heartbeat.json) with that default saw a 1,177 ms heartbeat
+gap. This exceeded the controller's 1,000 ms telemetry age limit even
+though the protocol's 1,500 ms link timeout had yet to expire.
+
+After fresh disarmed telemetry arrives, the test measures ten seconds
+of TCP arrivals. All three streams must stay within the controller's
+unchanged age limit. Rates describe this run only. Count admitted
+frames per elapsed wall second, including any bursts, and inspect the
+longest gaps separately. These are host receipt times. They do not
+measure sensor age, vehicle clock drift or radio latency.
+
 It reads, changes and restores the simulated wind speed. Then it uploads
 a home entry and one waypoint. **ArduCopter supplies home at row zero.**
 Reserve that entry explicitly. The firmware can replace its coordinates
@@ -39,8 +50,11 @@ and requires exact readback of the second entry with zero optional fields.
 
 The driver observes item selection at index one. The firmware rejects
 continue (command 193, result 4) in this disarmed scenario. This is the
-expected negative case. An accepted resume, flight, emergency handling,
-hardware, PX4 and measured telemetry rates require separate evidence.
+expected negative case. Finally the test suspends the simulator with
+its socket open. The driver must expire the heartbeat, reject further
+transactions, withdraw telemetry and produce a release decision.
+An accepted resume, flight, physical link loss, hardware and PX4
+require separate evidence.
 
 
 ## Native Stacks tooling
@@ -135,6 +149,14 @@ An explicitly typed TCP factory result also provides `transportSnapshot()`. Its 
 record reports connection state, backpressure, pending callback bytes, runtime writable bytes and
 active progress/block timestamps in the local `performance.now()` clock domain. These local queue
 observations do not establish remote receipt or execution and cannot change transport authority.
+
+Use `startTelemetryWindow()` on a TCP adapter to reset just the counters,
+then read `telemetryWindow()` for a detached snapshot. The maximum
+gap includes both partial intervals at the edges of the window.
+Neither method changes protocol deadlines or telemetry freshness.
+After a terminal protocol fault, a late burst cannot update the last
+telemetry snapshot. UDP retains its last sample with position health
+inhibited. TCP withdraws it on transport failure.
 
 EOF, socket failure, heartbeat expiry and explicit close reject pending work and discard partial
 frames. Reconnection is deliberate: close the old adapter, reconcile any uncertain remote effects,

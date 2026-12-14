@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { createArduPilotDriver, createPx4Driver } from '../../resources/functions/drone/drivers'
 import { createMavlinkStreamDecoder, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { runDriverProtocolBench } from '../../resources/functions/drone/drivers/bench'
+import { createCadenceWindow } from '../../resources/functions/drone/drivers/cadence'
 import vectors from '../fixtures/drivers/wire.json'
 import telemetryVectors from '../fixtures/mavlink.json'
 import { createPressurePeer } from '../fixtures/drivers/pressure'
@@ -443,3 +444,69 @@ test('a queued initial heartbeat cannot establish telemetry after its absolute m
   }
   finally { driver?.close(); server.stop(true) }
 }, 6000)
+
+test('arrival measurements include both edges, missing streams, bursts and idle time', () => {
+  const window = createCadenceWindow(100)
+  expect(window.snapshot(100).heartbeat.hz).toBeNull()
+  window.receive(0, 800)
+  window.receive(1, 2000)
+  window.receive(1, 2000)
+  window.receive(0, 2400)
+  window.receive(77, 2600)
+  const result = window.snapshot(4100)
+  expect(result.heartbeat).toEqual({ frames: 2, hz: 0.5, maxGapMs: 1700 })
+  expect(result.systemStatus).toEqual({ frames: 2, hz: 0.5, maxGapMs: 2100 })
+  expect(result.localPosition).toEqual({ frames: 0, hz: 0, maxGapMs: 4000 })
+  result.heartbeat.frames = 100
+  window.receive(0, 4200)
+  expect(window.snapshot(4300).heartbeat).toEqual({ frames: 3, hz: 3000 / 4200, maxGapMs: 1800 })
+})
+
+test('TCP timing admits only the selected firmware and source and never refreshes telemetry', async () => {
+  const remote = await peer()
+  let driver: TcpAdapter | undefined
+  try {
+    driver = await createArduPilotDriver({ transport: 'tcp', kind: 'telemetry-only', port: remote.port })
+    await until(() => remote.sockets.length === 1)
+    const socket = remote.sockets[0]!
+    socket.write(Buffer.concat([telemetry(12), telemetry(3), encodeFrame(32, new Uint8Array(28), 3, 2, 1)]))
+    await until(() => driver!.telemetryWindow().localPosition.frames === 1)
+    const receipt = driver.read()?.receivedAtMs
+    const window = driver.telemetryWindow()
+    expect(window.heartbeat.frames).toBe(1)
+    expect(window.systemStatus.frames).toBe(1)
+    driver.startTelemetryWindow()
+    expect(driver.telemetryWindow().heartbeat.frames).toBe(0)
+    expect(driver.read()?.receivedAtMs).toBe(receipt)
+    const status = new Uint8Array(31)
+    status[30] = 81
+    socket.write(Buffer.concat([encodeFrame(32, new Uint8Array(28), 4, 1, 2), encodeFrame(1, status, 5, 1, 1)]))
+    await until(() => driver!.read()?.batteryPercent === 81)
+    expect(driver.telemetryWindow().localPosition.frames).toBe(0)
+    expect(driver.telemetryWindow().systemStatus.frames).toBe(1)
+    expect(remote.received).toHaveLength(0)
+  }
+  finally { driver?.close(); await remote.close() }
+})
+
+test('an expired TCP session cannot admit a late telemetry burst into a new timing window', async () => {
+  let now = 20
+  const remote = await peer()
+  const adapter = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: remote.port, now: () => now })
+  try {
+    await until(() => remote.sockets.length === 1)
+    remote.sockets[0]!.write(telemetry(3))
+    await until(() => adapter.read()?.batteryPercent === 90)
+    adapter.startTelemetryWindow()
+    now += 1501
+    remote.sockets[0]!.write(telemetry(3))
+    await until(() => adapter.transportSnapshot().state === 'failed')
+    const window = adapter.telemetryWindow()
+    expect(window.heartbeat.frames).toBe(0)
+    expect(window.systemStatus.frames).toBe(0)
+    expect(window.localPosition.frames).toBe(0)
+    expect(adapter.read()).toBeUndefined()
+    expect(adapter.protocol.snapshot().fault).toContain('heartbeat expired')
+  }
+  finally { adapter.close(); await remote.close() }
+})

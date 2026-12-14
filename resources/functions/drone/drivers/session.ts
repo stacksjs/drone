@@ -43,7 +43,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   function transportLost(message?: string) { transportError = true; protocol.transportLost(message) }
   function read(): Telemetry | undefined {
     if (closed || transportError) return undefined
-    telemetry = { ...telemetry, receivedAtMs: Math.min(heartbeatAt, positionAt, batteryAt), positionHealthy: kind === 'sitl' }
+    telemetry = { ...telemetry, receivedAtMs: Math.min(heartbeatAt, positionAt, batteryAt), positionHealthy: kind === 'sitl' && !protocol.faulted }
     return structuredClone(telemetry)
   }
   function transmit(velocity: Telemetry['velocity']) {
@@ -57,8 +57,11 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     receive(frame: MavlinkFrame): boolean {
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = now()
+      if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
+      // A delayed frame can itself expire the session before the poll timer fires.
+      protocol.receive(frame)
+      if (protocol.faulted) return false
       if (frame.id === 0) {
-        if (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType) return false
         heartbeatAt = receivedAt
         telemetry.armed = (view.getUint8(6) & 128) !== 0
         telemetry.mode = decodeAutopilotMode(driver, view.getUint32(0, true))
@@ -69,13 +72,12 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         telemetry.position = { north: view.getFloat32(4, true), east: view.getFloat32(8, true), down: view.getFloat32(12, true) }
         telemetry.velocity = { north: view.getFloat32(16, true), east: view.getFloat32(20, true), down: view.getFloat32(24, true) }
       }
-      protocol.receive(frame)
       return true
     },
     primeOffboard() {
       if (driver !== 'px4' || kind !== 'sitl') throw new Error('Offboard priming is supported only by the PX4 SITL driver')
       const timestamp = now(), t = read()
-      if (!t || protocol.snapshot().fault || !transport.available() || !Number.isFinite(timestamp) || t.receivedAtMs > timestamp
+      if (!t || protocol.faulted || !transport.available() || !Number.isFinite(timestamp) || t.receivedAtMs > timestamp
         || timestamp - t.receivedAtMs > 1000 || !finiteVector(t.position) || !finiteVector(t.velocity)
         || t.batteryPercent < 25 || t.batteryPercent > 100 || t.mode === 'rtl' || t.mode === 'land') {
         primeStarted = -Infinity
@@ -86,7 +88,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       return { ready: !transportError && timestamp - primeStarted >= 1500, reason: 'Stream zero-velocity setpoints before selecting PX4 Offboard' }
     },
     send(decision: Decision) {
-      if (closed || transportError || protocol.snapshot().fault || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
+      if (closed || transportError || protocol.faulted || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
       if (driver === 'px4' && (now() - lastSetpointAt > 400 || now() < lastSetpointAt || now() - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return
       transmit(decision.kind === 'velocity' ? decision.velocity : zero())
     },

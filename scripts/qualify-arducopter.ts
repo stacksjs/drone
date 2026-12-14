@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArduPilotDriver } from '../resources/functions/drone/drivers'
+import { defaultLimits, decide } from '../resources/functions/drone/safety'
+import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
@@ -53,12 +55,22 @@ async function run() {
       const version = await p.discover()
       assert.equal(version.flightSoftwareVersion, 0x040703FF)
       assert(version.missionInt && !version.physicalCommands)
-      const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
+      const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2), await p.setMessageRate(0, 2)]
       await waitFor(() => {
         const state = adapter.read()
         assert(state && !state.armed && !p.snapshot().fault)
         return state.batteryPercent >= 0 && performance.now() - state.receivedAtMs <= 1500
       }, 90000, 'No fresh simulated battery and local position')
+      adapter.startTelemetryWindow()
+      await Bun.sleep(10000)
+      const cadence = adapter.telemetryWindow()
+      assert(cadence.elapsedMs >= 10000)
+      for (const stream of [cadence.heartbeat, cadence.localPosition, cadence.systemStatus]) {
+        assert(stream.frames > 1 && stream.hz !== null && stream.maxGapMs <= driverProtocolLimits.heartbeatMs)
+      }
+      const withinFreshnessBudget = Math.max(cadence.heartbeat.maxGapMs, cadence.localPosition.maxGapMs,
+        cadence.systemStatus.maxGapMs) <= defaultLimits.maxTelemetryAgeMs
+      assert(withinFreshnessBudget, JSON.stringify(cadence))
       const before = await p.readParameter('SIM_WIND_SPD')
       assert.equal(before.index, null)
       assert.equal(before.type, 9)
@@ -80,8 +92,20 @@ async function run() {
       await assert.rejects(p.resumeMission(1), (e: unknown) => e instanceof DriverProtocolError
         && e.code === 'rejected' && e.message === 'COMMAND_ACK rejected command 193, result 4')
       assert.equal(adapter.read()?.armed, false)
+      // Freeze the simulator with its socket open. No FIN, RST or final command should be needed.
+      process.kill(sim.pid, 'SIGSTOP')
+      await waitFor(() => adapter.transportSnapshot().state === 'failed', 3000, 'Silent peer still available')
+      const lastHeartbeatAgeMs = performance.now() - p.snapshot().lastHeartbeatAtMs
+      assert(lastHeartbeatAgeMs > driverProtocolLimits.heartbeatMs)
+      assert.equal(p.snapshot().fault, 'Autopilot heartbeat expired')
+      assert.equal(adapter.read(), undefined)
+      const decision = decide({ nowMs: performance.now(), enabled: true, telemetry: adapter.read(), targetId: 'fixture',
+        behavior: { name: 'unreachable', velocity: () => { throw new Error('Behavior called after loss') } } })
+      assert.equal(decision.kind, 'release')
+      await assert.rejects(p.readParameter(before.id), (e: unknown) => e instanceof DriverProtocolError && e.code === 'transport-lost')
+      const silence = { lastHeartbeatAgeMs, fault: p.snapshot().fault, decision }
       return { evidence: 'disarmed-arducopter-sitl-tcp', firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion,
-        rates, before, changed, restored, upload, items, resume: 'rejected-193-result-4', flightValidated: false, hardwareValidated: false }
+        rates, cadence, withinFreshnessBudget, silence, before, changed, restored, upload, items, resume: 'rejected-193-result-4', flightValidated: false, hardwareValidated: false }
     }
     finally { adapter.close() }
   }

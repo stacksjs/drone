@@ -15,8 +15,41 @@
       "result": 0,
       "progress": null,
       "executionConfirmed": false
+    },
+    {
+      "command": 511,
+      "result": 0,
+      "progress": null,
+      "executionConfirmed": false
     }
   ],
+  "cadence": {
+    "elapsedMs": 10000.238307,
+    "heartbeat": {
+      "frames": 20,
+      "hz": 1.9999523397357775,
+      "maxGapMs": 506.6852599999984
+    },
+    "localPosition": {
+      "frames": 50,
+      "hz": 4.999880849339444,
+      "maxGapMs": 204.97682499999792
+    },
+    "systemStatus": {
+      "frames": 20,
+      "hz": 1.9999523397357775,
+      "maxGapMs": 506.83023699999467
+    }
+  },
+  "withinFreshnessBudget": true,
+  "silence": {
+    "lastHeartbeatAgeMs": 1546.880032000001,
+    "fault": "Autopilot heartbeat expired",
+    "decision": {
+      "kind": "release",
+      "reason": "Telemetry stale or missing"
+    }
+  },
   "before": {
     "id": "SIM_WIND_SPD",
     "type": 9,

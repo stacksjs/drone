@@ -1,0 +1,99 @@
+{
+  "evidence": "disarmed-arducopter-sitl-tcp",
+  "firmware": "0cab7ddc9e9f1ef7f7c88138fcf925824fb952eb15e4f69cd6c8ef9210e25bf0",
+  "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
+  "flightSoftwareVersion": 67568639,
+  "rates": [
+    {
+      "command": 511,
+      "result": 0,
+      "progress": null,
+      "executionConfirmed": false
+    },
+    {
+      "command": 511,
+      "result": 0,
+      "progress": null,
+      "executionConfirmed": false
+    }
+  ],
+  "cadence": {
+    "elapsedMs": 10001.396946,
+    "heartbeat": {
+      "frames": 10,
+      "hz": 0.9998603249118555,
+      "maxGapMs": 1177.327965000004
+    },
+    "localPosition": {
+      "frames": 49,
+      "hz": 4.899315592068092,
+      "maxGapMs": 370.18254100000195
+    },
+    "systemStatus": {
+      "frames": 20,
+      "hz": 1.999720649823711,
+      "maxGapMs": 649.6005150000055
+    }
+  },
+  "withinFreshnessBudget": false,
+  "silence": {
+    "lastHeartbeatAgeMs": 1506.3647060000003,
+    "fault": "Autopilot heartbeat expired",
+    "decision": {
+      "kind": "release",
+      "reason": "Telemetry stale or missing"
+    }
+  },
+  "before": {
+    "id": "SIM_WIND_SPD",
+    "type": 9,
+    "value": 0,
+    "count": 1369,
+    "index": null
+  },
+  "changed": {
+    "id": "SIM_WIND_SPD",
+    "type": 9,
+    "value": 0.25,
+    "count": 1369,
+    "index": null
+  },
+  "restored": {
+    "id": "SIM_WIND_SPD",
+    "type": 9,
+    "value": 0,
+    "count": 1369,
+    "index": null
+  },
+  "upload": {
+    "count": 2,
+    "accepted": true
+  },
+  "items": [
+    {
+      "command": 16,
+      "frame": 5,
+      "latitudeDeg": 1,
+      "longitudeDeg": 1,
+      "altitudeM": 10.09999942779541,
+      "holdSeconds": 0,
+      "acceptanceRadiusM": 0,
+      "passRadiusM": 0,
+      "yawDeg": 0
+    },
+    {
+      "command": 16,
+      "frame": 6,
+      "latitudeDeg": 1.0001,
+      "longitudeDeg": 1,
+      "altitudeM": 12,
+      "holdSeconds": 0,
+      "acceptanceRadiusM": 0,
+      "passRadiusM": 0,
+      "yawDeg": 0
+    }
+  ],
+  "resume": "rejected-193-result-4",
+  "flightValidated": false,
+  "hardwareValidated": false
+}
