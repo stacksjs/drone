@@ -440,3 +440,20 @@ published constants at 45 decimal digits gives 296.77432649979356 K rounded
 to double precision. The regression checks that temperature separately
 from the fictional field tile. This is a numerical example with no field
 or hardware qualification.
+
+## Grower coverage exercise
+
+For the [grower trial](https://github.com/theopenfarm/openfarm.ing/issues/46), ask the
+participant to compare two simulated visits to the same field, find a place that still
+needs checking and show the photo behind one observed sample. Keep the answer key
+below with the facilitator. Record elapsed time, corrections, help requested and
+whether the participant would use the report. Keep participant details private.
+
+Run nominal first, then band-skew. The comparison retains only the nominal parcel
+summaries in memory. The second run covers 0.96 of 1.28 m² in the south and none
+of the north. A gap link selects the first missing grid sample in that parcel.
+A photo link selects the first observed sample and circles its source pixel.
+Grid inspection leaves the independent animal selection and draft unchanged.
+Changing scenarios discards visit observations. Clear field observations or reload
+to remove the reference as well. This exercise tests interpretation of coverage.
+It cannot establish crop condition, flight performance or grower acceptance by itself.
