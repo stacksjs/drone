@@ -680,6 +680,62 @@ A refresh requires access to the frontend again.
    support and thresholds. The phone cannot verify the identity of the
    sampler or the authenticity of supplied files.
 
+### Review root-zone water depletion on foot
+
+A grower with calibrated volumetric soil probes can start without a drone or thermal camera.
+Use one plan per soil profile, crop and growth stage. Before collection, agree on the effective
+root depth, representative layer measurements, local field capacity, permanent wilting point and
+allowable fraction of available water depleted. Record approval privately. A grower ID and timestamp
+are operator declarations. The software cannot verify consent or calibration.
+
+```sh
+trial=$(mktemp -d)
+./buddy farming:roots examples/roots/plan.json "$trial/issued"
+./buddy farming:roots examples/roots/plan.json "$trial/review" --checks examples/roots/checks --as-of 1796641500000
+```
+
+The example is synthetic. For a new visit, use `operator-imported`, private identifiers, UTC
+milliseconds and a WGS84 UTM grid in metres. Number cells from zero across the top row first.
+Select at most 2,000 sites and 12 layers, up to 10,000 readings total. Layers run downwards
+from the surface. Give thickness in mm to one decimal and one integer probe depth in mm inside
+each layer. Fractions in JSON use integer parts per million (25% is 250000). The phone accepts
+volumetric percent and absolute error in percentage points. Set the age, within-site time span
+and centre offset limits before issue. Changing even whitespace in the plan invalidates old returns.
+
+Give the scout only the private `issued/blind` folder. Follow the
+[phone collection steps](farm-companion.md#collect-a-root-zone-profile).
+Keep the original plan, complete review directory and manifest together. Inspect
+`review.geojson` as WGS84 points and `review.json` for the common trigger and reasons.
+Each point represents one planned location. There is no interpolation between probes.
+
+For each layer, multiply its thickness by field capacity minus wilting point to get available
+capacity. Sum across layers and multiply by the grower's depletion fraction for the trigger.
+Compute depletion twice using the wet and dry ends of the probe error range. Bound each
+layer's contribution between zero and its own available capacity so excess water in one
+layer cannot cancel depletion elsewhere. Compare before rounding. The interval covers the
+declared probe error only. It assumes each reading represents its whole layer.
+
+| Synthetic cell | Depletion in mm | Interpretation at the example 54 mm trigger |
+| --- | --- | --- |
+| 0 | 68.9997 to 80.9997 | Review irrigation with the grower. Even the lower bound meets the trigger. |
+| 1 | 15 to 27 | Below trigger at the review time. |
+| 2 | 48 to 60 | Recheck because the interval spans the trigger. |
+| 3 | Unknown | Collect the missing 450 mm reading. |
+
+Missing layers, excessive offset including location error, stale or future observations and
+excessive time span including clock error give no estimate. Exit 2 means the review contains
+unresolved sites. Exit 1 indicates an invalid request or failed export. Exit 0 indicates a
+successful issue or a review without unresolved sites. No result authorizes watering.
+Check soil variation, rainfall, recent irrigation, probe placement, crop condition and
+equipment with the grower before acting. Revisit if conditions changed.
+
+The regression test uses the volumetric example table from
+[University of Minnesota Extension](https://extension.umn.edu/natural-resources/conservation/agricultural-soil-and-water/irrigation/soil-moisture-sensors-for-irrigation-scheduling).
+The table uses 0.10 for first-layer available capacity and 0.11 for last-layer field capacity,
+where the introductory bullets give 0.70 and 0.10. The table reproduces the published profile
+totals of 3.12 inches available, 1.56 inches at the example trigger and 1.08 inches depleted.
+The example threshold is specific to the exercise.
+
 ### Follow up a reported irrigation fault
 
 Run the first survey and take its inspection points on a field walk.

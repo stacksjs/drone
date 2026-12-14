@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -299,10 +299,10 @@ try {
     assert.equal(setup.status, 0, setup.stderr)
     const roster = readFileSync(join(walk, 'blind/soil-walk.json'), 'utf8')
     assert.doesNotMatch(roster, /threshold|thermal|warm|cool|waterPpm/)
-    async function openRoster(saved?: string) {
+    async function openRoster(saved?: string, sheet = roster) {
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
-        transfer.items.add(new File([${JSON.stringify(roster)}], 'soil-walk.json'))
+        transfer.items.add(new File([${JSON.stringify(sheet)}], 'soil-walk.json'))
         const saved = ${JSON.stringify(saved ?? '')}
         if (saved) transfer.items.add(new File([saved], 'saved.json'))
         const input = document.querySelector('#soil-files')
@@ -347,6 +347,35 @@ try {
     assert.equal(await visibleText('[data-soil-download]'), null)
     await checkPage()
     console.log('PASS blind soil walk, boundary rejection, downloaded readings through Buddy, resume and removal')
+    rmSync(path)
+    const rootArgs = ['farming:roots', 'examples/roots/plan.json']
+    const issued = join(soilRoot, 'issued'), checks = join(soilRoot, 'checks'), review = join(soilRoot, 'review')
+    mkdirSync(checks)
+    const planned = spawnSync('./buddy', [...rootArgs, issued], { encoding: 'utf8' })
+    assert.equal(planned.status, 0, planned.stderr)
+    for (const depth of ['200', '450']) {
+      await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+      const sheet = readFileSync(join(issued, 'blind', depth, 'soil-walk.json'), 'utf8')
+      assert.doesNotMatch(sheet, /wilting|depletion|fieldCapacity|grower/)
+      await openRoster(undefined, sheet)
+      await waitForText('[data-soil-progress]', '0 of 4 recorded')
+      for (const [name, value] of Object.entries({
+        index: '0', readingId: 'depth-' + depth, probeId: 'probe-a', calibrationId: 'meter-a', depthMm: depth,
+        eastM: '500001', northM: '4100005', positionBoundM: '0.15', utc: new Date(depth === '200' ? 1796641210000 : 1796641240000).toISOString(),
+        clockBoundMs: '200', water: depth === '200' ? '14.5001' : '18.5', error: '1',
+      })) await setField('#soil-' + name, value)
+      await click(cdp, { selector: 'button', text: 'Record reading' })
+      await waitForText('[data-soil-progress]', '1 of 4 recorded')
+      await click(cdp, { selector: 'a', text: 'Download recorded readings' })
+      await waitFor(() => existsSync(path), 5000, { label: 'Saved depth reading' })
+      renameSync(path, join(checks, depth + '.json'))
+    }
+    const paired = spawnSync('./buddy', [...rootArgs, review, '--checks', checks, '--as-of', '1796641500000'], { encoding: 'utf8' })
+    assert.equal(paired.status, 2, paired.stderr)
+    const sites = JSON.parse(readFileSync(join(review, 'review.json'), 'utf8')).sites
+    assert.deepEqual(sites.map((site: { decision: string }) => site.decision), ['review-irrigation', 'unavailable', 'unavailable', 'unavailable'])
+    await checkPage()
+    console.log('PASS offline two-depth soil review from mobile readings with three unsampled sites')
   }
   finally {
     rmSync(soilRoot, { recursive: true, force: true })

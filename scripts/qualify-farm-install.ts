@@ -214,6 +214,12 @@ try {
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
   const indexArgs = ['agriculture:index', example('index-map/input.json')]
+  const roots = ['farming:roots', example('roots/plan.json')]
+  const rootChecks = ['--checks', example('roots/checks'), '--as-of', '1796641500000']
+  const soilProfile = runExpecting(2, false, ...roots, join(root, 'profile-source'), ...rootChecks)
+  assert.equal(soilProfile.review, 1)
+  assert.equal(soilProfile.unresolved, 2)
+  assert.deepEqual(soilProfile, runExpecting(2, true, ...roots, join(root, 'profile-cli'), ...rootChecks))
   const indexMap = run(false, ...indexArgs, join(root, 'index-source'))
   assert.deepEqual(indexMap, run(true, ...indexArgs, join(root, 'index-compiled')))
   assert.equal(indexMap.observed, 8)

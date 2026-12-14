@@ -1,0 +1,25 @@
+{
+  "profile": "root-zone-v1",
+  "evidence": "synthetic",
+  "visitId": "trial-a",
+  "crop": "corn",
+  "stage": "example",
+  "soilId": "block-a",
+  "grower": "grower-a",
+  "approvedAtMs": 1796637600000,
+  "crs": "EPSG:32611",
+  "westM": 500000,
+  "southM": 4100000,
+  "cellSizeM": 2,
+  "width": 4,
+  "height": 3,
+  "indices": [0, 1, 2, 3],
+  "maxOffsetM": 0.4,
+  "maxAgeMs": 3600000,
+  "maxSpanMs": 600000,
+  "depletionLimitPpm": 500000,
+  "layers": [
+    { "thicknessMm": 300, "depthMm": 200, "fieldCapacityPpm": 300000, "wiltingPpm": 100000 },
+    { "thicknessMm": 300, "depthMm": 450, "fieldCapacityPpm": 280000, "wiltingPpm": 120000 }
+  ]
+}

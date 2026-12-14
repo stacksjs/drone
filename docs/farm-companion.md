@@ -238,6 +238,30 @@ three readings. Measure supply current and voltage under the actual camera
 and compute load separately. Record cooling, mounting and ambient conditions.
 The check never certifies power delivery, camera readiness or flight.
 
+## Collect a root-zone profile
+
+Run this synthetic [root-zone review](agriculture.md#review-root-zone-water-depletion-on-foot)
+in the installed directory. Expect exit 2 with one point to review and two unresolved.
+
+```sh
+trial=$(mktemp -d)
+./drone farming:roots examples/roots/plan.json "$trial/issued"
+./drone farming:roots examples/roots/plan.json "$trial/review" --checks examples/roots/checks --as-of 1796641500000
+```
+
+For an independent rehearsal, use the same issued files and a fresh destination for review.
+
+1. Load `/soil` on the phone before disconnecting. Keep the tab open. Use
+   `issued/blind/locations.geojson` privately to find planned points.
+2. Open `issued/blind/200/soil-walk.json`. Record actual positions, UTC times, instrument
+   and calibration IDs, bounded errors and a different reading ID for every observation across
+   depths. Save `soil-checks.json` as `200.json` in a clean private checks directory.
+3. Verify the download before clearing the walk. Repeat with the 450 mm worksheet and
+   save as `450.json`. To resume, reopen a depth sheet with its saved readings.
+4. Use that checks directory alone with `--checks` and supply the actual UTC review time in
+   milliseconds with `--as-of`. Leave unsampled depths absent. Unexpected files and mismatched
+   worksheets invalidate the review. Keep locations, returns and results off public issue trackers.
+
 ## Rehearse a blind soil comparison
 
 From the installed directory, use these synthetic files for the

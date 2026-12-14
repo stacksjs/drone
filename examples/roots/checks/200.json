@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "planSha256": "f49cfb59fe7a3c996dd05c9dcea167c5f24ba7ab0e204799fab924c69cf67214",
+  "visitSha256": "def4ec8d18b98d7382f51fb8cbf26533a2ea31b1ad533eaa549ccf19335123bd",
+  "readings": [
+    {
+      "index": 0,
+      "readingId": "r-200-0",
+      "probeId": "probe-a",
+      "calibrationId": "meter-a",
+      "depthMm": 200,
+      "eastM": 500001,
+      "northM": 4100005,
+      "positionBoundM": 0.15,
+      "measuredAtMs": 1796641210000,
+      "clockBoundMs": 200,
+      "waterPpm": 145001,
+      "errorPpm": 10000
+    },
+    {
+      "index": 1,
+      "readingId": "r-200-1",
+      "probeId": "probe-a",
+      "calibrationId": "meter-a",
+      "depthMm": 200,
+      "eastM": 500003,
+      "northM": 4100005,
+      "positionBoundM": 0.15,
+      "measuredAtMs": 1796641270000,
+      "clockBoundMs": 200,
+      "waterPpm": 265000,
+      "errorPpm": 10000
+    },
+    {
+      "index": 2,
+      "readingId": "r-200-2",
+      "probeId": "probe-a",
+      "calibrationId": "meter-a",
+      "depthMm": 200,
+      "eastM": 500005,
+      "northM": 4100005,
+      "positionBoundM": 0.15,
+      "measuredAtMs": 1796641330000,
+      "clockBoundMs": 200,
+      "waterPpm": 200000,
+      "errorPpm": 10000
+    },
+    {
+      "index": 3,
+      "readingId": "r-200-3",
+      "probeId": "probe-a",
+      "calibrationId": "meter-a",
+      "depthMm": 200,
+      "eastM": 500007,
+      "northM": 4100005,
+      "positionBoundM": 0.15,
+      "measuredAtMs": 1796641390000,
+      "clockBoundMs": 200,
+      "waterPpm": 150000,
+      "errorPpm": 10000
+    }
+  ]
+}

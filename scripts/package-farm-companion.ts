@@ -21,6 +21,7 @@ assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.so
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
+  'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
