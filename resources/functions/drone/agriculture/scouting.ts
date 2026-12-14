@@ -1,37 +1,10 @@
 import { createHash } from 'node:crypto'
 import { countScouting } from './scouting-counts'
+import { invalid, label, lines, parseChecks, predictions, samples, scoutingByteLimit, sources, tasks } from './scouting-input'
 
-export const scoutingByteLimit = 262144
-const tasks = ['pest', 'animal-presence', 'fence-damage', 'irrigation-need', 'harvest-ready'] as const
-const sources = ['synthetic', 'benchmark', 'field'] as const
-const predictions = ['flagged', 'clear', 'unknown'] as const
-const references = ['present', 'absent', 'unchecked'] as const
+export { scoutingByteLimit }
 
-function invalid(): never { throw new TypeError('Invalid scouting comparison') }
 function digest(text: string) { return createHash('sha256').update(text).digest('hex') }
-function label<T extends string>(value: string | undefined, allowed: readonly T[]): T {
-  return allowed.find(option => option === value) ?? invalid()
-}
-
-function lines(text: string) {
-  if (typeof text !== 'string' || text.length > scoutingByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
-  const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
-  if (rows.length < 3 || rows.length > 10002) invalid()
-  return rows
-}
-
-// Restrict both tables to opaque IDs and fixed labels. No location or free text fields.
-function samples<T extends string>(rows: string[], header: string, allowed: readonly T[]) {
-  if (rows[1] !== header) invalid()
-  const result = new Map<string, T>()
-  for (const row of rows.slice(2)) {
-    const parts = row.split(',')
-    const id = parts[0]
-    if (parts.length !== 2 || !id || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || result.has(id)) invalid()
-    result.set(id, label(parts[1], allowed))
-  }
-  return result
-}
 
 function parseSurvey(survey: string) {
   const input = lines(survey)
@@ -57,9 +30,8 @@ export function scoutingWorksheet(survey: string) {
 /** Compare a frozen scouting roster with an independent check of the same sample units. */
 export function compareScouting(survey: string, checks: string) {
   const { source, task, surveySha256, observations } = parseSurvey(survey)
-  const ground = lines(checks)
-  if (ground[0] !== `checks-v1,${surveySha256}`) invalid()
-  const truth = samples(ground, 'sample,reference', references)
+  const { surveySha256: expected, truth } = parseChecks(checks)
+  if (expected !== surveySha256) invalid()
   return {
     version: 1, kind: 'scouting-sample-comparison', source, task,
     surveySha256, checksSha256: digest(checks), ...countScouting(observations, truth),

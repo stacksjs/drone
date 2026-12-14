@@ -209,6 +209,85 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
 
+  assert(await navigate(cdp, new URL('/ground', base).href), 'Ground checks must load')
+  const groundRoot = mkdtempSync(join(tmpdir(), 'ground-walk-'))
+  try {
+    const pest = join(groundRoot, 'pest'), fence = join(groundRoot, 'fence')
+    const issue = (args: string[], status: number) => {
+      const result = spawnSync('./buddy', args, { encoding: 'utf8', timeout: 30000 })
+      assert.equal(result.status, status, result.stderr)
+      return JSON.parse(result.stdout)
+    }
+    const maps = join(groundRoot, 'maps')
+    const campaign = issue(['mapping:register', 'examples/pests/route.json', 'examples/registration/campaign.json', maps], 0)
+    issue(['farming:scout', maps, campaign.manifestSha256, '1796518500000', pest], 0)
+    issue(['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json', 'examples/fence/today.json', '1796631300000', fence], 2)
+    const sheet = (dir: string) => join(dir, 'blind/checks.csv')
+    const press = (text: string) => click(cdp, { selector: 'button', text })
+    const clearWalk = async () => { await press('Clear walk'); await press('Discard this walk') }
+    async function openMap(dir: string, checks: string) {
+      const map = readFileSync(join(dir, 'blind/locations.geojson'), 'utf8')
+      const csv = readFileSync(checks, 'utf8')
+      await cdp.evaluate(`(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([${JSON.stringify(map)}], 'locations.geojson'))
+        transfer.items.add(new File([${JSON.stringify(csv)}], 'checks.csv'))
+        const input = document.querySelector('#ground-files')
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await openMap(fence, sheet(pest))
+    await waitForText('[data-ground-error]', 'matching checks CSV')
+    for (const dir of [pest, fence]) {
+      const crop = dir === pest, count = crop ? 96 : 4
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir })
+      await openMap(dir, sheet(dir))
+      await waitForText('[data-ground-task]', crop ? 'Pest inspection' : 'Fence damage')
+      await waitForText('[data-ground-site]', crop ? 'cell-0' : 'span-01')
+      await waitForText('[data-ground-finding]', 'unchecked')
+      await press('Present')
+      await waitForText('[data-ground-finding]', 'Recorded as present')
+      await press('Next unchecked site')
+      await waitForText('[data-ground-site]', crop ? 'cell-1' : 'span-02')
+      if (crop) {
+        await setField('#ground-query', 'cell-999')
+        await press('Find')
+        await waitForText('[data-ground-error]', 'exact sample ID')
+        assert.equal(await cdp.evaluate('document.querySelectorAll("main button:disabled").length'), 3)
+        await setField('#ground-query', 'cell-26')
+        await press('Find')
+        await waitForText('[data-ground-site]', 'cell-26')
+      }
+      await press('Absent')
+      await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
+      await checkPage()
+      const path = join(dir, 'ground-checks.csv')
+      await click(cdp, { selector: 'a', text: 'Download checks' })
+      await waitFor(() => existsSync(path), 5000, { label: 'Exported ground checks' })
+      const report = issue(['farming:compare', join(dir, 'survey.csv'), path], 0)
+      assert.equal(report.unchecked, count - 2)
+      assert.equal(report.misses, crop ? 1 : 0)
+      assert.equal(report.falseAlarms, crop ? 1 : 0)
+      assert.equal(report.flagged.present, crop ? 0 : 1)
+      assert.equal(report.clear.absent, crop ? 0 : 1)
+      await clearWalk()
+      await openMap(dir, path)
+      await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
+      await waitForText('[data-ground-finding]', 'Recorded as present')
+      await press('Unchecked')
+      await waitForText('[data-ground-progress]', '1 of ' + count + ' checked')
+      await clearWalk()
+    }
+    console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')
+  }
+  finally {
+    rmSync(groundRoot, { recursive: true, force: true })
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
+
   assert(await navigate(cdp, new URL('/application', base).href), 'Application page must load')
   const modeledEmission = '[aria-labelledby=application-result] dd:first-of-type'
   const closure = '[aria-labelledby=application-closure] > p'

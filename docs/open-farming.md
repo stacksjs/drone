@@ -788,6 +788,33 @@ Source labels, independence and sample representativeness remain operator
 declarations. These counts alone cannot establish field accuracy, verify
 animal counts or map positions, or authorize treatment or harvest.
 
+### Return pest and fence checks from a phone
+
+Open **Field observations** then **Ground checks** on the Stacks frontend
+before leaving coverage. After loading, keep the tab open. The form uses
+local files while disconnected. A reload needs the frontend again.
+
+1. Agree with the operator on the pest or type of fence damage to check.
+   Copy only the `blind` folder from `farming:scout`, `farming:fence` or
+   `farming:fence-photos`. The first command requires registered RGB maps.
+   An unregistered pest history alone cannot supply the location file.
+2. Select `locations.geojson` and `checks.csv` together. The phone accepts
+   maps up to 8 MiB and the same CSV and sample limits as the CLI. Check
+   the source label and task. Verify coordinates independently against
+   the original map and landmarks. Matching survey digests and sample IDs
+   do not authenticate geography or the observer.
+3. Use the exact sample ID from the offline GIS or **Next unchecked site**.
+   Crop checks show a cell centre. Fence checks show the span endpoints.
+   Inspect the full span using the GIS geometry. Record **Present** or
+   **Absent** only after a conclusive inspection. Choose **Unchecked** to
+   withdraw a finding. Recording leaves the same sample selected.
+4. Choose **Download checks** regularly. To resume, reopen the original map
+   with your latest downloaded CSV. Closing or clearing loses unsaved edits.
+   Return only the final CSV privately. Keep precise locations private.
+5. Run `./buddy farming:compare survey.csv ground-checks.csv` with the
+   original operator survey. The returned CSV retains all unvisited rows.
+   A pest observation does not prove what caused canopy loss.
+
 ## Verify a retained synthetic collection
 
 Keep the attempt SHA-256 from the original collector's JSON delivery. Supply it

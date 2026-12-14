@@ -1,0 +1,68 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
+import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
+import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
+import { groundDownload, openGroundWalk, releaseGroundDownload } from '../../resources/functions/drone/agriculture/ground-client'
+import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
+
+const source = (path: string) => readFileSync('examples/' + path + '.json', 'utf8')
+const files = (map: string, sheet: string) => [new File([map], 'locations.geojson'), new File([sheet], 'checks.csv')]
+
+async function fixture(pest: boolean) {
+  const root = mkdtempSync(join(tmpdir(), 'ground-client-')), dir = join(root, 'visit')
+  try {
+    if (pest) {
+      const maps = join(root, 'maps')
+      const summary = await registerRgbCampaign('examples/pests/route.json', 'examples/registration/campaign.json', maps)
+      await scoutRegisteredMaps(maps, summary.manifestSha256, 1796518500000, dir)
+    }
+    else await writeFenceReview(dir, source('fence/route'), source('fence/prior'), source('fence/today'), 1796631300000)
+    const read = (name: string) => readFileSync(join(dir, name), 'utf8')
+    return { map: read('blind/locations.geojson'), sheet: read('blind/checks.csv'), survey: read('survey.csv') }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}
+
+test('blank and resumed downloads preserve the full blind roster in the native format', async () => {
+  for (const pest of [false, true]) {
+    const { map, sheet, survey } = await fixture(pest)
+    const walk = await openGroundWalk(files(map, sheet))
+    expect(walk.sites.every(s => s.finding === 'unchecked')).toBe(true)
+    const url = groundDownload(walk)
+    try { expect(await (await fetch(url)).text()).toBe(sheet) }
+    finally { releaseGroundDownload(url) }
+    const saved = sheet.replace('unchecked', 'present')
+    const resumed = await openGroundWalk(files(map, saved))
+    expect(resumed.sites[0]!.finding).toBe('present')
+    const other = groundDownload(resumed)
+    try {
+      const comparison = compareScouting(survey, await (await fetch(other)).text())
+      expect(comparison.comparable).toBe(1)
+      expect(comparison.unchecked).toBe(pest ? 95 : 3)
+    }
+    finally { releaseGroundDownload(other) }
+  }
+})
+
+test('reject mismatched rosters, exposed labels, missing samples and invalid geometry', async () => {
+  for (const pest of [false, true]) {
+    const { map, sheet, survey } = await fixture(pest)
+    const badSheets = [survey, sheet.replace('unchecked', 'flagged'), sheet.replace(/checks-v1,\w+/, 'checks-v1,' + '0'.repeat(64)),
+      sheet.replace(/^[^,]+,unchecked$/m, 'wrong,absent'), sheet.trim().split('\n').slice(0, -1).join('\n')]
+    for (const bad of badSheets) await expect(openGroundWalk(files(map, bad))).rejects.toThrow()
+    const features = JSON.parse(map).features
+    const first = features[0]
+    for (const changed of [
+      { ...first, properties: { ...first.properties, prediction: 'flagged' } },
+      { ...first, properties: { ...first.properties, source: 'field' } },
+      { ...first, geometry: { ...first.geometry, coordinates: pest ? [1, 1] : [[181, 0], [0, 0]] } },
+      features[1],
+    ]) {
+      const altered = JSON.stringify({ type: 'FeatureCollection', features: [changed, ...features.slice(1)] })
+      await expect(openGroundWalk(files(altered, sheet))).rejects.toThrow()
+    }
+  }
+})
