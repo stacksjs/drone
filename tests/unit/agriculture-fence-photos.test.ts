@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareFence, fenceDigest } from '../../resources/functions/drone/agriculture/fence'
 import { writeFencePhotos } from '../../resources/functions/drone/agriculture/fence-export'
+import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 
 const read = (name: string) => readFileSync(name, 'utf8')
 const route = read('examples/fence/route.json'), dir = 'examples/fence/photos', campaign = join(dir, 'campaign.json')
@@ -37,6 +38,14 @@ test('oblique rail photos extract the two-metre loss, independent masked metre a
     expect(report.segments[0]!.spans[1]).toMatchObject({ state: 'loss', start: 24, end: 40, fromMm: 3000, toMm: 5000 })
     expect(report.segments[2]!.spans[1]).toMatchObject({ state: 'masked', fromMm: 2000, toMm: 3000 })
     expect(report.segments[3]!.spans[0]!.state).toBe('missing-current')
+    const operator = await reviewGround([
+      ...['manifest.json', 'survey.csv', 'report.json'].map(name => new File([file(name)], name)),
+      new File([file('blind/locations.geojson')], 'locations.geojson'),
+      new File([file('blind/checks.csv')], 'ground-checks.csv'),
+    ], result.manifestSha256)
+    expect(operator.coverage?.sections.get('span-03')?.intervals).toEqual(['2 to 3 m · Unknown · masked'])
+    expect(operator.coverage?.sections.get('span-04')?.intervals).toEqual(['0 to 8 m · Unknown · missing current'])
+    expect(operator.totals.comparable).toBe(0)
     const review = JSON.stringify({ surveySha256: result.surveySha256, decisions: [{ segment: 'span-01', decision: 'visit', reviewer: 'scout', reviewedAtMs: time }] })
     expect((await writeFencePhotos(join(root, 'reviewed'), route, campaign, time, review)).decisions).toBe(1)
     await expect(writeFencePhotos(join(root, 'bad'), route, campaign, time, read('examples/fence/review.json'))).rejects.toThrow()

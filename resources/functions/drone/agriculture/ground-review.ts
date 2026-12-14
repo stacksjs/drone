@@ -1,4 +1,5 @@
 import type { GroundWalk } from './ground-client'
+import { fenceCoverage } from './fence-coverage'
 import { groundWalk } from './ground-client'
 import { countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
@@ -34,7 +35,7 @@ function fieldPlot(sites: GroundWalk['sites']) {
 }
 
 export async function reviewGround(files: File[], expected: string) {
-  if (files.length !== 4 || !/^[0-9a-f]{64}$/.test(expected)) invalid()
+  if ((files.length !== 4 && files.length !== 5) || !/^[0-9a-f]{64}$/.test(expected)) invalid()
   const byName = new Map(files.map(file => [file.name, file]))
   const take = (name: string) => byName.get(name) ?? invalid()
   const manifest = await read(take('manifest.json'), 1024 * 1024)
@@ -56,6 +57,10 @@ export async function reviewGround(files: File[], expected: string) {
   if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
     || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
+  if (files.length === 5 && crop) invalid()
+  const coverage = files.length === 5
+    ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
+    : null
   const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
   const paths = fieldPlot(walk.sites)
   const sites = walk.sites.map((site, i) => {
@@ -66,10 +71,10 @@ export async function reviewGround(files: File[], expected: string) {
         : prediction === 'flagged' ? (present ? 'Found' : 'False alarm') : (present ? 'Miss' : 'Absent')
     const color = { 'Unknown survey': '#a78bfa', Unchecked: '#6b7280', Found: '#fb923c', 'False alarm': '#facc15', Miss: '#fb7185', Absent: '#5eead4' }[status]
     const priority = status === 'Miss' ? 0 : status === 'False alarm' ? 1 : present ? 2 : prediction === 'flagged' ? 3 : 4
-    return { ...site, prediction, status, color, priority, path: paths[i]! }
+    return { ...site, prediction, status, color, priority, path: paths[i]!, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  return { source, crop, coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>

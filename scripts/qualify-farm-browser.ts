@@ -665,8 +665,10 @@ try {
     assert(await navigate(cdp, new URL('/scouting', base).href), 'Scout review must load')
     await waitForText('main', 'Compare ground checks')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-    async function compareFiles(dir: string, changed = false) {
-      const files = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'ground-checks.csv'].map(name =>
+    async function compareFiles(dir: string, changed = false, intervals = false) {
+      const names = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'ground-checks.csv']
+      if (intervals) names.push('report.json')
+      const files = names.map(name =>
         [name.replace('blind/', ''), readFileSync(join(dir, name), 'utf8') + (changed && name.includes('locations') ? ' ' : '')])
       await cdp.evaluate(`(() => {
         const input = document.querySelector('#scout-files')
@@ -718,8 +720,18 @@ try {
     await setField('#scout-site', 'span-03')
     await waitForText('[data-scout-detail]', 'span-03 · Unknown survey')
     await waitForText('[data-scout-detail]', 'Ground unchecked')
+    assert.equal(await visibleText('[data-fence-lengths]'), null)
+    await compareFiles(fence, false, true)
+    await waitForText('[data-fence-lengths]', 'Fence 32 m · Contrast loss 2 m · Stable 21 m · Unknown 9 m')
+    await waitForText('[data-fence-intervals]', '3 to 5 m · Contrast loss')
+    await setField('#scout-site', 'span-03')
+    await waitForText('[data-fence-intervals]', 'Unknown · masked')
+    await setField('#scout-site', 'span-04')
+    await waitForText('[data-fence-intervals]', '0 to 8 m · Unknown · missing current')
     await checkPage()
     await press('Clear scout review')
+    assert.equal(await visibleText('[data-fence-intervals]'), null)
+    console.log('PASS offline fence distances, masked rail and missing current image')
     assert.equal(await visibleText('[data-scout-detail]'), null)
     assert.equal(await cdp.evaluate('document.querySelector("#scout-digest").value'), '')
     const offsetMaps = join(groundRoot, 'offset-maps'), offsetReview = join(groundRoot, 'offset-review')

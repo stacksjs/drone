@@ -126,3 +126,44 @@ test('operator comparison binds both location and survey bytes and matches nativ
     await expect(reviewGround(selected.with(3, new File([checks.replace(/[a-f0-9]{64}/, '0'.repeat(64))], 'ground-checks.csv')), digest)).rejects.toThrow()
   }
 })
+
+test('a flagged segment retains its masked stretch even when the scout finds damage', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fence-coverage-')), dir = join(root, 'visit')
+  try {
+    const today = JSON.parse(source('fence/today'))
+    const first = today.views[0]
+    const strip = Buffer.from(first.strip, 'base64')
+    strip.fill(0, 9 * 64, 9 * 64 + 8)
+    first.strip = strip.toString('base64')
+    first.sha256 = pestHash(strip)
+    const receipt = await writeFenceReview(dir, source('fence/route'), source('fence/prior'), JSON.stringify(today), 1796631300000)
+    const read = (name: string) => readFileSync(join(dir, name), 'utf8')
+    const manifest = read('manifest.json'), report = read('report.json')
+    const selected = (json: string, proof = manifest) => [
+      new File([proof], 'manifest.json'), new File([read('survey.csv')], 'survey.csv'),
+      new File([read('blind/locations.geojson')], 'locations.geojson'),
+      new File([read('blind/checks.csv').replace('span-01,unchecked', 'span-01,present')], 'ground-checks.csv'),
+      new File([json], 'report.json'),
+    ]
+    const result = await reviewGround(selected(report), receipt.manifestSha256)
+    expect(result.coverage).toMatchObject({ totalM: 32, flaggedM: 2, stableM: 20, unknownM: 10 })
+    expect(result.sites[0]).toMatchObject({ sample: 'span-01', status: 'Found', section: {
+      flaggedM: 2, unknownM: 1, intervals: ['0 to 1 m · Unknown · masked', '3 to 5 m · Contrast loss'],
+    } })
+    await expect(reviewGround(selected(report + ' '), receipt.manifestSha256)).rejects.toThrow()
+    for (const altered of [
+      report.replace('"start":0', '"start":1'), report.replace('"unknownMm":10000', '"unknownMm":10001'),
+      report.replace(result.surveySha256, '0'.repeat(64)), report.replace('"masked"', '"stable"'),
+      report.replace('"segment":"span-02"', '"segment":"span-01"'),
+    ]) {
+      expect(altered).not.toBe(report)
+      const proof = JSON.parse(manifest)
+      const row = proof.files.find((item: { path: string }) => item.path === 'report.json')
+      row.sha256 = pestHash(altered)
+      row.bytes = Buffer.byteLength(altered)
+      const text = JSON.stringify(proof)
+      await expect(reviewGround(selected(altered, text), pestHash(text))).rejects.toThrow()
+    }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})

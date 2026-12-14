@@ -37,7 +37,7 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
     return part.map(point)
   })
   const start = paths[0]![0]!, end = paths.at(-1)!.at(-1)!
-  return { paths, task: 'Fence damage', size: lengthMm / 1000 + ' m span', location: start[1] + ', ' + start[0] + ' to ' + end[1] + ', ' + end[0], grid: '' }
+  return { paths, lengthMm, task: 'Fence damage', size: lengthMm / 1000 + ' m span', location: start[1] + ', ' + start[0] + ' to ' + end[1] + ', ' + end[0], grid: '' }
 }
 
 async function read(file: File, limit: number) {

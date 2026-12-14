@@ -1053,7 +1053,7 @@ local files while disconnected. A reload needs the frontend again.
 
 Keep **Scout review** at `/scouting` on the operator device, separate
 from the blind walk. This source frontend page supports registered
-`farming:scout` and `farming:fence` exports. Load it on HTTPS or
+`farming:scout`, `farming:fence` and `farming:fence-photos` exports. Load it on HTTPS or
 localhost before disconnecting. Keep the tab open.
 
 1. Keep `manifestSha256` from the original scout or fence command receipt.
@@ -1063,9 +1063,12 @@ localhost before disconnecting. Keep the tab open.
    `survey.csv` and `blind/locations.geojson` from the operator export.
    Add the scout's final `ground-checks.csv`. Keep all four at the
    same level. Retain the originals and the complete export separately.
-3. Paste the digest, then select the four files together. The page
+   For fence inspections, add the original operator `report.json` as
+   a fifth file to review distances. Keep this report away from the
+   blind scout. Without it the page shows segment results only.
+3. Paste the digest, then select the files together. The page
    checks the manifest digest, byte counts and hashes of the original
-   survey and locations. The returned worksheet must reference that
+   survey, locations and optional report. The returned worksheet must reference that
    survey and include the same sample IDs. These checks cannot prove
    who recorded the answers or visited the locations.
 4. Inspect the first disagreements using the sample list or tap the
@@ -1074,8 +1077,13 @@ localhost before disconnecting. Keep the tab open.
    and the ground finding absent. Unchecked and unknown counts overlap
    when a location has neither a survey call nor a ground finding.
 5. Read weeds and crop damage separately. For fences, each comparison
-   covers one span. Check the original `intervals.geojson` before
-   interpreting a flagged span, which may also contain gaps. Use the
+   covers one span. Read the distances from the first endpoint shown
+   for the selected span. Inspect every contrast loss and revisit every
+   unknown interval, even within a flagged span. A scout's finding for
+   the whole span cannot fill a gap in image coverage. The synthetic
+   photo example has 2 m of contrast loss, 21 m of stable contrast and
+   9 m unknown. These distances describe the rail imagery only.
+   Check the original `intervals.geojson` for the mapped intervals. Use the
    source geometry for GIS work. Clear the review before sharing a device.
 
 ### Check for weeds and visible damage during a pest walk
