@@ -1,4 +1,4 @@
-import { shiftedSurvey } from './scouting-alignment-fixture'
+import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { spawnSync } from 'node:child_process'
@@ -817,6 +817,22 @@ try {
     await checkPage()
     await press('Clear scout review')
     console.log('PASS offline review withholds scores after cross-visit landmark shift')
+    const localMaps = join(groundRoot, 'local-maps'), localReview = join(groundRoot, 'local-review')
+    const local = issue(['mapping:register', ...boundedSurvey(join(groundRoot, 'local-input')), localMaps], 0)
+    assert.equal(local.unknownPixels, 0)
+    const partial = issue(['farming:scout', localMaps, local.manifestSha256, '1796518500000', localReview], 2)
+    assert.equal(partial.alignment.outsideReach, 9)
+    const localChecks = readFileSync(join(localReview, 'blind/checks.csv'), 'utf8')
+      .replace('cell-0,unchecked', 'cell-0,present').replace('cell-26,unchecked', 'cell-26,absent')
+      .replace('cell-95,unchecked', 'cell-95,present')
+    writeFileSync(join(localReview, 'ground-checks.csv'), localChecks)
+    await setField('#scout-digest', partial.manifestSha256)
+    await compareFiles(localReview)
+    await waitForText('[data-scout-coverage]', 'Comparable 2 of 96 · Unchecked 93 · Unknown survey 9')
+    await waitForText('[data-scout-totals]', 'Misses 1 · False alarms 1')
+    await checkPage()
+    await press('Clear scout review')
+    console.log('PASS offline scouting withholds cells beyond shared landmarks despite full image coverage')
     console.log('PASS offline comparison of recorded pest and fence walks with original receipts and map mismatch rejection')
     console.log('PASS offline walkthrough against five mobile downloads, original ratings and wrong depth rejection')
     console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')

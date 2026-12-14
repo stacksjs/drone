@@ -132,6 +132,30 @@ The command compares the fixed lane split, choosing fewer packs on a cost tie.
 Exit 2 retains the comparison with no selection when every choice exceeds
 the window. Exit 1 indicates an input or planning error.
 
+## Check how far repeat landmarks support a scouting map
+
+Run this synthetic exercise from the installed directory. The two
+`local-*.json` files are generated when the companion is packaged.
+Use a new private directory and copy the printed `manifestSha256` into
+the second command when prompted.
+
+```sh
+trial=$(mktemp -d "$HOME/landmarks.XXXXXXXX")
+./drone mapping:register examples/registration/local-route.json examples/registration/local-campaign.json "$trial/maps"
+printf 'Map manifest SHA-256\n'
+read -r digest
+./drone farming:scout "$trial/maps" "$digest" 1796518500000 "$trial/review"
+```
+
+Expect the mapping command to succeed with zero missing pixels. The
+scouting command exits 2. Inspect `$trial/review/inspection.svg` and
+`$trial/review/survey.csv`. Nine of the 96 cells, including cell 95,
+remain unknown because no single shared landmark is within 3.5 m of
+all their corners in each required comparison. This exercise threshold
+is specific to the synthetic example. Follow the
+[distance check procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#limit-scoring-to-cells-near-shared-landmarks)
+before collecting your own data.
+
 ## Compare sequential storage
 
 Use the same area and energy inputs with an explicit disk-backed series budget.

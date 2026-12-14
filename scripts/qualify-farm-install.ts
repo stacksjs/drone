@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { shiftedSurvey } from './scouting-alignment-fixture'
+import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -307,6 +307,15 @@ try {
   assert.equal(withheld.alignment.checks[1].reason, 'landmark-shift')
   assert.equal(withheld.unknownCells, 96)
   assert.equal(withheld.currentAlerts, 0)
+  const localMaps = join(root, 'local-maps')
+  const local = run(true, 'mapping:register', ...boundedSurvey(join(root, 'local-input')), localMaps)
+  assert.equal(local.unknownPixels, 0)
+  const localArgs = ['farming:scout', localMaps, local.manifestSha256, '1796518500000']
+  const partialScout = runExpecting(2, true, ...localArgs, join(root, 'local-compiled'))
+  assert.deepEqual(partialScout, runExpecting(2, false, ...localArgs, join(root, 'local-source')))
+  assert.equal(partialScout.alignment.outsideReach, 9)
+  assert.equal(partialScout.unknownCells, 9)
+  assert.equal(partialScout.alignment.withinReach[95], '0')
   const handoff = join(root, 'from-photos/blind')
   const points = JSON.parse(readFileSync(join(handoff, 'locations.geojson'), 'utf8'))
   assert.equal(points.type, 'FeatureCollection')

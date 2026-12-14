@@ -282,6 +282,42 @@ visit exits 2. Retain the original receipt and investigate the underlying
 marks before interpreting crop changes. Even close agreement cannot
 exclude a common survey error or verify pest presence.
 
+#### Limit scoring to cells near shared landmarks
+
+When the shared marks cluster in one part of the field, the count and
+shift alone say little about the rest. Set an optional maximum distance
+from the surveyed landmark before hashing the route. Choose this limit
+with the surveyor for the field and imaging method.
+
+```json
+"repeatChecks": { "minLocations": 6, "maxShiftMm": 20, "maxDistanceMm": 3500 }
+```
+
+The integer limit is in millimetres, from 1 to 10000000. Each comparison
+requires a shared landmark within that distance of **all four corners**
+of the cell. Four different marks near four corners cannot satisfy this
+rule together. At the exact distance the corner qualifies. The baseline
+and previous visit comparisons may use different shared marks. Both
+comparisons must cover the cell.
+
+With the example six marks and 3.5 m radius, the photos cover the
+entire 12 by 8 grid. Only 87 cells meet the distance rule. The other
+nine remain unknown, including cell 95. The CLI exits 2 for partial
+coverage. This radius is a synthetic exercise value. Proximity alone
+cannot establish local accuracy or correct a common survey offset.
+
+Read each pair's `withinReach` in `mapping:verify --checkpoints`. Each
+character corresponds to a cell, starting at the north-west and reading
+west to east by row. A 1 indicates support and a 0 indicates a gap.
+In the scouting report, `alignment.passed` covers the count and shift
+checks. When these pass, `alignment.withinReach` gives the intersection
+and `alignment.outsideReach` counts excluded cells. Image gaps can reduce
+support further. Cells outside the limit contribute neither to the loss
+statistics nor to alerts. If fewer than `minComparable` cells remain,
+the whole prediction layer is unknown. Original images and mapped
+pixels stay available for review. Without the distance setting, only
+the existing count and shift rules apply to repeat landmarks.
+
 ### Image and timing contract
 
 1. Freeze the [route](../examples/pests/route.json), crop stage, season

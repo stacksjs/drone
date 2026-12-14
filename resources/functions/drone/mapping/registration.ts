@@ -1,4 +1,6 @@
 import type { VolumeXY } from '../volumes/types'
+import type { LandmarkGrid } from './landmark-reach'
+import { landmarkReach } from './landmark-reach'
 import { id, int, record } from '../agriculture/patrol-input'
 import { volumeCross2D, volumeInsideRing, volumeSignedArea } from '../volumes/geometry'
 
@@ -146,7 +148,7 @@ export function campaignCheckpoints(toleranceMm: number) {
   type Observation = { visit: number, image: number, check: number, eastMm: number, northMm: number }
   const locations = new Map<string, Observation[]>()
   const repeated = new Set<string>()
-  const comparisons = new Map<string, { from: number, to: number, sites: Set<string>, maxShiftMm: number }>()
+  const comparisons = new Map<string, { from: number, to: number, sites: Map<string, VolumeXY>, maxShiftMm: number }>()
   let observations = 0, sumSquares = 0, maxErrorMm = 0, pairs = 0
   let largestShift: { from: Observation, to: Observation, distanceMm: number } | null = null
   function add(plane: ReturnType<typeof registerPlane>, visit: number, image: number) {
@@ -165,8 +167,8 @@ export function campaignCheckpoints(toleranceMm: number) {
         // Scouting compares cover to visit zero and tracks patches between neighbours.
         if (from.visit === 0 || from.visit === visit - 1) {
           const pair = from.visit + '/' + visit
-          const entry = comparisons.get(pair) ?? { from: from.visit, to: visit, sites: new Set<string>(), maxShiftMm: 0 }
-          entry.sites.add(key)
+          const entry = comparisons.get(pair) ?? { from: from.visit, to: visit, sites: new Map<string, VolumeXY>(), maxShiftMm: 0 }
+          entry.sites.set(key, plane.checks[check]!.position)
           entry.maxShiftMm = Math.max(entry.maxShiftMm, distanceMm)
           comparisons.set(pair, entry)
         }
@@ -176,12 +178,12 @@ export function campaignCheckpoints(toleranceMm: number) {
       locations.set(key, prior)
     }
   }
-  function report() {
+  function report(grid?: LandmarkGrid) {
     return {
       toleranceMm, observations, locations: locations.size, repeatedLocations: repeated.size, pairs,
       observationRmseMm: Math.sqrt(sumSquares / observations), maxErrorMm, largestShift,
       comparisons: Array.from(comparisons.values(), ({ from, to, sites, maxShiftMm }) =>
-        ({ from, to, locations: sites.size, maxShiftMm })),
+        ({ from, to, locations: sites.size, maxShiftMm, ...(grid ? { withinReach: landmarkReach(grid, sites.values()) } : {}) })),
     }
   }
   return { add, report }

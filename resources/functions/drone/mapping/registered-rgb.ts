@@ -138,7 +138,9 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   }
   const manifest = JSON.stringify({ ...summary, results, files }) + '\n'
   if (selection && !trace) invalid()
-  return { entries, manifest, summary, routeText, history, files, trace, checkpoints: checkpoints.report() }
+  const radiusMm = plan.repeatChecks?.maxDistanceMm
+  const coverage = radiusMm === undefined ? undefined : { ...plan, radiusMm }
+  return { entries, manifest, summary, routeText, history, files, trace, checkpoints: checkpoints.report(coverage) }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {

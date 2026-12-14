@@ -20,7 +20,8 @@ export function pestRoute(text: string) {
   const width = int(p.width, 1, 512), height = int(p.height, 1, 512), size = width * height
   const westMm = int(p.westMm, 100000000, 900000000), northMm = int(p.northMm, 0, 1e10)
   const cellMm = int(p.cellMm, 10, 100000), samplesPerSide = int(p.samplesPerSide, 2, 128)
-  const repeat = guarded ? record(p.repeatChecks, 'minLocations maxShiftMm') : null
+  const local = guarded && p.repeatChecks !== null && typeof p.repeatChecks === 'object' && Object.hasOwn(p.repeatChecks, 'maxDistanceMm')
+  const repeat = guarded ? record(p.repeatChecks, 'minLocations maxShiftMm' + (local ? ' maxDistanceMm' : '')) : null
   if (size > 10000 || size * samplesPerSide ** 2 > 500000 || westMm + width * cellMm > 900000000 || northMm < height * cellMm) invalid()
   return {
     profile: p.profile, source: p.source, field: id(p.field), revision: id(p.revision), crop: id(p.crop), stage: id(p.stage), routeId: id(p.routeId),
@@ -28,7 +29,10 @@ export function pestRoute(text: string) {
     excessGreenDn: int(p.excessGreenDn, 1, 506), minLossBp: int(p.minLossBp, 1, 10000), minZ100: int(p.minZ100, 1, 10000),
     minComparable: int(p.minComparable, 2, size), minIouBp: int(p.minIouBp, 1, 10000), maxShiftMm: int(p.maxShiftMm, 0, 1e8),
     alertCells: int(p.alertCells, 1, size), maxGapMs: int(p.maxGapMs, 1, 31536000000),
-    repeatChecks: repeat ? { minLocations: int(repeat.minLocations, 1, 8192), maxShiftMm: int(repeat.maxShiftMm, 0, Math.floor((cellMm - 1) / 2)) } : undefined,
+    repeatChecks: repeat ? {
+      minLocations: int(repeat.minLocations, 1, 8192), maxShiftMm: int(repeat.maxShiftMm, 0, Math.floor((cellMm - 1) / 2)),
+      ...(local ? { maxDistanceMm: int(repeat.maxDistanceMm, 1, 10000000) } : {}),
+    } : undefined,
     maxBaselineAgeMs: int(p.maxBaselineAgeMs, 1, 31536000000), maxAgeMs: int(p.maxAgeMs, 1, 31536000000),
   }
 }
@@ -61,27 +65,35 @@ function metadata(frame: Frame) { return { ...frame, cover: Array.from(frame.cov
 
 interface Replay {
   history: string
-  checkpoints: { comparisons: { from: number, to: number, locations: number, maxShiftMm: number }[] }
+  checkpoints: { comparisons: { from: number, to: number, locations: number, maxShiftMm: number, withinReach?: string }[] }
 }
 
 function repeatAlignment(plan: Plan, visit: number, replay?: Replay) {
   const limits = plan.repeatChecks
   if (!limits) return undefined
+  const size = plan.width * plan.height
+  const support = limits.maxDistanceMm === undefined ? null : new Uint8Array(size).fill(1)
   const checks = (visit === 1 ? [0] : [0, visit - 1]).map(from => {
     const pair = replay?.checkpoints.comparisons.find(row => row.from === from && row.to === visit)
     const locations = pair?.locations ?? 0, maxShiftMm = pair?.maxShiftMm ?? null
+    if (support && pair) {
+      if (!pair.withinReach || pair.withinReach.length !== size || /[^01]/.test(pair.withinReach)) invalid()
+      for (let i = 0; i < size; i++) if (pair.withinReach[i] === '0') support[i] = 0
+    }
     const reason = !replay ? 'replay-required' : locations < limits.minLocations ? 'insufficient-landmarks'
       : maxShiftMm === null || maxShiftMm > limits.maxShiftMm ? 'landmark-shift' : null
     return { from, to: visit, locations, maxShiftMm, reason }
   })
-  return { checks, passed: checks.every(check => check.reason === null) }
+  const passed = checks.every(check => check.reason === null)
+  const reach = support && passed ? { withinReach: support.join(''), outsideReach: size - support.reduce((a, b) => a + b, 0) } : undefined
+  return { checks, passed, ...reach }
 }
 
 function segment(plan: Plan, baseline: Frame, frame: Frame, alignment: ReturnType<typeof repeatAlignment>) {
   const age = frame.capturedAtMs - baseline.capturedAtMs
   const issue = alignment?.passed === false ? 'repeat-alignment' : age > plan.maxBaselineAgeMs ? 'baseline-age' : baseline.calibrationId !== frame.calibrationId ? 'calibration'
     : 2 * (baseline.errorMm + frame.errorMm) >= plan.cellMm ? 'registration' : null
-  const losses = Array.from(frame.cover, (value, i) => issue || value < 0 || baseline.cover[i]! < 0 ? null : baseline.cover[i]! - value)
+  const losses = Array.from(frame.cover, (value, i) => issue || alignment?.withinReach?.[i] === '0' || value < 0 || baseline.cover[i]! < 0 ? null : baseline.cover[i]! - value)
   let count = 0, sum = 0, squares = 0
   for (const v of losses) {
     if (v === null) continue

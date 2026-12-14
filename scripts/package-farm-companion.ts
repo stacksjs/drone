@@ -1,5 +1,6 @@
 import { qualifySerialScout } from './qualify-serial-scout'
 import { qualifyStillScout } from './qualify-still-scout'
+import { boundedSurvey } from './scouting-alignment-fixture'
 import { farmInstaller } from './farm-installer'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -60,6 +61,14 @@ try {
     copyFileSync(source, target)
     chmodSync(target, path === 'drone' ? 0o700 : 0o600)
   }
+  // Include the two bound declarations alongside the six existing synthetic photographs.
+  const [boundedRoute, boundedCampaign] = boundedSurvey(join(scratch, 'bounded'))
+  for (const [source, name] of [[boundedRoute, 'local-route'], [boundedCampaign, 'local-campaign']] as const) {
+    const target = 'examples/registration/' + name + '.json'
+    copyFileSync(source, join(folder, target))
+    chmodSync(join(folder, target), 0o600)
+    files.push(target)
+  }
   const build = { kind: 'farm-companion-bench-v1', revision, bun: Bun.version, arch: process.arch, platform: process.platform,
     executableSha256: qualification.binarySha256, lockSha256: sha('bun.lock'), hardwareVerified: false, physicalFlightEnabled: false }
   writeFileSync(join(folder, 'build.json'), JSON.stringify(build, null, 2) + '\n', { mode: 0o600 })
@@ -88,6 +97,20 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  const maps = join(root, 'landmark-maps'), scout = join(root, 'landmark-review')
+  const mapped = JSON.parse(run('./drone', ['mapping:register', 'examples/registration/local-route.json',
+    'examples/registration/local-campaign.json', maps], installed))
+  assert.equal(mapped.unknownPixels, 0)
+  const screened = spawnSync('./drone', ['farming:scout', maps, mapped.manifestSha256, '1796518500000', scout],
+    { cwd: installed, encoding: 'utf8', timeout: 90000 })
+  assert.equal(screened.status, 2, screened.stderr)
+  assert.equal(screened.stderr, '')
+  const local = JSON.parse(screened.stdout)
+  assert.equal(local.alignment.outsideReach, 9)
+  assert.equal(local.unknownCells, 9)
+  assert.equal(local.surveySha256, sha(join(scout, 'survey.csv')))
+  assert(readFileSync(join(scout, 'survey.csv'), 'utf8').includes('cell-95,unknown\n'))
+  const landmarkReview = { map: mapped.manifestSha256, survey: local.surveySha256, outsideReach: local.alignment.outsideReach }
   // Only vendor calls are simulated. Never put test modules or captures in the transfer.
   const worker = 'resources/functions/drone/camera/imx500_worker.py'
   assert.equal(sha(join(installed, worker)), sha(worker))
@@ -260,6 +283,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest, landmarkReview }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

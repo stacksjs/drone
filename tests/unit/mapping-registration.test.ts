@@ -5,7 +5,8 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
-import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
+import { analyzePests, pestRoute } from '../../resources/functions/drone/agriculture/pests'
+import { landmarkReach } from '../../resources/functions/drone/mapping/landmark-reach'
 import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { campaignCheckpoints, measurePlanarOffsets, registerPlane } from '../../resources/functions/drone/mapping/registration'
 import { writePixelTrace } from '../../resources/functions/drone/mapping/trace'
@@ -393,3 +394,73 @@ test('one reserved mark can measure a raw offset but cannot qualify a plane', ()
   expect(() => measurePlanarOffsets(control, [{ ...mark, x: NaN }])).toThrow()
   expect(measurePlanarOffsets(control, checks)).toEqual(registerPlane({ control, checks }, 120, 120, 20).offsets)
 })
+
+test('shared landmark reach agrees with an independent farthest-corner check in every cell', () => {
+  const grid = { westMm: 700000000, northMm: 9200000000, width: 13, height: 9, cellMm: 1001 }
+  const sites: [number, number][] = [[700001118, -9199999731], [700012961, -9199991410], [699999731, -9199996341]]
+  for (const radiusMm of [1, 999, 1234, 2315, 7301, 10000000]) {
+    const expected = Array.from({ length: grid.width * grid.height }, (_, index) => {
+      const left = grid.westMm + (index % grid.width) * grid.cellMm
+      const top = -grid.northMm + Math.floor(index / grid.width) * grid.cellMm
+      return Number(sites.some(([x, y]) => [left, left + grid.cellMm].every(e =>
+        [top, top + grid.cellMm].every(s => Math.hypot(e - x, s - y) <= radiusMm))))
+    })
+    expect(landmarkReach({ ...grid, radiusMm }, sites)).toBe(expected.join(''))
+  }
+  const one = { ...grid, width: 1, height: 1, cellMm: 3000, radiusMm: 5000 }
+  const mark: [number, number] = [grid.westMm, -grid.northMm - 1000]
+  expect(landmarkReach(one, [mark])).toBe('1')
+  expect(landmarkReach({ ...one, radiusMm: 4999 }, [mark])).toBe('0')
+  // Each corner is near one of these two sites, but neither covers the whole cell.
+  expect(landmarkReach({ ...one, radiusMm: 2000 }, [
+    [grid.westMm, -grid.northMm + 1500], [grid.westMm + 3000, -grid.northMm + 1500],
+  ])).toBe('0')
+})
+
+test('a full photo map can still have unsupported cells across baseline and neighbouring visits', async () => {
+  const root = temp()
+  try {
+    const data = fresh(), path = join(root, 'campaign.json'), plan = join(root, 'route.json')
+    const config = (maxDistanceMm: unknown) => JSON.stringify({ ...JSON.parse(read(route)),
+      repeatChecks: { minLocations: 4, maxShiftMm: 20, maxDistanceMm } })
+    for (const bad of [null, false, 0, 0.5, -1, 10000001, '3500']) expect(() => pestRoute(config(bad))).toThrow()
+    writeFileSync(plan, config(3500))
+    data.routeSha256 = digest(readFileSync(plan))
+    for (const visit of data.visits) {
+      for (const image of visit.images) {
+        const name = image.captureId + '.png'
+        copyFileSync(join(dir, name), join(root, name))
+      }
+    }
+    // Different surveyed locations at opposite ends on visits zero and one.
+    for (const i of [0, 1]) {
+      const mark = data.visits[i].images[i].registration.checks[i]
+      mark.id = 'other-' + i
+      mark.eastMm++
+    }
+    writeFileSync(path, JSON.stringify(data))
+    const maps = join(root, 'maps'), review = join(root, 'review')
+    const receipt = await registerRgbCampaign(plan, path, maps)
+    expect(receipt.unknownPixels).toBe(0)
+    const replay = await verifyRgbCampaign(maps, receipt.manifestSha256)
+    expect(replay.checkpoints).toEqual(receipt.checkpoints)
+    const pair = (from: number) => replay.checkpoints.comparisons.find(p => p.from === from && p.to === 2)!
+    const a = pair(0).withinReach!, b = pair(1).withinReach!
+    expect(a).toHaveLength(96)
+    expect(a[0]! + b[0]!).toBe('01')
+    expect(a[33]! + b[33]!).toBe('10')
+    const result = spawnSync('./buddy', ['farming:scout', maps, receipt.manifestSha256, '1796518500000', review], { encoding: 'utf8' })
+    expect(result.status).toBe(2)
+    const report = JSON.parse(read(join(review, 'report.json')))
+    const expected = [...a].map((v, i) => v === '1' && b[i] === '1' ? '1' : '0').join('')
+    expect(report.alignment).toMatchObject({ passed: true, withinReach: expected, outsideReach: expected.split('0').length - 1 })
+    expect(report.timeline[1].comparable).toBe(expected.split('1').length - 1)
+    expect(report.timeline[1].reason).toBe('coverage')
+    expect(report.currentAlerts).toBe(0)
+    expect(read(join(review, 'survey.csv')).match(/,unknown\n/g)).toHaveLength(96)
+    expect(read(join(review, 'blind/locations.geojson'))).not.toContain('withinReach')
+    pair(0).withinReach = '1'
+    expect(() => analyzePests(replay.routeText, replay.history, 1796518500000, replay)).toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

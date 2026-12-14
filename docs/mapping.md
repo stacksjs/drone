@@ -371,7 +371,10 @@ The example has 18 image observations at six distinct ground locations.
 All six recur across three visits, giving 18 cross-visit pairs. Locations
 match by exact surveyed millimetre coordinates, even if renamed. Two
 photos from one visit alone give no cross-visit comparison. With no
-pairs, `largestShift` is null.
+pairs, `largestShift` is null. Routes with an optional
+[landmark distance limit](agriculture.md#limit-scoring-to-cells-near-shared-landmarks)
+also report a `withinReach` mask for each comparison. This describes
+local support for scouting. Photo coverage is measured separately.
 
 - `observationRmseMm` is the square root of the mean squared horizontal
   residual over image observations. A frequently photographed point
