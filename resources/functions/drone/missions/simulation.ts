@@ -2,7 +2,7 @@ import { types as nodeTypes } from 'node:util'
 import type { SensorVector, ImuMeasurement } from '../sensors/types'
 import type { Motors } from '../controls/model'
 import type { MissionAction, MissionSnapshot, MissionEngine, TaskMotionMissionEngine, TaskMotionMissionSnapshot, TaskMotionMissionTrace, TaskMotionMissionDeclaration } from './engine'
-import type { MissionPlan, TaskMotionMissionPlan } from './plan'
+import type { DistanceModel, MissionPlan, TaskMotionMissionPlan } from './plan'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { SensorSnapshot } from '../sensors/pipeline'
 import type { RigidBodyState } from '../controls/physics'
@@ -206,14 +206,14 @@ export function assertMissionSimulationOrigin(origin: MissionPlan['origin']): vo
 }
 
 /** Actual owned raw-sensor/estimator/control pipeline, with a separately ticking modeled board. */
-export function simulateMission(options: { plan?: unknown, scenario?: MissionScenario, seconds?: number, instrument?: MissionSimulationInstrument } = {}): LegacySimulationRun {
+export function simulateMission(options: { plan?: unknown, scenario?: MissionScenario, seconds?: number, instrument?: MissionSimulationInstrument } = {}, model: DistanceModel = 'scaled'): LegacySimulationRun {
   const scenario = options.scenario ?? 'nominal'
   const seconds = options.seconds ?? 45
   if (!missionScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120) throw new RangeError('Invalid mission scenario or duration (8..120 seconds)')
   const { plan, worstCaseMs, requiredWh } = validateMission(options.plan ?? exampleMission())
   // The sensor fixture has this geodetic world origin. Other plans remain valid for policy replay only.
   assertMissionSimulationOrigin(plan.origin)
-  const engine = createMissionEngine(plan)
+  const engine = createMissionEngine(plan, model)
   const result = runWorld(plan, { worstCaseMs, requiredWh }, seconds, { kind: 'legacy', engine, mission: engine.snapshot(), scenario, recovered: false, options })
   if (result.kind !== 'legacy') throw new TypeError('Invalid mission simulation projection')
   return result.run

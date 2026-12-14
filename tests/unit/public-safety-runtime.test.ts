@@ -133,3 +133,19 @@ describe('owned public-safety collection', () => {
     expect(() => validatePublicSafetyRun(changed)).toThrow('replay')
   }, 60000)
 })
+
+test('retained v1 evidence must reproduce every byte under one distance model', () => {
+  const original = simulatePublicSafety({ seconds: 10 }, 'direct')
+  const portable = simulatePublicSafety({ seconds: 10 })
+  expect(original.plan.survey.distanceM).not.toBe(portable.plan.survey.distanceM)
+  for (const run of [original, portable]) {
+    const recording = publicSafetyRecordingData(run)
+    expect(publicSafetyRecordingData(parsePublicSafetyRecording(recording))).toBe(recording)
+    const changed = JSON.parse(recording)
+    changed.captures[0].thermalCentiKelvin[0]++
+    expect(() => validatePublicSafetyRun(changed)).toThrow('replay')
+  }
+  const mixed = JSON.parse(publicSafetyRecordingData(original))
+  mixed.survey.trace = portable.survey.trace
+  expect(() => validatePublicSafetyRun(mixed)).toThrow('replay')
+}, 30000)

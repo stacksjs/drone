@@ -1,3 +1,4 @@
+import type { DistanceModel } from '../missions/plan'
 import type { MissionSimulationContext } from '../missions/simulation'
 import type { PublicSafetyPlan } from './types'
 import type { PublicSafetyEpoch, PublicSafetyEvent, PublicSafetyRun, PublicSafetyScenario, PublicSafetyUpdate } from './runtime-types'
@@ -30,10 +31,10 @@ function publicSafetyEpochDecision(plan: PublicSafetyPlan, input: Omit<PublicSaf
 }
 
 /** Run the actual owned loop. Events are emitted during virtual execution, never presented as a real transport feed. */
-export function simulatePublicSafety(options: { config?: unknown, scenario?: PublicSafetyScenario, seconds?: number, onEvent?: (event: PublicSafetyEvent) => void } = {}): PublicSafetyRun {
+export function simulatePublicSafety(options: { config?: unknown, scenario?: PublicSafetyScenario, seconds?: number, onEvent?: (event: PublicSafetyEvent) => void } = {}, model: DistanceModel = 'scaled'): PublicSafetyRun {
   const scenario = options.scenario ?? 'nominal', seconds = options.seconds ?? 100
   if (!publicSafetyScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120 || (options.onEvent !== undefined && typeof options.onEvent !== 'function')) throw new RangeError('Invalid public-safety scenario, duration or event consumer')
-  const plan = planPublicSafetyMission(options.config === undefined ? examplePublicSafetyConfig() : options.config)
+  const plan = planPublicSafetyMission(options.config === undefined ? examplePublicSafetyConfig() : options.config, model)
   if (plan.config.survey.calibration.evidence !== 'synthetic') throw new TypeError('Public-safety simulation requires synthetic camera calibration')
   // IDs are validated separately by the planner. A digest-free bounded scope does not authenticate its producer.
   const sessionId = publicSafetySessionId(plan.config)
@@ -106,7 +107,7 @@ export function simulatePublicSafety(options: { config?: unknown, scenario?: Pub
       if (scenario !== 'nominal' && faultAtMs === null) faultAtMs = context.nowMs + 1000
       emit('capture-confirmed', context.nowMs, capture.id)
     },
-  })
+  }, model)
   if (consumerFailed) throw new Error('Public-safety event consumer failed; modeled outputs were revoked')
   const received = source.thermalAcks()
   const matches = (ack: typeof received[number], visible: typeof survey.captures[number]) => ack.sessionId === sessionId && ack.sessionId === visible.sessionId && ack.sequence === visible.sequence && ack.reference === visible.pose.reference && ack.issuedAtMs === visible.issuedAtMs && ack.capturedAtMs === visible.capturedAtMs && ack.acknowledgedAtMs === visible.acknowledgedAtMs

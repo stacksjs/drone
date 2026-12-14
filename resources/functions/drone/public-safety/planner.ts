@@ -1,3 +1,4 @@
+import type { DistanceModel } from '../missions/plan'
 import type { PublicSafetyConfig, PublicSafetyPlan } from './types'
 import type { SurveyPoint } from '../mapping/types'
 import { createSurveyPlan } from '../mapping/planner'
@@ -84,7 +85,7 @@ export function publicSafetySessionId(config: Pick<PublicSafetyConfig, 'id' | 'r
 }
 
 /** One explicitly selected incident sector executes through the owned survey mission engine. */
-export function planPublicSafetyMission(input: unknown): PublicSafetyPlan {
+export function planPublicSafetyMission(input: unknown, model: DistanceModel = 'scaled'): PublicSafetyPlan {
   bounded(input)
   fields(input, ['version', 'id', 'revision', 'visitId', 'purpose', 'policyId', 'purposeAuthority', 'retention', 'survey', 'operatingBoundary', 'noObserveZones', 'sectors', 'sectorId'])
   const c = input as unknown as PublicSafetyConfig
@@ -109,11 +110,11 @@ export function planPublicSafetyMission(input: unknown): PublicSafetyPlan {
   if (vertices > 256) fail('total polygon vertex budget')
   const selected = c.sectors.find(sector => sector.id === c.sectorId)
   if (!selected || JSON.stringify(selected.boundary) !== JSON.stringify(c.survey.boundary)) fail('survey must exactly name the selected search sector')
-  const survey = createSurveyPlan(c.survey)
+  const survey = createSurveyPlan(c.survey, model)
   if (survey.config.origin.latitudeDeg !== 0 || survey.config.origin.longitudeDeg !== 0 || survey.config.origin.ellipsoidHeightM !== 100 || survey.config.calibration.evidence !== 'synthetic') fail('owned synthetic fixture origin or calibration')
   const { width, height } = survey.config.calibration.output
   if (width < 16 || height < 16 || width * height > 65536) fail('synthetic raster budget')
-  const mission = compileSurveyMission(survey)
+  const mission = compileSurveyMission(survey, model)
   let previous: SurveyPoint = [0, 0]
   for (const lane of survey.lanes) {
     const from: SurveyPoint = [lane.fromM[0], lane.fromM[1]], to: SurveyPoint = [lane.toM[0], lane.toM[1]]

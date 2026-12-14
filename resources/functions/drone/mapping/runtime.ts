@@ -60,7 +60,7 @@ export function compileSurveyMission(input: SurveyPlan, model: DistanceModel = '
 }
 
 /** Owned raw sensor, estimator, mission and quad physics collection. Camera truth never supplies a geotag. */
-export function simulateSurvey(options: SurveySimulationOptions = {}): SurveyRun {
+export function simulateSurvey(options: SurveySimulationOptions = {}, model: DistanceModel = 'scaled'): SurveyRun {
   const scenario = options.scenario ?? 'nominal', seconds = options.seconds ?? 100
   const sensorLossAfterMs = options.sensorLossAfterMs === undefined ? 7000 : options.sensorLossAfterMs
   if (!Number.isSafeInteger(sensorLossAfterMs) || sensorLossAfterMs < 600 || sensorLossAfterMs > 120000 || sensorLossAfterMs % 20 !== 0) throw new RangeError('Invalid survey sensor loss onset (600..120000 ms on a 20 ms epoch)')
@@ -70,7 +70,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}): SurveyRun
   const config = options.config === undefined ? exampleSurveyConfig() : structuredClone(options.config)
   if (options.config === undefined && scenario === 'crosshatch') (config as ReturnType<typeof exampleSurveyConfig>).crosshatch = true
   if (options.config === undefined && scenario === 'terrain') (config as ReturnType<typeof exampleSurveyConfig>).terrain.gradient = [0.04, -0.03]
-  const plan = createSurveyPlan(config), mission = compileSurveyMission(plan)
+  const plan = createSurveyPlan(config, model), mission = compileSurveyMission(plan, model)
   if (plan.config.calibration.evidence !== 'synthetic' || plan.config.calibration.output.width * plan.config.calibration.output.height > 65536) throw new RangeError('Owned mapping fixture requires synthetic calibration and at most 65536 pixels')
   if (plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) throw new RangeError('Owned mapping fixture clock uncertainty exceeds 5 ms')
   const camera = (options.cameraFactory ?? createSurveyCamera)(plan, scenario === 'camera-loss' ? 'loss' : scenario === 'wrong-ack' ? 'wrong-ack' : 'none')
@@ -136,7 +136,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}): SurveyRun
     },
   }
   try {
-    const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument })
+    const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, model)
     if (pending) reason ??= 'uncertain-pending-capture'
     const status = run.mission.state === 'completed' && !reason ? 'completed' : run.mission.state === 'blocked' ? 'blocked' : run.mission.state === 'aborted' ? 'aborted' : 'incomplete'
     return { version: 1, evidence: 'owned-mapping-physics-simulation', physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false, plan, mission, trace: run.trace, status, reason: reason ?? run.mission.reason, captures, boardNeutral: run.board.motorsN.every(n => n === 0), path: run.path.map(row => ({ atMs: row.atMs, positionM: row.estimatedPositionM as SensorVector | null, targetM: row.targetM as SensorVector | null, taskId: row.taskId, state: row.state })) }

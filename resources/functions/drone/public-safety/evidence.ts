@@ -1,4 +1,6 @@
 import type { PublicSafetyRun } from './runtime-types'
+import { distanceModels } from '../missions/plan'
+import { planPublicSafetyMission } from './planner'
 import { simulatePublicSafety } from './runtime'
 
 export const publicSafetyEvidenceLimits = Object.freeze({ recordingBytes: 16 * 1024 * 1024, array: 262144, nodes: 4 * 1024 * 1024, depth: 32 })
@@ -71,9 +73,15 @@ export function validatePublicSafetyRun(input: unknown): PublicSafetyRun {
   // Only plain data produced above is read. Input accessors and custom conversion cannot execute here.
   const source = JSON.parse(canonical) as PublicSafetyRun
   if (source.version !== 1 || source.evidence !== 'owned-public-safety-physics-simulation' || source.replayProfile !== 'owned-public-safety-collection-v1' || !source.plan || !source.plan.config) fail('unsupported owned replay profile')
-  const replayed = simulatePublicSafety({ config: source.plan.config, scenario: source.scenario, seconds: source.seconds })
-  if (publicSafetyRecordingData(replayed) !== canonical) fail('source differs from deterministic owned sensor/physics/incident replay')
-  return replayed
+  // v1 records predate portable distance arithmetic. The same calculation
+  // must reproduce the entire plan, sensor stream, camera bytes and decisions.
+  const plan = publicSafetyRecordingData(source.plan)
+  for (const model of distanceModels) {
+    if (publicSafetyRecordingData(planPublicSafetyMission(source.plan.config, model)) !== plan) continue
+    const replayed = simulatePublicSafety({ config: source.plan.config, scenario: source.scenario, seconds: source.seconds }, model)
+    if (publicSafetyRecordingData(replayed) === canonical) return replayed
+  }
+  fail('source differs from deterministic owned sensor/physics/incident replay')
 }
 export function publicSafetyRecordingJson(input: PublicSafetyRun): string {
   return publicSafetyRecordingData(validatePublicSafetyRun(input))

@@ -39,6 +39,14 @@ The private exclusive dataset contains the complete recording, actual PNG pixels
 
 Replay re-executes the pinned `owned-public-safety-collection-v1` deterministic owned sensor/physics/shutter/incident profile and compares all retained data. This intentionally requires the matching software profile. It does not authenticate a producer or replay external physical sensors. Source and output bounds are 16 MiB and 32 MiB respectively.
 
+Version 1 did not record which vector length calculation produced its route.
+For retained sources the verifier checks the complete plan under the scaled
+and direct sum-of-squares calculations. Only matching plans can enter replay.
+One calculation must reproduce every canonical byte, including captured pixels,
+telemetry, mission decisions and timing. No hash or stored row is rewritten.
+New simulations use the scaled calculation. Exact sensor replay can still
+depend on the host's other floating-point operations.
+
 ## Remaining full issue scope
 
 - Extend native authenticated incident membership/roles to managed exports and future team event paths. Declared offline actor strings are insufficient.

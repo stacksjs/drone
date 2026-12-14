@@ -58,6 +58,11 @@ every accepted frame. The bound uses those limits independently of flight
 duration, pose, target rounding and pixel values. The ARM64 qualification
 reproduced the 618,273-byte manifest bound and 26,995,930-byte total.
 
+The executable check renders both v1 arithmetic profiles and verifies the
+same manifest shape and README allowance for each. One accepted replay
+produces one recording and one set of derivatives. The arithmetic choice
+adds no source fields or output files and preserves all the bounds above.
+
 The sampled recordings and separate native 32 MiB filesystem workload are corroborating evidence;
 they do not establish the bound above. Future encoder, runtime or profile changes must
 re-establish the proof or qualify a reachable managed boundary before updating the

@@ -18,16 +18,13 @@ const qualifiedSources = {
   'node_modules/ts-images/dist/chunk-5z5cky6h.js': '0151ff3f2723494f9b0c47073c40972d04cef164c7b1b0538aeea1ab092ee978',
   'node_modules/ts-images/dist/chunk-8edz5tfp.js': '20c31345f33e3252cd9583881443c82b66a21e371fedbc823c34667a1f334d22',
   'resources/functions/drone/public-safety/export.ts': '89f9bca35bf92c55cd34325fdacd439b5739c8e3f20c983b028a678fa7fc0a45',
-  'resources/functions/drone/public-safety/evidence.ts': 'f20a9a999756515322d63352f63c2ec4d95a5bc057457390c7fb837da1634bfc',
+  'resources/functions/drone/public-safety/evidence.ts': '4fe354819c4eea3a77b4b4f3be6cceac7c89a118950d26bf2a14de45e5f8888a',
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
-  'resources/functions/drone/public-safety/planner.ts': 'a3c988a0909058bbdfaa35354adaa04318293a9c047527aaf7be4b2024835bd6',
-  'resources/functions/drone/public-safety/runtime.ts': '1784062201fd3f77a3fbef0a1ec50b917c1e163ead6be19e266fed8ac6a49aad',
-  'resources/functions/drone/mapping/runtime.ts': '4f60d10de5d6f5a95d6122b44a5d56cd612aa7a7fa757646a6a7bd59558f50aa'
+  'resources/functions/drone/public-safety/planner.ts': '7fd13821ba4578471d6956b08c63a0bc2065772fdb0b830db48495bd432b4fad',
+  'resources/functions/drone/public-safety/runtime.ts': 'c3fe04c044cfcc7243df5a086d4b8efb42f7ffb8794e52c193aeeb75d0d15f7c',
+  'resources/functions/drone/mapping/runtime.ts': '82ffe321eb6d525ea2b3a7661707a6d1291ebd4a17dd673d69d240d74b0caaba'
 } as const
 for (const [path, expected] of Object.entries(qualifiedSources)) assert.equal(hash(path), expected, `Requalify changed source: ${path}`)
-const data = await renderPublicSafetyDataset(simulatePublicSafety({ seconds: 10 }))
-const readmeBytes = Buffer.byteLength(data.files.find(file => file.path === 'README.txt')!.contents)
-assert(readmeBytes <= 4096)
 const text = 'a'.repeat(256)
 const count = 256
 const fileCount = 3 * count + 2
@@ -55,12 +52,19 @@ const upperManifest = {
   persistence: text,
   hardwarePowerLossTested: false,
 }
-const actual = JSON.parse(data.manifestJson)
-assert.deepEqual(Object.keys(actual), Object.keys(upperManifest))
-assert.deepEqual(Object.keys(actual.retention).sort(), Object.keys(upperManifest.retention).sort())
-assert(actual.images.length > 0 && actual.files.length > 0)
-assert.deepEqual(Object.keys(actual.images[0]), Object.keys(upperManifest.images[0]!))
-assert.deepEqual(Object.keys(actual.files[0]), Object.keys(upperManifest.files[0]!))
+let readmeBytes = 0
+const models = ['scaled', 'direct'] as const
+for (const model of models) {
+  const data = await renderPublicSafetyDataset(simulatePublicSafety({ seconds: 10 }, model))
+  readmeBytes = Math.max(readmeBytes, Buffer.byteLength(data.files.find(file => file.path === 'README.txt')!.contents))
+  assert(readmeBytes <= 4096)
+  const actual = JSON.parse(data.manifestJson)
+  assert.deepEqual(Object.keys(actual), Object.keys(upperManifest))
+  assert.deepEqual(Object.keys(actual.retention).sort(), Object.keys(upperManifest.retention).sort())
+  assert(actual.images.length > 0 && actual.files.length > 0)
+  assert.deepEqual(Object.keys(actual.images[0]), Object.keys(upperManifest.images[0]!))
+  assert.deepEqual(Object.keys(actual.files[0]), Object.keys(upperManifest.files[0]!))
+}
 const upperManifestBytes = Buffer.byteLength(JSON.stringify(upperManifest, null, 2)) + 1
 assert(upperManifestBytes <= 1024 * 1024)
 
@@ -73,6 +77,7 @@ const derivatives = png + 3 * pixels
 const upper = source + 1 + 4096 + 1024 * 1024 + derivatives
 assert(upper < 32 * 1024 * 1024)
 console.log(JSON.stringify({
+  distanceModels: models,
   sourceCap: source,
   minimumCanonicalPixelBytes: 14,
   pixelBound: pixels,
