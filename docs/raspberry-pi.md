@@ -37,6 +37,12 @@ on Ubuntu ARM64. The source installation remains necessary for the web interface
    or [camera software guide](https://www.raspberrypi.com/documentation/computers/camera_software.html).
    `rpicam-hello --list-cameras` lists detected cameras. The [camera pipeline](camera-tracking.md) now consumes IMX500 frames/detections; its on-device validation remains pending.
 
+Run `./buddy farming:bench examples "$HOME/pi-farm-check" --pi-health`
+with an unused destination to capture the [Pi 5 firmware readings](farm-companion.md#record-raspberry-pi-5-health-during-the-farm-bench).
+Keep the receipt with the OS image version, Drone commit, power supply,
+cooling and ambient conditions. Keep this record separate from the
+subsequent physical sensor and aircraft observations.
+
 Before connecting an airframe, verify the source installation on the Pi with the checked-in
 fictional farm requests. Each collection writes a new private destination.
 

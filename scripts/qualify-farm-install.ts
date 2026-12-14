@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -59,6 +59,16 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {
+    for (const command of ['./buddy', binary]) {
+      const target = join(root, 'unsupported-pi')
+      const probe = spawnSync(command, ['farming:bench', resolve('examples'), target, '--pi-health'], { encoding: 'utf8', timeout: 30000 })
+      assert.equal(probe.status, 1)
+      assert.equal(probe.stdout, '')
+      assert.match(probe.stderr, /Pi bench failed/)
+      assert.equal(existsSync(target), false)
+    }
+  }
   const plan = run(false, 'farming:plan', example('farming-plan.json'))
   assert.equal(plan.status, 'planned')
   assert.equal(plan.physicalFlightEnabled, false)

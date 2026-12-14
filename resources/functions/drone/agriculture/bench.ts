@@ -14,6 +14,7 @@ import { writeHarvestField } from './harvest-export'
 import { analyzeHerd } from './herd'
 import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
+import { startPiHealth } from './pi-health'
 import { compareScouting } from './scouting'
 
 function requireCheck(condition: boolean) {
@@ -21,7 +22,8 @@ function requireCheck(condition: boolean) {
 }
 
 /** Software qualification only. No telemetry, camera, controller, network or implement is opened. */
-export async function runFarmBench(examples: string, directory: string) {
+export async function runFarmBench(examples: string, directory: string, piHealth = false) {
+  const monitor = piHealth ? startPiHealth() : undefined
   const input = (path: string) => readMissionFile(join(examples, path), { maxBytes: 262144, preserveBom: true })
   const plan = await planFarmingObservation(await input('farming-plan.json'))
   requireCheck(plan.status === 'planned' && !plan.physicalFlightEnabled && plan.plan.survey.lanes.length === 5)
@@ -44,6 +46,7 @@ export async function runFarmBench(examples: string, directory: string) {
   const maps = join(directory, 'maps')
   const mapped = await registerRgbCampaign(join(examples, 'pests/route.json'), join(examples, 'registration/campaign.json'), maps)
   requireCheck(mapped.source === 'synthetic' && mapped.visits === 3 && mapped.images === 6 && !mapped.unknownPixels)
+  monitor?.mapped()
   const pests = await scoutRegisteredMaps(maps, mapped.manifestSha256, 1796518500000, join(directory, 'scouting'))
   requireCheck(pests.currentAlerts === 1 && pests.patches === 2 && !pests.treatmentAuthorized)
   const dry = simulateAerialApplication(JSON.parse(await input('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
@@ -59,6 +62,7 @@ export async function runFarmBench(examples: string, directory: string) {
   const executableSha256 = createHash('sha256').update(await readFile(process.execPath)).digest('hex')
   const receipt = {
     kind: 'offline-farm-bench-v1', platform: process.platform, arch: process.arch, bun: Bun.version, standalone: Bun.isStandaloneExecutable,
+    piHealth: monitor?.finish(),
     executableSha256, synthetic: true, physicalFlightEnabled: false, hardwareVerified: false,
     lanes: plan.plan.survey.lanes.length, captures: record.outcome.captures, verifiedFiles: verified.verifiedDatasetFiles,
     attemptSha256: delivery.attempt.manifestSha256, datasetSha256: record.dataset.manifestSha256,
