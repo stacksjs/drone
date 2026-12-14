@@ -1,6 +1,7 @@
 import { mkdir, statfs } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import type { piSeriesMonitor } from '../agriculture/pi-health'
 import { pestHash } from '../agriculture/pests'
 import { payloadJson } from './bench'
 import type { createPayloadCaptureSession } from './capture'
@@ -17,7 +18,7 @@ async function space(path: string, required: number) {
 }
 
 /** Bench throughput measurement. One acknowledged exposure is synced before the next trigger. */
-export async function captureStillSeries(session: Session, correction: Correction, directory: string, input: unknown, count: number) {
+export async function captureStillSeries(session: Session, correction: Correction, directory: string, input: unknown, count: number, monitor?: ReturnType<typeof piSeriesMonitor>) {
   try {
     const storage = seriesCapacity(input), root = resolve(directory)
     if (!Number.isSafeInteger(count) || count < 2 || count > storage.photoLimit) throw new RangeError('Invalid series count or capacity')
@@ -27,6 +28,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
     await mkdir(root, { mode: 0o700 })
     const frames: { name: string, sequence: number, bytes: number, manifestSha256: string, capturedAtMs: number, uncertaintyMs: number, cycleMs: number, gapMs: number }[] = []
     let frameTotal = 0, maxCycleMs = 0, maxExposureGapMs = 0
+    monitor?.sample(0)
     for (let sequence = 1; sequence <= count; sequence++) {
       await space(root, storage.indexBytes + (count - sequence + 1) * storage.frameBytes)
       const previous = frames.at(-1)
@@ -43,6 +45,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
         { path: 'capture.jpg', contents: capture.jpeg }, { path: 'capture.json', contents: captureJson },
         { path: 'calibration.json', contents: correction.text }, { path: 'image.png', contents: png },
       ], manifestJson)
+      monitor?.sample(sequence)
       const cycleMs = performance.now() - capture.command.issuedAtMs
       const gapMs = previous ? capture.capturedAtMs - previous.capturedAtMs + previous.uncertaintyMs + capture.clockUncertaintyMs : 0
       if (!(cycleMs >= 0 && cycleMs <= storage.maxCycleMs && gapMs <= storage.maxCycleMs)
@@ -55,7 +58,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
     }
     session.close()
     const summary = { storage, count, budgetBytes, frameTotal, maxCycleMs, maxExposureGapMs,
-      physicalFlightEnabled: false, georeferenced: false, physicalAccuracyVerified: false }
+      piHealth: monitor?.finish(count), physicalFlightEnabled: false, georeferenced: false, physicalAccuracyVerified: false }
     const index = JSON.stringify({ ...summary, frames }) + '\n'
     const indexBytes = Buffer.byteLength(index)
     if (indexBytes > storage.indexBytes) throw new RangeError('Series index exceeds budget')

@@ -64,9 +64,13 @@ export function piSnapshots(read: typeof observe, now: () => number) {
   }
 }
 
-export function startPiHealth() {
+function boardModel() {
   if (process.platform !== 'linux' || process.arch !== 'arm64' || process.getuid?.() === 0) invalid()
-  const model = piBoard(readFileSync('/proc/device-tree/model', 'utf8'))
+  return piBoard(readFileSync('/proc/device-tree/model', 'utf8'))
+}
+
+export function startPiHealth() {
+  const model = boardModel()
   const snapshots = piSnapshots(observe, () => performance.now())
   snapshots.sample('before')
   return {
@@ -76,4 +80,39 @@ export function startPiHealth() {
       return { kind: 'pi5-bench-snapshots-v1', model, kernel: release(), ...snapshots.finish() }
     },
   }
+}
+
+export function piSeriesMonitor(model: string, read: typeof observe, now: () => number) {
+  const start = now()
+  const samples: Array<ReturnType<typeof observe> & { sequence: number, elapsedMs: number }> = []
+  let stopped = false
+  function sample(sequence: number) {
+    if (stopped || sequence !== samples.length) invalid()
+    stopped = true
+    const reading = read()
+    const elapsedMs = now() - start
+    if (!Number.isFinite(elapsedMs) || elapsedMs < (samples.at(-1)?.elapsedMs ?? 0)) invalid()
+    if (reading.active.length || reading.unknownBits)
+      throw new Error('Pi series stopped at checkpoint ' + sequence + ' with firmware mask 0x' + reading.mask.toString(16))
+    samples.push({ sequence, elapsedMs, ...reading })
+    stopped = false
+  }
+  // Zero is the open camera immediately before the first trigger.
+  return {
+    sample,
+    finish(count: number) {
+      if (stopped || count < 2 || samples.length !== count + 1) invalid()
+      stopped = true
+      return {
+        kind: 'pi5-series-snapshots-v1', model, kernel: release(), samples,
+        reviewRequired: samples.some(s => s.mask !== 0),
+        lowestObservedVolts: Math.min(...samples.map(s => s.externalVolts)),
+        highestObservedCelsius: Math.max(...samples.map(s => s.socCelsius)),
+      }
+    },
+  }
+}
+
+export function startPiSeriesHealth() {
+  return piSeriesMonitor(boardModel(), observe, () => performance.now())
 }

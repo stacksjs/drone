@@ -141,6 +141,35 @@ byte counts and timings. A failure can leave individual frames or partial files.
 A shutter may have fired even when its frame was not saved. Investigate first,
 preserve the directory and never append or retry an ambiguous exposure.
 
+### Check Pi health with the camera running
+
+On a Pi 5 Model B with the [firmware utilities](https://www.raspberrypi.com/documentation/computers/os.html#vcgencmd)
+available to the regular user, include `--pi-health` in the series command.
+Use a fresh destination for each run.
+
+```sh
+./drone payloads:capture --driver imx500 --project "$PWD" --rectify "$HOME/lens.json" --series examples/survey-series.json --frames 3 --pi-health --output ../test-series-health
+```
+
+Checkpoint 0 samples the open camera before the first trigger. Each later
+checkpoint follows the matching synced frame while the camera is still
+open. The cycle and exposure gap budgets include the extra work between
+triggers. Use this measured configuration when comparing timing with the
+survey plan. The indexed `piHealth` section records elapsed times, firmware
+flags, observed supply voltage and SoC temperature. Preserve the index
+and the command output together.
+
+* Exit 0 means all requested frames completed with clear snapshots.
+* Exit 2 with a complete index means historical warnings require review.
+  A flag may predate this run. Check the initial snapshot.
+* An active warning or unknown bit stops acquisition and reports the
+  checkpoint and mask. A failed reading also stops acquisition. Both
+  exit 1 without a completed index. Preserve any frames already written.
+
+These discrete samples can miss transients. They cannot establish total
+power draw, battery endurance or safe flight. Measure input power
+separately with the full intended load.
+
 ## Timing and bounded protocol
 
 The dedicated `--payload` mode of `imx500_worker.py` uses version 1 NDJSON on local stdin/stdout.

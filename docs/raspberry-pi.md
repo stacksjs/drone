@@ -44,6 +44,10 @@ Keep the receipt with the OS image version, Drone commit, power supply,
 cooling and ambient conditions. Keep this record separate from the
 subsequent physical sensor and aircraft observations.
 
+With the camera installed and calibrated, repeat the
+[series check with Pi health enabled](payloads.md#check-pi-health-with-the-camera-running).
+Keep the camera load measurements separate from the synthetic farm bench.
+
 Before connecting an airframe, verify the source installation on the Pi with the checked-in
 fictional farm requests. Each collection writes a new private destination.
 

@@ -295,6 +295,7 @@ test('native Stacks payload commands discover the adapter bench and export ackno
     const exported = await cliCommand(['payloads:capture', '--output', join(directory, 'capture')]).withTimeout(60000)
     expect(exported.exitCode).toBe(0)
     expect(JSON.parse(await readFile(join(directory, 'capture/capture.json'), 'utf8')).camera.evidence).toBe('fixture')
+    expect((await cliCommand(['payloads:capture', '--pi-health', '--output', join(directory, 'invalid')]).withTimeout(60000)).exitCode).toBe(1)
     expect((await cliCommand(['payloads:capture', '--driver', 'other', '--output', join(directory, 'invalid')]).withTimeout(60000)).exitCode).toBe(1)
     expect((await cliCommand(['payloads:bench', '--scenario', 'other']).withTimeout(60000)).exitCode).toBe(1)
   }
@@ -374,6 +375,7 @@ test('physical correction checks lens evidence, mode, observations and device be
   expect(prepare).toThrow()
 })
 
+import { piReading, piSeriesMonitor } from '../../resources/functions/drone/agriculture/pi-health'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
 import { readdir } from 'node:fs/promises'
 
@@ -418,6 +420,32 @@ test('series rejects excessive counts and occupied paths before triggering and l
     expect(await readdir(stalled)).toEqual(['frame-001'])
     expect(triggers).toBe(3)
     expect(closes).toBe(4)
+
+    function instrument(masks: string[]) {
+      return piSeriesMonitor('fixture', () => piReading('throttled=0x' + masks.shift(), "temp=51.0'C", 'EXT5V_V volt(24)=5.02V'), () => performance.now())
+    }
+    for (const mask of ['1', '80000000', 'bad-status']) {
+      const before = triggers
+      const failed = join(root, 'failed-' + mask)
+      await expect(captureStillSeries(open(false), correction, failed, storage, 2, instrument(['0', mask]))).rejects.toThrow()
+      expect(triggers).toBe(before + 1)
+      expect(await readdir(failed)).toEqual(['frame-001'])
+    }
+    const before = triggers
+    await expect(captureStillSeries(open(false), correction, join(root, 'blocked'), storage, 2, instrument(['4']))).rejects.toThrow('checkpoint 0')
+    expect(triggers).toBe(before)
+    const completed = await captureStillSeries(open(false), correction, join(root, 'review'), storage, 2, instrument(['0', '10000', '10000']))
+    expect(completed.piHealth?.reviewRequired).toBe(true)
+    expect(completed.piHealth?.samples.map(sample => sample.sequence)).toEqual([0, 1, 2])
+    expect(JSON.parse(await readFile(completed.manifest, 'utf8')).piHealth).toEqual(completed.piHealth)
+    const delayed = instrument(['0', '0', '0'])
+    const sample = delayed.sample
+    delayed.sample = sequence => {
+      if (sequence === 1) Bun.sleepSync(110)
+      sample(sequence)
+    }
+    await expect(captureStillSeries(open(false), correction, join(root, 'slow-probe'), { ...storage, maxCycleMs: 100 }, 2, delayed)).rejects.toThrow('timing')
+    expect(triggers).toBe(before + 3)
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

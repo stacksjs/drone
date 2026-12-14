@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
@@ -56,6 +56,17 @@ export async function qualifyStillScout(installed: string, root: string) {
   const series = run('payloads:capture', '--driver', 'imx500', '--project', installed, '--output', 'series',
     '--rectify', lens, '--series', join(installed, 'examples/survey-series.json'), '--frames', '3')
   assert.equal(series.count, 3)
+  assert.equal(series.piHealth, undefined)
+  if (process.platform === 'linux' && !existsSync('/proc/device-tree/model')) {
+    const output = join(root, 'unsupported-board')
+    const rejected = spawnSync(join(installed, 'drone'), ['payloads:capture', '--driver', 'imx500', '--project', installed,
+      '--output', output, '--rectify', lens, '--series', join(installed, 'examples/survey-series.json'), '--frames', '3', '--pi-health'],
+    { cwd: root, timeout: 30000, encoding: 'utf8', env: { HOME: root, DRONE_CAMERA_PYTHON: join(root, 'no-worker') } })
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stderr, /device-tree\/model|Pi 5 health evidence unavailable/)
+    assert.equal(rejected.stdout, '')
+    assert.equal(existsSync(output), false)
+  }
   assert.equal(series.manifestSha256, pestHash(readFileSync(series.manifest)))
   const index = JSON.parse(readFileSync(series.manifest, 'utf8'))
   assert.equal(index.frames.length, 3)
