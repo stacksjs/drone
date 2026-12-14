@@ -3,8 +3,8 @@
 This personal bench package contains the standalone Drone CLI, its embedded Bun runtime,
 the project licence, build metadata and synthetic farm examples. It targets a 64-bit
 Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
-network, flight controller, camera or service startup for the checks below. It does not
-include the Stacks web application, camera acquisition tools or board firmware.
+network, flight controller, camera or service startup for the synthetic checks. It includes
+the optional IMX500 still worker. The web interface and board firmware are separate.
 
 ## Install under your account
 
@@ -37,6 +37,36 @@ are changed on your account.
 Change into the printed installation directory for later commands. The
 `trial` folder and `result.json` sit one level above it. In the examples
 below set `install_dir=$(dirname "$PWD")` while inside that directory.
+
+## Check one Pi AI Camera still on the bench
+
+Installation never opens the camera. For an optional physical test use a Pi 5 on
+64-bit Raspberry Pi OS, with propellers removed. Follow the [official AI Camera
+setup](https://www.raspberrypi.com/documentation/accessories/ai-camera.html)
+including firmware installation and reboot. The worker uses the system Python
+with Picamera2 and OpenCV. Check those imports and confirm exactly one IMX500
+appears before continuing.
+
+```sh
+/usr/bin/python3 -c 'import picamera2, cv2'
+rpicam-hello --list-cameras
+```
+
+Stop other camera users. Aim at a static test card. From inside the installed
+bundle run this once. Use a new output directory on each attempt.
+
+```sh
+sha256sum --strict --quiet -c SHA256SUMS &&
+  ./drone payloads:capture --driver imx500 --project "$PWD" --output "../first-still"
+```
+
+Require a successful exit, a readable 640 by 480 image in
+`../first-still/capture.jpg` and a matching SHA-256 in
+`../first-still/capture.json`. Keep both private. The manifest should show
+an unavailable pose and no georeferencing. A failed command can still mean the
+camera exposed a frame. Check diagnostics before attempting another capture.
+See [the capture protocol](payloads.md) for timing and calibration limits.
+This test does not establish mapping quality, animal detection or crop health.
 
 ## Budget a survey offline
 

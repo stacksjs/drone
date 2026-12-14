@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Exercise the transferred worker without loading vendor modules or opening a camera."""
+import os
+from pathlib import Path
+import runpy
+import sys
+import time
+from types import SimpleNamespace
+
+
+class Request:
+    def get_metadata(self):
+        return {"SensorTimestamp": time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 1000000,
+                "ExposureTime": 750}
+
+    def make_array(self, name):
+        assert name == "main"
+        return "test-frame"
+
+    def release(self):
+        pass
+
+
+class Camera:
+    @staticmethod
+    def global_camera_info():
+        return [{"Model": "imx500", "Num": i, "Id": f"fixture-{i}"}
+                for i in range(int(os.environ["FIXTURE_CAMERA_COUNT"]))]
+
+    def __init__(self, number):
+        assert number == 0
+
+    def create_preview_configuration(self, **kwargs):
+        return kwargs
+
+    def start(self, config, show_preview):
+        assert config["main"] == {"size": (640, 480), "format": "RGB888"} and not show_preview
+
+    def capture_request(self, wait):
+        assert wait == 0.25
+        time.sleep(.02)
+        return Request()
+
+    def cancel_all_and_flush(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def encode(ext, frame, params):
+    assert ext == ".jpg" and frame == "test-frame" and params == [1, 85]
+    return True, Path(__file__).with_name("green.jpg").read_bytes()
+
+
+assert sys.argv[1] == "-u" and sys.argv[3:5] == ["--payload", "--session"]
+sys.modules["picamera2"] = SimpleNamespace(Picamera2=Camera)
+sys.modules["cv2"] = SimpleNamespace(imencode=encode, IMWRITE_JPEG_QUALITY=1)
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")

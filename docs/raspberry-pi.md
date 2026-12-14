@@ -6,7 +6,7 @@ Track the first aircraft setup and measured bench results in the [commissioning 
 
 For a self-contained CLI trial, [install a private ARM64 bench bundle](farm-companion.md).
 Build on a trusted, clean Linux ARM64 checkout as a non-root user. Use the frozen
-dependencies and app setup below. The build host needs GNU tar, gzip and coreutils.
+dependencies and app setup below. The build host needs GNU tar, gzip, coreutils and /usr/bin/python3.
 
 ```sh
 set -eu
@@ -19,10 +19,10 @@ bun scripts/package-farm-companion.ts "$(git rev-parse HEAD)" "$build_dir/qualif
 The builder checks the executable against the qualification receipt, packages
 an explicit file list, extracts it outside the repository and verifies the installed
 CLI on synthetic examples through the generated installer. It also tests a
-damaged transfer. Copy the matching `.sh` and `.tar.gz` to the Pi and
+damaged transfer and the installed still worker with simulated vendor modules. Copy the matching `.sh` and `.tar.gz` to the Pi and
 supply the printed `installerSha256` independently. No deployment, autostart,
 web server, camera installation or hardware access occurs. CI rehearses this
-on Ubuntu ARM64. The source installation remains necessary for the web interface.
+on Ubuntu ARM64. For a separate physical [still capture](farm-companion.md#check-one-pi-ai-camera-still-on-the-bench), install the vendor packages on the Pi. The source installation remains necessary for the web interface.
 
 ## Source installation and hardware checks
 

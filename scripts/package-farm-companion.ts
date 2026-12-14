@@ -19,7 +19,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
   && qualification.bun === Bun.version && qualification.physicalFlightEnabled === false && qualification.binarySha256 === sha(binary))
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
-  'LICENSE.md', 'docs/farm-companion.md',
+  'LICENSE.md', 'docs/farm-companion.md', 'docs/payloads.md', 'docs/camera-tracking.md', 'resources/functions/drone/camera/imx500_worker.py',
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
@@ -84,6 +84,36 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  // Only vendor calls are simulated. Never put test modules or captures in the transfer.
+  const worker = 'resources/functions/drone/camera/imx500_worker.py'
+  assert.equal(sha(join(installed, worker)), sha(worker))
+  for (const count of [0, 2, 1]) {
+    const target = join(root, 'camera-test-' + count)
+    const attempt = spawnSync(join(installed, 'drone'), ['payloads:capture', '--driver', 'imx500', '--project', installed, '--output', target], {
+      cwd: home, encoding: 'utf8', timeout: 30000,
+      env: { HOME: home, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: String(count) },
+    })
+    if (attempt.error) throw attempt.error
+    if (count !== 1) {
+      assert.equal(attempt.status, 1)
+      assert.match(attempt.stderr, /Select exactly one connected IMX500/)
+      assert(!readdirSync(root).includes('camera-test-' + count))
+      continue
+    }
+    assert.equal(attempt.status, 0, attempt.stderr)
+    const receipt = JSON.parse(attempt.stdout)
+    const manifest = JSON.parse(readFileSync(join(target, 'capture.json'), 'utf8'))
+    assert.equal(receipt.sha256, sha('tests/fixtures/camera/green.jpg'))
+    assert.equal(manifest.sha256, sha(join(target, 'capture.jpg')))
+    assert.equal(manifest.sha256, receipt.sha256)
+    assert.equal(manifest.camera.deviceId, 'fixture-0')
+    assert.equal(manifest.exposureTimeUs, 750)
+    assert.equal(manifest.association.status, 'unavailable')
+    assert.equal(manifest.association.georeferenced, false)
+    assert.equal(manifest.physicalFlightEnabled, false)
+    assert.equal(lstatSync(target).mode & 0o777, 0o700)
+    for (const file of ['capture.jpg', 'capture.json']) assert.equal(lstatSync(join(target, file)).mode & 0o777, 0o600)
+  }
   const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map')], installed))
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)
