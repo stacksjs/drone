@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
+import { createSerialStream } from '../../resources/functions/drone/drivers/serial-stream'
 
 const heartbeat = (autopilot: number, sequence: number, system = 1) =>
   encodeFrame(0, Uint8Array.from([0, 0, 0, 0, 2, autopilot, 0, 4, 3]), sequence, system, 1)
@@ -23,6 +24,22 @@ function positionPayload(bootMs: number, north: number) {
   return payload
 }
 const position = (bootMs: number, north: number, sequence: number) => encodeFrame(32, positionPayload(bootMs, north), sequence, 1, 1)
+
+test('heartbeat expiry is terminal even before the next poll and duplicates cannot extend it', () => {
+  for (const delayed of [false, true]) {
+    let now = 0
+    const stream = createSerialStream({ driver: 'px4', now: () => now })
+    expect(stream.push(heartbeat(12, 1))).toBe(true)
+    now = 1500
+    expect(stream.push(heartbeat(12, 1))).toBe(true)
+    expect(stream.read()).toBeDefined()
+    now++
+    if (delayed) expect(stream.push(heartbeat(12, 2))).toBe(false)
+    expect(stream.read()).toBeUndefined()
+    expect(stream.push(heartbeat(12, 3))).toBe(false)
+    expect(stream.counters().heartbeats).toBe(1)
+  }
+})
 
 test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tty bytes with no outbound traffic and ends on detach', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-serial-test-'))
@@ -89,15 +106,23 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       await send(matched.subarray(7), battery(86, 6), position(0xfffffff0, 12, 7))
       const initial = await sample()
       expect(initial).toMatchObject({ batteryPercent: 86, position: { north: 12, east: 0, down: -2 }, positionHealthy: false })
-      await send(position(16, 18, 8))
-      expect(await sample()).toMatchObject({ position: { north: 18, east: 0, down: -2 }, positionHealthy: false })
+      await send(heartbeat(12, 8), position(16, 18, 8))
+      const wrapped = await sample()
+      expect(wrapped).toMatchObject({ position: { north: 18, east: 0, down: -2 }, positionHealthy: false })
       const signing = createMavlinkSigning({ key: new Uint8Array(32).fill(7), linkId: 1, timestamp: () => 10n })
       const signed = encodeFrameV2(32, positionPayload(22, 42), 9, 1, 1, signing)
-      await send(signed, position(16, 99, 10), position(12, 98, 11), position(20, NaN, 12), battery(2, 6))
-      expect(await sample()).toMatchObject({ receivedAtMs: initial.receivedAtMs, position: { north: 18, east: 0, down: -2 }, batteryPercent: 86 })
+      await send(heartbeat(12, 13), signed, position(16, 99, 10), position(12, 98, 11), position(20, NaN, 12), battery(2, 6))
+      expect(await sample()).toMatchObject({ receivedAtMs: wrapped.receivedAtMs, position: { north: 18, east: 0, down: -2 }, batteryPercent: 86 })
       expect(await peerCommand('quiet')).toBe('quiet')
       stop()
       expect(await exit()).toEqual({ code: 0, signal: null, error: '' })
+    })
+    expect(await peerCommand('restored')).toBe('restored')
+    await withReceiver(async ({ sample, exit }) => {
+      await send(heartbeat(12, 1), battery(67, 2), position(20, 3, 3))
+      expect(await sample()).toMatchObject({ batteryPercent: 67, positionHealthy: false })
+      await send(heartbeat(12, 1))
+      expect(await exit()).toMatchObject({ code: 1, signal: null, error: expect.stringContaining('Telemetry receiver unavailable') })
     })
     expect(await peerCommand('restored')).toBe('restored')
     await withReceiver(async ({ sample, exit }) => {

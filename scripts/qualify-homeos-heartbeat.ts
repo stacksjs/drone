@@ -4,9 +4,9 @@ import { once } from 'node:events'
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createMavlinkStreamDecoder, encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
+import { encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
-import { createDriverProtocol } from '../resources/functions/drone/drivers/protocol'
+import { createSerialStream } from '../resources/functions/drone/drivers/serial-stream'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 
 const compiler = process.env.HOME_COMPILER, zig = process.env.ZIG ?? 'zig'
@@ -47,37 +47,58 @@ async function probe(mode: 'silence' | 'identity') {
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(48)
+  const memory = Buffer.alloc(136)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   async function wait(label: string, ready: () => boolean) {
     const until = performance.now() + 5000
     while (performance.now() < until && child.exitCode === null && !child.signalCode) {
       if (fd === undefined && existsSync(file)) fd = openSync(file, 'r')
-      if (fd !== undefined && readSync(fd, memory, 0, 48, 0x1000000) === 48 && ready()) return
+      if (fd !== undefined && readSync(fd, memory, 0, memory.length, 0x1000000) === memory.length && ready()) return
       await Bun.sleep(5)
     }
     throw new Error(label + ' failed, report ' + memory.toString('hex'))
   }
   const payload = Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3)
-  const decoder = createMavlinkStreamDecoder()
-  let bytes = 0, now = 0, sequence = -1, accepted = 0
-  const protocol = createDriverProtocol({ kind: 'telemetry-only', driver: 'px4', systemId: 1, componentId: 1,
-    now: () => now, transmit() { throw new Error('Unexpected transmit') } })
+  let bytes = 0, now = 0, accepted = 0
+  const sampleTicks = new Map<number, number>()
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const battery = (value: number, sequence: number) => {
+    const data = Buffer.alloc(31)
+    data.writeInt8(value, 30)
+    return encodeFrameV2(1, data, sequence, 1, 1)
+  }
+  const position = (boot: number, sequence: number, vector: number[], version = 2) => {
+    const data = Buffer.alloc(28)
+    data.writeUInt32LE(boot)
+    vector.forEach((value, i) => data.writeFloatLE(value, 4 + 4 * i))
+    return (version === 2 ? encodeFrameV2 : encodeFrame)(32, data, sequence, 1, 1)
+  }
   async function send(chunk: Uint8Array) {
     bytes += chunk.length
     child.stdin.write(chunk)
     await wait('receive ' + bytes, () => field(8) === bytes)
     now++
-    for (const frame of decoder.push(chunk)) {
-      if (frame.id !== 0 || frame.sequence === sequence) continue
-      protocol.receive(frame)
-      if (protocol.snapshot().lastHeartbeatAtMs === now) {
-        sequence = frame.sequence
-        accepted++
-      }
+    const previous = stream.counters()
+    assert(stream.push(chunk))
+    const counts = stream.counters(), sample = stream.read()!
+    if (counts.heartbeats !== previous.heartbeats) sampleTicks.set(now, field(16))
+    if (counts.batteries !== previous.batteries) sampleTicks.set(now, field(64))
+    if (counts.positions !== previous.positions) sampleTicks.set(now, field(88))
+    assert.equal(field(128), Number.isFinite(sample.receivedAtMs) ? sampleTicks.get(sample.receivedAtMs) : 0)
+    assert.equal(sample.positionHealthy, false)
+    accepted = counts.heartbeats
+    assert.equal(field(48), (counts.batterySequence ?? -1) + 1)
+    assert.equal(field(72), counts.batteries)
+    if (counts.batteries) assert.equal(memory.readInt8(56), sample.batteryPercent)
+    assert.equal(field(96), counts.positions)
+    if (counts.positions) {
+      assert.equal(field(80), counts.lastFix)
+      const { position: p, velocity: v } = sample
+      assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
+        [p.north, p.east, p.down, v.north, v.east, v.down])
     }
     assert.equal(field(32), accepted)
-    assert.equal(field(24), sequence + 1)
+    assert.equal(field(24), (counts.heartbeatSequence ?? -1) + 1)
     assert.equal(field(0), accepted ? 2 : 1)
   }
   try {
@@ -97,6 +118,10 @@ async function probe(mode: 'silence' | 'identity') {
     maximum.set([0xFD, 255, 1])
     maximum.set(encodeFrame(0, payload, 8, 1, 1), 20)
     await send(maximum)
+    const vector = [12.5, -3, -2, 0.125, -0.5, 0.25]
+    await send(battery(90, 9))
+    await send(position(2, 10, vector))
+    assert.equal(field(96) + field(72), 0)
     assert.equal(accepted, 0)
     const first = encodeFrame(0, payload, 255, 1, 1)
     await send(first.subarray(0, 6))
@@ -109,27 +134,65 @@ async function probe(mode: 'silence' | 'identity') {
     const next = encodeFrameV2(0, payload, 0, 1, 1)
     await send(next)
     assert.equal(accepted, 2)
+    const second = field(16)
+    assert(second > initial)
+    await send(battery(86, 11))
+    const batteryAt = field(64)
+    assert(batteryAt > second)
+    await send(battery(2, 11))
+    await send(battery(101, 12))
+    await send(battery(-2, 13))
+    assert.equal(field(64), batteryAt)
+    await send(battery(-1, 14))
+    await send(battery(0, 15))
+    assert.equal(field(72), 3)
+    assert.equal(field(56), 0)
+    const firstFix = position(0xfffffff0, 16, vector, 1)
+    await send(firstFix.subarray(0, 13))
+    await send(firstFix.subarray(13))
+    const fixAt = field(88)
+    assert(fixAt > field(64))
+    await send(position(0xfffffff0, 17, [99]))
+    await send(position(0xffffffef, 18, [99]))
+    await send(position(0x7ffffff0, 19, [99]))
+    for (let i = 0; i < 6; i++) {
+      const invalid = vector.slice()
+      invalid[i] = i % 2 ? NaN : Infinity
+      await send(position(10, 20 + i, invalid))
+    }
+    assert.equal(field(88), fixAt)
+    await send(position(16, 26, [18, 0, -2]))
+    assert.equal(field(96), 2)
+    assert(field(88) > fixAt)
+    assert.equal(field(128), second)
+    const refresh = encodeFrameV2(0, payload, 27, 1, 1)
+    await send(refresh)
     const last = field(16)
-    assert(last > initial)
+    assert.equal(field(128), field(64))
+    await send(battery(73, 28))
+    assert.equal(field(128), field(88))
     if (mode === 'silence') {
       await Bun.sleep(300)
-      await send(next)
+      await send(refresh)
       assert.equal(field(16), last)
       await wait('heartbeat expiry', () => field(0) === 3)
+      assert.equal(field(128), 0)
       const elapsed = (field(40) - last) / 62500
       assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
       now += elapsed
-      protocol.tick()
-      assert(protocol.faulted)
-      console.log({ mode, bytes, accepted, elapsed })
+      assert.equal(stream.read(), undefined)
+      console.log({ mode, bytes, ...stream.counters(), elapsed })
     }
     else {
       const wrong = payload.slice()
       wrong[5] = 3
-      child.stdin.write(encodeFrameV2(0, wrong, 1, 1, 1))
+      const changed = encodeFrameV2(0, wrong, 1, 1, 1)
+      child.stdin.write(changed)
+      assert.equal(stream.push(changed), false)
       await wait('profile change', () => field(0) === 4)
       assert.equal(field(16), last)
-      assert.equal(field(32), 2)
+      assert.equal(field(32), 3)
+      assert.equal(field(128), 0)
       console.log({ mode, accepted })
     }
   }

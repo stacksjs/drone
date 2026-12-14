@@ -114,7 +114,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision c8d8b5c](https://github.com/home-lang/home-os/commit/c8d8b5cc39d08df5bd7a501a62adb1994e09b07d)
+[HomeOS revision 1a0fb3d](https://github.com/home-lang/home-os/commit/1a0fb3dc2cfe6a551e72de804fb3f5b2b4446b37)
 adds a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -130,28 +130,40 @@ HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
 
 The test assembles the existing virt boot entry and links the strictly
 checked Home receiver and architecture module. It sends MAVLink bytes
-to the emulated PL011, compares accepted heartbeat counts and sequence
-numbers against the Drone stream decoder and telemetry-only protocol,
+to the emulated PL011, compares the results with the same receive-only
+stream used by the Linux serial reader,
 and requires zero bytes returned on serial. The host reads a separate
 test page at guest address `0x41000000`. The first word reports waiting
 (1), matched (2), expired (3), changed profile (4) or receiver fault (5).
 The following five 64-bit words record consumed bytes, last accepted
-counter, sequence plus one, total acceptances and expiry counter.
+heartbeat counter, sequence plus one, heartbeat count and expiry counter.
+Offsets 48 through 79 store battery sequence plus one, percentage byte
+(255 means unavailable), receipt counter and count as 64-bit words.
+Offsets 80 through 103 store the last position boot time, receipt counter
+and count in the same format. Six little-endian Float32 values at 104
+give LOCAL_NED position in metres and velocity in metres per second.
+Down is positive. The fixture uses one fixed simulated local origin.
+Offset 128 holds the oldest of the three receipt counters, or zero
+while incomplete and after a terminal fault.
 
 The fixture selects PX4 multirotor system 1, component 1. It accepts
-unsigned heartbeats only. It ignores other sources and consecutive
-duplicate sequences, checks CRC and rejects signed envelopes without
+unsigned HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED. It ignores other
+sources and consecutive duplicate heartbeat or battery sequences,
+checks CRC and rejects signed envelopes without
 a verifier. It buffers at most 280 bytes and consumes complete declared
 envelopes. It does not implement Drone's damaged-length recovery.
 Each boot uses one virtual channel and a fixed 62.5 MHz virtual timer.
-Silence over 1,500 ms or a changed profile after matching ends the run.
+The checks include zero-tail restoration, out-of-range percentages,
+nonfinite vectors, repeated and regressing fix times, and unsigned
+32-bit boot-time wrap. A heartbeat gap over 1,500 ms or a changed
+profile after matching ends the run. Other messages cannot renew it.
 Neither source IDs nor CRC authenticate the aircraft.
 
 The host compiler reports an [allocator leak](https://github.com/home-lang/home/issues/1068)
 even for an empty kernel entry. The generated receiver passed both
 emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
-checks, battery and position reception, and the native app interface.
+checks, measured sensor reception and the native app interface.
 
 ## Optional flight-controller telemetry
 
@@ -174,7 +186,9 @@ physical flight commands.
    115200 baud, 8 data bits, no parity, one stop bit and no flow control. Select `--baud`
    to match a rate required by the endpoint. The receiver uses a read-only descriptor and sends no
    MAVLink bytes. It prints JSON once per second and reports the oldest component receipt time, or
-   `null` while a component is missing. A disconnect ends the session. After reconnecting the device,
+   `null` while a component is missing. A disconnect, changed profile or
+   heartbeat gap over 1,500 ms after matching ends the session. A repeated
+   heartbeat sequence does not renew it. After checking the device and link,
    run the command again to establish a new telemetry scope.
 
    Where a local router already owns the tty, use `./buddy telemetry:receive px4 --port 14551` with

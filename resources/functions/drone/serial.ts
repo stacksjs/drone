@@ -3,10 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpat
 import type { AutopilotSessionOptions } from './drivers/session'
 import type { AutopilotDriverId } from './drivers/profiles'
 import type { Telemetry } from './types'
-import { createAutopilotSession } from './drivers/session'
-import { createMavlinkSigning } from './drivers/signing'
-import { driverProfiles } from './drivers/profiles'
-import { createMavlinkStreamDecoder } from './mavlink'
+import { createSerialStream } from './drivers/serial-stream'
 
 export const telemetrySerialRates = [57600, 115200, 230400, 460800, 921600] as const
 
@@ -31,7 +28,7 @@ function terminalSettings(fd: number, args: string[]): string {
 /** Linux byte stream opened read-only. A lost device ends this session, even if its path reappears. */
 export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTelemetryReader {
   if (process.platform !== 'linux') throw new Error('Direct serial telemetry requires Linux')
-  const { device, driver, signing: signingOptions, systemId = 1, componentId = 1, now, baud = 115200 } = options
+  const { device, driver, baud = 115200 } = options
   if (!telemetrySerialRates.some(rate => rate === baud)) throw new RangeError('Unsupported serial baud rate')
   if (driver !== 'px4' && driver !== 'ardupilot') throw new TypeError('Unknown autopilot driver')
   if (typeof device !== 'string' || device.length > 512 || !/^\/dev\/[A-Za-z0-9_:@+.,/-]+$/.test(device) || device.split('/').some(part => part === '.' || part === '..')) throw new TypeError('Select an absolute Linux serial device under /dev')
@@ -40,28 +37,20 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   if (!path.startsWith('/dev/')) throw new Error('Serial device resolves outside /dev')
   const expected = lstatSync(path)
   if (!expected.isCharacterDevice()) throw new Error('Serial path is not a character device')
-  const signing = signingOptions ? createMavlinkSigning(signingOptions) : undefined
-  const decoder = createMavlinkStreamDecoder(signing)
-  const session = createAutopilotSession({ kind: 'telemetry-only', driver, systemId, componentId, now }, signing, {
-    available: () => false,
-    write() { throw new Error('Serial telemetry has no writable transport') },
-  })
-  const profile = driverProfiles[driver]
+  const stream = createSerialStream(options)
   const buffer = Buffer.alloc(4096)
   const flags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | constants.O_NOFOLLOW
   const settingsFd = openSync(path, flags)
   let readerFd: number | undefined
   let originalSettings: string | undefined
-  let matched = false, closed = false, lastFix: number | null = null
-  let heartbeatSequence: number | null = null, batterySequence: number | null = null
+  let closed = false
   let timer: ReturnType<typeof setInterval> | undefined
 
   function close() {
     if (closed) return
     closed = true
     clearInterval(timer)
-    decoder.reset()
-    session.close()
+    stream.close()
     try { if (originalSettings) terminalSettings(settingsFd, [originalSettings]) }
     finally {
       try { if (readerFd !== undefined) closeSync(readerFd) }
@@ -71,37 +60,12 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
 
   function poll() {
     try {
+      if (!stream.active()) { close(); return }
       // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
       for (let i = 0; i < 4; i++) {
         const count = readSync(readerFd!, buffer, 0, buffer.length, null)
         if (count === 0) { close(); return }
-        for (const frame of decoder.push(buffer.subarray(0, count))) {
-          if (frame.systemId !== systemId || frame.componentId !== componentId) continue
-          if (frame.id === 0) {
-            if (frame.payload[4] !== profile.vehicleType || frame.payload[5] !== profile.autopilotId) {
-              if (matched) { close(); return }
-              continue
-            }
-            if (frame.sequence === heartbeatSequence) continue
-            matched = session.receive(frame)
-            heartbeatSequence = frame.sequence
-          }
-          else if (matched && frame.id === 1) {
-            const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
-            if (frame.sequence === batterySequence || value < -1 || value > 100) continue
-            session.receive(frame)
-            batterySequence = frame.sequence
-          }
-          else if (matched && frame.id === 32) {
-            const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
-            const bootMs = payload.getUint32(0, true)
-            // Upstream fix time and local receipt serve different purposes. Keep unsigned wrap valid.
-            const advance = lastFix === null ? 1 : (bootMs - lastFix) >>> 0
-            if (advance === 0 || advance >= 0x80000000 || ![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(payload.getFloat32(offset, true)))) continue
-            session.receive(frame)
-            lastFix = bootMs
-          }
-        }
+        if (!stream.push(buffer.subarray(0, count))) { close(); return }
       }
     }
     catch (error) {
@@ -133,5 +97,5 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Serial opening and cleanup failed') }
     throw error
   }
-  return { device, read: session.read, close }
+  return { device, read: stream.read, close }
 }
