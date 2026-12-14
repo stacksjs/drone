@@ -1,9 +1,11 @@
-import { createHash } from 'node:crypto'
-import { compareScouting, scoutingWorksheet } from './scouting'
+import { countScouting } from './scouting-counts'
 
 export const harvestByteLimit = 1024 * 1024
 function invalid(): never { throw new TypeError('Invalid harvest evidence') }
-function hash(text: string) { return createHash('sha256').update(text).digest('hex') }
+async function hash(text: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+}
 function lines(text: string) {
   if (typeof text !== 'string' || text.length > harvestByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
   return text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
@@ -107,12 +109,16 @@ function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard']
   return { ...zone, bands: [...bands], reasons, moisture: candidate === 'ready' ? 'within' : candidate === 'hold' ? 'outside' : 'unknown', decision: reasons.length ? 'unknown' : candidate }
 }
 
-type Review = ReturnType<typeof reviewHarvest>
+function prediction(decision: string) {
+  return decision === 'ready' ? 'flagged' : decision === 'hold' ? 'clear' : 'unknown'
+}
+
+type Review = Awaited<ReturnType<typeof reviewHarvest>>
 
 /** Compare the frozen review to separately collected measurements and
  * later grower dispositions. Neither can change a zone decision. */
-export function validateHarvest(plan: string, report: Review, independent: string, dispositions?: string) {
-  const reference = reviewHarvest(plan, independent, report.asOfUtc)
+export async function validateHarvest(plan: string, report: Review, independent: string, dispositions?: string) {
+  const reference = await reviewHarvest(plan, independent, report.asOfUtc)
   if (reference.planSha256 !== report.planSha256 || reference.samplesSha256 === report.samplesSha256) invalid()
   const seen = new Set(report.zones.flatMap(zone => zone.samples.map(s => s.sample)))
   const outcomes = new Map<string, { grower: string, recordedUtc: string, disposition: 'harvested' | 'held' }>()
@@ -151,7 +157,7 @@ export function validateHarvest(plan: string, report: Review, independent: strin
         Math.abs(s.eastMm - sample.eastMm) <= s.errorMm + sample.errorMm
         && Math.abs(s.northMm - sample.northMm) <= s.errorMm + sample.errorMm)) invalid()
     }
-    const check = zone.moisture === 'unknown' ? 'unchecked' : zone.moisture === 'within' ? 'present' : 'absent'
+    const check: 'unchecked' | 'present' | 'absent' = zone.moisture === 'unknown' ? 'unchecked' : zone.moisture === 'within' ? 'present' : 'absent'
     const outcome = outcomes.get(zone.zone) ?? null
     return {
       zone: zone.zone, decision: original.decision, check, samples: zone.samples, bands: zone.bands,
@@ -160,7 +166,11 @@ export function validateHarvest(plan: string, report: Review, independent: strin
     }
   })
   const csv = ['checks-v1,' + report.surveySha256, 'sample,reference', ...zones.map(z => z.zone + ',' + z.check), ''].join('\n')
-  const comparison = compareScouting(report.survey, csv)
+  const comparison = {
+    version: 1, kind: 'scouting-sample-comparison', source: report.source, task: 'harvest-ready',
+    surveySha256: report.surveySha256, checksSha256: await hash(csv),
+    ...countScouting(new Map(zones.map(z => [z.zone, prediction(z.decision)])), new Map(zones.map(z => [z.zone, z.check]))),
+  }
   const { flagged, clear } = comparison
   function rate(count: number, total: number) { return { count, total, fraction: total ? count / total : null } }
   const comparable = zones.filter(zone => zone.dispositionAgrees !== null)
@@ -182,7 +192,7 @@ export function validateHarvest(plan: string, report: Review, independent: strin
     trial = { status, gates, labour, precommitmentVerified: false, timingVerified: false }
   }
   return {
-    independentSha256: reference.samplesSha256, dispositionSha256: dispositions === undefined ? null : hash(dispositions),
+    independentSha256: reference.samplesSha256, dispositionSha256: dispositions === undefined ? null : await hash(dispositions),
     closedUtc, zones, comparison, csv, trial, falseReady, missedReady, coverage,
     dispositionCoverage: rate(outcomes.size, zones.length),
     dispositionAgreement: rate(comparable.filter(z => z.dispositionAgrees).length, comparable.length),
@@ -191,11 +201,11 @@ export function validateHarvest(plan: string, report: Review, independent: strin
 }
 
 /** Historical, operator-declared whole-sample wet-basis measurements. No live harvest authorization. */
-export function reviewHarvest(plan: string, measurements: string, asOfUtc: string, reviews?: string) {
+export async function reviewHarvest(plan: string, measurements: string, asOfUtc: string, reviews?: string) {
   const { zones, standard, ...field } = parsePlan(plan)
   const asOf = utc(asOfUtc)
   if (asOf < standard.approvedUtc) invalid()
-  const planSha256 = hash(plan), samples = lines(measurements), samplesSha256 = hash(measurements)
+  const planSha256 = await hash(plan), samples = lines(measurements), samplesSha256 = await hash(measurements)
   if (samples[0] !== `moisture-v1,${planSha256}` || samples[1] !== 'sample,zone,eastMm,northMm,errorMm,collectedUtc,method,valueBp,errorBp') invalid()
   let latest = standard.approvedUtc
   const seen = new Set<string>()
@@ -226,15 +236,22 @@ export function reviewHarvest(plan: string, measurements: string, asOfUtc: strin
     }
   }
   const results = [...zones.values()].map(zone => classify(zone, standard, asOf))
-  const predictions = results.map(z => `${z.zone},${z.decision === 'ready' ? 'flagged' : z.decision === 'hold' ? 'clear' : 'unknown'}`)
-  const reviewSha256 = reviews === undefined ? null : hash(reviews)
+  const predictions = results.map(z => `${z.zone},${prediction(z.decision)}`)
+  const reviewSha256 = reviews === undefined ? null : await hash(reviews)
   // Bind the blind worksheet even when different visits have identical zone labels.
-  const surveyId = 'h-' + hash(JSON.stringify([planSha256, samplesSha256, reviewSha256, asOf])).slice(0, 62)
+  const surveyId = 'h-' + (await hash(JSON.stringify([planSha256, samplesSha256, reviewSha256, asOf]))).slice(0, 62)
   const survey = [`scouting-v1,${field.source},harvest-ready,${surveyId}`, 'sample,prediction', ...predictions, ''].join('\n')
-  const { surveySha256 } = scoutingWorksheet(survey).receipt
+  const surveySha256 = await hash(survey)
   return {
     version: 1, kind: 'harvest-moisture-review', ...field, standard, asOfUtc: asOf, planSha256, samplesSha256,
     reviewSha256, zones: results, survey, surveySha256,
     status: results.some(z => z.decision === 'unknown') ? 'partial' : 'reviewed', harvestAuthorized: false,
   }
+}
+
+export async function harvestAssessment(plan: string, samples: string, asOf: string, review?: string, independent?: string, outcomes?: string) {
+  if (outcomes !== undefined && independent === undefined) throw new TypeError('Independent samples required')
+  const { survey, ...report } = await reviewHarvest(plan, samples, asOf, review)
+  const validation = independent === undefined ? undefined : await validateHarvest(plan, { ...report, survey }, independent, outcomes)
+  return { report: { ...report, validation }, survey, plan, samples, review, independent, outcomes }
 }

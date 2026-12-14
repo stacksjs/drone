@@ -1,8 +1,8 @@
 import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
-import { harvestByteLimit } from '../../resources/functions/drone/agriculture/harvest'
-import { harvestAssessment, writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
+import { harvestAssessment, harvestByteLimit } from '../../resources/functions/drone/agriculture/harvest'
+import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
 export default defineCommand({
@@ -19,7 +19,7 @@ export default defineCommand({
     try {
       const read = (path: string) => readMissionFile(path, { maxBytes: harvestByteLimit, preserveBom: true })
       const optional = (path?: string) => path === undefined ? undefined : read(path)
-      const assessment = harvestAssessment(await read(plan), await read(samples), asOf, await optional(options.review),
+      const assessment = await harvestAssessment(await read(plan), await read(samples), asOf, await optional(options.review),
         await optional(options.independent), await optional(options.outcomes))
       const { survey, report } = assessment
       const bundle = options.field === undefined ? undefined : await writeHarvestField(options.field, assessment)

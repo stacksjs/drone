@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
-import { harvestAssessment, writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
+import { harvestAssessment, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
+import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
 const path = (name: string) => `examples/harvest/${name}.csv`
@@ -17,48 +17,48 @@ function withSamples(text: string) {
   return reviewHarvest(plan, text, asOf, review.replace(hash(samples), hash(text)))
 }
 
-test('review every declared zone and retain source measurements even when the grower reports hold', () => {
-  const result = reviewHarvest(plan, samples, asOf, review)
+test('review every declared zone and retain source measurements even when the grower reports hold', async () => {
+  const result = await reviewHarvest(plan, samples, asOf, review)
   expect(result.zones.map(z => z.decision)).toEqual(['ready', 'hold', 'unknown', 'unknown'])
   expect(result.zones[2]!.reasons).toEqual(['conflicting-samples'])
   expect(result.zones[3]!.reasons).toContain('unsampled')
   expect(result.zones[2]!.samples.map(s => s.valueBp)).toEqual([6800, 7300])
   expect(result.harvestAuthorized).toBe(false)
   expect(result.status).toBe('partial')
-  expect(reviewHarvest(plan, samples, asOf).zones.every(z => z.decision === 'unknown')).toBe(true)
-  expect(reviewHarvest(plan, samples, asOf, review.replace(',ready', ',hold')).zones[0]!.reasons).toEqual(['review-disagreement'])
-  expect(reviewHarvest(plan, samples, asOf, review.replace(',ready', ',defer')).zones[0]!.reasons).toEqual(['deferred'])
+  expect((await reviewHarvest(plan, samples, asOf)).zones.every(z => z.decision === 'unknown')).toBe(true)
+  expect((await reviewHarvest(plan, samples, asOf, review.replace(',ready', ',hold'))).zones[0]!.reasons).toEqual(['review-disagreement'])
+  expect((await reviewHarvest(plan, samples, asOf, review.replace(',ready', ',defer'))).zones[0]!.reasons).toEqual(['deferred'])
 })
 
-test('require the entire error interval inside the agreed band and every site within the age limit', () => {
-  expect(withSamples(samples.replace('6700', '6550')).zones[0]!.decision).toBe('ready')
-  expect(withSamples(samples.replace('6700', '6549')).zones[0]!.reasons).toContain('threshold-overlap')
-  expect(withSamples(samples.replace('6800', '6851')).zones[0]!.decision).toBe('unknown')
-  expect(withSamples(samples.replace(/^s2,.*\n/m, '')).zones[0]!.reasons).toContain('insufficient-sites')
-  expect(reviewHarvest(plan, samples, '2026-09-02T15:00:00Z', review).zones[0]!.decision).toBe('ready')
-  expect(reviewHarvest(plan, samples, '2026-09-02T15:00:01Z', review).zones[0]!.reasons).toEqual(['stale'])
-  expect(withSamples(samples.replace('7200', '6400')).zones[1]!.reasons).toContain('conflicting-samples')
+test('require the entire error interval inside the agreed band and every site within the age limit', async () => {
+  expect((await withSamples(samples.replace('6700', '6550'))).zones[0]!.decision).toBe('ready')
+  expect((await withSamples(samples.replace('6700', '6549'))).zones[0]!.reasons).toContain('threshold-overlap')
+  expect((await withSamples(samples.replace('6800', '6851'))).zones[0]!.decision).toBe('unknown')
+  expect((await withSamples(samples.replace(/^s2,.*\n/m, ''))).zones[0]!.reasons).toContain('insufficient-sites')
+  expect((await reviewHarvest(plan, samples, '2026-09-02T15:00:00Z', review)).zones[0]!.decision).toBe('ready')
+  expect((await reviewHarvest(plan, samples, '2026-09-02T15:00:01Z', review)).zones[0]!.reasons).toEqual(['stale'])
+  expect((await withSamples(samples.replace('7200', '6400'))).zones[1]!.reasons).toContain('conflicting-samples')
 })
 
-test('refuse mismatched plans, impossible dates, unverifiable site membership and duplicate evidence', () => {
+test('refuse mismatched plans, impossible dates, unverifiable site membership and duplicate evidence', async () => {
   for (const bad of [
     samples.replace('s2,', 's1,'), samples.replace('plot-01', 'plot-02'), samples.replace('plot-01', 'plot-77'),
     samples.replace('500010000', '500000500'), samples.replace('500010000,4100010000', '500031000,4100031000'),
     samples.replace('whole-plant', 'kernel'), samples.replace('6700,50', '9900,101'),
     samples.replace('2026-09-02', '2026-08-31'), samples.replace('2026-09-02', '2026-09-31'),
     samples.replace('09:00:00', '11:00:01'), samples.replace('6700', '6.7e3'),
-  ]) expect(() => withSamples(bad)).toThrow()
+  ]) await expect(withSamples(bad)).rejects.toThrow()
   for (const bad of [plan.replace('field-a', 'field-b'), plan.replace('rev-03', 'rev-04'), plan.replace('6500', '6400')])
-    expect(() => reviewHarvest(bad, samples, asOf, review)).toThrow()
+    await expect(reviewHarvest(bad, samples, asOf, review)).rejects.toThrow()
   for (const bad of [plan.replace('32611', '4326'), plan.replace('plot-02', 'plot-01'), plan.replace('500050000', '500050001'), plan.replace('6500', '6900')])
-    expect(() => reviewHarvest(bad, samples.replace(hash(plan), hash(bad)), asOf)).toThrow()
+    await expect(reviewHarvest(bad, samples.replace(hash(plan), hash(bad)), asOf)).rejects.toThrow()
   for (const bad of [review.replace('plot-02', 'plot-01'), review.replace('grower-a', 'grower-b'), review.replace('10:00:00', '09:24:59'), review.replace('10:00:00', '11:00:01')])
-    expect(() => reviewHarvest(plan, samples, asOf, bad)).toThrow()
-  expect(() => reviewHarvest(plan, samples.replace('6700', '6701'), asOf, review)).toThrow()
+    await expect(reviewHarvest(plan, samples, asOf, bad)).rejects.toThrow()
+  await expect(reviewHarvest(plan, samples.replace('6700', '6701'), asOf, review)).rejects.toThrow()
 })
 
-test('blind ground checks cannot transfer between evidence sets with identical readiness labels', () => {
-  const first = withSamples(samples), next = withSamples(samples.replace('6700', '6701'))
+test('blind ground checks cannot transfer between evidence sets with identical readiness labels', async () => {
+  const first = (await withSamples(samples)), next = (await withSamples(samples.replace('6700', '6701')))
   const checks = scoutingWorksheet(first.survey).csv.replace('plot-01,unchecked', 'plot-01,absent').replace('plot-02,unchecked', 'plot-02,present')
   expect(checks).not.toMatch(/flagged|clear|field-a|grower-a|whole-plant/)
   const result = compareScouting(first.survey, checks)
@@ -88,23 +88,23 @@ test('Buddy exports an exclusive private survey and keeps rejected inputs off di
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
 
-test('a fully reviewed visit can include both outcomes and empty evidence never establishes readiness', () => {
+test('a fully reviewed visit can include both outcomes and empty evidence never establishes readiness', async () => {
   const subset = plan.split('plot-03,')[0]!
   const observed = samples.split('s5,')[0]!.replace(hash(plan), hash(subset))
   const decisions = review.split('plot-03,')[0]!.replace(hash(samples), hash(observed))
-  const complete = reviewHarvest(subset, observed, asOf, decisions)
+  const complete = await reviewHarvest(subset, observed, asOf, decisions)
   expect(complete.status).toBe('reviewed')
   expect(complete.zones.map(z => z.decision)).toEqual(['ready', 'hold'])
   const blank = samples.split('s1,')[0]!
-  const empty = reviewHarvest(plan, blank, asOf, review.replace(hash(samples), hash(blank)))
+  const empty = await reviewHarvest(plan, blank, asOf, review.replace(hash(samples), hash(blank)))
   expect(empty.zones.every(z => z.decision === 'unknown' && z.reasons.includes('unsampled'))).toBe(true)
 })
 
 const independent = read('independent'), outcomes = read('outcomes')
 
-test('independent moisture and later dispositions measure different things without changing frozen decisions', () => {
-  const result = harvestAssessment(plan, samples, asOf, review, independent, outcomes)
-  expect(result.survey).toBe(reviewHarvest(plan, samples, asOf, review).survey)
+test('independent moisture and later dispositions measure different things without changing frozen decisions', async () => {
+  const result = await harvestAssessment(plan, samples, asOf, review, independent, outcomes)
+  expect(result.survey).toBe((await reviewHarvest(plan, samples, asOf, review)).survey)
   const trial = result.report.validation!
   expect(trial.csv).toBe(read('checks'))
   expect(trial.falseReady).toEqual({ count: 1, total: 1, fraction: 1 })
@@ -117,32 +117,32 @@ test('independent moisture and later dispositions measure different things witho
   expect(trial.growerAuthenticated || trial.independenceVerified || result.report.harvestAuthorized).toBe(false)
 })
 
-test('withhold rate denominators when independent measurements cannot resolve readiness', () => {
-  const trial = harvestAssessment(plan, samples, asOf, review, independent.replace('7200', '6900').replace('6700', '6999')).report.validation!
+test('withhold rate denominators when independent measurements cannot resolve readiness', async () => {
+  const trial = (await harvestAssessment(plan, samples, asOf, review, independent.replace('7200', '6900').replace('6700', '6999'))).report.validation!
   expect(trial.zones[0]!.reasons).toContain('threshold-overlap')
   expect(trial.zones[1]!.reasons).toContain('conflicting-samples')
   expect(trial.falseReady.fraction).toBeNull()
   expect(trial.missedReady.fraction).toBeNull()
   expect(trial.dispositionAgreement.fraction).toBeNull()
   expect(trial.coverage.fraction).toBe(0)
-  expect(harvestAssessment(plan, samples, '2026-09-03T11:00:00Z', review, independent).report.validation!.comparison.unchecked).toBe(4)
+  expect((await harvestAssessment(plan, samples, '2026-09-03T11:00:00Z', review, independent)).report.validation!.comparison.unchecked).toBe(4)
 })
 
-test('reject reused sites, copied IDs and dispositions for other visits, times or growers', () => {
+test('reject reused sites, copied IDs and dispositions for other visits, times or growers', async () => {
   for (const duplicate of [samples, independent.replace('i1,', 's6,'), independent.replace('500030000,4100010000', '500011000,4100011000')])
-    expect(() => harvestAssessment(plan, samples, asOf, review, duplicate)).toThrow()
+    await expect(harvestAssessment(plan, samples, asOf, review, duplicate)).rejects.toThrow()
   for (const bad of [
     outcomes.replace('399f46', '000000'), outcomes.replace('05ef3d', '000000'), outcomes.replace('grower-a', 'other'),
     outcomes.replace('plot-02', 'plot-01'), outcomes.replace('12:30:00', '10:59:59'), outcomes.replace('16:00:00', '18:00:01'),
     outcomes.replace('held', 'ready'), outcomes.replace('plot-01', 'unknown-zone'),
-  ]) expect(() => harvestAssessment(plan, samples, asOf, review, independent, bad)).toThrow()
-  expect(() => harvestAssessment(plan, samples, asOf, review, undefined, outcomes)).toThrow()
+  ]) await expect(harvestAssessment(plan, samples, asOf, review, independent, bad)).rejects.toThrow()
+  await expect(harvestAssessment(plan, samples, asOf, review, undefined, outcomes)).rejects.toThrow()
 })
 
 test('field maps retain zone bounds, dated sites, independent roles and a prediction-free survey key', async () => {
   const root = mkdtempSync(join(tmpdir(), 'harvest-map-')), target = join(root, 'review')
   try {
-    const assessment = harvestAssessment(plan, samples, asOf, review, independent, outcomes)
+    const assessment = await harvestAssessment(plan, samples, asOf, review, independent, outcomes)
     const result = await writeHarvestField(target, assessment)
     const file = (name: string) => readFileSync(join(target, name), 'utf8')
     expect(hash(file('manifest.json'))).toBe(result.manifestSha256)
@@ -170,33 +170,33 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
 
 const protocol = read('trial/plan'), observations = read('trial/samples'), signedReview = read('trial/review')
 const repeats = read('trial/independent'), work = read('trial/outcomes')
-function score(log?: string, reference = repeats) {
-  return harvestAssessment(protocol, observations, asOf, signedReview, reference, log).report.validation!.trial!
+async function score(log?: string, reference = repeats) {
+  return (await harvestAssessment(protocol, observations, asOf, signedReview, reference, log)).report.validation!.trial!
 }
 
-test('freeze trial criteria before sampling and compare whole-field person time including losses', () => {
-  expect(score(work)).toMatchObject({
+test('freeze trial criteria before sampling and compare whole-field person time including losses', async () => {
+  expect((await score(work))).toMatchObject({
     status: 'met', precommitmentVerified: false, timingVerified: false,
     labour: { baselineSeconds: 3600, assistedSeconds: 3000, savedSeconds: 600, savedFraction: 1 / 6 },
   })
-  expect(score(work.replace('3000', '3001'))).toMatchObject({ status: 'unmet', gates: { labour: false } })
-  expect(score(work.replace('3000', '3900')).labour?.savedSeconds).toBe(-300)
-  expect(score()).toMatchObject({ status: 'incomplete', gates: { labour: null, dispositions: null } })
-  expect(score(work.replace(/^plot-02.*\n/m, '')).status).toBe('incomplete')
+  expect((await score(work.replace('3000', '3001')))).toMatchObject({ status: 'unmet', gates: { labour: false } })
+  expect((await score(work.replace('3000', '3900'))).labour?.savedSeconds).toBe(-300)
+  expect((await score())).toMatchObject({ status: 'incomplete', gates: { labour: null, dispositions: null } })
+  expect((await score(work.replace(/^plot-02.*\n/m, ''))).status).toBe('incomplete')
   const outside = repeats.replace('6750', '7500').replace('6700', '7400')
-  expect(score(work.replace(hash(repeats), hash(outside)), outside)).toMatchObject({
+  expect((await score(work.replace(hash(repeats), hash(outside)), outside))).toMatchObject({
     status: 'unmet', gates: { falseReady: false, missedReady: null, coverage: true },
   })
-  expect(score(undefined, repeats.replace('6750', '6900'))).toMatchObject({ status: 'unmet', gates: { falseReady: null, coverage: false } })
-  expect(score(undefined, repeats.replace('7200', '6700').replace('7300', '6700')).gates.missedReady).toBe(false)
+  expect((await score(undefined, repeats.replace('6750', '6900')))).toMatchObject({ status: 'unmet', gates: { falseReady: null, coverage: false } })
+  expect((await score(undefined, repeats.replace('7200', '6700').replace('7300', '6700'))).gates.missedReady).toBe(false)
 })
 
-test('reject post-hoc criteria, mismatched methods, missing time and downgrade attempts', () => {
+test('reject post-hoc criteria, mismatched methods, missing time and downgrade attempts', async () => {
   for (const altered of [protocol.replace('manual,assisted', 'manual,manual'),
     protocol.replace('10000,600', '10001,600'), protocol.replace('harvest-v2', 'harvest-v1')])
-    expect(() => reviewHarvest(altered, observations.replace(hash(protocol), hash(altered)), asOf)).toThrow()
-  expect(() => reviewHarvest(protocol.replace(',600\n', ',599\n'), observations, asOf)).toThrow()
+    await expect(reviewHarvest(altered, observations.replace(hash(protocol), hash(altered)), asOf)).rejects.toThrow()
+  await expect(reviewHarvest(protocol.replace(',600\n', ',599\n'), observations, asOf)).rejects.toThrow()
   for (const bad of [work.replace('manual', 'other'), work.replace('3600', '0'), work.replace('3000', '-10'),
-    work.replace('disposition-v2', 'disposition-v1'), work.replace('assisted,3000\n', '')]) expect(() => score(bad)).toThrow()
-  expect(harvestAssessment(plan, samples, asOf, review, independent, outcomes).report.validation!.trial).toBeNull()
+    work.replace('disposition-v2', 'disposition-v1'), work.replace('assisted,3000\n', '')]) await expect(score(bad)).rejects.toThrow()
+  expect((await harvestAssessment(plan, samples, asOf, review, independent, outcomes)).report.validation!.trial).toBeNull()
 })

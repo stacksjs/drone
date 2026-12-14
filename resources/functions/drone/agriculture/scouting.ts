@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { countScouting } from './scouting-counts'
 
 export const scoutingByteLimit = 262144
 const tasks = ['pest', 'animal-presence', 'fence-damage', 'irrigation-need', 'harvest-ready'] as const
@@ -59,28 +60,8 @@ export function compareScouting(survey: string, checks: string) {
   const ground = lines(checks)
   if (ground[0] !== `checks-v1,${surveySha256}`) invalid()
   const truth = samples(ground, 'sample,reference', references)
-  if (truth.size !== observations.size) invalid()
-  const counts = {
-    flagged: { present: 0, absent: 0, unchecked: 0 },
-    clear: { present: 0, absent: 0, unchecked: 0 },
-    unknown: { present: 0, absent: 0, unchecked: 0 },
-  }
-  for (const [id, prediction] of observations) {
-    const reference = truth.get(id)
-    if (!reference) invalid()
-    counts[prediction][reference]++
-  }
-  const { flagged, clear, unknown } = counts
-  const flaggedChecked = flagged.present + flagged.absent
-  const clearChecked = clear.present + clear.absent
   return {
     version: 1, kind: 'scouting-sample-comparison', source, task,
-    surveySha256, checksSha256: digest(checks),
-    samples: observations.size, ...counts,
-    comparable: flaggedChecked + clearChecked,
-    bothGroupsChecked: flaggedChecked > 0 && clearChecked > 0,
-    misses: clear.present, falseAlarms: flagged.absent,
-    unchecked: flagged.unchecked + clear.unchecked + unknown.unchecked,
-    unknownCoverage: unknown.present + unknown.absent + unknown.unchecked,
+    surveySha256, checksSha256: digest(checks), ...countScouting(observations, truth),
   }
 }

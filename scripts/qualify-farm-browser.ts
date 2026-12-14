@@ -102,6 +102,45 @@ try {
   console.log('PASS parcel comparison, gap inspection, source photo, independent animal draft and reset')
   console.log('PASS band synchronization abort and missing parcel support on the rendered page')
 
+  assert(await navigate(cdp, new URL('/harvest', base).href), 'Harvest review must load')
+  const selectVisit = async (directory: string, wrong = false) => {
+    const files = await Promise.all(['plan', 'samples', 'review', 'independent', 'outcomes'].map(async name => {
+      const folder = wrong && name === 'samples' ? 'trial/' : directory
+      return [name + '.csv', await Bun.file('examples/harvest/' + folder + name + '.csv').text()]
+    }))
+    await cdp.evaluate(`(() => {
+      const input = document.querySelector('#harvest-files')
+      if (input.disabled) throw new Error('File selection disabled')
+      const transfer = new DataTransfer()
+      for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
+      input.files = transfer.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+  }
+  await setField('#harvest-time', '2026-09-02T11:00:00Z')
+  await selectVisit('')
+  await waitForText('[data-harvest-source]', 'synthetic / field-a / rev-03')
+  await waitForText('[data-harvest-checks]', 'False ready 1 of 1')
+  await waitForText('[data-harvest-checks]', 'Missed ready 1 of 1')
+  await waitForText('[data-harvest-zone]:nth-child(3)', 'conflicting samples')
+  await waitForText('[data-harvest-zone]:nth-child(3)', 'unknown')
+  await waitForText('[data-harvest-zone]:nth-child(3)', 'Action harvested')
+  await waitForText('[data-harvest-zone]:nth-child(4)', 'No original samples')
+  await checkPage()
+  await selectVisit('', true)
+  await waitForText('[data-harvest-error]', 'Review unavailable')
+  assert.equal(await visibleText('[data-harvest-zone]'), null)
+  await selectVisit('trial/')
+  await waitForText('[data-harvest-trial]', 'Trial criteria met')
+  await waitForText('[data-harvest-checks]', 'Labour saved 600 person-seconds')
+  assert.equal(await cdp.evaluate('document.querySelectorAll("[data-harvest-zone]").length'), 2)
+  await checkPage()
+  await setField('#harvest-time', '2026-09-02T12:00:00Z')
+  assert.equal(await visibleText('[data-harvest-trial]'), null)
+  await click(cdp, { selector: 'button', text: 'Clear harvest review' })
+  assert.equal(await cdp.evaluate('document.querySelector("#harvest-time").value'), '')
+  console.log('PASS harvest decisions, unknowns, evidence mismatch, paired labour and cutoff reset')
+
   assert(await navigate(cdp, new URL('/application', base).href), 'Application page must load')
   const modeledEmission = '[aria-labelledby=application-result] dd:first-of-type'
   const closure = '[aria-labelledby=application-closure] > p'

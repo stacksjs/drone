@@ -660,6 +660,31 @@ This produces one false ready and one missed ready. Of the unknown zones,
 one was ready on independent inspection and one remained unchecked. Keep
 these gaps in the trial report even when the comparison command succeeds.
 
+### Review a visit on a phone
+
+Open **Harvest review** from **Field observations** on the Stacks
+frontend over HTTPS or localhost. Use a trusted device and browser.
+The standalone companion package does not serve this page.
+
+1. Enter the original assessment time in UTC, including seconds and
+   the final `Z`. For either synthetic example use `2026-09-02T11:00:00Z`.
+2. Select `plan.csv` and `samples.csv` together. Include `review.csv`,
+   `independent.csv` and `outcomes.csv` in the same selection when available.
+   Use exact names and original bytes. Select only these source files from
+   the private field directory. Keep maps, the report and blind forms out
+   of this selection. Outcomes require independent measurements.
+3. Check the source, field, revision and visit. Read the dated measurements
+   and review for each zone. A later action can appear next to an unknown
+   decision. An independent measurement does not resolve that decision.
+   Compare the agreed limits and person-seconds with the trial result.
+4. Use **Clear harvest review** before sharing the device. A new selection
+   or cutoff clears the previous result. Reopen all files for each visit.
+
+The page recalculates from the selected files in memory using Web Crypto.
+It does not upload the CSVs or save a copy. The digests check consistency
+between files. They do not authenticate the source. Verify the original
+plan, timing and grower identity separately.
+
 ### Agree on a harvest trial before collecting evidence
 
 Use the [two-zone synthetic protocol](../examples/harvest/trial/plan.csv)

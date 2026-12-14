@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint } from '../mapping/utm'
-import { reviewHarvest, validateHarvest } from './harvest'
+import type { reviewHarvest, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
-type Zone = ReturnType<typeof reviewHarvest>['zones'][number]
+type Zone = Awaited<ReturnType<typeof reviewHarvest>>['zones'][number]
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 
 function rectangle(zone: Zone, crs: string) {
@@ -24,14 +24,7 @@ function rectangle(zone: Zone, crs: string) {
   return { type: 'Polygon', coordinates: [ring] }
 }
 
-export function harvestAssessment(plan: string, samples: string, asOf: string, review?: string, independent?: string, outcomes?: string) {
-  if (outcomes !== undefined && independent === undefined) throw new TypeError('Independent samples required')
-  const { survey, ...report } = reviewHarvest(plan, samples, asOf, review)
-  const validation = independent === undefined ? undefined : validateHarvest(plan, { ...report, survey }, independent, outcomes)
-  return { report: { ...report, validation }, survey, plan, samples, review, independent, outcomes }
-}
-
-export async function writeHarvestField(directory: string, assessment: ReturnType<typeof harvestAssessment>) {
+export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>) {
   const { report, plan, samples, review, independent, outcomes, survey } = assessment
   const { source, surveySha256, crs, validation } = report
   const layers = [], blind = [], sites = []

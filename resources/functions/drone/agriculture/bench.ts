@@ -9,7 +9,8 @@ import { analyzeCanopy } from './canopy'
 import { collectFarmingObservation, verifyFarmingCollection } from './farming-collection'
 import { planFarmingObservation } from './farming-plan'
 import { writeFencePhotos } from './fence-export'
-import { harvestAssessment, writeHarvestField } from './harvest-export'
+import { harvestAssessment } from './harvest'
+import { writeHarvestField } from './harvest-export'
 import { analyzeHerd } from './herd'
 import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
@@ -24,7 +25,7 @@ export async function runFarmBench(examples: string, directory: string) {
   const input = (path: string) => readMissionFile(join(examples, path), { maxBytes: 262144, preserveBom: true })
   const plan = await planFarmingObservation(await input('farming-plan.json'))
   requireCheck(plan.status === 'planned' && !plan.physicalFlightEnabled && plan.plan.survey.lanes.length === 5)
-  const harvest = harvestAssessment(await input('harvest/plan.csv'), await input('harvest/samples.csv'), '2026-09-02T11:00:00Z',
+  const harvest = await harvestAssessment(await input('harvest/plan.csv'), await input('harvest/samples.csv'), '2026-09-02T11:00:00Z',
     await input('harvest/review.csv'), await input('harvest/independent.csv'), await input('harvest/outcomes.csv'))
   const checks = compareScouting(harvest.survey, await input('harvest/checks.csv'))
   requireCheck(harvest.report.source === 'synthetic' && !harvest.report.harvestAuthorized && checks.falseAlarms === 1 && checks.misses === 1
