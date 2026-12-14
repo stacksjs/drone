@@ -789,6 +789,40 @@ where the introductory bullets give 0.70 and 0.10. The table reproduces the publ
 totals of 3.12 inches available, 1.56 inches at the example trigger and 1.08 inches depleted.
 The example threshold is specific to the exercise.
 
+#### Replay a year of soil moisture
+
+The [NOAA hourly files](https://www.ncei.noaa.gov/pub/data/uscrn/products/hourly02/2024/)
+provide real volumetric measurements. The [format guide](https://www.ncei.noaa.gov/pub/data/uscrn/products/hourly02/README.txt)
+defines columns 31 and 32 as hourly averages at 20 and 50 cm. Use the UTC hour ending
+time. The replay checks the two file digests, station IDs and every hour including leap day.
+If NOAA revises either file, investigate the change before updating the pinned hashes.
+
+```sh
+samples=$(mktemp -d)
+for station in IL_Champaign_9_SW KS_Oakley_19_SSW
+do
+  file="CRNH0203-2024-$station.txt"
+  curl -fsS "https://www.ncei.noaa.gov/pub/data/uscrn/products/hourly02/2024/$file" -o "$samples/$file" || exit 1
+done
+bun scripts/benchmark-uscrn.ts "$samples"
+```
+
+Only the times and water fractions come from the stations. Each hour is an independent
+software replay at one fictional cell with the example's two 300 mm layers, the second
+probe moved to 500 mm, a simulated ±1 percentage point error and a 54 mm trigger.
+The script checks both depletion bounds in tenths of a millimetre and each decision
+against a separate calculation. It omits missing readings (`-99.000`) without filling gaps.
+
+| Station | Review | Recheck | Below trigger | Unavailable |
+| --- | ---: | ---: | ---: | ---: |
+| Champaign | 0 | 0 | 4,790 | 3,994 |
+| Oakley | 6,896 | 1,807 | 0 | 81 |
+
+One Oakley hour had a shallow reading alone. The review withheld the estimate.
+These are repeated observations of two locations across all seasons. The stations supply
+no grower approval, site-specific trigger or irrigation outcome for this test. Never
+interpret the counts as watering days or accuracy on farms.
+
 ### Inspect a soil walk on the irrigation map
 
 After the scout returns, open **Irrigation review** from Field observations

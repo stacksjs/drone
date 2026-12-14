@@ -20,6 +20,7 @@
     "../scripts/qualify-homeos-heartbeat.ts",
     "../scripts/qualify-homeos-dtb.ts",
     "../scripts/benchmark-cofly.ts",
+    "../scripts/benchmark-uscrn.ts",
     "../scripts/benchmark-farm-memory.ts",
     "../scripts/qualify-arducopter.ts",
     "../scripts/replay-survey-camera.ts",
