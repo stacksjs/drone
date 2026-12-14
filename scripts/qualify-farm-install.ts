@@ -114,6 +114,23 @@ try {
   assert.equal(canopy.mapSha256, hash(canopyA))
   assert.equal(canopy.mapSha256, hash(canopyB))
   assert.equal(canopy.prescriptionCreated, false)
+  const soilArgs = ['farming:canopy', example('canopy/before.json'), '--soil-plan', example('canopy/soil-plan.json')]
+  const blindSoil = join(root, 'blind-soil')
+  const planned = run(false, ...soilArgs, '--walk', blindSoil)
+  assert.equal(planned.soil.status, 'planned')
+  const soilChecks = [...soilArgs, '--soil-checks', example('canopy/soil-checks.json'), '--walk']
+  const soilA = join(root, 'soil-source'), soilB = join(root, 'soil-compiled')
+  const soilResult = runExpecting(2, false, ...soilChecks, soilA)
+  assert.deepEqual(runExpecting(2, true, ...soilChecks, soilB), soilResult)
+  assert.equal(soilResult.soil.comparison.comparable, 4)
+  assert.equal(soilResult.soil.comparison.misses, 1)
+  assert.equal(soilResult.soil.comparison.falseAlarms, 1)
+  for (const folder of [soilA, soilB]) {
+    assert.equal(hash(join(folder, 'manifest.json')), soilResult.walk.manifestSha256)
+    for (const name of ['locations.geojson', 'soil.template.json'])
+      assert.equal(hash(join(blindSoil, 'blind', name)), hash(join(folder, 'blind', name)))
+    assert.deepEqual(JSON.parse(readFileSync(join(folder, 'soil.json'), 'utf8')), soilResult.soil)
+  }
   const walkInput = example('canopy/before.json')
   const walkA = join(root, 'walk-source'), walkB = join(root, 'walk-compiled')
   const walkReport = run(false, 'farming:canopy', walkInput, '--walk', walkA)

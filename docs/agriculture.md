@@ -398,6 +398,58 @@ patch covers 8 m². White rings on the SVG mark the strongest reading inside
 each patch where cell size permits. The optional `--map` destination must
 be unused. The compiled `drone` executable takes the same arguments.
 
+### Check thermal screening against soil moisture
+
+A walk to the warmest spots alone cannot reveal dry sites that the screen
+missed. Agree with the grower on a set of cells covering the field before
+reviewing images. Keep a dated copy of the [plan](../examples/canopy/soil-plan.json)
+and its SHA-256. The recorded approval time cannot prove prior agreement.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+p=examples/canopy
+./buddy farming:canopy "$p/before.json" --soil-plan "$p/soil-plan.json" --walk "$trial/first" > "$trial/plan.json"
+./buddy farming:canopy "$p/before.json" --soil-plan "$p/soil-plan.json" --soil-checks "$p/soil-checks.json" --walk "$trial/returned" > "$trial/result.json"
+```
+
+1. Use one WGS84 UTM grid and the exact visit ID, evidence class, grid
+   geometry and thermal thresholds. Choose 1 to 10,000 distinct indices
+   in row order, starting at zero in the northwest. Agree on the crop,
+   probe depth in millimetres, volumetric water threshold and maximum
+   measurement skew in milliseconds, up to one day. The fictional values
+   illustrate the file format only.
+2. Share only a copy of `first/blind` with the sampler. Open
+   `locations.geojson` in an offline GIS. Label points by index.
+   Record the [readings](../examples/canopy/soil-checks.json) in a copy
+   of `soil.template.json`. Retain both digests. Remove unvisited rows.
+   Record independent measured UTM coordinates, depth, probe and calibration
+   IDs, a unique reading ID, Unix milliseconds and absolute uncertainty
+   bounds. Keep original meter and calibration records privately.
+3. Use integer millionths of volumetric water content for `waterPpm`,
+   `errorPpm` and `thresholdPpm`. For example 0.15 m³/m³ is 150000.
+   A reading counts as below only when its entire interval lies below
+   the threshold. Equality at the lower endpoint counts as at or above.
+   Intervals crossing the threshold remain unchecked. The position bound
+   must fit strictly within the planned cell. Adding registration error
+   must still keep it inside for comparison. Both clock errors count
+   toward the permitted skew.
+4. Open `returned/soil.geojson` and inspect `reason`. Measured points
+   use probe coordinates. Unvisited points retain their planned centres.
+   In `soil.json`, `present` means below threshold at that depth and time.
+   `absent` means at or above. A warm cell is flagged. A cool or intermediate
+   cell is clear. Uncertain, missing or outside-reference thermal readings
+   are unknown. Thermal status and soil comparison status are separate.
+
+The example returns exit 2 on the second command. Four of seven sites
+are comparable, including one false alarm and one missed low reading.
+One site has no thermal support, one has a threshold overlap and one was
+not sampled. A comparison needs every planned site and both thermal groups
+to return `compared`. This describes coverage, even if predictions disagree.
+A partial comparison also returns exit 2. Invalid evidence returns 1.
+These measurements cannot establish irrigation need, timing or dose.
+No water is applied.
+
 ### Follow up a reported irrigation fault
 
 Run the first survey and take its inspection points on a field walk.

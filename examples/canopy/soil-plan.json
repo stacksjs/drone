@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "evidence": "synthetic",
+  "visitId": "service-before",
+  "crs": "EPSG:32611",
+  "westM": 500000,
+  "southM": 4100000,
+  "width": 4,
+  "height": 3,
+  "cellSizeM": 2,
+  "grower": "grower-a",
+  "crop": "corn",
+  "approvedAtMs": 1796637600000,
+  "depthMm": 200,
+  "thresholdPpm": 200000,
+  "maxSkewMs": 900000,
+  "coolBelow": 0.2,
+  "warmAbove": 0.8,
+  "indices": [0, 1, 2, 3, 4, 5, 8]
+}

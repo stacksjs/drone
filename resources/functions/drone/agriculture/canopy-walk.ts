@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint } from '../mapping/utm'
+import type { compareCanopySoil } from './canopy-soil'
 import type { analyzeCanopy } from './canopy'
 import { canopyByteLimit } from './canopy'
 
@@ -9,12 +10,12 @@ const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
 // An old repair site and a new thermal peak may share a location. Preserve
 // both identities and never attach a ground observation to a later peak.
-export async function writeCanopyWalk(directory: string, report: Report) {
+export async function writeCanopyWalk(directory: string, report: Report, soil?: ReturnType<typeof compareCanopySoil>) {
   const { visit, inspectionPoints, repeat } = report
   const { horizontalCrs } = visit.grid.reference
   const follow = repeat?.maintenance
   const previousSites = follow?.sites ?? []
-  if (!inspectionPoints.length && !previousSites.length) return null
+  if (!inspectionPoints.length && !previousSites.length && !soil) return null
   if (horizontalCrs.kind !== 'wgs84-utm' || inspectionPoints.length + previousSites.length > 10000) throw new RangeError('Unsupported field walk')
 
   function feature(point: Report['inspectionPoints'][number], source: Report['visit'], phase: 'current' | 'previous',
@@ -53,9 +54,41 @@ export async function writeCanopyWalk(directory: string, report: Report) {
     if (Buffer.byteLength(template) > canopyByteLimit) throw new RangeError('Field walk template exceeds maintenance limit')
     entries.push({ path: 'checks.template.json', contents: template })
   }
+  if (soil) {
+    if (soil.visitSha256 !== visit.sourceSha256) throw new TypeError('Unmatched soil visit')
+    const points = soil.sites.map(({ id, index, eastM, northM }) => ({
+      type: 'Feature', id, geometry: { type: 'Point', coordinates: utmPoint(horizontalCrs.id, eastM, northM) },
+      properties: { id, index, evidence: visit.evidence, depthMm: soil.depthMm, planSha256: soil.planSha256, visitSha256: soil.visitSha256 },
+    }))
+    const observed = soil.sites.map(({ reading, thermal, soil: result }, i) => {
+      const point = points[i]!
+      return {
+        ...point, geometry: reading ? { type: 'Point', coordinates: utmPoint(horizontalCrs.id, reading.eastM, reading.northM) } : point.geometry,
+        properties: {
+          ...point.properties, thermal, result, reason: reading?.reason ?? 'not-sampled', location: reading ? 'measured' : 'planned',
+          readingId: reading?.readingId ?? null, measuredAtMs: reading?.measuredAtMs ?? null, positionBoundM: reading?.positionBoundM ?? null,
+          waterPpm: reading?.waterPpm ?? null, errorPpm: reading?.errorPpm ?? null, thresholdPpm: soil.thresholdPpm,
+          irrigationNeedVerified: false,
+        },
+      }
+    })
+    const readings = soil.sites.map(({ index }) => ({
+      index, readingId: null, probeId: null, calibrationId: null, depthMm: null, eastM: null, northM: null,
+      positionBoundM: null, measuredAtMs: null, clockBoundMs: null, waterPpm: null, errorPpm: null,
+    }))
+    const template = JSON.stringify({ version: 1, planSha256: soil.planSha256, visitSha256: soil.visitSha256, readings }, null, 2) + '\n'
+    if (Buffer.byteLength(template) > canopyByteLimit) throw new RangeError('Soil template too large')
+    entries.push(
+      { path: 'blind/locations.geojson', contents: JSON.stringify({ type: 'FeatureCollection', features: points }) + '\n' },
+      { path: 'blind/soil.template.json', contents: template },
+      { path: 'soil.geojson', contents: JSON.stringify({ type: 'FeatureCollection', features: observed }) + '\n' },
+      { path: 'soil.json', contents: JSON.stringify(soil) + '\n' },
+    )
+  }
   const receipt = {
     kind: 'canopy-field-walk-v1', evidence: visit.evidence, status: report.status, visitSha256: visit.sourceSha256,
     previousSha256: repeat?.previous.sourceSha256 ?? null, maintenanceSha256: follow?.sourceSha256 ?? null,
+    soilStatus: soil?.status, soilPlanSha256: soil?.planSha256, soilMeasurementsSha256: soil?.measurementsSha256,
     currentPoints: inspectionPoints.length, previousSites: previousSites.length,
     irrigationNeedVerified: false, prescriptionCreated: false, repairVerified: false,
   }

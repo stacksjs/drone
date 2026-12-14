@@ -1,23 +1,9 @@
-import { createHash } from 'node:crypto'
 import { validateSurfaceReference } from '../volumes/validation'
 
-export const canopyByteLimit = 4 * 1024 * 1024
-function invalid(): never { throw new TypeError('Invalid canopy evidence') }
-function digest(input: string | Uint8Array) { return createHash('sha256').update(input).digest('hex') }
-function record(input: unknown, fields: string): Record<string, unknown> {
-  const names = fields.split(' ')
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== names.length || names.some(key => !Object.hasOwn(input, key))) invalid()
-  return input as Record<string, unknown>
-}
-function numeric(value: unknown, low: number, high: number, integer = false) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high || (integer && !Number.isSafeInteger(value))) invalid()
-  return value
-}
-function id(value: unknown) {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(value)) invalid()
-  return value
-}
-function time(value: unknown) { return numeric(value, 0, 8640000000000000, true) }
+import { canopyByteLimit, digest, id, invalid, numeric, record, time } from './canopy-input'
+
+export { canopyByteLimit }
+
 function probe(input: unknown) {
   const p = record(input, 'probeId measuredAtMs temperatureK boundK')
   return { probeId: id(p.probeId), at: time(p.measuredAtMs), k: numeric(p.temperatureK, 200, 400), error: numeric(p.boundK, 0, 50) }

@@ -171,3 +171,20 @@ These snapshots can miss short events. The recorded extrema cover only
 three readings. Measure supply current and voltage under the actual camera
 and compute load separately. Record cooling, mounting and ambient conditions.
 The check never certifies power delivery, camera readiness or flight.
+
+## Rehearse a blind soil comparison
+
+From the installed directory, use these synthetic files for the
+[soil comparison](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#check-thermal-screening-against-soil-moisture).
+
+```sh
+soil_dir=$(mktemp -d)
+p=examples/canopy
+./drone farming:canopy "$p/before.json" --soil-plan "$p/soil-plan.json" --walk "$soil_dir/first" > "$soil_dir/plan.json"
+./drone farming:canopy "$p/before.json" --soil-plan "$p/soil-plan.json" --soil-checks "$p/soil-checks.json" --walk "$soil_dir/returned" > "$soil_dir/result.json"
+```
+
+The second command returns 2 for incomplete coverage. Compare the blind
+points in `first/blind` with `returned/soil.geojson`. Four of seven sites
+are comparable. The example includes one false alarm and one missed low
+reading. No irrigation is prescribed or performed.
