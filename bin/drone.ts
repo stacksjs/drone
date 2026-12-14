@@ -97,6 +97,7 @@ import FarmingCollect from '../app/Commands/FarmingCollect'
 import FarmingTrial from '../app/Commands/FarmingTrial'
 import FarmingVerify from '../app/Commands/FarmingVerify'
 import FarmingCompare from '../app/Commands/FarmingCompare'
+import FarmingWorkspace from '../app/Commands/FarmingWorkspace'
 import FarmingWorksheet from '../app/Commands/FarmingWorksheet'
 import ApplicationPlan from '../app/Commands/ApplicationPlan'
 import ApplicationSimulate from '../app/Commands/ApplicationSimulate'
@@ -202,6 +203,7 @@ FarmingTrial(app)
 FarmingVerify(app)
 FarmingCompare(app)
 FarmingWorksheet(app)
+FarmingWorkspace(app)
 ApplicationPlan(app)
 ApplicationSimulate(app)
 ApplicationProcess(app)

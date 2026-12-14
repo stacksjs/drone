@@ -59,6 +59,16 @@ async function checkPage() {
 const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
 const practice = join(practiceRoot, 'participant')
 try {
+  if (process.env.DRONE_TEST_PACKAGED_UI === '1') {
+    assert(await navigate(cdp, base.href))
+    await waitForText('h1', 'Farm workspace')
+    await checkPage()
+    await click(cdp, { selector: 'a', text: 'Check pests or fence damage' })
+    await waitForText('h1', 'Check crops or fences')
+    await waitFor(() => cdp.evaluate('!!document.querySelector("#ground-files")'), 5000)
+    await checkPage()
+    console.log('PASS packaged farm home and navigation to blind ground checks')
+  }
   const returns = join(practiceRoot, 'returns')
   const observer = join(practiceRoot, 'observer.json')
   mkdirSync(join(returns, 'soil'), { recursive: true })

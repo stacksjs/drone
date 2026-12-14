@@ -1,3 +1,4 @@
+import { qualifyFarmWorkspace } from './qualify-farm-workspace'
 import { qualifySerialScout } from './qualify-serial-scout'
 import { qualifyStillScout } from './qualify-still-scout'
 import { boundedSurvey } from './scouting-alignment-fixture'
@@ -97,6 +98,7 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  const workspace = await qualifyFarmWorkspace(join(installed, 'drone'))
   const maps = join(root, 'landmark-maps'), scout = join(root, 'landmark-review')
   const mapped = JSON.parse(run('./drone', ['mapping:register', 'examples/registration/local-route.json',
     'examples/registration/local-campaign.json', maps], installed))
@@ -283,6 +285,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest, landmarkReview }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

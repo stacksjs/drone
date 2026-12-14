@@ -610,7 +610,7 @@ jobs:
       - run: cp .env.example .env
       - run: ./buddy key:generate
       - run: bun run simulate
-      - run: bun run runtime:cli
+      - run: bun run runtime:cli --farm-ui
       - name: Cross-check synthetic field collections and scouting results
         run: |
           set -eo pipefail
@@ -625,7 +625,7 @@ jobs:
         run: bun scripts/package-farm-companion.ts "$GITHUB_SHA" "$RUNNER_TEMP/farm-qualified.json" "$RUNNER_TEMP/companion"
   farm-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -646,6 +646,11 @@ jobs:
           curl --noproxy '*' --fail --silent --show-error --max-time 10 --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 45 \
             --output /dev/null http://localhost:3000/agriculture
           bun scripts/qualify-farm-browser.ts http://localhost:3000
+      - name: Verify the standalone farm interface without a source server
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          bun run runtime:cli --farm-ui
+          bun scripts/qualify-farm-workspace.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

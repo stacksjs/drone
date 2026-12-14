@@ -4,7 +4,7 @@ This personal bench package contains the standalone Drone CLI, its embedded Bun 
 the project licence, build metadata and synthetic farm examples. It targets a 64-bit
 Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
 network, flight controller, camera or service startup for the synthetic checks. It includes
-the optional IMX500 still worker. The web interface and board firmware are separate.
+the optional IMX500 still worker and the ten farm pages. Board firmware is separate.
 
 ## Install under your account
 
@@ -37,6 +37,50 @@ are changed on your account.
 Change into the printed installation directory for later commands. The
 `trial` folder and `result.json` sit one level above it. In the examples
 below set `install_dir=$(dirname "$PWD")` while inside that directory.
+
+## Open the farm workspace
+
+From the installed directory on a trusted computer, run the command below.
+No source checkout, browser extension or internet service is needed.
+
+```sh
+./drone farming:workspace
+```
+
+Open the printed URL in a browser on that computer. Keep the terminal open.
+Start with **Inspect mapping coverage** or **Compare crop survey results**.
+Those examples need no aircraft. The ground, herd and soil pages use files
+you select on the browser device. Use [the practice kit](#review-a-grower-walkthrough)
+for synthetic files. Save downloads before navigating away. Files stay on
+the browser device until you transfer them. Use the observer page separately
+from a participant. Close the tabs and press Ctrl+C when finished.
+
+The command starts a temporary server on 127.0.0.1 at an automatically
+assigned port. It serves only the packaged pages and their static assets.
+It provides no upload, telemetry, camera, aircraft or control API. Other
+users on the same computer could open the same blank pages. Keep the
+computer and browser profile private. External reference links need
+internet access. Starting a new session can change the port.
+
+### Use a laptop browser with Pi OS Lite
+
+If you already have [trusted SSH access to your Pi](https://www.raspberrypi.com/documentation/computers/remote-access.html),
+start the workspace on the Pi. The Pi's loopback URL cannot be opened
+directly on another computer. Use a second terminal on your laptop for
+[local SSH forwarding](https://man.openbsd.org/ssh.1#L). Replace the
+example port with the one printed on the Pi and substitute your own
+account and host. Keep both port numbers identical.
+
+```sh
+port=45678
+ssh -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$port:127.0.0.1:$port" user@pi-host
+```
+
+Open the exact printed URL on the laptop. Keep the SSH session open while
+using the pages. If that local port is occupied, restart the workspace on
+the Pi and use the new port in both places. Stop both commands after the
+session. This mode requires connectivity to the Pi throughout the visit.
+For a disconnected walk use a local build on the browser computer.
 
 ## Check one Pi AI Camera still on the bench
 
@@ -375,12 +419,25 @@ failed tasks. Rehearsals and grower observations remain separate.
 For [Aerial water review](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#observe-the-aerial-water-exercise)
 choose the five water tasks on the observer device. Review the resulting
 `grower-water-v1` report with the same command and no ground kit. The
-participant uses the simulator in the source frontend. Check the revision
+participant uses the simulator in the farm workspace. Check the revision
 against `build.json` before comparing results across devices.
 
 ### Verify browser downloads on an ARM64 build
 
-This developer check uses synthetic answers only. Start the local frontend
+This developer check uses synthetic answers only. To run Chrome against
+the compiled interface from the source checkout, use the following.
+
+```sh
+bun run runtime:cli --farm-ui
+bun scripts/qualify-farm-workspace.ts
+```
+
+The checker runs the executable from a private empty directory, tests
+the page and asset URLs, then exercises the browser and stops the server.
+Pass a new export directory and full build revision as the two optional
+arguments to retain the same rehearsal files described below.
+
+To test the development server instead, start the local frontend
 from a clean checkout, then use its URL and the same commit on both hosts.
 Choose a private parent for the new rehearsal directory.
 
@@ -603,7 +660,7 @@ For an independent rehearsal, use the same issued files and a fresh destination 
 
 After collection, the operator can also review the original plan and depth files in
 [the irrigation map](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#inspect-a-soil-walk-on-the-irrigation-map).
-This optional page requires the source frontend. The standalone CLI includes the same calculation.
+Choose **Review irrigation evidence** in the farm workspace. The CLI includes the same calculation.
 
 ## Rehearse a blind soil comparison
 

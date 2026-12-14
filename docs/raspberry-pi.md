@@ -11,7 +11,7 @@ dependencies and app setup below. The build host needs GNU tar, gzip, coreutils 
 ```sh
 set -eu
 build_dir=$(mktemp -d)
-bun run runtime:cli
+bun run runtime:cli --farm-ui
 bun scripts/qualify-farm-install.ts > "$build_dir/qualification.json"
 bun scripts/package-farm-companion.ts "$(git rev-parse HEAD)" "$build_dir/qualification.json" "$build_dir/transfer"
 ```
@@ -20,9 +20,10 @@ The builder checks the executable against the qualification receipt, packages
 an explicit file list, extracts it outside the repository and verifies the installed
 CLI on synthetic examples through the generated installer. It also tests a
 damaged transfer and the installed still worker with simulated vendor modules. Copy the matching `.sh` and `.tar.gz` to the Pi and
-supply the printed `installerSha256` independently. No deployment, autostart,
-web server, camera installation or hardware access occurs. CI rehearses this
-on Ubuntu ARM64. For a separate physical [still capture](farm-companion.md#check-one-pi-ai-camera-still-on-the-bench), install the vendor packages on the Pi. The source installation remains necessary for the web interface.
+supply the printed `installerSha256` independently. The build check starts and stops a local farm server. Installation on
+the Pi does not start it, install camera packages or access hardware. CI rehearses this
+on Ubuntu ARM64. For a separate physical [still capture](farm-companion.md#check-one-pi-ai-camera-still-on-the-bench), install the vendor packages on the Pi. Open the [packaged workspace](farm-companion.md#open-the-farm-workspace)
+locally or use a laptop over SSH with Pi OS Lite.
 
 ## Source installation and hardware checks
 

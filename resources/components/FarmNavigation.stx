@@ -1,0 +1,17 @@
+<template>
+  <header class="py-6 border-b border-neutral-700">
+    <nav aria-label="Farm workspace" class="flex flex-wrap gap-5 text-sm">
+      <a href="/" class="font-semibold text-emerald-200">Farm workspace</a>
+      <a href="/mapping">Mapping</a>
+      <a href="/agriculture">Crop survey</a>
+      <a href="/harvest">Harvest</a>
+      <a href="/irrigation">Irrigation</a>
+      <a href="/soil">Soil walk</a>
+      <a href="/ground">Ground checks</a>
+      <a href="/scouting">Scout review</a>
+      <a href="/herd">Herd count</a>
+      <a href="/application">Water simulation</a>
+      <a href="/trial">Observer</a>
+    </nav>
+  </header>
+</template>

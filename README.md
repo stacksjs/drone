@@ -328,6 +328,12 @@ Read the [runtime build and bench guide](docs/runtime.md) and [wire contract](do
 The standalone CLI uses the same native Stacks command definitions as Buddy. Runtime commands do
 not flash hardware; physical camera acquisition requires an explicit `--driver imx500`. Keep your Pi 5 for Stacks mission/camera logic; the Pico 2 is a separate bench board.
 
+For a standalone [farm workspace](docs/farm-companion.md#open-the-farm-workspace)
+build with `bun run runtime:cli --farm-ui`, then run
+`./storage/runtime-build/cli/drone farming:workspace`. Open the printed
+loopback URL. The included farm pages use the same stx components as
+the source application. Stop the local server with Ctrl+C.
+
 ## Runtime diagnostics and replay
 
 Issue #9 adds bounded private journals of the native host runtime, explicit loss accounting,
