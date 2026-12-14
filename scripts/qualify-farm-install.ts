@@ -218,7 +218,20 @@ try {
   for (const folder of [fenceA, fenceB]) {
     assert.equal(patrol.manifestSha256, hash(join(folder, 'manifest.json')))
     const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
-    assert.equal(manifest.files.length, 7)
+    assert.equal(manifest.files.length, 10)
+    const lines = JSON.parse(readFileSync(join(folder, 'intervals.geojson'), 'utf8'))
+    assert.equal(lines.surveySha256, patrol.surveySha256)
+    assert.equal(lines.features.length, 6)
+    const route = JSON.parse(readFileSync(join(folder, 'blind/locations.geojson'), 'utf8'))
+    assert.equal(route.features.length, 4)
+    assert.equal(route.features[3].properties.sample, 'span-04')
+    const worksheet = readFileSync(join(folder, 'blind/checks.csv'), 'utf8')
+    const checked = join(folder + '-returned.csv')
+    writeFileSync(checked, worksheet.replace('span-01,unchecked', 'span-01,present').replace('span-02,unchecked', 'span-02,absent'))
+    const result = run(folder === fenceA, 'farming:compare', join(folder, 'survey.csv'), checked)
+    assert.equal(result.flagged.present, 1)
+    assert.equal(result.clear.absent, 1)
+    assert.equal(result.unknown.unchecked, 2)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
   const harvestArgs = ['farming:harvest', example('harvest/plan.csv'), example('harvest/samples.csv'), '2026-09-02T11:00:00Z', '--review', example('harvest/review.csv'), '--survey']

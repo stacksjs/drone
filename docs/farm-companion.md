@@ -87,6 +87,12 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json --walk "$out/repeat" > "$out/follow-up.json" || test "$?" = 2
 ```
 
+For a fence walk, open a copy of `fence/intervals.geojson` in an offline
+GIS. Filter by `coverage` for flagged or unknown intervals. The 32 m
+example has 2 m of contrast loss and 9 m of unknown coverage. For an
+independent assessment copy only `fence/blind`. Its locations and blank
+worksheet cover all four sections without revealing the predictions.
+
 Open copies of `first/sites.geojson` and `repeat/sites.geojson` in an
 offline GIS. Filter by `phase` to see earlier checks at the same position
 as a new peak. Compare `first/checks.template.json` with the fictional

@@ -1,6 +1,7 @@
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { compareFence, fenceDecisions, fenceDigest } from './fence'
+import { fenceMaps } from './fence-map'
 
 type Inspection = ReturnType<typeof compareFence>
 type Decisions = ReturnType<typeof fenceDecisions>
@@ -58,6 +59,7 @@ export async function writeFenceReview(directory: string, route: string, prior: 
   const { report, summary, survey } = inspection
   const decisions = fenceDecisions(review, report)
   const entries = [
+    ...fenceMaps(inspection, decisions),
     { path: 'route.json', contents: route }, { path: 'reference.json', contents: prior }, { path: 'current.json', contents: today },
     { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: await sheet(inspection, decisions) },
     { path: 'report.json', contents: JSON.stringify({ ...report, decisions, reviewerAuthenticated: false }) + '\n' },

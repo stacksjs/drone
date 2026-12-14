@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareFence, fenceDecisions } from '../../resources/functions/drone/agriculture/fence'
 import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
+import { fenceMaps } from '../../resources/functions/drone/agriculture/fence-map'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
 const read = (name: string) => readFileSync('examples/fence/' + name + '.json', 'utf8')
@@ -106,7 +107,30 @@ test('exclusive bundle binds exact source bytes, visible image pairs, reviewer r
     expect(statSync(path).mode & 0o777).toBe(0o700)
     expect(digest(file('manifest.json'))).toBe(result.manifestSha256)
     const manifest = JSON.parse(file('manifest.json').toString())
-    expect(manifest.files).toHaveLength(7)
+    expect(manifest.files).toHaveLength(10)
+    const intervals = JSON.parse(file('intervals.geojson').toString())
+    expect(intervals.surveySha256).toBe(result.surveySha256)
+    expect(intervals.damageVerified).toBe(false)
+    expect(intervals.features).toHaveLength(6)
+    const loss = intervals.features[1]
+    expect(intervals.features[0].properties).toMatchObject({ runs: 2, state: 'stable', lengthMm: 6000, fromMm: null, toMm: null })
+    expect(intervals.features[0].geometry.type).toBe('MultiLineString')
+    expect(intervals.features[0].geometry.coordinates[1][0]).toEqual(loss.geometry.coordinates[1])
+    expect(loss.properties).toMatchObject({ segment: 'span-01', coverage: 'flagged', state: 'loss', fromMm: 3000, toMm: 5000, segmentDecision: 'visit' })
+    // Independent Proj4js 2.23.0 coordinates for EPSG:32611.
+    expect(loss.geometry.coordinates).toEqual([[-116.999966263, 37.046222476], [-116.999943771, 37.046222476]])
+    expect(intervals.features[0].geometry.coordinates[0].at(-1)).toEqual(loss.geometry.coordinates[0])
+    expect(intervals.features[4].properties).toMatchObject({ coverage: 'unknown', state: 'masked', segmentDecision: 'recapture' })
+    expect(intervals.features[5].properties).toMatchObject({ coverage: 'unknown', state: 'missing-current', segmentDecision: 'recapture' })
+    const key = file('blind/locations.geojson').toString()
+    expect(key).not.toMatch(/loss|flagged|clear|unknown|decision|masked|capture|review/i)
+    const blind = JSON.parse(key).features
+    expect(blind).toHaveLength(4)
+    for (const [i, feature] of blind.entries()) {
+      expect(feature.geometry.coordinates).toHaveLength(2)
+      expect(feature.properties).toEqual({ sample: 'span-0' + (i + 1), source: 'synthetic', surveySha256: result.surveySha256, lengthMm: 8000 })
+    }
+    expect(file('blind/checks.csv').toString()).toBe(scoutingWorksheet(file('survey.csv').toString()).csv)
     for (const entry of manifest.files) {
       expect(entry.sha256).toBe(digest(file(entry.path)))
       expect(entry.bytes).toBe(file(entry.path).length)
@@ -158,3 +182,45 @@ test('native patrol exit status distinguishes complete support with a flag from 
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('mixed loss retains separate unknown metres without revealing subsegments on the blind route', () => {
+  const inspection = compareFence(plan, prior, edit(today, pixels => { pixels[576 + 31] = 0 }), time)
+  const maps = fenceMaps(inspection, [])
+  const lines = JSON.parse(maps.find(file => file.path === 'intervals.geojson')!.contents).features
+  const totals = new Map<string, number>()
+  for (const { properties } of lines) {
+    const { coverage, lengthMm } = properties
+    totals.set(coverage, (totals.get(coverage) ?? 0) + lengthMm)
+    expect(properties.segmentDecision).toBeNull()
+  }
+  expect(totals.get('unknown')).toBe(10000)
+  expect(totals.get('flagged')).toBe(1000)
+  expect(totals.get('clear')).toBe(21000)
+  expect(lines[1].properties.state).toBe('short-loss')
+  expect(lines[2].properties.state).toBe('masked')
+  expect(lines[3].properties.state).toBe('loss')
+  const blind = JSON.parse(maps.find(file => file.path === 'blind/locations.geojson')!.contents)
+  expect(blind.features[0].geometry.coordinates).toEqual([lines[0].geometry.coordinates[0][0], lines[0].geometry.coordinates[1].at(-1)])
+})
+
+test('directed fence paths split at the date line and never connect unrelated sides of the world', () => {
+  const route = JSON.parse(plan)
+  route.crs = 'EPSG:32660'
+  route.segments.length = 1
+  for (const reverse of [false, true]) {
+    const a = [833970000, 0], b = [833990000, 0]
+    Object.assign(route.segments[0], { from: reverse ? b : a, to: reverse ? a : b })
+    const text = JSON.stringify(route), routeSha256 = digest(Buffer.from(text))
+    const blank = (visitId: string) => JSON.stringify({ visitId, routeSha256, views: [] })
+    const patrol = compareFence(text, blank('a'), blank('b'), time)
+    const maps = fenceMaps(patrol, [])
+    for (const file of maps.filter(item => item.path.endsWith('.geojson'))) {
+      const line = JSON.parse(file.contents).features[0].geometry
+      expect(line.type).toBe('MultiLineString')
+      expect(line.coordinates).toHaveLength(2)
+      expect(line.coordinates[0][1]).toEqual([reverse ? -180 : 180, 0])
+      expect(line.coordinates[1][0]).toEqual([reverse ? 180 : -180, 0])
+      for (const part of line.coordinates) expect(Math.abs(part[0][0] - part[1][0])).toBeLessThan(0.001)
+    }
+  }
+})

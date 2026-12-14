@@ -411,6 +411,27 @@ means every column could be assessed, even if the patrol flagged changes.
 Exit 1 indicates invalid input or failed publication. The compiled CLI
 accepts the same arguments with `drone` in place of `./buddy`.
 
+Open a private copy of `intervals.geojson` in an offline GIS. Style
+by `coverage` and inspect `state` for the reason. Each feature groups
+runs of one state on one segment. Separate runs remain disconnected.
+Use `lengthMm` for their combined length. For a single run, `fromMm`
+and `toMm` start at the segment's first endpoint. For multiple runs
+these fields are null. Read each offset in `report.json` instead.
+Coordinates interpolate the original strip column boundaries
+in UTM before conversion to WGS84. Lines crossing the date line are
+[split at the boundary](https://www.rfc-editor.org/rfc/rfc7946.html#section-3.1.9).
+Match `segment` to the original captures in `report.json`. A
+`segmentDecision` applies to the entire section and never changes a
+reading. Verify the zone, alignment and landmarks on site. The synthetic
+example is for rehearsal only.
+
+For a blind walk, give the independent scout a copy of only the
+`blind` folder. Label `locations.geojson` by `sample`. Each planned
+section appears once, including those without images. Record checks in
+the copied `checks.csv` by section. Leave a partially walked section
+unchecked unless damage was observed. The prediction map and image
+sheet stay with the reviewer until checks are complete.
+
 1. Freeze the directed route and its revision. Use the example's exact
    fields, `synthetic`, `benchmark` or `field` source, WGS84 UTM EPSG
    code and integer millimetres in easting, northing order. Use opaque
