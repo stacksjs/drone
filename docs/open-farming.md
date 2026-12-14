@@ -319,6 +319,56 @@ decision. Keep farm locations, imagery, participant details and ground records i
 private trial record. Use aggregate outcomes to compare cost per accepted hectare or checked
 fence length before specifying a fleet.
 
+## Compare scouting samples with ground checks
+
+Run the synthetic example locally with either entry point.
+
+```sh
+./buddy farming:compare examples/farming-scouting.csv examples/farming-checks.csv
+drone farming:compare examples/farming-scouting.csv examples/farming-checks.csv
+```
+
+Four of the six samples are comparable. One flagged sample was clear on the
+ground and one unflagged sample had the condition. A fifth sample had no
+usable aerial observation despite a positive ground check. The sixth was
+never checked. Review both gaps with the grower.
+
+For a trial, agree on one condition, sample unit and time window before
+scouting. For example, use one fence segment per sample and define what
+counts as damage. Include a representative selection of unflagged sites and
+areas with missing coverage. Keep the geographic key, dated imagery,
+measurements, acceptance criteria and grower decisions in private records.
+
+1. Freeze a [survey](../examples/farming-scouting.csv) before reviewing
+   ground results. Its first row contains `scouting-v1`, the declared source
+   (`synthetic`, `benchmark` or `field`), one task (`pest`, `animal-presence`,
+   `fence-damage`, `irrigation-need` or `harvest-ready`) and a unique visit ID.
+   After `sample,prediction`, use one row per sample with `flagged`, `clear`
+   or `unknown`. Reserve `clear` for observed samples. Use opaque visit and
+   sample IDs of up to 64 lowercase letters, digits or hyphens starting
+   with a letter.
+2. Record the exact survey file's SHA-256 using `shasum -a 256 survey.csv`.
+   Give an independent scout the sample locations and definition of the
+   condition. Withhold predictions until the checks are recorded.
+3. In the [checks file](../examples/farming-checks.csv), put `checks-v1,`
+   followed by the saved lowercase digest on the first line. After
+   `sample,reference`, include every sample once in any order. Use `present`,
+   `absent` or `unchecked` for an inconclusive or missing check. Both files
+   use plain ASCII with commas, no quotes or extra fields, up to 10,000
+   samples and 256 KiB each. Keep the original survey bytes unchanged.
+4. Run the comparison with the two private paths. Save the aggregate JSON
+   alongside the inputs. It includes both file digests and counts for all
+   nine prediction and reference combinations. `unchecked` and
+   `unknownCoverage` can overlap. `comparable` counts only checked flagged
+   and checked clear samples. `misses` and `falseAlarms` refer to those samples.
+
+Exit 2 preserves a report when either flagged or clear samples lack checks.
+Exit 1 indicates invalid inputs or an I/O failure. Exit 0 means both groups
+had at least one check. The digest catches accidental file mismatches.
+Source labels, independence and sample representativeness remain operator
+declarations. These counts alone cannot establish field accuracy, verify
+animal counts or map positions, or authorize treatment or harvest.
+
 ## Verify a retained synthetic collection
 
 Keep the attempt SHA-256 from the original collector's JSON delivery. Supply it

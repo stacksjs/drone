@@ -33,3 +33,6 @@
 *.wav  binary
 *.dmg  binary
 *.wasm binary
+
+# Keep the checked example survey digest stable across platforms.
+examples/farming-*.csv text eol=lf
