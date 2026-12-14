@@ -201,6 +201,49 @@ physical flight commands.
    mounting. Measure loaded voltage, current, thermal behavior and centre of gravity. Check the Pi's
    undervoltage/throttling diagnostics under CPU and camera load before considering flight.
 
+## Measure the receive-only serial link
+
+For [issue 112](https://github.com/stacksjs/drone/issues/112), keep propellers removed
+and record the exact board, firmware, USB identity and radio configuration privately.
+Use the Linux instructions above before taking measurements. Select a stable path and
+an unused private folder. The standalone Linux ARM64 companion can run the same
+command as `./drone` from its installed directory.
+
+```sh
+log_dir=$(mktemp -d)
+./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER --summary > "$log_dir/connected.jsonl"
+```
+
+Wait for a representative observation interval and stop with Ctrl+C. For a separate
+loss observation, use a new process and a different filename. Record whether the USB
+device disconnected or the sender stopped. A missing terminal receipt is incomplete
+evidence. Keep a record of the exit code. Do not upload raw telemetry or hardware IDs.
+
+Summary mode applies to direct serial only. The opening marker `serial-open-v1`
+identifies the selected driver. The final `serial-receipt-v1` records the driver,
+system and component IDs, baud, elapsed milliseconds, terminal reason and whether
+the original tty settings were read back successfully after restoration. It omits
+the device path and all coordinates. Unplugging can make restoration impossible.
+A transport end can mean EOF or a read error. Only an independent observation can
+identify a physical disconnect. A profile change and a heartbeat expiry have
+separate reasons. Start a fresh session after investigating any fault.
+
+For each of HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED, inspect the accepted
+count, first and last local receipt times, longest interval between accepted
+messages and age at termination. Times are monotonic milliseconds relative to
+the session start. All frames from one read share a receipt time. Mean Hz is
+one less than the count divided by elapsed seconds between first and last arrivals.
+It is null without two distinct receipt times. Check first arrival delay and final
+age separately because the mean excludes both. These measurements include host
+buffering and scheduling. They cannot establish sender frequency, upstream fix
+age, sensor accuracy or suitability for flight. SYS_STATUS can contain an unknown
+battery value. A position message cannot make physical position healthy.
+
+Exit 0 means a normal stop with all three rates measurable and settings restored.
+Exit 2 means a normal stop with at least one rate unavailable. Exit 1 indicates
+a failed session, including link loss or a failed restoration. No rate is treated
+as an acceptance threshold. This receiver never requests a stream or commands a vehicle.
+
 ## Wiring responsibilities
 
 - Battery XT60 feeds the supplied flight-controller power module and airframe power distribution.

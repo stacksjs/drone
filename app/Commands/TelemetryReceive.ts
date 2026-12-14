@@ -12,6 +12,7 @@ export default defineCommand({
   options: {
     '--port <port>': 'Loopback UDP port, defaults to 14551 (0 asks the OS to select a port)',
     '--serial <device>': 'Linux serial device under /dev, preferably a stable /dev/serial/by-id path',
+    '--summary': 'Output serial session markers and accepted rates without positions or device identity',
     '--baud <rate>': 'Serial baud rate, defaults to 115200',
   },
   async handle(options, driver) {
@@ -20,6 +21,7 @@ export default defineCommand({
     const interrupt = () => { stop.abort() }
     try {
       if (driver !== 'px4' && driver !== 'ardupilot') throw new Error('Select px4 or ardupilot')
+      if (options.summary && options.serial === undefined) throw new Error('Select a serial device for the session summary')
       if (options.serial !== undefined && options.port !== undefined || options.baud !== undefined && options.serial === undefined) throw new Error('Select either a serial device and optional baud rate or a loopback UDP port')
       if (options.baud !== undefined && !/^\d{1,6}$/.test(options.baud)) throw new Error('Invalid serial baud rate')
       const port = options.port ?? '14551'
@@ -31,18 +33,18 @@ export default defineCommand({
         : await createUdpAdapter({ kind: 'telemetry-only', driver, listenPort: Number(port) })
       if (stop.signal.aborted) return
       const source = 'device' in adapter ? adapter.device : `127.0.0.1:${adapter.localPort}`
-      await printAsync(`Receive-only ${driver} telemetry on ${source}`)
+      await printAsync(options.summary ? JSON.stringify({ kind: 'serial-open-v1', driver }) : `Receive-only ${driver} telemetry on ${source}`)
       while (!stop.signal.aborted) {
         await delay(1000, undefined, { signal: stop.signal })
         const sample = adapter.read()
         if (!sample) throw new Error('Telemetry receiver unavailable')
-        await printAsync(JSON.stringify(sample))
+        if (!options.summary) await printAsync(JSON.stringify(sample))
       }
     }
     catch (error) {
       if (stop.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : 'Telemetry receiver unavailable') }
+      try { await printErrorAsync(!options.summary && error instanceof Error ? error.message : 'Telemetry receiver unavailable') }
       catch { /* A closed error stream cannot deliver a diagnostic. */ }
     }
     finally {
@@ -51,6 +53,15 @@ export default defineCommand({
         process.exitCode = 1
         try { await printErrorAsync('Unable to restore the telemetry serial port settings') }
         catch { /* A closed error stream cannot deliver a diagnostic. */ }
+      }
+      if (options.summary && adapter && 'device' in adapter) {
+        try {
+          const receipt = adapter.report()
+          if (receipt.reason !== 'stopped' || !receipt.settingsRestored) process.exitCode = 1
+          else if (process.exitCode !== 1 && [receipt.heartbeat, receipt.sysStatus, receipt.localPositionNed].some(row => row.meanHz === null)) process.exitCode = 2
+          await printAsync(JSON.stringify(receipt))
+        }
+        catch { process.exitCode = 1 }
       }
       process.off('SIGINT', interrupt)
       process.off('SIGTERM', interrupt)

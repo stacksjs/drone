@@ -15,6 +15,7 @@ export interface SerialTelemetryOptions extends Omit<AutopilotSessionOptions, 'k
 
 export interface SerialTelemetryReader {
   readonly device: string
+  report(): ReturnType<ReturnType<typeof createSerialStream>['report']> & { baud: number, settingsRestored: boolean }
   read(): Telemetry | undefined
   close(): void
 }
@@ -43,15 +44,21 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   const settingsFd = openSync(path, flags)
   let readerFd: number | undefined
   let originalSettings: string | undefined
-  let closed = false
+  let closed = false, settingsRestored = false
   let timer: ReturnType<typeof setInterval> | undefined
 
-  function close() {
+  function close(reason: 'transport-ended' | 'stopped' = 'stopped') {
     if (closed) return
     closed = true
     clearInterval(timer)
-    stream.close()
-    try { if (originalSettings) terminalSettings(settingsFd, [originalSettings]) }
+    stream.close(reason)
+    try {
+      if (originalSettings) {
+        terminalSettings(settingsFd, [originalSettings])
+        settingsRestored = terminalSettings(settingsFd, ['-g']) === originalSettings
+        if (!settingsRestored) throw new Error('Serial settings differ after restoration')
+      }
+    }
     finally {
       try { if (readerFd !== undefined) closeSync(readerFd) }
       finally { closeSync(settingsFd) }
@@ -64,14 +71,14 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
       // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
       for (let i = 0; i < 4; i++) {
         const count = readSync(readerFd!, buffer, 0, buffer.length, null)
-        if (count === 0) { close(); return }
+        if (count === 0) { close('transport-ended'); return }
         if (!stream.push(buffer.subarray(0, count))) { close(); return }
       }
     }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'EAGAIN' || code === 'EWOULDBLOCK' || code === 'EINTR') return
-      try { close() }
+      try { close('transport-ended') }
       catch { /* Some detached endpoints cannot restore terminal settings. The descriptor is closed. */ }
     }
   }
@@ -97,5 +104,5 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Serial opening and cleanup failed') }
     throw error
   }
-  return { device, read: stream.read, close }
+  return { device, read: stream.read, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
 }

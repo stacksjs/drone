@@ -38,7 +38,43 @@ test('heartbeat expiry is terminal even before the next poll and duplicates cann
     expect(stream.read()).toBeUndefined()
     expect(stream.push(heartbeat(12, 3))).toBe(false)
     expect(stream.counters().heartbeats).toBe(1)
+    expect(stream.report().reason).toBe('heartbeat-expired')
   }
+})
+
+test('serial summary counts only accepted arrivals and freezes gaps and age on profile loss', () => {
+  let now = 500
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  expect(() => stream.report()).toThrow()
+  const send = (...frames: Uint8Array[]) => stream.push(Buffer.concat(frames))
+  send(heartbeat(12, 0, 2), position(15, 80, 1), battery(15, 2))
+  now += 100
+  send(heartbeat(12, 3), battery(-1, 4), position(20, 4, 5))
+  now += 200
+  send(position(20, 80, 6), heartbeat(12, 3), battery(80, 4), position(30, 8, 7))
+  now += 300
+  send(position(29, 88, 8), position(40, 9, 9), heartbeat(12, 10))
+  now += 250
+  expect(send(heartbeat(3, 11))).toBe(false)
+  now += 3000
+  stream.close()
+  const report = stream.report()
+  expect(report).toMatchObject({
+    durationMs: 850, reason: 'profile-changed', physicalCommands: false, positionHealthy: false,
+    heartbeat: { count: 2, meanHz: 2, maxGapMs: 500, finalAgeMs: 250 },
+    sysStatus: { count: 1, meanHz: null, maxGapMs: null, finalAgeMs: 750 },
+    localPositionNed: { count: 3, firstMs: 100, lastMs: 600, meanHz: 4, maxGapMs: 300, finalAgeMs: 250 },
+  })
+  expect(JSON.stringify(report)).not.toMatch(/batteryPercent|north|east|velocity|device|bootMs/)
+})
+
+test('an empty serial observation and batched frames have no measurable frequency', () => {
+  let clock = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => clock++ })
+  stream.push(Buffer.concat([heartbeat(12, 1), heartbeat(12, 2)]))
+  stream.close()
+  expect(stream.report().heartbeat).toMatchObject({ count: 2, meanHz: null, maxGapMs: 0 })
+  expect(stream.report().localPositionNed).toEqual({ count: 0, firstMs: null, lastMs: null, meanHz: null, maxGapMs: null, finalAgeMs: null })
 })
 
 test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tty bytes with no outbound traffic and ends on detach', async () => {
@@ -59,8 +95,9 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
   async function send(...chunks: Uint8Array[]) {
     expect(await peerCommand(`send ${Buffer.concat(chunks).toString('hex')}`)).toBe('sent')
   }
-  async function withReceiver(run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>) {
+  async function withReceiver(run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>, summary = false) {
     const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', '115200']
+    if (summary) stdinArgs.push('--summary')
     const command = process.env.DRONE_SERIAL_TEST_CLI
     const child = spawn(command ?? './buddy', stdinArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
     const exited = once(child, 'close')
@@ -75,7 +112,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       while (!ready) {
         const line = await output.next()
         if (line.done) throw new Error(`Receiver stopped before opening the tty. ${stderr}`)
-        ready = line.value === `Receive-only px4 telemetry on ${path}`
+        ready = summary ? line.value === JSON.stringify({ kind: 'serial-open-v1', driver: 'px4' }) : line.value === `Receive-only px4 telemetry on ${path}`
       }
       await run({
         stop() { child.kill('SIGTERM') },
@@ -125,11 +162,32 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await exit()).toMatchObject({ code: 1, signal: null, error: expect.stringContaining('Telemetry receiver unavailable') })
     })
     expect(await peerCommand('restored')).toBe('restored')
+    await withReceiver(async ({ stop, sample, exit }) => {
+      await send(heartbeat(12, 1), battery(65, 2), position(100, 17, 3))
+      await Bun.sleep(250)
+      await send(heartbeat(12, 4), battery(64, 5), position(120, 19, 6))
+      await Bun.sleep(250)
+      expect(await peerCommand('quiet')).toBe('quiet')
+      stop()
+      const report = await sample()
+      expect(report).toMatchObject({
+        kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 115200,
+        heartbeat: { count: 2, meanHz: expect.any(Number) }, sysStatus: { count: 2 }, localPositionNed: { count: 2 },
+      })
+      expect(JSON.stringify(report)).not.toContain(path)
+      expect(await exit()).toEqual({ code: 0, signal: null, error: '' })
+    }, true)
+    expect(await peerCommand('restored')).toBe('restored')
+    await withReceiver(async ({ stop, sample, exit }) => {
+      stop()
+      expect(await sample()).toMatchObject({ reason: 'stopped', settingsRestored: true, heartbeat: { count: 0 } })
+      expect(await exit()).toMatchObject({ code: 2, signal: null })
+    }, true)
     await withReceiver(async ({ sample, exit }) => {
-      expect(await sample()).toMatchObject({ receivedAtMs: null, positionHealthy: false })
       expect(await peerCommand('detach')).toBe('detached')
+      expect(await sample()).toMatchObject({ reason: 'transport-ended', settingsRestored: false })
       expect(await exit()).toMatchObject({ code: 1, signal: null, error: expect.stringContaining('Telemetry receiver unavailable') })
-    })
+    }, true)
   }
   finally {
     clearTimeout(deadline)
