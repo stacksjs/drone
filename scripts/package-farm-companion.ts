@@ -101,6 +101,15 @@ try {
   const phone = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
     '1796631300000', join(root, 'phone-check'), '--view', 'examples/herd/view.json', '--reference', 'examples/herd/marks.json'], installed))
   assert.deepEqual(phone.comparison.scores, audit.comparison.scores)
+  const review = join(root, 'root-zone')
+  const soil = spawnSync('./drone', ['farming:roots', 'examples/roots/plan.json', review, '--checks', 'examples/roots/checks',
+    '--as-of', '1796641500000'], { cwd: installed, encoding: 'utf8', timeout: 30000 })
+  if (soil.error) throw soil.error
+  assert.equal(soil.status, 2, soil.stderr)
+  const report = JSON.parse(readFileSync(join(review, 'review.json'), 'utf8'))
+  assert.equal(report.prescriptionCreated, false)
+  assert.deepEqual(report.sites.map((site: { decision: string }) => site.decision),
+    ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   const result = install.stdout
   assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const damaged = join(scratch, 'damaged transfer')

@@ -240,7 +240,7 @@ The check never certifies power delivery, camera readiness or flight.
 
 ## Collect a root-zone profile
 
-Run this synthetic [root-zone review](agriculture.md#review-root-zone-water-depletion-on-foot)
+Run this synthetic [root-zone review](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#review-root-zone-water-depletion-on-foot)
 in the installed directory. Expect exit 2 with one point to review and two unresolved.
 
 ```sh
