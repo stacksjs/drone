@@ -1,6 +1,7 @@
 import { validateSurfaceReference } from '../volumes/validation'
 
-import { canopyByteLimit, digest, id, invalid, numeric, record, time } from './canopy-input'
+import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
+import { digest } from './canopy-digest'
 
 export { canopyByteLimit }
 

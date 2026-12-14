@@ -1,7 +1,5 @@
-import { createHash } from 'node:crypto'
 export const canopyByteLimit = 4 * 1024 * 1024
 export function invalid(): never { throw new TypeError('Invalid canopy evidence') }
-export function digest(input: string | Uint8Array) { return createHash('sha256').update(input).digest('hex') }
 export function record(input: unknown, fields: string): Record<string, unknown> {
   const names = fields.split(' ')
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== names.length || names.some(key => !Object.hasOwn(input, key))) invalid()

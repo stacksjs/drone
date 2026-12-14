@@ -450,6 +450,36 @@ A partial comparison also returns exit 2. Invalid evidence returns 1.
 These measurements cannot establish irrigation need, timing or dose.
 No water is applied.
 
+### Collect soil readings on a phone
+
+On the Stacks frontend, open **Field observations** then **Soil walk**
+before leaving coverage. The CLI package produces the walk files. The
+web page needs its own frontend. Keep the loaded tab open while offline.
+A refresh requires access to the frontend again.
+
+1. Give the sampler only the copied `blind` directory. Use the GeoJSON in
+   an offline GIS. On the phone select `soil-walk.json`. Check the evidence
+   class, visit ID, UTM zone and sampling depth against the agreed plan.
+   The roster omits thermal labels, cutoffs and the grower ID.
+2. Choose an unrecorded cell. Read the actual probe position and bounds
+   independently. Use the same projected grid and enter depth in millimetres.
+   Use UTC such as `2026-12-07T10:00:00Z`, optionally with three fractional
+   digits before Z. Enter clock uncertainty in milliseconds.
+3. Enter the meter value as a percentage with a decimal point and at most
+   four decimal places. For a water fraction of 0.145 and absolute error
+   0.01 enter `14.5` and `1`. The export stores 145000 and 10000 in
+   millionths. Check the recorded ID and value. Remove and re-enter an
+   incorrect reading. A rejected entry does not replace a recorded one.
+4. Download the recorded readings after each stop. Only committed rows
+   are saved. Clearing, refreshing or closing the tab loses any unsaved
+   work. To resume, select the roster and the most recent download
+   together. The page checks both digests and revalidates each row.
+   Keep files private and delete superseded copies when appropriate.
+5. Return the last download as `--soil-checks` to the operator with the
+   original plan and visit. The CLI checks registration, timing, thermal
+   support and thresholds. The phone cannot verify the identity of the
+   sampler or the authenticity of supplied files.
+
 ### Follow up a reported irrigation fault
 
 Run the first survey and take its inspection points on a field walk.

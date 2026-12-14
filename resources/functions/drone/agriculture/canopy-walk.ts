@@ -56,6 +56,12 @@ export async function writeCanopyWalk(directory: string, report: Report, soil?: 
   }
   if (soil) {
     if (soil.visitSha256 !== visit.sourceSha256) throw new TypeError('Unmatched soil visit')
+    const { westM, southM, cellSizeM, width, height } = visit.grid
+    const roster = {
+      version: 1, evidence: visit.evidence, visitId: visit.visitId, crs: horizontalCrs.id,
+      planSha256: soil.planSha256, visitSha256: soil.visitSha256, approvedAtMs: soil.approvedAtMs,
+      westM, southM, cellSizeM, width, height, depthMm: soil.depthMm, indices: soil.sites.map(site => site.index),
+    }
     const points = soil.sites.map(({ id, index, eastM, northM }) => ({
       type: 'Feature', id, geometry: { type: 'Point', coordinates: utmPoint(horizontalCrs.id, eastM, northM) },
       properties: { id, index, evidence: visit.evidence, depthMm: soil.depthMm, planSha256: soil.planSha256, visitSha256: soil.visitSha256 },
@@ -79,6 +85,7 @@ export async function writeCanopyWalk(directory: string, report: Report, soil?: 
     const template = JSON.stringify({ version: 1, planSha256: soil.planSha256, visitSha256: soil.visitSha256, readings }, null, 2) + '\n'
     if (Buffer.byteLength(template) > canopyByteLimit) throw new RangeError('Soil template too large')
     entries.push(
+      { path: 'blind/soil-walk.json', contents: JSON.stringify(roster) + '\n' },
       { path: 'blind/locations.geojson', contents: JSON.stringify({ type: 'FeatureCollection', features: points }) + '\n' },
       { path: 'blind/soil.template.json', contents: template },
       { path: 'soil.geojson', contents: JSON.stringify({ type: 'FeatureCollection', features: observed }) + '\n' },

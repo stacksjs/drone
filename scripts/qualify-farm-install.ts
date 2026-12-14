@@ -127,7 +127,7 @@ try {
   assert.equal(soilResult.soil.comparison.falseAlarms, 1)
   for (const folder of [soilA, soilB]) {
     assert.equal(hash(join(folder, 'manifest.json')), soilResult.walk.manifestSha256)
-    for (const name of ['locations.geojson', 'soil.template.json'])
+    for (const name of ['locations.geojson', 'soil.template.json', 'soil-walk.json'])
       assert.equal(hash(join(blindSoil, 'blind', name)), hash(join(folder, 'blind', name)))
     assert.deepEqual(JSON.parse(readFileSync(join(folder, 'soil.json'), 'utf8')), soilResult.soil)
   }

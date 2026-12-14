@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 
@@ -140,6 +144,70 @@ try {
   await click(cdp, { selector: 'button', text: 'Clear harvest review' })
   assert.equal(await cdp.evaluate('document.querySelector("#harvest-time").value'), '')
   console.log('PASS harvest decisions, unknowns, evidence mismatch, paired labour and cutoff reset')
+
+  assert(await navigate(cdp, new URL('/soil', base).href), 'Soil walk must load')
+  const soilRoot = mkdtempSync(join(tmpdir(), 'blind-soil-'))
+  try {
+    const command = ['farming:canopy', 'examples/canopy/before.json', '--soil-plan', 'examples/canopy/soil-plan.json']
+    const walk = join(soilRoot, 'walk')
+    const setup = spawnSync('./buddy', [...command, '--walk', walk], { encoding: 'utf8' })
+    assert.equal(setup.status, 0, setup.stderr)
+    const roster = readFileSync(join(walk, 'blind/soil-walk.json'), 'utf8')
+    assert.doesNotMatch(roster, /threshold|thermal|warm|cool|waterPpm/)
+    async function openRoster(saved?: string) {
+      await cdp.evaluate(`(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([${JSON.stringify(roster)}], 'soil-walk.json'))
+        const saved = ${JSON.stringify(saved ?? '')}
+        if (saved) transfer.items.add(new File([saved], 'saved.json'))
+        const input = document.querySelector('#soil-files')
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: soilRoot })
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await openRoster()
+    await waitForText('[data-soil-progress]', '0 of 7 recorded')
+    assert.equal(await visibleText('[data-soil-download]'), null)
+    for (const [name, value] of Object.entries({
+      index: '0', readingId: 'first', probeId: 'probe-a', calibrationId: 'meter-a', depthMm: '200',
+      eastM: '500001', northM: '4100005', positionBoundM: '1', utc: new Date(1796641210000).toISOString(),
+      clockBoundMs: '200', water: '14.5001', error: '1',
+    })) await setField('#soil-' + name, value)
+    await click(cdp, { selector: 'button', text: 'Record reading' })
+    await waitForText('[data-soil-error]', 'Reading not saved')
+    assert.equal(await visibleText('[data-soil-download]'), null)
+    await setField('#soil-positionBoundM', '0.15')
+    await click(cdp, { selector: 'button', text: 'Record reading' })
+    await waitForText('[data-soil-progress]', '1 of 7 recorded')
+    await checkPage()
+    const path = join(soilRoot, 'soil-checks.json')
+    await click(cdp, { selector: 'a', text: 'Download recorded readings' })
+    await waitFor(() => existsSync(path), 5000, { label: 'Saved soil check file' })
+    const saved = readFileSync(path, 'utf8')
+    const returned = spawnSync('./buddy', [...command, '--soil-checks', path], { encoding: 'utf8' })
+    assert.equal(returned.status, 2, returned.stderr)
+    const result = JSON.parse(returned.stdout).soil
+    assert.equal(result.sites[0].reading.waterPpm, 145001)
+    assert.equal(result.sites[0].reading.errorPpm, 10000)
+    assert.equal(result.comparison.unchecked, 6)
+    await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+    await openRoster(saved.replace(JSON.parse(saved).visitSha256, '0'.repeat(64)))
+    await waitForText('[data-soil-error]', 'matching saved')
+    await openRoster(saved)
+    await waitForText('[data-soil-progress]', '1 of 7 recorded')
+    await click(cdp, { selector: 'button', text: 'Remove cell 0' })
+    await waitForText('[data-soil-progress]', '0 of 7 recorded')
+    assert.equal(await visibleText('[data-soil-download]'), null)
+    await checkPage()
+    console.log('PASS blind soil walk, boundary rejection, downloaded readings through Buddy, resume and removal')
+  }
+  finally {
+    rmSync(soilRoot, { recursive: true, force: true })
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
 
   assert(await navigate(cdp, new URL('/application', base).href), 'Application page must load')
   const modeledEmission = '[aria-labelledby=application-result] dd:first-of-type'
