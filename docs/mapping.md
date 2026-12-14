@@ -191,6 +191,64 @@ invalid input or an I/O failure. Retain the JSON and all three original files
 privately. Hashes detect changes. Independence and physical accuracy remain
 unverified.
 
+## Locate low spots for a field walk
+
+Use an existing ground elevation grid to find places where the land rises on
+the way to the grid edge. A low spot can guide a visit after rain. The result
+cannot tell whether water is present, whether a crop needs irrigation or how
+much water to apply.
+
+```sh
+review_dir=$(mktemp -d)
+./buddy mapping:depressions examples/terrain/field.asc examples/terrain/metadata.json examples/terrain/checkpoints.json --format asc --map "$review_dir/terrain.svg"
+```
+
+This fictional example deliberately returns **exit 2** and a partial map.
+Open `terrain.svg` in a browser. The west hollow contains six low cells.
+Each is 2 m by 2 m, covering 24 m² together. The lowest elevation is 8 m
+and the lowest escape route reaches 9 m. That gives a maximum depth of
+1 m to the spill level. In the east hollow, the grey cell has no elevation.
+Eight amber cells around it need more data.
+
+Use the same three private inputs and reference requirements as
+[the checkpoint comparison](#check-an-elevation-map-against-held-out-points).
+Supply `--format geotiff` for the supported GeoTIFF profile. Keep the grid,
+metadata, surveyed points, JSON and map together. The compiled `drone`
+command uses the same arguments. The optional `--map` path must be unused.
+The report includes the SVG digest when a map was written.
+
+- **Exit 0** means the grid calculation completed. Both grid dimensions must
+  be at least three cells. Every supplied checkpoint must be within tolerance.
+- **Exit 2** with `checkpoint-review` returns checkpoint details and no terrain
+  or SVG. With `partial`, the terrain contains missing or unresolved cells.
+- **Exit 1** means invalid input or an I/O error. Discard any incomplete output.
+
+The grid uses north-first rows and west-first columns, matching the source.
+Blue cells have a positive depth to the spill level. Darker blue marks depths
+greater than half the maximum resolved depth. The JSON `depthRowsM` holds
+metres, `null` for missing elevations and `"unresolved"` for uncertain paths.
+Where the map has room, labels show rounded depths. Use the JSON for full
+precision. For a zero-based row and column, the centre lies at
+`westM + (column + 0.5) * cellSizeM` east and
+`southM + (height - row - 0.5) * cellSizeM` north.
+
+The calculation uses [Priority-Flood](https://arxiv.org/abs/1511.04463)
+with four neighbours sharing an edge. The perimeter is an open outlet.
+Each cell's spill level is the lowest possible maximum elevation on a path
+to an outlet. Subtracting the original elevation gives the modelled depth.
+The source elevations remain unchanged. Missing cells act first as free
+outlets and then as barriers. If the spill levels disagree or the cell
+cannot reach the perimeter with barriers, the depth stays unresolved.
+Area and maximum depth cover resolved cells only. Both are unknown when
+no interior cell is resolved.
+
+This model assumes an impermeable surface. It omits soil infiltration,
+rainfall, pipes, culverts, ditches below cell resolution and water outside
+the grid. A clipped edge can hide a hollow. Include surrounding terrain,
+inspect missing areas and check the actual outlets on the ground. The
+calculation does not propagate measurement uncertainty through the grid.
+Passing sampled checkpoints cannot validate each cell or drainage path.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and

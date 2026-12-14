@@ -11,11 +11,15 @@ const hash = (path: string) => createHash('sha256').update(readFileSync(path)).d
 const example = (name: string) => resolve('examples', name)
 
 function run(standalone: boolean, ...args: string[]) {
+  return runExpecting(0, standalone, ...args)
+}
+
+function runExpecting(status: 0 | 2, standalone: boolean, ...args: string[]) {
   const result = spawnSync(standalone ? binary : './buddy', args, {
     cwd: standalone ? root : process.cwd(), encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024,
   })
   if (result.error) throw result.error
-  assert.equal(result.status, 0, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
+  assert.equal(result.status, status, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
   assert.equal(result.stderr, '')
   assert.equal(result.stdout.split('\n').length, 2)
   return JSON.parse(result.stdout)
@@ -67,6 +71,15 @@ try {
   assert.equal(elevations.physicalAccuracyVerified, false)
   assert.equal(elevations.counts.within, 4)
   assert.equal(elevations.rmseM, 0.09375)
+  const terrainArgs = ['mapping:depressions', example('terrain/field.asc'), example('terrain/metadata.json'), example('terrain/checkpoints.json'), '--format', 'asc', '--map']
+  const sourceMap = join(root, 'source.svg'), compiledMap = join(root, 'compiled.svg')
+  const partial = runExpecting(2, false, ...terrainArgs, sourceMap)
+  assert.deepEqual(runExpecting(2, true, ...terrainArgs, compiledMap), partial)
+  assert.equal(partial.status, 'partial')
+  assert.equal(partial.terrain.depressionAreaM2, 24)
+  assert.equal(partial.terrain.unresolved, 8)
+  assert.equal(partial.mapSha256, hash(sourceMap))
+  assert.equal(partial.mapSha256, hash(compiledMap))
   const source = collection(false)
   const compiled = collection(true)
   assert.equal(source.dataset, compiled.dataset)

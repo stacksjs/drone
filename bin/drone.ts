@@ -63,6 +63,7 @@ import SubseaSimulate from '../app/Commands/SubseaSimulate'
 import VisionValidate from '../app/Commands/VisionValidate'
 import VisionSimulate from '../app/Commands/VisionSimulate'
 import MappingCheckpoints from '../app/Commands/MappingCheckpoints'
+import MappingDepressions from '../app/Commands/MappingDepressions'
 import MappingPlan from '../app/Commands/MappingPlan'
 import MappingSimulate from '../app/Commands/MappingSimulate'
 import VolumesDemo from '../app/Commands/VolumesDemo'
@@ -150,6 +151,7 @@ SubseaSimulate(app)
 VisionValidate(app)
 VisionSimulate(app)
 MappingCheckpoints(app)
+MappingDepressions(app)
 MappingPlan(app)
 MappingSimulate(app)
 VolumesDemo(app)

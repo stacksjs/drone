@@ -29,7 +29,7 @@ function axis(position: number, start: number, step: number, count: number, radi
 }
 
 /** Compare held-out elevations directly to an imported cell-area map. No fitting or resampling. */
-export async function checkElevationGrid(source: string | Uint8Array, declaration: string, checkpoints: string) {
+export async function evaluateElevationGrid(source: string | Uint8Array, declaration: string, checkpoints: string) {
   if (typeof declaration !== 'string' || Buffer.byteLength(declaration) > checkpointLimits.metadataBytes
     || typeof checkpoints !== 'string' || Buffer.byteLength(checkpoints) > checkpointLimits.bytes) invalid()
   const input: unknown = JSON.parse(checkpoints)
@@ -77,7 +77,7 @@ export async function checkElevationGrid(source: string | Uint8Array, declaratio
     maximum = Math.max(maximum, absolute)
     return { index, status, residualM }
   })
-  return {
+  const report = {
     version: 1, kind: 'elevation-checkpoint-comparison', evidence, independenceVerified: false, physicalAccuracyVerified: false,
     sourceSha256: metadata.provenance.sourceSha256, metadataSha256: input.metadataSha256, checkpointsSha256: hash(checkpoints),
     toleranceM, total: rows.length, compared, counts, rows,
@@ -85,4 +85,9 @@ export async function checkElevationGrid(source: string | Uint8Array, declaratio
     rmseM: compared ? Math.sqrt(squared / compared) : null,
     maxAbsoluteResidualM: compared ? maximum : null,
   }
+  return { grid, report }
+}
+
+export async function checkElevationGrid(source: string | Uint8Array, declaration: string, checkpoints: string) {
+  return (await evaluateElevationGrid(source, declaration, checkpoints)).report
 }

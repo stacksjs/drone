@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "id": "synthetic-two-hollows",
+  "reference": {
+    "horizontalCrs": {
+      "kind": "wgs84-utm",
+      "id": "EPSG:32611",
+      "definition": "WGS84 UTM zone11N",
+      "coordinateEpoch": null
+    },
+    "axes": "EAST_NORTH",
+    "horizontalUnit": "metre",
+    "verticalDatum": {
+      "kind": "ellipsoidal",
+      "id": "WGS84",
+      "definition": "WGS84 ellipsoidal height"
+    },
+    "verticalUnit": "metre",
+    "elevationPositive": "up"
+  },
+  "provenance": {
+    "evidence": "synthetic",
+    "sourceKind": "analytic",
+    "sourceSha256": "9e63e6b25a930a65241c1a0d82bcb2f42d7cc34262bd43f8f40c973db19132bf",
+    "acquisition": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "reconstructionOrMeshing": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "boresightCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "timeCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "groundClassification": {
+      "status": "declared",
+      "description": "Analytic ground with an outlet and a missing elevation",
+      "reportId": "synthetic-grid"
+    },
+    "georeferencing": {
+      "verticalBoundM": null,
+      "horizontalBoundM": null,
+      "reportId": null
+    }
+  }
+}

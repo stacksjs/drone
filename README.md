@@ -236,6 +236,8 @@ and review missing coverage separately from height errors.
 ./buddy mapping:checkpoints examples/field-map/field.asc examples/field-map/metadata.json examples/field-map/checkpoints.json --format asc
 ```
 
+Use [terrain depressions](docs/mapping.md#locate-low-spots-for-a-field-walk)
+to map low spots and uncertain drainage paths for a field walk.
 Read the [survey collection and export contract](docs/mapping.md).
 
 ## Stockpile volume processing
