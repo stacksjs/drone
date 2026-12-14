@@ -120,8 +120,8 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 1a0fb3d](https://github.com/home-lang/home-os/commit/1a0fb3dc2cfe6a551e72de804fb3f5b2b4446b37)
-adds a separate Home kernel entry for the QEMU virt board. Keep using
+[HomeOS revision 8e3a47c](https://github.com/home-lang/home-os/commit/8e3a47c87fae7fb84acbda1daa11715092076b04)
+includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
 
@@ -152,6 +152,16 @@ Down is positive. The fixture uses one fixed simulated local origin.
 Offset 128 holds the oldest of the three receipt counters, or zero
 while incomplete and after a terminal fault.
 
+At offset 136 a 64-bit mask reports which local receipts are within
+Drone's default 1,000 ms telemetry window. Bit 0 represents heartbeat,
+bit 1 a reported battery percentage from 0 to 100, and bit 2 position.
+A new unknown percentage immediately clears bit 1. Repeated sequences
+and repeated position boot times cannot renew the corresponding bit.
+Offset 144 records the guest counter at the last mask change or terminal
+event. Both words start at zero and termination clears the mask.
+The mask measures local arrival age only. Even 7 cannot establish an
+upstream fix age, healthy position, sufficient charge or flight readiness.
+
 The fixture selects PX4 multirotor system 1, component 1. It accepts
 unsigned HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED. It ignores other
 sources and consecutive duplicate heartbeat or battery sequences,
@@ -163,10 +173,12 @@ The checks include zero-tail restoration, out-of-range percentages,
 nonfinite vectors, repeated and regressing fix times, and unsigned
 32-bit boot-time wrap. A heartbeat gap over 1,500 ms or a changed
 profile after matching ends the run. Other messages cannot renew it.
+The partial-loss boot checks each stream separately, including the
+interval after heartbeat freshness expires but before session expiry.
 Neither source IDs nor CRC authenticate the aircraft.
 
 The host compiler reports an [allocator leak](https://github.com/home-lang/home/issues/1068)
-even for an empty kernel entry. The generated receiver passed both
+even for an empty kernel entry. The generated receiver passed all three
 emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and the native app interface.

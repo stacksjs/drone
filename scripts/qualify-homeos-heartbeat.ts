@@ -8,6 +8,7 @@ import { encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSerialStream } from '../resources/functions/drone/drivers/serial-stream'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
+import { defaultLimits } from '../resources/functions/drone/safety'
 
 const compiler = process.env.HOME_COMPILER, zig = process.env.ZIG ?? 'zig'
 assert(compiler && process.argv[2], 'Set HOME_COMPILER and supply the HomeOS checkout')
@@ -37,7 +38,7 @@ function build() {
   run(zig, 'ld.lld', '-T', 'kernel/linker-virt.ld', '-o', elf, ...objects)
 }
 
-async function probe(mode: 'silence' | 'identity') {
+async function probe(mode: 'silence' | 'identity' | 'partial') {
   const file = join(work, mode)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=62500000', '-m', '128M',
@@ -47,7 +48,7 @@ async function probe(mode: 'silence' | 'identity') {
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(136)
+  const memory = Buffer.alloc(152)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   async function wait(label: string, ready: () => boolean) {
     const until = performance.now() + 5000
@@ -103,6 +104,7 @@ async function probe(mode: 'silence' | 'identity') {
   }
   try {
     await wait('boot', () => field(0) === 1)
+    assert.equal(field(136), 0)
     await send(Uint8Array.of(0, 27, 41))
     await send(encodeFrame(0, payload, 1, 2, 1))
     await send(encodeFrameV2(0, payload, 2, 1, 2))
@@ -144,7 +146,9 @@ async function probe(mode: 'silence' | 'identity') {
     await send(battery(-2, 13))
     assert.equal(field(64), batteryAt)
     await send(battery(-1, 14))
+    assert.equal(field(136), 1)
     await send(battery(0, 15))
+    assert.equal(field(136), 3)
     assert.equal(field(72), 3)
     assert.equal(field(56), 0)
     const firstFix = position(0xfffffff0, 16, vector, 1)
@@ -171,11 +175,52 @@ async function probe(mode: 'silence' | 'identity') {
     assert.equal(field(128), field(64))
     await send(battery(73, 28))
     assert.equal(field(128), field(88))
+    assert.equal(field(136), 7)
+    if (mode === 'partial') {
+      const ages: number[] = []
+      async function stale(mask: number, offset: number) {
+        await wait('stale stream ' + offset, () => field(136) === mask)
+        const age = (field(144) - field(offset)) / 62500
+        assert(age > defaultLimits.maxTelemetryAgeMs && age < defaultLimits.maxTelemetryAgeMs + 100)
+        assert.equal(field(0), 2)
+        assert.equal(field(128), field(offset))
+        ages.push(age)
+      }
+      await Bun.sleep(500)
+      await send(encodeFrameV2(0, payload, 29, 1, 1))
+      await send(battery(72, 30))
+      await stale(3, 88)
+      await send(position(16, 31, [999]))
+      assert.equal(field(136), 3)
+      await send(position(17, 32, vector))
+      assert.equal(field(136), 7)
+      await send(encodeFrameV2(0, payload, 33, 1, 1))
+      await stale(5, 64)
+      await send(battery(90, 30))
+      assert.equal(field(136), 5)
+      await send(battery(71, 34))
+      assert.equal(field(136), 7)
+      await send(battery(-1, 35))
+      assert.equal(field(136), 5)
+      await send(battery(0, 36))
+      await send(encodeFrameV2(0, payload, 37, 1, 1))
+      await send(position(18, 38, vector))
+      await Bun.sleep(500)
+      await send(battery(70, 39))
+      await send(position(19, 40, vector))
+      await stale(6, 16)
+      await wait('expiry despite fresh battery and position', () => field(0) === 3)
+      assert.equal(field(136), 0)
+      assert.equal(field(128), 0)
+      console.log({ mode, ages })
+      return
+    }
     if (mode === 'silence') {
       await Bun.sleep(300)
       await send(refresh)
       assert.equal(field(16), last)
       await wait('heartbeat expiry', () => field(0) === 3)
+      assert.equal(field(136), 0)
       assert.equal(field(128), 0)
       const elapsed = (field(40) - last) / 62500
       assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
@@ -190,6 +235,7 @@ async function probe(mode: 'silence' | 'identity') {
       child.stdin.write(changed)
       assert.equal(stream.push(changed), false)
       await wait('profile change', () => field(0) === 4)
+      assert.equal(field(136), 0)
       assert.equal(field(16), last)
       assert.equal(field(32), 3)
       assert.equal(field(128), 0)
@@ -207,6 +253,7 @@ try {
   build()
   await probe('silence')
   await probe('identity')
+  await probe('partial')
   console.log('PASS QEMU virt HomeOS heartbeat fixture, zero transmitted bytes')
 }
 finally { rmSync(work, { recursive: true, force: true }) }
