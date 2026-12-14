@@ -5,6 +5,44 @@ behind the ArduPilot and PX4 UDP/TCP factories. It implements discovery, acknowl
 message-rate requests, named parameter reads/writes, bounded waypoint transfers and resume requests.
 Physical telemetry remains receive-only. No HTTP arm, mode or actuator endpoint is introduced.
 
+## Disarmed ArduCopter firmware qualification
+
+The [retained result](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-evidence.json)
+comes from the official Linux x86-64 ArduCopter 4.7.3 simulator running
+under x86-64 emulation in a Linux ARM64 container. The native Bun driver
+connected to the simulator on loopback TCP. The network namespace had
+only loopback. The simulator had no physical links.
+
+Run from the repository root on Docker with x86-64 Linux execution support.
+The test uses an unprivileged, disposable container. The two downloaded
+inputs are hash checked before use. No external endpoint is accepted.
+
+```sh
+set -eu
+inputs=$(mktemp -d)
+curl -fL https://firmware.ardupilot.org/Copter/stable-4.7.3/SITL_x86_64_linux_gnu/arducopter -o "$inputs/arducopter"
+curl -fL https://raw.githubusercontent.com/ArduPilot/ardupilot/d9c5097c3d8333435712ffed86bca8ce00c4bb46/Tools/autotest/default_params/copter.parm -o "$inputs/copter.parm"
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - resources/functions/drone scripts/qualify-arducopter.ts -C "$inputs" arducopter copter.parm |
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 125 bun scripts/qualify-arducopter.ts'
+```
+
+The test checks the child process owns the listener, discovers version and
+capabilities, requests local position at 5 Hz and system status at 2 Hz,
+then waits for fresh disarmed telemetry before changing any simulation
+state. Acknowledgment of a rate request does not establish measured cadence.
+It reads, changes and restores the simulated wind speed. Then it uploads
+a home entry and one waypoint. **ArduCopter supplies home at row zero.**
+Reserve that entry explicitly. The firmware can replace its coordinates
+and altitude. It can also discard waypoint fields such as acceptance
+radius and yaw. This test checks home against the simulated start,
+and requires exact readback of the second entry with zero optional fields.
+
+The driver observes item selection at index one. The firmware rejects
+continue (command 193, result 4) in this disarmed scenario. This is the
+expected negative case. An accepted resume, flight, emergency handling,
+hardware, PX4 and measured telemetry rates require separate evidence.
+
+
 ## Native Stacks tooling
 
 ```sh
@@ -170,7 +208,16 @@ integers use their actual raw bits, including patterns that would be NaN as floa
 64-bit/extended types, non-finite floats, wrong metadata and malformed count/index/ID are refused.
 A reported match confirms readback, not persistence across reboot or unchanged external ownership.
 
+For a named request, [ArduPilot 4.7.3](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/GCS_MAVLink/GCS_Param.cpp#L396-L422)
+echoes the request's index of -1 in an unsigned field. The ArduPilot driver
+represents this as `index: null`. A zero count, other out-of-range indices
+and an unsolicited sentinel on the PX4 profile remain invalid.
+
 ## Missions and resume
+
+[ArduCopter firmware](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Mission/AP_Mission.cpp#L2003-L2007)
+returns frames 0 and 3 in integer waypoint messages. On ArduPilot downloads
+only, normalize these to 5 and 6 respectively, preserving the altitude datum.
 
 This first profile transfers mission type 0 with up to 128 `NAV_WAYPOINT` items. Frames 5/6 mean
 GLOBAL_INT MSL or GLOBAL_RELATIVE_ALT_INT home-relative altitude; latitude/longitude use 1e7 scaled

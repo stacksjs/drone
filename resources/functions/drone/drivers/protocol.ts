@@ -143,7 +143,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         try {
           matching = completedDownload.count === 0
             ? frame.id === 44 && missionAddressed(frame, 2, 4) && messageView(frame).getUint16(0, true) === 0
-            : frame.id === 73 && missionAddressed(frame, 32, 37) && messageView(frame).getUint16(28, true) === completedDownload.count - 1 && JSON.stringify(parseWaypoint(frame)) === completedDownload.finalItem
+            : frame.id === 73 && missionAddressed(frame, 32, 37) && messageView(frame).getUint16(28, true) === completedDownload.count - 1 && JSON.stringify(parseWaypoint(frame, driver)) === completedDownload.finalItem
         }
         catch { matching = false } // Malformed or different-plan traffic never receives a completion ACK.
         if (matching) { emit(47, missionAckPayload(0, systemId, componentId)); return }
@@ -174,7 +174,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
       parameterId(id)
       return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
-        o.receive(frame => { if (frame.id !== 22 || parameterResponseId(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding); if (value.id === id) o.success(value) })
+        o.receive(frame => { if (frame.id !== 22 || parameterResponseId(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id) o.success(value) })
         o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
       })
     },
@@ -188,7 +188,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let writing = false
         o.receive(frame => {
           if (frame.id !== 22 || parameterResponseId(frame) !== id) return
-          const current = parseParameter(frame, encoding)
+          const current = parseParameter(frame, encoding, driver)
           if (current.id !== id) return
           if (current.type !== type) return o.fail('rejected', 'Parameter metadata type does not match requested write', false)
           if (!writing) {
@@ -247,7 +247,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
             const seq = v.getUint16(28, true)
             if (seq >= count) return o.fail('invalid-response', 'Mission item outside declared count')
             if (seq > items.length) return
-            const item = parseWaypoint(frame)
+            const item = parseWaypoint(frame, driver)
             if (seq < items.length) { if (JSON.stringify(item) !== JSON.stringify(items[seq])) o.fail('invalid-response', 'Mission changed during download'); return }
             items.push(item)
             if (items.length === count) finish(); else o.phase(request)

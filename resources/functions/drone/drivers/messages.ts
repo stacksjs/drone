@@ -12,7 +12,7 @@ export interface DriverCapabilities {
   physicalCommands: false
 }
 export type ParameterType = 1 | 2 | 3 | 4 | 5 | 6 | 9
-export interface DriverParameter { id: string, type: ParameterType, value: number, count: number, index: number }
+export interface DriverParameter { id: string, type: ParameterType, value: number, count: number, index: number | null }
 export interface MissionWaypoint {
   command: 16
   frame: 5 | 6 // GLOBAL_INT (MSL), GLOBAL_RELATIVE_ALT_INT (home-relative)
@@ -66,7 +66,7 @@ export function parameterResponseId(frame: MavlinkFrame) {
   if (end >= 0 && rawId.subarray(end).some(n => n !== 0)) throw new Error('Malformed parameter ID padding')
   return id
 }
-export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities['parameterEncoding']): DriverParameter {
+export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities['parameterEncoding'], namedDriver?: AutopilotDriverId): DriverParameter {
   const id = parameterResponseId(frame), v = messageView(frame)
   const type = v.getUint8(24) as ParameterType
   let value: number
@@ -79,8 +79,10 @@ export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities
   else if (type === 6) value = v.getInt32(0, true)
   else throw new Error('Unsupported parameter type')
   parameterBytes(value, type, encoding)
-  const count = v.getUint16(4, true), index = v.getUint16(6, true)
-  if (count === 0 || index >= count) throw new Error('Invalid parameter count/index')
+  const count = v.getUint16(4, true), wireIndex = v.getUint16(6, true)
+  // ArduPilot echoes the named request index (-1) in an unsigned PARAM_VALUE field.
+  const index = namedDriver === 'ardupilot' && wireIndex === 0xFFFF ? null : wireIndex
+  if (count === 0 || (index !== null && index >= count)) throw new Error('Invalid parameter count/index')
   return { id, type, value, count, index }
 }
 export function readParameterPayload(id: string, system: number, component: number) {
@@ -106,9 +108,12 @@ export function waypointPayload(item: MissionWaypoint, seq: number, system: numb
   v.setUint16(28, seq, true); v.setUint16(30, 16, true); bytes.set([system, component, p.frame, seq === 0 ? 1 : 0, 1, 0], 32)
   return bytes
 }
-export function parseWaypoint(frame: MavlinkFrame) {
+export function parseWaypoint(frame: MavlinkFrame, driver?: AutopilotDriverId) {
   const v = messageView(frame)
   if (![0, 1].includes(v.getUint8(35)) || v.getUint8(36) !== 1) throw new Error('Unsupported mission current/autocontinue fields')
   const yaw = v.getFloat32(12, true)
-  return normalizeWaypoint({ command: v.getUint16(30, true) as 16, frame: v.getUint8(34) as 5 | 6, holdSeconds: v.getFloat32(0, true), acceptanceRadiusM: v.getFloat32(4, true), passRadiusM: v.getFloat32(8, true), yawDeg: Number.isNaN(yaw) ? null : yaw, latitudeDeg: v.getInt32(16, true) / 1e7, longitudeDeg: v.getInt32(20, true) / 1e7, altitudeM: v.getFloat32(24, true) })
+  // ArduCopter returns GLOBAL and GLOBAL_RELATIVE_ALT even in MISSION_ITEM_INT.
+  const wireFrame = v.getUint8(34)
+  const coordinateFrame = driver === 'ardupilot' && (wireFrame === 0 || wireFrame === 3) ? (wireFrame === 0 ? 5 : 6) : wireFrame
+  return normalizeWaypoint({ command: v.getUint16(30, true) as 16, frame: coordinateFrame as 5 | 6, holdSeconds: v.getFloat32(0, true), acceptanceRadiusM: v.getFloat32(4, true), passRadiusM: v.getFloat32(8, true), yawDeg: Number.isNaN(yaw) ? null : yaw, latitudeDeg: v.getInt32(16, true) / 1e7, longitudeDeg: v.getInt32(20, true) / 1e7, altitudeM: v.getFloat32(24, true) })
 }

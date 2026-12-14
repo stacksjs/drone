@@ -292,3 +292,43 @@ test('bytewise uint32 NaN-shaped bits and exactly16-byte IDs survive parameter c
   expect(readParameterPayload('ABCDEFGHIJKLMNOP', 1, 1).at(-1)).toBe(80)
   expect(() => parameterBytes(2143289345, 5, 'c-cast')).toThrow('precision')
 })
+
+test('only ArduPilot named replies admit the unsigned missing-index sentinel', async () => {
+  for (const [driver, count, index, ok] of [
+    ['ardupilot', 1369, 65535, true], ['ardupilot', 1, 1, false],
+    ['ardupilot', 0, 65535, false], ['px4', 1369, 65535, false],
+  ] as const) {
+    const s = session(driver)
+    await s.discover()
+    const pending = s.protocol.readParameter('TEST_INT')
+    const p = packet(driver === 'ardupilot' ? 'valueCast' : 'valueBytes').payload.slice()
+    const view = new DataView(p.buffer)
+    view.setUint16(4, count, true)
+    view.setUint16(6, index, true)
+    s.deliver(22, p)
+    if (ok) expect(await pending).toMatchObject({ count, index: null, id: 'TEST_INT' })
+    else await expect(pending).rejects.toMatchObject({ code: 'invalid-response' })
+  }
+})
+
+test('ArduCopter MISSION_ITEM_INT aliases preserve altitude reference, integer coordinates and final retry ACK', async () => {
+  for (const driver of ['ardupilot', 'px4'] as const) {
+    for (const frame of [0, 3]) {
+      const s = session(driver)
+      await s.discover()
+      const pending = s.protocol.downloadMission()
+      s.deliver(44, missionCountPayload(1, 245, 191))
+      const item = waypointPayload(waypoint, 0, 245, 191)
+      item[34] = frame
+      s.deliver(73, item)
+      if (driver === 'px4') await expect(pending).rejects.toMatchObject({ code: 'invalid-response' })
+      else {
+        expect(await pending).toMatchObject([{ ...waypoint, frame: frame === 0 ? 5 : 6 }])
+        const before = s.sent.length
+        s.deliver(73, item)
+        expect(s.sent.length).toBe(before + 1)
+        expect(s.sent.at(-1)?.id).toBe(47)
+      }
+    }
+  }
+})

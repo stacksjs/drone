@@ -3,6 +3,8 @@
 The browser and terminal simulator need no other software. This page concerns the optional real
 MAVLink wire adapter tested against protocol fixtures and a local UDP peer, not a completed SITL
 flight certification. **A full ArduCopter SITL flight has not been run for this release.**
+The [disarmed ArduCopter 4.7.3 TCP test](driver-protocols.md#disarmed-arducopter-firmware-qualification)
+covers named parameter changes, mission transfer and a refused resume.
 
 Install the current ArduPilot SITL prerequisites from the [official guide](https://ardupilot.org/dev/docs/SITL-setup-landingpage.html).
 On a supported Linux host, start a quadcopter simulation using ArduPilot's normal tooling and forward

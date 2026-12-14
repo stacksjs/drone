@@ -12,7 +12,7 @@ The driver implementation here is a small common-MAVLink subset, not full firmwa
 | Hardware commands | Disabled, receive-only | Disabled, receive-only | Not implemented |
 | Local simulator commands | LOCAL_NED velocity-only | LOCAL_NED velocity-only after priming | Existing ideal kinematic simulator |
 | Generic COMMAND_LONG | SITL-only acknowledged requests, execution unvalidated | Same | Separate native authority |
-| Missions/parameters/ACK/signing | Shared bounded transaction subset, optional strict signing, firmware SITL pending | Same, bytewise parameter profile | Separate mission/runtime contracts |
+| Missions/parameters/ACK/signing | Shared bounded transaction subset, optional strict signing, ArduCopter disarmed TCP subset tested | Scripted peers only, bytewise parameter profile | Separate mission/runtime contracts |
 
 Import factories from `resources/functions/drone/drivers/index.ts` on the server. The older
 `createUdpAdapter()` remains compatible and defaults to the ArduPilot profile. Driver choice and

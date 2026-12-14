@@ -18,6 +18,7 @@
     "../scripts/build-runtime-cli.ts",
     "../scripts/qualify-farm-browser.ts",
     "../scripts/benchmark-cofly.ts",
+    "../scripts/qualify-arducopter.ts",
     "../scripts/qualify-farm-install.ts",
     "../scripts/package-farm-companion.ts",
     "../scripts/qualify-public-safety-managed-budget.ts",
