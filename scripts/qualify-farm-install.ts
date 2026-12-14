@@ -88,6 +88,21 @@ try {
   assert.deepEqual(practice, runExpecting(2, true, 'farming:trial', walkthrough))
   assert.equal(practice.unassisted, 0)
   assert.equal(practice.fieldAcceptanceVerified, false)
+  const groundReport = join(root, 'ground-observer.json')
+  writeFileSync(groundReport, JSON.stringify({
+    profile: 'grower-ground-v1', revision: 'b'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'needs-changes',
+    steps: ['harvest', 'pests', 'fence', 'herd', 'soil'].map(task => ({
+      task, durationMs: 10000, result: 'completed', requests: 0, hints: 0, corrections: 0, confusion: 'none',
+    })),
+  }))
+  const kit = join(root, 'practice-compiled')
+  copyFileSync(join(kit, 'fence/checks.csv'), join(root, 'fence.csv'))
+  const groundArgs = ['farming:trial', groundReport, '--kit', kit, '--returns', root]
+  const groundCheck = runExpecting(2, true, ...groundArgs)
+  assert.deepEqual(groundCheck, runExpecting(2, false, ...groundArgs))
+  assert.equal(groundCheck.completed, 5)
+  assert.equal(groundCheck.returns.allFilesMatch, false)
+  assert.deepEqual(groundCheck.returns.results[1].differences, ['span-01', 'span-02'])
   if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {
     for (const command of ['./buddy', binary]) {
       const target = join(root, 'unsupported-pi')

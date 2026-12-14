@@ -11,6 +11,7 @@ import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
 import { rootWalk } from './root-export'
 
+export const practiceDigest = '51b9b3202e20b9ccaf4c7c8cea9d25c1677669fbb7243165c17dd5e05c2b91db'
 const hash = (input: string | Uint8Array) => createHash('sha256').update(input).digest('hex')
 
 /** Export the fixed synthetic participant inputs only. Keep all calculated answers in scratch. */
@@ -55,7 +56,7 @@ Water content 18.5%
     const manifest = JSON.stringify({ profile: 'grower-ground-v1', synthetic: true, files }) + '\n'
     const manifestSha256 = hash(manifest)
     // Any change to participant material requires reviewing the matching observer checks.
-    if (manifestSha256 !== '51b9b3202e20b9ccaf4c7c8cea9d25c1677669fbb7243165c17dd5e05c2b91db')
+    if (manifestSha256 !== practiceDigest)
       throw new Error('Unknown ground practice material')
     await writeCompletedArtifact(directory, entries, manifest)
     return { profile: 'grower-ground-v1', synthetic: true, manifestSha256, files: entries.length }

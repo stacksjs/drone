@@ -378,6 +378,30 @@ uses `grower-walkthrough-v1`. Keep the profiles, build revisions and
 rehearsals distinct when comparing results. An exit of 0 describes
 a complete record, even when a participant could not finish a task.
 
+For an optional independent check of the saved entries, use one private
+returns folder per session. Rename the ground downloads to `pests.csv`
+and `fence.csv`, keep `herd-marks.json` alongside them and put the
+two soil downloads under `soil/200.json` and `soil/450.json`.
+
+```sh
+./buddy farming:trial "$visit/grower-walkthrough.json" --kit "$visit/ground" --returns "$visit/returns"
+```
+
+This checks the pinned manifest and the five source worksheets. It
+compares every pest, weed, damage and fence entry including untouched
+sites, and both soil readings against the probe card. Herd review checks
+the photo references, valid nonempty marks and fictional visit details.
+The observer still assesses visibility, mark corrections, harvest
+interpretation and explanations. A file match cannot establish who made
+a file or which session it came from. Keep the downloads and their
+reported hashes private.
+
+With both options, exit 0 also requires all five files to match. Exit 2
+includes missing, invalid or different returns, preserving the observer's
+ratings alongside each file result. Exit 1 indicates a command, input
+kit, report or read error. Keep original files when investigating any
+disagreement.
+
 To check the fictional probe exercise separately, point `checks` at
 the folder containing just the two renamed soil downloads.
 

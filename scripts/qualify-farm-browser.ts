@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -35,6 +35,9 @@ async function checkPage() {
 const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
 const practice = join(practiceRoot, 'participant')
 try {
+  const returns = join(practiceRoot, 'returns')
+  const observer = join(practiceRoot, 'observer.json')
+  mkdirSync(join(returns, 'soil'), { recursive: true })
   const kit = spawnSync('./buddy', ['farming:practice', 'examples', practice], { encoding: 'utf8', timeout: 30000 })
   assert.equal(kit.status, 0, kit.stderr)
   assert.equal(JSON.parse(kit.stdout).files, 14)
@@ -76,6 +79,7 @@ try {
       await waitFor(() => existsSync(path), 5000, { label: 'Saved walkthrough' })
       const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
       assert.equal(check.status, 0, check.stderr)
+      if (profile === 'grower-ground-v1') copyFileSync(path, observer)
       rmSync(path)
       const report = JSON.parse(check.stdout)
       assert.equal(report.profile, profile)
@@ -172,6 +176,7 @@ try {
     await click(cdp, { selector: 'a', text: 'Download marks' })
     const path = join(herdRoot, 'herd-marks.json')
     await waitFor(() => existsSync(path), 5000, { label: 'Saved herd marks' })
+    copyFileSync(path, join(returns, 'herd-marks.json'))
     const result = spawnSync('./buddy', [...args, join(herdRoot, 'checked'), ...view, '--reference', path], { encoding: 'utf8', timeout: 30000 })
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout).comparison.scores, { matched: 4, missed: 1, falsePositives: 1, precision: 0.8, recall: 0.8 })
@@ -399,6 +404,7 @@ try {
       await waitForText('[data-soil-progress]', '1 of 4 recorded')
       await click(cdp, { selector: 'a', text: 'Download recorded readings' })
       await waitFor(() => existsSync(path), 5000, { label: 'Saved depth reading' })
+      copyFileSync(path, join(returns, 'soil', depth + '.json'))
       renameSync(path, join(checks, depth + '.json'))
     }
     const paired = spawnSync('./buddy', [...rootArgs, review, '--checks', checks, '--as-of', '1796641500000'], { encoding: 'utf8' })
@@ -482,6 +488,7 @@ try {
       const path = join(dir, 'ground-checks.csv')
       await click(cdp, { selector: 'a', text: 'Download checks' })
       await waitFor(() => existsSync(path), 5000, { label: 'Exported ground checks' })
+      copyFileSync(path, join(returns, crop ? 'pests.csv' : 'fence.csv'))
       const report = issue(['farming:compare', join(dir, 'survey.csv'), path], 0)
       assert.equal(report.unchecked, count - 2)
       assert.equal(report.version, crop ? 2 : 1)
@@ -510,6 +517,18 @@ try {
       await waitForText('[data-ground-progress]', '1 of ' + count + ' checked')
       await clearWalk()
     }
+    const review = () => spawnSync('./buddy', ['farming:trial', observer, '--kit', practice, '--returns', returns], { encoding: 'utf8' })
+    const matched = review()
+    assert.equal(matched.status, 0, matched.stderr + matched.stdout)
+    const summary = JSON.parse(matched.stdout)
+    assert.equal(summary.returns.allFilesMatch, true)
+    assert.equal(summary.completed, 4)
+    assert.equal(summary.returns.results[0].observer, 'incomplete')
+    copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))
+    const swapped = review()
+    assert.equal(swapped.status, 2)
+    assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
+    console.log('PASS offline walkthrough against five mobile downloads, original ratings and wrong depth rejection')
     console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')
   }
   finally {
