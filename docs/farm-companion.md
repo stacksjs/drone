@@ -53,10 +53,12 @@ board model, OS, power and thermal observations separately. No hardware is verif
 by a software receipt.
 
 From the installed directory you can try more private examples. Choose a new
-parent each time. Exit 2 indicates a partial report for the fence and canopy examples.
+parent each time. Exit 2 indicates a partial report for the fence, fence cost and canopy examples.
 
 ```sh
 out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
+./drone farming:costs examples/farming-costs.csv > "$out/costs.json"
+./drone farming:costs examples/farming-fence-costs.csv > "$out/fence-costs.json" || test "$?" = 2
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
 ./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
 ./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2

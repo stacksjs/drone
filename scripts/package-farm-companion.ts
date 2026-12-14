@@ -20,7 +20,7 @@ assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.so
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
   'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/farming-checks.csv', 'examples/farming-scouting.csv',
+  'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
   'examples/harvest/plan.csv', 'examples/harvest/samples.csv', 'examples/harvest/review.csv', 'examples/harvest/checks.csv',

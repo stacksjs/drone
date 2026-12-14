@@ -319,6 +319,74 @@ decision. Keep farm locations, imagery, participant details and ground records i
 private trial record. Use aggregate outcomes to compare cost per accepted hectare or checked
 fence length before specifying a fleet.
 
+### Compare seasonal farm costs
+
+Use the same task, dates, parcels or fence segments and acceptance standard for
+every option. Record grower decisions privately before counting any accepted
+work. Keep synthetic rehearsals, forecasts and operator reports in separate
+files. The command checks arithmetic and coverage declarations. It cannot
+verify actual work, physical performance, costs or grower approval.
+
+```sh
+./buddy farming:costs examples/farming-costs.csv
+./buddy farming:costs examples/farming-fence-costs.csv
+```
+
+Both Buddy and the compiled `drone` CLI accept the same private CSV. The
+[mapping example](../examples/farming-costs.csv) compares one aircraft, two
+aircraft and a service over the same ten hectares. The figures are fictional.
+The one-aircraft option includes a rejected visit and a successful repeat.
+
+| Option | First season including purchase | Annualized season | Per accepted ha |
+| --- | ---: | ---: | ---: |
+| One aircraft | $1,231 | $406 | $40.60 |
+| Two aircraft | $2,329.50 | $679.50 | $67.95 |
+| Service | $308 | $308 | $30.80 |
+
+The [fence example](../examples/farming-fence-costs.csv) deliberately exits
+2. Only 1.5 of 2 km were accepted for the shared aircraft. The remaining
+500 m require inspection. Compare completion before comparing rates. A
+cheap visit that omits the hardest segment may leave real work unpaid.
+
+Use the exact headings and section order shown in the files. Supply plain
+ASCII, comma-separated fields, no quotes, up to 512 KiB and 10,000 lines.
+Use opaque lowercase IDs beginning with a letter and containing only
+letters, digits and hyphens, at most 48 characters. Enter unsigned whole
+numbers without leading zeroes. Keep the report and ledger private.
+
+1. Declare evidence as `synthetic`, `forecast` or `operator-reported`. Choose
+   mapping, irrigation, pest, harvest, herd or fence and a single currency
+   (USD, EUR, GBP, CAD, AUD or CHF). All money fields are cents.
+2. Enter 2 to 32 options. Count complete aircraft, including sensors,
+   onboard computers, mounts and batteries. Enter common equipment and
+   one-time setup once under `sharedCents`. Include delivery and tax.
+   Allocate each purchase evenly over `seasons` with zero residual value.
+   Use zero aircraft and zero unit price for a service or manual inspection.
+   With no capital, set seasons to one. Use `fixedCents` for recurring
+   seasonal costs such as insurance, maintenance or a service minimum.
+   Include financing costs separately here if needed. Use a common loaded
+   hourly rate per crew member within an option.
+3. Define non-overlapping work items in square metres, or metres for fences.
+   Split partly accepted work into smaller items. For repeated scheduled
+   inspections use a distinct ID per period. Apply the same work list to
+   all options. IDs alone cannot detect overlapping geography.
+4. Record each attempt in time order with a unique attempt ID. Include
+   travel, scouting, analysis and follow-up in total person-minutes. Enter
+   travel expenses, service charges and other costs such as energy and
+   battery wear separately. Allocate a shared trip cost only once. Record
+   `accepted`, `rejected` or `unknown`. Every work item needs a row per
+   option. A retry uses the original work ID and a fresh attempt ID.
+   An accepted item is final. Unknown and rejected attempts remain charged.
+
+First-season cost includes purchases, crew and all expenses. Seasonal cost
+replaces the purchases with their straight-line allocation. Rates divide
+the unrounded seasonal cost by accepted hectares or kilometres only.
+Money rounds once per displayed result to the nearest cent, half up.
+No acceptance gives a null rate. The last outcome determines unresolved
+or rejected quantity. Counts of rejected and unknown attempts include retries.
+Exit 0 means complete declared coverage, 2 means partial, and 1 means invalid
+input or delivery failure. Keep the SHA-256 of the exact input with results.
+
 ## Inspect a fence between patrols
 
 Use [the synthetic patrol](../examples/fence/) to rehearse the

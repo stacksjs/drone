@@ -200,11 +200,27 @@ determine the regional kit and delivered cost.
 | --- | --- | --- |
 | [Holybro X500 v2, Pixhawk 6C/M10](https://holybro.com/products/px4-development-kit-x500-v2) | $609 kit | First choice for Pi companion development. Holybro listed both Pixhawk 6C radio variants as sold out at both checks. |
 | [Holybro X500 v2 ARF, SKU 30125](https://holybro.com/products/x500-v2-kits) | $329 airframe | Sold out at the December check. Includes motors, ESCs, propellers and power distribution. A complete build also needs a Pixhawk 6C, PM02 power module, M10 GPS and regional telemetry radios. Price the complete cart to compare with the development bundle. |
-| [Holybro S500 v2, Pixhawk 6C/M10](https://holybro.com/products/s500-v2-development-kit) | $549 kit | Lower-cost complete kit with the same flight controller. The [915 MHz kit](https://holybro.com/products/s500-v2-development-kit?variant=43018359832765) was available in December and the 433 MHz kit was sold out, reversing the November availability. Qualify Pi mounting and loaded endurance on the S500 airframe before choosing it for this deployment. |
+| [Holybro S500 v2, Pixhawk 6C/M10](https://holybro.com/products/s500-v2-development-kit) | $549 kit | Lower-cost complete kit with the same flight controller. The [915 MHz kit](https://holybro.com/products/s500-v2-development-kit?variant=43018359832765) showed conflicting availability. The [product feed](https://holybro.com/products/s500-v2-development-kit.js) showed both variants unavailable at the latest check. Qualify Pi mounting and loaded endurance on the S500 airframe before choosing it for this deployment. |
 | [Holybro X650, Pixhawk 6C/M10](https://holybro.com/products/x650-development-kit?variant=43004805415101) | $1,139 kit | Larger payload development candidate. Both 6C variants were sold out at the December check. The simulated water trial requires no aircraft. |
 | [DJI Mini 4K](https://www.bhphotovideo.com/c/product/1852395-REG/dji_cp_ma_00000787_02_mini_4k_drone_gl.html) | $299 | Low-cost RGB visual scouting with DJI flight software. Drone has no driver for this model. |
 | [DJI Mini 3 with DJI RC](https://www.bestbuy.com/product/dji-mini-3-dji-rc-gl-gray/6524511/instore) | $465.99 Black Friday listing | RGB visual scouting with a screen-equipped remote. Drone has no driver for this model. |
 | [DJI Mavic 3M](https://www.bhphotovideo.com/c/product/1818346-REG/dji_cp_en_00000444_01_mavic_3m_multispectral_drone.html) | $5,729 | Candidate for collecting RGB and red/NIR reference data with [DJI's camera system](https://ag.dji.com/mavic-3-m). The Drone application still needs a qualified import path for these real captures. |
+
+The [X650 Pixhawk 6X/M10 kit](https://holybro.com/products/x650-development-kit)
+was listed at $1,289 with both radio options available in the
+[manufacturer feed](https://holybro.com/products/x650-development-kit.js).
+[PX4 documents a 6X build target](https://docs.px4.io/main/en/flight_controller/pixhawk6x).
+At $680 more than the X500 6C kit before batteries, it needs a demonstrated
+payload requirement to justify its cost. The [X500 inventory](https://holybro.com/products/px4-development-kit-x500-v2.js)
+showed all four variants unavailable. No current Black Friday discount was
+verified for these bundles. Confirm the exact SKU, radio and delivered price
+before committing funds.
+
+The X500 one-battery table totals $1,034.44 to $1,157.44 using the existing
+Pi and excluding tax, shipping and the separate bench. Each additional
+aircraft needs its own computer. Include that cost and the appropriate
+sensors when [comparing seasonal farm costs](open-farming.md#compare-seasonal-farm-costs).
+The RGB kit alone cannot provide radiometric canopy temperatures.
 
 The S500 saves $60 per kit before any extra mounting or qualification cost. Confirm the
 operating country and measure one complete installation before ordering a fleet.

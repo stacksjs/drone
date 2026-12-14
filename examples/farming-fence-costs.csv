@@ -1,0 +1,12 @@
+farm-costs-v1,synthetic,fence,EUR
+option,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents
+shared,1,120000,30000,5,5000,1800
+walk,0,0,0,1,0,1800
+work,quantity
+lane,1500
+wood,500
+attempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents
+shared-lane,shared,lane,accepted,30,0,0,100
+shared-wood,shared,wood,unknown,20,0,0,100
+walk-lane,walk,lane,accepted,60,0,0,0
+walk-wood,walk,wood,accepted,30,0,0,0

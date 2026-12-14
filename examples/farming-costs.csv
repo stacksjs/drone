@@ -1,0 +1,16 @@
+farm-costs-v1,synthetic,mapping,USD
+option,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents
+one,1,110000,0,4,5000,2400
+two,2,110000,0,4,8000,2400
+service,0,0,0,1,0,2400
+work,quantity
+west,60000
+east,40000
+attempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents
+first,one,west,accepted,60,1000,0,200
+second,one,east,rejected,40,0,0,150
+repeat,one,east,accepted,40,1000,0,150
+pair-west,two,west,accepted,50,1000,0,200
+pair-east,two,east,accepted,40,0,0,150
+third-west,service,west,accepted,10,0,15000,0
+third-east,service,east,accepted,10,0,15000,0

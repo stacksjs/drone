@@ -1,0 +1,70 @@
+import { expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { compareFarmCosts, farmCostsByteLimit } from '../../resources/functions/drone/agriculture/costs'
+
+const input = readFileSync('examples/farming-costs.csv', 'utf8')
+const incomplete = input.replace('repeat,one,east,accepted', 'repeat,one,east,unknown')
+
+test('charge failed visits and crew time once, and keep capital outlay separate from seasonal cost', () => {
+  const report = compareFarmCosts(input)
+  expect(report).toMatchObject({ status: 'complete', requested: 100000, quantityUnit: 'm2', rateUnit: 'ha', workItems: 2, evidence: 'synthetic', currency: 'USD', growerAcceptanceVerified: false, physicalPerformanceVerified: false })
+  expect(report.sourceSha256).toBe(createHash('sha256').update(input).digest('hex'))
+  // 1100 / 4 + 50 fixed + 140 minutes at 24/hour + 20 travel + 5 supplies.
+  expect(report.results[0]).toMatchObject({ accepted: 100000, rejected: 1, rejectedQuantity: 0, attempts: 3, retries: 1, laborCents: 5600, operatingCents: 13100, seasonalCents: 40600, firstSeasonCents: 123100, centsPerAcceptedUnit: 4060 })
+  expect(report.results[1]).toMatchObject({ purchaseCents: 220000, seasonalCents: 67950, centsPerAcceptedUnit: 6795 })
+  expect(report.results[2]).toMatchObject({ aircraft: 0, seasonalCents: 30800, centsPerAcceptedUnit: 3080 })
+  expect(compareFarmCosts(input.replaceAll('\n', '\r\n')).results).toEqual(report.results)
+})
+
+test('missing acceptance never reduces expenses or inflates coverage', () => {
+  const report = compareFarmCosts(incomplete)
+  expect(report.status).toBe('partial')
+  expect(report.results[0]).toMatchObject({ accepted: 60000, unresolved: 40000, seasonalCents: 40600, centsPerAcceptedUnit: 6767 })
+  expect(compareFarmCosts(incomplete.replace('one,west,accepted', 'one,west,rejected')).results[0])
+    .toMatchObject({ accepted: 0, unresolved: 40000, rejectedQuantity: 60000, centsPerAcceptedUnit: null, seasonalCents: 40600 })
+})
+
+test('fence quantities are metres and fractional crew and capital costs round only at the end', () => {
+  const fence = input.replace('mapping,USD', 'fence,EUR').replace('west,60000', 'west,600').replace('east,40000', 'east,400')
+  expect(compareFarmCosts(fence)).toMatchObject({ rateUnit: 'km', quantityUnit: 'm', requested: 1000, currency: 'EUR' })
+  expect(compareFarmCosts(fence).results[0]!.centsPerAcceptedUnit).toBe(40600)
+  const small = fence.replace('one,1,110000,0,4,5000,2400', 'one,1,1,1,3,0,2')
+  // 2500 cents of operating supplies and travel plus 2/3 cent of capital and 4 2/3 cents of crew.
+  expect(compareFarmCosts(small).results[0]).toMatchObject({ seasonalCents: 2505, centsPerAcceptedUnit: 2505, firstSeasonCents: 2507 })
+})
+
+test('refuse incomplete ledgers, duplicate work and charges, acceptance replay and unsafe amounts', () => {
+  for (const bad of [
+    input.replace('first,', 'second,'), input.replace('west,60000', 'east,60000'), input.replace('two,2', 'one,2'),
+    input.replace('one,east,rejected', 'one,east,accepted'), input.replace('east,40000', 'east,0'),
+    input.replace('repeat,one', 'repeat,other'), input.replace('third-east,service,east', 'third-east,service,south'),
+    input.replace(/first,one,west.*\n/, ''), input.replace('accepted', 'verified'), input.replace('USD', 'JPY'),
+    input.replace('110000', '-10'), input.replace('110000', '1e3'), input.replace('110000', '99999999999999'),
+    input.replace('service,0,0', 'service,0,1'), input.replace('service,0,0,0,1,0,2400', 'service,0,0,0,1,0,0').replaceAll('15000', '0'),
+    input.replace('synthetic', 'authenticated'), '\uFEFF' + input, 'a'.repeat(farmCostsByteLimit + 1),
+  ]) expect(() => compareFarmCosts(bad)).toThrow()
+})
+
+test('Buddy emits a partial report with exit 2 and rejects malformed private data without echoing it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'farm-costs-'))
+  try {
+    const path = join(dir, 'private.csv')
+    const run = () => spawnSync('./buddy', ['farming:costs', path], { encoding: 'utf8' })
+    writeFileSync(path, incomplete)
+    const partial = run()
+    expect(partial.status).toBe(2)
+    expect(JSON.parse(partial.stdout)).toEqual(compareFarmCosts(incomplete))
+    expect(partial.stderr).toBe('')
+    writeFileSync(path, input.replace('USD', 'private-farm-data'))
+    const bad = run()
+    expect(bad.status).toBe(1)
+    expect(bad.stdout).toBe('')
+    expect(bad.stderr).not.toContain('private-farm-data')
+    expect(bad.stderr).not.toContain(path)
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+}, 20000)
