@@ -156,6 +156,42 @@ a survey of the latest grid. Exit 0 means the latest screen has full
 support without ambiguous links. Exit 2 preserves partial results. Exit 1
 means invalid inputs or failed publication.
 
+### Check how weeds affect the green signal
+
+In 199 of 201 cotton-field images, at least one pixel labelled as weed
+counted as green at the [example threshold](../examples/pests/route.json)
+of 35. Weed labels accounted for 1,062,854 of 78,989,357 green pixels
+(1.35%) across the images. Inspect weeds as well as crops in flagged
+and unflagged places. Increasing weed cover could mask crop loss.
+
+| AgML mask | Counted as green | Below threshold | Clipped and excluded |
+| --- | ---: | ---: | ---: |
+| Weed (1, 2 or 3) | 1,062,854 | 8,210,968 | 10,164 |
+| Other (0) | 77,926,503 | 97,265,577 | 765,534 |
+
+These are raw pixel counts from one field. The other class includes
+unlabelled background and cotton. Images may overlap, so these counts
+cannot measure unique area. The benchmark exercises the pixel rule
+before cell masking, registration and repeat-visit comparisons. It
+provides no insect labels, pest accuracy estimate or grower assessment.
+Keep the example threshold separate from a locally validated threshold.
+
+The images come from Krestenitis et al. (2022),
+[CoFly-WeedDB v1.0](https://doi.org/10.5281/zenodo.6697343),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+We grouped the three weed classes in the
+[AgML distribution](https://huggingface.co/datasets/Project-AgML/CoFly-Weed-DB_weed_segmentation)
+and calculated the table above. To reproduce with DuckDB CLI 2.0.1 on
+the host, run from the repository root. The benchmark verifies the
+Parquet SHA-256 and all 201 image and mask pairs before reporting.
+
+```sh
+umask 077
+sample=$(mktemp -d)
+curl -fL 'https://huggingface.co/datasets/Project-AgML/CoFly-Weed-DB_weed_segmentation/resolve/28d3726be4a66489f04dc95163c67485b6e1cd89/data/train-00000-of-00001.parquet' -o "$sample/cofly.parquet"
+bun scripts/benchmark-cofly.ts "$sample"
+```
+
 ### Image and timing contract
 
 1. Freeze the [route](../examples/pests/route.json), crop stage, season

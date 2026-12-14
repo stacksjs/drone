@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { greenSample } from '../../resources/functions/drone/agriculture/green'
 import { analyzePests, pestReviews } from '../../resources/functions/drone/agriculture/pests'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
@@ -128,9 +129,20 @@ test('Buddy publishes a private survey and keeps a rejected review from creating
     const result = run()
     expect(result.status).toBe(0)
     expect(JSON.parse(result.stdout).pending).toBe(1)
+    const map = readFileSync(join(out, 'inspection.svg'), 'utf8')
+    expect(map).toContain('Green cover loss between surveys')
+    expect(map).toContain('Check crops and weeds separately on foot')
     expect(statSync(out).mode & 0o777).toBe(0o700)
     expect(readFileSync(join(out, 'history.json'), 'utf8')).toBe(history)
     expect(run().status).toBe(1)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('scouting counts threshold equality and excludes clipped RGB samples even when green', () => {
+  expect(greenSample(51, 68, 50, 35)).toBe(1)
+  expect(greenSample(52, 68, 50, 35)).toBe(0)
+  expect(greenSample(0, 68, 50, 35)).toBe(-1)
+  expect(greenSample(51, 255, 50, 35)).toBe(-1)
+  expect(greenSample(51, 68, 255, 35)).toBe(-1)
+})

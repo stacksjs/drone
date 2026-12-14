@@ -28,9 +28,9 @@ function map(report: Report) {
     `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
   const parts = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="588" viewBox="0 0 1060 588" font-family="system-ui,sans-serif">',
-    '<title>Canopy loss for ground inspection</title><rect width="1060" height="588" fill="#faf9f3"/>',
+    '<title>Green cover loss for ground inspection</title><rect width="1060" height="588" fill="#faf9f3"/>',
     text(40, 40, report.source.toUpperCase() + '   /   ' + (report.stale ? 'STALE VISIT' : report.status.toUpperCase()), 14),
-    text(40, 84, 'Canopy loss between surveys', 33),
+    text(40, 84, 'Green cover loss between surveys', 33),
     text(40, 118, 'North up   /   ' + cellMm / 1000 + ' m cells   /   Both views compared with the same baseline'),
   ]
   const scale = Math.min(470 / width, 305 / height)
@@ -53,9 +53,9 @@ function map(report: Report) {
     }
     parts.push('</g>')
   }
-  parts.push(text(40, 526, 'Red / Canopy loss'), text(260, 526, 'White ring / Inspection point'),
+  parts.push(text(40, 526, 'Red / Less green cover'), text(260, 526, 'White ring / Inspection point'),
     text(550, 526, 'Gold ring / Area alert'), text(810, 526, 'Grey / Unknown'),
-    text(40, 559, 'Check the cause on foot. Aerial changes alone cannot identify insects or justify treatment.', 15), '</svg>')
+    text(40, 559, 'Check crops and weeds separately on foot. Green cover changes alone cannot identify insects or justify treatment.', 15), '</svg>')
   return parts.join('\n') + '\n'
 }
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { greenSample } from './green'
 import { id, int, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
@@ -45,8 +46,9 @@ function capture(plan: Plan, raw: unknown) {
     const cell = Math.floor(y / n) * plan.width + Math.floor(x / n)
     const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!, valid = data[i + 3]!
     if (valid > 1) invalid()
-    if (!valid || Math.min(r, g, b) === 0 || Math.max(r, g, b) === 255) cover[cell] = -1
-    else if (cover[cell]! >= 0 && 2 * g - r - b >= plan.excessGreenDn) cover[cell] = cover[cell]! + 1
+    const sample = greenSample(r, g, b, plan.excessGreenDn)
+    if (!valid || sample === -1) cover[cell] = -1
+    else if (sample && cover[cell]! >= 0) cover[cell] = cover[cell]! + 1
   }
   return { sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, errorMm, sha256, pixelSha256, cover }
 }
