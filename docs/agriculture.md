@@ -350,6 +350,53 @@ patch covers 8 m². White rings on the SVG mark the strongest reading inside
 each patch where cell size permits. The optional `--map` destination must
 be unused. The compiled `drone` executable takes the same arguments.
 
+### Follow up a reported irrigation fault
+
+Run the first survey and take its inspection points on a field walk.
+Use the declared projected grid and record each ground check privately.
+After a second survey, match checks to the **earlier** points. A patch can
+disappear or move between surveys. The current map alone cannot tell you
+what happened where the earlier patch was.
+
+```sh
+review_dir=$(mktemp -d)
+./buddy farming:canopy examples/canopy/before.json > "$review_dir/points.json"
+./buddy farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json > "$review_dir/follow-up.json"
+```
+
+The second command exits 2. Inspect `repeat.maintenance.sites`. At peak 1,
+the operator reported clearing a blockage. The index fell from 0.963 to
+0.500. At peak 3, the reported leak is still pending and the change interval
+includes zero. Neither result confirms a cause or a successful repair.
+
+Use the [fictional checks](../examples/canopy/maintenance.json) as a format
+example. Supply one UTF-8 JSON document up to 4 MiB with version 1, matching
+evidence class and the SHA-256 of the exact earlier visit file. The report
+records the checks file digest. Each check needs the following details.
+
+- Supply a unique local ID and an earlier inspection point's zero-based
+  `peakIndex`. Record at most one check per point. Omitted points stay open.
+- Measure the probe location in the same grid. Its offset along either axis
+  plus the location and registration bounds must stay strictly inside the
+  cell. A mismatch on the earlier visit rejects the file. A mismatch on the
+  later visit suppresses the comparison.
+- Record the check and action status together at `checkedAtMs` in Unix
+  milliseconds. Include the clock error bound. The entire check interval
+  must fall strictly between the exposure intervals.
+- Record a probe ID, volumetric soil water fraction and absolute error bound
+  in fraction units. The interval must fit inside [0, 1]. Retain the probe
+  calibration, sampling depth and meter records separately.
+- For `leak` or `blocked`, use `repair-pending` or `repair-reported`.
+  For `no-fault-seen` or `inconclusive`, use `none`. An inconclusive check
+  requires another inspection.
+
+Higher or lower means the entire CWSI difference interval is above or below
+zero. An interval touching zero stays unresolved. Missing or unaligned
+measurements, readings outside the references and unchecked sites have no
+maintenance trend. The original thermal comparison remains available
+separately. Review new patches in the current survey too. Exit 0 can only
+establish calculation completeness. All ground records are declarations.
+
 ### Prepare the evidence
 
 Use the [first visit](../examples/canopy/visit-1.json) as a format example.

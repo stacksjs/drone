@@ -11,12 +11,13 @@ export default defineCommand({
   description: 'Review registered thermal canopy measurements and optional previous visit offline',
   options: {
     '--previous <path>': 'Earlier registered visit for a cell-by-cell comparison',
+    '--maintenance <path>': 'Ground checks at previous inspection points between the two visits',
     '--map <path>': 'Unused destination for a private SVG inspection map',
   },
   async handle(options, visit) {
     try {
       const read = (path: string) => readMissionFile(path, { maxBytes: canopyByteLimit, preserveBom: true })
-      const report = analyzeCanopy(await read(visit), options.previous === undefined ? undefined : await read(options.previous))
+      const report = analyzeCanopy(await read(visit), options.previous === undefined ? undefined : await read(options.previous), options.maintenance === undefined ? undefined : await read(options.maintenance))
       let mapSha256: string | null = null
       if (options.map !== undefined && report.supported) {
         const svg = canopyMap(report)

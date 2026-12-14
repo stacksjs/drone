@@ -156,7 +156,62 @@ function identity(visit: Visit) {
   return details
 }
 
-function changes(current: Visit, cells: Cells, previous: Visit) {
+function maintenanceReview(text: string, previous: Visit, current: Visit, before: Cells, cells: Cells, delta: ({ cwsi: number, lower: number, upper: number } | null)[]) {
+  if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
+  const input = record(JSON.parse(text), 'version evidence previousSha256 checks')
+  if (input.version !== 1 || input.evidence !== previous.evidence || input.previousSha256 !== previous.sourceSha256 || !Array.isArray(input.checks)) invalid()
+  const points = patches(previous.grid, before)
+  if (!points.length || input.checks.length > points.length) invalid()
+  const peaks = new Map(points.map(point => [point.peakIndex, point]))
+  const ids = new Set<string>()
+  const checks = new Map<number, ReturnType<typeof check>>()
+  function check(entry: unknown) {
+    const item = record(entry, 'id peakIndex eastM northM positionBoundM checkedAtMs clockBoundMs probeId soilWaterFraction boundFraction finding action')
+    const key = id(item.id), peakIndex = numeric(item.peakIndex, 0, before.length - 1, true)
+    const point = peaks.get(peakIndex)
+    if (!point) invalid()
+    const eastM = numeric(item.eastM, -1e9, 1e9), northM = numeric(item.northM, -1e9, 1e9)
+    const positionBoundM = numeric(item.positionBoundM, 0, 100)
+    const offset = Math.max(Math.abs(eastM - point.eastM), Math.abs(northM - point.northM))
+    if (offset + positionBoundM + previous.positionBoundM >= previous.grid.cellSizeM / 2) invalid()
+    const checkedAtMs = time(item.checkedAtMs), clockBoundMs = numeric(item.clockBoundMs, 0, 60000, true)
+    if (checkedAtMs - clockBoundMs <= previous.capturedAtMs + previous.clockBoundMs
+      || checkedAtMs + clockBoundMs >= current.capturedAtMs - current.clockBoundMs) invalid()
+    const soilWaterFraction = numeric(item.soilWaterFraction, 0, 1), boundFraction = numeric(item.boundFraction, 0, 1)
+    if (boundFraction > Math.min(soilWaterFraction, 1 - soilWaterFraction)) invalid()
+    const { finding, action } = item
+    if (finding !== 'leak' && finding !== 'blocked' && finding !== 'no-fault-seen' && finding !== 'inconclusive') invalid()
+    if (finding === 'leak' || finding === 'blocked') {
+      if (action !== 'repair-reported' && action !== 'repair-pending') invalid()
+    }
+    else if (action !== 'none') invalid()
+    return { id: key, peakIndex, eastM, northM, positionBoundM, checkedAtMs, clockBoundMs, probeId: id(item.probeId), soilWaterFraction, boundFraction, finding, action }
+  }
+  for (const entry of input.checks) {
+    const result = check(entry)
+    if (ids.has(result.id) || checks.has(result.peakIndex)) invalid()
+    ids.add(result.id)
+    checks.set(result.peakIndex, result)
+  }
+  const sites = points.map(point => {
+    const i = point.peakIndex, prior = before[i]!, next = cells[i], observation = checks.get(i) ?? null
+    const paired = delta[i]
+    const aligned = observation && Math.max(Math.abs(observation.eastM - point.eastM), Math.abs(observation.northM - point.northM))
+      + observation.positionBoundM + current.positionBoundM < current.grid.cellSizeM / 2
+    const change = !aligned || !paired || prior.outsideReferences || next?.outsideReferences ? null : paired
+    const trend = !change ? 'unavailable' : change.lower > 0 ? 'higher' : change.upper < 0 ? 'lower' : 'unresolved'
+    const review = !observation ? 'inspect' : observation.action === 'repair-pending' ? 'repair-pending'
+      : observation.finding === 'inconclusive' ? 'reinspect' : !change ? 'repeat-measurement' : 'review-with-grower'
+    return { ...point, prior, observation, current: aligned && paired ? next ?? null : null, change, trend, review }
+  })
+  return {
+    sourceSha256: digest(text), checked: checks.size, unchecked: points.length - checks.size,
+    pendingRepairs: sites.filter(site => site.review === 'repair-pending').length,
+    incomplete: sites.some(site => site.review !== 'review-with-grower'), sites,
+  }
+}
+
+function changes(current: Visit, cells: Cells, previous: Visit, maintenance?: string) {
   if (current.captureId === previous.captureId || current.visitId === previous.visitId || current.evidence !== previous.evidence
     || current.capturedAtMs - current.clockBoundMs <= previous.capturedAtMs + previous.clockBoundMs
     || JSON.stringify(current.grid) !== JSON.stringify(previous.grid) || current.cool !== previous.cool || current.warm !== previous.warm) invalid()
@@ -170,18 +225,22 @@ function changes(current: Visit, cells: Cells, previous: Visit) {
     return { cwsi: cell.cwsi - past.cwsi, lower: cell.lower - past.upper, upper: cell.upper - past.lower }
   })
   const previousSupported = before.cells.reduce((n, cell) => n + (cell ? 1 : 0), 0)
-  return { previous: identity(previous), counts: before.counts, aligned, previousSupported, comparable, delta }
+  return {
+    previous: identity(previous), counts: before.counts, aligned, previousSupported, comparable, delta,
+    ...(maintenance === undefined ? {} : { maintenance: maintenanceReview(maintenance, previous, current, before.cells, cells, delta) }),
+  }
 }
 
 /** Declared, registered thermal tile. No treatment, diagnosis or physical authentication. */
-export function analyzeCanopy(text: string, prior?: string) {
+export function analyzeCanopy(text: string, prior?: string, maintenance?: string) {
+  if (maintenance !== undefined && prior === undefined) invalid()
   const visit = parseVisit(text)
   const { cells, counts } = indices(visit)
-  const repeat = prior === undefined ? null : changes(visit, cells, parseVisit(prior))
+  const repeat = prior === undefined ? null : changes(visit, cells, parseVisit(prior), maintenance)
   const supported = counts.warm + counts.cool + counts.between + counts.uncertain
   const outsideReferences = cells.reduce((total, cell) => total + (cell?.outsideReferences ? 1 : 0), 0)
   const status = !supported ? 'unavailable'
-    : outsideReferences || counts.invalidSignal || counts.missingMask || counts.uncertain || (repeat && (repeat.comparable !== supported || repeat.comparable !== repeat.previousSupported)) ? 'partial' : 'computed'
+    : repeat?.maintenance?.incomplete || outsideReferences || counts.invalidSignal || counts.missingMask || counts.uncertain || (repeat && (repeat.comparable !== supported || repeat.comparable !== repeat.previousSupported)) ? 'partial' : 'computed'
   return {
     version: 1, kind: 'canopy-water-stress-review', status, visit: identity(visit), supported, outsideReferences, counts, cells,
     inspectionPoints: patches(visit.grid, cells), repeat, physicalRadiometryVerified: false,

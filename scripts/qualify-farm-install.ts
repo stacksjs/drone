@@ -91,6 +91,13 @@ try {
   assert.equal(canopy.mapSha256, hash(canopyA))
   assert.equal(canopy.mapSha256, hash(canopyB))
   assert.equal(canopy.prescriptionCreated, false)
+  const maintenanceArgs = ['farming:canopy', example('canopy/after.json'), '--previous', example('canopy/before.json'), '--maintenance', example('canopy/maintenance.json')]
+  const inspected = runExpecting(2, false, ...maintenanceArgs)
+  assert.deepEqual(runExpecting(2, true, ...maintenanceArgs), inspected)
+  assert.equal(inspected.repeat.maintenance.sourceSha256, hash(example('canopy/maintenance.json')))
+  assert.equal(inspected.repeat.maintenance.sites[0].trend, 'lower')
+  assert.equal(inspected.repeat.maintenance.pendingRepairs, 1)
+  assert.equal(inspected.repairVerified, false)
   for (const name of ['complete', 'occluded']) {
     const herdArgs = ['farming:herd', example('herd/block.json'), example('herd/' + name + '.json'), '1796631300000']
     const a = join(root, 'source-herd-' + name), b = join(root, 'compiled-herd-' + name)

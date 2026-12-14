@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "profile": "planck-f1-no-window-v1",
+  "evidence": "synthetic",
+  "visitId": "service-after",
+  "captureId": "sensor-after",
+  "capturedAtMs": 1796644800000,
+  "clockBoundMs": 10,
+  "maxSkewMs": 1000,
+  "grid": {
+    "reference": {
+      "horizontalCrs": {
+        "kind": "wgs84-utm",
+        "id": "EPSG:32611",
+        "definition": "WGS84 UTM zone11N",
+        "coordinateEpoch": null
+      },
+      "axes": "EAST_NORTH",
+      "horizontalUnit": "metre",
+      "verticalDatum": {
+        "kind": "ellipsoidal",
+        "id": "WGS84",
+        "definition": "WGS84 ellipsoidal height"
+      },
+      "verticalUnit": "metre",
+      "elevationPositive": "up"
+    },
+    "westM": 500000,
+    "southM": 4100000,
+    "cellSizeM": 2,
+    "width": 4,
+    "height": 3,
+    "rowOrder": "north-to-south"
+  },
+  "registration": {
+    "reportId": "alignment-after",
+    "captureId": "sensor-after",
+    "maskAtMs": 1796644800005,
+    "errorBoundM": 0.1
+  },
+  "calibration": {
+    "reportId": "simulated-camera",
+    "captureId": "sensor-after",
+    "r": 1000000,
+    "bK": 1384.5361550523778,
+    "offsetDn": 0,
+    "emissivity": 0.8,
+    "transmission": 0.9,
+    "reflectedK": 300,
+    "correctedBoundK": 0.25,
+    "validMinDn": 6000,
+    "validMaxDn": 20000
+  },
+  "weather": {
+    "reportId": "weather-after",
+    "measuredAtMs": 1796644799900,
+    "airK": 300,
+    "humidityPercent": 55,
+    "windMps": 2
+  },
+  "wet": {
+    "probeId": "wet-probe",
+    "measuredAtMs": 1796644800010,
+    "temperatureK": 290,
+    "boundK": 0.25
+  },
+  "dry": {
+    "probeId": "dry-probe",
+    "measuredAtMs": 1796644800010,
+    "temperatureK": 310,
+    "boundK": 0.25
+  },
+  "review": {
+    "coolBelow": 0.2,
+    "warmAbove": 0.8
+  },
+  "rawDn": [
+    10000,
+    10000,
+    10000,
+    9050,
+    10000,
+    10000,
+    10000,
+    9100,
+    10000,
+    10000,
+    10000,
+    10000
+  ],
+  "rawSha256": "629009d615a42b1ab9ed9c6414e1909f8f508b92c98a4694d1861e04cca3c3df",
+  "canopyMask": [
+    1,
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "maskSha256": "af7a5afaf5a30abe2540e3b193ef735a66eac348221b9323a7518104397917dc"
+}

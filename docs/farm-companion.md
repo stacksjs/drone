@@ -60,6 +60,7 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
 ./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
 ./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2
+./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json > "$out/follow-up.json" || test "$?" = 2
 ```
 
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera

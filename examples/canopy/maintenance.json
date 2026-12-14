@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "evidence": "synthetic",
+  "previousSha256": "2366bb8f45d7697cf7436770afb669354d4e73325b29a7e660f615587aadf15f",
+  "checks": [
+    {
+      "id": "west",
+      "peakIndex": 1,
+      "eastM": 500003,
+      "northM": 4100005,
+      "positionBoundM": 0.2,
+      "checkedAtMs": 1796643000000,
+      "clockBoundMs": 100,
+      "probeId": "probe-a",
+      "soilWaterFraction": 0.15,
+      "boundFraction": 0.02,
+      "finding": "blocked",
+      "action": "repair-reported"
+    },
+    {
+      "id": "east",
+      "peakIndex": 3,
+      "eastM": 500007,
+      "northM": 4100005,
+      "positionBoundM": 0.2,
+      "checkedAtMs": 1796643300000,
+      "clockBoundMs": 100,
+      "probeId": "probe-a",
+      "soilWaterFraction": 0.35,
+      "boundFraction": 0.02,
+      "finding": "leak",
+      "action": "repair-pending"
+    }
+  ]
+}

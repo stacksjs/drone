@@ -174,3 +174,73 @@ test('published Thermimage blackbody example reproduces the independently evalua
   expect(report.cells[0]!.temperatureK).toBeCloseTo(296.77432649979356, 10)
   expect(report.cells[0]!.canopyMinusAirK).toBeCloseTo(3.62432649979356, 10)
 })
+
+const beforeService = readFileSync('examples/canopy/before.json', 'utf8')
+const afterService = readFileSync('examples/canopy/after.json', 'utf8')
+const maintenance = readFileSync('examples/canopy/maintenance.json', 'utf8')
+const reviewService = (checks: string, later = afterService) => analyzeCanopy(later, beforeService, checks)
+
+test('follow prior anomaly peaks even when the warm patch disappears and retain pending leaks', () => {
+  const report = reviewService(maintenance)
+  expect(report.inspectionPoints.map(point => point.peakIndex)).toEqual([3])
+  expect(report.status).toBe('partial')
+  expect(report.repairVerified || report.irrigationNeedVerified || report.prescriptionCreated).toBe(false)
+  const follow = report.repeat!.maintenance!
+  expect(follow.sourceSha256).toBe(digest(Buffer.from(maintenance)))
+  expect(follow.pendingRepairs).toBe(1)
+  expect(follow.sites.map(site => [site.peakIndex, site.trend, site.review])).toEqual([[1, 'lower', 'review-with-grower'], [3, 'unresolved', 'repair-pending']])
+  expect(follow.sites[0]!.change!.cwsi).toBeCloseTo(-0.4633105537817869, 10)
+  expect(follow.sites[0]!.observation!.soilWaterFraction).toBe(0.15)
+  const resolved = maintenance.replace('repair-pending', 'repair-reported')
+  expect(reviewService(resolved).status).toBe('computed')
+  expect(reviewService(resolved).repairVerified).toBe(false)
+})
+
+test('unvisited sites, lost alignment and unavailable references never imply a repair outcome', () => {
+  const file = JSON.parse(maintenance)
+  file.checks.pop()
+  const partial = reviewService(JSON.stringify(file)).repeat!.maintenance!
+  expect(partial.unchecked).toBe(1)
+  expect(partial.sites[1]).toMatchObject({ observation: null, review: 'inspect', change: null, trend: 'unavailable' })
+  for (const later of [afterService.replace('"errorBoundM": 0.1', '"errorBoundM": 0.8'), afterService.replace('"windMps": 2', '"windMps": 5')]) {
+    expect(reviewService(maintenance, later).repeat!.maintenance!.sites[0]).toMatchObject({ review: 'repeat-measurement', current: null, change: null, trend: 'unavailable' })
+  }
+})
+
+test('reject incorrect source, evidence class, duplicate or misplaced checks, ambiguous clocks and invalid actions', () => {
+  expect(() => analyzeCanopy(afterService, undefined, maintenance)).toThrow()
+  expect(() => analyzeCanopy(afterService, beforeService + ' ', maintenance)).toThrow()
+  expect(() => reviewService(maintenance.replace('synthetic', 'operator-imported'))).toThrow()
+  for (const edit of [
+    { id: 'east' }, { peakIndex: 0 }, { peakIndex: 3, eastM: 500007 }, { eastM: 500003.75 },
+    { checkedAtMs: 1796641200110 }, { checkedAtMs: 1796644799890 }, { soilWaterFraction: 0.01 },
+    { finding: 'no-fault-seen' }, { action: 'none' }, { action: 'confirmed' }, { extra: true },
+  ]) {
+    const file = JSON.parse(maintenance)
+    Object.assign(file.checks[0], edit)
+    expect(() => reviewService(JSON.stringify(file))).toThrow()
+  }
+})
+
+test('keep thermal deltas separate from out-of-reference and inconclusive maintenance checks', () => {
+  const file = JSON.parse(maintenance)
+  file.previousSha256 = digest(Buffer.from(current))
+  const report = analyzeCanopy(afterService, current, JSON.stringify(file))
+  expect(report.repeat!.delta[1]!.cwsi).toBeLessThan(0)
+  expect(report.repeat!.maintenance!.sites[0]).toMatchObject({ review: 'repeat-measurement', trend: 'unavailable', change: null })
+  const inconclusive = maintenance.replace('blocked', 'inconclusive').replace('repair-reported', 'none')
+  expect(reviewService(inconclusive).repeat!.maintenance!.sites[0]!.review).toBe('reinspect')
+})
+
+test('Buddy refuses an unbound maintenance file before writing a map', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'canopy-service-'))
+  try {
+    const path = join(dir, 'private.svg')
+    const result = spawnSync('./buddy', ['farming:canopy', 'examples/canopy/after.json', '--maintenance', 'examples/canopy/maintenance.json', '--map', path], { encoding: 'utf8' })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).not.toContain('500003')
+    expect(existsSync(path)).toBe(false)
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+})
