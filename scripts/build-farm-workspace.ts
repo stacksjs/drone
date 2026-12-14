@@ -2,8 +2,25 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { farmAsset, farmIcon, farmPages } from '../resources/functions/drone/agriculture/workspace'
+
+// Match a complete directory component. A relative module such as
+// agriculture/trial-client.ts can contain the checkout name "/trial".
+export function assertPortableAsset(contents: string, directory: string) {
+  const paths = new Set([directory, pathToFileURL(directory).pathname, JSON.stringify(directory).slice(1, -1)])
+  for (const path of paths) {
+    if (!path) throw new Error('Missing build directory')
+    let offset = contents.indexOf(path)
+    while (offset !== -1) {
+      const end = offset + path.length
+      if (end === contents.length || !/[\w.-]/.test(contents[end]!))
+        throw new Error('Build path found in farm asset')
+      offset = contents.indexOf(path, end)
+    }
+  }
+}
 
 export function buildFarmWorkspace() {
   const root = mkdtempSync(join(tmpdir(), 'farm-views-'))
@@ -19,7 +36,7 @@ export function buildFarmWorkspace() {
     const files: Record<string, string> = { [farmIcon]: readFileSync('public' + farmIcon, 'utf8') }
     for (const page of ['farm', ...farmPages]) {
       const html = readFileSync(join(out, page + '.html'), 'utf8')
-      if (!html.includes('Farm workspace') || html.includes('<FarmNavigation') || html.includes(process.cwd()))
+      if (!html.includes('Farm workspace') || html.includes('<FarmNavigation'))
         throw new Error('Incomplete farm build for ' + page)
       files[page === 'farm' ? '/' : '/' + page] = html
       for (const [, url] of html.matchAll(/(?:href|src)="(\/_stx\/[^"]+)"/g)) {
@@ -27,6 +44,7 @@ export function buildFarmWorkspace() {
         files[url] ??= readFileSync(join(out, url), 'utf8')
       }
     }
+    for (const contents of Object.values(files)) assertPortableAsset(contents, process.cwd())
     return gzipSync(JSON.stringify(files)).toString('base64')
   }
   finally { rmSync(root, { recursive: true, force: true }) }

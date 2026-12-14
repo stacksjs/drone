@@ -1,11 +1,21 @@
 import { expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
 import { request } from 'node:http'
+import { assertPortableAsset } from '../../scripts/build-farm-workspace'
 import { farmIcon, farmPages, serveFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace'
 
 const snapshot = { '/': '<link href="/_stx/css.123abc.css">', [farmIcon]: '<svg/>', '/_stx/css.123abc.css': 'body{}',
   ...Object.fromEntries(farmPages.map(page => ['/' + page, 'Local ' + page])) }
 const encode = (data: object) => gzipSync(JSON.stringify(data)).toString('base64')
+
+test('farm assets distinguish relative module names from leaked build directories', () => {
+  expect(() => assertPortableAsset('"resources/functions/drone/agriculture/trial-client.ts"', '/trial')).not.toThrow()
+  for (const leak of ['"/trial"', '/trial/component.stx', 'file:///trial/components', '/trial-client.ts "/trial/a"', 'url(/trial/a.css)', 'root=/trial']) {
+    expect(() => assertPortableAsset(leak, '/trial')).toThrow('Build path')
+  }
+  expect(() => assertPortableAsset('"/tmp/farm (2)/a"', '/tmp/farm (2)')).toThrow('Build path')
+  expect(() => assertPortableAsset('"/tmp/farm%20day/a"', '/tmp/farm day')).toThrow('Build path')
+})
 
 test('the companion refuses partial snapshots or unrelated files', () => {
   expect(() => serveFarmWorkspace('broken')).toThrow()
