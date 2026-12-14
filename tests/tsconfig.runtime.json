@@ -138,6 +138,7 @@
     "./unit/completed-artifact.test.ts",
     "../resources/functions/drone/inspection/**/*.ts",
     "./unit/inspection-*.test.ts",
+    "./unit/camera-clock.test.ts",
     "./unit/modeled-camera.test.ts",
     "../resources/functions/drone/agriculture/**/*.ts",
     "../resources/functions/drone/presentation/**/*.ts",

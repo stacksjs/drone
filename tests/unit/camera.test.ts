@@ -2,7 +2,7 @@ import type { CameraFrame } from '../../resources/functions/drone/camera/types'
 import type { CameraSourceCallbacks } from '../../resources/functions/drone/camera/imx500'
 import { describe, expect, test } from 'bun:test'
 import { createVisualTracker } from '../../resources/functions/drone/camera/tracker'
-import { parseCameraPacket } from '../../resources/functions/drone/camera/protocol'
+import { createCameraPacketReader } from '../../resources/functions/drone/camera/protocol'
 import { createCameraSession } from '../../resources/functions/drone/camera/session'
 import { applyCameraCommand, authorizeCamera, cameraCommand } from '../../resources/functions/drone/camera/http'
 import { createVisualLockGuard } from '../../resources/functions/drone/camera/guard'
@@ -120,16 +120,16 @@ describe('explicit visual selection', () => {
 })
 
 describe('hardware packet freshness', () => {
-  const packet = () => ({ version: 1, sequence: 1, capturedMonotonicMs: 9900, detections: [person()] })
+  const packet = () => ({ version: 2, sequence: 1, sensorBootNs: '9900000000', inferenceCounter: 1, detections: [person()] })
   test('accounts for queue delay when converting worker time', () => {
-    const parsed = parseCameraPacket(packet(), 100, 10000)
+    const parsed = createCameraPacketReader()(packet(), 100, 10000000000n)
     expect(parsed.frame.capturedAtMs).toBe(0)
     expect(parsed.frame.receivedAtMs).toBe(100)
     expect(parsed.image).toBeNull()
   })
   test('rejects old, future, malformed and oversize worker results', () => {
-    for (const bad of [{ ...packet(), capturedMonotonicMs: 9000 }, { ...packet(), capturedMonotonicMs: 10001 }, { ...packet(), version: 2 }, { ...packet(), jpeg: 'https://example.com/image.jpg' }, { ...packet(), sequence: NaN }])
-      expect(() => parseCameraPacket(bad, 100, 10000)).toThrow()
+    for (const bad of [{ ...packet(), sensorBootNs: '9000000000' }, { ...packet(), sensorBootNs: '10001000000' }, { ...packet(), version: 1 }, { ...packet(), jpeg: 'https://example.com/image.jpg' }, { ...packet(), sequence: NaN }])
+      expect(() => createCameraPacketReader()(bad, 100, 10000000000n)).toThrow()
   })
 })
 

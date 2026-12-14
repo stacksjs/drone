@@ -61,15 +61,55 @@ extracts detections, maps boxes through `convert_inference_coords`, encodes a bo
 and emits one NDJSON packet for each new inference result. Repeated inference counters and absent
 output tensors do not refresh detections. Every camera request is released, including error paths.
 
-The exported Picamera2 `CnnOutputTensorInfoExported` structure supplies the counter. Its ABI is checked
-explicitly; a missing/incompatible structure fails rather than fabricating fresh inference. This needs
-hardware validation against the exact installed Picamera2/firmware versions.
+The worker checks the [Picamera2 IMX500 metadata layout](https://github.com/raspberrypi/picamera2/blob/ae3f32ff8c80417f51d7e041dfbc1a71f9ee43d6/picamera2/devices/imx500/imx500.py).
+This contract requires a 712-byte structure with the single-byte
+`frameCount` at offset 708. Verify the packaged SDK and actual firmware
+on the Pi. A different layout requires explicit qualification. A duplicate
+counter is skipped even if the previous frame lacked output tensors.
+The receiver requires a strictly increasing sensor timestamp and contiguous
+worker packet sequence starting at 1. Counter advances of 1 through 127
+modulo 256 are accepted, including 255 to 0. A repeated, regressed or
+ambiguous counter reaching the receiver retires the session. An extended
+gap can require an explicit restart. This checks ordering only.
+It cannot prove inference identity.
 
-On Linux, sensor age uses CLOCK_BOOTTIME, then the packet records the equivalent CLOCK_MONOTONIC
-capture time. The TypeScript consumer compares that with the same host's monotonic clock to include
-worker/pipe queue delay, then converts to its local `performance.now()` domain. Old, future, oversized
-or malformed packets fail the source. This protocol is for a local child on the same Pi, not remote
-machines. No Python/TypeScript wall-clock comparison is used for target freshness.
+### Camera clock and Linux regression test
+
+Install the TypeScript receiver and Python bridge from the same revision.
+Tracking protocol v2 carries `sensorBootNs` as decimal text so long uptimes
+preserve nanoseconds. It includes the original 8-bit `inferenceCounter`.
+The separate still-payload sync protocol is unchanged.
+
+[libcamera SensorTimestamp](https://github.com/raspberrypi/libcamera/blob/main/src/libcamera/control_ids_core.yaml)
+uses the first row's exposure on Linux CLOCK_BOOTTIME. On 64-bit
+glibc Linux ARM64 or x86-64, the Bun receiver reads that clock using
+[dlopen](https://bun.com/docs/runtime/ffi) and `clock_gettime` after
+receiving and parsing the worker line. Missing clock access, negative age
+and age over 500 ms fail the receiver. Subtracting sensor time from the
+host boot clock includes acquisition, JPEG encoding and pipe delays.
+Subtract that age from the immediately preceding local `performance.now()`
+sample for the tracker. Any scheduling delay between clock reads makes the
+frame appear older. Bun's process-relative `process.hrtime.bigint()`
+cannot be compared directly with Python host monotonic timestamps.
+No wall time, worker-provided clock offset or network source is used.
+The result measures sensor age at receipt. It cannot measure the
+inference pipeline delay before a result is attached to that sensor frame,
+or latency to the operator's display.
+
+Run these from the source checkout with Bun 1.4.4 and system Python 3.
+
+```sh
+python3 -m unittest discover -s tests/hardware
+bun test tests/unit/camera-clock.test.ts
+```
+
+The Linux-only cases run the production Python worker through a local
+process pipe with test substitutes for the sensor, Picamera2 and OpenCV.
+The fixture exercises repeated counters, missing tensors, counter wrap,
+low confidence, delayed encoding, regression, stalls, abrupt exit and restart. It checks that
+a lost selection cannot silently recover. It does not require the camera
+or the real model. Keep the [on-device work](https://github.com/stacksjs/drone/issues/29)
+open for version checks, sustained measurements and camera disconnects.
 
 Picamera2 is the small hardware-language exception. Selection policy, tracking, sessions, API, UI,
 protocol validation and all drone logic remain TypeScript under `resources/functions/drone/`.

@@ -1,6 +1,7 @@
 import type { CameraFrame } from './types'
 import { fileURLToPath } from 'node:url'
-import { parseCameraPacket } from './protocol'
+import { openCameraBootClock } from './boot-clock'
+import { createCameraPacketReader } from './protocol'
 
 export interface CameraSourceCallbacks {
   onFrame: (frame: CameraFrame, image: string | null) => void
@@ -12,10 +13,24 @@ export interface CameraSource { close: () => void }
 export function startImx500(callbacks: CameraSourceCallbacks): CameraSource {
   const worker = fileURLToPath(new URL('./imx500_worker.py', import.meta.url))
   const python = process.env.DRONE_CAMERA_PYTHON ?? '/usr/bin/python3'
-  const child = Bun.spawn([python, '-u', worker], { stdout: 'pipe', stderr: 'inherit', stdin: 'ignore' })
+  return startCameraProcess(callbacks, [python, '-u', worker])
+}
+
+export function startCameraProcess(callbacks: CameraSourceCallbacks, command: string[]): CameraSource {
+  const clock = openCameraBootClock()
+  const readPacket = createCameraPacketReader()
+  function launch() {
+    try {
+      clock.nowNs()
+      return Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit', stdin: 'ignore' })
+    }
+    catch (error) { clock.close(); throw error }
+  }
+  const child = launch()
   let stopped = false
   let termination: ReturnType<typeof setTimeout> | undefined
   function terminate() {
+    clock.close()
     child.kill()
     termination = setTimeout(() => { child.kill('SIGKILL') }, 1000)
     termination.unref()
@@ -33,16 +48,18 @@ export function startImx500(callbacks: CameraSourceCallbacks): CameraSource {
     try {
       while (!stopped) {
         const { value, done } = await reader.read()
-        if (done) break
+        if (done || stopped) break
         pending += decoder.decode(value, { stream: true })
         if (pending.length > 1000000) throw new RangeError('Camera worker exceeded packet limit')
         let newline
-        while ((newline = pending.indexOf('\n')) >= 0) {
+        while (!stopped && (newline = pending.indexOf('\n')) >= 0) {
           const line = pending.slice(0, newline)
           pending = pending.slice(newline + 1)
           if (!line) continue
+          const packet: unknown = JSON.parse(line)
+          // Sample the local clock first so a scheduling gap can only age a frame.
           const now = performance.now()
-          const { frame, image } = parseCameraPacket(JSON.parse(line), now, Number(process.hrtime.bigint()) / 1000000)
+          const { frame, image } = readPacket(packet, now, clock.nowNs())
           callbacks.onFrame(frame, image)
         }
       }

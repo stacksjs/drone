@@ -177,11 +177,27 @@ def main():
         from picamera2 import Picamera2
         from picamera2.devices import IMX500
         from picamera2.devices.imx500.imx500 import CnnOutputTensorInfoExported
+        if (ctypes.sizeof(CnnOutputTensorInfoExported) != 712
+                or CnnOutputTensorInfoExported.frameCount.offset != 708
+                or CnnOutputTensorInfoExported.frameCount.size != 1):
+            raise ValueError("Unsupported Picamera2 inference counter layout")
         imx500 = IMX500(MODEL)
         intrinsics = imx500.network_intrinsics
         if intrinsics and (intrinsics.task not in (None, "object detection") or intrinsics.postprocess not in (None, "")):
             raise ValueError("Unsupported network output contract; use the documented SSD model")
         camera = Picamera2(imx500.camera_num)
+    try:
+        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2)
+    finally:
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                camera.stop()
+            finally:
+                camera.close()
+
+
+def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
+    with contextlib.redirect_stdout(sys.stderr):
         config = camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4)
         camera.start(config, show_preview=False)
         imx500.set_inference_aspect_ratio(imx500.get_input_size())
@@ -194,45 +210,40 @@ def main():
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
     last_counter, sequence = None, 0
-    try:
-        while running:
-            request = camera.capture_request()
-            try:
-                metadata = request.get_metadata()
-                sensor_timestamp = metadata.get("SensorTimestamp")
-                if not isinstance(sensor_timestamp, int):
-                    raise ValueError("Sensor timestamp unavailable")
-                age_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - sensor_timestamp
-                if age_ns < 0 or age_ns > 500_000_000:
+    while running:
+        request = camera.capture_request()
+        try:
+            metadata = request.get_metadata()
+            sensor_timestamp = metadata.get("SensorTimestamp")
+            if type(sensor_timestamp) is not int or sensor_timestamp < 0:
+                raise ValueError("Sensor timestamp unavailable")
+            age_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - sensor_timestamp
+            if age_ns < 0 or age_ns > 500_000_000:
+                continue
+            raw_info = metadata.get("CnnOutputTensorInfo")
+            if not raw_info:
+                continue
+            raw_info = bytes(raw_info)
+            if len(raw_info) != ctypes.sizeof(tensor_info):
+                raise ValueError("Unsupported inference metadata ABI; update Picamera2 and this bridge together")
+            info = tensor_info.from_buffer_copy(raw_info)
+            counter = info.frameCount
+            if counter == last_counter:
+                continue  # Never refresh a target using repeated inference metadata.
+            last_counter = counter
+            with contextlib.redirect_stdout(sys.stderr):
+                outputs = imx500.get_outputs(metadata, add_batch=True)
+                if outputs is None:
                     continue
-                captured_ms = (time.monotonic_ns() - age_ns) / 1_000_000
-                raw_info = metadata.get("CnnOutputTensorInfo")
-                if not raw_info:
-                    continue
-                raw_info = bytes(raw_info)
-                if len(raw_info) != ctypes.sizeof(CnnOutputTensorInfoExported):
-                    raise ValueError("Unsupported inference metadata ABI; update Picamera2 and this bridge together")
-                info = CnnOutputTensorInfoExported.from_buffer_copy(raw_info)
-                counter = info.frameCount
-                if counter == last_counter:
-                    continue  # Never refresh a target using repeated inference metadata.
-                with contextlib.redirect_stdout(sys.stderr):
-                    outputs = imx500.get_outputs(metadata, add_batch=True)
-                    if outputs is None:
-                        continue
-                    detections = person_detections(outputs, camera, imx500, metadata, intrinsics)
-                    ok, jpeg = cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, 65])
-                if not ok:
-                    raise ValueError("Preview encoding failed")
-                last_counter = counter
-                sequence += 1
-                packet = {"version": 1, "sequence": sequence, "capturedMonotonicMs": captured_ms, "detections": detections, "jpeg": base64.b64encode(jpeg).decode("ascii")}
-                print(json.dumps(packet, allow_nan=False, separators=(",", ":")), flush=True)
-            finally:
-                request.release()
-    finally:
-        camera.stop()
-        camera.close()
+                detections = person_detections(outputs, camera, imx500, metadata, intrinsics)
+                ok, jpeg = cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, 65])
+            if not ok:
+                raise ValueError("Preview encoding failed")
+            sequence += 1
+            packet = {"version": 2, "sequence": sequence, "sensorBootNs": str(sensor_timestamp), "inferenceCounter": counter, "detections": detections, "jpeg": base64.b64encode(jpeg).decode("ascii")}
+            print(json.dumps(packet, allow_nan=False, separators=(",", ":")), flush=True)
+        finally:
+            request.release()
 
 
 if __name__ == "__main__":

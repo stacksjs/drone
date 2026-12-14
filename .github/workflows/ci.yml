@@ -615,6 +615,8 @@ jobs:
         run: |
           set -eo pipefail
           bun scripts/qualify-farm-install.ts | tee "$RUNNER_TEMP/farm-qualified.json"
+      - name: Check libcamera boot timestamp conversion through the Python acquisition pipe
+        run: bun test tests/unit/camera-clock.test.ts
       - name: Exercise the Linux receive-only serial link with both entry points
         run: |
           bun test tests/unit/serial-telemetry.test.ts

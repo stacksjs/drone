@@ -1,0 +1,101 @@
+"""Linux test doubles for the vendor API. Execute the real worker and its stdout protocol."""
+import ctypes
+import os
+import runpy
+import sys
+import time
+from types import SimpleNamespace
+
+
+class Info(ctypes.LittleEndianStructure):
+    # Picamera2 ae3f32ff: 64-byte name, uint32 count, 16 tensor descriptors of 40 bytes.
+    _fields_ = [("prefix", ctypes.c_uint32 * 177), ("frameCount", ctypes.c_uint8)]
+
+
+class Request:
+    def __init__(self, index, counter):
+        self.index = index
+        self.counter = counter
+        self.released = False
+
+    def get_metadata(self):
+        return {"SensorTimestamp": time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 20000000,
+                "CnnOutputTensorInfo": bytes(708) + bytes([self.counter]) + bytes(3), "index": self.index}
+
+    def make_array(self, name):
+        assert name == "main"
+        return self.index
+
+    def release(self):
+        assert not self.released
+        self.released = True
+
+
+class Camera:
+    def __init__(self, number):
+        self.requests = iter(enumerate([254, 254, 255, 255, 0, 1, 250]))
+        self.previous = None
+
+    def create_preview_configuration(self, **kwargs):
+        return kwargs
+
+    def start(self, config, show_preview):
+        assert config["main"]["size"] == (640, 480) and not show_preview
+
+    def capture_request(self):
+        assert self.previous is None or self.previous.released
+        index, counter = next(self.requests, (None, None))
+        if sys.argv[1] == "stall" and index == 1:
+            time.sleep(2)
+            os._exit(6)
+        if index is None:
+            time.sleep(5)
+            raise RuntimeError("Reader did not terminate after counter regression")
+        time.sleep(.015)
+        self.previous = Request(index, counter)
+        return self.previous
+
+    def stop(self):
+        assert self.previous.released
+
+    def close(self):
+        pass
+
+
+class Sensor:
+    camera_num = 0
+    network_intrinsics = None
+
+    def __init__(self, path):
+        pass
+
+    def set_inference_aspect_ratio(self, size):
+        pass
+
+    def get_input_size(self):
+        return (320, 320)
+
+    def get_outputs(self, metadata, add_batch):
+        index = metadata["index"]
+        assert index not in (1, 3)  # repeated counter, including after absent tensors
+        if index == 2:
+            return None
+        return [[[[0.1, 0.2, 0.5, 0.6]]], [[0.2 if index == 4 else 0.95]], [[0]]]
+
+    def convert_inference_coords(self, coords, metadata, camera):
+        return (64, 48, 128, 96)
+
+
+def encode(extension, index, params):
+    if sys.argv[1] == "slow":
+        time.sleep(.55)
+    return True, b"\xff\xd8\xff\xd9"
+
+
+sys.modules.update({
+    "picamera2": SimpleNamespace(Picamera2=Camera),
+    "picamera2.devices": SimpleNamespace(IMX500=Sensor),
+    "picamera2.devices.imx500.imx500": SimpleNamespace(CnnOutputTensorInfoExported=Info),
+    "cv2": SimpleNamespace(imencode=encode, IMWRITE_JPEG_QUALITY=1),
+})
+runpy.run_path("resources/functions/drone/camera/imx500_worker.py", run_name="__main__")
