@@ -57,6 +57,39 @@ function fit(source: VolumeXY[], target: VolumeXY[]) {
   return project
 }
 
+export interface PlanarMark {
+  eastMm: number
+  northMm: number
+  x: number
+  y: number
+}
+
+/** Raw inverse residuals only. This diagnostic cannot produce a registered plane or a map. */
+export function measurePlanarOffsets(control: PlanarMark[], checks: PlanarMark[]) {
+  if (control.length !== 4 || !checks.length || checks.length > 128) invalid()
+  const positions = new Set<string>(), pixels = new Set<string>()
+  function mark(p: PlanarMark) {
+    const position: VolumeXY = [int(p.eastMm, 100000000, 900000000), -int(p.northMm, 0, 1e10)]
+    const pixel: VolumeXY = [scalar(p.x, 0, 16384), scalar(p.y, 0, 16384)]
+    if (positions.has(position.join()) || pixels.has(pixel.join())) invalid()
+    positions.add(position.join())
+    pixels.add(pixel.join())
+    return { position, pixel }
+  }
+  const corners = control.map(mark)
+  const ground = corners.map(p => p.position), image = corners.map(p => p.pixel)
+  const reverse = fit(image, ground)
+  return checks.map(p => checkOffset(mark(p), ground, image, reverse))
+}
+
+function checkOffset(p: { position: VolumeXY, pixel: VolumeXY }, ground: VolumeXY[], image: VolumeXY[], reverse: (pixel: VolumeXY) => VolumeXY) {
+  if (!volumeInsideRing(p.position, ground) || !volumeInsideRing(p.pixel, image)) invalid()
+  const [east, south] = reverse(p.pixel)
+  const errorMm = Math.hypot(east - p.position[0], south - p.position[1])
+  if (!Number.isFinite(errorMm)) invalid()
+  return { eastMm: east - p.position[0], northMm: p.position[1] - south, errorMm }
+}
+
 /** Pixel coordinates start at the top-left outer edge. The first sample centre is (0.5, 0.5). */
 export function registerPlane(input: unknown, width: number, height: number, toleranceMm: number) {
   const evidence = record(input, 'control checks')
@@ -89,11 +122,9 @@ export function registerPlane(input: unknown, width: number, height: number, tol
   const extent = 2 * Math.abs(volumeSignedArea(ground))
   if (!checks.some(p => Math.abs(volumeCross2D(first, second, p.position)) >= 0.01 * extent)) invalid()
   const offsets = checks.map(p => {
-    if (!volumeInsideRing(p.position, ground) || !volumeInsideRing(p.pixel, image)) invalid()
-    const [east, south] = reverse(p.pixel)
-    const errorMm = Math.hypot(east - p.position[0], south - p.position[1])
-    if (!(errorMm + p.boundMm + maxControl <= toleranceMm)) invalid()
-    return { eastMm: east - p.position[0], northMm: p.position[1] - south, errorMm }
+    const offset = checkOffset(p, ground, image, reverse)
+    if (!(offset.errorMm + p.boundMm + maxControl <= toleranceMm)) invalid()
+    return offset
   })
   const residuals = checks.map((p, i) => ({ id: p.key, errorMm: offsets[i]!.errorMm, boundMm: p.boundMm }))
   function sample(eastMm: number, northMm: number) {

@@ -303,6 +303,34 @@ and compare the returned copy with the original survey.
    marking uncertainty in the ground bounds and independently measure
    field performance.
 
+### Check the projection against published image marks
+
+The [Sheffield Cross file](https://github.com/pierotofy/drone_dataset_sheffield_cross/blob/143f556ea3128835ab46cd694714f8f78319699b/gcp_file.txt)
+contains five ground locations marked on the same five photographs.
+See the [OpenDroneMap coordinate convention](https://docs.opendronemap.org/map-accuracy/).
+The benchmark reads the pinned table only. It uses the first four groups in
+file order as corners and reserves the fifth across all photos.
+
+```sh
+sample=$(mktemp -d)
+curl -fsSL https://raw.githubusercontent.com/pierotofy/drone_dataset_sheffield_cross/143f556ea3128835ab46cd694714f8f78319699b/gcp_file.txt -o "$sample/gcp_file.txt"
+bun scripts/benchmark-sheffield.ts "$sample/gcp_file.txt"
+```
+
+The inverse projection misses the fifth mark by 0.952 to 1.176 m.
+The observation RMSE is 1.010 m. The largest difference between two
+projections is only 0.252 m. The photos agree with each other more closely
+than with the reserved ground position. Repeated views can share an error.
+
+This tests the projective calculation using published pixel coordinates.
+It cannot identify the cause of the discrepancies. Lens correction,
+survey uncertainty, surface relief and original control use are unverified.
+There is only **one** reserved location. Registration requires at least
+three distributed checks per photo. The diagnostic creates no map,
+registration evidence or scouting input. For a farm trial, survey separate
+checks before fitting, retain measurement bounds and verify the actual
+photo footprint against the field preparation rules above.
+
 ### Reading the output
 
 The output directory must be new with a private, trusted parent. Keep

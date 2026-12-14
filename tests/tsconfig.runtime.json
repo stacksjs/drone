@@ -21,6 +21,7 @@
     "../scripts/qualify-homeos-dtb.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/benchmark-uscrn.ts",
+    "../scripts/benchmark-sheffield.ts",
     "../scripts/benchmark-farm-memory.ts",
     "../scripts/qualify-arducopter.ts",
     "../scripts/replay-survey-camera.ts",

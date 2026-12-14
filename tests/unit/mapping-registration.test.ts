@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
 import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
-import { campaignCheckpoints, registerPlane } from '../../resources/functions/drone/mapping/registration'
+import { campaignCheckpoints, measurePlanarOffsets, registerPlane } from '../../resources/functions/drone/mapping/registration'
 import { writePixelTrace } from '../../resources/functions/drone/mapping/trace'
 
 const route = 'examples/pests/route.json', dir = 'examples/registration', campaign = join(dir, 'campaign.json')
@@ -378,3 +378,18 @@ test('registered scouting requires distinct landmarks against both baseline and 
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('one reserved mark can measure a raw offset but cannot qualify a plane', () => {
+  const { control, checks } = fresh().visits[0].images[0].registration
+  const mark = { ...checks[0], eastMm: checks[0].eastMm + 300, northMm: checks[0].northMm - 400 }
+  const [point] = measurePlanarOffsets(control, [mark])
+  expect(point!.eastMm).toBeCloseTo(-300, 5)
+  expect(point!.northMm).toBeCloseTo(400, 5)
+  expect(point!.errorMm).toBeCloseTo(500, 5)
+  expect(() => registerPlane({ control, checks: [mark] }, 120, 120, 1000)).toThrow()
+  expect(() => measurePlanarOffsets(control, [control[0]])).toThrow()
+  expect(() => measurePlanarOffsets(control, [{ ...mark, x: 0 }])).toThrow()
+  expect(() => measurePlanarOffsets(control, [{ ...mark, northMm: 10000 }])).toThrow()
+  expect(() => measurePlanarOffsets(control, [{ ...mark, x: NaN }])).toThrow()
+  expect(measurePlanarOffsets(control, checks)).toEqual(registerPlane({ control, checks }, 120, 120, 20).offsets)
+})
