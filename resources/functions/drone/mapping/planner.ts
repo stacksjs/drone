@@ -1,3 +1,4 @@
+import { partitionSurvey } from './sorties'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
@@ -54,6 +55,18 @@ function ringsTouch(a: SurveyPoint[], b: SurveyPoint[]): boolean {
 
 /** Strict, bounded transect planning. AOI exclusions are imaging masks, not no-fly regions. */
 export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'): SurveyPlan {
+  const plan = surveyGeometry(input, model)
+  const { requiredWh, config: c } = plan
+  if (requiredWh > c.power.availableWh * (1 - c.power.reservePercent / 100)) fail('endurance reserve exceeded')
+  return plan
+}
+
+/** A campaign must check each separate launch and recovery against the declared pack. */
+export function createSurveyCampaign(input: unknown) {
+  return partitionSurvey(surveyGeometry(input, 'scaled'))
+}
+
+function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
   record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
@@ -140,6 +153,5 @@ export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'
   distanceM += missionDistance(previous, model)
   const estimatedSeconds = distanceM / c.speedMps + 16 + lanes.length * 4
   const requiredWh = estimatedSeconds * c.power.hoverW / 3600
-  if (requiredWh > c.power.availableWh * (1 - c.power.reservePercent / 100)) fail('endurance reserve exceeded')
   return { version: 1, config: structuredClone(c), areaM2: area(c.boundary) - c.holes.reduce((sum, h) => sum + area(h), 0), lanes, footprintM: { along: width, across: width }, gsdM, captureSpacingM, triggerIntervalMs, estimatedPhotos: lanes.reduce((sum, lane) => sum + Math.ceil(lane.lengthM / captureSpacingM) + 1, 0), distanceM, estimatedSeconds, requiredWh, assumptions: ['Collection only; no reconstruction or measured survey accuracy.', 'Nadir planned pose with initial simulation north; absolute heading is not observed.', 'Conservative central footprint square, certified lens derivative and declared terrain plane.', 'AOI holes exclude imaging transects; connectors may cross holes and footprints may extend outside the AOI.', 'Endurance estimate includes launch, return, transit and settling; wind and physical battery performance are unverified.'] }
 }

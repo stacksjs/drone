@@ -20,7 +20,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
-  'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
+  'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-scouting.csv',
@@ -82,6 +82,13 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  const campaign = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json'], installed))
+  assert.equal(campaign.evidence, 'planned-only')
+  assert.equal(campaign.physicalFlightEnabled, false)
+  assert.equal(campaign.flights.length, 2)
+  assert.equal(campaign.estimatedPhotos, 336)
+  assert.equal(campaign.coverage.coveredSamples, 4096)
+  for (const flight of campaign.flights) assert(flight.ownedSimulator.blockers.includes('radius'))
   const result = install.stdout
   assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const damaged = join(scratch, 'damaged transfer')

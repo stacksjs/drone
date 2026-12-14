@@ -1,3 +1,4 @@
+import { surveyRawByteLimit } from './capture-limits'
 import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
 import type { SensorVector } from '../sensors/types'
 import { geodeticToNed } from '../estimation/frames'
@@ -9,7 +10,7 @@ import { createSurveyPlan } from './planner'
 import { projectSurveyFootprint } from './geometry'
 
 /** Export and browser work share the same bounded, simulation-only contract. */
-export const surveyDatasetLimits = Object.freeze({ images: 512, imageBytes: 4 * 1024 * 1024, rawBytes: 64 * 1024 * 1024, metadataBytes: 16 * 1024 * 1024, traceRows: missionLimits.rows, acknowledgementMs: 80, clockUncertaintyMs: 5, coverageGrid: 64 })
+export const surveyDatasetLimits = Object.freeze({ images: 512, imageBytes: 4 * 1024 * 1024, rawBytes: surveyRawByteLimit, metadataBytes: 16 * 1024 * 1024, traceRows: missionLimits.rows, acknowledgementMs: 80, clockUncertaintyMs: 5, coverageGrid: 64 })
 function fail(message: string): never { throw new TypeError(`Invalid survey dataset: ${message}`) }
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype

@@ -1,10 +1,11 @@
-import type { DistanceModel, MissionPlan, MissionTask } from '../missions/plan'
+import { surveyCaptureLimit } from './capture-limits'
+import type { DistanceModel, MissionPlan } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyCapture, SurveyPlan, SurveyPose, SurveyRun } from './types'
 import type { SurveyCamera } from './camera'
 import type { MissionSimulationInstrument, MissionSimulationContext, MissionSimulationObservation } from '../missions/simulation'
 import { simulateMission } from '../missions/simulation'
-import { missionDistance, validateMission } from '../missions/plan'
+import { validatedSurveyMission } from './mission-budget'
 import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
 import { predictVehicleMeasurementPose } from '../vehicles/measurements'
@@ -43,20 +44,9 @@ function synchronousHook<T>(value: T): T {
 
 /** Compile only what the existing owned quad mission can execute within its retained bounds. */
 export function compileSurveyMission(input: SurveyPlan, model: DistanceModel = 'scaled'): MissionPlan {
-  const plan = createSurveyPlan(input.config, model), config = plan.config
+  const plan = createSurveyPlan(input.config, model)
   if (JSON.stringify(plan) !== JSON.stringify(input)) throw new TypeError('Survey plan differs from validated configuration')
-  const first = plan.lanes[0]!.fromM
-  const timeout = (a: SensorVector, b: SensorVector) => Math.max(2500, Math.ceil((missionDistance(a.map((n, i) => n - b[i]!), model) / config.speedMps + 2) * 1000))
-  const tasks: MissionTask[] = [{ id: 'takeoff', kind: 'takeoff', positionM: [0, 0, first[2]], timeoutMs: timeout([0, 0, 0], [0, 0, first[2]]), next: `${plan.lanes[0]!.id}-start` }]
-  let previous: SensorVector = [0, 0, first[2]]
-  for (const [index, lane] of plan.lanes.entries()) {
-    tasks.push({ id: `${lane.id}-start`, kind: 'waypoint', positionM: lane.fromM, timeoutMs: timeout(previous, lane.fromM), next: `${lane.id}-end` })
-    tasks.push({ id: `${lane.id}-end`, kind: 'waypoint', positionM: lane.toM, timeoutMs: timeout(lane.fromM, lane.toM), next: index + 1 < plan.lanes.length ? `${plan.lanes[index + 1]!.id}-start` : 'return' })
-    previous = lane.toM
-  }
-  const rallyM: SensorVector = [0, 0, first[2]]
-  tasks.push({ id: 'return', kind: 'return', timeoutMs: timeout(previous, rallyM), next: 'land' }, { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: timeout(rallyM, [0, 0, 0]) })
-  return validateMission({ version: 1, id: config.id, frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE', origin: config.origin, fence: { radiusM: 12, minDownM: -5 }, rallyM, power: config.power, speedMps: config.speedMps, start: 'takeoff', tasks }).plan
+  return validatedSurveyMission(plan, model)
 }
 
 /** Owned raw sensor, estimator, mission and quad physics collection. Camera truth never supplies a geotag. */
@@ -114,7 +104,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
         const lane = plan.lanes.find(item => `${item.id}-end` === state.taskId)
         if (!lane || pending) return undefined
         if (!surveyTriggerDue(plan, lastLane === lane.id, lastPosition, pose.positionM, nowMs - lastAt)) return undefined
-        if (captures.length >= 256) return fail('capture-capacity')
+        if (captures.length >= surveyCaptureLimit) return fail('capture-capacity')
         const { width, height } = plan.config.calibration.output
         const lever = rotateBodyToNed(pose.quaternionWxyz, plan.config.calibration.extrinsics.translationM)
         const cameraPositionM = pose.positionM.map((n, i) => n + lever[i]!) as SensorVector

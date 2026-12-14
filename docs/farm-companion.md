@@ -38,6 +38,19 @@ Change into the printed installation directory for later commands. The
 `trial` folder and `result.json` sit one level above it. In the examples
 below set `install_dir=$(dirname "$PWD")` while inside that directory.
 
+## Budget a survey offline
+
+From the installation directory run the included synthetic field example.
+
+```sh
+./drone mapping:plan --sorties --config examples/survey-farm.json
+```
+
+The report estimates 336 images across two flights using the declared
+150 Wh pack with 30% held in reserve. It assumes one fresh pack per flight.
+Both entries list owned simulator blockers. The coverage grid is a planning
+prediction. No aircraft, camera or physical endurance is qualified by it.
+
 ## Inspect the trial
 
 Compare `trial/receipt.json` with the terminal output and the executable digest in

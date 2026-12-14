@@ -17,6 +17,52 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+## Budget several flights for one field
+
+```sh
+./buddy mapping:plan --sorties --config examples/survey-farm.json
+```
+
+The optional mode keeps every clipped lane in order. It finds the fewest
+flights that fit the declared energy after reserve, 256 exposures per flight
+and 64 MiB of raw RGBA per flight. For equal flight counts it chooses the
+lowest estimated energy. Each flight starts with a fresh pack, climbs from
+the terrain surface at local home, travels to the first lane, follows the
+lanes and connectors, returns over home and descends. The calculation uses
+constant survey speed and hover power, 16 seconds per launch and recovery,
+and the greater of four seconds or one minimum trigger interval per lane.
+It excludes wind, recharge, turnaround and changes to airframe mass.
+A whole lane that cannot fit causes an error. The campaign limit is 2048
+predicted images. The original single-flight command still rejects plans
+that exceed its energy budget.
+
+The 40 by 24 m example uses 150 Wh, 240 W and a 30% reserve. The older
+geometry estimate of 294 images budgets both endpoints at maximum spacing.
+This report predicts 336 images using the owned trigger rule. It places
+one at each lane start, then every 80% of the maximum spacing or the
+distance traveled during the minimum shutter interval, whichever is greater.
+It assumes steady travel, immediate acknowledgement and no pose error.
+
+| Lanes | Images | Minutes | Energy | Margin above reserve |
+| --- | ---: | ---: | ---: | ---: |
+| 1 through 16 | 248 | 19.31 | 77.22 Wh | 27.78 Wh |
+| 17 through 24 | 88 | 8.27 | 33.07 Wh | 71.93 Wh |
+
+The report projects a 64 by 64 grid through the calibrated level camera on
+the terrain plane, excluding holes and points outside the field. All 4096
+example centres have at least two predicted views. Missing centres are
+listed in local north and east metres. A grid with no eligible centres
+returns a null fraction. These predictions cannot certify continuous
+coverage or achieved overlap. The [single-lane replay](#inspect-the-field-map-and-missing-coverage)
+has separate evidence and its own sampling resolution.
+
+**Both example flights exceed the owned simulator's limits.** Inspect
+`flights[].ownedSimulator.blockers` for origin, fence, task, timing,
+camera and mission validation problems. An empty list is a preliminary
+check only. This planning command does not issue commands, capture photos
+or establish physical battery endurance. The same aircraft can make multiple
+flights with pack changes or recharging between them.
+
 ## Verify a farm survey transfer in ArduCopter SITL
 
 The [disarmed firmware test](driver-protocols.md#disarmed-arducopter-firmware-qualification)

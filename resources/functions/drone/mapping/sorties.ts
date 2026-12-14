@@ -1,0 +1,112 @@
+import { surveyMissionBudget } from './mission-budget'
+import type { SurveyPlan } from './types'
+import type { SensorVector } from '../sensors/types'
+import { missionDistance } from '../missions/plan'
+import { createCalibratedCamera } from '../camera/calibrated'
+import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
+import { surveyCaptureLimit, surveyRawByteLimit, surveyTriggerFraction } from './capture-limits'
+
+interface Sortie {
+  firstLane: string
+  lastLane: string
+  distanceM: number
+  estimatedSeconds: number
+  requiredWh: number
+  marginAboveReserveWh: number
+  estimatedPhotos: number
+}
+
+function distance(a: SensorVector, b: SensorVector) {
+  return missionDistance(a.map((n, i) => n - b[i]!), 'scaled')
+}
+
+/** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
+export function partitionSurvey(plan: SurveyPlan) {
+  const { lanes, config } = plan
+  const { terrain, speedMps, power, altitudeAglM, calibration } = config
+  const usableWh = power.availableWh * (1 - power.reservePercent / 100)
+  const overhead: SensorVector = [0, 0, terrain.downAtOriginM - altitudeAglM]
+  const bytesPerPhoto = calibration.output.width * calibration.output.height * 4
+  const photoLimit = Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
+  const spacingM = Math.max(plan.captureSpacingM * surveyTriggerFraction, speedMps * config.minTriggerIntervalMs / 1000)
+  const settlingSeconds = Math.max(4, config.minTriggerIntervalMs / 1000)
+  const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
+  const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
+  if (estimatedPhotos > 2048) throw new RangeError('Campaign exceeds 2048 planned images')
+  const best: { requiredWh: number, flights: Sortie[] }[] = [{ requiredWh: 0, flights: [] }]
+  for (let end = 0; end < lanes.length; end++) {
+    const last = lanes[end]!
+    let path = altitudeAglM + distance(last.toM, overhead), photos = 0
+    for (let start = end; start >= 0; start--) {
+      const first = lanes[start]!
+      photos += counts[start]!
+      if (photos > photoLimit) break
+      path += first.lengthM
+      if (start < end) path += distance(first.toM, lanes[start + 1]!.fromM)
+      const distanceM = altitudeAglM + distance(overhead, first.fromM) + path
+      const estimatedSeconds = distanceM / speedMps + 16 + (end - start + 1) * settlingSeconds
+      const requiredWh = estimatedSeconds * power.hoverW / 3600
+      if (requiredWh > usableWh) break
+      const prefix = best[start]!, current = best[end + 1]
+      const total = prefix.requiredWh + requiredWh
+      if (current && (current.flights.length < prefix.flights.length + 1
+        || (current.flights.length === prefix.flights.length + 1 && current.requiredWh <= total))) continue
+      const flight = { firstLane: first.id, lastLane: last.id, distanceM, estimatedSeconds, requiredWh,
+        marginAboveReserveWh: usableWh - requiredWh, estimatedPhotos: photos }
+      best[end + 1] = { requiredWh: total, flights: [...prefix.flights, flight] }
+    }
+    if (!best[end + 1]) throw new RangeError('Whole lane exceeds single-flight energy or image budget: ' + last.id)
+  }
+  const { flights, requiredWh } = best[lanes.length]!
+  const positions: SensorVector[] = []
+  for (const [index, lane] of lanes.entries()) {
+    for (let i = 0; i < counts[index]!; i++) {
+      const fraction = i * spacingM / lane.lengthM
+      positions.push(lane.fromM.map((n, axis) => n + (lane.toM[axis]! - n) * fraction) as SensorVector)
+    }
+  }
+  return {
+    version: 1, evidence: 'planned-only', physicalFlightEnabled: false, config, areaM2: plan.areaM2,
+    lanes: lanes.map((lane, i) => ({ ...lane, estimatedPhotos: counts[i] })),
+    flights: flights.map(flight => {
+      const start = lanes.findIndex(l => l.id === flight.firstLane)
+      const end = lanes.findIndex(l => l.id === flight.lastLane)
+      const ownedSimulator = surveyMissionBudget({ ...plan, lanes: lanes.slice(start, end + 1) })
+      return { ...flight, ownedSimulator }
+    }),
+    usableWhPerFlight: usableWh, photoLimitPerFlight: photoLimit, requiredWh, estimatedPhotos,
+    estimatedSeconds: flights.reduce((sum, f) => sum + f.estimatedSeconds, 0),
+    spacingM, coverage: sampleCoverage(plan, positions),
+    assumptions: ['Fresh declared pack per flight. Recharge and turnaround time excluded.',
+      'Constant speed and hover power. Vertical launch from the terrain plane at local home and return over home.',
+      'Level north-aligned camera. Ideal shutter spacing without latency or tracking error.',
+      'Minimum flights in lane order, then minimum estimated energy. No obstacle, fence or mission execution approval.'],
+  }
+}
+
+function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
+  const { boundary, holes, terrain, calibration, heldOut } = config
+  const camera = createCalibratedCamera(calibration, heldOut)
+  const [south, west, north, east] = volumeBounds(boundary)
+  const size = 64
+  let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
+  const missingCentresM: [number, number][] = []
+  for (let row = 0; row < size; row++) for (let column = 0; column < size; column++) {
+    const n = north - (row + 0.5) * (north - south) / size
+    const e = west + (column + 0.5) * (east - west) / size
+    if (!volumeInsideRing([n, e], boundary) || holes.some(hole => volumeInsideRing([n, e], hole))) continue
+    areaSamples++
+    const down = terrain.downAtOriginM + terrain.gradient[0] * n + terrain.gradient[1] * e
+    let views = 0
+    for (const position of positions) {
+      const pixel = camera.projectBodyPoint([n - position[0], e - position[1], down - position[2]])
+      if (!pixel || pixel[0] >= calibration.output.width || pixel[1] >= calibration.output.height) continue
+      if (++views === 2) break
+    }
+    if (views > 0) coveredSamples++
+    else missingCentresM.push([n, e])
+    if (views > 1) overlappingSamples++
+  }
+  return { gridSize: size, areaSamples, coveredSamples, overlappingSamples, missingCentresM,
+    coveredFraction: areaSamples ? coveredSamples / areaSamples : null }
+}
