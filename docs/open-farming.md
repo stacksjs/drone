@@ -660,6 +660,44 @@ This produces one false ready and one missed ready. Of the unknown zones,
 one was ready on independent inspection and one remained unchecked. Keep
 these gaps in the trial report even when the comparison command succeeds.
 
+### Agree on a harvest trial before collecting evidence
+
+Use the [two-zone synthetic protocol](../examples/harvest/trial/plan.csv)
+and [offline command](farm-companion.md#compare-harvest-review-labour)
+to rehearse this process. The example limits are invented for testing.
+
+1. Choose two distinct method IDs with the grower. Record what each method
+   includes and how to handle shared work, repeat visits, failed attempts
+   and travel. Agree on the same zones and decision task. Keep separate
+   private time sheets for each method. Include setup, inspection, data
+   processing that occupies a person, review and rework. Sum time across
+   workers. Keep independent trial-only validation work separate.
+2. Use `harvest-v2` with the extra header and row before the zone list.
+   Record maximum false-ready and missed-ready rates in basis points
+   (0 to 10000), minimum comparable coverage (1 to 10000) and minimum
+   person-seconds saved (0 to 1000000000). Archive the plan digest with
+   the grower before sampling. Changing a limit changes the digest required
+   by both sample files and the subsequent evidence chain.
+3. Use [disposition-v2](../examples/harvest/trial/outcomes.csv) for the
+   same assessment. Supply total whole-field person-seconds for baseline
+   then assisted work in the agreed order, each from 1 to 1000000000.
+   Withhold the file until both totals are known. Include only observed
+   grower dispositions. Never fill a missing action with a prediction.
+4. Inspect `validation.trial.gates`. Rate comparisons use integer counts
+   without rounding. Savings equal baseline minus assisted time. Negative
+   values mean extra labour. Equality meets a limit. Any missed limit gives
+   `unmet`. Otherwise a missing denominator, missing time or incomplete
+   disposition record gives `incomplete`. All gates must pass for `met`.
+   The command returns 2 for an unmet or unfinished trial, including an
+   initial assessment without independent evidence. Partial reviews or
+   unchecked references still return 2 even if the agreed coverage allows
+   gaps. Invalid input returns 1.
+
+The report cannot verify prior agreement, timing, operator identity or
+independence. Keep the original records for joint review. A small trial
+can meet its stated limits by chance. Version 1 remains descriptive and
+has no trial criteria.
+
 ## Compare scouting samples with ground checks
 
 Run the synthetic example locally with either entry point.

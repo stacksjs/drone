@@ -26,6 +26,7 @@ const files = [
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
   'examples/harvest/plan.csv', 'examples/harvest/samples.csv', 'examples/harvest/review.csv', 'examples/harvest/checks.csv',
+  ...['plan', 'samples', 'review', 'independent', 'outcomes'].map(name => 'examples/harvest/trial/' + name + '.csv'),
   'examples/harvest/independent.csv', 'examples/harvest/outcomes.csv',
   ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
     'herd/block', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign'].map(name => 'examples/' + name + '.json'),

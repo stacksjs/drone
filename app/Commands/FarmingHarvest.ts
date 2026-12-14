@@ -31,7 +31,7 @@ export default defineCommand({
       await printAsync(JSON.stringify({ ...report, bundle }))
       const validation = report.validation
       const incomplete = validation && (validation.comparison.unchecked || (options.outcomes !== undefined && validation.dispositionCoverage.fraction !== 1))
-      process.exitCode = report.status === 'reviewed' && !incomplete ? 0 : 2
+      process.exitCode = report.status === 'reviewed' && !incomplete && (!report.criteria || validation?.trial?.status === 'met') ? 0 : 2
     }
     catch {
       process.exitCode = 1

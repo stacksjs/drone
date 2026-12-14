@@ -49,7 +49,20 @@ interface Zone {
 function parsePlan(text: string) {
   const rows = lines(text)
   const [version, source, visit, field, revision, crs] = fields(rows[0], 6)
-  if (version !== 'harvest-v1' || (source !== 'synthetic' && source !== 'field' && source !== 'benchmark')
+  let criteria = null
+  if (version === 'harvest-v2') {
+    if (rows[3] !== 'baseline,assisted,maxFalseReadyBp,maxMissedReadyBp,minCoverageBp,minSavedSeconds') invalid()
+    const [baseline, assisted, falseReady, missedReady, coverage, seconds] = fields(rows[4], 6)
+    if (baseline === assisted) invalid()
+    criteria = {
+      baseline: id(baseline), assisted: id(assisted), maxFalseReadyBp: integer(falseReady, 10000),
+      maxMissedReadyBp: integer(missedReady, 10000), minCoverageBp: integer(coverage, 10000, 1),
+      minSavedSeconds: integer(seconds, 1e9),
+    }
+    rows.splice(3, 2)
+  }
+  else if (version !== 'harvest-v1') invalid()
+  if ((source !== 'synthetic' && source !== 'field' && source !== 'benchmark')
     || !crs || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
     || rows[1] !== 'crop,variety,use,method,grower,approvedUtc,minBp,maxBp,maxAgeMinutes,minSites'
     || rows[3] !== 'zone,westMm,southMm,eastMm,northMm' || rows.length < 5 || rows.length > 1028) invalid()
@@ -70,7 +83,7 @@ function parsePlan(text: string) {
     }
     zones.set(zone, { zone, westMm, southMm, eastMm, northMm, samples: [], review: null })
   }
-  return { source, visit: id(visit), field: id(field), revision: id(revision), crs, standard, zones }
+  return { source, criteria, visit: id(visit), field: id(field), revision: id(revision), crs, standard, zones }
 }
 
 function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard'], asOf: string) {
@@ -103,12 +116,24 @@ export function validateHarvest(plan: string, report: Review, independent: strin
   if (reference.planSha256 !== report.planSha256 || reference.samplesSha256 === report.samplesSha256) invalid()
   const seen = new Set(report.zones.flatMap(zone => zone.samples.map(s => s.sample)))
   const outcomes = new Map<string, { grower: string, recordedUtc: string, disposition: 'harvested' | 'held' }>()
+  let labour = null
   let closedUtc: string | null = null
   if (dispositions !== undefined) {
     const rows = lines(dispositions)
     const [version, survey, observed, close] = fields(rows[0], 4)
     closedUtc = utc(close)
-    if (version !== 'disposition-v1' || survey !== report.surveySha256 || observed !== reference.samplesSha256
+    if (report.criteria) {
+      if (version !== 'disposition-v2' || rows[1] !== 'method,wholeFieldPersonSeconds') invalid()
+      const [first, base] = fields(rows[2], 2)
+      const [second, assisted] = fields(rows[3], 2)
+      if (first !== report.criteria.baseline || second !== report.criteria.assisted) invalid()
+      const baselineSeconds = integer(base, 1e9, 1), assistedSeconds = integer(assisted, 1e9, 1)
+      const savedSeconds = baselineSeconds - assistedSeconds
+      labour = { baselineSeconds, assistedSeconds, savedSeconds, savedFraction: savedSeconds / baselineSeconds }
+      rows.splice(1, 3)
+    }
+    else if (version !== 'disposition-v1') invalid()
+    if (survey !== report.surveySha256 || observed !== reference.samplesSha256
       || closedUtc < report.asOfUtc || rows[1] !== 'zone,grower,recordedUtc,disposition') invalid()
     const names = new Set(report.zones.map(z => z.zone))
     for (const row of rows.slice(2)) {
@@ -139,12 +164,26 @@ export function validateHarvest(plan: string, report: Review, independent: strin
   const { flagged, clear } = comparison
   function rate(count: number, total: number) { return { count, total, fraction: total ? count / total : null } }
   const comparable = zones.filter(zone => zone.dispositionAgrees !== null)
+  const falseReady = rate(flagged.absent, flagged.present + flagged.absent)
+  const missedReady = rate(clear.present, flagged.present + clear.present)
+  const coverage = rate(comparison.comparable, zones.length)
+  const criteria = report.criteria
+  let trial = null
+  if (criteria) {
+    const gates = {
+      falseReady: falseReady.total ? falseReady.count * 10000 <= criteria.maxFalseReadyBp * falseReady.total : null,
+      missedReady: missedReady.total ? missedReady.count * 10000 <= criteria.maxMissedReadyBp * missedReady.total : null,
+      coverage: coverage.count * 10000 >= criteria.minCoverageBp * coverage.total,
+      labour: labour ? labour.savedSeconds >= criteria.minSavedSeconds : null,
+      dispositions: outcomes.size === zones.length ? true : null,
+    }
+    const results = Object.values(gates)
+    const status = results.includes(false) ? 'unmet' : results.includes(null) ? 'incomplete' : 'met'
+    trial = { status, gates, labour, precommitmentVerified: false, timingVerified: false }
+  }
   return {
     independentSha256: reference.samplesSha256, dispositionSha256: dispositions === undefined ? null : hash(dispositions),
-    closedUtc, zones, comparison, csv,
-    falseReady: rate(flagged.absent, flagged.present + flagged.absent),
-    missedReady: rate(clear.present, flagged.present + clear.present),
-    coverage: rate(comparison.comparable, zones.length),
+    closedUtc, zones, comparison, csv, trial, falseReady, missedReady, coverage,
     dispositionCoverage: rate(outcomes.size, zones.length),
     dispositionAgreement: rate(comparable.filter(z => z.dispositionAgrees).length, comparable.length),
     independenceVerified: false, growerAuthenticated: false,

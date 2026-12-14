@@ -265,6 +265,16 @@ try {
     assert.equal(result.unknown.unchecked, 2)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
+  const protocol = (name: string) => example('harvest/trial/' + name + '.csv')
+  const paired = ['farming:harvest', protocol('plan'), protocol('samples'), '2026-09-02T11:00:00Z',
+    '--review', protocol('review'), '--independent', protocol('independent')]
+  for (const compiled of [false, true]) {
+    assert.equal(runExpecting(2, compiled, ...paired).validation.trial.status, 'incomplete')
+    const scored = run(compiled, ...paired, '--outcomes', protocol('outcomes'))
+    assert.equal(scored.validation.trial.status, 'met')
+    assert.equal(scored.validation.trial.labour.savedSeconds, 600)
+    assert.equal(scored.harvestAuthorized, false)
+  }
   const harvestArgs = ['farming:harvest', example('harvest/plan.csv'), example('harvest/samples.csv'), '2026-09-02T11:00:00Z', '--review', example('harvest/review.csv'), '--survey']
   const harvestA = join(root, 'source-harvest.csv'), harvestB = join(root, 'compiled-harvest.csv')
   const harvest = runExpecting(2, false, ...harvestArgs, harvestA)

@@ -123,3 +123,19 @@ for a new survey.
 
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
+
+## Compare harvest review labour
+
+Run this second synthetic example from the installation directory.
+
+```sh
+p=examples/harvest/trial
+./drone farming:harvest "$p/plan.csv" "$p/samples.csv" 2026-09-02T11:00:00Z \
+  --review "$p/review.csv" --independent "$p/independent.csv" --outcomes "$p/outcomes.csv"
+```
+
+Look for `validation.trial.status` equal to `met`. The example declares 3600
+person-seconds for manual work and 3000 for assisted work on the same two
+zones. The difference exactly meets the invented 600-second target. Omit
+`--outcomes` and its path to see `incomplete` and exit 2. Neither result
+demonstrates real savings or authorizes harvest.

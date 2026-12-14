@@ -1,0 +1,6 @@
+moisture-v1,47a0e8a24bfd605e1c6515f22c41da783bce32c53f8d8c7943d36205203e52d4
+sample,zone,eastMm,northMm,errorMm,collectedUtc,method,valueBp,errorBp
+s1,plot-01,500010000,4100010000,500,2026-09-02T09:00:00Z,whole-plant-wet-basis,6700,50
+s2,plot-01,500030000,4100030000,500,2026-09-02T09:05:00Z,whole-plant-wet-basis,6800,50
+s3,plot-02,500060000,4100010000,500,2026-09-02T09:10:00Z,whole-plant-wet-basis,7200,50
+s4,plot-02,500080000,4100030000,500,2026-09-02T09:15:00Z,whole-plant-wet-basis,7300,50

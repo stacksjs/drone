@@ -1,0 +1,7 @@
+disposition-v2,d1fabf8bf1b87740cb8b6f1281b55c141e6daf99c15735317ceec2f7e962df78,1471d9b90ace4f2d4751b73e79f30856e4c6248c14ec5491100beebbb81c3f5d,2026-09-02T18:00:00Z
+method,wholeFieldPersonSeconds
+manual,3600
+assisted,3000
+zone,grower,recordedUtc,disposition
+plot-01,grower-a,2026-09-02T12:30:00Z,harvested
+plot-02,grower-a,2026-09-02T14:00:00Z,held

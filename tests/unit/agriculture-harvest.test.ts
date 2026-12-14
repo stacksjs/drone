@@ -167,3 +167,36 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+const protocol = read('trial/plan'), observations = read('trial/samples'), signedReview = read('trial/review')
+const repeats = read('trial/independent'), work = read('trial/outcomes')
+function score(log?: string, reference = repeats) {
+  return harvestAssessment(protocol, observations, asOf, signedReview, reference, log).report.validation!.trial!
+}
+
+test('freeze trial criteria before sampling and compare whole-field person time including losses', () => {
+  expect(score(work)).toMatchObject({
+    status: 'met', precommitmentVerified: false, timingVerified: false,
+    labour: { baselineSeconds: 3600, assistedSeconds: 3000, savedSeconds: 600, savedFraction: 1 / 6 },
+  })
+  expect(score(work.replace('3000', '3001'))).toMatchObject({ status: 'unmet', gates: { labour: false } })
+  expect(score(work.replace('3000', '3900')).labour?.savedSeconds).toBe(-300)
+  expect(score()).toMatchObject({ status: 'incomplete', gates: { labour: null, dispositions: null } })
+  expect(score(work.replace(/^plot-02.*\n/m, '')).status).toBe('incomplete')
+  const outside = repeats.replace('6750', '7500').replace('6700', '7400')
+  expect(score(work.replace(hash(repeats), hash(outside)), outside)).toMatchObject({
+    status: 'unmet', gates: { falseReady: false, missedReady: null, coverage: true },
+  })
+  expect(score(undefined, repeats.replace('6750', '6900'))).toMatchObject({ status: 'unmet', gates: { falseReady: null, coverage: false } })
+  expect(score(undefined, repeats.replace('7200', '6700').replace('7300', '6700')).gates.missedReady).toBe(false)
+})
+
+test('reject post-hoc criteria, mismatched methods, missing time and downgrade attempts', () => {
+  for (const altered of [protocol.replace('manual,assisted', 'manual,manual'),
+    protocol.replace('10000,600', '10001,600'), protocol.replace('harvest-v2', 'harvest-v1')])
+    expect(() => reviewHarvest(altered, observations.replace(hash(protocol), hash(altered)), asOf)).toThrow()
+  expect(() => reviewHarvest(protocol.replace(',600\n', ',599\n'), observations, asOf)).toThrow()
+  for (const bad of [work.replace('manual', 'other'), work.replace('3600', '0'), work.replace('3000', '-10'),
+    work.replace('disposition-v2', 'disposition-v1'), work.replace('assisted,3000\n', '')]) expect(() => score(bad)).toThrow()
+  expect(harvestAssessment(plan, samples, asOf, review, independent, outcomes).report.validation!.trial).toBeNull()
+})
