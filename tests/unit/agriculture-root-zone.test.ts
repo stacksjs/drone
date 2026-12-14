@@ -89,6 +89,8 @@ test('write-once private output separates the blind sheets and rejects unexpecte
     await expect(rootWalk(path, join(dir, 'review'), link, String(now))).rejects.toThrow()
     const result = await rootWalk(path, join(dir, 'partial'), empty, String(now))
     expect(result.unresolved).toBe(4)
+    const map = JSON.parse(read(join(dir, 'partial', 'review.geojson')))
+    expect(map.features[0].properties.recheckDepthsMm).toBe('200,450')
     writeFileSync(join(empty, 'unknown.json'), '{}')
     await expect(rootWalk(path, join(dir, 'review'), empty, String(now))).rejects.toThrow()
   }
@@ -103,6 +105,8 @@ const depthFile = (depth: number) => new File([checks().get(depth)!], depth + '.
 
 test('offline map matches native review and preserves north-up sample centres, uncertainty and missing depths', async () => {
   const report = await irrigationReview([depthFile(450), planFile, depthFile(200)], utc)
+  expect(report.unresolved).toEqual([2, 3])
+  expect(report.sites[3]?.layers.map(layer => layer.followUp)).toEqual(['', 'Collect the missing reading.'])
   expect(report.comparison).toEqual(compareRoots(plan, checks(), now))
   expect(report.sites.map(s => s.label)).toEqual(['Review irrigation', 'Below threshold', 'Recheck', 'Unavailable'])
   expect(report.sites.map(s => [s.x, s.y])).toEqual([[16, 52], [88, 52], [160, 52], [232, 52]])
@@ -126,4 +130,21 @@ test('offline review rejects mixed plans, misnamed returns, duplicates, malforme
   }
   for (const time of ['2027-02-29T11:05:00Z', '2026-12-07T11:05:00', '', '2026-12-07T09:00:00Z'])
     await expect(irrigationReview([planFile], time)).rejects.toThrow()
+})
+
+test('rechecks isolate bad depths and preserve profile-wide conflicts', () => {
+  const baseline = compareRoots(plan, checks(), now)
+  expect(baseline.sites.map(site => site.rechecks)).toEqual([
+    [], [], [{ depthMm: 200, reasons: ['threshold-overlap'] }, { depthMm: 450, reasons: ['threshold-overlap'] }],
+    [{ depthMm: 450, reasons: ['missing'] }],
+  ])
+  const first = (patch: Record<string, unknown>) => compareRoots(plan, changed(patch), now).sites[0]!
+  expect(first({ eastM: 500001.26, measuredAtMs: now }).rechecks)
+    .toEqual([{ depthMm: 450, reasons: ['registration', 'future'] }])
+  expect(first({ measuredAtMs: now - 3600000 }).rechecks).toEqual([
+    { depthMm: 200, reasons: ['time-skew'] }, { depthMm: 450, reasons: ['stale', 'time-skew'] },
+  ])
+  expect(compareRoots(plan, new Map(), now).sites[0]?.rechecks).toEqual([
+    { depthMm: 200, reasons: ['missing'] }, { depthMm: 450, reasons: ['missing'] },
+  ])
 })

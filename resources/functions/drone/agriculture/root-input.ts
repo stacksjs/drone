@@ -74,30 +74,38 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
   const meets = (deficit: number) => BigInt(deficit) * 1000000n >= threshold
   const sites = plan.indices.map(index => {
     let low = 0, high = 0, first = Infinity, last = -Infinity
-    const reasons = new Set<string>()
+    const depths = plan.layers.map(layer => ({ depthMm: layer.sheet.depthMm, reasons: [] as string[] }))
     const missingDepthsMm: number[] = []
     for (const [i, layer] of plan.layers.entries()) {
       const sample = readings[i]!.get(index)
       if (!sample) {
         missingDepthsMm.push(layer.walk.grid.depthMm)
-        reasons.add('missing')
+        depths[i]!.reasons.push('missing')
         continue
       }
       const { waterPpm, errorPpm, measuredAtMs, clockBoundMs, eastM, northM, positionBoundM } = sample
       const target = soilCentre(plan.grid, index)
-      if (Math.hypot(eastM - target.eastM, northM - target.northM) + positionBoundM > plan.maxOffsetM) reasons.add('registration')
+      if (Math.hypot(eastM - target.eastM, northM - target.northM) + positionBoundM > plan.maxOffsetM) {
+        depths[i]!.reasons.push('registration')
+      }
+      if (measuredAtMs + clockBoundMs > asOfMs) depths[i]!.reasons.push('future')
+      if (asOfMs - (measuredAtMs - clockBoundMs) > plan.maxAgeMs) depths[i]!.reasons.push('stale')
       first = Math.min(first, measuredAtMs - clockBoundMs)
       last = Math.max(last, measuredAtMs + clockBoundMs)
       const deficit = (water: number) => layer.thickness * (layer.fc - Math.max(layer.wilt, Math.min(layer.fc, water)))
       low += deficit(waterPpm + errorPpm)
       high += deficit(waterPpm - errorPpm)
     }
-    if (last > asOfMs) reasons.add('future')
-    if (asOfMs - first > plan.maxAgeMs) reasons.add('stale')
+    const reasons = new Set(depths.flatMap(depth => depth.reasons))
     if (last - first > plan.maxSpanMs) reasons.add('time-skew')
     const interval = reasons.size ? null : { lowMm: low / 1e7, highMm: high / 1e7 }
     const decision = !interval ? 'unavailable' : meets(low) ? 'review-irrigation' : meets(high) ? 'recheck' : 'below-trigger'
-    return { index, ...soilCentre(plan.grid, index), decision, interval, reasons: [...reasons], missingDepthsMm }
+    for (const depth of depths) {
+      if (reasons.has('time-skew') && !depth.reasons.includes('missing')) depth.reasons.push('time-skew')
+      if (decision === 'recheck') depth.reasons.push('threshold-overlap')
+    }
+    const rechecks = depths.filter(depth => depth.reasons.length)
+    return { index, rechecks, ...soilCentre(plan.grid, index), decision, interval, reasons: [...reasons], missingDepthsMm }
   })
   const comparison = {
     asOfMs, availableCapacityMm: plan.capacity / 1e7, triggerMm: Number(threshold) / 1e13, sites,

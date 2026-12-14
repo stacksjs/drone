@@ -66,6 +66,7 @@ for (const [station, name, digest] of stations) {
       assert.equal(site.decision, 'unavailable')
       assert.equal(site.interval, null)
       assert.deepEqual(site.missingDepthsMm, [top === null && 200, bottom === null && 500].filter(Boolean))
+      assert.deepEqual(site.rechecks, site.missingDepthsMm.map(depthMm => ({ depthMm, reasons: ['missing'] })))
       counts.unavailable++
       if (top !== null) counts.shallowOnly++
       continue
@@ -73,6 +74,8 @@ for (const [station, name, digest] of stations) {
     const low = expected(top, bottom, 10), high = expected(top, bottom, -10)
     assert.deepEqual(site.interval, { lowMm: low / 10, highMm: high / 10 })
     assert.equal(site.decision, low >= 540 ? 'review-irrigation' : high >= 540 ? 'recheck' : 'below-trigger')
+    assert.deepEqual(site.rechecks, low < 540 && high >= 540
+      ? [200, 500].map(depthMm => ({ depthMm, reasons: ['threshold-overlap'] })) : [])
     if (site.decision === 'review-irrigation') counts.review++
     else if (site.decision === 'recheck') counts.recheck++
     else counts.below++

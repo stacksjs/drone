@@ -880,7 +880,15 @@ page separate from the blind collection exercise.
    threshold. Cell 2 spans 48 to 60 mm around the 54 mm threshold. Cell 3
    lacks a 450 mm reading. Keep both unresolved. A review flag does not
    authorize watering or specify a dose.
-5. Change the time or choose **Clear irrigation review** to discard the
+5. Choose **Next unresolved site** to cycle through unresolved cells in plan
+   order. Check the instruction under each depth. For cell 2 repeat the
+   profile. For cell 3 collect the missing 450 mm reading. Reassess all
+   depths together at the new review time. Earlier readings can expire
+   or fall outside the agreed time window. The private `review.json` lists
+   each site's `rechecks` by depth and reason. The point map includes the
+   same depths in `recheckDepthsMm`. Keep these results with the operator
+   so they do not influence the blind walk.
+6. Change the time or choose **Clear irrigation review** to discard the
    display. The browser calculates in memory. Use the CLI above to retain
    the private evidence and export the point map.
 

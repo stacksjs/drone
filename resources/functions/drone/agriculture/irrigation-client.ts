@@ -20,6 +20,15 @@ const fills: Record<string, string> = {
   'review-irrigation': '#9f3546', 'below-trigger': '#255982', recheck: '#81511b', unavailable: '#414148',
 }
 
+const followUp: Record<string, string> = {
+  missing: 'Collect the missing reading.',
+  registration: 'Repeat closer to the planned centre and check position accuracy.',
+  future: 'Check the clock and the assessment time.',
+  stale: 'Collect a fresh reading.',
+  'time-skew': 'Repeat the profile within the agreed time window.',
+  'threshold-overlap': 'Repeat the profile to check the threshold overlap.',
+}
+
 export async function irrigationReview(files: File[], utc: string) {
   const asOf = Date.parse(utc)
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(utc)
@@ -48,7 +57,9 @@ export async function irrigationReview(files: File[], utc: string) {
     reasonsText: site.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
     layers: plan.layers.map(({ sheet }, i) => {
       const reading = readings[i]!.get(site.index)
+      const issues = site.rechecks.find(check => check.depthMm === sheet.depthMm)
       return {
+        followUp: issues?.reasons.map(reason => followUp[reason]).join(' ') ?? '',
         depth: sheet.depthMm, value: reading ? reading.waterPpm / 10000 + '% ± ' + reading.errorPpm / 10000 + ' pp' : 'Missing',
         time: reading ? new Date(reading.measuredAtMs).toISOString() + ' ± ' + reading.clockBoundMs + ' ms' : '',
         location: reading ? reading.eastM + ' E / ' + reading.northM + ' N ± ' + reading.positionBoundM + ' m' : '',
@@ -56,7 +67,8 @@ export async function irrigationReview(files: File[], utc: string) {
       }
     }),
   }))
-  return { comparison, evidence, visitId, crop, stage, crs, soilId, size, left, top, sites, cellSizeM: grid.cellSizeM,
+  const unresolved = sites.filter(site => site.rechecks.length).map(site => site.index)
+  return { comparison, unresolved, evidence, visitId, crop, stage, crs, soilId, size, left, top, sites, cellSizeM: grid.cellSizeM,
     width: grid.width * size, height: grid.height * size, utc }
 }
 

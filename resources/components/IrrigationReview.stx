@@ -10,6 +10,13 @@ const error = state(false)
 const focus = derived(() => report()?.sites.find(s => String(s.index) === selected()))
 let generation = 0
 
+function nextUnresolved() {
+  const queue = report()?.unresolved
+  if (!queue?.length) return
+  const next = (queue.indexOf(Number(selected())) + 1) % queue.length
+  selected.set(String(queue[next]))
+}
+
 function forget() {
   generation++
   report.set(null)
@@ -64,6 +71,7 @@ async function openFiles(event: Event) {
       <h2 class="mt-2 text-2xl">{{ report()?.crop }} · {{ report()?.stage }}</h2>
       <p class="mt-2">Depletion threshold {{ report()?.comparison.triggerMm }} mm · Available capacity {{ report()?.comparison.availableCapacityMm }} mm</p>
       <p data-irrigation-summary class="mt-2 font-semibold">Review irrigation at {{ report()?.comparison.review }} of {{ report()?.sites.length }} sites · {{ report()?.comparison.unresolved }} unresolved</p>
+      <button :if="report()?.unresolved.length" type="button" @click="nextUnresolved()" class="py-3 underline underline-offset-4">Next unresolved site</button>
       <div class="grid gap-6 md:grid-cols-2 mt-6">
         <div class="min-w-0">
           <label for="irrigation-site" class="block text-sm">Inspect a sampling site</label>
@@ -90,6 +98,7 @@ async function openFiles(event: Event) {
           <p class="mt-4 text-neutral-400">Water content uncertainty is in percentage points (pp).</p>
           <div :for="layer in focus()?.layers ?? []" class="mt-4 pt-4 border-neutral-700 border-t">
             <h4 class="font-semibold">{{ layer.depth }} mm depth · {{ layer.value }}</h4>
+            <p :if="layer.followUp" class="mt-1 text-amber-200">{{ layer.followUp }}</p>
             <p class="mt-1">{{ layer.time }}</p>
             <p class="mt-1 font-mono text-xs">{{ layer.location }}</p>
             <p class="mt-1 text-neutral-400">{{ layer.source }}</p>
