@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { farmInstaller } from './farm-installer'
+
+// The BCM2712 kernel runs on QEMU virt. No Pi peripherals, host mounts or network.
+const kernelSha256 = '82de5adb205ea83b17529f6226703c9a60f69bc52c4804f7c432830ca136fbeb'
+const image = 'debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0'
+const [kernel, directory, revision, installerSha256, packageReceipt] = process.argv.slice(2)
+assert(kernel && directory && revision && installerSha256 && packageReceipt && process.argv.length === 7
+  && /^[a-f0-9]{40}$/.test(revision) && /^[a-f0-9]{64}$/.test(installerSha256),
+  'Supply kernel_2712.img, transfer directory, full Drone revision, independent installer SHA-256 and package receipt')
+const label = 'drone-farm-linux-arm64-' + revision.slice(0, 12)
+const scratch = mkdtempSync(join(tmpdir(), 'pi-pages-'))
+const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+
+function run(tool: string, ...args: string[]) {
+  const child = spawnSync(tool, args, { cwd: scratch, encoding: 'utf8', timeout: 240000, maxBuffer: 1024 * 1024 })
+  if (child.error) throw child.error
+  assert.equal(child.status, 0, tool + ' failed ' + child.stderr)
+  return child.stdout.trim()
+}
+
+const init = `#!/bin/sh
+set -eu
+test "$$" = 1
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C HOME=/home/operator
+mount -t devtmpfs devtmpfs /dev
+exec >/dev/console 2>&1 </dev/null
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+trap 'echo b > /proc/sysrq-trigger' EXIT
+test "$(getconf PAGESIZE)" = 16384
+mkdir -m 700 "$HOME"
+chown 1000:1000 "$HOME"
+setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /bin/sh -ec '
+test "$(id -u)" = 1000
+echo "PI-PAGES $(uname -r) $(uname -m) $(getconf PAGESIZE) $(id -u)"
+cd /transfer
+/bin/sh ./*.sh
+cd "$HOME"/drone-bench.*/drone-farm-linux-arm64-*
+tr -d "\\n" < build.json
+echo
+result=0
+./drone farming:roots examples/roots/plan.json "$HOME/roots" --checks examples/roots/checks --as-of 1796641500000 || result=$?
+test "$result" = 2
+cat "$HOME/roots/review.json"
+result=0
+./drone farming:bench examples "$HOME/board" --pi-health > "$HOME/board.out" 2>"$HOME/board.err" || result=$?
+test "$result" = 1
+test ! -s "$HOME/board.out"
+test ! -e "$HOME/board"
+grep -q "Pi bench failed" "$HOME/board.err"
+'
+echo PI-PAGES-COMPLETE
+`
+
+try {
+  const kernelBytes = readFileSync(kernel)
+  assert.equal(digest(kernelBytes), kernelSha256, 'Unexpected Pi kernel')
+  writeFileSync(join(scratch, 'Image'), gunzipSync(kernelBytes))
+  const transfer = join(scratch, 'transfer')
+  mkdirSync(transfer, { mode: 0o755 })
+  chmodSync(transfer, 0o755)
+  for (const ext of ['.tar.gz', '.sh']) {
+    const target = join(transfer, label + ext)
+    copyFileSync(resolve(directory, label + ext), target)
+    chmodSync(target, 0o644)
+  }
+  const installer = readFileSync(join(transfer, label + '.sh'))
+  assert.equal(digest(installer), installerSha256, 'Installer digest mismatch')
+  const archiveSha256 = digest(readFileSync(join(transfer, label + '.tar.gz')))
+  assert.equal(installer.toString(), farmInstaller(label, archiveSha256), 'Installer and archive must match')
+  const original = JSON.parse(readFileSync(packageReceipt, 'utf8'))
+  assert.equal(original.build.revision, revision)
+  assert.equal(original.archiveSha256, archiveSha256)
+  assert.equal(original.installerSha256, installerSha256)
+  writeFileSync(join(scratch, 'init'), init, { mode: 0o755 })
+  const container = run('docker', 'create', '--pull=never', '--network=none', '--platform=linux/arm64', image)
+  assert.match(container, /^[a-f0-9]{64}$/)
+  try { run('docker', 'export', '-o', 'root.tar', container) }
+  finally { run('docker', 'rm', container) }
+  run('bsdtar', '--format=newc', '--uid', '0', '--gid', '0', '-cf', 'root.cpio', '@root.tar', 'init', 'transfer')
+  const native = process.arch === 'arm64' && process.platform === 'darwin'
+  const log = run('qemu-system-aarch64', '-machine', native ? 'virt,accel=hvf' : 'virt,accel=tcg',
+    '-cpu', native ? 'host' : 'max', '-m', '2048', '-smp', '2', '-display', 'none', '-monitor', 'none',
+    '-serial', 'stdio', '-nic', 'none', '-no-reboot', '-kernel', 'Image', '-initrd', 'root.cpio',
+    '-append', 'console=ttyAMA0 quiet panic=1')
+  const lines = log.split(/\r?\n/)
+  assert(lines.includes('PI-PAGES-COMPLETE'), log.slice(-1500))
+  const platform = lines.find(line => line.startsWith('PI-PAGES '))
+  assert.match(platform ?? '', /^PI-PAGES \S+ aarch64 16384 1000$/)
+  const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
+  assert.equal(results.length, 4)
+  const [bench, build, walk, review] = results
+  assert.deepEqual(build, original.build)
+  assert.deepEqual(bench, original.bench, 'The installed bench must reproduce the original package receipt')
+  assert.equal(build.kind, 'farm-companion-bench-v1')
+  assert.equal(build.revision, revision)
+  assert.equal(bench.kind, 'offline-farm-bench-v1')
+  assert.equal(bench.arch, 'arm64')
+  assert.equal(bench.platform, 'linux')
+  assert.equal(bench.bun, build.bun)
+  assert.equal(bench.piHealth, undefined)
+  assert.match(build.executableSha256, /^[a-f0-9]{64}$/)
+  assert.equal(bench.executableSha256, build.executableSha256)
+  assert(bench.standalone && bench.synthetic && bench.captures === 32 && bench.physicalFlightEnabled === false
+    && bench.hardwareVerified === false && bench.waterEmitted === 0 && bench.verifiedFiles === 134 && bench.verifiedMapFiles === 21)
+  assert(walk.status === 'partial' && walk.unresolved === 2 && review.prescriptionCreated === false)
+  assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
+    ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
+  assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
+  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, bench, walk }))
+}
+finally { rmSync(scratch, { recursive: true, force: true }) }

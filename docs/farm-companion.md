@@ -487,6 +487,46 @@ The build receipt includes `browserDigest` only for this check. The
 rehearsal directory stays outside the transfer. This exercise cannot
 verify who used the frontend, physical Pi behavior or farm outcomes.
 
+## Qualify the installer with 16 KiB pages
+
+The [Pi 5 kernel guide](https://www.raspberrypi.com/documentation/computers/linux_kernel.html)
+describes the BCM2712 kernel's 16 KiB pages. An ARM64 container inherits
+its host kernel. Check the actual page size with `getconf PAGESIZE`.
+
+Run this additional check on the builder with Bun, Docker, bsdtar and
+QEMU system emulation for AArch64. The tested host uses Apple silicon
+and QEMU 10.2.2 with HVF. Use a trusted local Docker daemon. Set
+`output` to the transfer directory, `revision` to the full Drone commit
+used for the package, and `installer_sha` to the independently supplied
+installer SHA-256. Set `package_receipt` to the JSON stdout saved from
+`package-farm-companion.ts` on the builder. The earlier qualification
+receipt used as input to that script is a different file. This runs the
+unsigned package, so use only trusted inputs.
+
+```sh
+trial=$(mktemp -d)
+firmware=65b6a5a78b5b8e9e9f1832ade0bb8749bca72c98
+image=debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+curl -fsSL "https://raw.githubusercontent.com/raspberrypi/firmware/$firmware/boot/kernel_2712.img" -o "$trial/kernel_2712.img" &&
+  docker pull --platform linux/arm64 "$image" &&
+  bun scripts/qualify-pi-pages.ts "$trial/kernel_2712.img" "$output" "$revision" "$installer_sha" "$package_receipt"
+```
+
+The check pins the kernel digest and exports the Debian ARM64 filesystem
+without starting the container. It boots that kernel and a disposable
+RAM filesystem on QEMU virt with no network interface. The guest must
+report 16,384 bytes per page and install as UID 1000. The private JSON
+result binds the archive, installer, executable and build revision. It
+requires an exact match with the original synthetic bench receipt,
+including 32 captures and the dataset and map hashes. It also checks
+zero water discharge and the four irrigation decisions. The missing
+450 mm reading must remain unresolved. The board health probe must refuse
+the virtual machine even though it runs the Pi kernel.
+
+This exercises the Pi kernel with Debian userspace on virtual hardware.
+It cannot establish Raspberry Pi OS configuration, Pi firmware boot,
+USB identity, camera operation, power delivery or flight readiness.
+
 ## Check a paired index map
 
 From the installed directory, run
