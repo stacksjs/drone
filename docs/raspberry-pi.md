@@ -4,6 +4,27 @@ Target: Pi 5, 8 GB, Raspberry Pi OS Lite 64-bit. Use Ethernet for the first benc
 Keep propellers removed during bench integration. This release receives physical telemetry only.
 Track the first aircraft setup and measured bench results in the [commissioning issue](https://github.com/stacksjs/drone/issues/112).
 
+For a self-contained CLI trial, [install a private ARM64 bench bundle](farm-companion.md).
+Build on a trusted, clean Linux ARM64 checkout as a non-root user. Use the frozen
+dependencies and app setup below. The build host needs GNU tar, gzip and coreutils.
+
+```sh
+set -eu
+build_dir=$(mktemp -d)
+bun run runtime:cli
+bun scripts/qualify-farm-install.ts > "$build_dir/qualification.json"
+bun scripts/package-farm-companion.ts "$(git rev-parse HEAD)" "$build_dir/qualification.json" "$build_dir/transfer"
+```
+
+The builder checks the executable against the qualification receipt, packages
+an explicit file list, extracts it outside the repository and verifies the installed
+CLI on synthetic examples before copying out the archive. Transfer only the archive
+to the Pi. Supply its printed SHA-256 independently. No deployment, autostart,
+web server, camera installation or hardware access occurs. CI rehearses this
+on Ubuntu ARM64. The source installation remains necessary for the web interface.
+
+## Source installation and hardware checks
+
 1. Install the Active Cooler, microSD and camera cable with power disconnected. Image the card using
    Raspberry Pi Imager, enable SSH with your own key and a non-default account, then boot on the official
    bench power supply. Identify the board with `cat /proc/device-tree/model`.

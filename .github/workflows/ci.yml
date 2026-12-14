@@ -612,11 +612,15 @@ jobs:
       - run: bun run simulate
       - run: bun run runtime:cli
       - name: Cross-check synthetic field collections and scouting results
-        run: bun scripts/qualify-farm-install.ts
+        run: |
+          set -eo pipefail
+          bun scripts/qualify-farm-install.ts | tee "$RUNNER_TEMP/farm-qualified.json"
       - name: Exercise the Linux receive-only serial link with both entry points
         run: |
           bun test tests/unit/serial-telemetry.test.ts
           DRONE_SERIAL_TEST_CLI="$PWD/storage/runtime-build/cli/drone" bun test tests/unit/serial-telemetry.test.ts
+      - name: Package, extract and run the standalone Linux ARM64 farm bench
+        run: bun scripts/package-farm-companion.ts "$GITHUB_SHA" "$RUNNER_TEMP/farm-qualified.json" "$RUNNER_TEMP/companion"
   farm-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 5

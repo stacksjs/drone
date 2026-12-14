@@ -136,6 +136,9 @@ fault/recovery, electrical/measured endurance and physical/operational qualifica
 
 ## Agriculture sensing
 
+Run the [offline Linux ARM64 companion bench](docs/farm-companion.md) from a private
+transfer bundle or try `./buddy farming:bench examples /tmp/new-farm-bench` from source.
+
 Open `/agriculture` to run owned crop scouting, inspect raw red/NIR calibration and source pixels,
 view a clipped field/parcel sampling layer and record explicitly selected livestock declarations.
 

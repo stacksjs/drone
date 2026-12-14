@@ -1,0 +1,66 @@
+# Offline farm companion bench
+
+This personal bench package contains the standalone Drone CLI, its embedded Bun runtime,
+the project licence, build metadata and synthetic farm examples. It targets a 64-bit
+Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
+network, flight controller, camera or service startup for the checks below. It does not
+include the Stacks web application, camera acquisition tools or board firmware.
+
+## Install under your account
+
+Use a trusted, private account on the disconnected bench. Compare the archive SHA-256
+with the digest supplied independently by the builder before extracting or executing
+anything. A checksum stored beside an archive cannot authenticate its publisher.
+The build commit is a declaration. This is an unsigned transfer for testing, outside
+the flight runtime update and trust system.
+
+From the directory containing the archive, substitute its actual filename and the
+independently obtained expected digest. Use a new directory for each build.
+
+```sh
+set -eu
+umask 077
+test "$(uname -s)" = Linux
+test "$(uname -m)" = aarch64
+test "$(id -u)" != 0
+archive='REPLACE_WITH_ARCHIVE_NAME.tar.gz'
+expected='REPLACE_WITH_TRUSTED_SHA256'
+printf '%s  %s\n' "$expected" "$archive" | sha256sum --strict -c -
+install_dir=$(mktemp -d "$HOME/drone-bench.XXXXXXXX")
+tar -xzf "$archive" -C "$install_dir"
+cd "$install_dir/${archive%.tar.gz}"
+sha256sum --strict -c SHA256SUMS
+./drone farming:bench examples "$install_dir/trial"
+printf 'Installed in %s\n' "$PWD"
+```
+
+The directory is the installation. Keep it intact. Nothing edits PATH or boot settings.
+Run the command again with another unused trial directory. The CLI refuses to replace
+existing results. A failed trial may leave a partial directory. Use only a successful
+exit and a matching receipt as evidence.
+
+## Inspect the trial
+
+Compare `trial/receipt.json` with the terminal output and the executable digest in
+`build.json`. Look for Linux ARM64, standalone mode, five survey lanes, a completed
+synthetic collection with 32 captures, successful replay, ten paired canopy cells,
+one canopy-loss alert, two heat candidates, a two-metre fence flag, two comparable
+harvest checks and zero simulated water discharge. The trial intentionally includes
+incomplete and conflicting observations. Review `trial/maps/visit-2.png`,
+`trial/scouting/inspection.svg` and the underlying private reports. Archive the
+receipt and recorded build identity separately from the trial. Record the actual
+board model, OS, power and thermal observations separately. No hardware is verified
+by a software receipt.
+
+From the installed directory you can try more private examples. Choose a new
+parent each time. Exit 2 indicates a partial report for the fence and canopy examples.
+
+```sh
+out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
+./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
+./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
+./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2
+```
+
+Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
+commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
