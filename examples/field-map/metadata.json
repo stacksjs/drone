@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "id": "field-grid",
+  "reference": {
+    "horizontalCrs": {
+      "kind": "wgs84-utm",
+      "id": "EPSG:32611",
+      "definition": "WGS84 UTM zone11N",
+      "coordinateEpoch": null
+    },
+    "axes": "EAST_NORTH",
+    "horizontalUnit": "metre",
+    "verticalDatum": {
+      "kind": "ellipsoidal",
+      "id": "WGS84",
+      "definition": "WGS84 ellipsoidal height"
+    },
+    "verticalUnit": "metre",
+    "elevationPositive": "up"
+  },
+  "provenance": {
+    "evidence": "synthetic",
+    "sourceKind": "analytic",
+    "sourceSha256": "e4c6c7bf6c246ede37fe7b4031ce089c61bdb233a8780def78e0a2a359e78b4c",
+    "acquisition": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "reconstructionOrMeshing": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "boresightCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "timeCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "groundClassification": {
+      "status": "declared",
+      "description": "Analytic ground cells with one unmapped patch",
+      "reportId": "synthetic-grid"
+    },
+    "georeferencing": {
+      "verticalBoundM": null,
+      "horizontalBoundM": null,
+      "reportId": null
+    }
+  }
+}

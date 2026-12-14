@@ -60,6 +60,13 @@ try {
   assert.equal(plan.physicalFlightEnabled, false)
   assert.equal(plan.plan.survey.lanes.length, 5)
   assert.deepEqual(run(true, 'farming:plan', example('farming-plan.json')), plan)
+  const checkArgs = ['mapping:checkpoints', example('field-map/field.asc'), example('field-map/metadata.json'), example('field-map/checkpoints.json'), '--format', 'asc']
+  const elevations = run(false, ...checkArgs)
+  assert.deepEqual(run(true, ...checkArgs), elevations)
+  assert.equal(elevations.evidence, 'synthetic')
+  assert.equal(elevations.physicalAccuracyVerified, false)
+  assert.equal(elevations.counts.within, 4)
+  assert.equal(elevations.rmseM, 0.09375)
   const source = collection(false)
   const compiled = collection(true)
   assert.equal(source.dataset, compiled.dataset)

@@ -229,6 +229,13 @@ reconstruction, physical accuracy and measured RTK/PPK/GCP evidence remain unver
 ./buddy mapping:simulate --scenario crosshatch
 ```
 
+For an existing elevation grid, [compare held-out ground points](docs/mapping.md#check-an-elevation-map-against-held-out-points)
+and review missing coverage separately from height errors.
+
+```sh
+./buddy mapping:checkpoints examples/field-map/field.asc examples/field-map/metadata.json examples/field-map/checkpoints.json --format asc
+```
+
 Read the [survey collection and export contract](docs/mapping.md).
 
 ## Stockpile volume processing

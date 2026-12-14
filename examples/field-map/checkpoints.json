@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "independence": "declared-held-out",
+  "evidence": "synthetic",
+  "metadataSha256": "e42fd3a7ff4ff7cd43e1c428abfb5099e4ccfc47b46224a4ddc229dfe174dd96",
+  "reference": {
+    "horizontalCrs": {
+      "kind": "wgs84-utm",
+      "id": "EPSG:32611",
+      "definition": "WGS84 UTM zone11N",
+      "coordinateEpoch": null
+    },
+    "axes": "EAST_NORTH",
+    "horizontalUnit": "metre",
+    "verticalDatum": {
+      "kind": "ellipsoidal",
+      "id": "WGS84",
+      "definition": "WGS84 ellipsoidal height"
+    },
+    "verticalUnit": "metre",
+    "elevationPositive": "up"
+  },
+  "toleranceM": 0.25,
+  "points": [
+    {
+      "id": "check-0",
+      "eastM": 500001,
+      "northM": 4100003,
+      "elevationM": 7.875,
+      "horizontalBoundM": 0.05,
+      "verticalBoundM": 0.03125
+    },
+    {
+      "id": "check-1",
+      "eastM": 500005,
+      "northM": 4100001,
+      "elevationM": 6.125,
+      "horizontalBoundM": 0.05,
+      "verticalBoundM": 0.03125
+    },
+    {
+      "id": "check-2",
+      "eastM": 500001,
+      "northM": 4100001,
+      "elevationM": -2,
+      "horizontalBoundM": 0.05,
+      "verticalBoundM": 0.03125
+    },
+    {
+      "id": "check-3",
+      "eastM": 500003,
+      "northM": 4100001,
+      "elevationM": 3.0625,
+      "horizontalBoundM": 0.05,
+      "verticalBoundM": 0.03125
+    }
+  ]
+}

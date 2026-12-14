@@ -125,6 +125,72 @@ footprints, with sampling and distorted-boundary limitations. Collection complet
 reconstruction quality, stockpile accuracy, an orthomosaic, or a point cloud. Mission completion can
 coexist with quality warnings or an incomplete image dataset.
 
+## Check an elevation map against held-out points
+
+Use this after an external tool has produced an elevation grid. The command
+samples the existing grid directly. It cannot reconstruct a map from photos,
+estimate horizontal accuracy or decide where to irrigate.
+
+```sh
+./buddy mapping:checkpoints examples/field-map/field.asc examples/field-map/metadata.json examples/field-map/checkpoints.json --format asc
+```
+
+The same arguments work with the compiled `drone` executable. The fictional
+[grid](../examples/field-map/field.asc) contains two rows, north first. The
+four map heights are 8, 6, -2 and 3 metres in checkpoint order. Subtracting
+the [reference heights](../examples/field-map/checkpoints.json) gives +0.125,
+-0.125, 0 and -0.0625 metres. The signed mean is -0.015625 m and the root
+mean square error is 0.09375 m. These values test the calculation only.
+
+### Prepare a private comparison
+
+1. Before making the map, agree on a vertical tolerance and reserve a set of
+   surveyed points. Keep these points out of control, fitting and tuning.
+   Check that the surveyed feature and the mapped surface describe the same
+   ground and period. Keep field notes, survey method and land cover alongside
+   the files. See [USGS checkpoint guidance](https://www.usgs.gov/ngp-standards-and-specifications/lidar-base-specification-data-processing-and-handling-requirements)
+   for the independence principle. This command does not certify conformance.
+2. Use the [existing grid profiles](volumes.md) for corner-origin ASCII
+   (`--format asc`) or the supported GeoTIFF (`--format geotiff`). Supply
+   [surface metadata](../examples/field-map/metadata.json) for ASCII or the
+   full wrapped GeoTIFF declaration. Include the grid SHA-256, declared ground
+   classification and matching report ID. For operator-imported maps, identify
+   both external acquisition and reconstruction sources.
+3. Prepare the checkpoint JSON using the example layout. Set `metadataSha256`
+   to the digest of the exact sidecar bytes from `shasum -a 256 metadata.json`.
+   Supply the survey's own full reference, including epoch and vertical datum.
+   A mismatch stops the comparison. Positions are east, north and elevation
+   **up** in metres. No vehicle NED, reprojection or datum conversion applies.
+4. Use `declared-held-out` only for points excluded from map creation. Use
+   `operator-declared-survey` for field evidence and `synthetic` for examples.
+   Give each point a unique opaque ID and position. Include nonnegative
+   horizontal and vertical measurement bounds in metres. A zero means an
+   asserted zero bound. Do not enter zero for an unknown measurement.
+   Limits are 4,096 points, 1 MiB of checkpoint JSON, 32 KiB of metadata
+   and 8 MiB of grid data.
+
+### Read the result
+
+Rows use zero-based checkpoint order. A positive residual means the grid
+is higher than the survey. A position outside the grid, a horizontal bound
+touching a cell edge, or a missing elevation produces `outside`, `ambiguous`
+or `nodata`. These rows have null residuals. No interpolation or filling
+occurs. If no points remain, all three summary statistics are null.
+
+For each measured point, the command compares the absolute residual plus
+and minus the survey's vertical bound with the agreed tolerance. The result
+is `within` when the upper end is at most the tolerance, `exceeds` when
+the lower end is greater, and `uncertain` otherwise. This uses checkpoint
+uncertainty only. Map bias, registration, sampling and terrain variation
+remain part of the observed differences. All measured residuals contribute
+to the summary, including failures.
+
+Exit 0 means every supplied point was within tolerance. Exit 2 returns the
+report with at least one unresolved or excessive difference. Exit 1 indicates
+invalid input or an I/O failure. Retain the JSON and all three original files
+privately. Hashes detect changes. Independence and physical accuracy remain
+unverified.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and
