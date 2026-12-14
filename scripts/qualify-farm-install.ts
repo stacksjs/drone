@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const root = mkdtempSync(join(tmpdir(), 'drone-install-'))
+const binary = join(root, 'drone')
+const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const example = (name: string) => resolve('examples', name)
+
+function run(standalone: boolean, ...args: string[]) {
+  const result = spawnSync(standalone ? binary : './buddy', args, {
+    cwd: standalone ? root : process.cwd(), encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024,
+  })
+  if (result.error) throw result.error
+  assert.equal(result.status, 0, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
+  assert.equal(result.stderr, '')
+  assert.equal(result.stdout.split('\n').length, 2)
+  return JSON.parse(result.stdout)
+}
+
+function collection(standalone: boolean) {
+  const target = join(root, standalone ? 'compiled' : 'source')
+  const request = example('farming-collection.json')
+  const delivery = run(standalone, 'farming:collect', request, target)
+  const { record, attempt } = delivery
+  assert.equal(delivery.kind, 'farming-synthetic-collection-delivery')
+  assert.equal(record.source.sha256, hash(request))
+  assert.equal(record.synthetic, true)
+  assert.equal(record.outcome.status, 'completed')
+  assert.equal(record.outcome.boardNeutral, true)
+  assert(record.outcome.captures > 0 && record.layer.observedAreaM2 > 0)
+  assert.equal(record.layer.parcels.length, 2)
+  assert.equal(record.layer.cells.length, 256)
+  assert.equal(record.physicalFlightEnabled, false)
+  assert.equal(record.dispatchPerformed, false)
+  assert.equal(record.physicalAgronomyVerified, false)
+  assert.equal(attempt.manifestSha256, hash(join(target, 'attempt/manifest.json')))
+  const producer = JSON.parse(readFileSync(join(target, 'attempt/producer.json'), 'utf8'))
+  assert.equal(producer.process.standalone, standalone)
+  assert.equal(producer.process.executable.sha256, hash(standalone ? binary : process.execPath))
+
+  // Reprocess with the other entry point, using the digest from delivery.
+  const replay = run(!standalone, 'farming:verify', target, attempt.manifestSha256, '--summary')
+  assert.equal(replay.kind, 'farming-synthetic-collection-verification-summary')
+  assert.equal(replay.producerAuthenticated, false)
+  assert(replay.verifiedDatasetFiles > 0)
+  assert.deepEqual(replay.attempt, attempt)
+  const { fieldAreaM2, observedAreaM2 } = record.layer
+  assert.deepEqual(replay.record, { ...record, layer: { fieldAreaM2, observedAreaM2 } })
+  return { attempt: attempt.manifestSha256, dataset: record.dataset.manifestSha256, fieldAreaM2, observedAreaM2 }
+}
+
+try {
+  copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  const plan = run(false, 'farming:plan', example('farming-plan.json'))
+  assert.equal(plan.status, 'planned')
+  assert.equal(plan.physicalFlightEnabled, false)
+  assert.equal(plan.plan.survey.lanes.length, 5)
+  assert.deepEqual(run(true, 'farming:plan', example('farming-plan.json')), plan)
+  const source = collection(false)
+  const compiled = collection(true)
+  assert.equal(source.dataset, compiled.dataset)
+  assert.notEqual(source.attempt, compiled.attempt)
+  const args = ['farming:compare', example('farming-scouting.csv'), example('farming-checks.csv')]
+  const report = run(false, ...args)
+  assert.deepEqual(run(true, ...args), report)
+  assert.equal(report.source, 'synthetic')
+  assert.equal(report.comparable, 4)
+  assert.equal(report.misses, 1)
+  assert.equal(report.falseAlarms, 1)
+  console.log(JSON.stringify({
+    kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
+    binarySha256: hash(binary), source, compiled, physicalFlightEnabled: false,
+  }))
+}
+finally {
+  rmSync(root, { recursive: true, force: true })
+}

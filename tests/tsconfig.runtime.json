@@ -17,6 +17,7 @@
     "./unit/mavlink-stream.test.ts",
     "../scripts/build-runtime-cli.ts",
     "../scripts/qualify-farm-browser.ts",
+    "../scripts/qualify-farm-install.ts",
     "../scripts/qualify-public-safety-managed-budget.ts",
     "../resources/functions/drone/runtime/**/*.ts",
     "../resources/functions/drone/sensors/**/*.ts",

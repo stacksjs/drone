@@ -33,6 +33,31 @@ with `physicalFlightEnabled: false`. Run `./buddy dev --frontend` to open `/mapp
 `/agriculture` on the frontend. A Pi installation check does not verify the camera, power,
 telemetry or bundled aircraft configuration. Record those observations when commissioning the kit.
 
+### Compare the installed source and compiled commands
+
+Before connecting USB hardware, run these checks from the repository root.
+The serial fixture needs a C compiler and Linux development headers.
+
+```sh
+bun run runtime:cli
+bun scripts/qualify-farm-install.ts
+bun test tests/unit/serial-telemetry.test.ts
+DRONE_SERIAL_TEST_CLI="$PWD/storage/runtime-build/cli/drone" bun test tests/unit/serial-telemetry.test.ts
+```
+
+The installation check makes a temporary copy of the executable outside the
+checkout. Buddy and the executable each plan and collect the fictional field.
+Each then verifies the other's retained data and compares the sample scouting
+and ground records. The JSON receipt includes the OS, architecture, Bun version,
+executable digest, two distinct attempt digests and a common dataset digest.
+Save it with the Git revision and board model. Temporary collections are removed
+after the check. Keep the separate collection above for a later inspection.
+
+The `farm-linux-arm64` CI job runs these commands on an Ubuntu ARM64 runner.
+The serial tests use a Linux pseudo-terminal to check incoming frames, zero
+outbound data, terminal restoration and disconnect. A physical Pi OS boot,
+the controller's actual USB device and a camera still need bench evidence.
+
 ## Owned runtime development
 
 Continue with the [owned runtime bench](runtime.md#run-the-native-host-harness),

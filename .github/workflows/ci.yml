@@ -593,6 +593,30 @@ jobs:
             ${{ runner.temp }}/workspace-browser-evidence/compiled.html
             ${{ runner.temp }}/workspace-browser-evidence/browser-launch.json
             ${{ runner.temp }}/workspace-browser-evidence/chrome-startup-stderr.log
+  farm-linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Check the native companion architecture and runtime
+        run: |
+          test "$(uname -m)" = aarch64
+          test "$(id -u)" != 0
+          bun -e 'if (process.platform !== "linux" || process.arch !== "arm64" || Bun.version !== "1.4.4") process.exit(1)'
+      - run: bun install --frozen-lockfile
+      - run: cp .env.example .env
+      - run: ./buddy key:generate
+      - run: bun run simulate
+      - run: bun run runtime:cli
+      - name: Cross-check synthetic field collections and scouting results
+        run: bun scripts/qualify-farm-install.ts
+      - name: Exercise the Linux receive-only serial link with both entry points
+        run: |
+          bun test tests/unit/serial-telemetry.test.ts
+          DRONE_SERIAL_TEST_CLI="$PWD/storage/runtime-build/cli/drone" bun test tests/unit/serial-telemetry.test.ts
   farm-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 5
