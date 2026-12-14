@@ -95,11 +95,15 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
 export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
   // MAVLink 2: 10-byte header, 255-byte payload, CRC and 13-byte signature.
   const pending = new Uint8Array(280)
-  let used = 0
-  function discard(count: number) { pending.copyWithin(0, count, used); used -= count }
+  let used = 0, recovering = 0
+  function discard(count: number) {
+    pending.copyWithin(0, count, used)
+    used -= count
+    recovering = Math.max(0, recovering - count)
+  }
   return {
     get retainedBytes() { return used },
-    reset() { used = 0 },
+    reset() { used = 0; recovering = 0 },
     push(bytes: Uint8Array): MavlinkFrame[] {
       if (!(bytes instanceof Uint8Array) || bytes.length > 65_536) throw new RangeError('MAVLink stream chunk exceeds 65536 bytes')
       const frames: MavlinkFrame[] = []
@@ -109,11 +113,19 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           const v2 = pending[0] === 0xFD
           if (!v2 && pending[0] !== 0xFE) { discard(1); continue }
           if (used < (v2 ? 3 : 2)) break
+          // A stray start marker (including a corrupt packet's final CRC byte)
+          // cannot start a supported frame when the header flags are impossible.
+          if (recovering && v2 && (pending[2]! & ~1) !== 0) { discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
           const decoded = decodeDatagram(pending.subarray(0, length), signing)
           if (decoded.length === 1) { frames.push(decoded[0]!); discard(length) }
-          else discard(1) // Resynchronize after corrupt length/CRC, retaining any following frame.
+          // Signed and unsupported envelopes must not yield nested unsigned messages.
+          else if (v2 && pending[2] !== 0) discard(length)
+          else {
+            recovering = Math.max(recovering, length)
+            discard(1) // Scan the failed candidate for a following frame.
+          }
         }
       }
       return frames

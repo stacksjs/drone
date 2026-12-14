@@ -17,6 +17,7 @@
     "./unit/mavlink-stream.test.ts",
     "../scripts/build-runtime-cli.ts",
     "../scripts/qualify-farm-browser.ts",
+    "../scripts/qualify-homeos-heartbeat.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/qualify-arducopter.ts",
     "../scripts/replay-survey-camera.ts",

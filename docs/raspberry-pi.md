@@ -112,6 +112,47 @@ outputs. Follow the separate Pico 2 and [sensor bench](sensors.md) guides when
 adding those boards. Pi camera acquisition and physical board measurements still
 need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
+## Test the HomeOS heartbeat receiver in QEMU
+
+[HomeOS revision c8d8b5c](https://github.com/home-lang/home-os/commit/c8d8b5cc39d08df5bd7a501a62adb1994e09b07d)
+adds a separate Home kernel entry for the QEMU virt board. Keep using
+Linux ARM64 for the farm CLI. The Home kernel fixture has no application
+runtime or Pi transport. Do not install this test image on a Pi.
+
+Run from the Drone checkout with a separate HomeOS checkout, the Home
+compiler at [5d087d43e](https://github.com/home-lang/home/commit/5d087d43e49ccab09428bd540f5e2ec513929d31),
+Zig 0.17.0-dev.2163+89ff10d56 and QEMU 10.2.2.
+
+```sh
+HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
+  bun scripts/qualify-homeos-heartbeat.ts /path/to/home-os
+```
+
+The test assembles the existing virt boot entry and links the strictly
+checked Home receiver and architecture module. It sends MAVLink bytes
+to the emulated PL011, compares accepted heartbeat counts and sequence
+numbers against the Drone stream decoder and telemetry-only protocol,
+and requires zero bytes returned on serial. The host reads a separate
+test page at guest address `0x41000000`. The first word reports waiting
+(1), matched (2), expired (3), changed profile (4) or receiver fault (5).
+The following five 64-bit words record consumed bytes, last accepted
+counter, sequence plus one, total acceptances and expiry counter.
+
+The fixture selects PX4 multirotor system 1, component 1. It accepts
+unsigned heartbeats only. It ignores other sources and consecutive
+duplicate sequences, checks CRC and rejects signed envelopes without
+a verifier. It buffers at most 280 bytes and consumes complete declared
+envelopes. It does not implement Drone's damaged-length recovery.
+Each boot uses one virtual channel and a fixed 62.5 MHz virtual timer.
+Silence over 1,500 ms or a changed profile after matching ends the run.
+Neither source IDs nor CRC authenticate the aircraft.
+
+The host compiler reports an [allocator leak](https://github.com/home-lang/home/issues/1068)
+even for an empty kernel entry. The generated receiver passed both
+emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
+still requires physical boot, device identity, clock and disconnect
+checks, battery and position reception, and the native app interface.
+
 ## Optional flight-controller telemetry
 
 Use this path when you want receive-only telemetry from an independent flight

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import fixtures from '../fixtures/mavlink.json'
 import vectors from '../fixtures/drivers/wire.json'
-import { createMavlinkStreamDecoder } from '../../resources/functions/drone/mavlink'
+import { createMavlinkStreamDecoder, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 
 test('a stream reconstructs independent v1 and v2 wire fixtures across every split', () => {
@@ -34,6 +34,25 @@ test('a bounded stream resynchronizes noise and damaged length or CRC without tr
   decoder.reset()
   expect(decoder.retainedBytes).toBe(0)
   expect(decoder.push(valid)).toHaveLength(1)
+})
+
+test('a damaged heartbeat ending in FD cannot delay a following signed envelope and valid heartbeat', () => {
+  const payload = Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3)
+  const broken = encodeFrame(0, payload, 3, 1, 1)
+  broken[8] = 1
+  expect(broken.at(-1)).toBe(0xFD)
+  const inner = encodeFrame(0, payload, 7, 1, 1)
+  const data = new Uint8Array(31)
+  data.set(inner)
+  const signing = createMavlinkSigning({ key: new Uint8Array(32), linkId: 1, timestamp: () => 100n })
+  const signed = encodeFrameV2(1, data, 4, 1, 1, signing)
+  const wire = Buffer.concat([broken, signed, encodeFrame(0, payload, 255, 1, 1)])
+  for (let i = 0; i <= wire.length; i++) {
+    const decoder = createMavlinkStreamDecoder()
+    const frames = [...decoder.push(wire.subarray(0, i)), ...decoder.push(wire.subarray(i))]
+    expect(frames.map(f => f.sequence)).toEqual([255])
+    expect(decoder.retainedBytes).toBe(0)
+  }
 })
 
 test('fragmented signed wire vectors verify once, reject replay, tamper and unsigned downgrade', () => {
