@@ -25,7 +25,9 @@ rectangle. The [fixed fixture](https://github.com/stacksjs/drone/blob/main/resou
 uses a level plane, synthetic calibration and a declared power budget.
 The planner produces nine north-south and fifteen east-west lanes.
 Each lane has two ordered endpoints. Consecutive lanes in each pass
-alternate direction.
+alternate direction. A separate [Guided simulation](driver-protocols.md#isolated-guided-survey-pass)
+flies lane 17 and samples each metre. It uses the planner directly. Execution of the
+uploaded mission and camera coverage remain unverified.
 
 The driver uses the fixed simulator home at latitude 1°, longitude 1°.
 Row zero is reserved for firmware home in the MSL frame. Its nominal

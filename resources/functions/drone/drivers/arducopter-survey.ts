@@ -69,3 +69,11 @@ export function verifySyntheticSurvey(rows: readonly Required<MissionWaypoint>[]
   return { source: 'synthetic', parcels: plan.config.parcels.length, areaM2, lanes: lanes.length, estimatedPhotos,
     verifiedEndpoints: endpoints.length, maxHorizontalErrorM, flightExecuted: false, photosCaptured: 0 }
 }
+
+export function syntheticSurveyLane() {
+  const { lanes, config } = fixture().survey
+  const lane = lanes.find(row => row.headingDeg === 90 && Math.abs(row.fromM[0]) < 1e-6)
+  if (!lane || Math.abs(lane.lengthM - 24) > 1e-6 || lane.fromM[1] < lane.toM[1])
+    throw new Error('Missing synthetic centre transect')
+  return { ...lane, speedMps: config.speedMps }
+}

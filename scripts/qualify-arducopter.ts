@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArduPilotDriver } from '../resources/functions/drone/drivers'
-import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticSurveyItems, syntheticSurveyLane, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
+import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-pass'
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
@@ -14,6 +15,8 @@ const defaults = '5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa
 assert.equal(process.platform, 'linux')
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
+const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pass'
+assert(process.argv.length === 2 || surveyPass)
 const root = mkdtempSync('/tmp/copter-')
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
@@ -28,9 +31,11 @@ async function waitFor(check: () => boolean, timeout: number, reason: string) {
   }
 }
 
-function ownsListener(pid: number) {
+function ownsSimulatorSocket(pid: number, clientPort?: number) {
   const rows = readFileSync('/proc/net/tcp', 'utf8').trim().split('\n').map(row => row.trim().split(/\s+/))
-  const listeners = rows.filter(row => row[3] === '0A' && row[1]?.endsWith(':1680'))
+  const listeners = rows.filter(row => clientPort === undefined
+    ? row[3] === '0A' && row[1]?.endsWith(':1680')
+    : row[3] === '01' && row[1] === '0100007F:1680' && row[2] === '0100007F:' + clientPort.toString(16).padStart(4, '0').toUpperCase())
   if (listeners.length !== 1) return false
   const dir = '/proc/' + pid + '/fd'
   return readdirSync(dir).some(fd => {
@@ -47,7 +52,7 @@ async function run() {
   try {
     await waitFor(() => {
       assert.equal(sim.exitCode, null, 'Simulator exited before opening TCP')
-      return ownsListener(sim.pid)
+      return ownsSimulatorSocket(sim.pid)
     }, 10000, 'Simulator listener unavailable')
     const adapter = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: 5760 })
     try {
@@ -72,6 +77,71 @@ async function run() {
       const withinFreshnessBudget = Math.max(cadence.heartbeat.maxGapMs, cadence.localPosition.maxGapMs,
         cadence.systemStatus.maxGapMs) <= defaultLimits.maxTelemetryAgeMs
       assert(withinFreshnessBudget, JSON.stringify(cadence))
+      if (surveyPass) {
+        assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
+        const lane = syntheticSurveyLane()
+        const current = () => {
+          const t = adapter.read()
+          assert(t && t.positionHealthy && !p.faulted && t.batteryPercent >= defaultLimits.minBatteryPercent)
+          const age = performance.now() - t.receivedAtMs
+          assert(age >= 0 && age <= defaultLimits.maxTelemetryAgeMs, 'Stale SITL telemetry')
+          assert(Math.hypot(t.position.north, t.position.east) < 18 && Math.abs(t.position.down) < 15)
+          return t
+        }
+        assert(!current().armed)
+        await p.sendCommand(176, [1, 4])
+        await waitFor(() => current().mode === 'guided', 3000, 'Guided unavailable')
+        console.error('SITL guided')
+        await p.sendCommand(400, [1])
+        await waitFor(() => current().armed, 3000, 'Simulator did not arm')
+        console.error('SITL armed')
+        await p.sendCommand(22, [0, 0, 0, 0, 0, 0, 12])
+        const flying = () => {
+          const t = current()
+          assert(t.armed && t.mode === 'guided', 'Lost simulated Guided authority')
+          return t
+        }
+        await waitFor(() => Math.abs(flying().position.down + 12) < 0.3, 25000, 'Takeoff incomplete')
+        console.error('SITL airborne')
+        const track = observeSurveyPass()
+        async function leg(goal: number[], speed: number, deadline: number, surveying = false) {
+          const start = performance.now()
+          let stable = 0, iterations = 0, lastFrame = -1, maxNorthM = 0, maxAltitudeErrorM = 0
+          while (performance.now() - start < deadline) {
+            const t = flying()
+            const { north, east, down } = t.position
+            const n = goal[0]! - north, e = goal[1]! - east, d = goal[2]! - down
+            const range = Math.hypot(n, e)
+            const scale = Math.min(0.7, speed / Math.max(range, 0.001))
+            maxNorthM = Math.max(maxNorthM, Math.abs(north))
+            maxAltitudeErrorM = Math.max(maxAltitudeErrorM, Math.abs(d))
+            assert(maxNorthM < 1 && maxAltitudeErrorM < 1)
+            adapter.send({ kind: 'velocity', reason: 'SITL survey', velocity: { north: n * scale, east: e * scale, down: d * 0.5 } })
+            iterations++
+            const frame = adapter.telemetryWindow().localPosition.frames
+            if (surveying) track.record(frame, performance.now() - start, t.position)
+            if (frame !== lastFrame) stable = range < 0.25 && Math.abs(d) < 0.25 && Math.hypot(t.velocity.north, t.velocity.east) < 0.2 ? stable + 1 : 0
+            lastFrame = frame
+            if (stable >= 5) return { elapsedMs: performance.now() - start, iterations, maxNorthM, maxAltitudeErrorM, end: t.position }
+            await Bun.sleep(100)
+          }
+          throw new Error('Incomplete SITL leg')
+        }
+        const approach = await leg(lane.fromM, 1.5, 25000)
+        console.error('SITL approach', approach.end)
+        const pass = await leg(lane.toM, lane.speedMps, 65000, true)
+        const observations = track.finish()
+        console.error('SITL pass', pass.end)
+        const back = await leg([0, 0, -12], 1.5, 25000)
+        console.error('SITL return', back.end)
+        await p.sendCommand(176, [1, 9])
+        await waitFor(() => current().mode === 'land', 3000, 'Land unavailable')
+        await waitFor(() => !current().armed, 50000, 'No automatic disarm')
+        const landed = current()
+        assert(Math.abs(landed.position.down) < 1 && Math.hypot(landed.position.north, landed.position.east) < 1)
+        return { evidence: 'arducopter-sitl-guided-survey-pass', firmware, defaults, cadence,
+          lane, approach, pass, observations, back, landed, photosCaptured: 0, hardwareValidated: false }
+      }
       const before = await p.readParameter('SIM_WIND_SPD')
       assert.equal(before.index, null)
       assert.equal(before.type, 9)

@@ -55,9 +55,33 @@ expected negative case. It then replaces that mission with a synthetic
 and checks all 48 endpoints without requesting execution. Finally the test suspends the simulator with
 its socket open. The driver must expire the heartbeat, reject further
 transactions, withdraw telemetry and produce a release decision.
-An accepted resume, flight, physical link loss, hardware and PX4
+An accepted resume, full mission execution, physical link loss, hardware and PX4
 require separate evidence.
 
+
+## Isolated Guided survey pass
+
+Repeat the container command above with the same pinned inputs. Inside
+the container replace `timeout 125 bun scripts/qualify-arducopter.ts`
+with `timeout 330 bun scripts/qualify-arducopter.ts --survey-pass`.
+The default run stays disarmed. The optional test checks that the pinned
+child process owns both the listener and the connected loopback socket
+before requesting Guided mode. It uses normal simulator arming checks.
+
+The [recorded run](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-survey-pass.json)
+uses local NED metres relative to the fixed synthetic origin. The vehicle
+climbs to 12 m, approaches the east end of lane 17, travels west from
+east +12 m to -12 m at a requested 0.6 m/s, returns and lands. The
+planner's 90 degree heading describes the lane axis. It does not measure yaw.
+Each leg requires five distinct position updates within 25 cm horizontally
+and vertically with horizontal speed below 0.2 m/s.
+
+The observer keeps the first position in each consecutive one-metre interval
+and checks deviations across all sampled frames. A missing interval, sample
+gap over one second or lateral or vertical error of at least one metre fails
+the test. The simulator must disarm automatically near the origin.
+These positions measure simulated tracking only. The run captures no images
+and does not execute the uploaded mission or demonstrate physical control.
 
 ## Native Stacks tooling
 
@@ -286,7 +310,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP evidence above. Accepted resume, flight, other mission variants and PX4 firmware remain open. |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP and single Guided lane above. Accepted resume, full mission execution and PX4 firmware remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | COMMAND_INT, remote command cancellation and command-specific state checks | Deferred under #7 |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
