@@ -10,7 +10,7 @@ function parse(text: string) {
   return JSON.parse(text) as unknown
 }
 function time(value: unknown) { return int(value, 0, 8640000000000000) }
-function route(text: string) {
+export function pestRoute(text: string) {
   const p = record(parse(text), 'profile source field revision crop stage routeId crs westMm northMm cellMm width height samplesPerSide excessGreenDn minLossBp minZ100 minComparable minIouBp maxShiftMm alertCells maxGapMs maxBaselineAgeMs maxAgeMs')
   if (p.profile !== 'rgb-loss-v1' || (p.source !== 'field' && p.source !== 'synthetic' && p.source !== 'benchmark')
     || typeof p.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(p.crs)) invalid()
@@ -27,7 +27,7 @@ function route(text: string) {
     maxBaselineAgeMs: int(p.maxBaselineAgeMs, 1, 31536000000), maxAgeMs: int(p.maxAgeMs, 1, 31536000000),
   }
 }
-type Plan = ReturnType<typeof route>
+type Plan = ReturnType<typeof pestRoute>
 
 function capture(plan: Plan, raw: unknown) {
   const c = record(raw, 'sequence visitId captureId capturedAtMs calibrationId registrationId errorMm sha256 data')
@@ -172,7 +172,7 @@ function associate(plan: Plan, last: Layer | null, next: Layer, gap: boolean, ch
 
 export function analyzePests(routeText: string, historyText: string, asOfMs: number) {
   time(asOfMs)
-  const plan = route(routeText)
+  const plan = pestRoute(routeText)
   const history = record(parse(historyText), 'routeSha256 visits')
   if (history.routeSha256 !== plan.routeSha256 || !Array.isArray(history.visits) || history.visits.length < 2 || history.visits.length > 64 || history.visits.length * plan.width * plan.height > 65536) invalid()
   const seen = new Set<string>(), visits = new Set<string>(), captures = new Set<string>()

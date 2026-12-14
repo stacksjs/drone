@@ -109,6 +109,22 @@ try {
       for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
     }
   }
+  const registrationArgs = ['mapping:register', example('pests/route.json'), example('registration/campaign.json')]
+  const registeredA = join(root, 'registered-source'), registeredB = join(root, 'registered-compiled')
+  const maps = run(false, ...registrationArgs, registeredA)
+  assert.deepEqual(run(true, ...registrationArgs, registeredB), maps)
+  assert.equal(maps.images, 6)
+  assert.equal(maps.unknownPixels, 0)
+  assert.equal(maps.physicalAccuracyVerified, false)
+  for (const folder of [registeredA, registeredB]) {
+    assert.equal(maps.manifestSha256, hash(join(folder, 'manifest.json')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 18)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+  }
+  const fromPhotos = run(true, 'farming:pests', join(registeredA, 'route.json'), join(registeredA, 'history.json'), '1796518500000', join(root, 'from-photos'))
+  assert.equal(fromPhotos.currentAlerts, 1)
+  assert.equal(fromPhotos.patches, 2)
   const pestArgs = ['farming:pests', example('pests/route.json'), example('pests/history.json'), '1796518500000']
   const pestA = join(root, 'source-pests'), pestB = join(root, 'compiled-pests')
   const pest = run(false, ...pestArgs, pestA, '--review', example('pests/review.json'))

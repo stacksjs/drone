@@ -1,0 +1,473 @@
+{
+  "profile": "plane-registration-v1",
+  "routeSha256": "fc91ade6280e7bb626eb0b81c326daaa7d59b986a5ba3147d3562d4802f7197e",
+  "geometry": "declared-flat-undistorted",
+  "independence": "declared-held-out",
+  "calibrationId": "synthetic-lens",
+  "toleranceMm": 20,
+  "maxVisitSpanMs": 1000,
+  "visits": [
+    {
+      "sequence": 0,
+      "visitId": "visit-0",
+      "triggers": [
+        {
+          "captureId": "frame-0-0",
+          "triggerId": "shutter-0-0",
+          "capturedAtMs": 1796000000000,
+          "imageSha256": "1c97c0ca6473d3c623b3c7e3e7b2f368c29cef99cf2ade84e9b2848f840e146c"
+        },
+        {
+          "captureId": "frame-0-4",
+          "triggerId": "shutter-0-4",
+          "capturedAtMs": 1796000000400,
+          "imageSha256": "1c97c0ca6473d3c623b3c7e3e7b2f368c29cef99cf2ade84e9b2848f840e146c"
+        }
+      ],
+      "images": [
+        {
+          "captureId": "frame-0-0",
+          "triggerId": "shutter-0-0",
+          "capturedAtMs": 1796000000000,
+          "registration": {
+            "control": [
+              {
+                "id": "point-0-0",
+                "eastMm": 500000000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-0",
+                "eastMm": 500008000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-8",
+                "eastMm": 500008000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-0-8",
+                "eastMm": 500000000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-1-2",
+                "eastMm": 500001000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-6-3",
+                "eastMm": 500006000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-3-7",
+                "eastMm": 500003000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        },
+        {
+          "captureId": "frame-0-4",
+          "triggerId": "shutter-0-4",
+          "capturedAtMs": 1796000000400,
+          "registration": {
+            "control": [
+              {
+                "id": "point-4-0",
+                "eastMm": 500004000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-0",
+                "eastMm": 500012000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-8",
+                "eastMm": 500012000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-4-8",
+                "eastMm": 500004000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-5-2",
+                "eastMm": 500005000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-10-3",
+                "eastMm": 500010000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-7-7",
+                "eastMm": 500007000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 1,
+      "visitId": "visit-1",
+      "triggers": [
+        {
+          "captureId": "frame-1-0",
+          "triggerId": "shutter-1-0",
+          "capturedAtMs": 1796259200000,
+          "imageSha256": "8392b334e19da3a8decac936859fe8c44468012c9ca1cdab05ea6b00042e1492"
+        },
+        {
+          "captureId": "frame-1-4",
+          "triggerId": "shutter-1-4",
+          "capturedAtMs": 1796259200400,
+          "imageSha256": "4937fa9766c55d8dd79ea17f8ef9d714f35a644af51a699c3ba2ea4d5ca6d170"
+        }
+      ],
+      "images": [
+        {
+          "captureId": "frame-1-0",
+          "triggerId": "shutter-1-0",
+          "capturedAtMs": 1796259200000,
+          "registration": {
+            "control": [
+              {
+                "id": "point-0-0",
+                "eastMm": 500000000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-0",
+                "eastMm": 500008000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-8",
+                "eastMm": 500008000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-0-8",
+                "eastMm": 500000000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-1-2",
+                "eastMm": 500001000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-6-3",
+                "eastMm": 500006000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-3-7",
+                "eastMm": 500003000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        },
+        {
+          "captureId": "frame-1-4",
+          "triggerId": "shutter-1-4",
+          "capturedAtMs": 1796259200400,
+          "registration": {
+            "control": [
+              {
+                "id": "point-4-0",
+                "eastMm": 500004000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-0",
+                "eastMm": 500012000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-8",
+                "eastMm": 500012000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-4-8",
+                "eastMm": 500004000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-5-2",
+                "eastMm": 500005000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-10-3",
+                "eastMm": 500010000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-7-7",
+                "eastMm": 500007000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "sequence": 2,
+      "visitId": "visit-2",
+      "triggers": [
+        {
+          "captureId": "frame-2-0",
+          "triggerId": "shutter-2-0",
+          "capturedAtMs": 1796518400000,
+          "imageSha256": "0810312022f3016729d1e6e2018b884b3fa244f5cba5680558faec18bbab6461"
+        },
+        {
+          "captureId": "frame-2-4",
+          "triggerId": "shutter-2-4",
+          "capturedAtMs": 1796518400400,
+          "imageSha256": "4df5d373fb875c65e6ec891cb5a356b2290c8656cc2572014cd01042551a31bc"
+        }
+      ],
+      "images": [
+        {
+          "captureId": "frame-2-0",
+          "triggerId": "shutter-2-0",
+          "capturedAtMs": 1796518400000,
+          "registration": {
+            "control": [
+              {
+                "id": "point-0-0",
+                "eastMm": 500000000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-0",
+                "eastMm": 500008000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-8-8",
+                "eastMm": 500008000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-0-8",
+                "eastMm": 500000000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-1-2",
+                "eastMm": 500001000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-6-3",
+                "eastMm": 500006000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-3-7",
+                "eastMm": 500003000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        },
+        {
+          "captureId": "frame-2-4",
+          "triggerId": "shutter-2-4",
+          "capturedAtMs": 1796518400400,
+          "registration": {
+            "control": [
+              {
+                "id": "point-4-0",
+                "eastMm": 500004000,
+                "northMm": 4100000000,
+                "x": 10,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-0",
+                "eastMm": 500012000,
+                "northMm": 4100000000,
+                "x": 106,
+                "y": 10,
+                "boundMm": 2
+              },
+              {
+                "id": "point-12-8",
+                "eastMm": 500012000,
+                "northMm": 4099992000,
+                "x": 86.8,
+                "y": 86.8,
+                "boundMm": 2
+              },
+              {
+                "id": "point-4-8",
+                "eastMm": 500004000,
+                "northMm": 4099992000,
+                "x": 10,
+                "y": 86.8,
+                "boundMm": 2
+              }
+            ],
+            "checks": [
+              {
+                "id": "point-5-2",
+                "eastMm": 500005000,
+                "northMm": 4099998000,
+                "x": 21.294117647058826,
+                "y": 32.58823529411765,
+                "boundMm": 2
+              },
+              {
+                "id": "point-10-3",
+                "eastMm": 500010000,
+                "northMm": 4099997000,
+                "x": 75.82857142857142,
+                "y": 42.91428571428571,
+                "boundMm": 2
+              },
+              {
+                "id": "point-7-7",
+                "eastMm": 500007000,
+                "northMm": 4099993000,
+                "x": 39.53846153846154,
+                "y": 78.92307692307692,
+                "boundMm": 2
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

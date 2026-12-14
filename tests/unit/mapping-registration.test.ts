@@ -1,0 +1,160 @@
+import { expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { decode } from 'ts-images'
+import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
+import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
+import { registerPlane } from '../../resources/functions/drone/mapping/registration'
+
+const route = 'examples/pests/route.json', dir = 'examples/registration', campaign = join(dir, 'campaign.json')
+const read = (path: string) => readFileSync(path, 'utf8')
+const fresh = () => JSON.parse(read(campaign))
+const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const temp = () => mkdtempSync(join(tmpdir(), 'registration-test-'))
+
+test('known oblique camera agrees at 441 independent points, including both ground bounds', () => {
+  const { sample } = registerPlane(fresh().visits[0].images[0].registration, 120, 120, 20)
+  for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) {
+    const x = i * 0.4, y = j * 0.4
+    const expectedX = 10 + 12 * x / (1 + y / 32), expectedY = 10 + 12 * y / (1 + y / 32)
+    const result = sample(500000000 + i * 400, 4100000000 - j * 400)!
+    // At exact pixel edges both adjacent choices are bounded by one pixel.
+    expect(result.x).toBeGreaterThanOrEqual(expectedX - 1.000001)
+    expect(result.x).toBeLessThanOrEqual(expectedX + 0.000001)
+    expect(result.y).toBeGreaterThanOrEqual(expectedY - 1.000001)
+    expect(result.y).toBeLessThanOrEqual(expectedY + 0.000001)
+  }
+  expect(sample(499999999, 4100000000)).toBeNull()
+  expect(sample(500000000, 4099991999)).toBeNull()
+})
+
+test('checks are held out, spatially distinct and subject to the declared total tolerance', () => {
+  const get = () => fresh().visits[0].images[0].registration
+  const value = get()
+  value.checks[0].eastMm += 10
+  expect(registerPlane(value, 120, 120, 20).residuals[0]!.errorMm).toBeCloseTo(10, 5)
+  value.checks[0].eastMm += 7
+  expect(() => registerPlane(value, 120, 120, 20)).toThrow()
+  const crossed = get()
+  crossed.control.splice(1, 2, crossed.control[2], crossed.control[1])
+  const duplicate = get()
+  duplicate.checks[0] = { ...duplicate.control[0], id: 'different-id' }
+  const line = get()
+  line.checks.forEach((point: { northMm: number }) => { point.northMm = 4099996000 })
+  const reversed = get()
+  for (const p of reversed.control) p.x = 120 - p.x
+  for (const bad of [crossed, duplicate, line, reversed]) expect(() => registerPlane(bad, 120, 120, 20)).toThrow()
+})
+
+test('six PNGs map to exact north-up cells and a single source-linked growth crossing, replay from retained files', async () => {
+  const root = temp(), target = join(root, 'survey')
+  try {
+    const result = await registerRgbCampaign(route, campaign, target)
+    expect(result.images).toBe(6)
+    expect(result.unknownPixels).toBe(0)
+    expect(result.terrainReconstructed).toBe(false)
+    expect(result.physicalAccuracyVerified).toBe(false)
+    expect(statSync(target).mode & 0o777).toBe(0o700)
+    const file = (name: string) => readFileSync(join(target, name))
+    expect(digest(file('manifest.json'))).toBe(result.manifestSha256)
+    const manifest = JSON.parse(file('manifest.json').toString())
+    expect(manifest.files).toHaveLength(18)
+    for (const f of manifest.files) expect(digest(file(f.path))).toBe(f.sha256)
+    const history = file('history.json').toString()
+    const masks = [[], [26, 27, 38, 68], [26, 27, 28, 38, 39, 40, 50, 51, 68, 69]]
+    for (const [i, mask] of masks.entries()) {
+      expect(manifest.results[i].overlap).toBe(288)
+      const map = await decode(file('visit-' + i + '.png'))
+      const selected = file('visit-' + i + '.sources')
+      const values = Buffer.from(JSON.parse(history).visits[i].data, 'base64')
+      expect([map.width, map.height]).toEqual([36, 24])
+      for (let n = 0; n < 864; n++) {
+        const cell = Math.floor(n / 108) * 12 + Math.floor(n % 36 / 3)
+        expect(map.data[4 * n]! > map.data[4 * n + 1]!).toBe(mask.includes(cell))
+        expect(map.data[4 * n + 3]).toBe(255)
+        expect(values[4 * n + 3]).toBe(1)
+        expect(values[4 * n]).toBe(map.data[4 * n]!)
+        if (n % 36 < 12) expect(selected[n]).toBe(1)
+        if (n % 36 >= 24) expect(selected[n]).toBe(2)
+        expect([1, 2]).toContain(selected[n]!)
+      }
+    }
+    const world = file('visit-2.pgw').toString().trim().split('\n').map(Number)
+    expect(world).toEqual([1 / 3, 0, 0, -1 / 3, 500000 + 1 / 6, 4100000 - 1 / 6])
+    const { report } = analyzePests(read(route), history, 1796518500000)
+    expect(report.alerts).toHaveLength(1)
+    expect(report.alerts[0]!.beforeCells).toBe(3)
+    expect(report.alerts[0]!.afterCells).toBe(8)
+    const replay = await registerRgbCampaign(join(target, 'route.json'), join(target, 'images/campaign.json'), join(root, 'replay'))
+    expect(replay).toEqual(result)
+    await expect(registerRgbCampaign(route, campaign, target)).rejects.toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('missing coverage stays transparent and cannot become an observed scouting cell', async () => {
+  const root = temp(), target = join(root, 'partial')
+  try {
+    const data = fresh()
+    for (const v of data.visits) {
+      v.triggers.pop()
+      v.images.pop()
+      const name = v.images[0].captureId + '.png'
+      copyFileSync(join(dir, name), join(root, name))
+    }
+    const path = join(root, 'partial.json')
+    writeFileSync(path, JSON.stringify(data))
+    const run = spawnSync('./buddy', ['mapping:register', route, path, target], { encoding: 'utf8' })
+    expect(run.status).toBe(2)
+    expect(JSON.parse(run.stdout).unknownPixels).toBe(3 * 12 * 24)
+    const map = await decode(readFileSync(join(target, 'visit-1.png')))
+    expect(map.data[35 * 4 + 3]).toBe(0)
+    expect(analyzePests(read(route), read(join(target, 'history.json')), 1796518500000).report.unknownCells).toBe(96)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)
+
+test('wrong route, missing triggers, swapped timestamps, corrupt pixels and symlinks fail before publication', async () => {
+  const root = temp(), output = join(root, 'failed'), path = join(root, 'campaign.json')
+  try {
+    const name = 'frame-0-0.png', local = join(root, name)
+    const bytes = readFileSync(join(dir, name))
+    for (const v of fresh().visits) for (const frame of v.images) {
+      const file = frame.captureId + '.png'
+      copyFileSync(join(dir, file), join(root, file))
+    }
+    const bad = fresh()
+    bad.visits[0].triggers.pop()
+    const swapped = fresh()
+    swapped.visits[0].images[0].capturedAtMs++
+    const changed = fresh()
+    changed.routeSha256 = '0'.repeat(64)
+    const fail = async (data: unknown) => {
+      writeFileSync(path, JSON.stringify(data))
+      await expect(registerRgbCampaign(route, path, output)).rejects.toThrow()
+      expect(existsSync(output)).toBe(false)
+    }
+    for (const data of [bad, swapped, changed]) await fail(data)
+    const reused = fresh()
+    // The second camera's NW control is also on the first camera's north edge.
+    // Its first-image pixel is valid in isolation but it cannot be a held-out point.
+    const first = reused.visits[0].images[0].registration
+    first.checks[0] = { ...reused.visits[0].images[1].registration.control[0], x: 58, id: 'reused' }
+    expect(registerPlane(first, 120, 120, 20).residuals[0]!.errorMm).toBeLessThan(0.001)
+    await fail(reused)
+    rmSync(local)
+    symlinkSync(join(process.cwd(), dir, name), local)
+    await fail(fresh())
+    rmSync(local)
+    bytes[45] = bytes[45]! ^ 1
+    writeFileSync(local, bytes)
+    await fail(fresh())
+    const corrupt = fresh()
+    corrupt.visits[0].triggers[0].imageSha256 = digest(bytes)
+    await fail(corrupt)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})

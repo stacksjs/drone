@@ -17,6 +17,105 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+## Register photographs of a flat field
+
+Use `mapping:register` to make a north-up RGB map from overlapping,
+undistorted photographs of one plane. You need surveyed control points
+visible in each image and separate held-out checkpoints. This offline
+command computes the projective transforms, checks their horizontal
+residuals, selects a source per map pixel and prepares a repeat-visit
+history for [pest scouting](agriculture.md#find-canopy-changes-for-pest-scouting).
+It does not estimate camera poses, undistort a lens, recover a terrain
+surface or correct parallax from tall crops. Use a terrain-aware
+reconstruction for relief. The synthetic `mapping:simulate` collection
+lacks surveyed controls and cannot establish field accuracy.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy mapping:register examples/pests/route.json examples/registration/campaign.json "$trial/maps"
+./buddy farming:pests "$trial/maps/route.json" "$trial/maps/history.json" 1796518500000 "$trial/scout"
+./buddy farming:worksheet "$trial/scout/survey.csv" "$trial/checks.csv"
+```
+
+The standalone `drone` command accepts the same arguments. Open
+`maps/visit-2.png` and `scout/inspection.svg`. The [example camera](../examples/registration/generate.ts)
+projects six synthetic photos independently of the registration code.
+Two photos per visit cover 12 by 8 m with a 4 m overlap. Each map has
+36 by 24 pixels. The loss screen finds two growing patches and one
+threshold crossing. This tests a known image pattern, not real pest
+detection. No images or field coordinates are sent to a service.
+
+### Field preparation
+
+1. Freeze the [RGB route](../examples/pests/route.json) and
+   [campaign](../examples/registration/campaign.json). Set the actual
+   source, field, revision, crop and stage. Give the route file's exact
+   SHA-256 in lowercase hex. The grid uses WGS84 UTM millimetres. Specify
+   the EPSG code, west and north outer edges, cell size and pixels per
+   cell side. The result has the requested spacing regardless of source
+   detail. Choose it to suit the images and intended observations.
+2. Supply lossless, already undistorted 8-bit RGB or RGBA PNGs beside
+   the campaign, named `<captureId>.png`. Use plain non-interlaced PNG
+   with IHDR, IDAT and IEND chunks only. There is no colour conversion.
+   Retain original camera files, exposure records, calibration, preparation
+   steps and ground survey records under their private IDs. Use the same
+   optics and colour calibration throughout. IDs start with a lowercase
+   letter and contain up to 64 lowercase letters, digits or hyphens.
+3. Begin at sequence zero. Give distinct visit, trigger and capture IDs.
+   Bind each exposure to a trigger with the exact PNG hash and matching
+   Unix millisecond exposure time. Captures in each visit must fit
+   `maxVisitSpanMs`. The latest exposure represents the visit. Supply
+   all planned matches. Missing or conflicting records fail the campaign.
+   The command checks internal consistency, not the declared log's origin
+   or completeness against the aircraft.
+4. Mark four controls around each area in convex perimeter order. Enter
+   ground easting and northing in integer millimetres. Image x increases
+   right, y down, starting at the upper left outer edge. The first pixel
+   centre is (0.5, 0.5). The [projective transform](https://docs.qgis.org/testing/en/docs/user_manual/working_with_raster/georeferencer.html)
+   is fitted only to these four controls. No pixel is filled outside the
+   fitted ground quadrilateral. Use 3 to 128 separate check locations
+   inside it. A triangle using the most distant check pair must span at
+   least 1% of the control area. A control location cannot be a check
+   anywhere in the campaign. Reused point IDs must retain their location.
+5. Declare a horizontal tolerance before processing. Each check's inverse
+   projection error plus its declared bound and the largest control bound
+   must fit the tolerance. The tolerance must be less than a quarter cell.
+   It is passed to the screening history as a declared registration budget.
+   This is a rejection rule, not a propagated uncertainty bound. Passing
+   at sampled points cannot guarantee accuracy between them. Record image
+   marking uncertainty in the ground bounds and independently measure
+   field performance.
+
+### Reading the output
+
+The output directory must be new with a private, trusted parent. Keep
+the returned manifest digest. Each `.png` has a matching
+[world file](https://pro.arcgis.com/en/pro-app/3.3/help/data/imagery/world-files-for-raster-datasets.htm)
+with metre spacing, negative row step and upper-left pixel centre.
+Select the EPSG code from `manifest.json` when opening it in a GIS.
+Output pixel centres project to the containing source pixel. For overlap
+the largest distance to an image edge divided by the longer image side
+wins, with campaign order breaking ties. Only opaque pixels contribute.
+A `.sources` file stores one byte per output pixel, row-major from the
+north-west, indexing that visit's image evidence starting at 1. Zero
+means no source. The PNG shows these gaps as transparent. No blending,
+inpainting or colour adjustment occurs.
+
+Exit 0 means full raster coverage, 2 preserves a partial raster, and 1
+means invalid evidence, failed checks, a visit with no usable samples or
+a write failure. The manifest is published last. Reprocess using
+`maps/route.json` and `maps/images/campaign.json` in another new directory.
+One visit supports mapping. Scouting requires at least two visits, and
+a growth crossing requires at least two revisits after the baseline.
+
+Limits include 64 visits, 64 frames per visit and 256 total, 16 million
+pixels per frame, 64 million decoded pixels total, 32 MiB per PNG and
+64 MiB aggregate input images. The campaign JSON limit is 2 MiB. The
+route is limited to 32 KiB. Output is limited to 500,000 pixels per
+visit, 2.5 million total, 32 million pixel-to-frame comparisons and the
+[scouting history bounds](agriculture.md#image-and-timing-contract).
+
 ## Plan and geometric contract
 
 A version 1 configuration declares an unclosed simple polygon and optional disjoint holes in

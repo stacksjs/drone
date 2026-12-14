@@ -1,0 +1,106 @@
+import type { VolumeXY } from '../volumes/types'
+import { id, int, record } from '../agriculture/patrol-input'
+import { volumeCross2D, volumeInsideRing, volumeSignedArea } from '../volumes/geometry'
+
+function invalid(): never { throw new TypeError('Invalid planar registration evidence') }
+function scalar(value: unknown, low: number, high: number) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) invalid()
+  return value
+}
+
+function normalize(points: VolumeXY[]) {
+  const x = points.reduce((sum, p) => sum + p[0], 0) / 4, y = points.reduce((sum, p) => sum + p[1], 0) / 4
+  const scale = Math.max(...points.map(p => Math.max(Math.abs(p[0] - x), Math.abs(p[1] - y))))
+  if (scale < 1) invalid()
+  const values: VolumeXY[] = points.map(p => [(p[0] - x) / scale, (p[1] - y) / scale])
+  const sign = Math.sign(volumeCross2D(values[0]!, values[1]!, values[2]!))
+  for (let i = 0; i < 4; i++) {
+    if (sign * volumeCross2D(values[i]!, values[(i + 1) % 4]!, values[(i + 2) % 4]!) < 1e-5) invalid()
+  }
+  return { x, y, scale, sign, values }
+}
+
+// Map a convex quadrilateral to its corresponding image quadrilateral.
+// Both frames have positive y down. Solve in dimensionless centred coordinates.
+function fit(source: VolumeXY[], target: VolumeXY[]) {
+  const a = normalize(source), b = normalize(target)
+  if (a.sign !== b.sign) invalid()
+  const rows = a.values.flatMap(([x, y], i) => {
+    const [u, v] = b.values[i]!
+    return [[x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]]
+  })
+  for (let column = 0; column < 8; column++) {
+    let best = column
+    for (let i = column + 1; i < 8; i++) if (Math.abs(rows[i]![column]!) > Math.abs(rows[best]![column]!)) best = i
+    const pivot = rows[best]!, divisor = pivot[column]!
+    if (Math.abs(divisor) < 1e-9) invalid()
+    rows[best] = rows[column]!
+    rows[column] = pivot
+    for (let j = column; j <= 8; j++) pivot[j] = pivot[j]! / divisor
+    for (const row of rows) {
+      if (row === pivot) continue
+      const factor = row[column]!
+      for (let j = column; j <= 8; j++) row[j] = row[j]! - factor * pivot[j]!
+    }
+  }
+  const h = rows.map(row => row[8]!)
+  const project = (point: VolumeXY): VolumeXY => {
+    const x = (point[0] - a.x) / a.scale, y = (point[1] - a.y) / a.scale
+    const w = 1 + h[6]! * x + h[7]! * y
+    if (!(w > 1e-6)) invalid()
+    return [b.x + b.scale * (h[0]! * x + h[1]! * y + h[2]!) / w, b.y + b.scale * (h[3]! * x + h[4]! * y + h[5]!) / w]
+  }
+  for (const [i, p] of source.entries()) {
+    const result = project(p)
+    if (!(Math.hypot(result[0] - target[i]![0], result[1] - target[i]![1]) < 1e-5)) invalid()
+  }
+  return project
+}
+
+/** Pixel coordinates start at the top-left outer edge. The first sample centre is (0.5, 0.5). */
+export function registerPlane(input: unknown, width: number, height: number, toleranceMm: number) {
+  const evidence = record(input, 'control checks')
+  if (!Array.isArray(evidence.control) || evidence.control.length !== 4 || !Array.isArray(evidence.checks)
+    || evidence.checks.length < 3 || evidence.checks.length > 128) invalid()
+  const ids = new Set<string>(), points = new Set<string>(), pixels = new Set<string>()
+  function read(value: unknown) {
+    const p = record(value, 'id eastMm northMm x y boundMm')
+    const key = id(p.id), position: VolumeXY = [int(p.eastMm, 100000000, 900000000), -int(p.northMm, 0, 1e10)]
+    const pixel: VolumeXY = [scalar(p.x, 0, width), scalar(p.y, 0, height)]
+    if (ids.has(key) || points.has(position.join()) || pixels.has(pixel.join())) invalid()
+    ids.add(key)
+    points.add(position.join())
+    pixels.add(pixel.join())
+    return { key, position, pixel, boundMm: int(p.boundMm, 0, toleranceMm) }
+  }
+  const control = evidence.control.map(read), checks = evidence.checks.map(read)
+  const ground = control.map(p => p.position), image = control.map(p => p.pixel)
+  const forward = fit(ground, image), reverse = fit(image, ground)
+  const maxControl = Math.max(...control.map(p => p.boundMm))
+  // Require a check triangle spanning at least 1% of the fitted footprint.
+  let first = checks[0]!.position, second = checks[1]!.position, longest = 0
+  for (const [i, a] of checks.entries()) {
+    for (let j = i + 1; j < checks.length; j++) {
+      const b = checks[j]!.position
+      const length = Math.hypot(a.position[0] - b[0], a.position[1] - b[1])
+      if (length > longest) { longest = length; first = a.position; second = b }
+    }
+  }
+  const extent = 2 * Math.abs(volumeSignedArea(ground))
+  if (!checks.some(p => Math.abs(volumeCross2D(first, second, p.position)) >= 0.01 * extent)) invalid()
+  const residuals = checks.map(p => {
+    if (!volumeInsideRing(p.position, ground) || !volumeInsideRing(p.pixel, image)) invalid()
+    const [east, south] = reverse(p.pixel)
+    const errorMm = Math.hypot(east - p.position[0], south - p.position[1])
+    if (!(errorMm + p.boundMm + maxControl <= toleranceMm)) invalid()
+    return { id: p.key, errorMm, boundMm: p.boundMm }
+  })
+  function sample(eastMm: number, northMm: number) {
+    const point: VolumeXY = [eastMm, -northMm]
+    if (!volumeInsideRing(point, ground)) return null
+    const [u, v] = forward(point)
+    if (u < 0 || u >= width || v < 0 || v >= height) return null
+    return { x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) / Math.max(width, height) }
+  }
+  return { sample, residuals, maxControl, control, checks }
+}

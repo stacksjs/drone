@@ -245,6 +245,9 @@ reconstruction, physical accuracy and measured RTK/PPK/GCP evidence remain unver
 ./buddy mapping:simulate --scenario crosshatch
 ```
 
+Use `mapping:register` to [register overlapping flat-field photographs](docs/mapping.md#register-photographs-of-a-flat-field)
+with surveyed controls and prepare an RGB history for pest scouting.
+
 For an existing elevation grid, [compare held-out ground points](docs/mapping.md#check-an-elevation-map-against-held-out-points)
 and review missing coverage separately from height errors.
 
