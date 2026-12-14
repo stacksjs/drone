@@ -102,5 +102,9 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     if (u < 0 || u >= width || v < 0 || v >= height) return null
     return { x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) / Math.max(width, height) }
   }
-  return { sample, residuals, maxControl, control, checks }
+  function pixelCentre(x: number, y: number) {
+    const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])
+    return { eastMm, northMm: -southMm }
+  }
+  return { sample, pixelCentre, residuals, maxControl, control, checks }
 }

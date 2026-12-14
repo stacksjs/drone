@@ -2,6 +2,7 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { compareFence, fenceDecisions, fenceDigest } from './fence'
 import { fenceMaps } from './fence-map'
+import { extractFencePhotos } from './fence-photos'
 
 type Inspection = ReturnType<typeof compareFence>
 type Decisions = ReturnType<typeof fenceDecisions>
@@ -55,10 +56,22 @@ async function sheet({ report, reference, current }: Inspection, decisions: Deci
 }
 
 export async function writeFenceReview(directory: string, route: string, prior: string, today: string, asOfMs: number, review?: string) {
+  return publishFence(directory, route, prior, today, asOfMs, review)
+}
+
+export async function writeFencePhotos(directory: string, route: string, campaign: string, asOfMs: number, review?: string) {
+  const photos = await extractFencePhotos(route, campaign)
+  const result = await publishFence(directory, route, photos.prior, photos.today, asOfMs, review, photos)
+  return { ...result, extraction: photos.summary }
+}
+
+async function publishFence(directory: string, route: string, prior: string, today: string, asOfMs: number, review?: string,
+  photos?: Awaited<ReturnType<typeof extractFencePhotos>>) {
   const inspection = compareFence(route, prior, today, asOfMs)
   const { report, summary, survey } = inspection
   const decisions = fenceDecisions(review, report)
   const entries = [
+    ...photos?.entries ?? [],
     ...fenceMaps(inspection, decisions),
     { path: 'route.json', contents: route }, { path: 'reference.json', contents: prior }, { path: 'current.json', contents: today },
     { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: await sheet(inspection, decisions) },

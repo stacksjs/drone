@@ -20,6 +20,8 @@ assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.so
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
   'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
+  'examples/fence/photos/campaign.json',
+  ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',

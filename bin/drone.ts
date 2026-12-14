@@ -84,6 +84,7 @@ import FarmingCanopy from '../app/Commands/FarmingCanopy'
 import FarmingBench from '../app/Commands/FarmingBench'
 import FarmingHarvest from '../app/Commands/FarmingHarvest'
 import FarmingFence from '../app/Commands/FarmingFence'
+import FarmingFencePhotos from '../app/Commands/FarmingFencePhotos'
 import FarmingHerd from '../app/Commands/FarmingHerd'
 import FarmingPests from '../app/Commands/FarmingPests'
 import FarmingScout from '../app/Commands/FarmingScout'
@@ -182,6 +183,7 @@ FarmingCanopy(app)
 FarmingBench(app)
 FarmingHarvest(app)
 FarmingFence(app)
+FarmingFencePhotos(app)
 FarmingHerd(app)
 FarmingPests(app)
 FarmingScout(app)

@@ -52,6 +52,18 @@ test('mask splits losses without bridging, hiding short losses or losing known l
   expect(compareFence(plan, prior, saturated, time).report.segments[0]!.spans[2]!.state).toBe('masked')
 })
 
+test('masked texture cannot turn an otherwise flat current view into damage evidence', () => {
+  const current = edit(today, pixels => {
+    pixels.fill(100, 0, 576)
+    pixels[0] = 210
+    pixels[576] = 0
+  })
+  const first = compareFence(plan, prior, current, time).report.segments[0]!
+  expect(first.spans.map(span => span.state)).toEqual(['masked', 'flat-image'])
+  expect(first.unknownMm).toBe(8000)
+  expect(first.flaggedMm).toBe(0)
+})
+
 test('integer error envelopes for dark and bright rails include exact thresholds and reject weak contrasts', () => {
   // Two 3 DN pixel bounds yield 12 DN uncertainty in contrast change.
   function strip(source: string, centre: number) {

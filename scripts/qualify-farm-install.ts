@@ -207,6 +207,23 @@ try {
   assert.equal(pestReceipt.surveySha256, pest.surveySha256)
   assert.equal(pestReceipt.samples, 96)
   const fenceArgs = ['farming:fence', example('fence/route.json'), example('fence/prior.json'), example('fence/today.json'), '1796631300000']
+  const photoArgs = ['farming:fence-photos', example('fence/route.json'), example('fence/photos/campaign.json'), '1796631300000']
+  const photoA = join(root, 'rail-source'), photoB = join(root, 'rail-compiled')
+  const rail = runExpecting(2, false, ...photoArgs, photoA)
+  assert.deepEqual(runExpecting(2, true, ...photoArgs, photoB), rail)
+  assert.equal(rail.extraction.images, 7)
+  assert.equal(rail.unknownMm, 9000)
+  assert.equal(rail.flaggedMm, 2000)
+  assert.equal(rail.damageVerified, false)
+  const railReplay = runExpecting(2, true, 'farming:fence-photos', join(photoA, 'route.json'), join(photoA, 'photos/campaign.json'),
+    '1796631300000', join(root, 'rail-replay'))
+  assert.deepEqual(railReplay, rail)
+  for (const folder of [photoA, photoB]) {
+    assert.equal(rail.manifestSha256, hash(join(folder, 'manifest.json')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 18)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+  }
   const fenceA = join(root, 'source-fence'), fenceB = join(root, 'compiled-fence')
   const review = example('fence/review.json')
   const patrol = runExpecting(2, false, ...fenceArgs, fenceA, '--review', review)

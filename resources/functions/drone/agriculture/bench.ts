@@ -8,7 +8,7 @@ import { readMissionFile } from '../missions/files'
 import { analyzeCanopy } from './canopy'
 import { collectFarmingObservation, verifyFarmingCollection } from './farming-collection'
 import { planFarmingObservation } from './farming-plan'
-import { compareFence } from './fence'
+import { writeFencePhotos } from './fence-export'
 import { reviewHarvest } from './harvest'
 import { analyzeHerd } from './herd'
 import { scoutRegisteredMaps } from './pests-export'
@@ -28,11 +28,11 @@ export async function runFarmBench(examples: string, directory: string) {
   requireCheck(harvest.source === 'synthetic' && !harvest.harvestAuthorized && checks.falseAlarms === 1 && checks.misses === 1 && checks.unknownCoverage === 2)
   const canopy = analyzeCanopy(await input('canopy/visit-2.json'), await input('canopy/visit-1.json'))
   requireCheck(canopy.visit.evidence === 'synthetic' && canopy.repeat?.comparable === 10 && !canopy.prescriptionCreated)
-  const fence = compareFence(await input('fence/route.json'), await input('fence/prior.json'), await input('fence/today.json'), 1796631300000)
-  requireCheck(fence.report.source === 'synthetic' && fence.summary.flaggedMm === 2000 && fence.summary.unknownMm === 9000)
   const herd = analyzeHerd(await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)
   requireCheck(herd.report.source === 'synthetic' && herd.summary.candidateCount === 2 && herd.summary.differenceFromExpected === null)
   await mkdir(directory, { mode: 0o700 })
+  const fence = await writeFencePhotos(join(directory, 'fence'), await input('fence/route.json'), join(examples, 'fence/photos/campaign.json'), 1796631300000)
+  requireCheck(fence.source === 'synthetic' && fence.extraction.images === 7 && fence.flaggedMm === 2000 && fence.unknownMm === 9000)
   const maps = join(directory, 'maps')
   const mapped = await registerRgbCampaign(join(examples, 'pests/route.json'), join(examples, 'registration/campaign.json'), maps)
   requireCheck(mapped.source === 'synthetic' && mapped.visits === 3 && mapped.images === 6 && !mapped.unknownPixels)
@@ -55,7 +55,8 @@ export async function runFarmBench(examples: string, directory: string) {
     lanes: plan.plan.survey.lanes.length, captures: record.outcome.captures, verifiedFiles: verified.verifiedDatasetFiles,
     attemptSha256: delivery.attempt.manifestSha256, datasetSha256: record.dataset.manifestSha256,
     mapSha256: mapped.manifestSha256, verifiedMapFiles: pests.registration.verifiedFiles, scoutingSha256: pests.manifestSha256, alerts: pests.currentAlerts,
-    canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, fenceFlaggedMm: fence.summary.flaggedMm,
+    canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, fenceFlaggedMm: fence.flaggedMm,
+    fenceSha256: fence.manifestSha256, fencePhotos: fence.extraction.images, fenceUnknownMm: fence.unknownMm,
     heatCandidates: herd.summary.candidateCount, waterMode: dry.status, waterEmitted: water.emittedAmount,
   }
   await writeFile(join(directory, 'receipt.json'), JSON.stringify(receipt) + '\n', { flag: 'wx', mode: 0o600 })

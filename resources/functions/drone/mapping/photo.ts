@@ -1,0 +1,89 @@
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { crc32, inflateSync } from 'node:zlib'
+import { decode } from 'ts-images'
+import { int } from '../agriculture/patrol-input'
+import { pestHash } from '../agriculture/pests'
+import { registerPlane } from './registration'
+
+function invalid(): never { throw new TypeError('Invalid registered photograph') }
+const MiB = 1024 * 1024
+
+export async function readBytes(path: string, maximum: number, minimum: number) {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.size > maximum || stat.size < minimum) invalid()
+    const bytes = Buffer.alloc(stat.size + 1)
+    let used = 0
+    while (used < bytes.length) {
+      const { bytesRead } = await file.read(bytes, used, bytes.length - used, null)
+      if (!bytesRead) break
+      used += bytesRead
+    }
+    if (used !== stat.size) invalid()
+    return bytes.subarray(0, used)
+  }
+  finally { await file.close() }
+}
+
+// Bound the raster before invoking the image codec. Accept only unambiguous
+// non-interlaced 8-bit RGB/RGBA with no orientation or colour transform.
+function checkPng(bytes: Buffer) {
+  if (bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
+    || bytes.toString('hex', 12, 16) !== '49484452' || bytes[24] !== 8 || ![2, 6].includes(bytes[25]!)
+    || bytes[26] || bytes[27] || bytes[28]) invalid()
+  const width = int(bytes.readUInt32BE(16), 2, 16384), height = int(bytes.readUInt32BE(20), 2, 16384)
+  if (width * height > 16000000) invalid()
+  const chunks: Buffer[] = []
+  let offset = 33
+  if (crc32(bytes.subarray(12, 29)) !== bytes.readUInt32BE(29)) invalid()
+  while (offset < bytes.length) {
+    const size = bytes.readUInt32BE(offset), end = offset + 8 + size
+    if (end + 4 > bytes.length || crc32(bytes.subarray(offset + 4, end)) !== bytes.readUInt32BE(end)) invalid()
+    const type = bytes.toString('hex', offset + 4, offset + 8)
+    if (type === '49454e44') {
+      if (size || end + 4 !== bytes.length || !chunks.length) invalid()
+      const stride = 1 + width * (bytes[25] === 2 ? 3 : 4)
+      const scanlines = inflateSync(Buffer.concat(chunks), { maxOutputLength: stride * height })
+      if (scanlines.length !== stride * height) invalid()
+      for (let i = 0; i < scanlines.length; i += stride) if (scanlines[i]! > 4) invalid()
+      return { width, height }
+    }
+    if (type !== '49444154' || chunks.length >= 4096) invalid()
+    chunks.push(bytes.subarray(offset + 8, end))
+    offset = end + 4
+  }
+  return invalid()
+}
+
+export function campaignPhotos(campaignPath: string, toleranceMm: number) {
+  const roles = new Map<string, string>(), locations = new Map<string, string>()
+  let remaining = 64 * MiB, decoded = 0
+  return async (filename: string, sha256: string, registration: unknown) => {
+    if (!/^[a-z][a-z0-9-]{0,63}\.png$/.test(filename)) invalid()
+    const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, 32 * MiB), 57)
+    remaining -= bytes.length
+    if (pestHash(bytes) !== sha256) invalid()
+    const size = checkPng(bytes)
+    decoded += size.width * size.height
+    if (decoded > 64000000) invalid()
+    const plane = registerPlane(registration, size.width, size.height, toleranceMm)
+    // A held-out point may recur on multiple photos, never as a fit point.
+    for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {
+      for (const point of points) {
+        const position = point.position.join()
+        if (locations.has(point.key) && locations.get(point.key) !== position) invalid()
+        if (roles.has(position) && roles.get(position) !== role) invalid()
+        roles.set(position, role)
+        locations.set(point.key, position)
+      }
+    }
+    const raster = await decode(bytes)
+    if (raster.width !== size.width || raster.height !== size.height || raster.bitDepth !== 8) invalid()
+    const channels = raster.data.length / (size.width * size.height)
+    if (channels !== 3 && channels !== 4) invalid()
+    return { bytes, size, plane, raster, channels }
+  }
+}

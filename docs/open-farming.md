@@ -481,6 +481,60 @@ sheet stay with the reviewer until checks are complete.
    part of it is unknown. Preserve the separate unknown length. A segment
    can be clear only with complete support and no qualifying loss.
 
+### Extract top rail strips from photographs
+
+For a straight rail with a visible top surface on a surveyed horizontal
+plane, run the [seven-photo example](../examples/fence/photos/campaign.json).
+The [fixture camera](../examples/fence/photos/generate.ts) renders two
+oblique views with different perspectives. Exit 2 preserves a two-metre
+loss, a masked metre and a missing eight-metre section.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:fence-photos examples/fence/route.json examples/fence/photos/campaign.json 1796631300000 "$trial/photos"
+```
+
+Open `inspection.svg` and `intervals.geojson` in the output. Check
+`extraction.json` for visible columns, registration residuals and
+the largest displacement from a planned sample to its source pixel
+centre. The manifest binds the original PNGs, campaign, route,
+extracted strips and review. Replay with the retained `route.json`
+and `photos/campaign.json` into another new directory. Use the resulting
+survey digest for `--review`. Decisions for the separate strip fixture
+cannot be transferred.
+
+1. Freeze the directed route at the **rail centreline**. Use the exact
+   route digest and one visit ID per patrol. Place the undistorted,
+   radiometrically comparable RGB or RGBA PNGs beside the campaign as
+   `<captureId>.png`. Bind each image to the visit, segment, trigger,
+   capture time and SHA-256. Supply at most one image per section per
+   visit. Omit both trigger and image for a missing observation. A
+   logged image with missing bytes, a reused image or a mismatched
+   trigger rejects publication.
+2. Follow the [planar control procedure](mapping.md#field-preparation)
+   with all controls and independent checks in the rail plane. Ground
+   points below an elevated rail cannot establish this transform.
+   Mask occlusions and unusable backgrounds with transparent pixels.
+   Without alpha the operator declares the entire footprint visible.
+   Keep original camera files and mask provenance privately.
+3. Use a common calibration ID, a declared grey error bound in DN and
+   row pitch in integer millimetres. Space the samples so three central
+   rows cover the rail and three on each side sample its background.
+   The extractor samples the containing pixel at each column centre
+   and rounds (red + 2 × green + blue) / 4. Any unsupported, transparent
+   or clipped sample masks that column. A flat visible image supplies
+   no change evidence.
+4. The registration budget adds the declared tolerance to the maximum
+   pixel-centre displacement over supported columns, then rounds up in
+   thousandths of the smaller row or column spacing. A combined budget
+   reaching half a sample leaves the section unknown. These checks
+   cannot establish physical calibration, visibility or damage.
+
+This workflow needs a known centreline and marked controls. It does
+not locate arbitrary wires, compensate for sag or correct parallax
+from objects outside the rail plane.
+
 ## Review harvest moisture by zone
 
 Use [the harvest example](../examples/harvest/) to rehearse a private

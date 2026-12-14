@@ -13,12 +13,20 @@ function point(value: unknown) {
   if (!Array.isArray(value) || value.length !== 2) invalid()
   return { eastMm: int(value[0], 100000000, 900000000), northMm: int(value[1], 0, 1e10) }
 }
-function route(text: string) {
+export interface FenceSegment {
+  segment: string
+  from: ReturnType<typeof point>
+  to: ReturnType<typeof point>
+  width: number
+  lengthMm: number
+}
+
+export function fenceRoute(text: string) {
   const r = record(parse(text), 'profile source routeId revision crs maxReferenceAgeMs maxCurrentAgeMs minContrastDn minLossDn minSpanMm segments')
   if (r.profile !== 'rail-contrast-v1' || (r.source !== 'field' && r.source !== 'benchmark' && r.source !== 'synthetic')
     || typeof r.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(r.crs)
     || !Array.isArray(r.segments) || !r.segments.length || r.segments.length > 256) invalid()
-  const segments = new Map<string, { segment: string, from: ReturnType<typeof point>, to: ReturnType<typeof point>, width: number, lengthMm: number }>()
+  const segments = new Map<string, FenceSegment>()
   const minSpanMm = int(r.minSpanMm, 1, 1000000)
   let last: ReturnType<typeof point> | undefined
   for (const item of r.segments) {
@@ -46,7 +54,7 @@ function route(text: string) {
     minContrastDn: int(r.minContrastDn, 1, 253), minLossDn: int(r.minLossDn, 1, 253), minSpanMm, segments,
   }
 }
-type Route = ReturnType<typeof route>
+type Route = ReturnType<typeof fenceRoute>
 interface View {
   captureId: string
   capturedAtMs: number
@@ -113,7 +121,7 @@ function metadata(view?: View) {
 
 export function compareFence(routeText: string, earlier: string, later: string, asOfMs: number) {
   int(asOfMs, 0, 8640000000000000)
-  const plan = route(routeText), captures = new Set<string>()
+  const plan = fenceRoute(routeText), captures = new Set<string>()
   const reference = patrol(earlier, plan, captures), current = patrol(later, plan, captures)
   if (reference.visitId === current.visitId) invalid()
   const { segments, ...settings } = plan
@@ -126,8 +134,20 @@ export function compareFence(routeText: string, earlier: string, later: string, 
       : asOfMs - b.capturedAtMs > plan.maxCurrentAgeMs ? 'stale-current'
       : a.calibrationId !== b.calibrationId ? 'calibration'
       : a.registrationMilliPx + b.registrationMilliPx >= 500 ? 'alignment' : null
-    const flat = b && b.bytes.subarray(0, width * 9).every(value => value === b.bytes[0])
-    const columns = Array.from({ length: width }, (_, x) => gap ?? (flat ? 'flat-image' : compareColumn(plan, a!, b!, width, x)))
+    // Masked pixels cannot provide the variation needed to rule out a flat frame.
+    let first: number | undefined, flat = true
+    if (b) {
+      for (let x = 0; flat && x < width; x++) {
+        if (contrast(b, width, x) === null) continue
+        first ??= b.bytes[x]
+        for (let row = 0; row < 9; row++) if (b.bytes[row * width + x] !== first) flat = false
+      }
+    }
+    const columns = Array.from({ length: width }, (_, x) => {
+      if (gap) return gap
+      const result = compareColumn(plan, a!, b!, width, x)
+      return flat && result !== 'masked' ? 'flat-image' : result
+    })
     const spans = []
     const locate = (column: number) => ({
       eastMm: segment.from.eastMm + Math.round((segment.to.eastMm - segment.from.eastMm) * column / width),
