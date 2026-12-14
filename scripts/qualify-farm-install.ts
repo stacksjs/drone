@@ -404,8 +404,8 @@ try {
   const repeatArgs = ['farming:harvest', example('harvest/repeat/plan.csv'), example('harvest/repeat/samples.csv'),
     '2026-09-03T11:00:00Z', '--review', example('harvest/repeat/review.csv'),
     '--previous', example('harvest'), '--since', '2026-09-02T11:00:00Z', '--field']
-  const repeated = runExpecting(2, false, ...repeatArgs, join(root, 'repeat-source'))
-  assert.deepEqual(runExpecting(2, true, ...repeatArgs, join(root, 'repeat-compiled')), repeated)
+  const repeated = runExpecting(2, false, ...repeatArgs, join(root, 'harvest-repeat-source'))
+  assert.deepEqual(runExpecting(2, true, ...repeatArgs, join(root, 'harvest-repeat-compiled')), repeated)
   assert.equal(repeated.repeat.previousSurveySha256, harvest.surveySha256)
   assert.equal(repeated.repeat.currentSurveySha256, repeated.surveySha256)
   assert.equal(repeated.repeat.harvestAuthorized, false)
