@@ -5,8 +5,8 @@ import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { SensorVector } from '../sensors/types'
 import type { GeodeticOrigin } from '../estimation/frames'
 import { validVector } from '../controls/model'
-import type { MissionPlan, MissionTask, ReadinessMissionPlan, ReadinessMissionTask, TaskMotionMissionPlan } from './plan'
-import { validateMission, validateReadinessMission, validateTaskMotionMission } from './plan'
+import type { DistanceModel, MissionPlan, MissionTask, ReadinessMissionPlan, ReadinessMissionTask, TaskMotionMissionPlan } from './plan'
+import { distanceModels, missionDistance, validateMission, validateReadinessMission, validateTaskMotionMission } from './plan'
 
 export type MissionAction = 'start' | 'pause' | 'resume' | 'abort' | 'recover'
 export type MissionState = 'ready' | 'running' | 'paused' | 'completed' | 'aborted' | 'blocked'
@@ -65,7 +65,7 @@ function policyContains(plan: PolicyPlan, p: SensorVector) {
 }
 function policyTarget(plan: PolicyPlan, task: PolicyTask): SensorVector | null { return task.kind === 'return' ? [...plan.rallyM] : 'positionM' in task ? [...task.positionM] : null }
 /** One pure finite transition; wrappers own validation, capacity and versioned projection. */
-function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: PolicyState, o: MissionObservation, action: MissionAction | undefined, readiness: ReadinessMissionWire): PolicyState {
+function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: PolicyState, o: MissionObservation, action: MissionAction | undefined, readiness: ReadinessMissionWire, model?: DistanceModel): PolicyState {
   let { state, taskId, lastNow, startedAt, taskEnteredAt, reference, taskElapsedMs, settledMs, holdM, targetM, payload, reason } = structuredClone(previous)
   const tasks = new Map(plan.tasks.map(t => [t.id, t]))
   function block(why: PolicyReason) { state = 'blocked'; reason = why; targetM = null; payload = null }
@@ -104,7 +104,8 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
     else {
       const goal = policyTarget(plan, t)!
       const previous = targetM ?? o.positionM
-      const distance = Math.hypot(...goal.map((n, i) => n - previous[i]!))
+      const delta = goal.map((n, i) => n - previous[i]!)
+      const distance = model ? missionDistance(delta, model) : Math.hypot(...delta)
       const rate = t.rate.kind === 'task' ? t.rate.speedMps : (plan.speedMps ?? 0.6)
       const scale = distance === 0 ? 1 : Math.min(1, rate * executionDt / 1000 / distance)
       targetM = goal.map((n, i) => previous[i]! + (n - previous[i]!) * scale) as SensorVector
@@ -122,7 +123,8 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
 }
 function legacySnapshot(s: PolicyState): MissionSnapshot { return { version: 1, evidence: 'owned-mission-simulation', physicalFlightEnabled: false, state: s.state, taskId: s.taskId, targetM: s.targetM ? [...s.targetM] : null, payload: s.payload ? { ...s.payload } : null, reason: s.reason, elapsedMs: s.startedAt === null || s.lastNow === null ? 0 : s.lastNow - s.startedAt } }
 /** Pure simulation policy. Authority owns arming, leases, output gating and revocation. */
-export function createMissionEngine(input: unknown) {
+export function createMissionEngine(input: unknown, model: DistanceModel = 'scaled') {
+  if (!distanceModels.includes(model)) throw new TypeError('Invalid mission distance model')
   const { plan, worstCaseMs } = validateMission(input)
   const policy = globalPolicy(plan)
   let current = initialPolicy(policy)
@@ -137,7 +139,7 @@ export function createMissionEngine(input: unknown) {
       if (!o || !exactKeys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround']) || !o.origin || !exactKeys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (current.lastNow !== null && o.nowMs <= current.lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference)
         || !validVector(o.positionM) || !validVector(o.velocityMps) || !sameOrigin(o.origin, plan.origin) || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !authorityStates.includes(o.authority) || !Number.isFinite(o.batteryPercent) || o.batteryPercent < 0 || o.batteryPercent > 100
         || (action !== undefined && !['start', 'pause', 'resume', 'abort', 'recover'].includes(action))) { current = blockedPolicy(current, 'invalid-observation-or-clock'); throw new TypeError('Invalid mission observation or clock') }
-      current = transitionPolicy(policy, worstCaseMs, current, o, action, null)
+      current = transitionPolicy(policy, worstCaseMs, current, o, action, null, model)
       const result = snapshot()
       rows.push({ observation: o, action: action ?? null, result: structuredClone(result) })
       return result
@@ -146,15 +148,18 @@ export function createMissionEngine(input: unknown) {
 }
 export type MissionEngine = ReturnType<typeof createMissionEngine>
 /** Recompute all decisions, including payload identities and branch choices. Never opens a transport. */
-export function replayMission(trace: MissionTrace): MissionEngine {
+export function replayMission(trace: MissionTrace, models: readonly DistanceModel[] = distanceModels): MissionEngine {
   if (!trace || trace.version !== 1 || trace.evidence !== 'owned-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > missionLimits.rows) throw new TypeError('Invalid mission trace')
-  const engine = createMissionEngine(trace.plan)
+  // Eliminate a candidate permanently on its first differing decision.
+  let engines = distanceModels.filter(model => models.includes(model)).map(model => createMissionEngine(trace.plan, model))
+  if (!engines.length) throw new TypeError('Invalid mission distance model')
   for (const row of trace.rows) {
     if (!row || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover'].includes(row.action))) throw new TypeError('Invalid mission trace row')
-    const result = engine.step(row.observation, row.action ?? undefined)
-    if (JSON.stringify(result) !== JSON.stringify(row.result)) throw new TypeError('Mission trace decision mismatch')
+    const expected = JSON.stringify(row.result)
+    engines = engines.filter(engine => JSON.stringify(engine.step(row.observation, row.action ?? undefined)) === expected)
+    if (!engines.length) throw new TypeError('Mission trace decision mismatch')
   }
-  return engine
+  return engines[0]!
 }
 export function parseMissionTrace(text: string): MissionTrace {
   if (new TextEncoder().encode(text).length > missionLimits.bytes) throw new RangeError('Mission trace exceeds 8 MiB')

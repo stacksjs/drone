@@ -1,4 +1,5 @@
 import type { AgricultureConfig, AgriculturePlan } from './types'
+import type { DistanceModel } from '../missions/plan'
 import { createSurveyPlan } from '../mapping/planner'
 import { validateAgricultureRadiometry } from './radiometry'
 
@@ -34,12 +35,12 @@ function bounded(input: unknown) {
 const id = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value)
 
 /** Plan the existing owned survey route and retain explicit raw-band calibration and parcel support. */
-export function createAgriculturePlan(input: unknown): AgriculturePlan {
+export function createAgriculturePlan(input: unknown, model: DistanceModel = 'scaled'): AgriculturePlan {
   bounded(input)
   fields(input, ['version', 'id', 'survey', 'parcels', 'radiometry', 'gridResolutionM'])
   const config = structuredClone(input) as AgricultureConfig
   if (config.version !== 1 || !id(config.id)) fail('version or identity')
-  const survey = createSurveyPlan(config.survey)
+  const survey = createSurveyPlan(config.survey, model)
   if (survey.config.id !== config.id) fail('survey identity')
   const { width, height } = survey.config.calibration.output
   if (width * height > 65536) fail('pixel bound')

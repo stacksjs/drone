@@ -89,3 +89,12 @@ That is a full-panel approximate reference, separate from these tiny red/NIR ROI
 
 The SHA256 of the retained JSON, before any intentional future fixture revision, is
 `cd7db2ba9704d8336806a52c3325535bbbac23bf3778a36ad03bd4756f033f67`.
+
+## Synthetic v1 survey targets
+
+`mac-v1-targets.json` contains the 97 zero-based row indices and complete target vectors
+where the macOS ARM64 mission trace differed from Linux ARM64. Both were recorded with
+Bun 1.4.4 on Drone `0024f1f` using `examples/farming-collection.json`. Both traces have
+2,684 decisions. The regression test checks SHA-256 over the JSON target array of each
+original trace, rejects a mismatched plan and rejects a trace that switches arithmetic.
+The rows are fictional and contain no farm observations.

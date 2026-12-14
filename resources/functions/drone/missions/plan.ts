@@ -5,6 +5,21 @@ import { authorityPolicy } from '../authority/supervisor'
 import { validVector } from '../controls/model'
 import { missionGraphBudget } from './graph'
 
+// v1 recordings predate an explicit arithmetic tag. Bun's native hypot differed
+// across macOS and Linux. New bounded mission vectors use scaled arithmetic.
+export const distanceModels = Object.freeze(['scaled', 'direct'] as const)
+export type DistanceModel = typeof distanceModels[number]
+export function missionDistance(vector: readonly number[], model: DistanceModel): number {
+  const scale = model === 'scaled' ? Math.max(...vector.map(Math.abs)) : 1
+  if (scale === 0) return 0
+  let sum = 0
+  for (const value of vector) {
+    const component = value / scale
+    sum += component * component
+  }
+  return scale * Math.sqrt(sum)
+}
+
 export type MissionTask =
   | { id: string, kind: 'takeoff' | 'waypoint' | 'land', positionM: SensorVector, timeoutMs: number, next?: string }
   | { id: string, kind: 'loiter', positionM: SensorVector, durationMs: number, timeoutMs: number, next: string }

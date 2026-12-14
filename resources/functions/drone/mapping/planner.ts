@@ -1,3 +1,5 @@
+import type { DistanceModel } from '../missions/plan'
+import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyConfig, SurveyLane, SurveyPlan, SurveyPoint } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
@@ -51,7 +53,7 @@ function ringsTouch(a: SurveyPoint[], b: SurveyPoint[]): boolean {
 }
 
 /** Strict, bounded transect planning. AOI exclusions are imaging masks, not no-fly regions. */
-export function createSurveyPlan(input: unknown): SurveyPlan {
+export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'): SurveyPlan {
   record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
@@ -127,15 +129,15 @@ export function createSurveyPlan(input: unknown): SurveyPlan {
         const [start, end] = row % 2 ? [segment[1], segment[0]] : segment
         const point = (x: number): SensorVector => { const n = x * along[0] + y * across[0], e = x * along[1] + y * across[1]; return [n, e, c.terrain.downAtOriginM + c.terrain.gradient[0] * n + c.terrain.gradient[1] * e - c.altitudeAglM] }
         const fromM = point(start!), toM = point(end!)
-        lanes.push({ id: `lane-${lanes.length + 1}`, fromM, toM, lengthM: Math.hypot(...toM.map((n, d) => n - fromM[d]!)), headingDeg })
+        lanes.push({ id: `lane-${lanes.length + 1}`, fromM, toM, lengthM: missionDistance(toM.map((n, d) => n - fromM[d]!), model), headingDeg })
         if (lanes.length > 128) fail('lane resource budget')
       }
     }
   }
   if (!lanes.length) fail('empty clipped survey')
   let distanceM = 0, previous: SensorVector = [0, 0, 0]
-  for (const lane of lanes) { distanceM += Math.hypot(...lane.fromM.map((n, d) => n - previous[d]!)) + lane.lengthM; previous = lane.toM }
-  distanceM += Math.hypot(...previous)
+  for (const lane of lanes) { distanceM += missionDistance(lane.fromM.map((n, d) => n - previous[d]!), model) + lane.lengthM; previous = lane.toM }
+  distanceM += missionDistance(previous, model)
   const estimatedSeconds = distanceM / c.speedMps + 16 + lanes.length * 4
   const requiredWh = estimatedSeconds * c.power.hoverW / 3600
   if (requiredWh > c.power.availableWh * (1 - c.power.reservePercent / 100)) fail('endurance reserve exceeded')

@@ -2,6 +2,8 @@ import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
 import type { SensorVector } from '../sensors/types'
 import { geodeticToNed } from '../estimation/frames'
 import { rotateBodyToNed } from '../controls/physics'
+import type { DistanceModel } from '../missions/plan'
+import { distanceModels } from '../missions/plan'
 import { missionLimits, replayMission } from '../missions/engine'
 import { createSurveyPlan } from './planner'
 import { projectSurveyFootprint } from './geometry'
@@ -64,12 +66,14 @@ function unavailable(value: unknown) {
   if (v.status !== 'unavailable' || !text(v.reason)) fail('measured correction metadata is unsupported')
 }
 /** Fully revalidate the collection record. Hashes identify content; this is not authentication. */
-export function validateSurveyDataset(input: unknown): asserts input is SurveyRun {
+export function validateSurveyDataset(input: unknown, candidates: readonly DistanceModel[] = distanceModels): asserts input is SurveyRun {
   bounded(input)
   fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'collectionOnly', 'reconstructionPerformed', 'plan', 'mission', 'trace', 'status', 'reason', 'captures', 'boardNeutral', 'path'])
   const run = input as SurveyRun
   if (run.version !== 1 || run.evidence !== 'owned-mapping-physics-simulation' || run.physicalFlightEnabled !== false || run.collectionOnly !== true || run.reconstructionPerformed !== false || !['completed', 'aborted', 'blocked', 'incomplete'].includes(run.status) || !text(run.reason) || typeof run.boardNeutral !== 'boolean') fail('unsupported collection evidence')
-  if (!record(run.plan) || !same(createSurveyPlan(run.plan.config), run.plan)) fail('plan differs from its validated configuration')
+  if (!record(run.plan)) fail('invalid plan')
+  const models = distanceModels.filter(model => candidates.includes(model) && same(createSurveyPlan(run.plan.config, model), run.plan))
+  if (!models.length) fail('plan differs from its validated configuration')
   if (run.plan.config.calibration.evidence !== 'synthetic') fail('owned simulation collection requires synthetic calibration')
   if (run.plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) fail('owned simulation clock uncertainty exceeds 5 ms')
   if (!record(run.trace) || !Array.isArray(run.trace.rows) || run.trace.rows.length === 0 || run.trace.rows.length > surveyDatasetLimits.traceRows || !same(run.trace.plan, run.mission) || !same(run.mission.origin, run.plan.config.origin)) fail('mission or trace reference mismatch')
@@ -78,7 +82,7 @@ export function validateSurveyDataset(input: unknown): asserts input is SurveyRu
     fields(row, ['observation', 'action', 'result'])
     if (!finite(row.observation?.nowMs, 0, 120000)) fail('trace exceeds owned runtime duration')
   }
-  const final = replayMission(run.trace).snapshot()
+  const final = replayMission(run.trace, models).snapshot()
   if ((run.status === 'completed' && final.state !== 'completed') || (run.status === 'aborted' && final.state !== 'aborted') || (run.status === 'blocked' && final.state !== 'blocked') || (run.status === 'incomplete' && ['completed', 'aborted', 'blocked'].includes(final.state))) fail('status differs from replayed mission')
   if (!Array.isArray(run.captures) || run.captures.length > surveyDatasetLimits.images || !Array.isArray(run.path) || run.path.length > surveyDatasetLimits.traceRows) fail('collection resource bound')
   let lastPathMs = -1

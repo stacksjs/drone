@@ -33,6 +33,23 @@ with `physicalFlightEnabled: false`. Run `./buddy dev --frontend` to open `/mapp
 `/agriculture` on the frontend. A Pi installation check does not verify the camera, power,
 telemetry or bundled aircraft configuration. Record those observations when commissioning the kit.
 
+### Verify a collection on another machine
+
+Keep the original delivery JSON and its `attempt.manifestSha256` separately from
+the collection. Transfer the complete private directory to the receiving account.
+From a checkout of Drone on that machine, supply the digest from the delivery.
+
+```sh
+./buddy farming:verify "$collection_directory" "$attempt_sha256" --summary
+```
+
+The verifier checks the original bytes and recomputes the dataset and decisions.
+One arithmetic model must explain the v1 plan and every replayed target. New
+surveys use a scaled vector length. Older macOS recordings can use the direct
+sum of squares. Independently simulated camera poses can still differ between
+machines, so compare verification summaries for the same collection. A matching
+digest alone cannot authenticate the producer.
+
 ### Compare the installed source and compiled commands
 
 Before connecting USB hardware, run these checks from the repository root.

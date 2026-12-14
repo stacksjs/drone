@@ -1,10 +1,10 @@
-import type { MissionPlan, MissionTask } from '../missions/plan'
+import type { DistanceModel, MissionPlan, MissionTask } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyCapture, SurveyPlan, SurveyPose, SurveyRun } from './types'
 import type { SurveyCamera } from './camera'
 import type { MissionSimulationInstrument, MissionSimulationContext, MissionSimulationObservation } from '../missions/simulation'
 import { simulateMission } from '../missions/simulation'
-import { validateMission } from '../missions/plan'
+import { missionDistance, validateMission } from '../missions/plan'
 import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
 import { predictVehicleMeasurementPose } from '../vehicles/measurements'
@@ -42,11 +42,11 @@ function synchronousHook<T>(value: T): T {
 }
 
 /** Compile only what the existing owned quad mission can execute within its retained bounds. */
-export function compileSurveyMission(input: SurveyPlan): MissionPlan {
-  const plan = createSurveyPlan(input.config), config = plan.config
+export function compileSurveyMission(input: SurveyPlan, model: DistanceModel = 'scaled'): MissionPlan {
+  const plan = createSurveyPlan(input.config, model), config = plan.config
   if (JSON.stringify(plan) !== JSON.stringify(input)) throw new TypeError('Survey plan differs from validated configuration')
   const first = plan.lanes[0]!.fromM
-  const timeout = (a: SensorVector, b: SensorVector) => Math.max(2500, Math.ceil((Math.hypot(...a.map((n, i) => n - b[i]!)) / config.speedMps + 2) * 1000))
+  const timeout = (a: SensorVector, b: SensorVector) => Math.max(2500, Math.ceil((missionDistance(a.map((n, i) => n - b[i]!), model) / config.speedMps + 2) * 1000))
   const tasks: MissionTask[] = [{ id: 'takeoff', kind: 'takeoff', positionM: [0, 0, first[2]], timeoutMs: timeout([0, 0, 0], [0, 0, first[2]]), next: `${plan.lanes[0]!.id}-start` }]
   let previous: SensorVector = [0, 0, first[2]]
   for (const [index, lane] of plan.lanes.entries()) {
