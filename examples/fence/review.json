@@ -1,0 +1,8 @@
+{
+  "surveySha256": "7565edd3d62da4a950f17d3559bed5da7b9caf421835289ea91e91a63c8cfdf8",
+  "decisions": [
+    { "segment": "span-01", "reviewer": "operator-a", "reviewedAtMs": 1796631500000, "decision": "visit" },
+    { "segment": "span-03", "reviewer": "operator-a", "reviewedAtMs": 1796631500000, "decision": "recapture" },
+    { "segment": "span-04", "reviewer": "operator-a", "reviewedAtMs": 1796631500000, "decision": "recapture" }
+  ]
+}

@@ -79,6 +79,7 @@ import AgricultureProcess from '../app/Commands/AgricultureProcess'
 import AgricultureObserve from '../app/Commands/AgricultureObserve'
 import FarmingCanopy from '../app/Commands/FarmingCanopy'
 import FarmingHarvest from '../app/Commands/FarmingHarvest'
+import FarmingFence from '../app/Commands/FarmingFence'
 import FarmingPlan from '../app/Commands/FarmingPlan'
 import FarmingCollect from '../app/Commands/FarmingCollect'
 import FarmingVerify from '../app/Commands/FarmingVerify'
@@ -169,6 +170,7 @@ AgricultureProcess(app)
 AgricultureObserve(app)
 FarmingCanopy(app)
 FarmingHarvest(app)
+FarmingFence(app)
 FarmingPlan(app)
 FarmingCollect(app)
 FarmingVerify(app)

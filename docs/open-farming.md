@@ -319,6 +319,79 @@ decision. Keep farm locations, imagery, participant details and ground records i
 private trial record. Use aggregate outcomes to compare cost per accepted hectare or checked
 fence length before specifying a fleet.
 
+## Inspect a fence between patrols
+
+Use [the synthetic patrol](../examples/fence/) to rehearse the
+[livestock and fence workflow](https://github.com/theopenfarm/openfarm.ing/issues/12).
+This offline comparison needs already aligned, calibrated grey image strips
+of one visible rail. It can highlight a change for a field walk. It cannot
+locate a fence in an arbitrary photo, authenticate the patrol, determine
+whether a fence is safe or confirm damage.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$trial/patrol" --review examples/fence/review.json
+```
+
+Exit 2 is expected. Open `inspection.svg` inside the new directory.
+Of the planned 32 m, the first section lost rail contrast between 3 m
+and 5 m from its start. Check that span on foot. The third section has
+1 m masked and the fourth lacks its current image. Revisit both.
+The remaining 21 m showed no loss above the agreed threshold. Exit 0
+means every column could be assessed, even if the patrol flagged changes.
+Exit 1 indicates invalid input or failed publication. The compiled CLI
+accepts the same arguments with `drone` in place of `./buddy`.
+
+1. Freeze the directed route and its revision. Use the example's exact
+   fields, `synthetic`, `benchmark` or `field` source, WGS84 UTM EPSG
+   code and integer millimetres in easting, northing order. Use opaque
+   lowercase IDs of 1 to 64 letters, digits or hyphens starting with a
+   letter. Each of 1 to 256 straight sections must start where the last
+   ended. Collinear overlaps are rejected. Lengths are rounded to the
+   nearest millimetre. Use 8 to 1,024 equally spaced columns per section
+   and at most 1 km per section. Set contrast, loss and minimum span
+   thresholds before looking at results. The example values are arbitrary.
+2. Supply two distinct patrols bound to the same route file SHA-256.
+   Each JSON file is limited to 4 MiB. Omit a view when unavailable.
+   Each view requires a unique capture ID, Unix millisecond timestamp,
+   calibration and alignment references, registration error in thousandths
+   of a pixel and an absolute per-pixel error bound in digital numbers (DN).
+   Retain original photographs and registration records privately with
+   those IDs. The declared bounds, sources and timestamps are unverified.
+3. For each section, encode nine rows of unsigned 8-bit grey samples, then
+   one visibility row (1 usable, 0 masked), in row-major order from the
+   section start toward its end. Use standard padded Base64 and SHA-256
+   of those decoded bytes. The middle three rows must follow the rail,
+   with three background rows on either side. Mask occlusions and any
+   alignment or lighting change beyond the error model. A calibration
+   mismatch, combined registration uncertainty of half a pixel or more,
+   reversed or future captures, stale evidence or a flat current image
+   leaves the section unknown. Both age limits use the assessment time.
+4. Inspect all intervals in `report.json`. For each column the signed rail
+   contrast is the smaller absolute difference of the centre mean from
+   each flank mean when both differences share a sign, otherwise zero.
+   The reference magnitude must meet the minimum after subtracting twice
+   its DN error. Loss measures the decrease in the reference polarity,
+   with uncertainty twice the sum of both DN errors. Red requires the
+   lower loss bound to meet the threshold over a contiguous minimum span.
+   Teal requires the upper bound below threshold. Masked, clipped, weak,
+   ambiguous and short losses stay amber. Short gaps never join two runs.
+   Column intervals include the start and exclude the end. Flagged spans
+   include interpolated UTM endpoints. The drawing scales each strip to
+   fit and labels the first loss. Use the report for every location.
+5. Keep the entire bundle, including the two patrol inputs, route,
+   `survey.csv`, report, sheet and completion manifest. The destination
+   must be new under a trusted private parent. Save the printed manifest
+   digest separately. Omit `--review` initially. For human follow-up put
+   the survey digest, reviewer ID, time and `visit`, `recapture` or
+   `defer` decisions in a review file. Repeat with the same inputs and
+   assessment time into another new directory. Decisions cannot edit
+   predictions. Run [independent ground checks](#compare-scouting-samples-with-ground-checks)
+   on the survey. A segment with any flagged run stays flagged even if
+   part of it is unknown. Preserve the separate unknown length. A segment
+   can be clear only with complete support and no qualifying loss.
+
 ## Review harvest moisture by zone
 
 Use [the harvest example](../examples/harvest/) to rehearse a private

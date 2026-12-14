@@ -91,6 +91,21 @@ try {
   assert.equal(canopy.mapSha256, hash(canopyA))
   assert.equal(canopy.mapSha256, hash(canopyB))
   assert.equal(canopy.prescriptionCreated, false)
+  const fenceArgs = ['farming:fence', example('fence/route.json'), example('fence/prior.json'), example('fence/today.json'), '1796631300000']
+  const fenceA = join(root, 'source-fence'), fenceB = join(root, 'compiled-fence')
+  const review = example('fence/review.json')
+  const patrol = runExpecting(2, false, ...fenceArgs, fenceA, '--review', review)
+  assert.deepEqual(runExpecting(2, true, ...fenceArgs, fenceB, '--review', review), patrol)
+  assert.equal(patrol.unknownMm, 9000)
+  assert.equal(patrol.flaggedMm, 2000)
+  assert.equal(patrol.decisions, 3)
+  assert.equal(patrol.damageVerified, false)
+  for (const folder of [fenceA, fenceB]) {
+    assert.equal(patrol.manifestSha256, hash(join(folder, 'manifest.json')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 7)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+  }
   const harvestArgs = ['farming:harvest', example('harvest/plan.csv'), example('harvest/samples.csv'), '2026-09-02T11:00:00Z', '--review', example('harvest/review.csv'), '--survey']
   const harvestA = join(root, 'source-harvest.csv'), harvestB = join(root, 'compiled-harvest.csv')
   const harvest = runExpecting(2, false, ...harvestArgs, harvestA)

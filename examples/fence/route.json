@@ -1,0 +1,18 @@
+{
+  "profile": "rail-contrast-v1",
+  "source": "synthetic",
+  "routeId": "west-pasture",
+  "revision": "rev-01",
+  "crs": "EPSG:32611",
+  "maxReferenceAgeMs": 604800000,
+  "maxCurrentAgeMs": 3600000,
+  "minContrastDn": 45,
+  "minLossDn": 40,
+  "minSpanMm": 1000,
+  "segments": [
+    { "segment": "span-01", "from": [500000000,4100000000], "to": [500008000,4100000000], "width": 64 },
+    { "segment": "span-02", "from": [500008000,4100000000], "to": [500016000,4100000000], "width": 64 },
+    { "segment": "span-03", "from": [500016000,4100000000], "to": [500024000,4100000000], "width": 64 },
+    { "segment": "span-04", "from": [500024000,4100000000], "to": [500032000,4100000000], "width": 64 }
+  ]
+}
