@@ -395,6 +395,43 @@ zones. The difference exactly meets the invented 600-second target. Omit
 `--outcomes` and its path to see `incomplete` and exit 2. Neither result
 demonstrates real savings or authorizes harvest.
 
+## Measure companion memory
+
+Run from the Drone source checkout with a matching Linux ARM64 standalone
+binary. The following runs in a fresh Linux ARM64 Docker container on a
+cgroup v2 host with memory and swap accounting. Set `binary` to the path
+of the installed executable. Docker must be able to read the source files
+and the container user must be able to execute the copy.
+
+```sh
+binary="$PWD/storage/runtime-build/cli/drone"
+(
+  set -eu
+  name=$(docker create --memory=1g --memory-swap=1g --network none --user bun --workdir /tmp \
+    oven/bun:1.4.4 bun benchmark-farm-memory.ts /tmp/drone /tmp/examples)
+  trap 'docker rm -f "$name" >/dev/null' EXIT
+  docker cp "$binary" "$name":/tmp/drone
+  docker cp examples "$name":/tmp/examples
+  docker cp scripts/benchmark-farm-memory.ts "$name":/tmp
+  docker start -a "$name"
+)
+```
+
+The test runs the synthetic farm bench, creates three textured 4056 by
+3040 RGB PNGs, registers three visits and replays the photos for scouting.
+It checks the exact four-cell and eight-cell loss patterns, a single alert
+and repeat landmark agreement. It requires a memory limit of at most
+1 GiB, zero swap allowance and zero out-of-memory events.
+
+On December 14, 2026, three fresh ARM64 containers recorded cumulative
+peaks of 755.6, 793.0 and 730.4 MiB. The map and survey hashes matched
+across runs. Peaks include the fixture generator, CLI children and
+charged file cache. The 51,071,366 bytes of input PNGs are synthetic.
+The dimensions match the [AI Camera full resolution](https://www.raspberrypi.com/products/ai-camera/).
+The current physical acquisition worker uses 640 by 480. No sensor,
+camera service, live telemetry or Pi OS workload ran in these containers.
+Measure those together on a Pi before choosing a fleet memory size.
+
 ## Record Raspberry Pi 5 health during the farm bench
 
 Run this optional check on a Raspberry Pi 5 Model B under 64-bit Raspberry

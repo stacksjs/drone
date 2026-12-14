@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { processApplication } from '../application/coverage'
 import { simulateAerialApplication } from '../application/runtime'
 import { registerRgbCampaign } from '../mapping/registered-rgb'
 import { readMissionFile } from '../missions/files'
+import { observeFarmingExecutable } from './farming-producer'
 import { analyzeCanopy } from './canopy'
 import { collectFarmingObservation, verifyFarmingCollection } from './farming-collection'
 import { planFarmingObservation } from './farming-plan'
@@ -59,7 +59,7 @@ export async function runFarmBench(examples: string, directory: string, piHealth
   requireCheck(record.synthetic && !record.dispatchPerformed && !record.physicalFlightEnabled && record.outcome.boardNeutral
     && record.outcome.status === 'completed' && record.outcome.captures > 0 && verified.verifiedDatasetFiles > 0
     && record.dataset.manifestSha256 === delivery.record.dataset.manifestSha256)
-  const executableSha256 = createHash('sha256').update(await readFile(process.execPath)).digest('hex')
+  const { sha256: executableSha256 } = await observeFarmingExecutable()
   const receipt = {
     kind: 'offline-farm-bench-v1', platform: process.platform, arch: process.arch, bun: Bun.version, standalone: Bun.isStandaloneExecutable,
     piHealth: monitor?.finish(),

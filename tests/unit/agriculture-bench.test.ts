@@ -21,6 +21,8 @@ test('offline farm bench retains actual replay, mapped scouting and zero-dischar
     expect(readFileSync(path, 'utf8')).toBe(result.stdout)
     expect(statSync(path).mode & 0o777).toBe(0o600)
     expect(receipt.standalone).toBe(false)
+    const producer = JSON.parse(readFileSync(join(folder, 'collection/attempt/producer.json'), 'utf8'))
+    expect(receipt.executableSha256).toBe(producer.process.executable.sha256)
     expect(receipt.physicalFlightEnabled).toBe(false)
     expect(receipt.hardwareVerified).toBe(false)
     expect(receipt.captures).toBe(32)

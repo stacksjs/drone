@@ -107,12 +107,16 @@ async function observeFile(path: string, maxBytes: number): Promise<FarmingFileI
   finally { await file.close() }
 }
 
+export function observeFarmingExecutable() {
+  return observeFile(process.execPath, 256 * 1024 * 1024)
+}
+
 /** Host-derived named file contents only. Neither disk observations nor mode detection authenticate execution. */
 export async function observeFarmingProducer(): Promise<FarmingProducerSnapshot> {
   try {
     if (typeof Bun === 'undefined' || typeof Bun.isStandaloneExecutable !== 'boolean' || typeof process.execPath !== 'string' || process.execPath.length < 1 || process.execPath.length > 4096 || process.execPath.includes('\0')) throw new Error('Host capability unavailable')
     if (![Bun.version, Bun.revision].every(value => typeof value === 'string' && /^[\x21-\x7E]{1,128}$/.test(value))) throw new Error('Host version unavailable')
-    const executable = await observeFile(process.execPath, 256 * 1024 * 1024)
+    const executable = await observeFarmingExecutable()
     if (executable.byteLength < 1) throw new Error('Empty runtime')
     const snapshot: FarmingProducerSnapshot = {
       version: 1, evidence: 'observed-software-content-identities', authenticatedExecution: false, loadedGraphAttested: false,

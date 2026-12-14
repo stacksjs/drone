@@ -103,7 +103,7 @@ labels are a starting point, not permission to use that band in every country. R
 The kit supports 4S batteries. Manufacturer guidance is **4S 3,000-5,000 mAh, 20C or higher, XT60**.
 Do not substitute a 6S pack with these stock ESCs.
 
-## Buy these
+## Price one development aircraft
 
 Observed prices are marked **listed**. Everything else is a planning allowance, not a current quote.
 The links identify the product or specification to shop for.
@@ -111,8 +111,8 @@ The links identify the product or specification to shop for.
 | Qty | Part | USD allowance | Compatibility and purpose |
 | --- | --- | --- | --- |
 | 1 | [X500 v2 development kit, Pixhawk 6C/M10](https://holybro.com/products/px4-development-kit-x500-v2) | $609 listed | Full airframe and autopilot bundle above |
-| 1 | [Raspberry Pi AI Camera](https://www.raspberrypi.com/products/ai-camera/) | $70 listed | IMX500 on-camera inference; recommended for later visual tracking experiments |
-| 1 | [Official camera cable, Standard-Mini, 200 mm](https://www.raspberrypi.com/products/camera-cable/) if not included | $3-6 | 15-pin camera to 22-pin Pi 5 connector; check the camera box first |
+| 1 | [Raspberry Pi AI Camera](https://www.pishop.us/product/raspberry-pi-ai-camera/) | $74.95 listed | IMX500 on-camera inference; recommended for later visual tracking experiments |
+| 1 | [Official camera cable, Standard-Mini, 200 mm](https://www.raspberrypi.com/products/camera-cable/) if not included | $0 included, $3-6 spare | 15-pin camera to 22-pin Pi 5 connector; check the camera box first |
 | 1 | [Pi 5 Active Cooler](https://www.raspberrypi.com/products/active-cooler/) | $5-8 | Cooling during sustained inference |
 | 1 | 64 GB A2 microSD from a reputable seller | $12-20 | Raspberry Pi OS Lite 64-bit and development logs |
 | 1 | [Official Pi 27 W USB-C supply](https://www.raspberrypi.com/products/27w-power-supply/) | $12-15 | Bench supply, not an airborne AC supply |
@@ -127,16 +127,32 @@ The links identify the product or specification to shop for.
 | 1 set | Pi/camera mounting plate, M2.5 standoffs, locking hardware, strain relief and straps | $20-35 | Validate cooler clearance, centre of gravity, GPS clearance, and camera view outside the propeller arcs |
 | 1 set | Extra matching 1045 CW/CCW props, multimeter, smoke stopper, LiPo storage bag | $35-60 | Kit has some spare props; a soldering iron/crimper adds cost if you do not already own one |
 
-With one battery the airframe table totals roughly **$1,035-1,160**, excluding tax/shipping,
+With one battery the airframe table totals roughly **$1,036.39-1,156.39** with the existing Pi and included camera cable, excluding tax/shipping,
 regional compliance gear, the separate runtime bench and additional tools. Including the basic
-$55-70 runtime bench allowance gives roughly **$1,090-1,230**, before those exclusions and later
+$55-70 runtime bench allowance gives **$1,091.39-1,226.39**, before those exclusions and later
 sensor purchases. A second battery adds $45-60. Reserve the rest of the budget for connectors,
 tools and Remote ID if required; check the complete cart against your budget before ordering.
 Do not order expensive gimbals, RTK receivers or depth cameras for the first build.
 
+### Price the companion for each additional aircraft
+
+PiShop US listed the [2 GB Pi 5](https://www.pishop.us/product/raspberry-pi-5-2gb/)
+at $77.50 and the [4 GB Pi 5](https://www.pishop.us/product/raspberry-pi-5-4gb/)
+at $110 on December 14, 2026. Its [AI Camera bundle](https://www.pishop.us/product/raspberry-pi-ai-camera/)
+includes both 200 mm cables. With one new board added to the table, an
+independent setup comes to $1,113.89-1,233.89 for 2 GB or
+$1,146.39-1,266.39 for 4 GB. These figures use the out-of-stock $609
+kit price. They include a separate charger, radio and tool allowance
+per setup. Assign shared gear once when comparing fleet options.
+
+Use the existing Pi first. The 2 GB board saves $32.50 per unit and
+merits a [constrained workload test](farm-companion.md#measure-companion-memory)
+before buying several. Check total available memory with the camera,
+OS services and other required processes running on a real board.
+
 ## Camera choice
 
-**My first choice: the $70 AI Camera.** Its IMX500 runs compatible neural networks on the camera,
+**Start with the [AI Camera](https://www.raspberrypi.com/products/ai-camera/) for IMX500 experiments.** Its IMX500 runs compatible neural networks on the camera,
 keeping more Pi CPU available for your custom logic. It has manual/mechanical focus and about
 78-degree field of view. It is not an autofocus Camera Module 3. Models must be converted for its
 accelerator; this repo now implements an acquisition/tracking pipeline, with on-device validation still pending.
@@ -196,7 +212,7 @@ Measure the complete aircraft mass and thrust margin, then obtain endurance from
 ## Farm trial equipment prices
 
 US Black Friday listings checked November 28, 2026. Holybro kit and controller stock
-rechecked December 13, 2026. The purchase country and exact operating requirements
+rechecked December 13, 2026. The X500, S500 and X650 kit feeds were checked again December 14. The purchase country and exact operating requirements
 determine the regional kit and delivered cost.
 
 | Equipment | Listed price | Role |
@@ -219,7 +235,7 @@ showed all four variants unavailable. No current Black Friday discount was
 verified for these bundles. Confirm the exact SKU, radio and delivered price
 before committing funds.
 
-The X500 one-battery table totals $1,034.44 to $1,157.44 using the existing
+The X500 one-battery table totals $1,036.39 to $1,156.39 using the existing
 Pi and excluding tax, shipping and the separate bench. Each additional
 aircraft needs its own computer. Include that cost and the appropriate
 sensors when [comparing seasonal farm costs](open-farming.md#compare-seasonal-farm-costs).
@@ -250,10 +266,12 @@ before pricing a fleet for all tasks.
 
 ## Price and battery cross-check
 
-Checked December 13, 2026 Pacific time. [Premium-Modellbau in Germany](https://www.premium-modellbau.de/holybro-px4-development-kit-x500-v2-433mhz-m10-gps-pixhawk-6c-30188)
+Checked December 14, 2026 Pacific time. [Premium-Modellbau in Germany](https://www.premium-modellbau.de/holybro-px4-development-kit-x500-v2-433mhz-m10-gps-pixhawk-6c-30188)
 listed SKU 30188 (433 MHz, 6C/M10) in stock at €1,149.90 including VAT, reduced
 from €1,199.90. [Baltic Drones](https://balticdrones.lt/products/fpv-kit-holybro-x500-v2-kit-pixhawk-6c-pm02-m10-gps-433mhz-radio)
-showed €810.58 subject to supplier confirmation. [NewBeeDrone](https://newbeedrone.com/products/holybro-x500-v2-full-kit-pixhawk-6c915mhz-telemetry-radio)
+had checkout disabled. [RC Innovations](https://rc-innovations.es/shop/30188-holybro-kit-de-desarrollo-px4-x500-v2-6c-m10-433mhz-20426)
+displayed €767.99 for 30188 with conflicting variant information. Neither
+is confirmed shippable. [NewBeeDrone](https://newbeedrone.com/products/holybro-x500-v2-full-kit-pixhawk-6c915mhz-telemetry-radio)
 showed $999.99 for the 915 MHz version with conflicting stock text. Confirm local
 radio requirements, delivered cost and exact stock before buying. No Black Friday
 offer was verified on the recommended kit. Wait for affordable stock unless the
