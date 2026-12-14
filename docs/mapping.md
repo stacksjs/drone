@@ -424,15 +424,61 @@ observe absolute heading. Declared attitude uncertainty includes the fixture dri
 35 rad/s times clock error, using the qualified raw-gyro ceiling. Optical-center position uncertainty
 sums estimated body covariance sigma, mount translation sigma, speed times clock error, and lever
 length times attitude uncertainty. These are retained bounds, not calibrated field accuracy.
-Rendering is instantaneous at the midpoint: it does not integrate motion blur or model rolling
-shutter. The translation metric divides modeled travel by the planned upper GSD bound. It excludes
-angular blur; a small value at that bound does not certify actual image sharpness.
 
 Camera loss, mismatched ACKs, raw IMU/position loss and manual takeover stop collection. Healthy data
 returning does not restart it. Cancellation and faults release modeled thrust; this is not an
 emergency landing. A truncated run is incomplete even when its modeled board is neutral. Normal
 completion requires the owned landing task to finish. Scope/metadata checks cannot authenticate an
 unsigned recording against an editor who consistently replaces all inputs.
+
+### Compare shutter timing
+
+On `/mapping`, select **Synthetic shutter** and run the same scenario
+with the instantaneous, global and rolling options. Each change clears
+the old recording. During playback the image preview uses the most
+recent acknowledged raster at the selected time. The rolling example
+uses a fictional 12 ms first-to-last row delay. The following commands
+export all three runs for comparison.
+
+```sh
+study=$(mktemp -d)
+./buddy mapping:simulate --output "$study/midpoint"
+./buddy mapping:simulate --readout-us 0 --output "$study/global"
+./buddy mapping:simulate --readout-us 12000 --output "$study/rolling"
+```
+
+Omitting the option preserves version 1 and its instantaneous midpoint.
+Specifying zero integrates the declared exposure simultaneously for all
+rows. A positive integer in microseconds offsets successive output rows
+from top to bottom. The distinction between first and last row exposure
+times is described in [Basler's timing note](https://docs.baslerweb.com/knowledge/exposure-end-event-on-ace-and-ace-2-rolling-shutter-cameras).
+The example timing does not represent a specific sensor.
+
+Version 2 uses nine equally weighted midpoint samples of each row's
+exposure. For output row y of height H, its midpoint offset from frame
+time is `readoutUs * (y / (H - 1) - 0.5)`. The virtual shutter request
+indexes the frame midpoint, so the reconstruction samples both sides
+of that instant. This is a synthetic rendering convention. The elapsed
+time from the start of the first exposure to the end of the last cannot
+exceed the minimum trigger interval or 40 ms. The latter keeps the final
+sample window within the 20 ms modeled acknowledgement delay.
+
+For each sample, advance the body at constant LOCAL_NED velocity and
+constant body angular rate from the simulated state at the frame midpoint.
+Rotate the optical lever arm and calibrated ray at that sample, intersect
+the terrain plane and average the synthetic scene channel values. The
+model excludes acceleration during the window, radiometric response,
+sensor noise, lens blur, mechanical vibration and crop movement. Fast
+motion can exceed the resolution of this fixed sampling scheme.
+
+Compare `manifest.json` and `quality.json` under `renderer` and the
+per-image `readoutUs` and `exposureTimeUs`. Version 2 requires matching
+timing on each photo and rejects overlapping or prematurely acknowledged
+windows. The geotags, footprint estimates and pose uncertainty still refer
+to the frame midpoint. Coverage can look complete even when imagery
+is unsuitable for matching. The translation metric uses planned GSD
+and excludes rotation. Neither a small value nor the simulated pixels
+establish sharpness or positional accuracy for a farm camera.
 
 ## Dataset and quality report
 
@@ -602,7 +648,7 @@ Passing sampled checkpoints cannot validate each cell or drainage path.
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and
-RTK/PPK/GCP campaigns, real terrain/DEM data, measured battery performance, rolling-shutter/blur
-models, HIL/vehicle survey and an actual external reconstruction interoperability campaign remain
+RTK/PPK/GCP campaigns, real terrain/DEM data, measured battery performance, physical validation of row timing
+and blur, HIL/vehicle survey and an actual external reconstruction interoperability campaign remain
 open. Stockpile/surface reconstruction and volume measurement belong to issue #19. Physical outputs
 remain inhibited. This slice proves owned simulator collection, not safe autonomous physical flight.

@@ -1,3 +1,4 @@
+import { exposureModel } from './exposure'
 import { surveyRawByteLimit } from './capture-limits'
 import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
 import type { SensorVector } from '../sensors/types'
@@ -69,12 +70,14 @@ function unavailable(value: unknown) {
 /** Fully revalidate the collection record. Hashes identify content; this is not authentication. */
 export function validateSurveyDataset(input: unknown, candidates: readonly DistanceModel[] = distanceModels): asserts input is SurveyRun {
   bounded(input)
-  fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'collectionOnly', 'reconstructionPerformed', 'plan', 'mission', 'trace', 'status', 'reason', 'captures', 'boardNeutral', 'path'])
+  const extra = record(input) && input.version === 2 ? ['readoutUs'] : []
+  fields(input, [...extra, 'version', 'evidence', 'physicalFlightEnabled', 'collectionOnly', 'reconstructionPerformed', 'plan', 'mission', 'trace', 'status', 'reason', 'captures', 'boardNeutral', 'path'])
   const run = input as SurveyRun
-  if (run.version !== 1 || run.evidence !== 'owned-mapping-physics-simulation' || run.physicalFlightEnabled !== false || run.collectionOnly !== true || run.reconstructionPerformed !== false || !['completed', 'aborted', 'blocked', 'incomplete'].includes(run.status) || !text(run.reason) || typeof run.boardNeutral !== 'boolean') fail('unsupported collection evidence')
+  if ((run.version !== 1 && run.version !== 2) || run.evidence !== 'owned-mapping-physics-simulation' || run.physicalFlightEnabled !== false || run.collectionOnly !== true || run.reconstructionPerformed !== false || !['completed', 'aborted', 'blocked', 'incomplete'].includes(run.status) || !text(run.reason) || typeof run.boardNeutral !== 'boolean') fail('unsupported collection evidence')
   if (!record(run.plan)) fail('invalid plan')
   const models = distanceModels.filter(model => candidates.includes(model) && same(createSurveyPlan(run.plan.config, model), run.plan))
   if (!models.length) fail('plan differs from its validated configuration')
+  if (run.version === 2) exposureModel(run.plan, run.readoutUs)
   if (run.plan.config.calibration.evidence !== 'synthetic') fail('owned simulation collection requires synthetic calibration')
   if (run.plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) fail('owned simulation clock uncertainty exceeds 5 ms')
   if (!record(run.trace) || !Array.isArray(run.trace.rows) || run.trace.rows.length === 0 || run.trace.rows.length > surveyDatasetLimits.traceRows || !same(run.trace.plan, run.mission) || !same(run.mission.origin, run.plan.config.origin)) fail('mission or trace reference mismatch')
@@ -96,11 +99,17 @@ export function validateSurveyDataset(input: unknown, candidates: readonly Dista
   let session: string | null = null, previousMs = -1
   const calibration = run.plan.config.calibration
   for (const capture of run.captures) {
-    fields(capture, ['id', 'filename', 'laneId', 'sessionId', 'sequence', 'issuedAtMs', 'capturedAtMs', 'acknowledgedAtMs', 'exposureTimeUs', 'timestampReference', 'clockDomain', 'clockUncertaintyMs', 'calibrationId', 'pose', 'width', 'height', 'rgba', 'footprintM', 'rtk', 'ppk', 'gcps'])
+    fields(capture, [...extra, 'id', 'filename', 'laneId', 'sessionId', 'sequence', 'issuedAtMs', 'capturedAtMs', 'acknowledgedAtMs', 'exposureTimeUs', 'timestampReference', 'clockDomain', 'clockUncertaintyMs', 'calibrationId', 'pose', 'width', 'height', 'rgba', 'footprintM', 'rtk', 'ppk', 'gcps'])
     if (!identifier(capture.id) || ids.has(capture.id) || typeof capture.filename !== 'string' || !/^[a-z][a-z0-9-]{0,63}\.png$/.test(capture.filename) || names.has(capture.filename) || capture.filename !== `${capture.id}.png` || !identifier(capture.sessionId) || (session !== null && capture.sessionId !== session) || capture.sequence !== ids.size + 1) fail('duplicate or invalid capture identity')
     ids.add(capture.id); names.add(capture.filename); session = capture.sessionId
     const lane = run.plan.lanes.find(l => l.id === capture.laneId)
     if (!lane || !Number.isSafeInteger(capture.capturedAtMs) || capture.capturedAtMs <= previousMs || capture.capturedAtMs < 0 || capture.capturedAtMs > 120000 || capture.issuedAtMs !== capture.capturedAtMs || !Number.isSafeInteger(capture.acknowledgedAtMs) || capture.acknowledgedAtMs <= capture.capturedAtMs || capture.acknowledgedAtMs - capture.issuedAtMs > surveyDatasetLimits.acknowledgementMs || !finite(capture.clockUncertaintyMs, 0, surveyDatasetLimits.clockUncertaintyMs) || capture.clockUncertaintyMs !== calibration.timing.clockUncertaintyMs || capture.exposureTimeUs !== run.plan.config.exposureTimeUs || capture.timestampReference !== 'synthetic-exposure-midpoint' || capture.clockDomain !== 'fixture-monotonic-ms' || capture.calibrationId !== calibration.id) fail('capture timing or calibration mismatch')
+    if (run.version === 2) {
+      const halfMs = (run.readoutUs + capture.exposureTimeUs) / 2000
+      if (capture.readoutUs !== run.readoutUs || capture.capturedAtMs < halfMs
+        || capture.acknowledgedAtMs - capture.capturedAtMs < halfMs
+        || (previousMs >= 0 && capture.capturedAtMs - previousMs < halfMs * 2)) fail('invalid exposure interval')
+    }
     previousMs = capture.capturedAtMs
     const associated = observations.get(capture.capturedAtMs)
     const previous = associated?.previous?.result, observation = associated?.row.observation
@@ -168,7 +177,7 @@ export function surveyQuality(input: SurveyRun) {
   else if (coveredFraction < 0.99) issues.push('Estimated image footprints leave sampled boundary gaps')
   if (translationMotionPx.some(n => n > 1)) issues.push('Translation at the planned GSD bound exceeds one pixel')
   return {
-    version: 1 as const, evidence: input.evidence, status: captures.length === 0 ? 'no-collection' : issues.length ? 'partial-collection' : 'complete-collection',
+    version: input.version, ...(input.version === 2 ? { renderer: exposureModel(plan, input.readoutUs) } : {}), evidence: input.evidence, status: captures.length === 0 ? 'no-collection' : issues.length ? 'partial-collection' : 'complete-collection',
     collectionOnly: true as const, reconstructionPerformed: false as const, physicalAccuracyVerified: false as const,
     planned: { areaM2: plan.areaM2, images: plan.estimatedPhotos, gsdM: plan.gsdM, overlap: structuredClone(plan.config.overlap), spacingM: plan.captureSpacingM, triggerIntervalMs: plan.triggerIntervalMs, seconds: plan.estimatedSeconds, requiredWh: plan.requiredWh },
     observed: {
@@ -185,7 +194,9 @@ export function surveyQuality(input: SurveyRun) {
       'Coverage samples four-corner footprint polygons at cell centers on a declared planar terrain model. Lens-curved image edges, sub-cell gaps and unmodeled terrain are unresolved.',
       'Multiple footprint coverage does not certify front or side overlap, tie points, texture quality or reconstruction success.',
       'Translation motion divides modeled linear travel during the declared exposure by the planned upper GSD bound. A small value at that bound does not certify sharpness; actual raster GSD, angular motion and image blur are unmeasured.',
-      'Rasters represent an instantaneous exposure midpoint. Exposure duration is a declared synthetic setting; angular blur, integrated motion blur and rolling shutter are not modeled.',
+      input.version === 2
+        ? 'Synthetic raster samples integrate constant translation and body rate over each row. Geotags and sampled coverage use the frame midpoint. Physical readout timing and optical blur remain unmeasured.'
+        : 'Rasters represent an instantaneous exposure midpoint. Exposure duration is a declared synthetic setting; angular blur, integrated motion blur and rolling shutter are not modeled.',
       'Position and attitude uncertainty are declared fixture bounds, not empirically calibrated measurement accuracy.',
       'Capture clocks are fixture monotonic milliseconds, with no UTC conversion or calibrated physical shutter timing.',
       'Heading uses the unobserved initial simulation north assumption. Physical camera calibration and absolute heading are unverified.',

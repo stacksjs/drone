@@ -21,8 +21,10 @@ function runExpecting(status: 0 | 2, standalone: boolean, ...args: string[]) {
   if (result.error) throw result.error
   assert.equal(result.status, status, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
   assert.equal(result.stderr, '')
-  assert.equal(result.stdout.split('\n').length, 2)
-  return JSON.parse(result.stdout)
+  const report = JSON.parse(result.stdout)
+  if (args[0] === 'mapping:simulate') assert.equal(result.stdout, JSON.stringify(report, null, 2) + '\n')
+  else assert.equal(result.stdout.split('\n').length, 2)
+  return report
 }
 
 function collection(standalone: boolean) {
@@ -59,6 +61,21 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  function rollingSurvey(standalone: boolean) {
+    const output = join(root, standalone ? 'rolling-compiled' : 'rolling-source')
+    const result = run(standalone, 'mapping:simulate', '--readout-us', '12000', '--output', output)
+    assert.equal(result.quality.renderer.readoutUs, 12000)
+    assert.equal(result.quality.renderer.rollingShutterModeled, true)
+    const manifest = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'))
+    assert.deepEqual(manifest.renderer, result.quality.renderer)
+    assert.equal(manifest.images.length, 32)
+    for (const image of manifest.images) {
+      assert.equal(image.readoutUs, 12000)
+      assert.equal(hash(join(output, 'images', image.filename)), image.sha256)
+    }
+    return hash(join(output, 'manifest.json'))
+  }
+  assert.equal(rollingSurvey(true), rollingSurvey(false))
   const issued = run(false, 'farming:practice', resolve('examples'), join(root, 'practice-source'))
   assert.equal(issued.files, 14)
   assert.deepEqual(issued, run(true, 'farming:practice', resolve('examples'), join(root, 'practice-compiled')))

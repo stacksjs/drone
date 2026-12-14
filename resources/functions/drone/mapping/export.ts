@@ -1,3 +1,4 @@
+import { exposureModel } from './exposure'
 import type { SurveyRun } from './types'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -36,10 +37,10 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
   }
   const planJson = JSON.stringify(run.plan), traceJson = JSON.stringify(run.trace)
   const manifest = {
-    version: 1, evidence: run.evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
+    version: run.version, evidence: run.evidence, physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false,
     physicalAccuracyVerified: false, contentAuthentication: 'unsigned-content-hashes',
     persistence: { protocol: 'exclusive-files-and-directory-fsync-before-manifest-link', hardwarePowerLossTested: false },
-    renderer: { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
+    renderer: run.version === 2 ? exposureModel(run.plan, run.readoutUs) : { id: 'ned-checker-landmarks', version: 1, seed: null, exposureModel: 'instantaneous-midpoint', rollingShutterModeled: false },
     absoluteHeadingObserved: false, uncertaintyEvidence: 'declared-fixture-bounds',
     horizontalCrs: 'EPSG:4326', axisOrder: 'longitude-latitude', angleUnit: 'degree', heightUnit: 'metre', heightDatum: 'WGS84_ELLIPSOID',
     localFrame: 'LOCAL_NED', quaternionConvention: 'WXYZ_BODY_FRD_TO_LOCAL_NED', opticalAxes: 'RIGHT_DOWN_FORWARD',
@@ -54,7 +55,8 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`, qualityJson = `${JSON.stringify(quality, null, 2)}\n`
   if (new TextEncoder().encode(manifestJson).length > surveyDatasetLimits.metadataBytes) throw new RangeError('Survey manifest exceeds resource bound')
   const readme = [
-    'Drone survey collection dataset, version 1',
+    'Drone survey collection dataset, version ' + run.version,
+    ...(run.version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),
     '',
     'This is synthetic collection evidence from the owned runtime. No photogrammetric reconstruction has been performed.',
     'manifest.json is the completion marker. Its SHA-256 digests identify bytes but are unsigned and do not authenticate their producer.',

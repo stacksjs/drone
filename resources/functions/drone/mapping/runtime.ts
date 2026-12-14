@@ -1,3 +1,4 @@
+import { exposureModel } from './exposure'
 import { surveyCaptureLimit } from './capture-limits'
 import type { DistanceModel, MissionPlan } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
@@ -20,6 +21,7 @@ export type SurveyScenario = typeof surveyScenarios[number]
 
 export interface SurveySimulationOptions {
   config?: unknown
+  readoutUs?: number
   scenario?: SurveyScenario
   seconds?: number
   /** Actual raw IMU/position dropout onset on a 20 ms epoch; defaults preserve the original fixture. */
@@ -63,7 +65,13 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
   const plan = createSurveyPlan(config, model), mission = compileSurveyMission(plan, model)
   if (plan.config.calibration.evidence !== 'synthetic' || plan.config.calibration.output.width * plan.config.calibration.output.height > 65536) throw new RangeError('Owned mapping fixture requires synthetic calibration and at most 65536 pixels')
   if (plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) throw new RangeError('Owned mapping fixture clock uncertainty exceeds 5 ms')
-  const camera = (options.cameraFactory ?? createSurveyCamera)(plan, scenario === 'camera-loss' ? 'loss' : scenario === 'wrong-ack' ? 'wrong-ack' : 'none')
+  const { readoutUs } = options
+  if (readoutUs !== undefined) {
+    if (options.cameraFactory) throw new RangeError('Exposure integration requires the owned survey renderer')
+    exposureModel(plan, readoutUs)
+  }
+  const fault = scenario === 'camera-loss' ? 'loss' : scenario === 'wrong-ack' ? 'wrong-ack' : 'none'
+  const camera = options.cameraFactory ? options.cameraFactory(plan, fault) : createSurveyCamera(plan, fault, readoutUs)
   const captures: SurveyCapture[] = []
   let pending: Omit<SurveyCapture, 'rgba' | 'acknowledgedAtMs'> | null = null
   let reason: string | null = null, sequence = 0, lastAt = -Infinity
@@ -115,6 +123,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
         const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
         const id = `photo-${String(++sequence).padStart(4, '0')}`
         pending = { id, filename: `${id}.png`, laneId: lane.id, sessionId, sequence, issuedAtMs: nowMs, capturedAtMs: nowMs, exposureTimeUs: plan.config.exposureTimeUs, timestampReference: 'synthetic-exposure-midpoint', clockDomain: 'fixture-monotonic-ms', clockUncertaintyMs: plan.config.calibration.timing.clockUncertaintyMs, calibrationId: plan.config.calibration.id, pose: surveyPose, width, height, footprintM: projectSurveyFootprint(plan, pose.positionM, pose.quaternionWxyz), rtk: { status: 'unavailable', reason: 'Synthetic GNSS has no RTK correction solution' }, ppk: { status: 'unavailable', reason: 'No raw carrier-phase observations or base station' }, gcps: { status: 'unavailable', reason: 'No independently surveyed ground control observations' } }
+        if (readoutUs !== undefined) pending.readoutUs = readoutUs
         camera.request({ sessionId: pending.sessionId, sequence, issuedAtMs: nowMs, reference: pose.reference })
         lastAt = nowMs; lastLane = lane.id; lastPosition = [...pose.positionM]
       }
@@ -126,7 +135,8 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
     const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, model)
     if (pending) reason ??= 'uncertain-pending-capture'
     const status = run.mission.state === 'completed' && !reason ? 'completed' : run.mission.state === 'blocked' ? 'blocked' : run.mission.state === 'aborted' ? 'aborted' : 'incomplete'
-    return { version: 1, evidence: 'owned-mapping-physics-simulation', physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false, plan, mission, trace: run.trace, status, reason: reason ?? run.mission.reason, captures, boardNeutral: run.board.motorsN.every(n => n === 0), path: run.path.map(row => ({ atMs: row.atMs, positionM: row.estimatedPositionM as SensorVector | null, targetM: row.targetM as SensorVector | null, taskId: row.taskId, state: row.state })) }
+    const format = readoutUs === undefined ? { version: 1 as const } : { version: 2 as const, readoutUs }
+    return { ...format, evidence: 'owned-mapping-physics-simulation', physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false, plan, mission, trace: run.trace, status, reason: reason ?? run.mission.reason, captures, boardNeutral: run.board.motorsN.every(n => n === 0), path: run.path.map(row => ({ atMs: row.atMs, positionM: row.estimatedPositionM as SensorVector | null, targetM: row.targetM as SensorVector | null, taskId: row.taskId, state: row.state })) }
   }
   finally { camera.close() }
 }

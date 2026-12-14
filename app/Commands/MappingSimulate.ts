@@ -12,6 +12,7 @@ export default defineCommand({
   options: {
     '--scenario <name>': { description: surveyScenarios.join(', '), default: 'nominal' },
     '--seconds <n>': { description: 'Maximum virtual duration, 8..120 integer seconds', default: '100' },
+    '--readout-us <n>': 'Integrate synthetic exposure with first-to-last row delay in microseconds, zero for global shutter',
     '--config <path>': 'Optional bounded survey JSON',
     '--output <directory>': 'New private ODM input directory; reconstruction is separate',
   },
@@ -23,7 +24,9 @@ export default defineCommand({
         try { config = JSON.parse(await readMissionFile(options.config)) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
       }
-      const run = simulateSurvey({ scenario: options.scenario as SurveyScenario, seconds: Number(options.seconds), config })
+      if (options.readoutUs !== undefined && !/^(0|[1-9][0-9]{0,4})$/.test(options.readoutUs)) throw new RangeError('Invalid row readout in microseconds')
+      const readoutUs = options.readoutUs === undefined ? undefined : Number(options.readoutUs)
+      const run = simulateSurvey({ readoutUs, scenario: options.scenario as SurveyScenario, seconds: Number(options.seconds), config })
       const dataset = options.output ? await writeSurveyDataset(options.output, run) : null
       print(JSON.stringify({ status: run.status, reason: run.reason, evidence: run.evidence, physicalFlightEnabled: run.physicalFlightEnabled, boardNeutral: run.boardNeutral, captures: run.captures.length, quality: surveyQuality(run), dataset }, null, 2))
       const expected = ['nominal', 'crosshatch', 'terrain'].includes(options.scenario) ? 'completed' : ['rc-override', 'position-loss', 'imu-loss'].includes(options.scenario) ? 'blocked' : 'aborted'

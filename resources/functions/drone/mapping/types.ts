@@ -55,6 +55,7 @@ export interface SurveyPose {
   attitudePrediction: 'qualified-gyro-hold'
 }
 export interface SurveyCapture {
+  readoutUs?: number
   id: string
   filename: string
   laneId: string
@@ -77,8 +78,7 @@ export interface SurveyCapture {
   ppk: { status: 'unavailable', reason: string }
   gcps: { status: 'unavailable', reason: string }
 }
-export interface SurveyRun {
-  version: 1
+export type SurveyRun = ({ version: 1 } | { version: 2, readoutUs: number }) & {
   evidence: 'owned-mapping-physics-simulation'
   physicalFlightEnabled: false
   collectionOnly: true

@@ -1,3 +1,4 @@
+import { exposureModel, exposurePose, exposureSamples } from './exposure'
 import { surveyTriggerFraction } from './capture-limits'
 import type { RigidBodyState } from '../controls/physics'
 import type { SensorVector } from '../sensors/types'
@@ -17,10 +18,32 @@ export function surveyWorldColour(north: number, east: number): [number, number,
 }
 
 /** Model truth enters pixels here; capture metadata is supplied separately by the owned estimator. */
-export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState): Uint8Array {
+export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState, readoutUs?: number): Uint8Array {
   const camera = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
   const { width, height } = plan.config.calibration.output
   if (width * height > 65536) throw new RangeError('Synthetic raster budget is 65536 pixels')
+  if (readoutUs !== undefined) {
+    const model = exposureModel(plan, readoutUs)
+    const rgba = new Uint8Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      const rowUs = (y / (height - 1) - .5) * model.readoutUs
+      const poses = Array.from({ length: exposureSamples }, (_, i) => {
+        const offsetUs = ((i + .5) / exposureSamples - .5) * model.exposureTimeUs
+        return exposurePose(body, camera.originBodyM, (rowUs + offsetUs) / 1e6)
+      })
+      for (let x = 0; x < width; x++) {
+        const ray = camera.bodyRay([x + .5, y + .5])
+        let red = 0, green = 0, blue = 0
+        for (const pose of poses) {
+          const hit = intersectSurveyRay(plan.config, pose.origin, rotateBodyToNed(pose.attitude, ray))
+          const colour = surveyWorldColour(hit[0], hit[1])
+          red += colour[0]; green += colour[1]; blue += colour[2]
+        }
+        rgba.set([Math.round(red / exposureSamples), Math.round(green / exposureSamples), Math.round(blue / exposureSamples), 255], (y * width + x) * 4)
+      }
+    }
+    return rgba
+  }
   const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
   const origin = body.positionM.map((n, i) => n + lever[i]!) as SensorVector
   const rgba = new Uint8Array(width * height * 4)
@@ -42,8 +65,8 @@ export interface SurveyCamera {
   close: () => void
 }
 /** Mapping adapter preserves the visible-only shutter interface. */
-export function createSurveyCamera(plan: SurveyPlan, fault: 'none' | 'loss' | 'wrong-ack' = 'none'): SurveyCamera {
-  const camera = createModeledCamera(body => ({ rgba: renderSurveyImage(plan, body), thermalCentiKelvin: null }), { fault })
+export function createSurveyCamera(plan: SurveyPlan, fault: 'none' | 'loss' | 'wrong-ack' = 'none', readoutUs?: number): SurveyCamera {
+  const camera = createModeledCamera(body => ({ rgba: renderSurveyImage(plan, body, readoutUs), thermalCentiKelvin: null }), { fault })
   return {
     render: camera.render,
     request: camera.request,

@@ -3,6 +3,8 @@ import type { SurveyScenario } from '../functions/drone/mapping/runtime'
 import type { SurveyPoint, SurveyRun } from '../functions/drone/mapping/types'
 import { simulateSurvey, surveyScenarios } from '../functions/drone/mapping/runtime'
 import { surveyQuality } from '../functions/drone/mapping/quality'
+import { rasterPreviewDataUri } from '../functions/drone/presentation/raster'
+const shutter = state('midpoint')
 const scenario = state<SurveyScenario>('nominal')
 const resultScenario = state<SurveyScenario | null>(null)
 const result = state<SurveyRun | null>(null)
@@ -15,6 +17,10 @@ const rows = derived(() => recording()?.path.slice(0, (validIndex() ? rowIndex()
 const current = derived(() => rows().at(-1) ?? null)
 const captures = derived(() => recording()?.captures.filter(capture => capture.acknowledgedAtMs <= (current()?.atMs ?? -1)) ?? [])
 const latestCapture = derived(() => captures().at(-1) ?? null)
+const photo = derived(() => {
+  const frame = latestCapture()
+  return frame ? rasterPreviewDataUri(frame.width, frame.height, frame.rgba) : ''
+})
 const quality = derived(() => { const run = recording(); return run ? surveyQuality(run) : null })
 const atEnd = derived(() => !!recording() && validIndex() && rowIndex() === recording()!.path.length - 1)
 const transitions = derived(() => rows().filter((row, index, all) => index === 0 || row.state !== all[index - 1]?.state || row.taskId !== all[index - 1]?.taskId).slice(-6))
@@ -36,7 +42,8 @@ function vector(value: number[] | null | undefined) { return value ? value.map(n
 const computation = useTimeout(() => {
   const selected = scenario()
   try {
-    const completed = simulateSurvey({ scenario: selected })
+    const readoutUs = shutter() === 'midpoint' ? undefined : shutter() === 'global' ? 0 : 12000
+    const completed = simulateSurvey({ scenario: selected, readoutUs })
     resultScenario.set(selected)
     result.set(completed)
     void nextTick(() => { if (result() === completed) rowIndex.set(completed.path.length - 1) })
@@ -46,7 +53,7 @@ const computation = useTimeout(() => {
 }, 32)
 computation.stop()
 onDestroy(() => computation.stop())
-effect(() => { scenario(); computation.stop(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) })
+effect(() => { shutter(); scenario(); computation.stop(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) })
 function execute() { result.set(null); resultScenario.set(null); error.set(''); rowIndex.set(0); busy.set(true); computation.start() }
 function clear() { computation.stop(); result.set(null); resultScenario.set(null); busy.set(false); error.set(''); rowIndex.set(0) }
 </script>
@@ -57,6 +64,13 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
     <p class="mt-3 text-emerald-200 text-sm">Synthetic collection only. Reconstruction has not been performed. Physical outputs remain inhibited.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
       <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :value="name">{{ name }}</option></select></div>
+      <div class="min-w-0"><label for="mapping-shutter" class="block mb-2 text-sm">Synthetic shutter</label>
+        <select id="mapping-shutter" x-model="shutter" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
+          <option value="midpoint">Instantaneous midpoint</option>
+          <option value="global">Global exposure</option>
+          <option value="rolling">Rolling exposure, 12 ms scan</option>
+        </select>
+      </div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Recording…' : 'Run survey scenario' }}</button>
       <button type="button" @click="clear()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Clear recording</button>
     </div>
@@ -117,6 +131,8 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
         </div>
         <div :if="latestCapture()" class="mt-7 pt-5 border-neutral-700 border-t">
           <h3 class="font-semibold text-sm">Latest acknowledged exposure</h3>
+          <img :src="photo()" data-mapping-raster alt="Latest acknowledged synthetic survey image" class="block mt-3 h-auto max-w-sm w-full border border-neutral-700 rounded [image-rendering:pixelated]">
+          <p class="mt-3 text-neutral-300 text-sm" data-mapping-shutter>{{ latestCapture()?.readoutUs === undefined ? 'Instantaneous midpoint' : latestCapture()?.readoutUs === 0 ? 'Global exposure' : 'Rolling exposure, 12 ms from top to bottom' }}</p>
           <p class="mt-3 break-all font-mono text-emerald-200 text-xs" data-mapping-photo>{{ latestCapture()?.filename }} / {{ latestCapture()?.laneId }}</p>
           <p class="mt-2 break-all font-mono text-neutral-400 text-xs">{{ latestCapture()?.width }} × {{ latestCapture()?.height }} pixels / {{ latestCapture()?.exposureTimeUs }} µs exposure</p>
           <p class="mt-2 break-words font-mono text-neutral-400 text-xs">Exposure: {{ latestCapture()?.capturedAtMs }} ms. Ack: {{ latestCapture()?.acknowledgedAtMs }} ms. Clock uncertainty: {{ latestCapture()?.clockUncertaintyMs }} ms.</p>
