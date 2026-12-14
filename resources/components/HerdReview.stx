@@ -4,6 +4,14 @@ import { herdDownload, markHerdPoint, openHerdView, releaseHerdFile } from '../f
 
 const sheet = state<HerdSheet | null>(null)
 const marks = state<HerdMark[]>([])
+const markers = derived(() => {
+  const current = sheet()
+  if (!current) return []
+  return marks().map(point => ({
+    x: (point.x + 0.5) * 1000 / current.width,
+    y: (point.y + 0.5) * 1000 / current.height,
+  }))
+})
 const image = state('')
 const download = state('')
 const error = state('')
@@ -88,7 +96,7 @@ function prepare(event: Event) {
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'">
           <img id="herd-photo" :src="image()" @click="mark($event)" alt="Registered pasture view for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-            <circle :for="point in marks()" :cx="(point.x + 0.5) * 1000 / sheet()?.width" :cy="(point.y + 0.5) * 1000 / sheet()?.height" r="11" fill="#5eead4" stroke="#042f2e" stroke-width="4" />
+            <circle :for="point in markers()" :cx="point.x" :cy="point.y" r="11" fill="#5eead4" stroke="#042f2e" stroke-width="4" />
           </svg>
         </div>
       </div>

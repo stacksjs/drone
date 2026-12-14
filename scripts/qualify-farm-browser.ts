@@ -102,11 +102,16 @@ try {
     assert.deepEqual(JSON.parse(result.stdout).comparison.scores, { matched: 4, missed: 1, falsePositives: 1, precision: 0.8, recall: 0.8 })
     await press('Undo last')
     await waitForText('[data-herd-total]', '4 marked')
+    assert.equal(await cdp.evaluate('document.querySelectorAll("svg circle[cx]").length'), 4)
     assert.equal(await visibleText('[data-herd-download]'), null)
     await press('Clear review')
     await press('Discard this count')
     await openPhoto(readFileSync(path, 'utf8'))
     await waitForText('[data-herd-total]', '5 marked')
+    const saved = JSON.parse(readFileSync(path, 'utf8')).marks as { x: number, y: number }[]
+    assert.deepEqual(await cdp.evaluate(`Array.from(document.querySelectorAll('svg circle[cx]'), marker => [
+      Number(marker.getAttribute('cx')), Number(marker.getAttribute('cy'))
+    ])`), saved.map(({ x, y }) => [(x + 0.5) * 1000 / 640, (y + 0.5) * 1000 / 400]))
     await checkPage()
     console.log('PASS offline herd marks, wrong image refusal, downloaded reference through Buddy, undo and resume')
   }
