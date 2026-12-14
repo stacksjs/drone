@@ -91,6 +91,24 @@ try {
   assert.equal(canopy.mapSha256, hash(canopyA))
   assert.equal(canopy.mapSha256, hash(canopyB))
   assert.equal(canopy.prescriptionCreated, false)
+  for (const name of ['complete', 'occluded']) {
+    const herdArgs = ['farming:herd', example('herd/block.json'), example('herd/' + name + '.json'), '1796631300000']
+    const a = join(root, 'source-herd-' + name), b = join(root, 'compiled-herd-' + name)
+    const full = name === 'complete'
+    const screen = runExpecting(full ? 0 : 2, false, ...herdArgs, a)
+    assert.deepEqual(runExpecting(full ? 0 : 2, true, ...herdArgs, b), screen)
+    assert.equal(screen.candidateCount, full ? 5 : 2)
+    assert.equal(screen.overlapCells, 160)
+    assert.equal(screen.differenceFromExpected, full ? 0 : null)
+    assert.equal(screen.unseenCells, full ? 0 : 18)
+    assert.equal(screen.physicalAnimalVerified, false)
+    for (const folder of [a, b]) {
+      assert.equal(screen.manifestSha256, hash(join(folder, 'manifest.json')))
+      const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+      assert.equal(manifest.files.length, 4)
+      for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+    }
+  }
   const fenceArgs = ['farming:fence', example('fence/route.json'), example('fence/prior.json'), example('fence/today.json'), '1796631300000']
   const fenceA = join(root, 'source-fence'), fenceB = join(root, 'compiled-fence')
   const review = example('fence/review.json')

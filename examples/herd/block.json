@@ -1,0 +1,28 @@
+{
+  "profile": "herd-thermal-v1",
+  "source": "synthetic",
+  "blockId": "north-pasture",
+  "revision": "rev-03",
+  "herdId": "mob-a",
+  "herdRevision": "rev-17",
+  "expectedHead": 5,
+  "validFromMs": 1796600000000,
+  "validUntilMs": 1796700000000,
+  "crs": "EPSG:32611",
+  "westMm": 500000000,
+  "northMm": 4100000000,
+  "cellMm": 500,
+  "width": 32,
+  "height": 20,
+  "thresholdCk": 30300,
+  "minCells": 3,
+  "maxCells": 8,
+  "maxAgeMs": 120000,
+  "maxSkewMs": 100,
+  "maxSpeedMmPerS": 2000,
+  "isolationCells": 4,
+  "tiles": [
+    { "tileId": "west", "x": 0, "y": 0, "width": 20, "height": 20 },
+    { "tileId": "east", "x": 12, "y": 0, "width": 20, "height": 20 }
+  ]
+}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { id, int, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
 export const fenceByteLimit = 4 * 1024 * 1024
@@ -7,19 +8,6 @@ function invalid(): never { throw new TypeError('Invalid fence evidence') }
 function parse(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > fenceByteLimit) invalid()
   return JSON.parse(text) as unknown
-}
-function record(value: unknown, names: string) {
-  const keys = names.split(' ')
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || keys.some(k => !Object.hasOwn(value, k))) invalid()
-  return value as Record<string, unknown>
-}
-function id(value: unknown) {
-  if (typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(value)) invalid()
-  return value
-}
-function int(value: unknown, low: number, high: number) {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < low || value > high) invalid()
-  return value
 }
 function point(value: unknown) {
   if (!Array.isArray(value) || value.length !== 2) invalid()

@@ -155,6 +155,9 @@ areas to check on foot. Irrigation decisions require field measurements.
 For harvest scouting, [review dated zone samples](docs/open-farming.md#review-harvest-moisture-by-zone)
 with `farming:harvest` and export a survey for independent ground checks.
 
+Screen [overlapping thermal pasture images](docs/agriculture.md#review-overlapping-thermal-pasture-images)
+with `farming:herd` to locate heat signatures for ground checks.
+
 Compare registered fence images with `farming:fence` to [inspect changes and missing coverage](docs/open-farming.md#inspect-a-fence-between-patrols)
 along a fixed route.
 

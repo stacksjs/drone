@@ -1,0 +1,24 @@
+import { defineCommand } from '@stacksjs/cli'
+import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { herdByteLimit } from '../../resources/functions/drone/agriculture/herd'
+import { writeHerdReview } from '../../resources/functions/drone/agriculture/herd-export'
+import { readMissionFile } from '../../resources/functions/drone/missions/files'
+
+export default defineCommand({
+  name: 'farming:herd <block> <patrol> <asOfMs> <directory>',
+  description: 'Screen a registered thermal snapshot for overlapping pasture heat signatures',
+  async handle(_options, block, patrol, asOfMs, directory) {
+    try {
+      if (!/^(0|[1-9][0-9]{0,15})$/.test(asOfMs)) throw new TypeError('Invalid assessment time')
+      const read = (path: string) => readMissionFile(path, { maxBytes: herdByteLimit, preserveBom: true })
+      const result = await writeHerdReview(directory, await read(block), await read(patrol), Number(asOfMs))
+      await printAsync(JSON.stringify(result))
+      process.exitCode = result.status === 'screened' ? 0 : 2
+    }
+    catch {
+      process.exitCode = 1
+      try { await printErrorAsync('Herd screening unavailable. Check the block revision, capture evidence, time and destination.') }
+      catch { /* Keep a failure status when diagnostics cannot be written. */ }
+    }
+  },
+})

@@ -122,6 +122,94 @@ when adding another declaration. `agriculture:process --observations <path>` als
 those declarations when reprocessing a recording; output is always a new private dataset. Workspace observations
 remain in the analysis session; the CLI retains them on disk.
 
+## Review overlapping thermal pasture images
+
+Use `farming:herd` to locate warm patches on a registered block grid and
+prioritize ground checks. This is a single thermal snapshot. It does not
+track moving animals between patrols. [Research on aerial cattle counts](https://pubmed.ncbi.nlm.nih.gov/32290316/)
+identifies clustering, background contrast and overlap as practical problems.
+Our threshold and area filter is an unvalidated screening method. Warm soil
+may resemble an animal, a cluster may have the area of one animal, and a
+cool or hidden animal can go undetected. Never infer health, identity or a
+missing animal from this report.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/complete"
+./buddy farming:herd examples/herd/block.json examples/herd/occluded.json 1796631300000 "$trial/occluded"
+```
+
+Open each private `inspection.svg` and `report.json`. Both examples have
+two 20 by 20 views sharing 160 cells. The first shows five candidate heat
+signatures and exits 0. The second exits 2 with two candidates, a 13-cell
+cluster and a partial patch beside 18 masked cells. The missing support
+prevents a count comparison. Exit 1 means invalid input or failed delivery.
+The standalone command uses `drone` in place of `./buddy`. Keep the printed
+manifest digest separately from the new bundle, which includes both original
+inputs. Use an operator-controlled private parent for the output directory.
+
+### Preparing the inputs
+
+- Freeze [the block](../examples/herd/block.json) before processing. Set
+  source to `synthetic`, `benchmark` or `field`. Record the block and herd
+  revisions, expected head count and validity window. Times are Unix
+  milliseconds. Each JSON input is limited to 8 MiB. Use opaque lowercase
+  IDs of up to 64 letters, digits or hyphens starting with a letter.
+- Use WGS84 UTM millimetres. West and north mark the outer top-left corner.
+  Columns increase east, rows south, with square cells. Each tile is a
+  rectangle starting at zero-based column x and row y. Up to 64 planned
+  tiles can cover a block of up to 262,144 cells with at most 1,048,576
+  input pixels total. Retain the original sensor frames, alignment reports
+  and calibrations privately by ID. Registration onto this grid and conversion
+  to apparent temperature are upstream responsibilities.
+- In [the patrol](../examples/herd/complete.json), use the SHA-256 of the
+  exact block file bytes. Supply one capture per available tile. Omit absent
+  views. Encode row-major unsigned 16-bit little-endian centikelvin values
+  followed by one byte per pixel (1 usable, 0 masked) in standard padded
+  Base64. Valid samples range from 15,000 through 50,000 cK. Each capture
+  digest hashes the UTF-8 bytes of this compact JSON array. The last item
+  is the lowercase hexadecimal SHA-256 of the decoded bytes.
+
+  ```ts
+  JSON.stringify([blockSha256, visitId, tileId, captureId, calibrationId, alignmentId,
+    capturedAtMs, clockBoundMs, errorCk, positionBoundMm, pixelSha256])
+  ```
+
+- Set temperature, area, time, registration, motion and isolation limits with
+  the grower and calibration records. The sample values are illustrative.
+  Mask occlusions. The command rejects future or stale views using the full
+  declared clock interval and ignores fully masked and constant images.
+  The remaining views must fit the maximum skew. The largest registration
+  bound plus maximum possible motion across the time window must stay below
+  half a cell. An ordinary sequential flyover can exceed this budget.
+  Digests check consistency. They cannot authenticate the source or bounds.
+
+### Reading the evidence
+
+A pixel is warm when its lower temperature bound reaches the threshold
+and cool when its upper bound is strictly below it. All usable observations
+of the same cell must agree. Grid values are 0 for unseen, 1 cool, 2 warm,
+3 conflicting, and 4 through 7 uncertain. The map uses grey for unseen and
+amber for uncertainty or conflict. A mask in one frame does not erase a
+valid observation in another.
+
+Eight-connected warm cells form one patch even across tile boundaries.
+The report lists each patch's contributing capture IDs, cell count,
+projected centroid and bounds with exclusive right and bottom edges.
+Dashed boxes mark groups touching unknown coverage or the block edge,
+or falling outside the declared size range. Solid boxes suggest checking
+isolation only if the entire bounding box expanded by `isolationCells`
+in all directions is inside the grid and every other cell there is cool.
+
+The candidate count minus expected head count is available only with
+complete current support, no unresolved groups and a valid herd record.
+A zero difference can hide compensating errors. Compare every candidate
+and an independent manual count on the same block at the same time.
+Record missed animals, false positives, unknown area and follow-up time.
+Keep the [livestock trial](https://github.com/theopenfarm/openfarm.ing/issues/12)
+open for field measurements and authenticated review.
+
 ## Evidence, export and remaining acceptance
 
 Recordings are bounded unsigned simulation artifacts: 64 captures, 65,536 pixels each, 64 MiB raw,
