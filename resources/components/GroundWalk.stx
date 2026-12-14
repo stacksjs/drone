@@ -1,7 +1,11 @@
 <script client>
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
 import { groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
+import { plantCount } from '../functions/drone/agriculture/scouting-input'
 
+const plants = state('')
+const pests = state('')
+const draft = derived(() => !!plants() || !!pests())
 const walk = state<GroundWalk | null>(null)
 const index = state(0)
 const query = state('')
@@ -17,6 +21,7 @@ function release() {
   fileUrl.set('')
 }
 function selectSite(position: number) {
+  if (draft()) { message.set('Record or discard the count before changing sites.'); return }
   if (!walk()?.sites[position]) return
   index.set(position)
   query.set('')
@@ -39,6 +44,8 @@ function next() {
 function clear() {
   generation++
   release()
+  plants.set('')
+  pests.set('')
   walk.set(null)
   index.set(0)
   query.set('')
@@ -58,7 +65,26 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
   const current = walk()
   if (!current || !site() || query().trim()) return
   if (key !== 'finding' && site()?.task !== 'Pest inspection') return
+  if (key === 'finding' && site()?.count && finding !== site()?.finding) {
+    message.set('Remove the count before changing the pest finding.')
+    return
+  }
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
+}
+function discardCount() {
+  plants.set('')
+  pests.set('')
+  message.set('')
+}
+function saveCount(remove: boolean) {
+  const current = walk(), selected = site()
+  if (!current || selected?.task !== 'Pest inspection' || query().trim()) return
+  try {
+    const count = remove ? null : plantCount(plants(), pests(), selected.finding)
+    show({ ...current, detailed: true, counted: true, sites: current.sites.map((s, i) => i === index() ? { ...s, count } : s) })
+    discardCount()
+  }
+  catch { message.set('Enter 1 to 99999 plants and 0 to 999999 pests as whole numbers. Choose Present for a positive count or Absent for zero.') }
 }
 async function loadFiles(event: Event) {
   const input = event.target as HTMLInputElement
@@ -126,13 +152,28 @@ onDestroy(() => { generation++; release() })
             <button type="button" :disabled="!!query().trim()" @click="mark('unchecked', 'damage')" class="px-3 py-3 border border-neutral-600 rounded">Reset damage</button>
           </div>
         </div>
+        <div :if="site()?.task === 'Pest inspection'" class="mt-5">
+          <p class="font-semibold">Count the agreed pest on whole plants</p>
+          <p data-ground-count role="status" class="text-emerald-200">{{ site()?.count ? site()?.count?.pests + ' pests on ' + site()?.count?.plants + ' plants' : 'No count recorded' }}</p>
+          <p class="mt-1 text-sm">Optional. Mark presence first. Only enter zero if you checked every plant in your sample and found none.</p>
+          <div class="grid gap-3 grid-cols-2 mt-3">
+            <label>Plants checked<input id="ground-plants" x-model="plants" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>Pests found<input id="ground-pests" x-model="pests" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          </div>
+          <div :if="draft()" class="mt-2">
+            <button type="button" :disabled="!!query().trim()" @click="saveCount(false)" class="px-3 py-3 border border-neutral-600 rounded">Record count</button>
+            <button type="button" @click="discardCount()" class="px-3 py-3 underline">Discard entry</button>
+          </div>
+          <button :if="site()?.count && !draft()" type="button" @click="saveCount(true)" class="py-3 underline">Remove count</button>
+        </div>
         <button type="button" @click="next()" class="mt-3 py-3 text-emerald-200 underline">Next unchecked site</button>
       </div>
     </div>
     <p :if="message()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
-      <a :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download checks</a>
+      <p :if="draft()" class="mt-2 text-amber-200">Record or discard the count to download.</p>
+      <a :if="!draft()" :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download checks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="ml-3 py-3 text-sm underline">Clear walk</button>
       <div :if="confirmClear()" class="mt-3">
         <button type="button" @click="clear()" class="py-3 text-amber-200 underline">Discard this walk</button>

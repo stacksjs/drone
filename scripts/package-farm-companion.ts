@@ -28,7 +28,7 @@ const files = [
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
-  'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-scouting.csv',
+  'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
   'examples/canopy/soil-plan.json', 'examples/canopy/soil-checks.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
@@ -169,14 +169,15 @@ try {
     const path = join(source, 'manifest.json')
     assert.equal(sha(path), browserDigest)
     const manifest = JSON.parse(readFileSync(path, 'utf8'))
-    assert.equal(manifest.profile, 'browser-rehearsal-v1')
+    assert.equal(manifest.profile, 'browser-rehearsal-v2')
     assert.equal(manifest.revision, revision)
     assert.equal(manifest.synthetic, true)
     assert.equal(manifest.participantVerified, false)
     const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v1', 'grower-water-v1']
     const answers = ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json']
     const required = new Set([...profiles.flatMap(name => [name + '.json', 'expected/' + name + '.json']),
-      ...answers.map(name => 'returns/' + name), 'expected/paired.json', 'expected/swapped.json'])
+      ...answers.map(name => 'returns/' + name), 'expected/paired.json', 'expected/swapped.json',
+      'plant-counts.csv', 'expected/plant-counts.json'])
     const replay = join(root, 'browser-replay')
     for (const file of manifest.files) {
       assert(required.delete(file.path))
@@ -197,6 +198,10 @@ try {
       assert.equal(trial.participantVerified, false)
       assert.equal(trial.fieldAcceptanceVerified, false)
     }
+    const counts = run('./drone', ['farming:compare', join(root, 'review-kit/pests/survey.csv'), join(replay, 'plant-counts.csv')], installed)
+    assert.equal(counts, expected('plant-counts'))
+    assert.deepEqual(JSON.parse(counts).counts.clear, { sites: 1, plants: 5, pests: 12, pestsPerPlant: 2.4 })
+    assert.deepEqual(JSON.parse(counts).counts.flagged, { sites: 1, plants: 8, pests: 0, pestsPerPlant: 0 })
     const returns = join(replay, 'returns')
     const args = ['farming:trial', join(replay, 'grower-ground-v1.json'), '--kit', join(root, 'practice'), '--returns', returns]
     const paired = run('./drone', args, installed)

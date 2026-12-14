@@ -377,7 +377,10 @@ bun scripts/package-farm-companion.ts "$revision" "$receipt" "$output" "$rehears
 
 The test compares four downloaded observer reports through the installed
 CLI against the source command's exact output. It regenerates the blind
-kit, checks all five field downloads together, then replaces the deep
+kit and checks all five field downloads together. A separate count
+worksheet must reproduce 12 pests on five plants at a clear site
+and zero on eight at a flagged site against the installed review kit.
+The test then replaces the deep
 reading with the shallow file in a private copy and requires exit 2.
 The build receipt includes `browserDigest` only for this check. The
 rehearsal directory stays outside the transfer. This exercise cannot

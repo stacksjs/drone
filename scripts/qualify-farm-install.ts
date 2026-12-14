@@ -463,6 +463,12 @@ try {
   assert.equal(grouped.byWeeds.present.misses, 1)
   assert.equal(grouped.byDamage.present.falseAlarms, 1)
   assert.equal(grouped.byWeeds.unchecked.unknownCoverage, 1)
+  const countArgs = ['farming:compare', survey, example('farming-pest-counts.csv')]
+  const counted = run(true, ...countArgs)
+  assert.deepEqual(run(false, ...countArgs), counted)
+  assert.equal(counted.counts.clear.pestsPerPlant, 1.2)
+  assert.equal(counted.counts.flagged.pestsPerPlant, null)
+  assert.equal(counted.counts.unknown.plants, 4)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
     binarySha256: hash(binary), source, compiled, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,

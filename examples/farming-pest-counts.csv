@@ -1,0 +1,8 @@
+pest-counts-v3,f6d79ab1864c362d2925776764255368d58af607cb8b709f134513452b11922a
+sample,reference,weeds,damage,plants,pests
+plot-03,absent,present,unchecked,8,0
+plot-04,absent,absent,present,,
+plot-02,present,present,absent,2,12
+plot-01,present,absent,present,,
+plot-05,present,unchecked,present,4,3
+plot-06,unchecked,unchecked,unchecked,,

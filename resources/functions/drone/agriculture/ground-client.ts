@@ -1,5 +1,5 @@
 import { utmPoint } from '../mapping/utm'
-import { invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, scoutingByteLimit, sources } from './scouting-input'
+import { invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, pestCountColumns, plantCount, scoutingByteLimit, sources } from './scouting-input'
 
 export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
@@ -54,7 +54,7 @@ export async function openGroundWalk(files: File[]) {
 }
 
 export function groundWalk(csv: string, locations: string) {
-  const { surveySha256, truth, context } = parseChecks(csv)
+  const { surveySha256, truth, context, counts } = parseChecks(csv)
   const collection = fields(JSON.parse(locations), 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
@@ -68,24 +68,37 @@ export function groundWalk(csv: string, locations: string) {
     if (!finding || props.sample !== sample || props.surveySha256 !== surveySha256 || typeof props.source !== 'string') invalid()
     truth.delete(sample)
     const { weeds, damage } = context?.get(sample) ?? { weeds: 'unchecked', damage: 'unchecked' } as const
-    return { sample, finding, weeds, damage, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
+    return { sample, finding, weeds, damage, count: counts?.get(sample) ?? null, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
   })
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
   const crop = sites[0]!.task === 'Pest inspection'
   if (context && !crop) invalid()
-  const walk = { surveySha256, sites, detailed: !!context }
+  const walk = { surveySha256, sites, detailed: !!context, counted: !!counts }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
   if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
   if (crop && serializeGround({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
+  const longest = ',present,unchecked,unchecked,99999,999999\n'.length
+  const header = ['pest-counts-v3,' + surveySha256, pestCountColumns, ''].join('\n')
+  if (crop && header.length + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
   return walk
 }
 
-export function serializeGround(walk: { surveySha256: string, detailed: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding }[] }, blank = false) {
-  const detailed = walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
+export function serializeGround(walk: { surveySha256: string, detailed: boolean, counted?: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, count?: ReturnType<typeof plantCount> | null }[] }, blank = false) {
+  const counted = walk.counted || walk.sites.some(s => s.count)
+  const detailed = counted || walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
   const rows = walk.sites.map(site => {
     const values = detailed ? [site.finding, site.weeds, site.damage] : [site.finding]
-    return [site.sample, ...values.map(v => blank ? 'unchecked' : v)].join(',')
+    const row = [site.sample, ...values.map(v => blank ? 'unchecked' : v)]
+    if (counted) {
+      if (site.count && !blank) {
+        const { plants, pests } = plantCount(String(site.count.plants), String(site.count.pests), site.finding)
+        row.push(String(plants), String(pests))
+      }
+      else row.push('', '')
+    }
+    return row.join(',')
   }).sort()
+  if (counted) return ['pest-counts-v3,' + walk.surveySha256, pestCountColumns, ...rows, ''].join('\n')
   const prefix = detailed ? 'pest-checks-v2,' : 'checks-v1,'
   return [prefix + walk.surveySha256, detailed ? pestChecksColumns : 'sample,reference', ...rows, ''].join('\n')
 }

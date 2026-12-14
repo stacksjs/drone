@@ -19,7 +19,7 @@ export function scoutingWorksheet(survey: string) {
 /** Compare a frozen scouting roster with an independent check of the same sample units. */
 export function compareScouting(survey: string, checks: string) {
   const { source, task, surveySha256, observations } = parseSurvey(survey, digest(survey))
-  const { surveySha256: expected, truth, context } = parseChecks(checks)
+  const { surveySha256: expected, truth, context, counts } = parseChecks(checks)
   if (expected !== surveySha256) invalid()
   const totals = countScouting(observations, truth)
   const shared = {
@@ -35,5 +35,20 @@ export function compareScouting(survey: string, checks: string) {
     }
     return { present: group('present'), absent: group('absent'), unchecked: group('unchecked') }
   }
-  return { version: 2, ...shared, byWeeds: groupBy('weeds'), byDamage: groupBy('damage') }
+  const grouped = { ...shared, byWeeds: groupBy('weeds'), byDamage: groupBy('damage') }
+  if (!counts) return { version: 2, ...grouped }
+  function counted(prediction: 'flagged' | 'clear' | 'unknown') {
+    let sites = 0, plants = 0, pests = 0
+    for (const [id, count] of counts!) {
+      if (observations.get(id) !== prediction) continue
+      sites++
+      plants += count.plants
+      pests += count.pests
+    }
+    return { sites, plants, pests, pestsPerPlant: plants ? pests / plants : null }
+  }
+  return { version: 3, ...grouped, counts: {
+    uncountedSites: observations.size - counts.size,
+    flagged: counted('flagged'), clear: counted('clear'), unknown: counted('unknown'),
+  } }
 }

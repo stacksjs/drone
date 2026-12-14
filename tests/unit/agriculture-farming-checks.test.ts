@@ -198,3 +198,23 @@ test('ten thousand detailed checks fit without relaxing the survey or original w
   expect(() => compareScouting(survey, checks + 'one-more,unchecked,unchecked,unchecked\n')).toThrow()
   expect(() => compareScouting(survey, checks.padEnd(524289, ' '))).toThrow()
 })
+
+test('plant counts pool sampling effort and keep unknown coverage separate', () => {
+  const csv = readFileSync('examples/farming-pest-counts.csv', 'utf8')
+  const result = compareScouting(source, csv)
+  if (!('counts' in result)) throw new Error('Missing count report')
+  expect(result.version).toBe(3)
+  expect(result.counts).toEqual({
+    uncountedSites: 3,
+    clear: { sites: 2, plants: 10, pests: 12, pestsPerPlant: 1.2 },
+    flagged: { sites: 0, plants: 0, pests: 0, pestsPerPlant: null },
+    unknown: { sites: 1, plants: 4, pests: 3, pestsPerPlant: 0.75 },
+  })
+  expect(result.misses).toBe(1)
+  expect(JSON.stringify(result)).not.toContain('plot-')
+  for (const value of ['0,2', ',2', '2,', '2,0', '02,3', '1,01', '-2,1', '2,1.5', '2,1e2', '100000,2', '2,1000000'])
+    expect(() => compareScouting(source, csv.replace(',2,12', ',' + value))).toThrow()
+  for (const bad of [csv.replace(',8,0', ',8,1'), csv.replace('unchecked,,', 'unchecked,2,0'),
+    csv.replace('plants,pests', 'pests,plants'), csv.replace('pest-counts-v3', 'pest-checks-v2')])
+    expect(() => compareScouting(source, bad)).toThrow()
+})

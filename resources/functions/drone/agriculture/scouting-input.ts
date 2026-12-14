@@ -33,26 +33,37 @@ export const pestChecksLimit = 512 * 1024
 export const pestChecksColumns = 'sample,reference,weeds,damage'
 export type Reference = typeof references[number]
 
+export const pestCountColumns = pestChecksColumns + ',plants,pests'
+
+export function plantCount(plants: string, pests: string, finding: Reference) {
+  if (!/^[1-9][0-9]{0,4}$/.test(plants) || !/^(0|[1-9][0-9]{0,5})$/.test(pests)
+    || finding !== (pests === '0' ? 'absent' : 'present')) invalid()
+  return { plants: Number(plants), pests: Number(pests) }
+}
+
 export function parseChecks(text: string) {
   const rows = lines(text, pestChecksLimit)
-  const header = /^(checks-v1|pest-checks-v2),([0-9a-f]{64})$/.exec(rows[0]!)
+  const header = /^(checks-v1|pest-checks-v2|pest-counts-v3),([0-9a-f]{64})$/.exec(rows[0]!)
   if (!header) invalid()
   const surveySha256 = header[2]!
   if (header[1] === 'checks-v1') {
     if (text.length > scoutingByteLimit) invalid()
-    return { surveySha256, truth: samples(rows, 'sample,reference', references), context: null }
+    return { surveySha256, truth: samples(rows, 'sample,reference', references), context: null, counts: null }
   }
-  if (rows[1] !== pestChecksColumns) invalid()
+  const counts = header[1] === 'pest-counts-v3' ? new Map<string, ReturnType<typeof plantCount>>() : null
+  if (rows[1] !== (counts ? pestCountColumns : pestChecksColumns)) invalid()
   const context = new Map<string, { weeds: Reference, damage: Reference }>()
   const truth = new Map<string, Reference>()
   for (const row of rows.slice(2)) {
     const parts = row.split(',')
     const id = parts[0]
-    if (parts.length !== 4 || !id || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || truth.has(id)) invalid()
-    truth.set(id, label(parts[1], references))
+    if (parts.length !== (counts ? 6 : 4) || !id || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || truth.has(id)) invalid()
+    const finding = label(parts[1], references)
+    truth.set(id, finding)
+    if (counts && (parts[4] || parts[5])) counts.set(id, plantCount(parts[4]!, parts[5]!, finding))
     context.set(id, { weeds: label(parts[2], references), damage: label(parts[3], references) })
   }
-  return { surveySha256, truth, context }
+  return { surveySha256, truth, context, counts }
 }
 
 export function parseSurvey(survey: string, surveySha256: string) {

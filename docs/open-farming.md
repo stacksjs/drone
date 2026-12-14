@@ -1112,9 +1112,9 @@ Inspect the agreed pest first. Record weeds and visible crop damage
 separately, even if the pest was absent. Leave any uncertain observation
 unchecked. Resetting one answer leaves the other two in place.
 Progress and **Next unchecked site** follow the pest answer alone.
-Keep pest counts and the agreed field protocol in the private trial log.
+Keep the agreed pest, stage, inspection method and sampling plan in the private trial log.
 
-Recording either extra observation changes the phone download to
+Without plant counts, recording either extra observation changes the phone download to
 [`pest-checks-v2`](../examples/farming-pest-checks.csv). It preserves the
 survey digest and adds `weeds` and `damage` after `sample,reference`.
 All three answers use the same labels. The extended CSV allows 512 KiB
@@ -1136,6 +1136,34 @@ and false alarms with checked flagged sites in each group. A group with
 no checks provides no evidence about errors. Differences between groups
 cannot establish the cause of a missed pest or damaged crop.
 
+
+### Count one pest across whole plants
+
+Choose a single pest and a consistent whole-plant inspection method
+before opening `/ground`. At each sampled location, mark **Present** or
+**Absent**. Enter the number of plants checked (1 to 99999) and the total
+pests found (0 to 999999) and tap **Record count**. Use whole numbers
+without leading zeros. A zero requires an absent finding. When a count
+is uncertain or the method uses traps or individual leaves, leave both
+boxes empty. Presence alone is still useful.
+
+Download after each stop. To change the finding, first remove its count.
+Reopen the downloaded worksheet with the original map to continue.
+The [count worksheet](../examples/farming-pest-counts.csv) uses
+`pest-counts-v3` and adds `plants,pests` to the weed and damage columns.
+The operator can inspect these numbers at each point on `/scouting`.
+
+```sh
+./buddy farming:compare examples/farming-scouting.csv examples/farming-pest-counts.csv
+```
+
+The example has 12 pests on two plants and zero on eight at clear sites.
+The pooled rate is 12 divided by 10, or 1.2 pests per inspected plant.
+Flagged sites have no recorded counts, so their rate is null. The four
+plants under unknown coverage stay separate. Three sites have no count,
+including two with a presence or absence finding. The CLI reports group
+totals without locations. These sample rates cannot establish a field
+population, identify insects from the air or set a treatment threshold.
 
 ## Verify a retained synthetic collection
 
