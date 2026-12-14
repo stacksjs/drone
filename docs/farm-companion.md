@@ -446,6 +446,10 @@ For an independent rehearsal, use the same issued files and a fresh destination 
    milliseconds with `--as-of`. Leave unsampled depths absent. Unexpected files and mismatched
    worksheets invalidate the review. Keep locations, returns and results off public issue trackers.
 
+After collection, the operator can also review the original plan and depth files in
+[the irrigation map](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#inspect-a-soil-walk-on-the-irrigation-map).
+This optional page requires the source frontend. The standalone CLI includes the same calculation.
+
 ## Rehearse a blind soil comparison
 
 From the installed directory, use these synthetic files for the

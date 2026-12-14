@@ -1,0 +1,63 @@
+import { canopyByteLimit, invalid } from './canopy-input'
+import { assessRoots, rootInputs } from './root-input'
+
+async function digest(text: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function read(file: File, limit: number) {
+  if (!file.size || file.size > limit) invalid()
+  const bytes = await file.arrayBuffer()
+  if (bytes.byteLength !== file.size) invalid()
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+}
+
+const labels: Record<string, string> = {
+  'review-irrigation': 'Review irrigation', 'below-trigger': 'Below threshold', recheck: 'Recheck', unavailable: 'Unavailable',
+}
+const fills: Record<string, string> = {
+  'review-irrigation': '#9f3546', 'below-trigger': '#255982', recheck: '#81511b', unavailable: '#414148',
+}
+
+export async function irrigationReview(files: File[], utc: string) {
+  const asOf = Date.parse(utc)
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(utc)
+    || new Date(asOf).toISOString() !== utc.replace('Z', '.000Z') || !files.length || files.length > 13) invalid()
+  const source = files.find(file => file.name === 'plan.json')
+  if (!source || files.filter(file => file.name === 'plan.json').length !== 1) invalid()
+  const text = await read(source, 65536)
+  const inputs = rootInputs(text, await digest(text))
+  const plan = inputs.bind(await Promise.all(inputs.visits.map(digest)))
+  const checks = new Map<number, string>()
+  for (const file of files) {
+    if (file === source) continue
+    const depth = plan.layers.find(layer => file.name === layer.sheet.depthMm + '.json')?.sheet.depthMm
+    if (!depth || checks.has(depth)) invalid()
+    checks.set(depth, await read(file, canopyByteLimit))
+  }
+  const { comparison, readings } = assessRoots(plan, checks, asOf)
+  const { grid, evidence, visitId, crop, stage, crs, soilId } = plan
+  const size = 288 / Math.max(grid.width, grid.height)
+  const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
+  const sites = comparison.sites.map(site => ({
+    ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
+    x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,
+    number: size >= 12 + String(site.index).length * 8 ? String(site.index) : '',
+    range: site.interval ? site.interval.lowMm + ' to ' + site.interval.highMm + ' mm' : 'Unavailable',
+    reasonsText: site.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
+    layers: plan.layers.map(({ sheet }, i) => {
+      const reading = readings[i]!.get(site.index)
+      return {
+        depth: sheet.depthMm, value: reading ? reading.waterPpm / 10000 + '% ± ' + reading.errorPpm / 10000 + ' pp' : 'Missing',
+        time: reading ? new Date(reading.measuredAtMs).toISOString() + ' ± ' + reading.clockBoundMs + ' ms' : '',
+        location: reading ? reading.eastM + ' E / ' + reading.northM + ' N ± ' + reading.positionBoundM + ' m' : '',
+        source: reading ? reading.readingId + ' / ' + reading.probeId + ' / ' + reading.calibrationId : '',
+      }
+    }),
+  }))
+  return { comparison, evidence, visitId, crop, stage, crs, soilId, size, left, top, sites, cellSizeM: grid.cellSizeM,
+    width: grid.width * size, height: grid.height * size, utc }
+}
+
+export type IrrigationReview = Awaited<ReturnType<typeof irrigationReview>>

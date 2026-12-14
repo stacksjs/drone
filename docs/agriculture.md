@@ -736,6 +736,31 @@ where the introductory bullets give 0.70 and 0.10. The table reproduces the publ
 totals of 3.12 inches available, 1.56 inches at the example trigger and 1.08 inches depleted.
 The example threshold is specific to the exercise.
 
+### Inspect a soil walk on the irrigation map
+
+After the scout returns, open **Irrigation review** from Field observations
+at `/irrigation` on the source frontend. Use HTTPS or localhost. Load the
+page before disconnecting and keep the tab open. Keep the plan and this
+page separate from the blind collection exercise.
+
+1. Enter the assessment time in UTC. For the synthetic example use
+   `2026-12-07T11:05:00Z`, equivalent to `1796641500000` milliseconds.
+2. Select the original `plan.json` and all available depth files together.
+   For the example, select `examples/roots/plan.json` and both files in
+   `examples/roots/checks`. If the file picker needs one directory, copy
+   those three files unchanged to a new private folder. The CLI checks
+   directory must still contain only the depth files.
+3. Tap a site or use **Inspect a sampling site** to see the coordinates,
+   depth readings, clock and position bounds and instrument IDs. The map
+   is north up. Blank areas have no planned sampling sites.
+4. In the synthetic example, cell 0 needs review and cell 1 is below the
+   threshold. Cell 2 spans 48 to 60 mm around the 54 mm threshold. Cell 3
+   lacks a 450 mm reading. Keep both unresolved. A review flag does not
+   authorize watering or specify a dose.
+5. Change the time or choose **Clear irrigation review** to discard the
+   display. The browser calculates in memory. Use the CLI above to retain
+   the private evidence and export the point map.
+
 ### Follow up a reported irrigation fault
 
 Run the first survey and take its inspection points on a field walk.

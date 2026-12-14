@@ -94,3 +94,36 @@ test('write-once private output separates the blind sheets and rejects unexpecte
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+import { irrigationReview } from '../../resources/functions/drone/agriculture/irrigation-client'
+
+const utc = '2026-12-07T11:05:00Z'
+const planFile = new File([source], 'plan.json')
+const depthFile = (depth: number) => new File([checks().get(depth)!], depth + '.json')
+
+test('offline map matches native review and preserves north-up sample centres, uncertainty and missing depths', async () => {
+  const report = await irrigationReview([depthFile(450), planFile, depthFile(200)], utc)
+  expect(report.comparison).toEqual(compareRoots(plan, checks(), now))
+  expect(report.sites.map(s => s.label)).toEqual(['Review irrigation', 'Below threshold', 'Recheck', 'Unavailable'])
+  expect(report.sites.map(s => [s.x, s.y])).toEqual([[16, 52], [88, 52], [160, 52], [232, 52]])
+  expect(report.sites[2]?.range).toBe('48 to 60 mm')
+  expect(report.sites[3]?.layers[1]).toMatchObject({ depth: 450, value: 'Missing', location: '', time: '' })
+  expect(report.sites[0]?.layers[1]?.time).toContain('2026-12-07T11:00:40.000Z')
+  for (const files of [[planFile], [planFile, depthFile(200)]]) {
+    const incomplete = await irrigationReview(files, utc)
+    expect(incomplete.sites.every(s => s.range === 'Unavailable' && s.missingDepthsMm.includes(450))).toBe(true)
+  }
+  const stale = await irrigationReview([planFile, depthFile(200), depthFile(450)], '2026-12-07T13:05:00Z')
+  expect(stale.sites.every(site => site.interval === null && site.reasons.includes('stale'))).toBe(true)
+})
+
+test('offline review rejects mixed plans, misnamed returns, duplicates, malformed files and normalized calendar dates', async () => {
+  for (const files of [[], [depthFile(200)], [planFile, planFile], [planFile, depthFile(200), depthFile(200)],
+    [planFile, new File([depthFile(200)], '450.json')], [planFile, new File([depthFile(450)], 'other.json')],
+    [new File([source + ' '], 'plan.json'), depthFile(200)], [new File(['\uFEFF', source], 'plan.json')],
+    [planFile, new File([new Uint8Array([255])], '200.json')]]) {
+    await expect(irrigationReview(files, utc)).rejects.toThrow()
+  }
+  for (const time of ['2027-02-29T11:05:00Z', '2026-12-07T11:05:00', '', '2026-12-07T09:00:00Z'])
+    await expect(irrigationReview([planFile], time)).rejects.toThrow()
+})
