@@ -1,8 +1,16 @@
-import type { pestRoute } from '../agriculture/pests'
+interface Grid {
+  width: number
+  height: number
+  samplesPerSide: number
+  cellMm: number
+  westMm: number
+  northMm: number
+  crs: string
+}
 
-// Classic little-endian TIFF, one uncompressed strip. Registration bounds the
-// entire campaign to 2.5 million pixels and validates WGS84 UTM zones.
-export function registeredGeoTiff(plan: ReturnType<typeof pestRoute>, rgba: Uint8Array | Uint8ClampedArray) {
+// Classic little-endian TIFF, one uncompressed strip. Callers bound the
+// registered raster size and validate WGS84 UTM zones.
+export function registeredGeoTiff(plan: Grid, rgba: Uint8Array | Uint8ClampedArray) {
   const width = plan.width * plan.samplesPerSide, height = plan.height * plan.samplesPerSide
   const spacing = plan.cellMm / plan.samplesPerSide / 1000
   if (rgba.length !== width * height * 4) throw new RangeError('Unexpected map size')

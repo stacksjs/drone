@@ -225,8 +225,8 @@ cell means only that the anomaly rule did not fire.
 ## Review overlapping thermal pasture images
 
 Use `farming:herd` to locate warm patches on a registered block grid and
-prioritize ground checks. This is a single thermal snapshot. It does not
-track moving animals between patrols. [Research on aerial cattle counts](https://pubmed.ncbi.nlm.nih.gov/32290316/)
+prioritize ground checks. Supply an optional short history to compare
+successive heat signatures. [Research on aerial cattle counts](https://pubmed.ncbi.nlm.nih.gov/32290316/)
 identifies clustering, background contrast and overlap as practical problems.
 Our threshold and area filter is an unvalidated screening method. Warm soil
 may resemble an animal, a cluster may have the area of one animal, and a
@@ -248,6 +248,54 @@ prevents a count comparison. Exit 1 means invalid input or failed delivery.
 The standalone command uses `drone` in place of `./buddy`. Keep the printed
 manifest digest separately from the new bundle, which includes both original
 inputs. Use an operator-controlled private parent for the output directory.
+
+Open copies of `coverage.tif` and `locations.geojson` together in an
+offline GIS. The raster shows the same classes as the SVG. Label points
+by `label`. Each location uses the warm cell nearest the patch centroid,
+with ties resolved in row order. Check `status` and `reason` before
+interpreting a point. The time interval spans the contributing captures
+including clock errors. The markers describe past observations. They
+cannot tell you where an animal is now.
+
+### Compare short thermal sequences
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/tracks" --history examples/herd/history.json
+```
+
+The [synthetic history](../examples/herd/history.json) has two earlier
+snapshots. Five signatures continue across both transitions, including
+one that shifts a cell. Two isolated signatures merit repeat review.
+Count the latest candidates once. Do not sum detections across visits.
+
+Use `thermal-sequence-v1` with the exact current patrol file's SHA-256
+in `currentSha256`, a predeclared `maxGapMs` up to the block's maximum
+age, and 1 to 31 earlier patrol objects in `previous`, oldest first.
+Use the same frozen block and herd revision throughout. The full history
+is limited to 8 MiB and 16,777,216 pair comparisons. Preserve the
+history file digest. Earlier visit digests use the compact JSON of each
+embedded object. Each visit and capture requires a new ID. Repeated
+pixel bytes on the same tile reject the history, even under another ID.
+
+All snapshots must still be fresh at the assessment time. The exposure
+windows must be strictly ordered. The longest possible elapsed time
+including clock bounds must fit the declared gap. For each pair the
+search distance is that duration times the declared maximum speed
+plus both registration bounds. Two patches are possible matches when
+their outer grid boxes are within this distance. A link continues only
+if both have exactly one possible counterpart. Competing matches,
+merges, splits and unmatched observations end affected tracks.
+Incomplete views or timing gaps break all links across that transition.
+New track IDs refer to thermal observations only.
+
+Review `history.transitions` for lost links and competing observations.
+`continued` and `persistentIsolationReviews` describe the latest pair.
+The latter requires isolation at both ends of a unique link. Any
+incomplete transition gives exit 2 and withholds the expected-count
+comparison. Even a unique spatial match can be wrong if signatures
+change or animals exchange places. Ground checks remain necessary.
 
 ### Preparing the inputs
 

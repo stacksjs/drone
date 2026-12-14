@@ -133,7 +133,17 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
     })).map(c => c.captureId).sort()
     const eastMm = plan.westMm + (sumX / cells.length + 0.5) * cellMm
     const northMm = plan.northMm - (sumY / cells.length + 0.5) * cellMm
-    groups.push({ label, cells, reason, captureIds, eastMm, northMm })
+    // A centroid can lie in a hole or between cells. Pick an actual warm cell
+    // for inspection, breaking ties by row-major index.
+    let inspectionCell = seed, nearest = Infinity
+    for (const cell of cells) {
+      const distance = Math.hypot((cell % width) * cells.length - sumX, Math.floor(cell / width) * cells.length - sumY)
+      if (distance < nearest || (distance === nearest && cell < inspectionCell)) {
+        nearest = distance
+        inspectionCell = cell
+      }
+    }
+    groups.push({ label, cells, reason, captureIds, eastMm, northMm, inspectionCell })
   }
   // A candidate is isolated only when its whole square neighbourhood is observed
   // and contains no other warm region. A summed-area table bounds the work.

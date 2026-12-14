@@ -1,5 +1,8 @@
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { registeredGeoTiff } from '../mapping/geotiff'
+import { utmPoint } from '../mapping/utm'
 import { analyzeHerd, herdDigest } from './herd'
+import { herdHistory } from './herd-history'
 
 type Report = ReturnType<typeof analyzeHerd>['report']
 function inspectionMap(report: Report) {
@@ -51,14 +54,58 @@ function inspectionMap(report: Report) {
   return parts.join('\n') + '\n'
 }
 
-export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number) {
+function locations(report: Report, history?: ReturnType<typeof herdHistory>) {
+  const { width, cellMm, westMm, northMm, crs, source, visitSha256 } = report
+  const latest = history?.transitions.at(-1)
+  const frames = new Map(report.captures.map(frame => [frame.captureId, frame]))
+  const features = report.groups.map((group, index) => {
+    const { inspectionCell, label, reason, isolationReview, captureIds } = group
+    const eastM = (westMm + (inspectionCell % width + 0.5) * cellMm) / 1000
+    const northM = (northMm - (Math.floor(inspectionCell / width) + 0.5) * cellMm) / 1000
+    const match = latest?.observations[index]
+    const earliestMs = Math.min(...captureIds.map(id => frames.get(id)!.earliest))
+    const latestMs = Math.max(...captureIds.map(id => frames.get(id)!.latest))
+    return {
+      type: 'Feature', id: label, geometry: { type: 'Point', coordinates: utmPoint(crs, eastM, northM) },
+      properties: {
+        label, source, visitSha256, captureIds, earliestMs, latestMs, asOfMs: report.asOfMs,
+        inspectionCell, eastM, northM, utmCrs: crs, reason,
+        status: reason ? 'unresolved' : 'candidate', isolationReview, trackId: match?.trackId ?? null,
+        association: match?.association ?? null, persistentIsolationReview: match?.persistentIsolationReview ?? null,
+        identityAuthenticated: false,
+      },
+    }
+  })
+  return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
+}
+
+function coverage(report: Report) {
+  const colors = [[187, 194, 194, 255], [220, 234, 222, 255], [178, 59, 33, 255], [219, 156, 39, 255]]
+  const pixels = Buffer.alloc(report.grid.length * 4)
+  for (const [index, value] of report.grid.entries()) pixels.set(colors[Math.min(3, value)]!, index * 4)
+  return registeredGeoTiff({ ...report, samplesPerSide: 1 }, pixels)
+}
+
+export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number, earlier?: string) {
   const { summary, report } = analyzeHerd(block, patrol, asOfMs)
+  const history = earlier === undefined ? undefined : herdHistory(block, report, earlier)
+  if (history && !history.complete) {
+    summary.status = 'partial'
+    summary.differenceFromExpected = null
+  }
+  const assessment = { ...report, ...summary, history }
   const entries = [
     { path: 'block.json', contents: block }, { path: 'patrol.json', contents: patrol },
-    { path: 'report.json', contents: JSON.stringify(report) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(report) },
+    { path: 'report.json', contents: JSON.stringify(assessment) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(assessment) },
+    { path: 'locations.geojson', contents: locations(report, history) },
+    { path: 'coverage.tif', contents: coverage(report) },
+    ...(earlier === undefined ? [] : [{ path: 'history.json', contents: earlier }]),
   ]
-  const files = entries.map(entry => ({ path: entry.path, sha256: herdDigest(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
+  const files = entries.map(entry => ({ path: entry.path, sha256: herdDigest(entry.contents), bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length }))
   const manifest = JSON.stringify({ profile: report.profile, files }) + '\n'
   await writeCompletedArtifact(directory, entries, manifest)
-  return { kind: 'thermal-herd-screen', source: report.source, ...summary, manifestSha256: herdDigest(manifest) }
+  return {
+    kind: 'thermal-herd-screen', source: report.source, ...summary, manifestSha256: herdDigest(manifest),
+    continued: history?.continued ?? null, persistentIsolationReviews: history?.persistentIsolationReviews ?? null,
+  }
 }

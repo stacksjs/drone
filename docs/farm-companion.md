@@ -81,6 +81,7 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:costs examples/farming-costs.csv > "$out/costs.json"
 ./drone farming:costs examples/farming-fence-costs.csv > "$out/fence-costs.json" || test "$?" = 2
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
+./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/tracks" --history examples/herd/history.json
 ./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
 ./drone farming:fence-photos examples/fence/route.json examples/fence/photos/campaign.json 1796631300000 "$out/rails" || test "$?" = 2
 ./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2
@@ -88,7 +89,14 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json --walk "$out/repeat" > "$out/follow-up.json" || test "$?" = 2
 ```
 
-The bench now extracts rail strips from seven synthetic PNGs in
+The bench retains a three-snapshot pasture example in `trial/herd`.
+Open copies of `coverage.tif` and `locations.geojson` together in an
+offline GIS. Five thermal signatures continue and two merit isolation
+checks. These are past observations without authenticated animal IDs.
+Use the [sequence procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#compare-short-thermal-sequences)
+for input limits and ambiguous matches.
+
+The bench extracts rail strips from seven synthetic PNGs in
 `trial/fence/photos`. Check `fenceSha256` against the fence manifest.
 The separate `rails` example reruns this extraction. It requires
 [surveyed rail-plane controls](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#extract-top-rail-strips-from-photographs).

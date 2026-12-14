@@ -7,11 +7,13 @@ import { readMissionFile } from '../../resources/functions/drone/missions/files'
 export default defineCommand({
   name: 'farming:herd <block> <patrol> <asOfMs> <directory>',
   description: 'Screen a registered thermal snapshot for overlapping pasture heat signatures',
-  async handle(_options, block, patrol, asOfMs, directory) {
+  options: { '--history <path>': 'Earlier snapshots and a maximum gap for matching heat signatures' },
+  async handle(options, block, patrol, asOfMs, directory) {
     try {
       if (!/^(0|[1-9][0-9]{0,15})$/.test(asOfMs)) throw new TypeError('Invalid assessment time')
       const read = (path: string) => readMissionFile(path, { maxBytes: herdByteLimit, preserveBom: true })
-      const result = await writeHerdReview(directory, await read(block), await read(patrol), Number(asOfMs))
+      const result = await writeHerdReview(directory, await read(block), await read(patrol), Number(asOfMs),
+        options.history === undefined ? undefined : await read(options.history))
       await printAsync(JSON.stringify(result))
       process.exitCode = result.status === 'screened' ? 0 : 2
     }

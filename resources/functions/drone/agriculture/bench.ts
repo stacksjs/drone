@@ -11,6 +11,7 @@ import { planFarmingObservation } from './farming-plan'
 import { writeFencePhotos } from './fence-export'
 import { reviewHarvest } from './harvest'
 import { analyzeHerd } from './herd'
+import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
 import { compareScouting } from './scouting'
 
@@ -31,6 +32,9 @@ export async function runFarmBench(examples: string, directory: string) {
   const herd = analyzeHerd(await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)
   requireCheck(herd.report.source === 'synthetic' && herd.summary.candidateCount === 2 && herd.summary.differenceFromExpected === null)
   await mkdir(directory, { mode: 0o700 })
+  const tracked = await writeHerdReview(join(directory, 'herd'), await input('herd/block.json'), await input('herd/complete.json'),
+    1796631300000, await input('herd/history.json'))
+  requireCheck(tracked.source === 'synthetic' && tracked.continued === 5 && tracked.persistentIsolationReviews === 2 && !tracked.identityAuthenticated)
   const fence = await writeFencePhotos(join(directory, 'fence'), await input('fence/route.json'), join(examples, 'fence/photos/campaign.json'), 1796631300000)
   requireCheck(fence.source === 'synthetic' && fence.extraction.images === 7 && fence.flaggedMm === 2000 && fence.unknownMm === 9000)
   const maps = join(directory, 'maps')
@@ -57,7 +61,8 @@ export async function runFarmBench(examples: string, directory: string) {
     mapSha256: mapped.manifestSha256, verifiedMapFiles: pests.registration.verifiedFiles, scoutingSha256: pests.manifestSha256, alerts: pests.currentAlerts,
     canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, fenceFlaggedMm: fence.flaggedMm,
     fenceSha256: fence.manifestSha256, fencePhotos: fence.extraction.images, fenceUnknownMm: fence.unknownMm,
-    heatCandidates: herd.summary.candidateCount, waterMode: dry.status, waterEmitted: water.emittedAmount,
+    heatCandidates: herd.summary.candidateCount, herdSha256: tracked.manifestSha256, continuedSignatures: tracked.continued,
+    waterMode: dry.status, waterEmitted: water.emittedAmount,
   }
   await writeFile(join(directory, 'receipt.json'), JSON.stringify(receipt) + '\n', { flag: 'wx', mode: 0o600 })
   return receipt

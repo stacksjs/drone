@@ -150,9 +150,23 @@ try {
     for (const folder of [a, b]) {
       assert.equal(screen.manifestSha256, hash(join(folder, 'manifest.json')))
       const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
-      assert.equal(manifest.files.length, 4)
+      assert.equal(manifest.files.length, 6)
       for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
     }
+  }
+  const tracking = ['farming:herd', example('herd/block.json'), example('herd/complete.json'), '1796631300000']
+  const trackA = join(root, 'source-history'), trackB = join(root, 'compiled-history')
+  const historyFile = example('herd/history.json')
+  const tracks = run(false, ...tracking, trackA, '--history', historyFile)
+  assert.deepEqual(run(true, ...tracking, trackB, '--history', historyFile), tracks)
+  assert.equal(tracks.continued, 5)
+  assert.equal(tracks.persistentIsolationReviews, 2)
+  assert.equal(tracks.identityAuthenticated, false)
+  for (const folder of [trackA, trackB]) {
+    assert.equal(tracks.manifestSha256, hash(join(folder, 'manifest.json')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 7)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
   const registrationArgs = ['mapping:register', example('pests/route.json'), example('registration/campaign.json')]
   const registeredA = join(root, 'registered-source'), registeredB = join(root, 'registered-compiled')

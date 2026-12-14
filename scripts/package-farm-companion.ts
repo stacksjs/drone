@@ -27,7 +27,7 @@ const files = [
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
   'examples/harvest/plan.csv', 'examples/harvest/samples.csv', 'examples/harvest/review.csv', 'examples/harvest/checks.csv',
   ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
-    'herd/block', 'herd/complete', 'herd/occluded', 'registration/campaign'].map(name => 'examples/' + name + '.json'),
+    'herd/block', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign'].map(name => 'examples/' + name + '.json'),
   ...['terrain', 'field-map'].flatMap(name => ['metadata.json', 'checkpoints.json', 'field.asc'].map(file => 'examples/' + name + '/' + file)),
   ...[0, 1, 2].flatMap(i => [0, 4].map(x => 'examples/registration/frame-' + i + '-' + x + '.png')),
 ]
