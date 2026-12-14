@@ -4,7 +4,7 @@ This personal bench package contains the standalone Drone CLI, its embedded Bun 
 the project licence, build metadata and synthetic farm examples. It targets a 64-bit
 Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
 network, flight controller, camera or service startup for the synthetic checks. It includes
-the optional IMX500 still worker and the ten farm pages. Board firmware is separate.
+the optional IMX500 still worker, nine participant tools and a private observer page. Board firmware is separate.
 
 ## Install under your account
 
@@ -37,6 +37,11 @@ are changed on your account.
 Change into the printed installation directory for later commands. The
 `trial` folder and `result.json` sit one level above it. In the examples
 below set `install_dir=$(dirname "$PWD")` while inside that directory.
+
+Open `docs/farm-companion.md` inside the installation for offline use.
+The [Pi setup](raspberry-pi.md), [trial protocol](open-farming.md#run-an-observed-walkthrough)
+and [crop and herd examples](agriculture.md) travel with the package. Links
+to source files outside the package use the build revision and need internet access.
 
 ## Open the farm workspace
 
@@ -201,7 +206,7 @@ scouting command exits 2. Inspect `$trial/review/inspection.svg` and
 remain unknown because no single shared landmark is within 3.5 m of
 all their corners in each required comparison. This exercise threshold
 is specific to the synthetic example. Follow the
-[distance check procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#limit-scoring-to-cells-near-shared-landmarks)
+[distance check procedure](agriculture.md#limit-scoring-to-cells-near-shared-landmarks)
 before collecting your own data.
 
 ## Compare sequential storage
@@ -268,7 +273,7 @@ battery performance and flight authorization remain separate checks.
 ## Check the plan against recorded passes
 
 From the installation folder run the synthetic 74 Wh case with the
-[recorded ArduCopter passes](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-crosshatch.json).
+[recorded ArduCopter passes](arducopter-sitl-crosshatch.json).
 
 ```sh
 ./drone mapping:plan --sorties --config examples/survey-74wh.json --series examples/survey-series.json --packs examples/survey-packs.json --sitl-timing docs/arducopter-sitl-crosshatch.json
@@ -360,27 +365,27 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 The synthetic harvest trial in `trial/harvest` contains four zones and
 twelve original and independent sample locations. Open `zones.geojson`
 and `sites.geojson` together. Two zones remain unknown. Copy only
-`blind` for an independent check. The [trial procedure](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#map-harvest-evidence-and-assess-a-trial)
+`blind` for an independent check. The [trial procedure](open-farming.md#map-harvest-evidence-and-assess-a-trial)
 defines the rates and explains how to record later grower dispositions.
 
 In `herd-audit/report.json`, check that five thermal candidates and five
 independent synthetic reference points yield only four matches. The
 miss and false positive cancel in the count. Open copies of
 `reference.geojson` and `locations.geojson` together to inspect them.
-The [comparison protocol](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#compare-a-simultaneous-independent-count)
+The [comparison protocol](agriculture.md#compare-a-simultaneous-independent-count)
 explains timing and uncertainty.
 
 The bench retains a three-snapshot pasture example in `trial/herd`.
 Open copies of `coverage.tif` and `locations.geojson` together in an
 offline GIS. Five thermal signatures continue and two merit isolation
 checks. These are past observations without authenticated animal IDs.
-Use the [sequence procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#compare-short-thermal-sequences)
+Use the [sequence procedure](agriculture.md#compare-short-thermal-sequences)
 for input limits and ambiguous matches.
 
 The bench extracts rail strips from seven synthetic PNGs in
 `trial/fence/photos`. Check `fenceSha256` against the fence manifest.
 The separate `rails` example reruns this extraction. It requires
-[surveyed rail-plane controls](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#extract-top-rail-strips-from-photographs).
+[surveyed rail-plane controls](open-farming.md#extract-top-rail-strips-from-photographs).
 For a fence walk, open a copy of `fence/intervals.geojson` in an offline
 GIS. Filter by `coverage` for flagged or unknown intervals. The 32 m
 example has 2 m of contrast loss and 9 m of unknown coverage. For an
@@ -392,15 +397,15 @@ offline GIS. Filter by `phase` to see earlier checks at the same position
 as a new peak. Compare `first/checks.template.json` with the fictional
 completed `examples/canopy/maintenance.json`. Keep measured probe positions
 and readings separate from planned locations. Follow the
-[field procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#follow-up-a-reported-irrigation-fault)
+[field procedure](agriculture.md#follow-up-a-reported-irrigation-fault)
 for a new survey.
 
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
-commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
+commissioning steps are in the [Pi guide](raspberry-pi.md).
 
 ## Review a grower walkthrough
 
-For the [harvest and ground checks](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#rehearse-harvest-and-ground-checks),
+For the [harvest and ground checks](open-farming.md#rehearse-harvest-and-ground-checks),
 run `./drone farming:practice examples "$HOME/ground-practice"` with a new
 destination. Transfer the generated folder privately to the participant.
 Run `./drone farming:workspace --observer` from the same build on a separate device.
@@ -409,11 +414,11 @@ task set uses `grower-ground-v1` and the survey uses `grower-walkthrough-v1`.
 
 After the blind walk, prepare the separate interpretation exercise with
 `./drone farming:practice examples "$HOME/review-practice" --review`.
-Follow [Interpret completed field reviews](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#interpret-completed-field-reviews)
+Follow [Interpret completed field reviews](open-farming.md#interpret-completed-field-reviews)
 for the five tasks. Review this `grower-review-v1` report without
 `--kit` or `--returns`.
 
-Use the [observer instructions](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#run-an-observed-walkthrough)
+Use the [observer instructions](open-farming.md#run-an-observed-walkthrough)
 on that private device. Bring the saved
 report to the installed CLI privately. Run
 `./drone farming:trial /private/path/grower-walkthrough.json`.
@@ -421,13 +426,13 @@ Exit 2 preserves an incomplete session. A complete report can contain
 failed tasks. Rehearsals and grower observations remain separate.
 
 For the ground tasks, keep the original kit intact and follow the
-[download layout](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#rehearse-harvest-and-ground-checks).
+[download layout](open-farming.md#rehearse-harvest-and-ground-checks).
 Run `./drone farming:trial report.json --kit ground-practice --returns returns`
 with the paths for this session. The paired review checks all 14 original
 files and the five participant downloads. A correct total with a missed
 animal still fails the practice image check.
 
-For [Aerial water review](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#observe-the-aerial-water-exercise)
+For [Aerial water review](open-farming.md#observe-the-aerial-water-exercise)
 choose the five water tasks on the observer device. Review the resulting
 `grower-water-v1` report with the same command and no ground kit. The
 participant uses the simulator in the farm workspace. Check the revision
@@ -483,7 +488,7 @@ verify who used the frontend, physical Pi behavior or farm outcomes.
 From the installed directory, run
 `./drone agriculture:index examples/index-map/input.json "$install_dir/index-check"`.
 The eight synthetic pixels cover 2 m² with mean NDVI 0.28125. Use the
-[band input guide](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#map-a-registered-red-and-near-infrared-pair)
+[band input guide](agriculture.md#map-a-registered-red-and-near-infrared-pair)
 for externally prepared rasters. The CLI reads registered Float32 bands
 and writes a numeric GeoTIFF. Field calibration remains unverified.
 
@@ -506,7 +511,7 @@ Use the downloaded file in place of the synthetic marks in this command.
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/checked" --view examples/herd/view.json --reference examples/herd/marks.json
 ```
 
-Follow the [registered reference protocol](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#mark-a-registered-reference-photograph-on-a-phone)
+Follow the [registered reference protocol](agriculture.md#mark-a-registered-reference-photograph-on-a-phone)
 for actual field observations. Partial visibility withholds scores.
 
 ## Compare repeat harvest visits
@@ -647,7 +652,7 @@ The check never certifies power delivery, camera readiness or flight.
 
 ## Collect a root-zone profile
 
-Run this synthetic [root-zone review](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#review-root-zone-water-depletion-on-foot)
+Run this synthetic [root-zone review](agriculture.md#review-root-zone-water-depletion-on-foot)
 in the installed directory. Expect exit 2 with one point to review and two unresolved.
 
 ```sh
@@ -670,13 +675,13 @@ For an independent rehearsal, use the same issued files and a fresh destination 
    worksheets invalidate the review. Keep locations, returns and results off public issue trackers.
 
 After collection, the operator can also review the original plan and depth files in
-[the irrigation map](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#inspect-a-soil-walk-on-the-irrigation-map).
+[the irrigation map](agriculture.md#inspect-a-soil-walk-on-the-irrigation-map).
 Choose **Review irrigation evidence** in the farm workspace. The CLI includes the same calculation.
 
 ## Rehearse a blind soil comparison
 
 From the installed directory, use these synthetic files for the
-[soil comparison](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#check-thermal-screening-against-soil-moisture).
+[soil comparison](agriculture.md#check-thermal-screening-against-soil-moisture).
 
 ```sh
 soil_dir=$(mktemp -d)

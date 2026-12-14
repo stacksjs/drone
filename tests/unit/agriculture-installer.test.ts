@@ -23,3 +23,18 @@ test.skipIf(process.platform === 'win32')('generated shell parses and refuses ar
   expect(invalid.status).toBe(1)
   expect(invalid.stderr).toContain('without arguments')
 })
+
+test('installed farm guides keep trial instructions local and send source links to the tested commit', async () => {
+  const { farmGuide, farmGuides } = await import('../../scripts/farm-guides')
+  const revision = 'ab'.repeat(20)
+  const files = new Set([...farmGuides, 'examples/herd/view.png'])
+  const handbook = farmGuide('docs/farm-companion.md', files, revision)
+  expect(handbook).toContain('](open-farming.md#run-an-observed-walkthrough)')
+  expect(handbook).toContain('](raspberry-pi.md#measure-the-receive-only-serial-link)')
+  expect(farmGuide('docs/agriculture.md', files, revision)).toContain('](../examples/herd/view.png)')
+  const guide = farmGuide('docs/open-farming.md', files, revision)
+  expect(guide).toContain('](https://github.com/stacksjs/drone/blob/' + revision + '/examples/fence/photos/generate.ts)')
+  expect(guide).toContain('](#run-an-observed-walkthrough)')
+  expect(guide).toContain('build.json')
+  expect(() => farmGuide('docs/farm-companion.md', files, 'main')).toThrow()
+})

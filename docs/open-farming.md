@@ -294,14 +294,28 @@ device and `./drone farming:workspace --observer` on a separate private
 device. Open the printed address on each device. The source frontend
 includes a **Grower walkthrough** link in Field observations, so reserve
 it for staff rehearsals. The page at `/trial` contains the answer key. Keep it away
-from the participant. Use a clean build and copy its full commit from
-`git rev-parse HEAD`. Agree on consent and private storage first.
+from the participant. Agree on consent and private storage first.
+
+On an installed companion, open `build.json` and copy the full 40-character
+`revision`. Check that both devices show the same value. Run the following
+from the installed folder to prepare a blind kit without Git or Bun.
+
+```sh
+visit=$(mktemp -d)
+./drone farming:practice examples "$visit/ground"
+printf 'Participant folder %s/ground\n' "$visit"
+```
+
+Use `./drone` for the `./buddy farming:...` commands below when using
+the installed companion. Keep both workspace servers running during the
+trial. Skip source setup steps. For a clean source checkout use
+`git rev-parse HEAD` to obtain the revision.
 
 1. Choose **Practice run** for staff rehearsal and automation. Choose
    **Observed grower** only when observing a participating grower.
    After loading, the observer page works with the network disconnected.
    Keep the screen awake. Closing or refreshing loses unsaved results.
-   The participant's device still needs the Stacks application.
+   Keep the participant workspace open on its own device.
 2. Start the participant on the path shown on each card. Read only the
    prompt, then start timing. Stop when the participant answers or gives
    up. Compare with the observer check after stopping. Record difficulty,
@@ -337,7 +351,7 @@ or external services. The observer and participant need separate screens.
 Use **Practice run** for a rehearsal. Get permission before an observed
 grower session and agree on how long to keep the private downloads.
 
-From the same checkout as the web application, create a fresh kit.
+For a source rehearsal, create a fresh kit in the same checkout as the web application.
 
 ```sh
 visit=$(mktemp -d)
@@ -353,9 +367,9 @@ of the tested revision. This check covers the exported material only.
 
 Give the participant the **ground** folder, including the fictional
 probe card. Keep the observer page, answer checks and any downloads
-from earlier sessions separate. Start the frontend with
-`./buddy dev --frontend`. Preload the pages below on the participant
-device while connected. Keep each tab awake and use two fresh
+from earlier sessions separate. Use the participant workspace for an
+observed trial. For a source rehearsal, start `./buddy dev --frontend`.
+Preload the pages below on the participant device. Keep each tab awake and use two fresh
 `/ground` tabs to separate pest and fence checks.
 
 | Participant page | Folder | What to have available |

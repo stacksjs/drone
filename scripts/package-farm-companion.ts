@@ -2,6 +2,7 @@ import { qualifyFarmWorkspace } from './qualify-farm-workspace'
 import { qualifySerialScout } from './qualify-serial-scout'
 import { qualifyStillScout } from './qualify-still-scout'
 import { boundedSurvey } from './scouting-alignment-fixture'
+import { farmGuide, farmGuides } from './farm-guides'
 import { farmInstaller } from './farm-installer'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -24,7 +25,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
   && qualification.bun === Bun.version && qualification.physicalFlightEnabled === false && qualification.binarySha256 === sha(binary))
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
-  'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', 'docs/farm-companion.md', 'docs/payloads.md', 'docs/camera-tracking.md', 'resources/functions/drone/camera/imx500_worker.py',
+  'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
@@ -54,12 +55,14 @@ function run(command: string, args: string[], cwd: string) {
 try {
   const folder = join(scratch, label)
   mkdirSync(folder, { mode: 0o700 })
+  const shipped = new Set([...files, 'drone', 'build.json'])
   for (const path of [...files, 'drone']) {
     const source = path === 'drone' ? binary : path
     assert(lstatSync(source).isFile())
     const target = join(folder, path)
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 })
-    copyFileSync(source, target)
+    if (farmGuides.includes(path)) writeFileSync(target, farmGuide(path, shipped, revision), { flag: 'wx', mode: 0o600 })
+    else copyFileSync(source, target)
     chmodSync(target, path === 'drone' ? 0o700 : 0o600)
   }
   // Include the two bound declarations alongside the six existing synthetic photographs.
@@ -98,6 +101,14 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  for (const guide of farmGuides) {
+    const text = readFileSync(join(installed, guide), 'utf8')
+    for (const [, path] of text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g)) {
+      if (!path || /^[a-z]+:/i.test(path)) continue
+      const target = join(dirname(guide), path)
+      assert(shipped.has(target) && lstatSync(join(installed, target)).isFile(), guide + ' missing ' + path)
+    }
+  }
   const workspace = await qualifyFarmWorkspace(join(installed, 'drone'))
   const maps = join(root, 'landmark-maps'), scout = join(root, 'landmark-review')
   const mapped = JSON.parse(run('./drone', ['mapping:register', 'examples/registration/local-route.json',
