@@ -2,7 +2,7 @@ import type { AgricultureCell, AgricultureLayer, AgricultureRun } from './types'
 import type { SensorVector } from '../sensors/types'
 import type { VolumeXY } from '../volumes/types'
 import { createCalibratedCamera } from '../camera/calibrated'
-import { rotateBodyToNed } from '../controls/physics'
+import { nearestView } from '../mapping/nearest-view'
 import { nedToGeodetic } from '../estimation/frames'
 import { volumeBounds, volumeInsideRing, volumeIntersectConvex, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
 import { validateAgricultureRun } from './evidence'
@@ -30,6 +30,7 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
   const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
   // One calibration per retained frame. No radiometric recomputation in the cell loop.
   const frames = run.captures.map(raw => ({ raw, visible: run.survey.captures.find(capture => capture.id === raw.captureId)!, calibrated: calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
+  const views = frames.filter(frame => frame.calibrated.qualified).map(frame => ({ ...frame.visible.pose, frame }))
   const parcels = config.parcels.map(parcel => ({ id: parcel.id, name: parcel.name, areaM2: 0, observedAreaM2: 0, weightedNdvi: 0 }))
   const cells: AgricultureCell[] = []
   let fieldAreaM2 = 0, observedAreaM2 = 0, weightedNdvi = 0
@@ -44,18 +45,10 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
     // Partial support does not imply the centre is inside the clipped field. Such cells remain missing.
     const point: VolumeXY = [north, east]
     if (areaM2 > 1e-10 && volumeInsideRing(point, survey.boundary) && !survey.holes.some(hole => volumeInsideRing(point, hole))) {
-      let selected: { frame: typeof frames[number], pixel: [number, number], distanceM: number } | null = null
-      for (const frame of frames) {
-        if (!frame.calibrated.qualified) continue
-        const q = frame.visible.pose.quaternionWxyz, delta = positionM.map((n, i) => n - frame.visible.pose.positionM[i]!) as SensorVector
-        const bodyPoint = rotateBodyToNed([q[0], -q[1], -q[2], -q[3]], delta)
-        const projected = camera.projectBodyPoint(bodyPoint)
-        if (!projected || projected[0] < 0 || projected[1] < 0 || projected[0] >= frame.raw.image.width || projected[1] >= frame.raw.image.height) continue
-        const distanceM = Math.hypot(...positionM.map((n, i) => n - frame.visible.pose.cameraPositionM[i]!))
-        if (!selected || distanceM < selected.distanceM) selected = { frame, pixel: [Math.floor(projected[0]), Math.floor(projected[1])], distanceM }
-      }
+      const { width, height } = survey.calibration.output
+      const { selected } = nearestView(camera, views, positionM, width, height)
       if (selected) {
-        const { frame, pixel } = selected, index = pixel[1] * frame.raw.image.width + pixel[0]
+        const { view: { frame }, pixel } = selected, index = pixel[1] * frame.raw.image.width + pixel[0]
         cell.source = { captureId: frame.raw.captureId, pixel, positionSigmaM: frame.visible.pose.positionSigmaM }
         if (frame.calibrated.valid[index] === 1) {
           cell.ndvi = frame.calibrated.ndvi[index]!

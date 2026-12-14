@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { replaySurveyCamera } from '../resources/functions/drone/drivers/survey-replay'
+import { mapSurveyReplay } from '../resources/functions/drone/drivers/survey-map'
 import { syntheticSurveyLane } from '../resources/functions/drone/drivers/arducopter-survey'
 
 export async function exportSurveyReplay(directory: string) {
@@ -24,8 +25,18 @@ export async function exportSurveyReplay(directory: string) {
     files.push({ path, contents })
     photos.push({ ...image, path, sha256: createHash('sha256').update(contents).digest('hex') })
   }
-  const manifest = { version: 1, ...metadata, sourceSha256: createHash('sha256').update(source).digest('hex'), images: photos }
-  const artifact = await writeCompletedArtifact(directory, files, JSON.stringify(manifest, null, 2) + '\n', { directories: ['images'] })
+  const map = mapSurveyReplay(images)
+  const raster = createImageData(map.summary.width, map.summary.height, { hasAlpha: true, bitDepth: 8 })
+  raster.data.set(map.rgba)
+  const layers = [
+    { path: 'field.png', contents: await encode(raster, 'png') },
+    { path: 'field.pgw', contents: map.world },
+    { path: 'sources.csv', contents: map.sources },
+    { path: 'gaps.geojson', contents: JSON.stringify(map.gaps, null, 2) + '\n' },
+  ]
+  const outputs = layers.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
+  const manifest = { version: 2, map: { ...map.summary, outputs }, ...metadata, sourceSha256: createHash('sha256').update(source).digest('hex'), images: photos }
+  const artifact = await writeCompletedArtifact(directory, [...files, ...layers], JSON.stringify(manifest, null, 2) + '\n', { directories: ['images'] })
   return { ...artifact, source: metadata.source, images: photos.length }
 }
 

@@ -83,6 +83,31 @@ The firmware run itself captured zero images. This offline replay tests
 trigger spacing, image association and export. It cannot establish camera
 latency, reconstruction accuracy, crop condition or complete field coverage.
 
+### Inspect the field map and missing coverage
+
+The same command exports a version 2 replay manifest with a `map` section.
+It records the parcel totals and SHA-256 hashes for four additional files.
+
+| File | Interpretation |
+| --- | --- |
+| `field.png` | North-up RGB samples on a 96 by 160 grid. Transparent pixels have no projected view. |
+| `field.pgw` | PNG world file in **local** east and north metres. The top-left pixel centre is at east -11.875 m and north 19.875 m. |
+| `sources.csv` | Zero-based row and column, number of views, chosen exposure sequence and zero-based source pixel. Empty references mean no view. |
+| `gaps.geojson` | Unobserved grid cells grouped into rectangles per parcel, with WGS84 longitude and latitude at the synthetic origin. |
+
+For each 25 cm grid centre, the calibrated camera projects the ground
+point into each modeled frame. The nearest optical centre wins, as in
+the agriculture layer. One sample represents 0.0625 m² in the totals.
+Multiple views never increase the supported area. No gap is filled.
+
+In the retained lane 17 run, each 480 m² parcel has 168 m² of supported
+centres and 312 m² missing. The combined sampled fraction is 35%.
+The two uncovered strips span local north -20 to -7 m and +7 to +20 m.
+These figures describe the sampling grid. They do not establish continuous
+coverage, crop health, ground accuracy or a reconstructed orthomosaic.
+The local world file has no projected EPSG code. Do not assign the PNG
+a latitude/longitude coordinate system or navigate to the synthetic gaps.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,
