@@ -815,6 +815,39 @@ local files while disconnected. A reload needs the frontend again.
    original operator survey. The returned CSV retains all unvisited rows.
    A pest observation does not prove what caused canopy loss.
 
+### Check for weeds and visible damage during a pest walk
+
+Before the walk, agree on the pest, sample area, crop stage and what
+counts as visible damage. Use the same definitions at every stop.
+Inspect the agreed pest first. Record weeds and visible crop damage
+separately, even if the pest was absent. Leave any uncertain observation
+unchecked. Resetting one answer leaves the other two in place.
+Progress and **Next unchecked site** follow the pest answer alone.
+Keep pest counts and the agreed field protocol in the private trial log.
+
+Recording either extra observation changes the phone download to
+[`pest-checks-v2`](../examples/farming-pest-checks.csv). It preserves the
+survey digest and adds `weeds` and `damage` after `sample,reference`.
+All three answers use the same labels. The extended CSV allows 512 KiB
+and 10,000 samples. It works only with a pest survey. Use a matching
+current CLI when returning these files. Original two-column checks
+and fence walks continue to use `checks-v1`.
+
+```sh
+./buddy farming:compare examples/farming-scouting.csv examples/farming-pest-checks.csv
+```
+
+The example has one missed pest where weeds were present and one
+false alarm where weeds were absent and damage was visible.
+`byWeeds` and `byDamage` each split the entire roster into `present`,
+`absent` and `unchecked` groups. Each group reports the pest comparison,
+including unknown coverage. Adding totals across the two splits would
+count sites twice. Compare misses with the number of checked clear sites
+and false alarms with checked flagged sites in each group. A group with
+no checks provides no evidence about errors. Differences between groups
+cannot establish the cause of a missed pest or damaged crop.
+
+
 ## Verify a retained synthetic collection
 
 Keep the attempt SHA-256 from the original collector's JSON delivery. Supply it

@@ -66,3 +66,29 @@ test('reject mismatched rosters, exposed labels, missing samples and invalid geo
     }
   }
 })
+
+test('weed and damage observations remain independent of the pest check through export and resume', async () => {
+  const { map, sheet, survey } = await fixture(true)
+  const walk = await openGroundWalk(files(map, sheet))
+  walk.sites[0]!.weeds = 'present'
+  walk.sites[1]!.damage = 'absent'
+  const url = groundDownload(walk)
+  try {
+    const csv = await (await fetch(url)).text()
+    expect(csv).toContain('cell-0,unchecked,present,unchecked\n')
+    expect(csv).toContain('cell-1,unchecked,unchecked,absent\n')
+    const result = compareScouting(survey, csv)
+    expect(result.comparable).toBe(0)
+    expect(result.bothGroupsChecked).toBe(false)
+    expect(result.unchecked).toBe(96)
+    const resumed = await openGroundWalk(files(map, csv))
+    expect(resumed.sites).toEqual(walk.sites)
+    expect(resumed.detailed).toBe(true)
+  }
+  finally { releaseGroundDownload(url) }
+  const fence = await fixture(false)
+  const bad = fence.sheet.replace('checks-v1', 'pest-checks-v2').replace('reference', 'reference,weeds,damage')
+    .replaceAll(',unchecked\n', ',unchecked,present,absent\n')
+  await expect(openGroundWalk(files(fence.map, bad))).rejects.toThrow()
+  expect(() => compareScouting(fence.survey, bad)).toThrow()
+})

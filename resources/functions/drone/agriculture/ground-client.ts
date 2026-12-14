@@ -1,5 +1,5 @@
 import { utmPoint } from '../mapping/utm'
-import { invalid, label, parseChecks, scoutingByteLimit, sources } from './scouting-input'
+import { invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, scoutingByteLimit, sources } from './scouting-input'
 
 export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
@@ -50,7 +50,7 @@ export async function openGroundWalk(files: File[]) {
   const map = files.find(f => f.name === 'locations.geojson')
   const sheet = files.find(f => f.name.endsWith('.csv'))
   if (files.length !== 2 || !map || !sheet) invalid()
-  const { surveySha256, truth } = parseChecks(await read(sheet, scoutingByteLimit))
+  const { surveySha256, truth, context } = parseChecks(await read(sheet, pestChecksLimit))
   const collection = fields(JSON.parse(await read(map, 8 * 1024 * 1024)), 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
@@ -63,18 +63,27 @@ export async function openGroundWalk(files: File[]) {
     const finding = truth.get(sample)
     if (!finding || props.sample !== sample || props.surveySha256 !== surveySha256 || typeof props.source !== 'string') invalid()
     truth.delete(sample)
-    return { sample, finding, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
+    const { weeds, damage } = context?.get(sample) ?? { weeds: 'unchecked', damage: 'unchecked' } as const
+    return { sample, finding, weeds, damage, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
   })
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
-  const walk = { surveySha256, sites }
+  const crop = sites[0]!.task === 'Pest inspection'
+  if (context && !crop) invalid()
+  const walk = { surveySha256, sites, detailed: !!context }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
-  if (serialize(walk, true).length > scoutingByteLimit) invalid()
+  if (!context && serialize(walk, true).length > scoutingByteLimit) invalid()
+  if (crop && serialize({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
   return walk
 }
 
-function serialize(walk: { surveySha256: string, sites: { sample: string, finding: Finding }[] }, blank = false) {
-  const rows = walk.sites.map(site => site.sample + ',' + (blank ? 'unchecked' : site.finding)).sort()
-  return ['checks-v1,' + walk.surveySha256, 'sample,reference', ...rows, ''].join('\n')
+function serialize(walk: { surveySha256: string, detailed: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding }[] }, blank = false) {
+  const detailed = walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
+  const rows = walk.sites.map(site => {
+    const values = detailed ? [site.finding, site.weeds, site.damage] : [site.finding]
+    return [site.sample, ...values.map(v => blank ? 'unchecked' : v)].join(',')
+  }).sort()
+  const prefix = detailed ? 'pest-checks-v2,' : 'checks-v1,'
+  return [prefix + walk.surveySha256, detailed ? pestChecksColumns : 'sample,reference', ...rows, ''].join('\n')
 }
 
 export function groundDownload(walk: GroundWalk) {

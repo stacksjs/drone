@@ -356,6 +356,12 @@ try {
   assert.equal(report.comparable, 4)
   assert.equal(report.misses, 1)
   assert.equal(report.falseAlarms, 1)
+  const groupedArgs = ['farming:compare', survey, example('farming-pest-checks.csv')]
+  const grouped = run(true, ...groupedArgs)
+  assert.deepEqual(run(false, ...groupedArgs), grouped)
+  assert.equal(grouped.byWeeds.present.misses, 1)
+  assert.equal(grouped.byDamage.present.falseAlarms, 1)
+  assert.equal(grouped.byWeeds.unchecked.unknownCoverage, 1)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
     binarySha256: hash(binary), source, compiled, physicalFlightEnabled: false,

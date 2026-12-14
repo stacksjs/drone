@@ -249,16 +249,26 @@ try {
       await waitForText('[data-ground-finding]', 'unchecked')
       await press('Present')
       await waitForText('[data-ground-finding]', 'Recorded as present')
+      if (crop) {
+        await press('Weeds seen')
+        await press('No damage')
+        await waitForText('[data-ground-weeds]', 'Weeds / present')
+        await waitForText('[data-ground-damage]', 'Crop damage / absent')
+      }
+      else assert.equal(await visibleText('[data-ground-weeds]'), null)
       await press('Next unchecked site')
       await waitForText('[data-ground-site]', crop ? 'cell-1' : 'span-02')
       if (crop) {
         await setField('#ground-query', 'cell-999')
         await press('Find')
         await waitForText('[data-ground-error]', 'exact sample ID')
-        assert.equal(await cdp.evaluate('document.querySelectorAll("main button:disabled").length'), 3)
+        assert.equal(await cdp.evaluate('document.querySelectorAll("main button:disabled").length'), 9)
         await setField('#ground-query', 'cell-26')
         await press('Find')
         await waitForText('[data-ground-site]', 'cell-26')
+        await waitForText('[data-ground-weeds]', 'Weeds / unchecked')
+        await press('No weeds')
+        await press('Damage seen')
       }
       await press('Absent')
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
@@ -268,6 +278,13 @@ try {
       await waitFor(() => existsSync(path), 5000, { label: 'Exported ground checks' })
       const report = issue(['farming:compare', join(dir, 'survey.csv'), path], 0)
       assert.equal(report.unchecked, count - 2)
+      assert.equal(report.version, crop ? 2 : 1)
+      if (crop) {
+        assert.equal(report.byWeeds.present.misses, 1)
+        assert.equal(report.byWeeds.absent.falseAlarms, 1)
+        assert.equal(report.byDamage.present.falseAlarms, 1)
+        assert.equal(report.byDamage.unchecked.samples, 94)
+      }
       assert.equal(report.misses, crop ? 1 : 0)
       assert.equal(report.falseAlarms, crop ? 1 : 0)
       assert.equal(report.flagged.present, crop ? 0 : 1)
@@ -276,6 +293,13 @@ try {
       await openMap(dir, path)
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
       await waitForText('[data-ground-finding]', 'Recorded as present')
+      if (crop) {
+        await waitForText('[data-ground-weeds]', 'Weeds / present')
+        await waitForText('[data-ground-damage]', 'Crop damage / absent')
+        await press('Reset weeds')
+        await waitForText('[data-ground-weeds]', 'Weeds / unchecked')
+        await waitForText('[data-ground-finding]', 'Recorded as present')
+      }
       await press('Unchecked')
       await waitForText('[data-ground-progress]', '1 of ' + count + ' checked')
       await clearWalk()

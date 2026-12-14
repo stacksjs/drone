@@ -166,3 +166,35 @@ test('Buddy creates a private worksheet once and the CLI compares the returned g
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 90000)
+
+test('pest comparison stratifies whole rosters without treating weed or injury observations as pest checks', () => {
+  const detailed = readFileSync('examples/farming-pest-checks.csv', 'utf8')
+  const result = compareScouting(source, detailed)
+  if (!('byWeeds' in result)) throw new Error('Missing pest observations')
+  expect(result.byWeeds.present.misses).toBe(1)
+  expect(result.byWeeds.absent.falseAlarms).toBe(1)
+  expect(result.byWeeds.unchecked.unknownCoverage).toBe(1)
+  expect(result.byWeeds.unchecked.unchecked).toBe(1)
+  expect(result.byDamage.present.unknown.present).toBe(1)
+  expect(result.byDamage.absent.misses).toBe(1)
+  expect(result.byDamage.unchecked.clear.absent).toBe(1)
+  expect(JSON.stringify(result)).not.toContain('plot-')
+  for (const bad of [
+    detailed.replace('weeds,damage', 'damage,weeds'), detailed.replace('plot-04', 'plot-01'),
+    detailed.replace('plot-04', 'plot-07'), detailed.replace('absent,present,unchecked', 'absent,present'),
+    detailed.replace('absent,present,unchecked', 'absent,clear,unchecked'), detailed.replace('pest-checks-v2', 'checks-v1'),
+    detailed.replace('present,present,absent', 'present,present,unknown'),
+  ]) expect(() => compareScouting(source, bad)).toThrow()
+})
+
+test('ten thousand detailed checks fit without relaxing the survey or original worksheet limit', () => {
+  const ids = Array.from({ length: 10000 }, (_, i) => 'sample-' + i)
+  const survey = 'scouting-v1,benchmark,pest,large\nsample,prediction\n' + ids.map(id => id + ',clear\n').join('')
+  const hash = createHash('sha256').update(survey).digest('hex')
+  const checks = 'pest-checks-v2,' + hash + '\nsample,reference,weeds,damage\n'
+    + ids.map(id => id + ',unchecked,unchecked,unchecked\n').join('')
+  expect(checks.length).toBeGreaterThan(262144)
+  expect(compareScouting(survey, checks).unchecked).toBe(10000)
+  expect(() => compareScouting(survey, checks + 'one-more,unchecked,unchecked,unchecked\n')).toThrow()
+  expect(() => compareScouting(survey, checks.padEnd(524289, ' '))).toThrow()
+})
