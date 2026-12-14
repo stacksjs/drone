@@ -1,3 +1,4 @@
+import { herdGridPaths, herdOverlay } from './herd-overlay'
 import { prepareHerdView } from './herd-view'
 import { compareHerdReference } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
@@ -14,16 +15,7 @@ function inspectionMap(report: Report) {
   const text = (x: number, y: number, label: string, size = 16, color = '#173d3a') =>
     `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
   const palette = ['#bbc2c2', '#dceade', '#b23b21', '#db9c27']
-  const paths = palette.map(() => '')
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width;) {
-      const state = report.grid[y * width + x]!
-      let end = x + 1
-      while (end < width && report.grid[y * width + end] === state) end++
-      paths[Math.min(3, state)] += `M${x} ${y}h${end - x}v1h-${end - x}z`
-      x = end
-    }
-  }
+  const paths = herdGridPaths(report)
   const parts = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="660" viewBox="0 0 1020 660" font-family="system-ui,sans-serif">',
     '<title>Thermal pasture inspection, north up</title><rect width="1020" height="660" fill="#faf9f4"/>',
@@ -113,6 +105,7 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
   const assessment = { ...report, ...summary, history, comparison }
   const entries = [
     ...(view?.entries ?? []),
+    ...(view?.overlay && comparison ? [{ path: 'comparison.svg', contents: herdOverlay(report, view.overlay, comparison) }] : []),
     { path: 'block.json', contents: block }, { path: 'patrol.json', contents: patrol },
     { path: 'report.json', contents: JSON.stringify(assessment) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(assessment) },
     { path: 'locations.geojson', contents: locations(report, history) },

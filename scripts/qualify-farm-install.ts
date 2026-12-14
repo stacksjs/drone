@@ -235,6 +235,7 @@ try {
   const phoneReview = run(false, ...tracking, join(root, 'source-herd-phone'), ...view)
   assert.deepEqual(run(true, ...tracking, join(root, 'compiled-herd-phone'), ...view), phoneReview)
   assert.deepEqual(phoneReview.comparison.scores, audit.comparison.scores)
+  assert.equal(hash(join(root, 'source-herd-phone/comparison.svg')), hash(join(root, 'compiled-herd-phone/comparison.svg')))
   const trackA = join(root, 'source-history'), trackB = join(root, 'compiled-history')
   const historyFile = example('herd/history.json')
   const tracks = run(false, ...tracking, trackA, '--history', historyFile)

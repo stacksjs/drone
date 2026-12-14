@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { analyzeHerd, herdDigest } from '../../resources/functions/drone/agriculture/herd'
@@ -28,9 +28,21 @@ test('blind view binds exactly one north-up image and exports reference pixel ce
     const manifest = await get('manifest.json')
     expect(herdDigest(manifest)).toBe(audit.manifestSha256)
     for (const entry of JSON.parse(manifest.toString()).files) expect(herdDigest(await get(entry.path))).toBe(entry.sha256)
+    const svg = (await get('comparison.svg')).toString()
+    expect(svg).toContain('4 matched   /   1 mark only   /   1 heat only')
+    expect(svg).toContain('data-thermal="5" data-result="false-positive"')
+    expect(svg).toContain('data-mark="mark-5" data-result="missed"')
+    expect(svg).toContain('cx="741.25" cy="552.5"')
+    expect(svg).toContain('M143.6875 580.6875h14M150.6875 573.6875v14')
+    expect(svg).toContain('data:image/png;base64,' + (await get('blind/view.png')).toString('base64'))
+    expect(svg).not.toMatch(/observer-b|<script|data-mask=/)
+    expect((await readdir(join(folder, 'blind'))).sort()).toEqual(['herd-sheet.json', 'view.png'])
     const partial = JSON.stringify({ ...JSON.parse(marked), fullBlock: false })
     const result = await writeHerdReview(join(root, 'partial'), block, patrol, now, undefined, partial, path)
     expect(result.comparison).toMatchObject({ status: 'partial-reference', scores: null })
+    const withheld = await readFile(join(root, 'partial/comparison.svg'), 'utf8')
+    expect(withheld).toContain('Scores withheld')
+    expect(withheld).not.toMatch(/data-result="(missed|matched|false-positive)"/)
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
@@ -56,6 +68,29 @@ test('rejects stale, mislabeled, poorly bounded and damaged reference views befo
     await writeFile(file, view)
     await writeFile(image, 'damaged')
     await expect(prepareHerdView(report, file)).rejects.toThrow()
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('masked thermal support stays visible and unscored on the synthetic registered photograph', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'herd-gap-'))
+  try {
+    const occluded = await example('occluded')
+    const meta = JSON.stringify({ ...JSON.parse(view), visitSha256: herdDigest(occluded) })
+    const marks = JSON.stringify({ ...JSON.parse(marked), viewSha256: herdDigest(meta) })
+    await writeFile(join(root, 'view.json'), meta)
+    await writeFile(join(root, 'view.png'), await readFile('examples/herd/view.png'))
+    const out = join(root, 'checked')
+    const audit = await writeHerdReview(out, block, occluded, now, undefined, marks, join(root, 'view.json'))
+    expect(audit.comparison).toMatchObject({ status: 'partial-screen', scores: null })
+    const svg = await readFile(join(out, 'comparison.svg'), 'utf8')
+    expect(svg).toContain('18 unseen cells')
+    expect(svg).toContain('data-mask="unseen" d="M23 15h6v1h-6zM23 16h6v1h-6zM23 17h6v1h-6z"')
+    expect(svg).toContain('edge-or-occlusion')
+    expect(svg).not.toMatch(/data-result="(missed|matched|false-positive)"/)
+    const blind = join(root, 'issued')
+    await writeHerdReview(blind, block, patrol, now, undefined, undefined, path)
+    expect(await readdir(blind)).not.toContain('comparison.svg')
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

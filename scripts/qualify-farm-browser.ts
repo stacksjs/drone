@@ -180,6 +180,25 @@ try {
     const result = spawnSync('./buddy', [...args, join(herdRoot, 'checked'), ...view, '--reference', path], { encoding: 'utf8', timeout: 30000 })
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout).comparison.scores, { matched: 4, missed: 1, falsePositives: 1, precision: 0.8, recall: 0.8 })
+    const saved = JSON.parse(readFileSync(path, 'utf8')).marks as { x: number, y: number }[]
+    const missed = saved[4]!
+    assert(Math.hypot(missed.x - 80, missed.y - 320) <= 3)
+    const overlay = readFileSync(join(herdRoot, 'checked/comparison.svg')).toString('base64')
+    const pixels = await cdp.evaluate(`(async () => {
+      const image = new Image()
+      image.src = 'data:image/svg+xml;base64,' + ${JSON.stringify(overlay)}
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(image, 0, 0)
+      const rgb = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data).slice(0, 3)
+      const pasture = rgb(60, 180)
+      return [canvas.width, canvas.height, pasture[1] > pasture[0] && pasture[1] > pasture[2], rgb(758, 552), rgb(${Math.floor(40 + (missed.x + 0.5) * 880 / 640)}, ${Math.floor(140 + (missed.y + 0.5) * 550 / 400)})]
+    })()`)
+    assert.deepEqual(pixels, [960, 874, true, [255, 99, 116], [255, 229, 102]])
+    console.log('PASS offline overlay of downloaded herd marks with missed and unmatched locations')
     await press('Undo last')
     await waitForText('[data-herd-total]', '4 marked')
     assert.equal(await cdp.evaluate('document.querySelectorAll("svg circle[cx]").length'), 4)
@@ -188,7 +207,6 @@ try {
     await press('Discard this count')
     await openPhoto(readFileSync(path, 'utf8'))
     await waitForText('[data-herd-total]', '5 marked')
-    const saved = JSON.parse(readFileSync(path, 'utf8')).marks as { x: number, y: number }[]
     assert.deepEqual(await cdp.evaluate(`Array.from(document.querySelectorAll('svg circle[cx]'), marker => [
       Number(marker.getAttribute('cx')), Number(marker.getAttribute('cy'))
     ])`), saved.map(({ x, y }) => [(x + 0.5) * 1000 / 640, (y + 0.5) * 1000 / 400]))

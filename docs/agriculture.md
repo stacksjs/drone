@@ -439,6 +439,24 @@ trial=$(mktemp -d)
 ./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/checked" --view examples/herd/view.json --reference examples/herd/marks.json
 ```
 
+Open `checked/comparison.svg` privately in a browser after returning the
+marks. It embeds the complete reference photograph. Keep this operator
+file out of the blind packet. The timestamp is the assessment time.
+Rings show thermal group centroids and crosses show the original selected
+pixel centres. The comparison uses the rounded UTM coordinates in
+`reference.json`. For an inspection on foot, use the warm inspection
+cell in `locations.geojson`. A centroid can fall outside the warm region.
+
+In the synthetic exercise, both counts are five but only four locations
+match. The pink ring in the southeast has no corresponding mark and the
+yellow cross in the southwest has no corresponding thermal group. These
+are discrepancies to investigate. No animal is declared missing. If
+the comparison cannot be scored, all rings are dashed and no match
+colours appear. Grey shows absent thermal support, amber shows uncertain
+or conflicting readings. Consult `report.json` for individual reasons,
+including ambiguity or incomplete observation. A comparison of this
+snapshot does not establish continuity across earlier patrols.
+
 Use [view.json](../examples/herd/view.json) for the input format.
 Place `view.png` beside it. Hash the exact block, patrol and photo bytes.
 The photo must be an externally registered, north-up full-block image

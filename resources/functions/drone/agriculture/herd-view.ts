@@ -35,7 +35,7 @@ export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['re
     { path: 'blind/view.png', contents: photo },
     { path: 'blind/herd-sheet.json', contents: JSON.stringify(sheet) + '\n' },
   ]
-  if (marked === undefined) return { entries, reference: undefined }
+  if (marked === undefined) return { entries, reference: undefined, overlay: undefined }
   const result = herdMarks(sheet, JSON.parse(marked))
   const points = result.marks.map(({ x, y }, i) => ({
     pointId: 'mark-' + (i + 1), eastMm: report.westMm + Math.floor((x + 0.5) * pitch),
@@ -44,5 +44,5 @@ export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['re
   const reference = JSON.stringify({ profile: 'herd-reference-v1', blockSha256: report.blockSha256,
     visitSha256: report.visitSha256, observerId: result.observerId, independent: true, fullBlock: result.fullBlock,
     observedAtMs, clockBoundMs, positionBoundMm, toleranceMm, followUpSeconds: result.followUpSeconds, headCount: points.length, points }) + '\n'
-  return { entries: [...entries, { path: 'marks.json', contents: marked }], reference }
+  return { entries: [...entries, { path: 'marks.json', contents: marked }], reference, overlay: { photo, width, height, marks: result.marks } }
 }
