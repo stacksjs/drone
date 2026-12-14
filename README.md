@@ -152,6 +152,9 @@ For registered thermal tiles, [review canopy temperatures](docs/agriculture.md#r
 and compare repeat visits with `farming:canopy`. The offline report identifies
 areas to check on foot. Irrigation decisions require field measurements.
 
+For harvest scouting, [review dated zone samples](docs/open-farming.md#review-harvest-moisture-by-zone)
+with `farming:harvest` and export a survey for independent ground checks.
+
 ## Prescribed application
 
 Open `/application` to inspect an inert-water sprayer or inert-granule spreader on the owned

@@ -1,0 +1,144 @@
+import { createHash } from 'node:crypto'
+import { scoutingWorksheet } from './scouting'
+
+export const harvestByteLimit = 1024 * 1024
+function invalid(): never { throw new TypeError('Invalid harvest evidence') }
+function hash(text: string) { return createHash('sha256').update(text).digest('hex') }
+function lines(text: string) {
+  if (typeof text !== 'string' || text.length > harvestByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
+  return text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+}
+function fields(row: string | undefined, count: number) {
+  const values = row?.split(',')
+  if (!values || values.length !== count || values.some(value => !value)) invalid()
+  return values
+}
+function id(value: string | undefined) {
+  if (!value || !/^[a-z][a-z0-9-]{0,63}$/.test(value)) invalid()
+  return value
+}
+function integer(value: string | undefined, max: number, min = 0) {
+  if (!value || !/^(0|[1-9][0-9]{0,10})$/.test(value) || Number(value) < min || Number(value) > max) invalid()
+  return Number(value)
+}
+function utc(value: string | undefined) {
+  if (!value || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value)
+    || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value.replace('Z', '.000Z')) invalid()
+  return value
+}
+
+interface Sample {
+  sample: string
+  eastMm: number
+  northMm: number
+  errorMm: number
+  collectedUtc: string
+  valueBp: number
+  errorBp: number
+}
+interface Zone {
+  zone: string
+  westMm: number
+  southMm: number
+  eastMm: number
+  northMm: number
+  samples: Sample[]
+  review: { grower: string, reviewedUtc: string, decision: 'ready' | 'hold' | 'defer' } | null
+}
+
+function parsePlan(text: string) {
+  const rows = lines(text)
+  const [version, source, visit, field, revision, crs] = fields(rows[0], 6)
+  if (version !== 'harvest-v1' || (source !== 'synthetic' && source !== 'field' && source !== 'benchmark')
+    || !crs || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
+    || rows[1] !== 'crop,variety,use,method,grower,approvedUtc,minBp,maxBp,maxAgeMinutes,minSites'
+    || rows[3] !== 'zone,westMm,southMm,eastMm,northMm' || rows.length < 5 || rows.length > 1028) invalid()
+  const [crop, variety, use, method, grower, approved, min, max, age, sites] = fields(rows[2], 10)
+  const standard = {
+    crop: id(crop), variety: id(variety), use: id(use), method: id(method), grower: id(grower), approvedUtc: utc(approved),
+    minBp: integer(min, 10000), maxBp: integer(max, 10000), maxAgeMinutes: integer(age, 525600, 1), minSites: integer(sites, 256, 1),
+  }
+  if (standard.minBp >= standard.maxBp) invalid()
+  const zones = new Map<string, Zone>()
+  for (const row of rows.slice(4)) {
+    const [name, west, south, east, north] = fields(row, 5)
+    const zone = id(name), westMm = integer(west, 900000000, 100000000), eastMm = integer(east, 900000000, 100000000)
+    const southMm = integer(south, 1e10), northMm = integer(north, 1e10)
+    if (zones.has(zone) || westMm >= eastMm || southMm >= northMm) invalid()
+    for (const other of zones.values()) {
+      if (westMm < other.eastMm && eastMm > other.westMm && southMm < other.northMm && northMm > other.southMm) invalid()
+    }
+    zones.set(zone, { zone, westMm, southMm, eastMm, northMm, samples: [], review: null })
+  }
+  return { source, visit: id(visit), field: id(field), revision: id(revision), crs, standard, zones }
+}
+
+function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard'], asOf: string) {
+  const { samples, review } = zone
+  const reasons: string[] = []
+  if (samples.length < standard.minSites) reasons.push(samples.length ? 'insufficient-sites' : 'unsampled')
+  if (samples.some(s => Date.parse(asOf) - Date.parse(s.collectedUtc) > standard.maxAgeMinutes * 60000)) reasons.push('stale')
+  const bands = new Set(samples.map(({ valueBp, errorBp }) => {
+    const low = valueBp - errorBp, high = valueBp + errorBp
+    if (low > standard.maxBp) return 'above'
+    if (high < standard.minBp) return 'below'
+    if (low >= standard.minBp && high <= standard.maxBp) return 'within'
+    return 'uncertain'
+  }))
+  if (bands.has('uncertain')) reasons.push('threshold-overlap')
+  if (bands.size > 1) reasons.push('conflicting-samples')
+  const candidate = reasons.length ? 'unknown' : bands.has('within') ? 'ready' : 'hold'
+  if (!review) reasons.push('unreviewed')
+  else if (review.decision === 'defer') reasons.push('deferred')
+  else if (candidate !== 'unknown' && review.decision !== candidate) reasons.push('review-disagreement')
+  return { ...zone, bands: [...bands], reasons, decision: reasons.length ? 'unknown' : candidate }
+}
+
+/** Historical, operator-declared whole-sample wet-basis measurements. No live harvest authorization. */
+export function reviewHarvest(plan: string, measurements: string, asOfUtc: string, reviews?: string) {
+  const { zones, standard, ...field } = parsePlan(plan)
+  const asOf = utc(asOfUtc)
+  if (asOf < standard.approvedUtc) invalid()
+  const planSha256 = hash(plan), samples = lines(measurements), samplesSha256 = hash(measurements)
+  if (samples[0] !== `moisture-v1,${planSha256}` || samples[1] !== 'sample,zone,eastMm,northMm,errorMm,collectedUtc,method,valueBp,errorBp') invalid()
+  let latest = standard.approvedUtc
+  const seen = new Set<string>()
+  for (const row of samples.slice(2)) {
+    const [name, location, x, y, radius, date, method, value, bound] = fields(row, 9)
+    const sample = id(name), zone = zones.get(id(location)) ?? invalid(), collectedUtc = utc(date)
+    const eastMm = integer(x, 900000000), northMm = integer(y, 1e10), errorMm = integer(radius, 1e8)
+    const valueBp = integer(value, 10000), errorBp = integer(bound, 10000)
+    if (seen.has(sample) || zone.samples.length >= 256 || method !== standard.method
+      || collectedUtc < standard.approvedUtc || collectedUtc > asOf || valueBp < errorBp || valueBp + errorBp > 10000
+      || eastMm - errorMm <= zone.westMm || eastMm + errorMm >= zone.eastMm
+      || northMm - errorMm <= zone.southMm || northMm + errorMm >= zone.northMm) invalid()
+    // Overlapping location uncertainty boxes cannot establish distinct sampling sites.
+    if (zone.samples.some(s => Math.abs(s.eastMm - eastMm) <= s.errorMm + errorMm && Math.abs(s.northMm - northMm) <= s.errorMm + errorMm)) invalid()
+    if (collectedUtc > latest) latest = collectedUtc
+    seen.add(sample)
+    zone.samples.push({ sample, eastMm, northMm, errorMm, collectedUtc, valueBp, errorBp })
+  }
+  if (reviews !== undefined) {
+    const rows = lines(reviews)
+    if (rows[0] !== `review-v1,${samplesSha256}` || rows[1] !== 'zone,grower,reviewedUtc,decision') invalid()
+    for (const row of rows.slice(2)) {
+      const [location, grower, date, decision] = fields(row, 4)
+      const zone = zones.get(id(location)) ?? invalid(), reviewedUtc = utc(date)
+      if (zone.review || grower !== standard.grower || reviewedUtc > asOf || reviewedUtc < latest
+        || (decision !== 'ready' && decision !== 'hold' && decision !== 'defer')) invalid()
+      zone.review = { grower, reviewedUtc, decision }
+    }
+  }
+  const results = [...zones.values()].map(zone => classify(zone, standard, asOf))
+  const predictions = results.map(z => `${z.zone},${z.decision === 'ready' ? 'flagged' : z.decision === 'hold' ? 'clear' : 'unknown'}`)
+  const reviewSha256 = reviews === undefined ? null : hash(reviews)
+  // Bind the blind worksheet even when different visits have identical zone labels.
+  const surveyId = 'h-' + hash(JSON.stringify([planSha256, samplesSha256, reviewSha256, asOf])).slice(0, 62)
+  const survey = [`scouting-v1,${field.source},harvest-ready,${surveyId}`, 'sample,prediction', ...predictions, ''].join('\n')
+  const { surveySha256 } = scoutingWorksheet(survey).receipt
+  return {
+    version: 1, kind: 'harvest-moisture-review', ...field, standard, asOfUtc: asOf, planSha256, samplesSha256,
+    reviewSha256, zones: results, survey, surveySha256,
+    status: results.some(z => z.decision === 'unknown') ? 'partial' : 'reviewed', harvestAuthorized: false,
+  }
+}

@@ -319,6 +319,77 @@ decision. Keep farm locations, imagery, participant details and ground records i
 private trial record. Use aggregate outcomes to compare cost per accepted hectare or checked
 fence length before specifying a fleet.
 
+## Review harvest moisture by zone
+
+Use [the harvest example](../examples/harvest/) to rehearse a private
+[zone review](https://github.com/theopenfarm/openfarm.ing/issues/47).
+The example's crop, method, limits, locations and decisions are synthetic.
+There is no default moisture target. For example, [Minnesota Extension](https://extension.umn.edu/agriculture/crop-production/corn/harvesting-drought-stressed-corn-silage)
+explains why representative measurements and the intended storage method
+matter for corn silage. Agree on a local standard with the grower first.
+Imagery can guide sampling. It cannot supply a moisture reading here.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:harvest examples/harvest/plan.csv examples/harvest/samples.csv 2026-09-02T11:00:00Z --review examples/harvest/review.csv --survey "$trial/survey.csv" > "$trial/report.json"
+```
+
+Expect exit 2. Plot 01 meets the declared standard, plot 02 is above it,
+plot 03 has conflicting sites and plot 04 has no readings. Both last plots
+stay unknown. Inspect the private report before continuing. Exit 0 means
+all zones have a reviewed result. Exit 1 means invalid input or an I/O
+failure. The compiled `drone farming:harvest` accepts the same arguments.
+
+1. Freeze the plan before sampling. Declare source (`synthetic`, `benchmark`
+   or `field`), visit, field, revision, WGS84 UTM EPSG code, crop, variety,
+   use, wet-basis method, grower ID, approval UTC, inclusive moisture range,
+   maximum sample age in minutes and minimum independent sites per zone.
+   Use opaque lowercase IDs starting with a letter, up to 64 letters,
+   digits or hyphens. The zone roster supports 1 to 1,024 nonoverlapping
+   rectangles in integer millimetres, easting then northing. Keep gaps
+   outside the assessment. Never extend a rectangle beyond the sampled
+   management area to approximate an irregular boundary.
+2. Put the exact SHA-256 of the plan bytes in the samples header. Use
+   `shasum -a 256 plan.csv` to read it. Record each site once with its
+   position, horizontal error bound, collection UTC and agreed method.
+   Moisture and absolute error are integer basis points of wet mass
+   (6,700 means 67.00%). Each site's uncertainty box must fit strictly
+   inside its zone and be disjoint from other sites. Up to 256 sites
+   per zone are supported. Use the example column order and headers,
+   plain ASCII CSV without quotes, up to 1 MiB per file. Use UTC timestamps
+   to whole seconds as shown. Keep private source records for each ID.
+3. Run without `--review` for a preliminary report. Review the samples
+   and their digest with the grower. Put the samples file SHA-256 in the
+   review header. Record one `ready`, `hold` or `defer` decision per reviewed
+   zone after collection. Rerun with the review and an explicit assessment
+   time at or after review. All decisions are historical as of that time.
+   The digests bind files together. They cannot authenticate the grower,
+   prove representativeness or verify that the plan was frozen in advance.
+4. Readiness requires every measurement interval inside the agreed range
+   and matching grower review. Hold requires all intervals on the same
+   side outside the range and matching review. Stale, conflicting, uncertain,
+   insufficient, deferred or unreviewed evidence stays unknown. A new
+   visit requires a new plan and evidence chain. Keep prior visits intact.
+5. Use the optional exclusive `--survey` output for the
+   [independent check](#compare-scouting-samples-with-ground-checks).
+   Ready maps to flagged, hold to clear and unknown to unknown. The worksheet
+   binds to the assessment time and evidence digests even if labels repeat.
+   Give the scout the blank worksheet and a separate zone key. Keep actual
+   harvest disposition and reasons separately from independent measurements.
+   A moisture report never authorizes harvesting or assesses crop safety.
+
+Rehearse the comparison using the deliberately disagreeing synthetic checks.
+
+```sh
+./buddy farming:worksheet "$trial/survey.csv" "$trial/blank.csv"
+./buddy farming:compare "$trial/survey.csv" examples/harvest/checks.csv
+```
+
+This produces one false ready and one missed ready. Of the unknown zones,
+one was ready on independent inspection and one remained unchecked. Keep
+these gaps in the trial report even when the comparison command succeeds.
+
 ## Compare scouting samples with ground checks
 
 Run the synthetic example locally with either entry point.

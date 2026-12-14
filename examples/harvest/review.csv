@@ -1,0 +1,5 @@
+review-v1,ad9931d335081cc8597f46d1ff30808572e95b59dc7b47af550fa8f0269a956d
+zone,grower,reviewedUtc,decision
+plot-01,grower-a,2026-09-02T10:00:00Z,ready
+plot-02,grower-a,2026-09-02T10:00:00Z,hold
+plot-03,grower-a,2026-09-02T10:00:00Z,hold
