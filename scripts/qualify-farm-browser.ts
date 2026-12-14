@@ -1,4 +1,6 @@
 import { shiftedSurvey } from './scouting-alignment-fixture'
+import { createHash } from 'node:crypto'
+import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,8 +8,15 @@ import { basename, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 
-const [siteUrl] = process.argv.slice(2)
-assert(siteUrl, 'Supply the frontend URL printed by ./buddy dev')
+const [siteUrl, exportDirectory, revision] = process.argv.slice(2)
+assert(siteUrl && (process.argv.length === 3 || (process.argv.length === 5 && exportDirectory && revision && /^[a-f0-9]{40}$/.test(revision))),
+  'Supply the frontend URL and optionally a new private directory and full source revision')
+const rehearsal = new Map<string, Buffer>()
+function retain(path: string, contents: string | Buffer) {
+  if (!exportDirectory) return
+  assert(!rehearsal.has(path))
+  rehearsal.set(path, Buffer.from(contents))
+}
 const base = new URL(siteUrl)
 assert(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && ['http:', 'https:'].includes(base.protocol), 'Use a local Drone frontend')
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
@@ -72,7 +81,7 @@ try {
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await waitForText('[data-trial-error]', 'Git revision')
-    await setField('#trial-revision', 'a'.repeat(40))
+    await setField('#trial-revision', revision ?? 'a'.repeat(40))
     await press('Open task cards')
     async function scoreTasks(titles: string[], profile: string) {
       for (const [index, title] of titles.entries()) {
@@ -97,10 +106,13 @@ try {
       await saveDownload(path, 'Download walkthrough')
       const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
       assert.equal(check.status, 0, check.stderr)
+      retain(profile + '.json', readFileSync(path))
+      retain('expected/' + profile + '.json', check.stdout)
       if (profile === 'grower-ground-v1') copyFileSync(path, observer)
       rmSync(path)
       const report = JSON.parse(check.stdout)
       assert.equal(report.profile, profile)
+      if (revision) assert.equal(report.revision, revision)
       assert.deepEqual([report.mode, report.disposition, report.completed, report.unassisted, report.fieldAcceptanceVerified],
         ['rehearsal', 'needs-changes', 4, 3, false])
       assert(report.elapsedMs > 0)
@@ -117,20 +129,20 @@ try {
     await scoreTasks(['Survey evidence', 'Missing coverage', 'Original image', 'Animal observation', 'Water simulation'], 'grower-walkthrough-v1')
     await setField('#trial-profile', 'grower-ground-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', 'b'.repeat(40))
+    await setField('#trial-revision', revision ?? 'b'.repeat(40))
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Harvest uncertainty', 'Pest and damage checks', 'Fence inspection', 'Independent herd count', 'Soil at two depths'], 'grower-ground-v1')
     assert.equal(await cdp.evaluate('document.querySelector("#trial-profile").value'), 'grower-walkthrough-v1')
     await setField('#trial-profile', 'grower-review-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', 'c'.repeat(40))
+    await setField('#trial-revision', revision ?? 'c'.repeat(40))
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Harvest map', 'Irrigation review', 'Pest discrepancies', 'Fence coverage', 'Herd discrepancies'], 'grower-review-v1')
     await setField('#trial-profile', 'grower-water-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', 'd'.repeat(40))
+    await setField('#trial-revision', revision ?? 'd'.repeat(40))
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Dry flight', 'Metered flight', 'Uncovered area', 'Repeat without a grant', 'Landing and shutdown'], 'grower-water-v1')
@@ -673,10 +685,14 @@ try {
     assert.equal(summary.returns.allFilesMatch, true)
     assert.equal(summary.completed, 4)
     assert.equal(summary.returns.results[0].observer, 'incomplete')
+    retain('expected/paired.json', matched.stdout)
+    for (const item of ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json'])
+      retain('returns/' + item, readFileSync(join(returns, item)))
     copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))
     const swapped = review()
     assert.equal(swapped.status, 2)
     assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
+    retain('expected/swapped.json', swapped.stdout)
     await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
     assert(await navigate(cdp, new URL('/scouting', base).href), 'Scout review must load')
     await waitForText('main', 'Compare ground checks')
@@ -847,6 +863,14 @@ try {
   assert(Number.parseFloat((await visibleText('[aria-labelledby=application-rate] dd')) ?? '') > 0)
   await checkPage()
   console.log('PASS aerial grant, dose, loaded landing and failed closure on the rendered application page')
+  if (exportDirectory) {
+    assert.equal(rehearsal.size, 15)
+    const entries = Array.from(rehearsal, ([path, contents]) => ({ path, contents }))
+    const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
+    const manifest = JSON.stringify({ profile: 'browser-rehearsal-v1', revision, synthetic: true, participantVerified: false, files }) + '\n'
+    await writeCompletedArtifact(exportDirectory, entries, manifest)
+    console.log('Rehearsal manifest digest ' + createHash('sha256').update(manifest).digest('hex'))
+  }
 }
 finally {
   rmSync(practiceRoot, { recursive: true, force: true })

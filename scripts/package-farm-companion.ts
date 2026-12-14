@@ -10,9 +10,10 @@ import { dirname, join, resolve } from 'node:path'
 
 // Assemble a private Linux bench transfer from an already qualified build.
 // This does not install firmware, enroll a trust root or publish a release.
-const [revision, receiptPath, output] = process.argv.slice(2)
-assert(revision && /^[0-9a-f]{40}$/.test(revision) && receiptPath && output && process.argv.length === 5,
-  'Supply a full build commit, qualify-farm-install JSON receipt and a new output directory')
+const [revision, receiptPath, output, browserPath, browserDigest] = process.argv.slice(2)
+assert(revision && /^[0-9a-f]{40}$/.test(revision) && receiptPath && output
+  && (process.argv.length === 5 || (process.argv.length === 7 && browserPath && browserDigest && /^[a-f0-9]{64}$/.test(browserDigest))),
+  'Supply a full build commit, qualification receipt, new output directory and optionally a browser rehearsal directory and manifest digest')
 assert(process.platform === 'linux' && process.arch === 'arm64' && Bun.version === '1.4.4' && process.getuid?.() !== 0)
 const qualification = JSON.parse(readFileSync(receiptPath, 'utf8'))
 const binary = resolve('storage/runtime-build/cli/drone')
@@ -163,6 +164,50 @@ try {
   assert.equal(completedKit.profile, 'grower-review-v1')
   assert.equal(completedKit.files, 19)
   assert.equal(completedKit.manifestSha256, sha(join(root, 'review-kit/manifest.json')))
+  if (browserPath) {
+    const source = resolve(browserPath)
+    const path = join(source, 'manifest.json')
+    assert.equal(sha(path), browserDigest)
+    const manifest = JSON.parse(readFileSync(path, 'utf8'))
+    assert.equal(manifest.profile, 'browser-rehearsal-v1')
+    assert.equal(manifest.revision, revision)
+    assert.equal(manifest.synthetic, true)
+    assert.equal(manifest.participantVerified, false)
+    const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v1', 'grower-water-v1']
+    const answers = ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json']
+    const required = new Set([...profiles.flatMap(name => [name + '.json', 'expected/' + name + '.json']),
+      ...answers.map(name => 'returns/' + name), 'expected/paired.json', 'expected/swapped.json'])
+    const replay = join(root, 'browser-replay')
+    for (const file of manifest.files) {
+      assert(required.delete(file.path))
+      const target = join(replay, file.path)
+      mkdirSync(dirname(target), { recursive: true, mode: 0o700 })
+      copyFileSync(join(source, file.path), target)
+      assert.equal(sha(target), file.sha256)
+    }
+    assert.equal(required.size, 0)
+    const expected = (name: string) => readFileSync(join(replay, 'expected', name + '.json'), 'utf8')
+    for (const name of profiles) {
+      const result = run('./drone', ['farming:trial', join(replay, name + '.json')], installed)
+      assert.equal(result, expected(name))
+      const trial = JSON.parse(result)
+      assert.equal(trial.profile, name)
+      assert.equal(trial.mode, 'rehearsal')
+      assert.equal(trial.revision, revision)
+      assert.equal(trial.participantVerified, false)
+      assert.equal(trial.fieldAcceptanceVerified, false)
+    }
+    const returns = join(replay, 'returns')
+    const args = ['farming:trial', join(replay, 'grower-ground-v1.json'), '--kit', join(root, 'practice'), '--returns', returns]
+    const paired = run('./drone', args, installed)
+    assert.equal(paired, expected('paired'))
+    assert.equal(JSON.parse(paired).returns.allFilesMatch, true)
+    copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))
+    const swapped = spawnSync('./drone', args, { cwd: installed, encoding: 'utf8', timeout: 30000 })
+    assert.equal(swapped.status, 2, swapped.stderr)
+    assert.equal(swapped.stdout, expected('swapped'))
+    assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
+  }
   const review = join(root, 'root-zone')
   const soil = spawnSync('./drone', ['farming:roots', 'examples/roots/plan.json', review, '--checks', 'examples/roots/checks',
     '--as-of', '1796641500000'], { cwd: installed, encoding: 'utf8', timeout: 30000 })
@@ -210,6 +255,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256 }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

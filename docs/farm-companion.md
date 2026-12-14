@@ -348,6 +348,41 @@ report to the installed CLI privately. Run
 Exit 2 preserves an incomplete session. A complete report can contain
 failed tasks. Rehearsals and grower observations remain separate.
 
+For [Aerial water review](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#observe-the-aerial-water-exercise)
+choose the five water tasks on the observer device. Review the resulting
+`grower-water-v1` report with the same command and no ground kit. The
+participant uses the simulator in the source frontend. Check the revision
+against `build.json` before comparing results across devices.
+
+### Verify browser downloads on an ARM64 build
+
+This developer check uses synthetic answers only. Start the local frontend
+from a clean checkout, then use its URL and the same commit on both hosts.
+Choose a private parent for the new rehearsal directory.
+
+```sh
+revision=$(git rev-parse HEAD)
+trial=$(mktemp -d)
+bun scripts/qualify-farm-browser.ts http://localhost:3000 "$trial/rehearsal" "$revision"
+```
+
+Transfer that rehearsal directory privately to the Linux ARM64 builder.
+Keep the printed manifest digest separately. After building the CLI and
+running `bun scripts/qualify-farm-install.ts` into a JSON receipt, pass
+the directory and digest as the final two arguments to the package test.
+
+```sh
+bun scripts/package-farm-companion.ts "$revision" "$receipt" "$output" "$rehearsal" "$digest"
+```
+
+The test compares four downloaded observer reports through the installed
+CLI against the source command's exact output. It regenerates the blind
+kit, checks all five field downloads together, then replaces the deep
+reading with the shallow file in a private copy and requires exit 2.
+The build receipt includes `browserDigest` only for this check. The
+rehearsal directory stays outside the transfer. This exercise cannot
+verify who used the frontend, physical Pi behavior or farm outcomes.
+
 ## Check a paired index map
 
 From the installed directory, run
