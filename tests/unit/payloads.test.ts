@@ -333,3 +333,43 @@ test('a generated two-second capture deadline is accepted across a floating-poin
   try { expect((await session.capture()).command.deadlineMs).toBe(2048.0006350404637) }
   finally { session.close() }
 })
+
+import { prepareStillCorrection } from '../../resources/functions/drone/payloads/rectify'
+import { exampleVisionCalibration, exampleVisionValidation } from '../../resources/functions/drone/vision/fixtures'
+import { createCalibratedCamera } from '../../resources/functions/drone/camera/calibrated'
+
+test('ideal pixel centres map to independent Brown5 measurements and unsupported corners stay outside', () => {
+  const calibration = exampleVisionCalibration(), heldOut = exampleVisionValidation()
+  const lens = createCalibratedCamera(calibration, heldOut)
+  for (const sample of heldOut) {
+    const [, x, y] = sample.bodyPointM
+    const point = lens.sourcePixel(320 + 400 * x / sample.opticalDepthM, 240 + 400 * y / sample.opticalDepthM)!
+    expect(point[0]).toBeCloseTo(sample.pixel[0], 8)
+    expect(point[1]).toBeCloseTo(sample.pixel[1], 8)
+  }
+  expect(lens.sourcePixel(0.5, 0.5)).toBeNull()
+  expect(lens.sourcePixel(320, 240)).toEqual([320, 240])
+  expect(() => lens.sourcePixel(NaN, 240)).toThrow()
+  calibration.output = { width: 160, height: 120, crop: [120, 100, 400, 280] }
+  for (const sample of heldOut) sample.pixel = [(sample.pixel[0] - 120) / 2.5, (sample.pixel[1] - 100) * 120 / 280]
+  const cropped = createCalibratedCamera(calibration, heldOut)
+  expect(cropped.sourcePixel(16, 120 / 14)![0]).toBeCloseTo((158.4 - 120) / 2.5, 8)
+})
+
+test('physical correction checks lens evidence, mode, observations and device before the shutter', () => {
+  const calibration = exampleVisionCalibration(), heldOut = exampleVisionValidation()
+  const prepare = () => prepareStillCorrection(JSON.stringify({ calibration, heldOut }))
+  expect(prepare).toThrow()
+  calibration.evidence = 'declared-bench'
+  expect(prepare).toThrow()
+  calibration.modeId = 'imx500-rgb888-640x480-15'
+  const correction = prepare()
+  const device = { ...rig().session.describe(), deviceId: calibration.cameraId, width: 640, height: 480 }
+  expect(() => correction.check(device)).toThrow()
+  const hardware = { ...device, driver: 'pi-ai-camera' as const, evidence: 'hardware' as const }
+  correction.check(hardware)
+  expect(() => correction.check({ ...hardware, deviceId: 'another-camera' })).toThrow()
+  expect(() => correction.check({ ...hardware, height: 479 })).toThrow()
+  heldOut[0]!.bodyPointM[0] += 1
+  expect(prepare).toThrow()
+})

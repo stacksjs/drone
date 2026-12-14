@@ -98,7 +98,22 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
   const report: VisionCalibrationReport = { calibrationId: c.id, evidence: c.evidence, samples: heldOut.length, rmsErrorM: Math.sqrt(errors.reduce((sum, n) => sum + n * n, 0) / errors.length), maxErrorM: Math.max(...errors), minDepthM: Math.min(...depths), maxDepthM: Math.max(...depths), physicalCalibrationVerified: false }
   if (report.maxErrorM > 0.15 || report.maxErrorM > c.uncertainty.modelSigmaM * 3) fail('held-out residual exceeds declared model budget')
   const pixelRaySigma = c.uncertainty.pixelSigmaPx * Math.hypot(c.output.crop[2] / c.output.width / c.intrinsics.fx, c.output.crop[3] / c.output.height / c.intrinsics.fy) / jacobianLowerBound(c)
+  function project(x: number, y: number): [number, number] | null {
+    const [dx, dy] = distort(x, y, c)
+    const i = c.intrinsics, crop = c.output.crop
+    const pixel: [number, number] = [(dx * i.fx + i.cx - crop[0]) * c.output.width / crop[2], (dy * i.fy + i.cy - crop[1]) * c.output.height / crop[3]]
+    return pixel[0] >= 0 && pixel[0] <= c.output.width && pixel[1] >= 0 && pixel[1] <= c.output.height ? pixel : null
+  }
   return {
+    /** Map an ideal output pixel centre to the distorted source in outer-edge coordinates. */
+    sourcePixel(u: number, v: number): [number, number] | null {
+      const { width, height, crop } = c.output, i = c.intrinsics
+      number(u, 0, width, 'column')
+      number(v, 0, height, 'row')
+      const x = (crop[0] + u * crop[2] / width - i.cx) / i.fx
+      const y = (crop[1] + v * crop[3] / height - i.cy) / i.fy
+      return Math.hypot(x, y) <= 2 ? project(x, y) : null
+    },
     get calibration() { return structuredClone(c) },
     get report() { return structuredClone(report) },
     get originBodyM(): SensorVector { return [...c.extrinsics.translationM] },
@@ -115,10 +130,7 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
       const [w, x, y, z] = c.extrinsics.quaternionWxyz
       const optical = rotate([w, -x, -y, -z], translated)
       if (optical[2] < report.minDepthM || optical[2] > report.maxDepthM || Math.hypot(optical[0], optical[1]) / optical[2] > 2) return null
-      const [dx, dy] = distort(optical[0] / optical[2], optical[1] / optical[2], c)
-      const i = c.intrinsics, crop = c.output.crop
-      const pixel: [number, number] = [(dx * i.fx + i.cx - crop[0]) * c.output.width / crop[2], (dy * i.fy + i.cy - crop[1]) * c.output.height / crop[3]]
-      return pixel[0] >= 0 && pixel[0] <= c.output.width && pixel[1] >= 0 && pixel[1] <= c.output.height ? pixel : null
+      return project(optical[0] / optical[2], optical[1] / optical[2])
     },
   }
 }

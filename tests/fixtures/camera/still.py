@@ -53,7 +53,7 @@ class Camera:
 
 def encode(ext, frame, params):
     assert ext == ".jpg" and frame == "test-frame" and params == [1, 85]
-    return True, Path(__file__).with_name("green.jpg").read_bytes()
+    return True, Path(os.environ.get("FIXTURE_JPEG", Path(__file__).with_name("green.jpg"))).read_bytes()
 
 
 assert sys.argv[1] == "-u" and sys.argv[3:5] == ["--payload", "--session"]

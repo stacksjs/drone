@@ -64,6 +64,51 @@ and pass it to `createPayloadCaptureSession({ adapter, poses })`. Pass `{ requir
 to reject captures without qualified association. The shutter may already have fired when a
 missing pose is discovered; rejection never means the physical capture was undone.
 
+## Prepare a still for survey registration
+
+Use this only after measuring the installed lens in its actual mode. The optional
+`--rectify` argument takes a private JSON file with exactly two fields, `calibration`
+and `heldOut`, following the [vision calibration types](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/vision/types.ts).
+The first contains the Brown5 model, crop, body transform, uncertainties and timing.
+Use the exact camera device ID from the original capture manifest, a lowercase
+calibration ID beginning with a letter (up to 64 letters, digits or hyphens),
+`modeId` of `imx500-rgb888-640x480-15`, evidence `declared-bench` and output
+640 by 480. Measure the final image geometry including ISP processing. Verify the
+lens, mount, focus, crop and mode externally. The device path alone cannot
+authenticate a lens. No factory calibration is assumed.
+
+Supply six to 256 independent validation samples spanning both image axes and
+multiple depths. Each has a unique ID, observed pixel, optical Z in metres and
+independently measured body point in metres. Coordinates start at the outer
+top-left edge, with the first sample centre at (0.5, 0.5). Include this half-pixel
+offset when importing centre-indexed coordinates and principal points.
+
+```sh
+./drone payloads:capture --driver imx500 --project "$PWD" --rectify "$HOME/lens.json" --output ../visit-one
+```
+
+The CLI checks calibration and device identity before triggering. After acquisition
+it saves the original JPEG and capture metadata first. A successful correction
+adds `corrected/image.png`, the original calibration file and a separate
+`corrected/manifest.json` binding their hashes to the JPEG, capture record and
+request ID. Require that manifest and a successful exit. A failed correction can
+leave the original capture intact. Do not automatically repeat the exposure.
+
+Each ideal pixel centre maps through Brown5 to one decoded source pixel.
+Nearest-neighbour sampling avoids blending clipped channels. Transparent pixels
+lack support and must remain masked. JPEG compression, colour response, lighting,
+rolling shutter and terrain can still affect comparisons. Correction alone provides
+no geographic coordinates, exposure UTC or physical accuracy guarantee.
+
+For a flat plot, measure controls and independent checkpoints on each corrected
+PNG. Refer to the [campaign example](https://github.com/stacksjs/drone/blob/main/examples/registration/campaign.json)
+for the trigger and image records. Copy each unchanged PNG beside the campaign
+as `<captureId>.png`. Use its `imageSha256`, retain the original capture and
+calibration records and independently establish the exposure epoch. Never treat
+a process monotonic timestamp as UTC. Use `mapping:register` then `farming:scout`
+for repeated visits. A canopy loss alert requests field inspection. It does
+not establish the cause or authorize treatment.
+
 ## Timing and bounded protocol
 
 The dedicated `--payload` mode of `imx500_worker.py` uses version 1 NDJSON on local stdin/stdout.

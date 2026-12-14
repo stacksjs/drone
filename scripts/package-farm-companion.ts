@@ -1,3 +1,4 @@
+import { qualifyStillScout } from './qualify-still-scout'
 import { farmInstaller } from './farm-installer'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -114,6 +115,7 @@ try {
     assert.equal(lstatSync(target).mode & 0o777, 0o700)
     for (const file of ['capture.jpg', 'capture.json']) assert.equal(lstatSync(join(target, file)).mode & 0o777, 0o600)
   }
+  await qualifyStillScout(installed, join(root, 'synthetic-scout'))
   const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map')], installed))
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)

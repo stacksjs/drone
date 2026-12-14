@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createImageData, encode } from 'ts-images'
+import { pestHash } from '../resources/functions/drone/agriculture/pests'
+import { exampleVisionCalibration, exampleVisionValidation } from '../resources/functions/drone/vision/fixtures'
+
+/** Entirely synthetic. Simulate the camera API in a private test directory outside the transfer. */
+export async function qualifyStillScout(installed: string, root: string) {
+  mkdirSync(root, { mode: 0o700 })
+  const route = join(installed, 'examples/pests/route.json')
+  const lens = join(root, 'lens.json'), frame = join(root, 'scene.jpg')
+  const calibration = { ...exampleVisionCalibration(), cameraId: 'fixture-0', modeId: 'imx500-rgb888-640x480-15', evidence: 'declared-bench' }
+  writeFileSync(lens, JSON.stringify({ calibration, heldOut: exampleVisionValidation() }))
+  function run(...args: string[]) {
+    const result = spawnSync(join(installed, 'drone'), args, {
+      cwd: root, timeout: 30000, encoding: 'utf8',
+      env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1', FIXTURE_JPEG: frame },
+    })
+    if (result.error) throw result.error
+    assert.equal(result.status, 0, result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  function point(x: number, y: number) {
+    return { id: 'p-' + x + '-' + y, eastMm: 500000000 + x * 1000, northMm: 4100000000 - y * 1000,
+      x: 80 + 40 * x, y: 80 + 40 * y, boundMm: 2 }
+  }
+  const registration = { control: [point(0, 0), point(12, 0), point(12, 8), point(0, 8)], checks: [point(2, 2), point(10, 2), point(6, 6)] }
+  const visits = []
+  for (const sequence of [0, 1, 2]) {
+    const scene = createImageData(640, 480, { bitDepth: 8, hasAlpha: true })
+    // Grid columns 4..7 and rows 3..4. The first loss affects only columns 4..5.
+    for (let y = 0; y < 480; y++) {
+      for (let x = 0; x < 640; x++) {
+        const bare = y >= 200 && y < 280 && x >= 240 && x < 240 + sequence * 80
+        scene.data.set(bare ? [170, 95, 60, 255] : [47, 160, 55, 255], 4 * (640 * y + x))
+      }
+    }
+    writeFileSync(frame, await encode(scene, 'jpeg'))
+    const captureId = 'frame-' + sequence, triggerId = 'event-' + sequence, capturedAtMs = 1796000000000 + sequence * 86400000
+    const files = run('payloads:capture', '--driver', 'imx500', '--project', installed, '--output', captureId, '--rectify', lens)
+    const c = files.corrected
+    assert.equal(c.jpegSha256, pestHash(readFileSync(frame)))
+    assert.equal(c.captureSha256, pestHash(readFileSync(files.manifest)))
+    assert.equal(c.calibrationSha256, pestHash(readFileSync(lens)))
+    assert(c.masked > 0 && c.masked < 640 * 480 / 10)
+    assert.equal(c.georeferenced, false)
+    assert.equal(c.report.physicalCalibrationVerified, false)
+    assert.equal(c.imageSha256, pestHash(readFileSync(c.image)))
+    copyFileSync(c.image, join(root, captureId + '.png'))
+    visits.push({ sequence, visitId: 'visit-' + sequence, triggers: [{ captureId, triggerId, capturedAtMs, imageSha256: c.imageSha256 }],
+      images: [{ captureId, triggerId, capturedAtMs, registration }] })
+  }
+  writeFileSync(join(root, 'campaign.json'), JSON.stringify({
+    profile: 'plane-registration-v1', routeSha256: pestHash(readFileSync(route)), geometry: 'declared-flat-undistorted',
+    independence: 'declared-held-out', calibrationId: calibration.id, toleranceMm: 20, maxVisitSpanMs: 1000, visits,
+  }))
+  const maps = run('mapping:register', route, 'campaign.json', 'maps')
+  assert.equal(maps.unknownPixels, 0)
+  const result = run('farming:scout', 'maps', maps.manifestSha256, '1796172801000', 'scout')
+  assert.equal(result.currentAlerts, 1)
+  assert.equal(result.pestVerified, false)
+  assert.equal(result.treatmentAuthorized, false)
+  const report = JSON.parse(readFileSync(join(root, 'scout/report.json'), 'utf8'))
+  assert.equal(report.source, 'synthetic')
+  assert.equal(report.alerts[0].beforeCells, 4)
+  assert.equal(report.alerts[0].afterCells, 8)
+  assert.deepEqual(report.timeline[1].patches[0].cells.toSorted((a: number, b: number) => a - b), [40, 41, 42, 43, 52, 53, 54, 55])
+}

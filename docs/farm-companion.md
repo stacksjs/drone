@@ -68,6 +68,10 @@ camera exposed a frame. Check diagnostics before attempting another capture.
 See [the capture protocol](payloads.md) for timing and calibration limits.
 This test does not establish mapping quality, animal detection or crop health.
 
+After measuring your lens, see [prepare a still for survey registration](payloads.md#prepare-a-still-for-survey-registration)
+for the optional corrected PNG. Keep the raw files. The map still needs independent
+ground and time measurements.
+
 ## Budget a survey offline
 
 From the installation directory run the included synthetic field example.
