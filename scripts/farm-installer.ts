@@ -19,11 +19,11 @@ root=$(mktemp -d "$HOME/drone-bench.XXXXXXXX")
 printf 'Private bench directory: %s\\n' "$root" >&2
 cp -- "$bundle" "$root/package.tar.gz"
 cd "$root"
-printf '%s  package.tar.gz\\n' '${digest}' | sha256sum --strict --quiet -c - || fail 'Archive checksum mismatch. Nothing extracted.'
+printf '%s  package.tar.gz\\n' '${digest}' | sha256sum --strict --quiet -c - >&2 || fail 'Archive checksum mismatch. Nothing extracted.'
 tar -xzf package.tar.gz
 rm package.tar.gz
 cd ${label}
-sha256sum --strict --quiet -c SHA256SUMS
+sha256sum --strict --quiet -c SHA256SUMS >&2
 ./drone farming:bench examples "$root/trial" > "$root/result.json"
 cmp "$root/result.json" "$root/trial/receipt.json"
 cat "$root/result.json"
