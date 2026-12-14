@@ -45,13 +45,13 @@ async function openFiles(event: Event) {
     <div class="grid gap-6 sm:grid-cols-2 mt-8 pb-6 border-b border-neutral-700">
       <div>
         <label for="harvest-time" class="block text-sm">Assessment time in UTC</label>
-        <input id="harvest-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-09-02T11:00:00Z" x-model="cutoff" @input="forgetVisit()" class="mt-2 w-full rounded border border-neutral-600 bg-neutral-900 p-3 font-mono text-sm">
-        <p class="mt-2 text-sm text-neutral-400">Use the original cutoff. Changing it clears the review.</p>
+        <input id="harvest-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-09-02T11:00:00Z" x-model="cutoff" @input="forgetVisit()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded">
+        <p class="mt-2 text-neutral-400 text-sm">Use the original cutoff. Changing it clears the review.</p>
       </div>
       <div class="min-w-0">
         <label for="harvest-files" class="block text-sm">Select CSV files together, up to 1 MiB each</label>
         <input id="harvest-files" type="file" accept=".csv" multiple @change="openFiles($event)" :disabled="!cutoff() || busy()" class="block mt-3 w-full text-sm">
-        <p class="mt-3 text-sm text-neutral-400">Include plan.csv and samples.csv. Add review.csv, independent.csv and outcomes.csv when available.</p>
+        <p class="mt-3 text-neutral-400 text-sm">Include plan.csv and samples.csv. Add review.csv, independent.csv and outcomes.csv when available.</p>
       </div>
     </div>
     <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear harvest review</button>
@@ -61,7 +61,7 @@ async function openFiles(event: Event) {
       <p data-harvest-source class="font-mono text-emerald-200 text-sm">{{ visit()?.source }} / {{ visit()?.field }} / {{ visit()?.revision }} / {{ visit()?.visit }}</p>
       <h2 class="mt-2 text-2xl">{{ visit()?.standard.crop }} · {{ visit()?.standard.variety }} · {{ visit()?.standard.use }}</h2>
       <p class="mt-2 text-sm">{{ visit()?.standard.method }} · {{ (visit()?.standard.minBp ?? 0) / 100 }}% to {{ (visit()?.standard.maxBp ?? 0) / 100 }}% · {{ visit()?.asOfUtc }}</p>
-      <div :if="checks()" data-harvest-checks class="mt-6 border-y border-neutral-700 py-5 text-sm">
+      <div :if="checks()" data-harvest-checks class="mt-6 py-5 text-sm border-neutral-700 border-y">
         <h3 class="text-lg">Independent checks</h3>
         <p class="mt-2">False ready {{ checks()?.falseReady.count }} of {{ checks()?.falseReady.total }} · Missed ready {{ checks()?.missedReady.count }} of {{ checks()?.missedReady.total }}</p>
         <p>Comparable zones {{ checks()?.coverage.count }} of {{ checks()?.coverage.total }} · Zero denominators mean no estimate.</p>
@@ -71,13 +71,13 @@ async function openFiles(event: Event) {
         <p class="mt-2 text-neutral-400">Timing, independence and grower identity are self-reported.</p>
       </div>
       <h3 class="mt-7 text-lg">Zones and evidence</h3>
-      <p class="mt-2 text-sm text-neutral-400">Sample uncertainty is in percentage points (pp).</p>
-      <ol class="mt-3 divide-y divide-neutral-800">
+      <p class="mt-2 text-neutral-400 text-sm">Sample uncertainty is in percentage points (pp).</p>
+      <ol class="mt-3 divide-neutral-800 divide-y">
         <li :for="row in rows()" data-harvest-zone class="py-5 text-sm">
-          <h4 class="flex flex-wrap justify-between gap-3 font-semibold text-lg">{{ row.zone }} <span class="font-mono text-emerald-200">{{ row.decision }}</span></h4>
+          <h4 class="flex flex-wrap gap-3 justify-between font-semibold text-lg">{{ row.zone }} <span class="font-mono text-emerald-200">{{ row.decision }}</span></h4>
           <p class="mt-1 text-amber-200">{{ row.reasons }}</p>
           <p class="mt-2">{{ row.reviewed }} · Independent check {{ row.check }} · Action {{ row.outcome }}</p>
-          <p class="mt-2 font-mono text-xs text-neutral-300">{{ row.readings }}</p>
+          <p class="mt-2 font-mono text-neutral-300 text-xs">{{ row.readings }}</p>
         </li>
       </ol>
     </div>
