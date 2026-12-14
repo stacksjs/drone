@@ -1217,3 +1217,8 @@ The digest identifies the supplied bytes. Producer identity and farm ownership
 still need their own evidence. The output retains the original synthetic and
 physical-qualification flags. Use the same qualified format and encoder
 release when transferring a collection for byte-for-byte verification.
+
+For a completed bench trial, use the
+[Linux and Mac transfer procedure](farm-companion.md#transfer-a-synthetic-trial-between-linux-and-macos)
+to review the same collection and maps on another device. Keep the receipt
+with the original collector and verify each transfer against that run.

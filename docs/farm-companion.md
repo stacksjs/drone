@@ -320,6 +320,10 @@ receipt and recorded build identity separately from the trial. Record the actual
 board model, OS, power and thermal observations separately. No hardware is verified
 by a software receipt.
 
+For review on another computer, follow
+[Transfer a synthetic trial between Linux and macOS](#transfer-a-synthetic-trial-between-linux-and-macos).
+Keep the archive with the observer. It includes answers.
+
 The private `trial/scouting/blind` folder contains 96 synthetic point
 locations in `locations.geojson` and a matching blank `checks.csv`.
 For a practice round copy just that folder. Label points by `sample`
@@ -694,3 +698,70 @@ The second command returns 2 for incomplete coverage. Compare the blind
 points in `first/blind` with `returned/soil.geojson`. Four of seven sites
 are comparable. The example includes one false alarm and one missed low
 reading. No irrigation is prescribed or performed.
+
+## Transfer a synthetic trial between Linux and macOS
+
+Use this for the collection and registered maps from one completed
+`farming:bench` run. Keep the original receipt on the sender. Save the
+`attemptSha256` and `mapSha256` from that receipt independently. The
+collection verifier takes the **attempt** digest. A separate simulation can
+produce different camera pose and footprint bytes, even at the same revision
+and with identical crop decisions. Never substitute a second run's digest.
+
+On the sender, change into the original trial directory containing
+`receipt.json`, `collection` and `maps`. For the installed Linux bench
+this is `"$install_dir/trial"`. Keep the originals private and unchanged.
+Use the system tar on each platform. Apple's tar can create extra
+`._` files for metadata, which the exact file checks reject. Export only
+the two original trees to a new private directory.
+
+```sh
+(
+  set -eu
+  umask 077
+  out=$(mktemp -d)
+  case "$(uname -s)" in
+    Darwin)
+      /usr/bin/tar --format=ustar --no-mac-metadata --no-xattrs -cf "$out/trial.tar" collection maps
+      shasum -a 256 "$out/trial.tar"
+      ;;
+    Linux)
+      tar --format=ustar -cf "$out/trial.tar" collection maps
+      sha256sum "$out/trial.tar"
+      ;;
+    *) exit 1 ;;
+  esac
+)
+```
+
+Transfer only `trial.tar` privately to a fresh directory on the receiver.
+Use a trusted separate channel for its printed SHA-256 and both receipt
+digests. Only extract archives you created or trust. From the directory
+containing the receiver's matching `./drone` executable, set `archive`
+to the absolute path of the received file and supply the three saved
+values as `archive_sha256`, `attempt_sha256` and `map_sha256`.
+
+```sh
+(
+  set -eu
+  umask 077
+  case "$(uname -s)" in
+    Darwin) actual=$(shasum -a 256 "$archive") ;;
+    Linux) actual=$(sha256sum "$archive") ;;
+    *) exit 1 ;;
+  esac
+  test "${actual%% *}" = "$archive_sha256"
+  received=$(mktemp -d)
+  tar -xf "$archive" -C "$received"
+  ./drone farming:verify "$received/collection" "$attempt_sha256" --summary
+  ./drone mapping:verify "$received/maps" "$map_sha256"
+  printf 'Verified practice files in %s\n' "$received"
+)
+```
+
+Require both verification commands to exit 0 for this completed example.
+The expected results are 134 verified dataset files and 21 verified map
+files. Omit `--summary` to view individual cells. A failed check requires
+investigation at the source. Preserve the failed copy and its receipt.
+Never remove unexpected files to make a check pass. Use a separate copy
+for GIS annotations. These checks establish file consistency only.
