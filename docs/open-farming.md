@@ -595,6 +595,60 @@ failure. The compiled `drone farming:harvest` accepts the same arguments.
    harvest disposition and reasons separately from independent measurements.
    A moisture report never authorizes harvesting or assesses crop safety.
 
+### Map harvest evidence and assess a trial
+
+Add `--field` to publish an exclusive private directory. Open copies of
+`zones.geojson` and `sites.geojson` together in an offline GIS. Label the
+zones by `sample`, style by `decision` and read `reasons` for missing,
+stale, conflicting or unreviewed evidence. Filter sites by `role` and
+check the sample date, moisture and error bound in the point properties.
+The GeoJSON export interpolates UTM rectangle edges at most 50 m apart.
+It rejects date-line crossings, edges over 100 km and more than 262,144
+vertices in total. The original UTM plan controls site membership.
+
+For a blind walk copy only `blind`. It includes the zone polygons and
+blank checks without predictions or original sample positions. Agree
+on separate sites, the timing, acceptance criteria and how to measure
+labour before collecting evidence. Freeze the original review separately.
+For an independent measurement comparison, take both sets of samples
+before the assessment cutoff. Share the blank plan and method with the
+independent sampler. Keep the second file sealed until the review is frozen.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:harvest examples/harvest/plan.csv examples/harvest/samples.csv 2026-09-02T11:00:00Z \
+  --review examples/harvest/review.csv --independent examples/harvest/independent.csv \
+  --outcomes examples/harvest/outcomes.csv --field "$trial/field"
+```
+
+The [independent measurements](../examples/harvest/independent.csv)
+use the same format, plan digest, method, site minimum, error and age
+rules as the original samples. Reusing an ID or overlapping either set
+of site uncertainty boxes rejects the comparison. Equivalent measurements
+cannot prove independence. Within-band evidence becomes `present` in
+`checks.csv`. Consistently above or below becomes `absent`. Insufficient
+or uncertain evidence stays `unchecked`. No second grower decision is
+used to derive these reference labels.
+
+The optional [dispositions](../examples/harvest/outcomes.csv) header
+binds the frozen survey digest, independent file digest and trial close
+UTC. Record at most one `harvested` or `held` per zone by the plan's grower,
+between assessment and close. Omit unknown dispositions. Keep reasons
+and actual time records separately. A later disposition never changes
+the original prediction or the moisture reference.
+
+Each rate reports the numerator, denominator and fraction. An empty
+denominator gives null. Count zones equally. The false-ready fraction
+uses checked ready calls as its denominator. The missed-ready fraction
+uses independently ready zones with a known prediction. Coverage counts
+comparable zones over all planned zones. Disposition agreement compares
+known calls to recorded actions only. Agreement does not measure crop
+quality. In this synthetic example two of four zones are comparable.
+One is deliberately false ready and one missed ready. The separate
+disposition agrees with one of those two calls. Exit 2 also covers
+missing reference checks or omitted zones in a supplied disposition file.
+
 Rehearse the comparison using the deliberately disagreeing synthetic checks.
 
 ```sh

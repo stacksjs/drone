@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { scoutingWorksheet } from './scouting'
+import { compareScouting, scoutingWorksheet } from './scouting'
 
 export const harvestByteLimit = 1024 * 1024
 function invalid(): never { throw new TypeError('Invalid harvest evidence') }
@@ -91,7 +91,64 @@ function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard']
   if (!review) reasons.push('unreviewed')
   else if (review.decision === 'defer') reasons.push('deferred')
   else if (candidate !== 'unknown' && review.decision !== candidate) reasons.push('review-disagreement')
-  return { ...zone, bands: [...bands], reasons, decision: reasons.length ? 'unknown' : candidate }
+  return { ...zone, bands: [...bands], reasons, moisture: candidate === 'ready' ? 'within' : candidate === 'hold' ? 'outside' : 'unknown', decision: reasons.length ? 'unknown' : candidate }
+}
+
+type Review = ReturnType<typeof reviewHarvest>
+
+/** Compare the frozen review to separately collected measurements and
+ * later grower dispositions. Neither can change a zone decision. */
+export function validateHarvest(plan: string, report: Review, independent: string, dispositions?: string) {
+  const reference = reviewHarvest(plan, independent, report.asOfUtc)
+  if (reference.planSha256 !== report.planSha256 || reference.samplesSha256 === report.samplesSha256) invalid()
+  const seen = new Set(report.zones.flatMap(zone => zone.samples.map(s => s.sample)))
+  const outcomes = new Map<string, { grower: string, recordedUtc: string, disposition: 'harvested' | 'held' }>()
+  let closedUtc: string | null = null
+  if (dispositions !== undefined) {
+    const rows = lines(dispositions)
+    const [version, survey, observed, close] = fields(rows[0], 4)
+    closedUtc = utc(close)
+    if (version !== 'disposition-v1' || survey !== report.surveySha256 || observed !== reference.samplesSha256
+      || closedUtc < report.asOfUtc || rows[1] !== 'zone,grower,recordedUtc,disposition') invalid()
+    const names = new Set(report.zones.map(z => z.zone))
+    for (const row of rows.slice(2)) {
+      const [key, grower, date, disposition] = fields(row, 4)
+      const zone = id(key), recordedUtc = utc(date)
+      if (!names.has(zone) || outcomes.has(zone) || grower !== report.standard.grower
+        || recordedUtc < report.asOfUtc || recordedUtc > closedUtc || (disposition !== 'harvested' && disposition !== 'held')) invalid()
+      outcomes.set(zone, { grower, recordedUtc, disposition })
+    }
+  }
+  const zones = reference.zones.map((zone, i) => {
+    const original = report.zones[i]!
+    for (const sample of zone.samples) {
+      if (seen.has(sample.sample) || original.samples.some(s =>
+        Math.abs(s.eastMm - sample.eastMm) <= s.errorMm + sample.errorMm
+        && Math.abs(s.northMm - sample.northMm) <= s.errorMm + sample.errorMm)) invalid()
+    }
+    const check = zone.moisture === 'unknown' ? 'unchecked' : zone.moisture === 'within' ? 'present' : 'absent'
+    const outcome = outcomes.get(zone.zone) ?? null
+    return {
+      zone: zone.zone, decision: original.decision, check, samples: zone.samples, bands: zone.bands,
+      reasons: zone.reasons.filter(reason => reason !== 'unreviewed'), outcome,
+      dispositionAgrees: !outcome || original.decision === 'unknown' ? null : (original.decision === 'ready') === (outcome.disposition === 'harvested'),
+    }
+  })
+  const csv = ['checks-v1,' + report.surveySha256, 'sample,reference', ...zones.map(z => z.zone + ',' + z.check), ''].join('\n')
+  const comparison = compareScouting(report.survey, csv)
+  const { flagged, clear } = comparison
+  function rate(count: number, total: number) { return { count, total, fraction: total ? count / total : null } }
+  const comparable = zones.filter(zone => zone.dispositionAgrees !== null)
+  return {
+    independentSha256: reference.samplesSha256, dispositionSha256: dispositions === undefined ? null : hash(dispositions),
+    closedUtc, zones, comparison, csv,
+    falseReady: rate(flagged.absent, flagged.present + flagged.absent),
+    missedReady: rate(clear.present, flagged.present + clear.present),
+    coverage: rate(comparison.comparable, zones.length),
+    dispositionCoverage: rate(outcomes.size, zones.length),
+    dispositionAgreement: rate(comparable.filter(z => z.dispositionAgrees).length, comparable.length),
+    independenceVerified: false, growerAuthenticated: false,
+  }
 }
 
 /** Historical, operator-declared whole-sample wet-basis measurements. No live harvest authorization. */

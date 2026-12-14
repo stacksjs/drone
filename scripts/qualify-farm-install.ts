@@ -273,6 +273,20 @@ try {
   assert.deepEqual(harvest.zones.map((z: { decision: string }) => z.decision), ['ready', 'hold', 'unknown', 'unknown'])
   assert.equal(harvest.surveySha256, hash(harvestA))
   assert.equal(harvest.surveySha256, hash(harvestB))
+  const trialArgs = [...harvestArgs.slice(0, -1), '--independent', example('harvest/independent.csv'), '--outcomes', example('harvest/outcomes.csv'), '--field']
+  const fieldA = join(root, 'field-a'), fieldB = join(root, 'field-b')
+  const trial = runExpecting(2, false, ...trialArgs, fieldA)
+  assert.deepEqual(runExpecting(2, true, ...trialArgs, fieldB), trial)
+  assert.equal(trial.validation.comparison.misses, 1)
+  assert.equal(trial.validation.comparison.falseAlarms, 1)
+  assert.equal(trial.validation.dispositionAgreement.fraction, 0.5)
+  for (const folder of [fieldA, fieldB]) {
+    assert.equal(trial.bundle.manifestSha256, hash(join(folder, 'manifest.json')))
+    assert.equal(hash(join(folder, 'checks.csv')), hash(example('harvest/checks.csv')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 12)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+  }
   const blind = join(root, 'harvest-checks.csv')
   const blank = run(true, 'farming:worksheet', harvestA, blind)
   assert.equal(blank.surveySha256, harvest.surveySha256)

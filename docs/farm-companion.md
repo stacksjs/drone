@@ -79,6 +79,7 @@ parent each time. Exit 2 indicates a partial report for the fence, fence cost an
 ```sh
 out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:costs examples/farming-costs.csv > "$out/costs.json"
+./drone farming:harvest examples/harvest/plan.csv examples/harvest/samples.csv 2026-09-02T11:00:00Z --review examples/harvest/review.csv --independent examples/harvest/independent.csv --outcomes examples/harvest/outcomes.csv --field "$out/harvest" > "$out/harvest.json" || test "$?" = 2
 ./drone farming:costs examples/farming-fence-costs.csv > "$out/fence-costs.json" || test "$?" = 2
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/tracks" --history examples/herd/history.json
@@ -88,6 +89,12 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:canopy examples/canopy/before.json --walk "$out/first" > "$out/first.json"
 ./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json --walk "$out/repeat" > "$out/follow-up.json" || test "$?" = 2
 ```
+
+The synthetic harvest trial in `trial/harvest` contains four zones and
+twelve original and independent sample locations. Open `zones.geojson`
+and `sites.geojson` together. Two zones remain unknown. Copy only
+`blind` for an independent check. The [trial procedure](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#map-harvest-evidence-and-assess-a-trial)
+defines the rates and explains how to record later grower dispositions.
 
 The bench retains a three-snapshot pasture example in `trial/herd`.
 Open copies of `coverage.tif` and `locations.geojson` together in an

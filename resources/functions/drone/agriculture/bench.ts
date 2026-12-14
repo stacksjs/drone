@@ -9,7 +9,7 @@ import { analyzeCanopy } from './canopy'
 import { collectFarmingObservation, verifyFarmingCollection } from './farming-collection'
 import { planFarmingObservation } from './farming-plan'
 import { writeFencePhotos } from './fence-export'
-import { reviewHarvest } from './harvest'
+import { harvestAssessment, writeHarvestField } from './harvest-export'
 import { analyzeHerd } from './herd'
 import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
@@ -24,14 +24,17 @@ export async function runFarmBench(examples: string, directory: string) {
   const input = (path: string) => readMissionFile(join(examples, path), { maxBytes: 262144, preserveBom: true })
   const plan = await planFarmingObservation(await input('farming-plan.json'))
   requireCheck(plan.status === 'planned' && !plan.physicalFlightEnabled && plan.plan.survey.lanes.length === 5)
-  const harvest = reviewHarvest(await input('harvest/plan.csv'), await input('harvest/samples.csv'), '2026-09-02T11:00:00Z', await input('harvest/review.csv'))
+  const harvest = harvestAssessment(await input('harvest/plan.csv'), await input('harvest/samples.csv'), '2026-09-02T11:00:00Z',
+    await input('harvest/review.csv'), await input('harvest/independent.csv'), await input('harvest/outcomes.csv'))
   const checks = compareScouting(harvest.survey, await input('harvest/checks.csv'))
-  requireCheck(harvest.source === 'synthetic' && !harvest.harvestAuthorized && checks.falseAlarms === 1 && checks.misses === 1 && checks.unknownCoverage === 2)
+  requireCheck(harvest.report.source === 'synthetic' && !harvest.report.harvestAuthorized && checks.falseAlarms === 1 && checks.misses === 1
+    && checks.unknownCoverage === 2 && harvest.report.validation?.comparison.checksSha256 === checks.checksSha256)
   const canopy = analyzeCanopy(await input('canopy/visit-2.json'), await input('canopy/visit-1.json'))
   requireCheck(canopy.visit.evidence === 'synthetic' && canopy.repeat?.comparable === 10 && !canopy.prescriptionCreated)
   const herd = analyzeHerd(await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)
   requireCheck(herd.report.source === 'synthetic' && herd.summary.candidateCount === 2 && herd.summary.differenceFromExpected === null)
   await mkdir(directory, { mode: 0o700 })
+  const field = await writeHarvestField(join(directory, 'harvest'), harvest)
   const tracked = await writeHerdReview(join(directory, 'herd'), await input('herd/block.json'), await input('herd/complete.json'),
     1796631300000, await input('herd/history.json'))
   requireCheck(tracked.source === 'synthetic' && tracked.continued === 5 && tracked.persistentIsolationReviews === 2 && !tracked.identityAuthenticated)
@@ -59,7 +62,7 @@ export async function runFarmBench(examples: string, directory: string) {
     lanes: plan.plan.survey.lanes.length, captures: record.outcome.captures, verifiedFiles: verified.verifiedDatasetFiles,
     attemptSha256: delivery.attempt.manifestSha256, datasetSha256: record.dataset.manifestSha256,
     mapSha256: mapped.manifestSha256, verifiedMapFiles: pests.registration.verifiedFiles, scoutingSha256: pests.manifestSha256, alerts: pests.currentAlerts,
-    canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, fenceFlaggedMm: fence.flaggedMm,
+    canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, harvestSha256: field.manifestSha256, fenceFlaggedMm: fence.flaggedMm,
     fenceSha256: fence.manifestSha256, fencePhotos: fence.extraction.images, fenceUnknownMm: fence.unknownMm,
     heatCandidates: herd.summary.candidateCount, herdSha256: tracked.manifestSha256, continuedSignatures: tracked.continued,
     waterMode: dry.status, waterEmitted: water.emittedAmount,

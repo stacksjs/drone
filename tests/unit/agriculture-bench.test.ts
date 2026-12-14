@@ -29,6 +29,7 @@ test('offline farm bench retains actual replay, mapped scouting and zero-dischar
     expect(receipt.verifiedFiles).toBeGreaterThan(0)
     const hash = (name: string) => createHash('sha256').update(readFileSync(join(folder, name, 'manifest.json'))).digest('hex')
     expect(receipt.mapSha256).toBe(hash('maps'))
+    expect(receipt.harvestSha256).toBe(hash('harvest'))
     expect(receipt.herdSha256).toBe(hash('herd'))
     expect(receipt.continuedSignatures).toBe(5)
     expect(receipt.fenceSha256).toBe(hash('fence'))

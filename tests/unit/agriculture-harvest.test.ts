@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
+import { harvestAssessment, writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
 const path = (name: string) => `examples/harvest/${name}.csv`
@@ -97,4 +98,72 @@ test('a fully reviewed visit can include both outcomes and empty evidence never 
   const blank = samples.split('s1,')[0]!
   const empty = reviewHarvest(plan, blank, asOf, review.replace(hash(samples), hash(blank)))
   expect(empty.zones.every(z => z.decision === 'unknown' && z.reasons.includes('unsampled'))).toBe(true)
+})
+
+const independent = read('independent'), outcomes = read('outcomes')
+
+test('independent moisture and later dispositions measure different things without changing frozen decisions', () => {
+  const result = harvestAssessment(plan, samples, asOf, review, independent, outcomes)
+  expect(result.survey).toBe(reviewHarvest(plan, samples, asOf, review).survey)
+  const trial = result.report.validation!
+  expect(trial.csv).toBe(read('checks'))
+  expect(trial.falseReady).toEqual({ count: 1, total: 1, fraction: 1 })
+  expect(trial.missedReady).toEqual({ count: 1, total: 1, fraction: 1 })
+  expect(trial.coverage).toEqual({ count: 2, total: 4, fraction: 0.5 })
+  expect(trial.dispositionCoverage.fraction).toBe(0.75)
+  expect(trial.dispositionAgreement).toEqual({ count: 1, total: 2, fraction: 0.5 })
+  expect(trial.zones[2]).toMatchObject({ check: 'present', decision: 'unknown', outcome: { disposition: 'harvested' }, dispositionAgrees: null })
+  expect(trial.zones[3]).toMatchObject({ check: 'unchecked', outcome: null, reasons: ['unsampled'] })
+  expect(trial.growerAuthenticated || trial.independenceVerified || result.report.harvestAuthorized).toBe(false)
+})
+
+test('withhold rate denominators when independent measurements cannot resolve readiness', () => {
+  const trial = harvestAssessment(plan, samples, asOf, review, independent.replace('7200', '6900').replace('6700', '6999')).report.validation!
+  expect(trial.zones[0]!.reasons).toContain('threshold-overlap')
+  expect(trial.zones[1]!.reasons).toContain('conflicting-samples')
+  expect(trial.falseReady.fraction).toBeNull()
+  expect(trial.missedReady.fraction).toBeNull()
+  expect(trial.dispositionAgreement.fraction).toBeNull()
+  expect(trial.coverage.fraction).toBe(0)
+  expect(harvestAssessment(plan, samples, '2026-09-03T11:00:00Z', review, independent).report.validation!.comparison.unchecked).toBe(4)
+})
+
+test('reject reused sites, copied IDs and dispositions for other visits, times or growers', () => {
+  for (const duplicate of [samples, independent.replace('i1,', 's6,'), independent.replace('500030000,4100010000', '500011000,4100011000')])
+    expect(() => harvestAssessment(plan, samples, asOf, review, duplicate)).toThrow()
+  for (const bad of [
+    outcomes.replace('399f46', '000000'), outcomes.replace('05ef3d', '000000'), outcomes.replace('grower-a', 'other'),
+    outcomes.replace('plot-02', 'plot-01'), outcomes.replace('12:30:00', '10:59:59'), outcomes.replace('16:00:00', '18:00:01'),
+    outcomes.replace('held', 'ready'), outcomes.replace('plot-01', 'unknown-zone'),
+  ]) expect(() => harvestAssessment(plan, samples, asOf, review, independent, bad)).toThrow()
+  expect(() => harvestAssessment(plan, samples, asOf, review, undefined, outcomes)).toThrow()
+})
+
+test('field maps retain zone bounds, dated sites, independent roles and a prediction-free survey key', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'harvest-map-')), target = join(root, 'review')
+  try {
+    const assessment = harvestAssessment(plan, samples, asOf, review, independent, outcomes)
+    const result = await writeHarvestField(target, assessment)
+    const file = (name: string) => readFileSync(join(target, name), 'utf8')
+    expect(hash(file('manifest.json'))).toBe(result.manifestSha256)
+    expect(result.sites).toBe(12)
+    const zones = JSON.parse(file('zones.geojson')).features
+    const blind = JSON.parse(file('blind/locations.geojson')).features
+    expect(zones).toHaveLength(4)
+    for (const [i, zone] of zones.entries()) {
+      expect(zone.properties.areaM2).toBe(2500)
+      expect(zone.geometry.coordinates[0][0]).toEqual(zone.geometry.coordinates[0].at(-1))
+      expect(blind[i].geometry).toEqual(zone.geometry)
+    }
+    expect(zones[0].geometry.coordinates[0][0]).toEqual([-117, 37.046222476])
+    expect(zones[2].properties).toMatchObject({ decision: 'unknown', reasons: 'conflicting-samples', disposition: 'harvested' })
+    expect(zones[3].properties.sites).toBe(0)
+    expect(file('blind/locations.geojson')).not.toMatch(/ready|held|harvested|decision|reviewed|grower|sites|reason|valueBp/)
+    expect(file('blind/checks.csv')).toBe(scoutingWorksheet(assessment.survey).csv)
+    const sites = JSON.parse(file('sites.geojson')).features
+    expect(sites[0].properties).toMatchObject({ sample: 's1', role: 'original', valueBp: 6700, collectedUtc: '2026-09-02T09:00:00Z' })
+    expect(sites[2].properties).toMatchObject({ sample: 'i1', role: 'independent', valueBp: 7200 })
+    await expect(writeHarvestField(target, assessment)).rejects.toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
 })
