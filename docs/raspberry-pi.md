@@ -121,13 +121,13 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 8e3a47c](https://github.com/home-lang/home-os/commit/8e3a47c87fae7fb84acbda1daa11715092076b04)
+[HomeOS revision c1031c7](https://github.com/home-lang/home-os/commit/c1031c7a0d52668f4450f90c7dd4e36af6743488)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
 
 Run from the Drone checkout with a separate HomeOS checkout, the Home
-compiler at [5d087d43e](https://github.com/home-lang/home/commit/5d087d43e49ccab09428bd540f5e2ec513929d31),
+compiler at [9724bc1](https://github.com/home-lang/home/commit/9724bc1f23430c0593c7ea9e039de6f94bda6d83),
 Zig 0.17.0-dev.2163+89ff10d56 and QEMU 10.2.2.
 
 ```sh
@@ -141,7 +141,7 @@ to the emulated PL011, compares the results with the same receive-only
 stream used by the Linux serial reader,
 and requires zero bytes returned on serial. The host reads a separate
 test page at guest address `0x41000000`. The first word reports waiting
-(1), matched (2), expired (3), changed profile (4) or receiver fault (5).
+(1), matched (2), expired (3), changed profile (4), receiver fault (5) or rejected clock (6).
 The following five 64-bit words record consumed bytes, last accepted
 heartbeat counter, sequence plus one, heartbeat count and expiry counter.
 Offsets 48 through 79 store battery sequence plus one, percentage byte
@@ -169,7 +169,16 @@ sources and consecutive duplicate heartbeat or battery sequences,
 checks CRC and rejects signed envelopes without
 a verifier. It buffers at most 280 bytes and consumes complete declared
 envelopes. It does not implement Drone's damaged-length recovery.
-Each boot uses one virtual channel and a fixed 62.5 MHz virtual timer.
+Each boot uses one virtual channel. The ARM64 boot entry passes the device
+tree address in x0 and the counter frequency from CNTFRQ_EL0 in x1. The
+guest records that frequency in Hz at offset 152. It refuses clocks below
+1,000 Hz before configuring the receiver. The guest uses one frequency
+interval for freshness and one and a half for heartbeat expiry, rounding
+down to a whole tick. The host converts ticks using the independently
+requested QEMU frequency. Silence and partial loss run at 54 MHz, 62.5 MHz
+and 1 GHz. Separate boots test a profile change and a rejected 999 Hz clock.
+These checks assume an accurate counter frequency declaration. They do
+not measure physical clock drift or qualify a Pi serial link.
 The checks include zero-tail restoration, out-of-range percentages,
 nonfinite vectors, repeated and regressing fix times, and unsigned
 32-bit boot-time wrap. A heartbeat gap over 1,500 ms or a changed
@@ -179,7 +188,7 @@ interval after heartbeat freshness expires but before session expiry.
 Neither source IDs nor CRC authenticate the aircraft.
 
 The host compiler reports an [allocator leak](https://github.com/home-lang/home/issues/1068)
-even for an empty kernel entry. The generated receiver passed all three
+even for an empty kernel entry. The generated receiver passed all eight
 emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and the native app interface.

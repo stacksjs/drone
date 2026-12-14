@@ -13,17 +13,17 @@ import { buildVirt } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
-async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
-  const file = join(work, mode)
+async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock', hz: number) {
+  const file = join(work, mode + '-' + hz)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
-    '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=62500000', '-m', '128M',
+    '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
     '-object', 'memory-backend-file,id=mem,size=128M,mem-path=' + file + ',share=on',
     '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-kernel', elf,
   ], { stdio: ['pipe', 'pipe', 'inherit'] })
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(152)
+  const memory = Buffer.alloc(160)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   async function wait(label: string, ready: () => boolean) {
     const until = performance.now() + 5000
@@ -78,7 +78,19 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
     assert.equal(field(0), accepted ? 2 : 1)
   }
   try {
-    await wait('boot', () => field(0) === 1)
+    await wait('boot', () => field(0) !== 0)
+    assert.equal(field(152), hz, 'Guest counter frequency')
+    if (mode === 'invalid-clock') {
+      assert.equal(field(0), 6)
+      child.stdin.write(encodeFrame(0, payload, 1, 1, 1))
+      await Bun.sleep(100)
+      await wait('clock refusal', () => field(0) === 6)
+      assert.equal(field(8), 0)
+      assert.equal(field(136), 0)
+      console.log({ mode, hz })
+      return
+    }
+    assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     await send(Uint8Array.of(0, 27, 41))
     await send(encodeFrame(0, payload, 1, 2, 1))
@@ -155,7 +167,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
       const ages: number[] = []
       async function stale(mask: number, offset: number) {
         await wait('stale stream ' + offset, () => field(136) === mask)
-        const age = (field(144) - field(offset)) / 62500
+        const age = (field(144) - field(offset)) * 1000 / hz
         assert(age > defaultLimits.maxTelemetryAgeMs && age < defaultLimits.maxTelemetryAgeMs + 100)
         assert.equal(field(0), 2)
         assert.equal(field(128), field(offset))
@@ -187,7 +199,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
       await wait('expiry despite fresh battery and position', () => field(0) === 3)
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
-      console.log({ mode, ages })
+      console.log({ mode, hz, ages })
       return
     }
     if (mode === 'silence') {
@@ -197,11 +209,11 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
       await wait('heartbeat expiry', () => field(0) === 3)
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
-      const elapsed = (field(40) - last) / 62500
+      const elapsed = (field(40) - last) * 1000 / hz
       assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
       now += elapsed
       assert.equal(stream.read(), undefined)
-      console.log({ mode, bytes, ...stream.counters(), elapsed })
+      console.log({ mode, hz, bytes, ...stream.counters(), elapsed })
     }
     else {
       const wrong = payload.slice()
@@ -226,9 +238,12 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
 }
 try {
   const elf = buildVirt(work, 'virt_heartbeat.home')
-  await probe(elf, 'silence')
-  await probe(elf, 'identity')
-  await probe(elf, 'partial')
+  await probe(elf, 'invalid-clock', 999)
+  await probe(elf, 'identity', 62500000)
+  for (const hz of [54000000, 62500000, 1000000000]) {
+    await probe(elf, 'silence', hz)
+    await probe(elf, 'partial', hz)
+  }
   console.log('PASS QEMU virt HomeOS heartbeat fixture, zero transmitted bytes')
 }
 finally { rmSync(work, { recursive: true, force: true }) }
