@@ -47,7 +47,7 @@ camera, mission and raw dataset limits.
 
 The original 40 by 24 m example uses 150 Wh, 240 W and a 30% reserve. The older
 geometry estimate of 294 images budgets both endpoints at maximum spacing.
-This report predicts 336 images using the owned trigger rule. It places
+This report predicts 336 images at fixed distances from each lane start. It places
 one at each lane start, then every 80% of the maximum spacing or the
 distance traveled during the minimum shutter interval, whichever is greater.
 It assumes steady travel, immediate acknowledgement and no pose error.
@@ -119,10 +119,15 @@ the local position frame counter, elapsed observer milliseconds and
 north, east and down in metres. These timestamps describe the test
 observer's clock. There is no camera clock synchronization or UTC mapping.
 
-Replay uses the owned survey trigger policy on those samples without
-interpolation. It requests the first exposure immediately. Subsequent
-requests need 80% of the planned spacing and the camera's minimum interval.
-The replay rejects a horizontal step between exposures above the planned
+Replay selects the first recorded sample at or beyond each planned position,
+starting at zero along the directed lane. No positions are interpolated.
+The planned step is 80% of maximum spacing or the minimum shutter interval
+times planned speed, whichever is larger. A delayed sample leaves subsequent
+positions unchanged. Each image reports its target distance in `stationM`
+and actual projected distance in `progressM`. Missing a position or violating
+the minimum shutter interval fails the replay. The live owned simulator still
+triggers relative to the last accepted position.
+The replay rejects a 3D step between exposures above the planned
 2.743 m limit, reversed travel between exposures, stale samples, missing
 metres and missing or mismatched modeled acknowledgements.
 
@@ -183,11 +188,14 @@ projected view from at least one north/south lane and one east/west lane.
 This describes the flight tracks. It does not measure camera heading.
 
 The retained run has 6225 position samples. All 15,360 grid centres
-have modeled views along both axes. Replay produces 327 synthetic PNGs.
-The nine 40 m lanes each yield 18 images instead of the 19 predicted at
-ideal spacing. The fifteen 24 m lanes each yield the predicted 11.
-The model can trigger only on available frames. Small delays after a
-spacing threshold accumulate along a lane.
+have modeled views along both axes. Fixed positions produce 336 synthetic
+PNGs, 19 on each 40 m lane and 11 on each 24 m lane. The previous
+last-exposure policy produced 327 because sampling delays accumulated
+along each long lane. The largest observed overshoot is 0.123 m rounded
+up. The shortest interval between requests on a lane is 3,421.829 ms.
+These figures describe recorded simulator positions only. Use the
+[replay timing comparison](farm-companion.md#check-the-plan-against-recorded-passes)
+to check the pack split and camera cycle against those observations.
 
 The twelve starts do not test the two-flight endurance estimate. No
 uploaded mission was executed. Simulated coverage does not measure real

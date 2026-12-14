@@ -48,6 +48,7 @@ test('campaign mosaic preserves the independent source frames and shuts down eve
     const result = await exportSurveyReplay(join(root, 'output'), true)
     const manifest = JSON.parse(await readFile(result.manifest, 'utf8'))
     const runs = await recorded()
+    expect(result.images).toBe(336)
     expect(manifest.simulationRuns).toBe(12)
     expect(manifest.hardwareValidated).toBe(false)
     expect(manifest.lanes).toHaveLength(24)
@@ -60,6 +61,9 @@ test('campaign mosaic preserves the independent source frames and shuts down eve
       const pass = pair.passes.find((p: { lane: { id: string } }) => p.lane.id === photo.reference)
       const event = pass.observations.trace.find((row: number[]) => row[0] === photo.frame)
       expect(event.slice(1)).toEqual([photo.capturedAtMs, ...photo.positionM])
+      expect(photo.stationM).toBeCloseTo((photo.shutterSequence - 1) * 2.1942478969922883, 7)
+      expect(photo.progressM).toBeGreaterThanOrEqual(photo.stationM)
+      expect(photo.progressM - photo.stationM).toBeLessThan(.123)
       expect(photo.sequence).toBe(index + 1)
       expect(photo.sessionId).toBe('synthetic-crosshatch-' + photo.reference)
       sources.add([photo.pair, photo.frame].join('/'))
@@ -76,3 +80,68 @@ test('campaign mosaic preserves the independent source frames and shuts down eve
   }
   finally { await rm(root, { recursive: true, force: true }) }
 }, 30000)
+
+import { command } from '@stacksjs/testing'
+import { retainedSurveyTiming } from '../../resources/functions/drone/drivers/survey-campaign'
+import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
+
+test('recorded positions drive the exposure schedule and recorded pass durations constrain the pack split', async () => {
+  const path = 'docs/arducopter-sitl-crosshatch.json'
+  const result = await command(['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json', '--series', 'examples/survey-series.json',
+    '--packs', 'examples/survey-packs.json', '--sitl-timing', path]).withTimeout(60000)
+  expect(result.exitCode).toBe(0)
+  const report = JSON.parse(result.stdout)
+  const runs = await recorded()
+  expect(report.replay.sourceSha256).toBe(createHash('sha256').update(await readFile(path)).digest('hex'))
+  expect(report.replay.physicalTimingVerified).toBe(false)
+  expect(report.physicalFlightEnabled).toBe(false)
+  expect(report.replay.passes).toHaveLength(24)
+  expect(report.replay.minIntervalMs).toBeCloseTo(3421.829208, 5)
+  expect(report.replay.maxOvershootM).toBeCloseTo(.122309, 5)
+  expect(report.coverage.coveredSamples).toBe(4096)
+  expect(report.coverage.overlappingSamples).toBe(4096)
+  const passes = runs.flatMap((run: { passes: unknown[] }) => run.passes)
+  for (const [i, selected] of report.replay.passes.entries()) {
+    const { lane, observations, pass } = passes[i]
+    expect(selected.elapsedMs).toBe(pass.elapsedMs)
+    expect(selected.lane).toBe(lane.id)
+    expect(selected.pair).toBe(1 + Math.floor(i / 2))
+    expect(selected.frames).toHaveLength(i < 9 ? 19 : 11)
+    const axis = i < 9 ? 0 : 1
+    const sign = Math.sign(lane.toM[axis] - lane.fromM[axis])
+    for (const [index, frame] of selected.frames.entries()) {
+      const first = observations.trace.find((row: number[]) =>
+        sign * (row[axis + 2]! - lane.fromM[axis]) >= index * 2.1942478969922883)
+      expect(frame).toBe(first[0])
+    }
+  }
+  const config = await Bun.file('examples/survey-74wh.json').json()
+  const storage = await Bun.file('examples/survey-series.json').json()
+  const oldMiddle = createSurveyCampaign(config, storage).flights[1]!
+  const extra = passes.map((item: { pass: { elapsedMs: number }, lane: { lengthM: number } }) =>
+    Math.max(0, item.pass.elapsedMs / 1000 - item.lane.lengthM / .6))
+  const seconds = (a: number, b: number) => extra.slice(a, b).reduce((sum: number, s: number) => sum + s, 0)
+  expect(oldMiddle.requiredWh + seconds(6, 17) * 240 / 3600).toBeGreaterThan(51.8)
+  expect(report.flights).toHaveLength(3)
+  for (const [i, [a, b, photos]] of ([[0, 6, 114], [6, 16, 134], [16, 24, 88]] as const).entries()) {
+    const f = report.flights[i]
+    expect([f.firstLane, f.lastLane, f.estimatedPhotos]).toEqual(['lane-' + (a + 1), 'lane-' + b, photos])
+    expect(f.estimatedSeconds).toBeCloseTo(f.distanceM / .6 + 16 + (b - a) * 4 + seconds(a, b), 7)
+    expect(f.requiredWh).toBeLessThanOrEqual(51.8)
+    expect(f.marginAboveReserveWh).toBeCloseTo(51.8 - f.requiredWh, 8)
+  }
+  expect(report.packBudget.selected.totalCents).toBe(34809)
+}, 65000)
+
+test('recorded timing rejects altered traces, geometry, speed and late cameras despite nominal spacing', async () => {
+  const text = await Bun.file('docs/arducopter-sitl-crosshatch.json').text()
+  const timing = retainedSurveyTiming(text)
+  const config = await Bun.file('examples/survey-74wh.json').json()
+  const storage = await Bun.file('examples/survey-series.json').json()
+  expect(() => retainedSurveyTiming(text + ' ')).toThrow('retained')
+  expect(() => createSurveyCampaign({ ...config, speedMps: .5 }, storage, timing)).toThrow('lane')
+  expect(() => createSurveyCampaign({ ...config, origin: { ...config.origin, latitudeDeg: 0 } }, storage, timing)).toThrow('geometry')
+  const slow = { ...storage, maxCycleMs: 3422 }
+  expect(createSurveyCampaign(config, slow).estimatedPhotos).toBe(336)
+  expect(() => createSurveyCampaign(config, slow, timing)).toThrow('recorded trigger interval')
+})

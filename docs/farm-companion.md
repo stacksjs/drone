@@ -156,6 +156,41 @@ nor real capture cadence is qualified. This comparison preserves the simulator
 limits. The bench command has no waypoint trigger, field coverage or aircraft
 control. Ground registration and survey timing still require separate evidence.
 
+## Check the plan against recorded passes
+
+From the installation folder run the synthetic 74 Wh case with the
+[recorded ArduCopter passes](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-crosshatch.json).
+
+```sh
+./drone mapping:plan --sorties --config examples/survey-74wh.json --series examples/survey-series.json --packs examples/survey-packs.json --sitl-timing docs/arducopter-sitl-crosshatch.json
+```
+
+The command checks the retained file digest, all 12 simulator runs and
+the planned lane positions, speed and photo spacing. It uses actual
+position samples for modeled camera coverage. It checks the declared
+series cycle against the shortest within-lane exposure interval.
+Independent runs do not share a clock. There is no check of the elapsed
+time between lanes on different runs.
+
+The calculation adds 61.884 seconds across the survey. For each lane
+it keeps the longer of the modeled and recorded traversal times.
+Connectors, climb, descent, settling and power still use the planning
+assumptions. The previous lanes 7 through 17 would consume 52.12 Wh
+against 51.8 Wh available after reserve. Repartitioning moves lane 17
+to the last group.
+
+| Lanes | Photos | Modeled Wh | Margin after reserve |
+| --- | ---: | ---: | ---: |
+| 1 to 6 | 114 | 39.12 | 12.68 Wh |
+| 7 to 16 | 134 | 48.80 | 3.00 Wh |
+| 17 to 24 | 88 | 34.48 | 17.32 Wh |
+
+The comparison selects three packs and estimates $348.09 for packs
+and crew over ten visits. This is a sensitivity check based on simulator
+timings and constant power. The aircraft has never completed these
+three grouped flights. No real imagery, energy use or farm accuracy
+was measured.
+
 ## Inspect the trial
 
 Compare `trial/receipt.json` with the terminal output and the executable digest in

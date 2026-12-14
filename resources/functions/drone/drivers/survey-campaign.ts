@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
+import { stationSpacing, type SurveyTiming } from '../mapping/stations'
 import assert from 'node:assert/strict'
 import type { Vector3 } from '../types'
-import { syntheticSurveyPair } from './arducopter-survey'
+import { syntheticFarmPlan, syntheticSurveyPair } from './arducopter-survey'
 import { observeSurveyPass } from './survey-pass'
 import { replaySurveyCamera } from './survey-replay'
 
@@ -70,7 +72,7 @@ export function verifySurveyPairs(runs: Pair[]) {
       assert.equal(checked.maxAltitudeErrorM, observations.maxAltitudeErrorM)
       assert(Math.abs(checked.maxCrossTrackM - observations.maxCrossTrackM) < 1e-12)
       assert.deepEqual(checked.trace.at(-1)!.slice(2), [pass.end.north, pass.end.east, pass.end.down])
-      passes.push({ lane, pair: run.pair, trace: checked.trace })
+      passes.push({ lane, pair: run.pair, elapsedMs: pass.elapsedMs, trace: checked.trace })
     }
   }
   return passes
@@ -87,4 +89,12 @@ export function replaySurveyPairs(runs: Pair[]) {
   return { source, attitude, clock, corrections, hardwareValidated, origin, calibration, exposureTimeUs, captureSpacingM, images, lanes: passes.map((p, i) => ({
     ...p.lane, pair: p.pair, samples: p.trace.length, modeledPhotos: results[i]!.images.length,
   })), simulationRuns: runs.length, minimumBatteryPercent: Math.min(...runs.map(run => run.minimumBatteryPercent)) }
+}
+
+/** Only the retained, independently verified synthetic flight records can supply timing. */
+export function retainedSurveyTiming(source: string): SurveyTiming {
+  const sourceSha256 = createHash('sha256').update(source).digest('hex')
+  if (sourceSha256 !== 'd19010ade8276b06588cd3bf8e3c72cadadfc6ab0574a26d1f3a9769851bd316')
+    throw new TypeError('Expected the retained synthetic crosshatch observations')
+  return { sourceSha256, spacingM: stationSpacing(syntheticFarmPlan().survey), passes: verifySurveyPairs(JSON.parse(source)) }
 }

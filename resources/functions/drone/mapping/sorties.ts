@@ -1,3 +1,5 @@
+import type { SurveyTiming } from './stations'
+import { recordedStations, stationSpacing } from './stations'
 import { seriesCapacity } from '../payloads/series-budget'
 import { surveyMissionBudget } from './mission-budget'
 import type { SurveyPlan } from './types'
@@ -5,7 +7,7 @@ import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
-import { surveyCaptureLimit, surveyRawByteLimit, surveyTriggerFraction } from './capture-limits'
+import { surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
 
 interface Sortie {
   firstLane: string
@@ -22,7 +24,7 @@ function distance(a: SensorVector, b: SensorVector) {
 }
 
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
-export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
+export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: SurveyTiming) {
   const { lanes, config } = plan
   const { terrain, speedMps, power, altitudeAglM, calibration } = config
   const usableWh = power.availableWh * (1 - power.reservePercent / 100)
@@ -30,25 +32,42 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
   const bytesPerPhoto = calibration.output.width * calibration.output.height * 4
   const storage = series === undefined ? undefined : seriesCapacity(series)
   const photoLimit = storage?.photoLimit ?? Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
-  const spacingM = Math.max(plan.captureSpacingM * surveyTriggerFraction, speedMps * config.minTriggerIntervalMs / 1000)
+  const spacingM = stationSpacing(plan)
   if (storage && (calibration.output.width !== 640 || calibration.output.height !== 480
     || storage.maxCycleMs * speedMps > 1000 * spacingM)) throw new RangeError('Series dimensions or capture cycle incompatible with survey')
   const settlingSeconds = Math.max(4, config.minTriggerIntervalMs / 1000)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
   if (estimatedPhotos > 2048) throw new RangeError('Campaign exceeds 2048 planned images')
+  if (timing && (timing.spacingM !== spacingM || timing.passes.length !== lanes.length || calibration.evidence !== 'synthetic'
+    || config.origin.latitudeDeg !== 1 || config.origin.longitudeDeg !== 1 || config.origin.ellipsoidHeightM !== 100))
+    throw new TypeError('Recorded timing requires the synthetic crosshatch geometry')
+  const recorded = timing?.passes.map((pass, i) => {
+    const lane = lanes[i]!
+    if (pass.lane.id !== lane.id || pass.lane.speedMps !== speedMps || pass.lane.lengthM !== lane.lengthM
+      || lane.fromM.some((v, j) => v !== pass.lane.fromM[j]) || lane.toM.some((v, j) => v !== pass.lane.toM[j])
+      || !Number.isFinite(pass.elapsedMs) || pass.elapsedMs <= 0)
+      throw new TypeError('Recorded pass does not match planned lane')
+    const stations = recordedStations(plan, lane, pass.trace)
+    const minIntervalMs = Math.min(...stations.slice(1).map((s, j) => s.issuedAtMs - stations[j]!.issuedAtMs))
+    if (storage && storage.maxCycleMs > minIntervalMs) throw new RangeError('Series cycle exceeds recorded trigger interval')
+    const extraSeconds = Math.max(0, pass.elapsedMs / 1000 - lane.lengthM / speedMps)
+    return { pair: pass.pair, elapsedMs: pass.elapsedMs, extraSeconds, minIntervalMs,
+      maxOvershootM: Math.max(...stations.map(s => s.progressM - s.stationM)), stations }
+  })
   const best: { requiredWh: number, flights: Sortie[] }[] = [{ requiredWh: 0, flights: [] }]
   for (let end = 0; end < lanes.length; end++) {
     const last = lanes[end]!
-    let path = altitudeAglM + distance(last.toM, overhead), photos = 0
+    let path = altitudeAglM + distance(last.toM, overhead), photos = 0, extraSeconds = 0
     for (let start = end; start >= 0; start--) {
       const first = lanes[start]!
       photos += counts[start]!
       if (photos > photoLimit) break
+      extraSeconds += recorded?.[start]?.extraSeconds ?? 0
       path += first.lengthM
       if (start < end) path += distance(first.toM, lanes[start + 1]!.fromM)
       const distanceM = altitudeAglM + distance(overhead, first.fromM) + path
-      const estimatedSeconds = distanceM / speedMps + 16 + (end - start + 1) * settlingSeconds
+      const estimatedSeconds = distanceM / speedMps + 16 + (end - start + 1) * settlingSeconds + extraSeconds
       const requiredWh = estimatedSeconds * power.hoverW / 3600
       if (requiredWh > usableWh) break
       const prefix = best[start]!, current = best[end + 1]
@@ -64,6 +83,10 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
   const { flights, requiredWh } = best[lanes.length]!
   const positions: SensorVector[] = []
   for (const [index, lane] of lanes.entries()) {
+    if (recorded) {
+      for (const station of recorded[index]!.stations) positions.push(station.positionM)
+      continue
+    }
     for (let i = 0; i < counts[index]!; i++) {
       const fraction = i * spacingM / lane.lengthM
       positions.push(lane.fromM.map((n, axis) => n + (lane.toM[axis]! - n) * fraction) as SensorVector)
@@ -78,6 +101,13 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
       const ownedSimulator = surveyMissionBudget({ ...plan, lanes: lanes.slice(start, end + 1) })
       return { ...flight, ownedSimulator }
     }),
+    ...(timing && recorded && { replay: {
+      sourceSha256: timing.sourceSha256, source: 'synthetic-arducopter-sitl', physicalTimingVerified: false,
+      extraSeconds: recorded.reduce((sum, pass) => sum + pass.extraSeconds, 0),
+      minIntervalMs: Math.min(...recorded.map(pass => pass.minIntervalMs)),
+      maxOvershootM: Math.max(...recorded.map(pass => pass.maxOvershootM)),
+      passes: recorded.map(({ stations, ...pass }, i) => ({ ...pass, lane: lanes[i]!.id, frames: stations.map(s => s.frame) })),
+    } }),
     ...(storage && { series: { ...storage, totalBudgetBytes: estimatedPhotos * storage.frameBytes + flights.length * storage.indexBytes,
       cadenceVerified: false, physicalStorageVerified: false } }),
     usableWhPerFlight: usableWh, photoLimitPerFlight: photoLimit, requiredWh, estimatedPhotos,
@@ -85,7 +115,8 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
     spacingM, coverage: sampleCoverage(plan, positions),
     assumptions: ['Fresh declared pack per flight. Recharge and turnaround time excluded.',
       'Constant speed and hover power. Vertical launch from the terrain plane at local home and return over home.',
-      'Level north-aligned camera. Ideal shutter spacing without latency or tracking error.',
+      timing ? 'Recorded lane durations can only add time. Other travel and settling remain modeled. Level north-aligned camera at recorded station crossings, without exposure latency.'
+        : 'Level north-aligned camera. Ideal shutter spacing without latency or tracking error.',
       'Minimum flights in lane order, then minimum estimated energy. No obstacle, fence or mission execution approval.'],
   }
 }

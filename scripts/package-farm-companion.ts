@@ -20,7 +20,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
   && qualification.bun === Bun.version && qualification.physicalFlightEnabled === false && qualification.binarySha256 === sha(binary))
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
-  'LICENSE.md', 'docs/farm-companion.md', 'docs/payloads.md', 'docs/camera-tracking.md', 'resources/functions/drone/camera/imx500_worker.py',
+  'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', 'docs/farm-companion.md', 'docs/payloads.md', 'docs/camera-tracking.md', 'resources/functions/drone/camera/imx500_worker.py',
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
@@ -139,6 +139,13 @@ try {
   assert.deepEqual(streamed.flights.map((flight: { estimatedPhotos: number }) => flight.estimatedPhotos), [114, 145, 77])
   assert.equal(streamed.packBudget.selected.totalCents, 34300)
   assert.equal(streamed.series.cadenceVerified, false)
+  const timed = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
+    '--packs', 'examples/survey-packs.json', '--series', 'examples/survey-series.json',
+    '--sitl-timing', 'docs/arducopter-sitl-crosshatch.json'], installed))
+  assert.deepEqual(timed.flights.map((flight: { estimatedPhotos: number }) => flight.estimatedPhotos), [114, 134, 88])
+  assert.equal(timed.replay.sourceSha256, sha(join(installed, 'docs/arducopter-sitl-crosshatch.json')))
+  assert.equal(timed.packBudget.selected.totalCents, 34809)
+  assert.equal(timed.physicalFlightEnabled, false)
   const audit = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
     '1796631300000', join(root, 'reference-check'), '--reference', 'examples/herd/reference.json'], installed))
   assert.equal(audit.comparison.scores.missed, 1)

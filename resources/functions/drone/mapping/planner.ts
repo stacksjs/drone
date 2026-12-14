@@ -1,3 +1,4 @@
+import type { SurveyTiming } from './stations'
 import { partitionSurvey } from './sorties'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
@@ -62,8 +63,8 @@ export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'
 }
 
 /** A campaign must check each separate launch and recovery against the declared pack. */
-export function createSurveyCampaign(input: unknown, series?: unknown) {
-  return partitionSurvey(surveyGeometry(input, 'scaled'), series)
+export function createSurveyCampaign(input: unknown, series?: unknown, timing?: SurveyTiming) {
+  return partitionSurvey(surveyGeometry(input, 'scaled'), series, timing)
 }
 
 function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
