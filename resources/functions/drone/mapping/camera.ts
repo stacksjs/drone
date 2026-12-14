@@ -56,3 +56,9 @@ export function createSurveyCamera(plan: SurveyPlan, fault: 'none' | 'loss' | 'w
     close: camera.close,
   }
 }
+
+/** One spacing and shutter-rate policy for the owned mission and recorded flight replay. */
+export function surveyTriggerDue(plan: SurveyPlan, sameLane: boolean, previous: SensorVector | null, position: SensorVector, intervalMs: number) {
+  if (intervalMs < plan.config.minTriggerIntervalMs) return false
+  return !sameLane || !previous || Math.hypot(...position.map((n, i) => n - previous[i]!)) >= plan.captureSpacingM * 0.8
+}

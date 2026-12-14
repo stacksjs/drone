@@ -5,6 +5,7 @@ import { syntheticSurveyLane } from './arducopter-survey'
  * Each metre requires an actual sample. Never fill gaps by interpolation. */
 export function observeSurveyPass() {
   const lane = syntheticSurveyLane()
+  const trace: [frame: number, elapsedMs: number, north: number, east: number, down: number][] = []
   const metres: { metre: number, elapsedMs: number, north: number, east: number, down: number }[] = []
   let previousFrame = -1, previousMs = -1, samples = 0, maxGapMs = 0
   let maxCrossTrackM = 0, maxAltitudeErrorM = 0
@@ -25,12 +26,14 @@ export function observeSurveyPass() {
       previousMs = elapsedMs
       previousFrame = frame
       samples++
+      if (samples > 512) throw new Error('Survey trace capacity exceeded')
+      trace.push([frame, elapsedMs, north, east, down])
       if (Math.floor(progress) === metres.length && progress < lane.lengthM)
         metres.push({ metre: metres.length, elapsedMs, north, east, down })
     },
     finish() {
       if (metres.length !== lane.lengthM) throw new Error('Missing survey metre')
-      return { samples, maxGapMs, maxCrossTrackM, maxAltitudeErrorM, metres: structuredClone(metres) }
+      return { samples, maxGapMs, maxCrossTrackM, maxAltitudeErrorM, metres: structuredClone(metres), trace: structuredClone(trace) }
     },
   }
 }

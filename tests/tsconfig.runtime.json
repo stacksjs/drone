@@ -19,6 +19,7 @@
     "../scripts/qualify-farm-browser.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/qualify-arducopter.ts",
+    "../scripts/replay-survey-camera.ts",
     "../scripts/qualify-farm-install.ts",
     "../scripts/package-farm-companion.ts",
     "../scripts/qualify-public-safety-managed-budget.ts",

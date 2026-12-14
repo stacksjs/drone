@@ -50,6 +50,39 @@ speed command, camera trigger or landing sequence. The planner estimates
 endurance and flight execution remain unverified. The owned simulator's
 separate mission limits below still apply.
 
+## Replay a synthetic camera on a recorded simulator lane
+
+From the checkout, choose a new directory on local storage.
+
+```sh
+bun scripts/replay-survey-camera.ts /tmp/new-survey-replay
+```
+
+The [recorded pass](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-survey-pass.json)
+contains 210 sampled positions. Each row in `observations.trace` holds
+the local position frame counter, elapsed observer milliseconds and
+north, east and down in metres. These timestamps describe the test
+observer's clock. There is no camera clock synchronization or UTC mapping.
+
+Replay uses the owned survey trigger policy on those samples without
+interpolation. It requests the first exposure immediately. Subsequent
+requests need 80% of the planned spacing and the camera's minimum interval.
+The replay rejects a horizontal step between exposures above the planned
+2.743 m limit, reversed travel between exposures, stale samples, missing
+metres and missing or mismatched modeled acknowledgements.
+
+The current trace produces 11 synthetic PNGs at 96 by 72 pixels. The
+manifest links each PNG to a frame and includes SHA-256 hashes, model
+timing, the calibration, the camera optical centre in local NED and WGS84
+ellipsoid coordinates, and four projected ground corners in north/east
+metres. The camera assumes a level body aligned with north over a flat
+synthetic field. The trace contains no measured attitude. RTK, PPK and
+ground control are unavailable.
+
+The firmware run itself captured zero images. This offline replay tests
+trigger spacing, image association and export. It cannot establish camera
+latency, reconstruction accuracy, crop condition or complete field coverage.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,

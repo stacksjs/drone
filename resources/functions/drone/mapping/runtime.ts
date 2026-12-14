@@ -11,7 +11,7 @@ import { predictVehicleMeasurementPose } from '../vehicles/measurements'
 import { createSurveyPlan } from './planner'
 import { projectSurveyFootprint } from './geometry'
 import { exampleSurveyConfig } from './fixtures'
-import { createSurveyCamera } from './camera'
+import { createSurveyCamera, surveyTriggerDue } from './camera'
 import { surveyDatasetLimits } from './quality'
 
 export const surveyScenarios = ['nominal', 'crosshatch', 'terrain', 'camera-loss', 'wrong-ack', 'imu-loss', 'position-loss', 'rc-override', 'abort'] as const
@@ -113,10 +113,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
         lastReference = pose.reference
         const lane = plan.lanes.find(item => `${item.id}-end` === state.taskId)
         if (!lane || pending) return undefined
-        const distance = lastPosition ? Math.hypot(...pose.positionM.map((n, i) => n - lastPosition![i]!)) : Infinity
-        const interval = nowMs - lastAt
-        if (lastLane === lane.id && distance < plan.captureSpacingM * 0.8) return undefined
-        if (interval < plan.config.minTriggerIntervalMs) return undefined
+        if (!surveyTriggerDue(plan, lastLane === lane.id, lastPosition, pose.positionM, nowMs - lastAt)) return undefined
         if (captures.length >= 256) return fail('capture-capacity')
         const { width, height } = plan.config.calibration.output
         const lever = rotateBodyToNed(pose.quaternionWxyz, plan.config.calibration.extrinsics.translationM)

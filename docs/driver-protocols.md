@@ -80,7 +80,7 @@ The observer keeps the first position in each consecutive one-metre interval
 and checks deviations across all sampled frames. A missing interval, sample
 gap over one second or lateral or vertical error of at least one metre fails
 the test. The simulator must disarm automatically near the origin.
-These positions measure simulated tracking only. The run captures no images
+An [offline camera replay](mapping.md#replay-a-synthetic-camera-on-a-recorded-simulator-lane) uses the retained position frames. These positions measure simulated tracking only. The run captures no images
 and does not execute the uploaded mission or demonstrate physical control.
 
 ## Native Stacks tooling

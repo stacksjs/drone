@@ -4,8 +4,8 @@ import { createAgriculturePlan } from '../agriculture/planner'
 import { geodeticToNed, nedToGeodetic } from '../estimation/frames'
 import { driverProtocolLimits, normalizeWaypoint } from './messages'
 
-// Fixed disarmed SITL transfer fixture. No input for a field location or vehicle.
-function fixture() {
+// Fixed SITL survey fixture. No input for a field location or vehicle.
+export function syntheticFarmPlan() {
   const config = exampleAgricultureConfig()
   const survey = config.survey
   survey.id = config.id = 'synthetic-crosshatch'
@@ -29,7 +29,7 @@ function fixture() {
 }
 
 function expectedSurvey() {
-  const plan = fixture()
+  const plan = syntheticFarmPlan()
   const { config, lanes } = plan.survey
   const endpoints = lanes.flatMap(lane => [lane.fromM, lane.toM])
   if (endpoints.length + 1 > driverProtocolLimits.missionItems) throw new RangeError('Survey exceeds mission capacity')
@@ -71,7 +71,7 @@ export function verifySyntheticSurvey(rows: readonly Required<MissionWaypoint>[]
 }
 
 export function syntheticSurveyLane() {
-  const { lanes, config } = fixture().survey
+  const { lanes, config } = syntheticFarmPlan().survey
   const lane = lanes.find(row => row.headingDeg === 90 && Math.abs(row.fromM[0]) < 1e-6)
   if (!lane || Math.abs(lane.lengthM - 24) > 1e-6 || lane.fromM[1] < lane.toM[1])
     throw new Error('Missing synthetic centre transect')
