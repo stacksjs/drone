@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
+import { harvestMap, harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 
 const at = '2026-09-02T11:00:00Z'
@@ -31,4 +31,32 @@ test('refuse ambiguous file selections and invalid bytes before displaying any d
     [plan, new File([], 'samples.csv')], [plan, new File([new Uint8Array(1048577)], 'samples.csv')],
     [plan, new File([new Uint8Array([255])], 'samples.csv')], [plan, new File(['\uFEFF', samples], 'samples.csv')],
   ]) await expect(readHarvestVisit(files, at)).rejects.toThrow()
+})
+
+test('north-up overview preserves missing and contradictory evidence across selection and zoom', async () => {
+  const report = await readHarvestVisit([plan, samples, review, file('independent'), file('outcomes')], at)
+  const field = harvestMap(report, 'plot-01', false)!
+  expect(field.plots.map(p => p.status)).toEqual(['False ready', 'Missed ready', 'Unknown', 'Unknown'])
+  expect(field.plots.map(p => [p.x, p.y])).toEqual([[16, 160], [160, 160], [16, 16], [160, 16]])
+  expect(field.original[0]!.x).toBeCloseTo(44.8)
+  expect(field.original[0]!.y).toBeCloseTo(275.2)
+  expect(field.independent[0]!.x).toBeCloseTo(102.4)
+  expect(field.independent[0]!.text).toContain('2026-09-02T09:30:00Z')
+  const zoom = harvestMap(report, 'plot-03', true)!
+  expect(zoom.visible.map(p => p.id)).toEqual(['plot-03'])
+  expect(zoom).toMatchObject({ decision: 'unknown', widthM: 50, heightM: 50, reasons: 'conflicting samples', outcome: { disposition: 'harvested' } })
+  expect(zoom.independent[0]!.x).toBeCloseTo(188.8)
+  expect(zoom.independent[0]!.y).toBeCloseTo(246.4)
+  expect(harvestMap(report, 'plot-04', true)).toMatchObject({ original: [], independent: [], decision: 'unknown' })
+  expect(harvestMap(report, 'other', false)).toBeNull()
+  expect(harvestMap(null, '', false)).toBeNull()
+})
+
+test('no independent sampling leaves calls unconfirmed and equal distances use equal scales', async () => {
+  const original = await readHarvestVisit([plan, samples, review], at)
+  expect(harvestMap(original, '', false)!.plots.map(p => p.status)).toEqual(['Unconfirmed', 'Unconfirmed', 'Unknown', 'Unknown'])
+  const trial = await readHarvestVisit(['plan', 'samples', 'review', 'independent'].map(name => file(name, 'trial/')), at)
+  const map = harvestMap(trial, 'plot-02', false)!
+  expect(map.focus).toMatchObject({ width: 144, height: 144, y: 88 })
+  expect(map.plots.map(p => p.status)).toEqual(['Ready agreed', 'Hold agreed'])
 })

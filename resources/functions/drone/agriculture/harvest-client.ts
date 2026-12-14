@@ -26,7 +26,7 @@ export function harvestRows(report: HarvestVisit | null) {
   return report.zones.map((zone, index) => {
     const reference = report.validation?.zones[index]
     return {
-      zone: zone.zone, decision: zone.decision,
+      zone: zone.zone, decision: zone.decision, comparison: comparison(zone.decision, reference?.check),
       reasons: zone.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
       reviewed: zone.review?.reviewedUtc ?? 'No grower review',
       check: reference?.check === 'present' ? 'within range' : reference?.check === 'absent' ? 'outside range' : 'unresolved',
@@ -34,4 +34,56 @@ export function harvestRows(report: HarvestVisit | null) {
       readings: zone.samples.map(s => s.sample + ' · ' + s.valueBp / 100 + '% ± ' + s.errorBp / 100 + ' pp · ' + s.collectedUtc).join(' / ') || 'No original samples',
     }
   })
+}
+
+function comparison(decision: string, check: string | undefined) {
+  if (decision === 'unknown') return 'Unknown'
+  if (!check || check === 'unchecked') return 'Unconfirmed'
+  if (decision === 'ready') return check === 'present' ? 'Ready agreed' : 'False ready'
+  return check === 'absent' ? 'Hold agreed' : 'Missed ready'
+}
+
+/** North-up UTM overview. A selection only changes focus, never the historical assessment. */
+export function harvestMap(report: HarvestVisit | null, selection: string, zoom: boolean) {
+  if (!report) return null
+  const { zones, validation } = report
+  const selected = selection ? zones.find(zone => zone.zone === selection) : zones[0]
+  if (!selected) return null
+  const visible = zoom ? [selected] : zones
+  const west = Math.min(...visible.map(z => z.westMm)), east = Math.max(...visible.map(z => z.eastMm))
+  const south = Math.min(...visible.map(z => z.southMm)), north = Math.max(...visible.map(z => z.northMm))
+  const scale = 288 / Math.max(east - west, north - south)
+  const x = (mm: number) => 160 + (mm - (west + east) / 2) * scale
+  const y = (mm: number) => 160 - (mm - (south + north) / 2) * scale
+  const fills: Record<string, string> = {
+    'False ready': '#9f3546', 'Missed ready': '#9f3546', 'Ready agreed': '#12614f',
+    'Hold agreed': '#244f83', Unknown: '#3f3f46', Unconfirmed: '#724619',
+  }
+  const plots = zones.map((z, index) => {
+    const status = comparison(z.decision, validation?.zones[index]?.check)
+    const width = (z.eastMm - z.westMm) * scale, height = (z.northMm - z.southMm) * scale
+    const label = String(index + 1)
+    return {
+      id: z.zone, number: label, status, fill: fills[status], selected: z === selected,
+      label: width >= 14 + 8 * label.length && height >= 24 ? label : '',
+      x: x(z.westMm), y: y(z.northMm), width, height,
+    }
+  })
+  const index = zones.indexOf(selected), reference = validation?.zones[index]
+  const locations = (samples: typeof selected.samples) => samples.map(s => ({
+    x: x(s.eastMm), y: y(s.northMm), sample: s.sample,
+    text: s.sample + ' · ' + s.valueBp / 100 + '% ± ' + s.errorBp / 100 + ' pp · ' + s.collectedUtc,
+    location: s.eastMm / 1000 + ' E / ' + s.northMm / 1000 + ' N · ± ' + s.errorMm / 1000 + ' m',
+  }))
+  return {
+    plots, visible: plots.filter(p => !zoom || p.selected), focus: plots[index]!,
+    bounds: selected.westMm / 1000 + ' to ' + selected.eastMm / 1000 + ' E · ' + selected.southMm / 1000 + ' to ' + selected.northMm / 1000 + ' N',
+    widthM: (east - west) / 1000, heightM: (north - south) / 1000,
+    original: locations(selected.samples), independent: locations(reference?.samples ?? []),
+    reasons: selected.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
+    referenceReasons: reference?.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
+    decision: selected.decision, reviewed: selected.review?.reviewedUtc, outcome: reference?.outcome,
+    disagreements: plots.filter(p => p.status === 'False ready' || p.status === 'Missed ready').length,
+    unknown: plots.filter(p => p.status === 'Unknown').length,
+  }
 }

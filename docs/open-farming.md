@@ -806,7 +806,21 @@ The standalone companion package does not serve this page.
    and review for each zone. A later action can appear next to an unknown
    decision. An independent measurement does not resolve that decision.
    Compare the agreed limits and person-seconds with the trial result.
-4. Use **Clear harvest review** before sharing the device. A new selection
+4. On the north-up **Field map**, tap a rectangle or use **Inspect a zone**.
+   Numbers correspond to the zone list. Use **Fit selected zone** for small
+   plots. White circles show original samples and yellow squares show
+   independent samples in that zone. Check their timestamps, coordinates
+   and uncertainty in the detail panel. Symbols may overlap and their size
+   does not represent position error. The dimensions cover the bounding
+   rectangle of the displayed zones, including any gaps.
+5. A red zone marks a false or missed ready call. Grey preserves an unknown
+   decision even when a later action exists. Amber marks a reviewed call
+   without a resolved independent check. Green and blue show agreement on
+   ready or hold. These labels describe the historical comparison only.
+   In the four-zone example, plot 01 in the southwest is a false ready,
+   plot 02 in the southeast is a missed ready and both northern plots
+   remain unknown.
+6. Use **Clear harvest review** before sharing the device. A new selection
    or cutoff clears the previous result. Reopen all files for each visit.
 
 The page recalculates from the selected files in memory using Web Crypto.
