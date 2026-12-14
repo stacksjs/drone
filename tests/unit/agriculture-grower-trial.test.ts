@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
-import { exercises, groundExercises, reviewExercises, reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
+import { exercises, groundExercises, reviewExercises, reviewTrial, waterExercises } from '../../resources/functions/drone/agriculture/grower-trial'
 
 function example() {
   return {
@@ -158,4 +158,15 @@ test('fixed post-walk kit includes the operator receipts and excludes blind work
     expect(existsSync(changed)).toBe(false)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('water review preserves unattempted tasks and separates reported observations from proof of field performance', () => {
+  const original = example()
+  const steps = waterExercises.map(({ id }, index) => ({ ...original.steps[index]!, task: id }))
+  const water = { ...original, profile: 'grower-water-v1', mode: 'grower-observed', steps }
+  expect(reviewTrial(water)).toMatchObject({ complete: true, completed: 5, syntheticTasks: true, participantVerified: false, fieldAcceptanceVerified: false })
+  expect(reviewTrial({ ...water, steps: steps.slice(0, 2) })).toMatchObject({ complete: false, untouched: ['water-coverage', 'repeat-flight', 'shutdown'] })
+  expect(() => reviewTrial({ ...water, steps: original.steps })).toThrow()
+  expect(() => reviewTrial({ ...water, steps: steps.toReversed() })).toThrow()
+  expect(() => reviewTrial({ ...water, consent: false })).toThrow()
 })

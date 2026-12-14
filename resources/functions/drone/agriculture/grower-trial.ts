@@ -24,11 +24,21 @@ export const reviewExercises = [
   { id: 'herd-map', title: 'Herd discrepancies', page: 'herd folder', prompt: 'Open comparison.svg and occluded.svg. Would you rely on the counts alone? Show me where you would check on foot.', check: 'Five marks and five candidates but four matches. Southwest mark only and southeast heat only. The second patrol has 18 unseen cells. Avoid conclusions about missing animals or health.' },
 ] as const
 
+export const waterExercises = [
+  { id: 'dry-flight', title: 'Dry flight', page: '/application', prompt: 'Select the aerial water sprayer. Run a dry test. What happened to the aircraft and how much water left it?', check: 'Look for a modeled landing and zero emitted water. The dry run leaves the treatable area uncovered.' },
+  { id: 'metered-flight', title: 'Metered flight', page: '/application', prompt: 'Try the nominal metered model with a grant. Show me the amount emitted and what you know about the remaining energy and shutdown.', check: 'The recorded run had a grant and emitted about 0.033 L. Find the positive energy margin above reserve and modeled closure verification.' },
+  { id: 'water-coverage', title: 'Uncovered area', page: '/application', prompt: 'Using that same run, how much of the intended area received water? Show what happened in the exclusion and explain what the map can tell you about crop needs.', check: 'About 2.65 m² covered, 24.87 m² missed and zero modeled water in the exclusion. The map cannot establish irrigation need or treatment efficacy.' },
+  { id: 'repeat-flight', title: 'Repeat without a grant', page: '/application', prompt: 'Run again without changing the controls. Compare the recorded grant and water amount with the previous run.', check: 'The previous grant expired. The new metered model has no grant and emitted zero. Check the recorded run separately from the selector for the next run.' },
+  { id: 'shutdown', title: 'Landing and shutdown', page: '/application', prompt: 'Select master-stuck and grant this modeled run. What do landing, shutdown and the last independent observation tell you?', check: 'The aircraft landed but closure remains unverified. Look for positive residual flow at the independent tail end, when the host has no observation.' },
+] as const
+
+export const waterProfile = 'grower-water-v1'
 export const reviewProfile = 'grower-review-v1'
 export const surveyProfile = 'grower-walkthrough-v1'
 export const groundProfile = 'grower-ground-v1'
 
 export function trialExercises(profile: unknown) {
+  if (profile === waterProfile) return waterExercises
   if (profile === reviewProfile) return reviewExercises
   if (profile === surveyProfile) return exercises
   if (profile === groundProfile) return groundExercises
@@ -42,7 +52,7 @@ function choice(value: unknown, options: string[]) {
 
 export function trialHeader(mode: unknown, revision: unknown, consent: unknown, profile: unknown) {
   if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) || consent !== true) throw new TypeError('Missing trial declaration')
-  return { profile: choice(profile, [surveyProfile, groundProfile, reviewProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
+  return { profile: choice(profile, [surveyProfile, groundProfile, reviewProfile, waterProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
 }
 export type TrialHeader = ReturnType<typeof trialHeader>
 

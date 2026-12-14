@@ -451,12 +451,30 @@ replacing the example URL when Buddy selects a different port. The check require
 covers the simulated mapping, crop scouting, animal observation, incomplete parcel and water
 application paths.
 
-For the first treatment walkthrough, open `/application` and select **Aerial water sprayer**.
-Run the dry mode first and observe zero modeled discharge. Select **Metered model** and grant
-the separate implement lease. Compare the dose map, excluded and missed area, remaining aircraft
-mass, battery reserve and shutdown evidence. Run `master-stuck` and inspect the independent tail
-for residual flow. Record whether the grower can distinguish a modeled landing from verified
-implement closure. [Prescribed application and evidence](application.md),
+### Observe the aerial water exercise
+
+Select **Aerial water review** on the observer's `/trial` page. Start the
+participant on `/application` in a fresh tab. Use the five prompts in order.
+Keep this answer key private. All aircraft, field and water values are simulated.
+
+1. A dry aerial run lands with zero modeled discharge.
+2. The nominal metered run with a grant emits about 0.033 L. Look for the
+   recorded grant, positive energy margin and verified modeled closure.
+3. Before starting another run, ask about the map. About 2.65 m² received
+   water and 24.87 m² were missed. The exclusion received zero. The model
+   cannot establish water need, pest control or treatment efficacy.
+4. Repeating the run without changing the controls gives zero discharge.
+   Each run consumes its own grant. Changing the implement, mode or
+   scenario or clearing the recording also clears a pending grant.
+5. For `master-stuck`, select the scenario first, then grant this new run.
+   Inspect **Independent tail end**. The modeled aircraft landed with
+   positive residual flow and unverified closure.
+
+Save the observer report and use `./buddy farming:trial grower-walkthrough.json`
+from the same revision. The `grower-water-v1` report records the observer's
+ratings and timing. It contains no flight recording and cannot verify a
+participant or authorize treatment. Keep reports private and separate from
+the other task sets. [Prescribed application and evidence](application.md),
 [aerial water simulation issue](https://github.com/stacksjs/drone/issues/113)
 
 For an on-farm trial, decide the required map accuracy or decision error with the grower and

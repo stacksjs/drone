@@ -10,6 +10,7 @@ const implement = state<ApplicationImplement | 'aerial-water'>('sprayer')
 const scenario = state<ApplicationScenario>('nominal')
 const mode = state('test')
 const authorization = state('none')
+let runGrant = false
 const run = state<RecordedApplicationRun | null>(null)
 const applicationReport = state<ApplicationReport | null>(null)
 const busy = state(false)
@@ -46,20 +47,28 @@ function vector(value: readonly number[] | null | undefined) { return value ? va
 const pending = useTimeout(() => {
   try {
     const selected = implement()
-    const options = { scenario: scenario(), testMode: mode() === 'test', authorizeImplement: authorization() === 'grant' }
+    const options = { scenario: scenario(), testMode: mode() === 'test', authorizeImplement: runGrant }
     const result = selected === 'aerial-water' ? simulateAerialApplication(aerialConfig, options) : simulateApplication({ ...options, config: exampleApplicationConfig(selected) })
     const audited = processApplication(result)
     run.set(result); applicationReport.set(audited)
     void nextTick(() => { if (run() === result) epoch.set(result.final.atMs) })
   }
   catch (failure) { error.set(failure instanceof Error ? failure.message : 'Application simulation failed') }
-  finally { busy.set(false) }
+  finally { runGrant = false; busy.set(false) }
 }, 32)
 pending.stop()
-function clear() { pending.stop(); run.set(null); applicationReport.set(null); error.set(''); busy.set(false); epoch.set(600); cellIndex.set(0) }
-effect(() => { implement(); scenario(); mode(); authorization(); clear() })
+function clearRecording() { pending.stop(); runGrant = false; run.set(null); applicationReport.set(null); error.set(''); busy.set(false); epoch.set(600); cellIndex.set(0) }
+function clear() { clearRecording(); authorization.set('none') }
+effect(() => { implement(); scenario(); mode(); clear() })
 onDestroy(() => pending.stop())
-function execute() { clear(); busy.set(true); pending.start() }
+function execute() {
+  if (busy()) return
+  clearRecording()
+  runGrant = authorization() === 'grant'
+  authorization.set('none')
+  busy.set(true)
+  pending.start()
+}
 </script>
 <template>
   <section aria-labelledby="application-title" :aria-busy="busy()">
@@ -70,7 +79,7 @@ function execute() { clear(); busy.set(true); pending.start() }
       <div><label for="application-implement" class="block mb-2 text-sm">Implement</label><select id="application-implement" x-model="implement" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-600 rounded"><option value="sprayer">Ground water sprayer</option><option value="spreader">Ground granule spreader</option><option value="aerial-water">Aerial water sprayer</option></select></div>
       <div><label for="application-scenario" class="block mb-2 text-sm">Scenario</label><select id="application-scenario" x-model="scenario" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-600 rounded"><option :for="name in applicationScenarios" :value="name">{{ name }}</option></select></div>
       <div><label for="application-mode" class="block mb-2 text-sm">Run mode</label><select id="application-mode" x-model="mode" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-600 rounded"><option value="test">Dry test</option><option value="apply">Metered model</option></select></div>
-      <div class="min-w-0"><label for="application-authority" class="block mb-2 text-sm">Separate implement lease</label><select id="application-authority" x-model="authorization" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-600 rounded"><option value="none">No grant</option><option value="grant">Grant for this modeled run</option></select></div>
+      <div class="min-w-0"><label for="application-authority" class="block mb-2 text-sm">Lease for next modeled run</label><select id="application-authority" x-model="authorization" @change="clearRecording()" :disabled="busy()" class="px-3 py-3 max-w-full bg-neutral-900 border border-neutral-600 rounded"><option value="none">No grant</option><option value="grant">Grant for this modeled run</option></select></div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-50">{{ busy() ? 'Running model...' : 'Run modeled route' }}</button>
       <button type="button" @click="clear()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Clear recording</button>
     </div>
@@ -80,6 +89,7 @@ function execute() { clear(); busy.set(true); pending.start() }
     <div :if="run() && applicationReport()" class="mt-8 space-y-8">
       <section aria-labelledby="application-result" class="py-5 border-neutral-700 border-t">
         <h2 id="application-result" class="font-semibold text-lg">{{ run()?.status }} / {{ run()?.reason }}</h2>
+        <p data-application-grant class="mt-2 text-sm">Recorded run · {{ run()?.options.testMode ? 'Dry test' : 'Metered model' }} · {{ run()?.options.authorizeImplement ? 'Grant supplied' : 'No grant' }}</p>
         <dl class="grid gap-5 grid-cols-2 sm:grid-cols-4 mt-5 text-sm"><div><dt class="text-neutral-400">Modeled emitted</dt><dd class="mt-1 font-mono">{{ quantity(applicationReport()?.emittedAmount) }} {{ unit() }}</dd></div><div><dt class="text-neutral-400">Treatable field</dt><dd class="mt-1 font-mono">{{ quantity(applicationReport()?.treatableAreaM2, 2) }} m2</dd></div><div><dt class="text-neutral-400">Covered / missed</dt><dd class="mt-1 font-mono">{{ quantity(applicationReport()?.coveredAreaM2, 2) }} / {{ quantity(applicationReport()?.missedAreaM2, 2) }} m2</dd></div><div><dt class="text-neutral-400">Distinct-pass overlap</dt><dd class="mt-1 font-mono">{{ quantity(applicationReport()?.overlapAreaM2, 3) }} m2</dd></div></dl>
         <p class="mt-4 break-words text-neutral-400 text-sm">Material {{ config().material.id }}, batch {{ config().material.batch }}. Calibration {{ config().calibration.id }} is synthetic. Route completion does not establish complete field coverage.</p>
         <dl :if="aircraft()" data-application-aircraft class="grid gap-5 grid-cols-2 mt-5 text-sm">

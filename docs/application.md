@@ -52,7 +52,13 @@ estimated motion, height, attitude and a forecast clear of the exclusions. Aeria
 each finite kernel using the independently modeled horizontal release velocity and wind over the
 declared fixed fall time. This is an idealized deposition model.
 
-Try `--scenario meter-loss`, `host-loss` or `master-stuck` with the same explicit grant. An implement
+In the browser, select the implement, scenario and mode before granting
+the next modeled run. Each run consumes the selection. Changing those
+settings or clearing the recording discards any unused grant. Read
+**Recorded run** for the choice used by the displayed simulation.
+See the [observer exercise](open-farming.md#observe-the-aerial-water-exercise).
+
+Try `--scenario meter-loss`, `host-loss` or `master-stuck` with a new explicit grant each time. An implement
 fault remains latched even if the modeled aircraft completes its planned return and landing.
 Host loss exercises the modeled board lease timeout. The independent tail preserves residual
 flow and unverified closure when both barriers stick. See [aerial trial acceptance](https://github.com/stacksjs/drone/issues/113).
