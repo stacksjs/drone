@@ -293,6 +293,62 @@ interpreting a point. The time interval spans the contributing captures
 including clock errors. The markers describe past observations. They
 cannot tell you where an animal is now.
 
+### Compare a simultaneous independent count
+
+Use a second observer with a synchronized, georeferenced view of the
+whole block. Agree on a location tolerance before looking at the heat
+patches. Keep the observer blind to the thermal results. Record every
+animal centre once, even if it lies on a cool patch. A walk later in
+the day cannot establish simultaneous positions. If visibility is
+incomplete, mark `fullBlock` false.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/audit" --reference examples/herd/reference.json
+```
+
+The [synthetic reference](../examples/herd/reference.json) and thermal
+screen both count five. Only four positions agree. Patch 5 has no animal
+near it, and point E (`point-e`) has no corresponding patch. The example
+therefore reports one false positive, one miss, precision 4/5 and recall
+4/5. The example demonstrates a counting error. It does not estimate
+performance on a real herd.
+
+1. Keep exact block and patrol bytes. Use `shasum -a 256` on each file
+   to fill `blockSha256` and `visitSha256`. The comparison uses the
+   latest patrol only. A history cannot add animals to this count.
+2. Use an opaque observer ID and distinct point IDs local to this
+   snapshot. Set `independent` true only for an independent count.
+   Enter `headCount` and the same number of unique point locations in
+   the block's UTM coordinates, in integer millimetres. This is the
+   count seen by the observer, independent of the expected roster.
+3. Give `observedAtMs` in Unix milliseconds, the clock error bound
+   in milliseconds, the position error bound in millimetres, and the
+   agreed `toleranceMm`. The tolerance and observer position bound are
+   limited to 10 m. Record actual follow-up time in `followUpSeconds`.
+   Each input is limited to 8 MiB and matching to 4,194,304 pairs.
+4. Compare `reference.geojson` with `locations.geojson` offline. Match
+   labels to `comparison.checks` in `report.json`. Distances use patch
+   centroids, which can differ from the inspection markers. Preserve
+   the complete private bundle and a separate manifest digest.
+
+The report adds the observer and maximum thermal registration bounds
+to the motion allowance for the combined observation interval. A match
+requires exactly one possible counterpart on **both** sides and the
+entire distance interval within tolerance. A location with no possible
+counterpart is unmatched. Neither ties nor uncertain distances are
+resolved by choosing the nearest animal. The bounds exclude animal
+shape, centroid bias and undeclared calibration error.
+
+Exit 2 means partial evidence, excessive skew, excessive position
+uncertainty or ambiguous matching. A blocked comparison has null scores.
+When only history is incomplete, the latest complete snapshot can still
+be compared, while the overall command reports partial status. Malformed
+or misbound input exits 1. Exit 0 means the comparison ran, including
+when it found errors. Empty denominators produce null metrics.
+Observer independence and physical animal identity remain unverified.
+
 ### Compare short thermal sequences
 
 ```sh

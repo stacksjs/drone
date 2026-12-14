@@ -182,6 +182,11 @@ try {
     }
   }
   const tracking = ['farming:herd', example('herd/block.json'), example('herd/complete.json'), '1796631300000']
+  const reference = example('herd/reference.json')
+  const audit = run(false, ...tracking, join(root, 'source-reference'), '--reference', reference)
+  assert.deepEqual(run(true, ...tracking, join(root, 'compiled-reference'), '--reference', reference), audit)
+  assert.equal(audit.differenceFromExpected, 0)
+  assert.deepEqual(audit.comparison.scores, { matched: 4, falsePositives: 1, missed: 1, precision: 0.8, recall: 0.8 })
   const trackA = join(root, 'source-history'), trackB = join(root, 'compiled-history')
   const historyFile = example('herd/history.json')
   const tracks = run(false, ...tracking, trackA, '--history', historyFile)

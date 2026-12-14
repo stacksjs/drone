@@ -95,6 +95,7 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:costs examples/farming-fence-costs.csv > "$out/fence-costs.json" || test "$?" = 2
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/tracks" --history examples/herd/history.json
+./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd-audit" --reference examples/herd/reference.json
 ./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
 ./drone farming:fence-photos examples/fence/route.json examples/fence/photos/campaign.json 1796631300000 "$out/rails" || test "$?" = 2
 ./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2
@@ -107,6 +108,13 @@ twelve original and independent sample locations. Open `zones.geojson`
 and `sites.geojson` together. Two zones remain unknown. Copy only
 `blind` for an independent check. The [trial procedure](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#map-harvest-evidence-and-assess-a-trial)
 defines the rates and explains how to record later grower dispositions.
+
+In `herd-audit/report.json`, check that five thermal candidates and five
+independent synthetic reference points yield only four matches. The
+miss and false positive cancel in the count. Open copies of
+`reference.geojson` and `locations.geojson` together to inspect them.
+The [comparison protocol](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#compare-a-simultaneous-independent-count)
+explains timing and uncertainty.
 
 The bench retains a three-snapshot pasture example in `trial/herd`.
 Open copies of `coverage.tif` and `locations.geojson` together in an

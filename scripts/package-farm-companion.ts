@@ -31,7 +31,7 @@ const files = [
   ...['plan', 'samples', 'review', 'independent', 'outcomes'].map(name => 'examples/harvest/trial/' + name + '.csv'),
   'examples/harvest/independent.csv', 'examples/harvest/outcomes.csv',
   ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
-    'herd/block', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign'].map(name => 'examples/' + name + '.json'),
+    'herd/block', 'herd/reference', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign'].map(name => 'examples/' + name + '.json'),
   ...['terrain', 'field-map'].flatMap(name => ['metadata.json', 'checkpoints.json', 'field.asc'].map(file => 'examples/' + name + '/' + file)),
   ...[0, 1, 2].flatMap(i => [0, 4].map(x => 'examples/registration/frame-' + i + '-' + x + '.png')),
 ]
@@ -89,6 +89,10 @@ try {
   assert.equal(campaign.estimatedPhotos, 336)
   assert.equal(campaign.coverage.coveredSamples, 4096)
   for (const flight of campaign.flights) assert(flight.ownedSimulator.blockers.includes('radius'))
+  const audit = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
+    '1796631300000', join(root, 'reference-check'), '--reference', 'examples/herd/reference.json'], installed))
+  assert.equal(audit.comparison.scores.missed, 1)
+  assert.equal(audit.comparison.scores.falsePositives, 1)
   const result = install.stdout
   assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const damaged = join(scratch, 'damaged transfer')

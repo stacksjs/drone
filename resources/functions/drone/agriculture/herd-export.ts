@@ -1,3 +1,4 @@
+import { compareHerdReference } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
 import { utmPoint } from '../mapping/utm'
@@ -86,19 +87,36 @@ function coverage(report: Report) {
   return registeredGeoTiff({ ...report, samplesPerSide: 1 }, pixels)
 }
 
-export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number, earlier?: string) {
+function referenceMap(report: Report, reference: string, comparison: ReturnType<typeof compareHerdReference>) {
+  const matched = new Map(comparison.checks?.filter(c => c.pointId).map(c => [c.pointId, c.label]))
+  const missed = new Set(comparison.missedPoints)
+  const points: { pointId: string, eastMm: number, northMm: number }[] = JSON.parse(reference).points
+  const features = points.map(({ pointId, eastMm, northMm }) => ({
+    type: 'Feature', id: pointId, geometry: { type: 'Point', coordinates: utmPoint(report.crs, eastMm / 1000, northMm / 1000) },
+    properties: { pointId, source: report.source, visitSha256: report.visitSha256, label: matched.get(pointId) ?? null,
+      status: !comparison.checks ? 'unscored' : matched.has(pointId) ? 'matched' : missed.has(pointId) ? 'missed' : 'ambiguous' },
+  }))
+  return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
+}
+
+export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number, earlier?: string, reference?: string) {
   const { summary, report } = analyzeHerd(block, patrol, asOfMs)
   const history = earlier === undefined ? undefined : herdHistory(block, report, earlier)
   if (history && !history.complete) {
     summary.status = 'partial'
     summary.differenceFromExpected = null
   }
-  const assessment = { ...report, ...summary, history }
+  const comparison = reference === undefined ? undefined : compareHerdReference(report, reference)
+  const assessment = { ...report, ...summary, history, comparison }
   const entries = [
     { path: 'block.json', contents: block }, { path: 'patrol.json', contents: patrol },
     { path: 'report.json', contents: JSON.stringify(assessment) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(assessment) },
     { path: 'locations.geojson', contents: locations(report, history) },
     { path: 'coverage.tif', contents: coverage(report) },
+    ...(reference === undefined || !comparison ? [] : [
+      { path: 'reference.json', contents: reference },
+      { path: 'reference.geojson', contents: referenceMap(report, reference, comparison) },
+    ]),
     ...(earlier === undefined ? [] : [{ path: 'history.json', contents: earlier }]),
   ]
   const files = entries.map(entry => ({ path: entry.path, sha256: herdDigest(entry.contents), bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length }))
@@ -106,6 +124,7 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
   await writeCompletedArtifact(directory, entries, manifest)
   return {
     kind: 'thermal-herd-screen', source: report.source, ...summary, manifestSha256: herdDigest(manifest),
+    ...(comparison ? { comparison: { status: comparison.status, scores: comparison.scores, referenceSha256: comparison.referenceSha256 } } : {}),
     continued: history?.continued ?? null, persistentIsolationReviews: history?.persistentIsolationReviews ?? null,
   }
 }
