@@ -8,6 +8,7 @@ import { decode } from 'ts-images'
 import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
 import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { registerPlane } from '../../resources/functions/drone/mapping/registration'
+import { writePixelTrace } from '../../resources/functions/drone/mapping/trace'
 
 const route = 'examples/pests/route.json', dir = 'examples/registration', campaign = join(dir, 'campaign.json')
 const read = (path: string) => readFileSync(path, 'utf8')
@@ -136,6 +137,10 @@ test('missing coverage stays transparent and cannot become an observed scouting 
     const check = spawnSync('./buddy', ['mapping:verify', target, sha], { encoding: 'utf8' })
     expect(check.status).toBe(2)
     expect(JSON.parse(check.stdout).unknownPixels).toBe(864)
+    const missing = spawnSync('./buddy', ['mapping:trace', target, sha, 'visit-1', '35', '0', join(root, 'missing')], { encoding: 'utf8' })
+    expect(missing.status).toBe(2)
+    expect(JSON.parse(missing.stdout)).toMatchObject({ status: 'unknown', point: { photo: null, views: 0, sample: 'cell-11' } })
+    expect(read(join(root, 'missing/trace.svg'))).toContain('No photo covers this pixel')
     const scout = spawnSync('./buddy', ['farming:scout', target, sha, '1796518500000', join(root, 'review')], { encoding: 'utf8' })
     expect(scout.status).toBe(2)
     expect(JSON.parse(read(join(root, 'review/registration.json')))).toEqual(JSON.parse(check.stdout))
@@ -245,3 +250,37 @@ test('wrong route, missing triggers, swapped timestamps, corrupt pixels and syml
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('verified map pixel uses the exact winning source, rejects unrelated tampering and protects the survey', async () => {
+  const root = temp(), maps = join(root, 'maps'), proof = join(root, 'proof')
+  try {
+    const { manifestSha256 } = await registerRgbCampaign(route, campaign, maps)
+    const trace = (dest: string, column = 19, row = 10, visit = 'visit-2') => writePixelTrace(maps, manifestSha256, visit, column, row, dest)
+    const result = await trace(proof)
+    expect(result.point).toMatchObject({
+      views: 2, sample: 'cell-42', eastM: 500006.5, northM: 4099996.5,
+      photo: { captureId: 'frame-2-0', triggerId: 'shutter-2-0', column: 80, row: 47 },
+    })
+    const preview = readFileSync(join(proof, 'trace.svg'))
+    expect(digest(preview)).toBe(result.previewSha256)
+    expect(digest(readFileSync(join(proof, 'manifest.json')))).toBe(result.manifestSha256)
+    const photo = readFileSync(join(dir, 'frame-2-0.png'))
+    expect(preview.toString()).toContain(photo.toString('base64'))
+    expect(digest(photo)).toBe(result.point.photo!.imageSha256)
+    const map = await decode(readFileSync(join(maps, 'visit-2.png'))), source = await decode(photo)
+    const i = (10 * map.width + 19) * 4, j = (47 * source.width + 80) * (source.data.length / (source.width * source.height))
+    expect([...map.data.slice(i, i + 3)]).toEqual([...source.data.slice(j, j + 3)])
+    const edge = await trace(join(root, 'edge'), 35, 23)
+    expect(edge.point).toMatchObject({ views: 1, sample: 'cell-95', photo: { captureId: 'frame-2-4' } })
+    await expect(trace(proof)).rejects.toThrow()
+    await expect(trace(join(maps, 'inside'))).rejects.toThrow()
+    const bad = join(root, 'bad')
+    await expect(trace(bad, 36)).rejects.toThrow()
+    await expect(trace(bad, 0, -1)).rejects.toThrow()
+    await expect(trace(bad, 0, 0, 'absent')).rejects.toThrow()
+    writeFileSync(join(maps, 'visit-0.sources'), 'changed')
+    await expect(trace(bad)).rejects.toThrow()
+    expect(existsSync(bad)).toBe(false)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

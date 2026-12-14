@@ -77,13 +77,18 @@ clear samples. These synthetic points are not real farm destinations.
 
 To verify the original files again, set `digest` to the saved
 `mapSha256` from the bench receipt. Keep the original directory free
-of added files, including GIS sidecars. The second command repeats
+of added files, including GIS sidecars. The last command repeats
 verification before it produces a new inspection list.
 
 ```sh
 ./drone mapping:verify "$install_dir/trial/maps" "$digest"
+./drone mapping:trace "$install_dir/trial/maps" "$digest" visit-2 19 10 "$install_dir/trace"
 ./drone farming:scout "$install_dir/trial/maps" "$digest" 1796518500000 "$install_dir/recheck"
 ```
+
+Open `trace/trace.svg` under the installation directory to see the map
+pixel and its original photograph. Keep this file with the operator
+until the blind check is complete.
 
 From the installed directory you can try more private examples. Choose a new
 parent each time. Exit 2 indicates a partial report for the fence, fence cost and canopy examples.

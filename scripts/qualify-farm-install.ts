@@ -220,6 +220,12 @@ try {
   const mapReceipt = run(true, 'mapping:verify', registeredA, maps.manifestSha256)
   assert.deepEqual(mapReceipt, run(false, 'mapping:verify', registeredB, maps.manifestSha256))
   assert.equal(mapReceipt.verifiedFiles, 21)
+  const traceArgs = [maps.manifestSha256, 'visit-2', '19', '10']
+  const trace = run(false, 'mapping:trace', registeredA, ...traceArgs, join(root, 'trace-source'))
+  assert.deepEqual(trace, run(true, 'mapping:trace', registeredB, ...traceArgs, join(root, 'trace-compiled')))
+  assert.equal(trace.point.sample, 'cell-42')
+  assert.equal(trace.point.photo.captureId, 'frame-2-0')
+  assert.equal(trace.previewSha256, hash(join(root, 'trace-compiled/trace.svg')))
   const fromPhotos = run(true, 'farming:scout', registeredA, maps.manifestSha256, '1796518500000', join(root, 'from-photos'))
   assert.deepEqual(fromPhotos, run(false, 'farming:scout', registeredB, maps.manifestSha256, '1796518500000', join(root, 'source-from-photos')))
   assert.deepEqual(fromPhotos.registration, mapReceipt)

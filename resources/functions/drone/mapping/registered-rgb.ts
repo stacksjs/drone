@@ -31,9 +31,19 @@ interface FrameEvidence {
   residuals: { id: string, errorMm: number, boundMm: number }[]
 }
 
-async function renderCampaign(routePath: string, campaignPath: string) {
+interface Selection { visitId: string, column: number, row: number }
+interface PixelSource { frame: FrameEvidence, x: number, y: number, bytes: Uint8Array }
+
+async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
+  let winner: PixelSource | null = null
+  let trace: { winner: PixelSource | null, png: Uint8Array, views: number } | undefined
+  if (selection) {
+    id(selection.visitId)
+    int(selection.column, 0, width - 1)
+    int(selection.row, 0, height - 1)
+  }
   const text = await readMissionFile(campaignPath, { maxBytes: 2 * MiB, preserveBom: true })
   const input = record(JSON.parse(text), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   if (input.profile !== 'plane-registration-v1' || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
@@ -50,6 +60,7 @@ async function renderCampaign(routePath: string, campaignPath: string) {
   for (const item of input.visits) {
     const v = record(item, 'sequence visitId triggers images')
     const visitId = id(v.visitId), sequence = int(v.sequence, 0, 1000000)
+    const target = selection?.visitId === visitId ? selection.row * width + selection.column : -1
     if (seenVisits.has(visitId) || sequence <= previousSequence || (!seenVisits.size && sequence !== 0)
       || !Array.isArray(v.triggers) || !Array.isArray(v.images) || !v.images.length || v.images.length > 64 || v.images.length !== v.triggers.length) invalid()
     seenVisits.add(visitId)
@@ -94,6 +105,7 @@ async function renderCampaign(routePath: string, campaignPath: string) {
         if (point.margin <= margin[i]!) continue
         margin[i] = point.margin
         sources[i] = evidence.length
+        if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: point.x, y: point.y, bytes }
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
       }
@@ -105,6 +117,7 @@ async function renderCampaign(routePath: string, campaignPath: string) {
     for (let i = 0; i < sources.length; i++) preview.data[i * 4 + 3] = sources[i] ? 255 : 0
     entries.push({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
     const png = await encode(preview, 'png')
+    if (target >= 0) trace = { winner, png, views: counts[target]! }
     entries.push({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
     const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)
     const captureId = 'map-' + visitId.slice(0, 48) + '-' + sequence
@@ -121,7 +134,8 @@ async function renderCampaign(routePath: string, campaignPath: string) {
     unknownPixels: results.reduce((sum, r) => sum + r.unknown, 0), physicalAccuracyVerified: false, terrainReconstructed: false,
   }
   const manifest = JSON.stringify({ ...summary, results, files }) + '\n'
-  return { entries, manifest, summary, routeText, history, files }
+  if (selection && !trace) invalid()
+  return { entries, manifest, summary, routeText, history, files, trace }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
@@ -132,13 +146,13 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
 
 // Work on a private, stationary copy. Generate paths from the validated
 // campaign, never from the supplied manifest. Reject extra GIS sidecars.
-export async function verifyRgbCampaign(directory: string, digest: string) {
+async function verifiedCampaign(directory: string, digest: string, selection?: Selection) {
   if (!directory || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) invalid()
   const root = resolve(directory), images = join(root, 'images')
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { manifest, files, summary, routeText, history } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'))
+  const { manifest, files, summary, routeText, history, trace } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -153,5 +167,25 @@ export async function verifyRgbCampaign(directory: string, digest: string) {
     if (pestHash(bytes) !== file.sha256) invalid()
   }
   const receipt = { ...summary, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
+  return { receipt, routeText, history, trace }
+}
+
+export async function verifyRgbCampaign(directory: string, digest: string) {
+  const { receipt, routeText, history } = await verifiedCampaign(directory, digest)
   return { receipt, routeText, history }
+}
+
+export async function traceRgbPixel(directory: string, digest: string, visitId: string, column: number, row: number) {
+  const { receipt, routeText, trace } = await verifiedCampaign(directory, digest, { visitId, column, row })
+  if (!trace) invalid()
+  const plan = pestRoute(routeText), n = plan.samplesPerSide
+  const { winner, png, views } = trace
+  const sample = 'cell-' + (Math.floor(row / n) * plan.width + Math.floor(column / n))
+  const point = {
+    visitId, column, row, sample, views,
+    eastM: (plan.westMm + (column + 0.5) * receipt.pitchMm) / 1000,
+    northM: (plan.northMm - (row + 0.5) * receipt.pitchMm) / 1000,
+    photo: winner ? { ...winner.frame, column: winner.x, row: winner.y } : null,
+  }
+  return { receipt, point, png, original: winner?.bytes }
 }

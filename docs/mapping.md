@@ -311,6 +311,33 @@ Exit 0 means full raster coverage, 2 preserves a partial raster, and 1
 means invalid evidence, failed checks, a visit with no usable samples or
 a write failure. The manifest is published last.
 
+### Trace a map pixel to the original photograph
+
+Use the original receipt and the visit ID from the survey. Count columns
+from the left and rows from the top of the registered raster, starting
+at zero. Use raster pixels, even when the viewer is zoomed.
+
+```sh
+./buddy mapping:trace "$trial/maps" "$digest" visit-2 19 10 "$trial/trace"
+```
+
+Open `trace.svg` offline. The rings mark the map pixel and the selected
+source pixel. In this synthetic example two photos cover the location.
+The selected image is `images/frame-2-0.png` at column 80, row 47.
+The map location is the centre of `cell-42`. To check a different cell,
+divide the numeric cell ID by the route width. The remainder is the
+cell column and the whole quotient is the cell row. Multiply each by
+`samplesPerSide` and add the desired offset within the cell.
+
+The command verifies the entire survey before writing. The trace
+manifest includes the original receipt, sample ID, UTM pixel centre,
+source timestamp, trigger ID, photo digest and preview digest. A gap
+has zero views and a null photo. Exit 2 indicates a gap anywhere in
+the survey, even if this pixel has a source. Exit 1 indicates failure.
+One pixel cannot establish the condition of a whole cell or the cause
+of a change. Keep the trace private. It embeds the complete map and
+selected photograph and can bias a blind ground check.
+
 ### Verify before scouting
 
 Keep an unmodified survey in a private directory with no concurrent
