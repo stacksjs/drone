@@ -332,7 +332,8 @@ For a standalone [farm workspace](docs/farm-companion.md#open-the-farm-workspace
 build with `bun run runtime:cli --farm-ui`, then run
 `./storage/runtime-build/cli/drone farming:workspace`. Open the printed
 loopback URL. The included farm pages use the same stx components as
-the source application. Stop the local server with Ctrl+C.
+the source application. For private trial cards, run the same command
+with `--observer` on a separate device. Stop each server with Ctrl+C.
 
 ## Runtime diagnostics and replay
 

@@ -52,8 +52,12 @@ Start with **Inspect mapping coverage** or **Compare crop survey results**.
 Those examples need no aircraft. The ground, herd and soil pages use files
 you select on the browser device. Use [the practice kit](#review-a-grower-walkthrough)
 for synthetic files. Save downloads before navigating away. Files stay on
-the browser device until you transfer them. Use the observer page separately
-from a participant. Close the tabs and press Ctrl+C when finished.
+the browser device until you transfer them. The participant server returns 404 for
+`/trial`. On a private observer device, run `./drone farming:workspace --observer`
+and open its printed address. It serves only the cards and their assets.
+Both roles ship in one executable. Anyone with terminal access can start
+either role, so prepare the participant browser yourself and supervise the
+session. Keep review files and observer downloads off the participant device. Close the tabs and press Ctrl+C when finished.
 
 The command starts a temporary server on 127.0.0.1 at an automatically
 assigned port. It serves only the packaged pages and their static assets.
@@ -399,7 +403,7 @@ commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blo
 For the [harvest and ground checks](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#rehearse-harvest-and-ground-checks),
 run `./drone farming:practice examples "$HOME/ground-practice"` with a new
 destination. Transfer the generated folder privately to the participant.
-The observer uses the matching Stacks frontend on a separate device.
+Run `./drone farming:workspace --observer` from the same build on a separate device.
 Review the downloaded observer report with the command below. The ground
 task set uses `grower-ground-v1` and the survey uses `grower-walkthrough-v1`.
 
@@ -410,7 +414,7 @@ for the five tasks. Review this `grower-review-v1` report without
 `--kit` or `--returns`.
 
 Use the [observer instructions](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#run-an-observed-walkthrough)
-on a separate device with access to the Stacks frontend. Bring the saved
+on that private device. Bring the saved
 report to the installed CLI privately. Run
 `./drone farming:trial /private/path/grower-walkthrough.json`.
 Exit 2 preserves an incomplete session. A complete report can contain

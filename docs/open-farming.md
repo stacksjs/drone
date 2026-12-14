@@ -289,8 +289,11 @@ These are synthetic tasks the grower can try before aircraft or farm data are av
 
 ### Run an observed walkthrough
 
-Use the **Grower walkthrough** link in Field observations on a separate
-observer device. The page at `/trial` contains the answer key. Keep it away
+For packaged sessions, run `./drone farming:workspace` on the participant
+device and `./drone farming:workspace --observer` on a separate private
+device. Open the printed address on each device. The source frontend
+includes a **Grower walkthrough** link in Field observations, so reserve
+it for staff rehearsals. The page at `/trial` contains the answer key. Keep it away
 from the participant. Use a clean build and copy its full commit from
 `git rev-parse HEAD`. Agree on consent and private storage first.
 

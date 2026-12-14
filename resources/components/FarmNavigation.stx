@@ -11,7 +11,6 @@
       <a href="/scouting">Scout review</a>
       <a href="/herd">Herd count</a>
       <a href="/application">Water simulation</a>
-      <a href="/trial">Observer</a>
     </nav>
   </header>
 </template>

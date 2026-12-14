@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib'
 import { request } from 'node:http'
 import { farmIcon, farmPages, serveFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace'
 
-const snapshot = { '/': 'Home', [farmIcon]: '<svg/>', '/_stx/css.123abc.css': 'body{}',
+const snapshot = { '/': '<link href="/_stx/css.123abc.css">', [farmIcon]: '<svg/>', '/_stx/css.123abc.css': 'body{}',
   ...Object.fromEntries(farmPages.map(page => ['/' + page, 'Local ' + page])) }
 const encode = (data: object) => gzipSync(JSON.stringify(data)).toString('base64')
 
@@ -42,4 +42,24 @@ test('the private workspace serves its own static pages only and closes on stop'
   }
   finally { await site.stop() }
   await expect(fetch(site.url)).rejects.toThrow()
+})
+
+test('observer answers and page-specific assets stay off the participant origin', async () => {
+  const bundle = encode({ ...snapshot, '/trial': '<link href="/_stx/css.abc123.css">Private cards', '/_stx/css.abc123.css': 'observer{}' })
+  const participant = serveFarmWorkspace(bundle)
+  const observer = serveFarmWorkspace(bundle, 'observer')
+  try {
+    expect(new URL(observer.url).origin).not.toBe(new URL(participant.url).origin)
+    expect(await fetch(observer.url).then(r => r.text())).toContain('Private cards')
+    for (const path of ['trial', 'trial/', 'trial.html', 'trial?observer=1', '?observer=1', '_stx/css.abc123.css'])
+      expect((await fetch(participant.url + path)).status).toBe(404)
+    for (const path of ['/', '/ground', '/_stx/css.123abc.css'])
+      expect((await fetch(new URL(path, observer.url))).status).toBe(404)
+    expect((await fetch(observer.url, { headers: { Origin: new URL(participant.url).origin } })).status).toBe(403)
+    expect((await fetch(new URL('/_stx/css.abc123.css', observer.url))).status).toBe(200)
+  }
+  finally {
+    await observer.stop()
+    await participant.stop()
+  }
 })

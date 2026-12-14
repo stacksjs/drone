@@ -1,11 +1,12 @@
 import { gunzipSync } from 'node:zlib'
 
-export const farmPages = ['mapping', 'agriculture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application', 'trial'] as const
+export const participantPages = ['mapping', 'agriculture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application'] as const
+export const farmPages = [...participantPages, 'trial'] as const
 export const farmIcon = '/images/logos/favicon.svg'
 export const farmAsset = /^\/_stx\/(?:css\.[a-f0-9]+\.css|(?:router|runtime)\.[a-f0-9]+\.js)$/
 
 // Serve an immutable snapshot only. Never resolve request paths on the host.
-export function serveFarmWorkspace(compressed: string) {
+export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' = 'participant') {
   const data = gunzipSync(Buffer.from(compressed, 'base64'), { maxOutputLength: 8 * 1024 * 1024 })
   const files = new Map<string, string>(Object.entries(JSON.parse(data.toString('utf8'))))
   const pages = new Set(['/', ...farmPages.map(p => '/' + p)])
@@ -15,6 +16,18 @@ export function serveFarmWorkspace(compressed: string) {
       throw new Error('Unexpected farm asset')
   }
 
+  // An observer session has a different origin and never serves participant screens.
+  const observer = role === 'observer'
+  const allowed = new Set(observer ? ['/trial'] : ['/', ...participantPages.map(page => '/' + page)])
+  const active = new Map<string, string>([[farmIcon, files.get(farmIcon)!]])
+  for (const path of allowed) {
+    const html = files.get(path)!
+    active.set(path, html)
+    for (const [, asset] of html.matchAll(/(?:href|src)="(\/_stx\/[^"]+)"/g)) {
+      if (!asset || !farmAsset.test(asset) || !files.has(asset)) throw new Error('Missing farm asset')
+      active.set(asset, files.get(asset)!)
+    }
+  }
   const server = Bun.serve({
     hostname: '127.0.0.1', port: 0, development: false, maxRequestBodySize: 1024,
     fetch(request, instance) {
@@ -25,7 +38,7 @@ export function serveFarmWorkspace(compressed: string) {
         return new Response(null, { status: 403 })
       if (request.method !== 'GET' && request.method !== 'HEAD')
         return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
-      const body = files.get(url.pathname)
+      const body = active.get(url.pathname)
       if (!body || url.search) return new Response(null, { status: 404 })
       const mime = pages.has(url.pathname) ? 'text/html' : url.pathname === farmIcon ? 'image/svg+xml'
         : url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript'
@@ -39,5 +52,5 @@ export function serveFarmWorkspace(compressed: string) {
       } })
     },
   })
-  return { url: 'http://127.0.0.1:' + server.port + '/', stop: () => server.stop(true) }
+  return { url: 'http://127.0.0.1:' + server.port + (observer ? '/trial' : '/'), stop: () => server.stop(true) }
 }

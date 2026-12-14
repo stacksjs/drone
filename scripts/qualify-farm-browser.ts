@@ -59,12 +59,19 @@ async function checkPage() {
 const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
 const practice = join(practiceRoot, 'participant')
 try {
+  let observerUrl = new URL('/trial', base).href
   if (process.env.DRONE_TEST_PACKAGED_UI === '1') {
+    observerUrl = process.env.DRONE_TEST_OBSERVER_URL ?? ''
+    assert.match(observerUrl, /^http:\/\/127\.0\.0\.1:\d+\/trial$/)
+    assert.notEqual(new URL(observerUrl).origin, base.origin)
+    assert.equal((await fetch(new URL('/trial', base))).status, 404)
     assert(await navigate(cdp, base.href))
     await waitForText('h1', 'Farm workspace')
+    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href$=trial]").length'), 0)
     await checkPage()
     await click(cdp, { selector: 'a', text: 'Check pests or fence damage' })
     await waitForText('h1', 'Check crops or fences')
+    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href$=trial]").length'), 0)
     await waitFor(() => cdp.evaluate('!!document.querySelector("#ground-files")'), 5000)
     await checkPage()
     console.log('PASS packaged farm home and navigation to blind ground checks')
@@ -79,7 +86,7 @@ try {
   const ready = spawnSync('./buddy', ['farming:practice', 'examples', reviewKit, '--review'], { encoding: 'utf8', timeout: 30000 })
   assert.equal(ready.status, 0, ready.stderr)
   assert.equal(JSON.parse(ready.stdout).files, 19)
-  assert(await navigate(cdp, new URL('/trial', base).href), 'Observer page must load')
+  assert(await navigate(cdp, observerUrl), 'Observer page must load')
   const trialRoot = mkdtempSync(join(tmpdir(), 'grower-walkthrough-'))
   try {
     await waitForText('main', 'Open task cards')

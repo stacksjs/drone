@@ -8,11 +8,11 @@
   <title>Farm workspace / Stacks Drone</title>
 </head>
 <body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950">
-  <main class="mx-auto px-5 py-12 sm:py-20 max-w-4xl">
+  <main class="mx-auto px-5 py-12 sm:py-20 max-w-6xl">
     <p class="font-mono text-emerald-200 text-xs">STACKS / DRONE</p>
     <h1 class="mt-4 font-semibold text-4xl">Farm workspace</h1>
     <p class="mt-4 max-w-2xl text-neutral-300">Practice with a simulated survey or review files on this device. Save your work before leaving a page. These tools cannot fly an aircraft or release water.</p>
-    <div class="grid gap-6 sm:grid-cols-2 mt-10">
+    <div class="grid gap-6 lg:grid-cols-3 mt-10">
       <section class="p-6 border border-neutral-700 rounded-xl">
         <h2 class="font-semibold text-xl">Practice a mission</h2>
         <p class="mt-2 text-neutral-300 text-sm">Use the built-in examples. No aircraft or files needed.</p>
@@ -38,11 +38,6 @@
           <a href="/irrigation" class="py-3 underline">Review irrigation evidence</a>
           <a href="/harvest" class="py-3 underline">Review harvest samples</a>
         </div>
-      </section>
-      <section class="p-6 border border-neutral-700 rounded-xl">
-        <h2 class="font-semibold text-xl">Observe a grower trial</h2>
-        <p class="mt-2 text-neutral-300 text-sm">Use a separate device. Get consent before recording a participant’s progress.</p>
-        <a href="/trial" class="inline-block mt-4 py-3 text-emerald-200 underline">Open observer cards</a>
       </section>
     </div>
   </main>
