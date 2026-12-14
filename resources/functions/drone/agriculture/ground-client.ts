@@ -26,7 +26,7 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
     const [x, y] = point(coordinates)
     const [lon, lat] = utmPoint(utmCrs, eastM, northM)
     if (Math.abs(lon - x) > 1e-8 || Math.abs(lat - y) > 1e-8) invalid()
-    return { task: 'Pest inspection', size: cellSizeM + ' m cell', location: lat + ', ' + lon, grid: utmCrs + ' · ' + eastM + ' E / ' + northM + ' N' }
+    return { paths: [[[lon, lat] as const]], task: 'Pest inspection', size: cellSizeM + ' m cell', location: lat + ', ' + lon, grid: utmCrs + ' · ' + eastM + ' E / ' + northM + ' N' }
   }
   const { lengthMm } = fields(properties, common + 'lengthMm')
   if (typeof lengthMm !== 'number' || !Number.isSafeInteger(lengthMm) || lengthMm <= 0) invalid()
@@ -37,7 +37,7 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
     return part.map(point)
   })
   const start = paths[0]![0]!, end = paths.at(-1)!.at(-1)!
-  return { task: 'Fence damage', size: lengthMm / 1000 + ' m span', location: start[1] + ', ' + start[0] + ' to ' + end[1] + ', ' + end[0], grid: '' }
+  return { paths, task: 'Fence damage', size: lengthMm / 1000 + ' m span', location: start[1] + ', ' + start[0] + ' to ' + end[1] + ', ' + end[0], grid: '' }
 }
 
 async function read(file: File, limit: number) {
@@ -50,8 +50,12 @@ export async function openGroundWalk(files: File[]) {
   const map = files.find(f => f.name === 'locations.geojson')
   const sheet = files.find(f => f.name.endsWith('.csv'))
   if (files.length !== 2 || !map || !sheet) invalid()
-  const { surveySha256, truth, context } = parseChecks(await read(sheet, pestChecksLimit))
-  const collection = fields(JSON.parse(await read(map, 8 * 1024 * 1024)), 'type features')
+  return groundWalk(await read(sheet, pestChecksLimit), await read(map, 8 * 1024 * 1024))
+}
+
+export function groundWalk(csv: string, locations: string) {
+  const { surveySha256, truth, context } = parseChecks(csv)
+  const collection = fields(JSON.parse(locations), 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
   const sites = features.map(raw => {

@@ -1,0 +1,75 @@
+import type { GroundWalk } from './ground-client'
+import { groundWalk } from './ground-client'
+import { countScouting } from './scouting-counts'
+import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
+
+async function read(file: File, max: number) {
+  if (!file.size || file.size > max) invalid()
+  const bytes = await file.arrayBuffer()
+  if (bytes.byteLength !== file.size) invalid()
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256 }
+}
+
+// Local field overview only. Keep split lines separate when a span crosses the date line.
+function fieldPlot(sites: GroundWalk['sites']) {
+  const [origin, latitude] = sites[0]!.paths[0]![0]!
+  const aspect = Math.cos(latitude * Math.PI / 180)
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity
+  const shapes = sites.map(site => site.paths.map(path => path.map(([lon, lat]) => {
+    const x = ((lon - origin + 540) % 360 - 180) * aspect
+    const y = latitude - lat
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    top = Math.min(top, y)
+    bottom = Math.max(bottom, y)
+    return { x, y }
+  })))
+  const scale = 288 / (Math.max(right - left, bottom - top) || 1)
+  return shapes.map(shape => shape.map(path => {
+    const points = path.map(({ x, y }) => [160 + (x - (left + right) / 2) * scale, 160 + (y - (top + bottom) / 2) * scale].join(','))
+    return 'M' + points.join(' L') + (points.length === 1 ? ' h0' : '')
+  }).join(' '))
+}
+
+export async function reviewGround(files: File[], expected: string) {
+  if (files.length !== 4 || !/^[0-9a-f]{64}$/.test(expected)) invalid()
+  const byName = new Map(files.map(file => [file.name, file]))
+  const take = (name: string) => byName.get(name) ?? invalid()
+  const manifest = await read(take('manifest.json'), 1024 * 1024)
+  if (manifest.sha256 !== expected) invalid()
+  const receipt = JSON.parse(manifest.text)
+  if (!Array.isArray(receipt.files)) invalid()
+  async function original(path: string, file: File, limit: number) {
+    const matches = receipt.files.filter((row: { path: string }) => row.path === path)
+    const source = await read(file, limit)
+    if (matches.length !== 1 || matches[0].sha256 !== source.sha256 || matches[0].bytes !== file.size) invalid()
+    return source
+  }
+  const survey = await original('survey.csv', take('survey.csv'), scoutingByteLimit)
+  const map = await original('blind/locations.geojson', take('locations.geojson'), 8 * 1024 * 1024)
+  const checks = await read(take('ground-checks.csv'), pestChecksLimit)
+  const walk = groundWalk(checks.text, map.text)
+  const { source, task, observations } = parseSurvey(survey.text, survey.sha256)
+  const crop = task === 'pest'
+  if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
+    || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
+    || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
+  const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
+  const paths = fieldPlot(walk.sites)
+  const sites = walk.sites.map((site, i) => {
+    const prediction = observations.get(site.sample)!
+    const present = site.finding === 'present'
+    const status = prediction === 'unknown' ? 'Unknown survey'
+      : site.finding === 'unchecked' ? 'Unchecked'
+        : prediction === 'flagged' ? (present ? 'Found' : 'False alarm') : (present ? 'Miss' : 'Absent')
+    const color = { 'Unknown survey': '#a78bfa', Unchecked: '#6b7280', Found: '#fb923c', 'False alarm': '#facc15', Miss: '#fb7185', Absent: '#5eead4' }[status]
+    const priority = status === 'Miss' ? 0 : status === 'False alarm' ? 1 : present ? 2 : prediction === 'flagged' ? 3 : 4
+    return { ...site, prediction, status, color, priority, path: paths[i]! }
+  })
+  sites.sort((a, b) => a.priority - b.priority)
+  return { source, crop, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+}
+
+export type GroundReview = Awaited<ReturnType<typeof reviewGround>>

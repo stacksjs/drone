@@ -21,7 +21,7 @@ async function fixture(pest: boolean) {
     }
     else await writeFenceReview(dir, source('fence/route'), source('fence/prior'), source('fence/today'), 1796631300000)
     const read = (name: string) => readFileSync(join(dir, name), 'utf8')
-    return { map: read('blind/locations.geojson'), sheet: read('blind/checks.csv'), survey: read('survey.csv') }
+    return { manifest: read('manifest.json'), map: read('blind/locations.geojson'), sheet: read('blind/checks.csv'), survey: read('survey.csv') }
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }
@@ -91,4 +91,38 @@ test('weed and damage observations remain independent of the pest check through 
     .replaceAll(',unchecked\n', ',unchecked,present,absent\n')
   await expect(openGroundWalk(files(fence.map, bad))).rejects.toThrow()
   expect(() => compareScouting(fence.survey, bad)).toThrow()
+})
+
+import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
+import { pestHash } from '../../resources/functions/drone/agriculture/pests'
+
+test('operator comparison binds both location and survey bytes and matches native totals', async () => {
+  for (const crop of [true, false]) {
+    const { manifest, survey, map, sheet } = await fixture(crop)
+    const digest = pestHash(manifest)
+    const checks = crop ? sheet.replace('cell-0,unchecked', 'cell-0,present').replace('cell-26,unchecked', 'cell-26,absent')
+      : sheet.replace('span-01,unchecked', 'span-01,present').replace('span-03,unchecked', 'span-03,present')
+    const selected = [new File([manifest], 'manifest.json'), new File([survey], 'survey.csv'),
+      new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')]
+    const report = await reviewGround(selected.toReversed(), digest)
+    expect(compareScouting(survey, checks)).toMatchObject(report.totals)
+    expect(report.checksSha256).toBe(pestHash(checks))
+    if (crop) {
+      expect(report.sites[0]).toMatchObject({ sample: 'cell-0', status: 'Miss' })
+      expect(report.sites[1]).toMatchObject({ sample: 'cell-26', status: 'False alarm' })
+      expect(report.totals.unchecked).toBe(94)
+    }
+    else {
+      expect(report.sites.find(s => s.sample === 'span-03')).toMatchObject({ status: 'Unknown survey', finding: 'present' })
+      expect(report.totals).toMatchObject({ comparable: 1, misses: 0, falseAlarms: 0, unknownCoverage: 2, unchecked: 2 })
+    }
+    await expect(reviewGround(selected, '0'.repeat(64))).rejects.toThrow()
+    for (const i of [0, 1, 2]) {
+      const file = selected[i]!
+      const altered = selected.with(i, new File([file, ' '], file.name))
+      await expect(reviewGround(altered, digest)).rejects.toThrow()
+    }
+    await expect(reviewGround(selected.with(3, selected[1]!), digest)).rejects.toThrow()
+    await expect(reviewGround(selected.with(3, new File([checks.replace(/[a-f0-9]{64}/, '0'.repeat(64))], 'ground-checks.csv')), digest)).rejects.toThrow()
+  }
 })

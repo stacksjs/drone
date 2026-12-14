@@ -958,6 +958,35 @@ local files while disconnected. A reload needs the frontend again.
    original operator survey. The returned CSV retains all unvisited rows.
    A pest observation does not prove what caused canopy loss.
 
+### Locate missed findings after a blind walk
+
+Keep **Scout review** at `/scouting` on the operator device, separate
+from the blind walk. This source frontend page supports registered
+`farming:scout` and `farming:fence` exports. Load it on HTTPS or
+localhost before disconnecting. Keep the tab open.
+
+1. Keep `manifestSha256` from the original scout or fence command receipt.
+   For a registered crop survey use the scout receipt, not the earlier
+   map registration receipt.
+2. In a separate private folder, copy the unchanged `manifest.json`,
+   `survey.csv` and `blind/locations.geojson` from the operator export.
+   Add the scout's final `ground-checks.csv`. Keep all four at the
+   same level. Retain the originals and the complete export separately.
+3. Paste the digest, then select the four files together. The page
+   checks the manifest digest, byte counts and hashes of the original
+   survey and locations. The returned worksheet must reference that
+   survey and include the same sample IDs. These checks cannot prove
+   who recorded the answers or visited the locations.
+4. Inspect the first disagreements using the sample list or tap the
+   approximate north-up map. A miss means the survey was clear and the
+   ground finding present. A false alarm means the survey was flagged
+   and the ground finding absent. Unchecked and unknown counts overlap
+   when a location has neither a survey call nor a ground finding.
+5. Read weeds and crop damage separately. For fences, each comparison
+   covers one span. Check the original `intervals.geojson` before
+   interpreting a flagged span, which may also contain gaps. Use the
+   source geometry for GIS work. Clear the review before sharing a device.
+
 ### Check for weeds and visible damage during a pest walk
 
 Before the walk, agree on the pest, sample area, crop stage and what

@@ -54,3 +54,13 @@ export function parseChecks(text: string) {
   }
   return { surveySha256, truth, context }
 }
+
+export function parseSurvey(survey: string, surveySha256: string) {
+  const input = lines(survey)
+  const metadata = (input[0] ?? invalid()).split(',')
+  if (metadata.length !== 4 || !metadata[3] || metadata[0] !== 'scouting-v1' || !/^[a-z][a-z0-9-]{0,63}$/.test(metadata[3])) invalid()
+  const source = label(metadata[1], sources)
+  const task = label(metadata[2], tasks)
+  const observations = samples(input, 'sample,prediction', predictions)
+  return { source, task, surveySha256, observations }
+}

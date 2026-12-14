@@ -507,8 +507,8 @@ try {
     }
     const maps = join(groundRoot, 'maps')
     const campaign = issue(['mapping:register', 'examples/pests/route.json', 'examples/registration/campaign.json', maps], 0)
-    issue(['farming:scout', maps, campaign.manifestSha256, '1796518500000', pest], 0)
-    issue(['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json', 'examples/fence/today.json', '1796631300000', fence], 2)
+    const cropReceipt = issue(['farming:scout', maps, campaign.manifestSha256, '1796518500000', pest], 0)
+    const fenceReceipt = issue(['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json', 'examples/fence/today.json', '1796631300000', fence], 2)
     const material = (dir: string) => join(practice, dir === pest ? 'pests' : 'fence')
     const sheet = (dir: string) => join(material(dir), 'checks.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
@@ -604,6 +604,62 @@ try {
     const swapped = review()
     assert.equal(swapped.status, 2)
     assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    assert(await navigate(cdp, new URL('/scouting', base).href), 'Scout review must load')
+    await waitForText('main', 'Compare ground checks')
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    async function compareFiles(dir: string, changed = false) {
+      const files = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'ground-checks.csv'].map(name =>
+        [name.replace('blind/', ''), readFileSync(join(dir, name), 'utf8') + (changed && name.includes('locations') ? ' ' : '')])
+      await cdp.evaluate(`(() => {
+        const input = document.querySelector('#scout-files')
+        const transfer = new DataTransfer()
+        for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    async function tapSite(index: number, offset: number) {
+      // Points and horizontal lines have zero-area SVG geometry. Tap the painted stroke.
+      const point = await cdp.evaluate<{ x: number, y: number }>(`(() => {
+        const path = document.querySelectorAll('[data-scout-site]')[${index}]
+        path.closest('svg').scrollIntoView({block:'center'})
+        const middle = path.getPointAtLength(path.getTotalLength() / 2)
+        const screen = middle.matrixTransform(path.getScreenCTM())
+        return {x: screen.x, y: screen.y + ${offset}}
+      })()`)
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
+    }
+    await setField('#scout-digest', cropReceipt.manifestSha256)
+    await compareFiles(pest)
+    await waitForText('[data-scout-totals]', 'Misses 1 · False alarms 1')
+    await waitForText('[data-scout-coverage]', 'Comparable 2 of 96 · Unchecked 94')
+    await waitForText('[data-scout-detail]', 'cell-0 · Miss')
+    await waitForText('[data-scout-detail]', 'Weeds present · Crop damage absent')
+    assert.equal(await cdp.evaluate('document.querySelectorAll("[data-scout-site]").length'), 96)
+    await tapSite(1, 0)
+    await waitForText('[data-scout-detail]', 'cell-26 · False alarm')
+    await waitForText('[data-scout-detail]', 'Weeds absent · Crop damage present')
+    await checkPage()
+    await compareFiles(pest, true)
+    await waitForText('[data-scout-error]', 'Review unavailable')
+    assert.equal(await visibleText('[data-scout-map]'), null)
+    await setField('#scout-digest', fenceReceipt.manifestSha256)
+    await compareFiles(fence)
+    await waitForText('[data-scout-totals]', 'Misses 0 · False alarms 0')
+    await waitForText('[data-scout-coverage]', 'Comparable 2 of 4 · Unchecked 2')
+    await waitForText('[data-scout-detail]', 'span-01 · Found')
+    await tapSite(1, 7)
+    await waitForText('[data-scout-detail]', 'span-02 · Absent')
+    await setField('#scout-site', 'span-03')
+    await waitForText('[data-scout-detail]', 'span-03 · Unknown survey')
+    await waitForText('[data-scout-detail]', 'Ground unchecked')
+    await checkPage()
+    await press('Clear scout review')
+    assert.equal(await visibleText('[data-scout-detail]'), null)
+    assert.equal(await cdp.evaluate('document.querySelector("#scout-digest").value'), '')
+    console.log('PASS offline comparison of recorded pest and fence walks with original receipts and map mismatch rejection')
     console.log('PASS offline walkthrough against five mobile downloads, original ratings and wrong depth rejection')
     console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')
   }
