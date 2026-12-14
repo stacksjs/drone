@@ -22,7 +22,7 @@ const qualifiedSources = {
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
   'resources/functions/drone/public-safety/planner.ts': 'a3c988a0909058bbdfaa35354adaa04318293a9c047527aaf7be4b2024835bd6',
   'resources/functions/drone/public-safety/runtime.ts': '1784062201fd3f77a3fbef0a1ec50b917c1e163ead6be19e266fed8ac6a49aad',
-  'resources/functions/drone/mapping/runtime.ts': '924f94fcda5b0114d2c8665ac3186e949cf7396b7eb8ec9baef0e4ef96a499e0'
+  'resources/functions/drone/mapping/runtime.ts': '4f60d10de5d6f5a95d6122b44a5d56cd612aa7a7fa757646a6a7bd59558f50aa'
 } as const
 for (const [path, expected] of Object.entries(qualifiedSources)) assert.equal(hash(path), expected, `Requalify changed source: ${path}`)
 const data = await renderPublicSafetyDataset(simulatePublicSafety({ seconds: 10 }))

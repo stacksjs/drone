@@ -51,6 +51,13 @@ The derivation was initially independently reviewed and reproduced on Bun 1.4.3.
 The 1.4.4 requalification compares the pinned compression sources and repeats the
 executable proof on the actual runtime. Its guard also pins the exact Bun revision
 and arm64/x64 architecture. CI runs this proof on the frozen application graph.
+The survey arithmetic change in `5ae15da` changes plan reconstruction and
+task timeouts. It can affect which frames are collected. The 256-frame cap,
+four-digit capture IDs, RGBA size checks and thermal joins still apply to
+every accepted frame. The bound uses those limits independently of flight
+duration, pose, target rounding and pixel values. The ARM64 qualification
+reproduced the 618,273-byte manifest bound and 26,995,930-byte total.
+
 The sampled recordings and separate native 32 MiB filesystem workload are corroborating evidence;
 they do not establish the bound above. Future encoder, runtime or profile changes must
 re-establish the proof or qualify a reachable managed boundary before updating the
