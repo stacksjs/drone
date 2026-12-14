@@ -60,6 +60,19 @@ for a different eligible token. Another token for the same account cannot adopt
 the original work. Original membership generation, incident incarnation, full
 configuration, purpose and retention remain bound throughout.
 
+Each check locks the incident row and recomputes its scope. Within one execution
+binding, an identical scope digest permits reuse of the deterministic plan
+validation. The digest covers the process incarnation, incident ID, creation
+time, key, revision, purpose, exact configuration and retention deadline.
+Only this digest is held in a weak map keyed by the binding. Current token,
+membership, retention, freeze, SQL and Gate checks still run for every check.
+An unrecognized digest requires full planning and a matching original scope.
+
+The parent validates the received recording and compares it with the complete
+deterministic replay. The canonical text from that comparison is checked
+against the exact received bytes after strict decoding. Source admission and
+stored reads each perform their own full replay.
+
 ## Reconnect and uncertain outcomes
 
 Progress reconnects attach to the same existing execution. A GET never executes

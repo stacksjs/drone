@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { simulatePublicSafety } from '../../resources/functions/drone/public-safety/runtime'
 import { examplePublicSafetyConfig } from '../../resources/functions/drone/public-safety/fixtures'
-import { publicSafetyRecordingData, publicSafetyRecordingJson, parsePublicSafetyRecording, validatePublicSafetyRun } from '../../resources/functions/drone/public-safety/evidence'
+import { publicSafetyRecordingData, publicSafetyRecordingJson, parsePublicSafetyRecording, replayPublicSafetyRecording, validatePublicSafetyRun } from '../../resources/functions/drone/public-safety/evidence'
 
 // Public function seam: actual owned sensor/physics/shutter decisions and retained bytes, not hardware radiometry or multiuser authorization.
 describe('owned public-safety collection', () => {
@@ -91,6 +91,18 @@ describe('owned public-safety collection', () => {
       expect(run.physicalThermalVerified).toBe(false)
     }
   }, 60000)
+
+  test('replay returns only the exact canonical bytes matched by the detached run', () => {
+    const original = simulatePublicSafety({ seconds: 8 })
+    const text = publicSafetyRecordingData(original)
+    const input = JSON.parse(text)
+    const verified = replayPublicSafetyRecording(input)
+    expect(verified.canonical === text).toBe(true)
+    expect(publicSafetyRecordingData(verified.run) === text).toBe(true)
+    input.events[0].sequence++
+    expect(verified.run.events[0]!.sequence).toBe(original.events[0]!.sequence)
+    expect(() => replayPublicSafetyRecording(input)).toThrow('replay')
+  }, 30000)
 
   test('recording boundaries reject hooks, shared memory and hidden data before execution', () => {
     expect(publicSafetyRecordingData({ text: 'é中🙂', numbers: [-1, 2.5, 1e21], truth: true, empty: null })).toBe('{"empty":null,"numbers":[-1,2.5,1e+21],"text":"é中🙂","truth":true}')

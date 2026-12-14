@@ -5,7 +5,7 @@ import type { RecordPageOptions, RecordPage, RecordingData, SourceProjection, So
 import { createHash } from 'node:crypto'
 import { asRow, asRows, db } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
-import { publicSafetyRecordingData, publicSafetyEvidenceLimits, validatePublicSafetyRun } from '../evidence'
+import { publicSafetyRecordingData, publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../evidence'
 import { PublicSafetyAccessError } from './errors'
 import { authorizePublicSafetyIncident } from './service'
 import { requireIncidentAccess } from './policy'
@@ -64,8 +64,8 @@ export function verifyStoredSource(row: SourceRow): PublicSafetyRun {
   sourceProjection(row)
   if (typeof row.canonical_json !== 'string' || row.canonical_json.length > publicSafetyEvidenceLimits.recordingBytes || bytes(row.canonical_json) !== row.byte_length || digestOf(row.canonical_json) !== row.digest) inconsistent()
   try {
-    const run = validatePublicSafetyRun(JSON.parse(row.canonical_json))
-    if (publicSafetyRecordingData(run) !== row.canonical_json) inconsistent()
+    const { run, canonical } = replayPublicSafetyRecording(JSON.parse(row.canonical_json))
+    if (canonical !== row.canonical_json) inconsistent()
     return run
   }
   catch { return inconsistent() }
@@ -105,7 +105,7 @@ async function registerSource(key: string, input: unknown, check?: RegistrationC
   const body = exactRecord(input, ['expectedVersion', 'recording']), expected = expectedVersion(body.expectedVersion)
   await authorizePublicSafetyIncident(key, 'source-register')
   let run: PublicSafetyRun, canonical: string
-  try { run = validatePublicSafetyRun(body.recording); canonical = publicSafetyRecordingData(run) }
+  try { ({ run, canonical } = replayPublicSafetyRecording(body.recording)) }
   catch { throw new PublicSafetyAccessError(422, 'Invalid owned incident recording') }
   const hash = digestOf(canonical), byteLength = bytes(canonical)
   return mutation(key, 'source-register', expected, async (tx, access) => {

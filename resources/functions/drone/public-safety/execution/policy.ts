@@ -45,7 +45,7 @@ export function matchExecutionBinding(original: ExecutionBinding, current: Execu
 /** Handle-taking policy for fresh reads and the sole source registration writer. */
 export async function executionAccess(tx: TransactionHandle, key: string, scope: string, original?: ExecutionBinding): Promise<ExecutionAuthority> {
   requireExecutionScope(scope)
-  const read = await workspaceAccess(tx, key, scope)
+  const read = await workspaceAccess(tx, key, scope, original)
   const access = await requireIncidentAccess(key, 'source-register', tx, read.incident)
   if (!await Gate.allows('public-safety:source-register', access.principal.user, key)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
   if (access.principal.userId !== read.principal.userId || access.principal.tokenId !== read.principal.tokenId) throw new PublicSafetyAccessError(403, 'Execution authority is unavailable')

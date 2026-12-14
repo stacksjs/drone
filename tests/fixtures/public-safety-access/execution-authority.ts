@@ -6,6 +6,7 @@ const f = await setupHandoverFixture()
 const core = await import('../../../resources/functions/drone/public-safety/execution/service')
 const { executionOwner } = await import('../../../resources/functions/drone/public-safety/execution/state')
 const { executionWords } = await import('../../../resources/functions/drone/public-safety/execution/protocol')
+const { checkExecutionAuthority } = await import('../../../resources/functions/drone/public-safety/execution/policy')
 const { readWorkspaceAccess } = await import('../../../resources/functions/drone/public-safety/workspace/policy')
 try {
   const seeded = await f.seed('execution-owner-credit')
@@ -14,6 +15,23 @@ try {
   await f.as(ownerToken, async () => {
     const context = core.captureExecutionContext(seeded.key)
     const scope = (await readWorkspaceAccess(seeded.key)).scope
+    // Reuse the exact binding after a successful plan check. A fresh locked
+    // row with inconsistent plan metadata must still fail projection before
+    // any new scope could be accepted, even with unchanged config bytes.
+    const { binding } = await checkExecutionAuthority(context, scope)
+    await checkExecutionAuthority(context, scope, binding)
+    await checkExecutionAuthority(context, scope, binding)
+    const revision = before.incident!.revision!
+    const changeRevision = async (value: string) => {
+      await f.database.db.primary.updateTable('public_safety_incidents').set({ revision: value }).where('incident_key', '=', seeded.key).execute()
+    }
+    try {
+      await changeRevision('test-different-revision')
+      await assert.rejects(() => checkExecutionAuthority(context, scope, binding), (error: unknown) =>
+        error instanceof f.access.PublicSafetyAccessError && error.status === 409 && error.message === 'Stored incident scope is inconsistent')
+    }
+    finally { await changeRevision(revision) }
+    await checkExecutionAuthority(context, scope, binding)
     const started = await core.startIncidentExecution(context, { intent: randomUUID(), scope, scenario: 'nominal', seconds: 8 }, new URL('../../../app/Workers/PublicSafetySimulation.ts', import.meta.url))
     // Private actual controls are an independent credit/producer oracle, never a DTO.
     const slot = executionOwner().slot as { control: Int32Array, producer: string }

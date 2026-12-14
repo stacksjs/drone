@@ -68,7 +68,7 @@ export function publicSafetyRecordingData(input: unknown): string {
 }
 
 /** Re-execute this pinned deterministic owned collection profile, including sensor/physics/shutter and incident decisions. */
-export function validatePublicSafetyRun(input: unknown): PublicSafetyRun {
+export function replayPublicSafetyRecording(input: unknown): { run: PublicSafetyRun, canonical: string } {
   const canonical = publicSafetyRecordingData(input)
   // Only plain data produced above is read. Input accessors and custom conversion cannot execute here.
   const source = JSON.parse(canonical) as PublicSafetyRun
@@ -79,12 +79,17 @@ export function validatePublicSafetyRun(input: unknown): PublicSafetyRun {
   for (const model of distanceModels) {
     if (publicSafetyRecordingData(planPublicSafetyMission(source.plan.config, model)) !== plan) continue
     const replayed = simulatePublicSafety({ config: source.plan.config, scenario: source.scenario, seconds: source.seconds }, model)
-    if (publicSafetyRecordingData(replayed) === canonical) return replayed
+    // Keep the exact bytes that passed full replay comparison. Callers can
+    // compare them to the wire representation without a third traversal.
+    if (publicSafetyRecordingData(replayed) === canonical) return { run: replayed, canonical }
   }
   fail('source differs from deterministic owned sensor/physics/incident replay')
 }
+export function validatePublicSafetyRun(input: unknown): PublicSafetyRun {
+  return replayPublicSafetyRecording(input).run
+}
 export function publicSafetyRecordingJson(input: PublicSafetyRun): string {
-  return publicSafetyRecordingData(validatePublicSafetyRun(input))
+  return replayPublicSafetyRecording(input).canonical
 }
 export function parsePublicSafetyRecording(text: string): PublicSafetyRun {
   if (typeof text !== 'string' || text.length > publicSafetyEvidenceLimits.recordingBytes || encoder.encode(text).length > publicSafetyEvidenceLimits.recordingBytes) fail('source exceeds 16 MiB')

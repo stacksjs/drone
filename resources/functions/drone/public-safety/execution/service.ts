@@ -13,7 +13,7 @@ import { checkExecutionAuthority, matchExecutionBinding, requireExecutionScope, 
 import { executionOwner } from './state'
 import { executionWords as words, parseExecutionWorkerMessage, executionDigest } from './protocol'
 import type { ExecutionWorkerMessage } from './protocol'
-import { publicSafetyRecordingData, validatePublicSafetyRun } from '../evidence'
+import { publicSafetyRecordingData, replayPublicSafetyRecording } from '../evidence'
 
 export { captureExecutionContext } from './policy'
 type Timer = ReturnType<typeof setTimeout>
@@ -226,8 +226,8 @@ function result(slot: ExecutionSlot, message: Extract<ExecutionWorkerMessage, { 
     const recording = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     // Full unchanged canonical validator/replay is deliberately retained in the parent.
     // Native authority is rechecked after this synchronous work and after finished ACK.
-    const run = validatePublicSafetyRun(JSON.parse(recording))
-    if (publicSafetyRecordingData(run) !== recording || publicSafetyRecordingData(run.plan.config) !== slot.binding.configJson || run.scenario !== slot.scenario || run.seconds !== slot.seconds || run.events.length !== slot.lastSequence || JSON.stringify(run.events.at(-1)) !== JSON.stringify(slot.latestEvent)) throw new TypeError('Execution recording scope mismatch')
+    const { run, canonical } = replayPublicSafetyRecording(JSON.parse(recording))
+    if (canonical !== recording || publicSafetyRecordingData(run.plan.config) !== slot.binding.configJson || run.scenario !== slot.scenario || run.seconds !== slot.seconds || run.events.length !== slot.lastSequence || JSON.stringify(run.events.at(-1)) !== JSON.stringify(slot.latestEvent)) throw new TypeError('Execution recording scope mismatch')
     slot.candidate = { recording, completion: { digest: message.digest, byteLength: message.byteLength, eventCount: run.events.length, epochCount: run.epochs.length, captureCount: run.captures.length, virtualTimeMs: run.survey.trace.rows.at(-1)!.observation.nowMs, surveyStatus: run.survey.status, faultDemonstrated: run.faultDemonstrated } }
     void complete(slot)
   }
