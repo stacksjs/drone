@@ -2,7 +2,7 @@ import { shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 
@@ -13,6 +13,20 @@ assert(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && ['http:', 
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
 
 const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
+
+async function saveDownload(path: string, text: string) {
+  assert(!existsSync(path), 'Download target already exists')
+  const expected = await cdp.evaluate<number[]>(`(async () => {
+    const link = Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(basename(path))})
+    if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
+    const response = await fetch(link.href)
+    return Array.from(new Uint8Array(await response.arrayBuffer()))
+  })()`)
+  assert(expected.length > 0)
+  const bytes = Buffer.from(expected)
+  await click(cdp, { selector: 'a', text })
+  await waitFor(() => existsSync(path) && readFileSync(path).equals(bytes), 5000, { label: 'Completed ' + basename(path) })
+}
 
 async function waitForText(selector: string, expected: string) {
   await waitFor(async () => (await visibleText(selector))?.includes(expected), 15000, { label: `${selector}: ${expected}` })
@@ -79,9 +93,8 @@ try {
       await setField('#trial-disposition', 'needs-changes')
       await press('Prepare report')
       await waitForText('[data-trial-summary]', '4 completed · 3 without hints · 0 unattempted')
-      await click(cdp, { selector: 'a', text: 'Download walkthrough' })
       const path = join(trialRoot, 'grower-walkthrough.json')
-      await waitFor(() => existsSync(path), 5000, { label: 'Saved walkthrough' })
+      await saveDownload(path, 'Download walkthrough')
       const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
       assert.equal(check.status, 0, check.stderr)
       if (profile === 'grower-ground-v1') copyFileSync(path, observer)
@@ -185,9 +198,8 @@ try {
     await setField('#herd-visibility', 'full')
     await cdp.evaluate('document.querySelector("#herd-independent").click()')
     await press('Prepare count')
-    await click(cdp, { selector: 'a', text: 'Download marks' })
     const path = join(herdRoot, 'herd-marks.json')
-    await waitFor(() => existsSync(path), 5000, { label: 'Saved herd marks' })
+    await saveDownload(path, 'Download marks')
     copyFileSync(path, join(returns, 'herd-marks.json'))
     const result = spawnSync('./buddy', [...args, join(herdRoot, 'checked'), ...view, '--reference', path], { encoding: 'utf8', timeout: 30000 })
     assert.equal(result.status, 0, result.stderr)
@@ -449,8 +461,7 @@ try {
     await waitForText('[data-soil-progress]', '1 of 7 recorded')
     await checkPage()
     const path = join(soilRoot, 'soil-checks.json')
-    await click(cdp, { selector: 'a', text: 'Download recorded readings' })
-    await waitFor(() => existsSync(path), 5000, { label: 'Saved soil check file' })
+    await saveDownload(path, 'Download recorded readings')
     const saved = readFileSync(path, 'utf8')
     const returned = spawnSync('./buddy', [...command, '--soil-checks', path], { encoding: 'utf8' })
     assert.equal(returned.status, 2, returned.stderr)
@@ -487,8 +498,7 @@ try {
       })) await setField('#soil-' + name, value)
       await click(cdp, { selector: 'button', text: 'Record reading' })
       await waitForText('[data-soil-progress]', '1 of 4 recorded')
-      await click(cdp, { selector: 'a', text: 'Download recorded readings' })
-      await waitFor(() => existsSync(path), 5000, { label: 'Saved depth reading' })
+      await saveDownload(path, 'Download recorded readings')
       copyFileSync(path, join(returns, 'soil', depth + '.json'))
       renameSync(path, join(checks, depth + '.json'))
     }
@@ -619,8 +629,7 @@ try {
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
       await checkPage()
       const path = join(dir, 'ground-checks.csv')
-      await click(cdp, { selector: 'a', text: 'Download checks' })
-      await waitFor(() => existsSync(path), 5000, { label: 'Exported ground checks' })
+      await saveDownload(path, 'Download checks')
       copyFileSync(path, join(returns, crop ? 'pests.csv' : 'fence.csv'))
       const report = issue(['farming:compare', join(dir, 'survey.csv'), path], 0)
       assert.equal(report.unchecked, count - 2)
