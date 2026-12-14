@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
-import { exercises, groundExercises, reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
+import { exercises, groundExercises, reviewExercises, reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
 
 function example() {
   return {
@@ -120,6 +120,42 @@ test('observer completion never fills gaps or conceals incorrect sample context,
     expect((await review()).results[0]?.status).toBe('invalid')
     writeFileSync(join(kit, 'fence/checks.csv'), fence + '\n')
     await expect(review()).rejects.toThrow('Wrong practice input')
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('interpretation results stay separate from collection, including interruptions and undeclared participants', () => {
+  const original = example()
+  const steps = reviewExercises.map(({ id }, index) => ({ ...original.steps[index]!, task: id }))
+  const input = { ...original, profile: 'grower-review-v1', steps }
+  expect(reviewTrial(input)).toMatchObject({ complete: true, completed: 5, participantVerified: false, fieldAcceptanceVerified: false })
+  expect(reviewTrial({ ...input, steps: steps.slice(0, 3) })).toMatchObject({ complete: false, untouched: ['fence-map', 'herd-map'] })
+  for (const profile of ['grower-ground-v1', 'grower-walkthrough-v1']) expect(() => reviewTrial({ ...input, profile })).toThrow()
+  expect(() => reviewTrial({ ...input, steps: [...steps.slice(0, 4), original.steps[4]] })).toThrow()
+})
+
+test('fixed post-walk kit includes the operator receipts and excludes blind working files', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-kit-'))
+  try {
+    const directory = join(root, 'ready')
+    const kit = await groundPractice('examples', directory, true)
+    expect(kit).toMatchObject({ profile: 'grower-review-v1', files: 19, synthetic: true })
+    const files = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')).files as { path: string, sha256: string }[]
+    expect(files.some(f => /blind|probe-card|herd-sheet|soil-walk/.test(f.path))).toBe(false)
+    const receipts = readFileSync(join(directory, 'receipts.txt'), 'utf8')
+    for (const name of ['pests', 'fence']) {
+      const sha = files.find(f => f.path === name + '/manifest.json')!.sha256
+      expect(receipts).toContain(name + ' ' + sha + '\n')
+    }
+    expect(readFileSync(join(directory, 'herd/occluded.svg'), 'utf8')).toContain('18 cells unknown')
+    const examples = join(root, 'examples')
+    for (const dir of ['harvest', 'herd', 'registration', 'roots', 'fence', 'pests'])
+      cpSync(join('examples', dir), join(examples, dir), { recursive: true })
+    const soil = join(examples, 'roots/checks/450.json')
+    writeFileSync(soil, readFileSync(soil, 'utf8') + '\n')
+    const changed = join(root, 'changed')
+    await expect(groundPractice(examples, changed, true)).rejects.toThrow('Unknown ground practice material')
+    expect(existsSync(changed)).toBe(false)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

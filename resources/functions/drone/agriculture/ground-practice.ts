@@ -7,6 +7,8 @@ import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registerRgbCampaign } from '../mapping/registered-rgb'
 import { readMissionFile } from '../missions/files'
 import { writeFenceReview } from './fence-export'
+import { groundWalk, serializeGround } from './ground-client'
+import { groundProfile, reviewProfile } from './grower-trial'
 import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
 import { rootWalk } from './root-export'
@@ -14,8 +16,41 @@ import { rootWalk } from './root-export'
 export const practiceDigest = '51b9b3202e20b9ccaf4c7c8cea9d25c1677669fbb7243165c17dd5e05c2b91db'
 const hash = (input: string | Uint8Array) => createHash('sha256').update(input).digest('hex')
 
-/** Export the fixed synthetic participant inputs only. Keep all calculated answers in scratch. */
-export async function groundPractice(examples: string, directory: string) {
+const reviewDigest = '4631416adb538ebe3602a8c07e51cfbc3685a26e08c03b6435618ceb2ed45b78'
+
+async function reviewInputs(scratch: string, input: (file: string) => Promise<string>) {
+  const entries: CompletedArtifactEntry[] = []
+  for (const name of ['plan', '200', '450']) {
+    const source = name === 'plan' ? 'roots/plan.json' : 'roots/checks/' + name + '.json'
+    entries.push({ path: 'irrigation/' + name + '.json', contents: await input(source) })
+  }
+  let receipts = ''
+  for (const task of ['pests', 'fence']) {
+    const read = (path: string) => readFile(join(scratch, task, path), 'utf8')
+    const manifest = await read('manifest.json')
+    const locations = await read('blind/locations.geojson')
+    const walk = groundWalk(await read('blind/checks.csv'), locations)
+    for (const site of walk.sites) {
+      if (site.sample === 'cell-0') Object.assign(site, { finding: 'present', weeds: 'present', damage: 'absent' })
+      if (site.sample === 'cell-26') Object.assign(site, { finding: 'absent', weeds: 'absent', damage: 'present' })
+      if (site.sample === 'span-01') site.finding = 'present'
+      if (site.sample === 'span-02') site.finding = 'absent'
+    }
+    entries.push({ path: task + '/manifest.json', contents: manifest },
+      { path: task + '/survey.csv', contents: await read('survey.csv') },
+      { path: task + '/locations.geojson', contents: locations },
+      { path: task + '/ground-checks.csv', contents: serializeGround(walk) })
+    receipts += task + ' ' + hash(manifest) + '\n'
+  }
+  await writeHerdReview(join(scratch, 'occluded'), await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)
+  entries.push({ path: 'receipts.txt', contents: receipts },
+    { path: 'herd/comparison.svg', contents: await readFile(join(scratch, 'herd/comparison.svg')) },
+    { path: 'herd/occluded.svg', contents: await readFile(join(scratch, 'occluded/inspection.svg')) })
+  return entries
+}
+
+/** Separate completed review inputs from the blind walk. Each version pins every participant byte. */
+export async function groundPractice(examples: string, directory: string, review = false) {
   const scratch = await mkdtemp(join(tmpdir(), 'ground-practice-'))
   try {
     const input = (file: string) => readMissionFile(join(examples, file), { maxBytes: 262144, preserveBom: true })
@@ -25,9 +60,16 @@ export async function groundPractice(examples: string, directory: string) {
     await writeFenceReview(join(scratch, 'fence'), await input('fence/route.json'), await input('fence/prior.json'),
       await input('fence/today.json'), 1796631300000)
     await writeHerdReview(join(scratch, 'herd'), await input('herd/block.json'), await input('herd/complete.json'),
-      1796631300000, undefined, undefined, join(examples, 'herd/view.json'))
-    await rootWalk(join(examples, 'roots/plan.json'), join(scratch, 'soil'))
-    const entries: CompletedArtifactEntry[] = [{ path: 'probe-card.txt', contents: `Fictional probe readings for the practice visit
+      1796631300000, undefined, review ? await input('herd/marks.json') : undefined, join(examples, 'herd/view.json'))
+    const entries: CompletedArtifactEntry[] = []
+    for (const name of ['plan', 'samples', 'review', 'independent', 'outcomes']) {
+      const path = 'harvest/' + name + '.csv'
+      entries.push({ path, contents: await input(path) })
+    }
+    if (review) entries.push(...await reviewInputs(scratch, input))
+    else {
+      await rootWalk(join(examples, 'roots/plan.json'), join(scratch, 'soil'))
+      entries.unshift({ path: 'probe-card.txt', contents: `Fictional probe readings for the practice visit
 Cell 0, east 500001 m, north 4100005 m
 Position error bound 0.15 m, clock error bound 200 ms
 Probe probe-a, calibration meter-a
@@ -42,24 +84,22 @@ Depth 450 mm
 Reading ID depth-450
 UTC 2026-12-07T11:00:40.000Z
 Water content 18.5%
-` }]
-    for (const name of ['plan', 'samples', 'review', 'independent', 'outcomes']) {
-      const path = 'harvest/' + name + '.csv'
-      entries.push({ path, contents: await input(path) })
+` })
+      for (const path of ['pests/checks.csv', 'pests/locations.geojson', 'fence/checks.csv', 'fence/locations.geojson',
+        'herd/herd-sheet.json', 'herd/view.png', 'soil/200/soil-walk.json', 'soil/450/soil-walk.json']) {
+        const split = path.indexOf('/')
+        entries.push({ path, contents: await readFile(join(scratch, path.slice(0, split), 'blind', path.slice(split + 1))) })
+      }
     }
-    for (const path of ['pests/checks.csv', 'pests/locations.geojson', 'fence/checks.csv', 'fence/locations.geojson',
-      'herd/herd-sheet.json', 'herd/view.png', 'soil/200/soil-walk.json', 'soil/450/soil-walk.json']) {
-      const split = path.indexOf('/')
-      entries.push({ path, contents: await readFile(join(scratch, path.slice(0, split), 'blind', path.slice(split + 1))) })
-    }
+    const profile = review ? reviewProfile : groundProfile
     const files = entries.map(({ path, contents }) => ({ path, sha256: hash(contents) }))
-    const manifest = JSON.stringify({ profile: 'grower-ground-v1', synthetic: true, files }) + '\n'
+    const manifest = JSON.stringify({ profile, synthetic: true, files }) + '\n'
     const manifestSha256 = hash(manifest)
     // Any change to participant material requires reviewing the matching observer checks.
-    if (manifestSha256 !== practiceDigest)
+    if (manifestSha256 !== (review ? reviewDigest : practiceDigest))
       throw new Error('Unknown ground practice material')
     await writeCompletedArtifact(directory, entries, manifest)
-    return { profile: 'grower-ground-v1', synthetic: true, manifestSha256, files: entries.length }
+    return { profile, synthetic: true, manifestSha256, files: entries.length }
   }
   finally { await rm(scratch, { recursive: true, force: true }) }
 }

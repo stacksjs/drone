@@ -414,6 +414,35 @@ three unavailable. The other cells were never sampled. This is a
 usability check. No farmer participation, crop condition, treatment
 effect or field accuracy is established by the kit.
 
+### Interpret completed field reviews
+
+Keep this kit private until the participant finishes the blind walk.
+It contains completed observations. Record any prior exposure separately
+and never count a repeat with known answers as a blind walk.
+
+```sh
+./buddy farming:practice examples "$HOME/review-practice" --review
+```
+
+Give the participant only the new folder. On the separate observer
+device choose **Interpret field results** at `/trial`. Follow the timing,
+consent and scoring instructions above. Use a fresh tab for each task.
+
+| Participant page | Files and time |
+| --- | --- |
+| `/harvest` | Five CSVs from `harvest` at 2026-09-02T11:00:00Z |
+| `/irrigation` | Three JSON files from `irrigation` at 2026-12-07T11:05:00Z |
+| `/scouting` | Four files from `pests` and only the 64 hexadecimal characters on the pests line of `receipts.txt` |
+| `/scouting` | Four files from `fence` and the corresponding fence digest |
+| Local browser | Open `herd/comparison.svg` and `herd/occluded.svg` privately |
+
+Review the downloaded `grower-review-v1` report with
+`./buddy farming:trial /private/path/grower-walkthrough.json`.
+Omit the ground collection options `--kit` and `--returns`. Keep the
+scores separate from collection results. This exercise measures how
+participants interpret fictional evidence. It cannot establish field
+accuracy or justify a treatment.
+
 ### Exercise the browser workflows
 
 The browser check uses the same pages through the native frontend. Start `./buddy dev --frontend`

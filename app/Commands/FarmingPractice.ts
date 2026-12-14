@@ -5,9 +5,10 @@ import { groundPractice } from '../../resources/functions/drone/agriculture/grou
 export default defineCommand({
   name: 'farming:practice <examples> <directory>',
   description: 'Prepare the synthetic participant files for the ground walkthrough',
-  async handle(_options, examples, directory) {
+  options: { '--review': 'Prepare completed field review examples separately from the blind walk' },
+  async handle(options, examples, directory) {
     try {
-      await printAsync(JSON.stringify(await groundPractice(examples, directory)))
+      await printAsync(JSON.stringify(await groundPractice(examples, directory, options.review)))
     }
     catch {
       process.exitCode = 1

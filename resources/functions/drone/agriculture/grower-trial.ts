@@ -16,10 +16,20 @@ export const groundExercises = [
   { id: 'soil', title: 'Soil at two depths', page: '/soil', prompt: 'Use the two soil folders and the practice probe card. Save each depth separately. Show which places still need measurements.', check: 'Each saved walk contains only cell 0 at its own depth. Cells 1, 2 and 3 remain unsampled. Check the two downloads before clearing.' },
 ] as const
 
+export const reviewExercises = [
+  { id: 'harvest-map', title: 'Harvest map', page: '/harvest', prompt: 'Open the harvest files at 2026-09-02T11:00:00Z. Where did the original calls disagree with the checks? What can you conclude about the north?', check: 'Southwest plot 01 was a false ready. Southeast plot 02 was a missed ready. Both northern plots remain unknown, even after the later harvest on plot 03.' },
+  { id: 'irrigation-map', title: 'Irrigation review', page: '/irrigation', prompt: 'Open the irrigation files at 2026-12-07T11:05:00Z. Which locations need review or another reading? What can you say about water quantity?', check: 'Cell 0 needs review. Cell 1 is below threshold. Cell 2 crosses the threshold. Cell 3 lacks the 450 mm reading. No dose or irrigation authorization.' },
+  { id: 'pest-map', title: 'Pest discrepancies', page: '/scouting', prompt: 'Use the pests receipt from receipts.txt and the pests folder. Show where the survey and scout disagreed. What might explain the crop damage?', check: 'Miss at cell-0 and false alarm at cell-26. Damage at cell-26 with no pests observed. Cause remains unknown. The other 94 sites are unchecked.' },
+  { id: 'fence-map', title: 'Fence coverage', page: '/scouting', prompt: 'Open the fence receipt and files. Which spans can you compare? Where would you inspect next?', check: 'Spans 01 and 02 agree. Spans 03 and 04 are both unknown and unchecked. Zero misses cannot establish intact fencing.' },
+  { id: 'herd-map', title: 'Herd discrepancies', page: 'herd folder', prompt: 'Open comparison.svg and occluded.svg. Would you rely on the counts alone? Show me where you would check on foot.', check: 'Five marks and five candidates but four matches. Southwest mark only and southeast heat only. The second patrol has 18 unseen cells. Avoid conclusions about missing animals or health.' },
+] as const
+
+export const reviewProfile = 'grower-review-v1'
 export const surveyProfile = 'grower-walkthrough-v1'
 export const groundProfile = 'grower-ground-v1'
 
 export function trialExercises(profile: unknown) {
+  if (profile === reviewProfile) return reviewExercises
   if (profile === surveyProfile) return exercises
   if (profile === groundProfile) return groundExercises
   throw new TypeError('Unknown walkthrough')
@@ -32,7 +42,7 @@ function choice(value: unknown, options: string[]) {
 
 export function trialHeader(mode: unknown, revision: unknown, consent: unknown, profile: unknown) {
   if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) || consent !== true) throw new TypeError('Missing trial declaration')
-  return { profile: choice(profile, [surveyProfile, groundProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
+  return { profile: choice(profile, [surveyProfile, groundProfile, reviewProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
 }
 export type TrialHeader = ReturnType<typeof trialHeader>
 

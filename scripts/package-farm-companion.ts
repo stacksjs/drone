@@ -156,6 +156,10 @@ try {
   const kit = JSON.parse(run('./drone', ['farming:practice', 'examples', join(root, 'practice')], installed))
   assert.equal(kit.files, 14)
   assert.equal(kit.manifestSha256, sha(join(root, 'practice/manifest.json')))
+  const completedKit = JSON.parse(run('./drone', ['farming:practice', 'examples', join(root, 'review-kit'), '--review'], installed))
+  assert.equal(completedKit.profile, 'grower-review-v1')
+  assert.equal(completedKit.files, 19)
+  assert.equal(completedKit.manifestSha256, sha(join(root, 'review-kit/manifest.json')))
   const review = join(root, 'root-zone')
   const soil = spawnSync('./drone', ['farming:roots', 'examples/roots/plan.json', review, '--checks', 'examples/roots/checks',
     '--as-of', '1796641500000'], { cwd: installed, encoding: 'utf8', timeout: 30000 })

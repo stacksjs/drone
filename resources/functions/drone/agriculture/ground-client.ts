@@ -75,12 +75,12 @@ export function groundWalk(csv: string, locations: string) {
   if (context && !crop) invalid()
   const walk = { surveySha256, sites, detailed: !!context }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
-  if (!context && serialize(walk, true).length > scoutingByteLimit) invalid()
-  if (crop && serialize({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
+  if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
+  if (crop && serializeGround({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
   return walk
 }
 
-function serialize(walk: { surveySha256: string, detailed: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding }[] }, blank = false) {
+export function serializeGround(walk: { surveySha256: string, detailed: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding }[] }, blank = false) {
   const detailed = walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
   const rows = walk.sites.map(site => {
     const values = detailed ? [site.finding, site.weeds, site.damage] : [site.finding]
@@ -91,7 +91,7 @@ function serialize(walk: { surveySha256: string, detailed: boolean, sites: { sam
 }
 
 export function groundDownload(walk: GroundWalk) {
-  return URL.createObjectURL(new Blob([serialize(walk)], { type: 'text/csv' }))
+  return URL.createObjectURL(new Blob([serializeGround(walk)], { type: 'text/csv' }))
 }
 
 export function releaseGroundDownload(url: string) { URL.revokeObjectURL(url) }

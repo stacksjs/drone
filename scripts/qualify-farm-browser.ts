@@ -41,6 +41,10 @@ try {
   const kit = spawnSync('./buddy', ['farming:practice', 'examples', practice], { encoding: 'utf8', timeout: 30000 })
   assert.equal(kit.status, 0, kit.stderr)
   assert.equal(JSON.parse(kit.stdout).files, 14)
+  const reviewKit = join(practiceRoot, 'review')
+  const ready = spawnSync('./buddy', ['farming:practice', 'examples', reviewKit, '--review'], { encoding: 'utf8', timeout: 30000 })
+  assert.equal(ready.status, 0, ready.stderr)
+  assert.equal(JSON.parse(ready.stdout).files, 19)
   assert(await navigate(cdp, new URL('/trial', base).href), 'Observer page must load')
   const trialRoot = mkdtempSync(join(tmpdir(), 'grower-walkthrough-'))
   try {
@@ -104,6 +108,13 @@ try {
     await press('Open task cards')
     await scoreTasks(['Harvest uncertainty', 'Pest and damage checks', 'Fence inspection', 'Independent herd count', 'Soil at two depths'], 'grower-ground-v1')
     assert.equal(await cdp.evaluate('document.querySelector("#trial-profile").value'), 'grower-walkthrough-v1')
+    await setField('#trial-profile', 'grower-review-v1')
+    await setField('#trial-mode', 'rehearsal')
+    await setField('#trial-revision', 'c'.repeat(40))
+    await cdp.evaluate('document.querySelector("#trial-consent").click()')
+    await press('Open task cards')
+    await scoreTasks(['Harvest map', 'Irrigation review', 'Pest discrepancies', 'Fence coverage', 'Herd discrepancies'], 'grower-review-v1')
+    console.log('PASS separate offline interpretation cards, downloaded report and native review')
     console.log('PASS offline ground task cards, downloaded report, native review and reset')
     console.log('PASS offline grower rehearsal, assistance counts, private download, Buddy review and reset')
   }
@@ -183,6 +194,15 @@ try {
     const saved = JSON.parse(readFileSync(path, 'utf8')).marks as { x: number, y: number }[]
     const missed = saved[4]!
     assert(Math.hypot(missed.x - 80, missed.y - 320) <= 3)
+    for (const file of ['comparison.svg', 'occluded.svg']) {
+      const source = readFileSync(join(reviewKit, 'herd', file)).toString('base64')
+      assert.equal(await cdp.evaluate(`(async () => {
+        const image = new Image()
+        image.src = 'data:image/svg+xml;base64,' + ${JSON.stringify(source)}
+        await image.decode()
+        return image.naturalWidth > 0 && image.naturalHeight > 0
+      })()`), true)
+    }
     const overlay = readFileSync(join(herdRoot, 'checked/comparison.svg')).toString('base64')
     const pixels = await cdp.evaluate(`(async () => {
       const image = new Image()
@@ -309,7 +329,7 @@ try {
   const selectVisit = async (directory: string, wrong = false) => {
     const files = await Promise.all(['plan', 'samples', 'review', 'independent', 'outcomes'].map(async name => {
       const folder = wrong && name === 'samples' ? 'trial/' : directory
-      return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(practice, 'harvest', name + '.csv')).text()]
+      return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(reviewKit, 'harvest', name + '.csv')).text()]
     }))
     await cdp.evaluate(`(() => {
       const input = document.querySelector('#harvest-files')
@@ -470,7 +490,7 @@ try {
   await waitForText('main', 'Review irrigation needs')
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
   async function openRoots(folder: string, swapped = false) {
-    const plan = readFileSync('examples/roots/plan.json', 'utf8')
+    const plan = readFileSync(join(reviewKit, 'irrigation/plan.json'), 'utf8')
     const shallow = readFileSync(join(folder, '200.json'), 'utf8')
     const deep = readFileSync(join(folder, '450.json'), 'utf8')
     await cdp.evaluate(`(() => {
@@ -487,7 +507,7 @@ try {
   await waitForText('[data-irrigation-summary]', '1 of 4 sites · 3 unresolved')
   await waitForText('[data-irrigation-detail]', '200 mm depth · 14.5001%')
   await waitForText('[data-irrigation-detail]', '450 mm depth · 18.5%')
-  await openRoots('examples/roots/checks')
+  await openRoots(join(reviewKit, 'irrigation'))
   await waitForText('[data-irrigation-summary]', '1 of 4 sites · 2 unresolved')
   await waitForText('[data-irrigation-detail]', 'Cell 0 · Review irrigation')
   assert.equal(await cdp.evaluate('document.querySelectorAll("[data-irrigation-cell]").length'), 4)
@@ -500,11 +520,11 @@ try {
   await waitForText('[data-irrigation-detail]', '450 mm depth · Missing')
   await waitForText('[data-irrigation-detail]', 'Depletion range · Unavailable')
   await checkPage()
-  await openRoots('examples/roots/checks', true)
+  await openRoots(join(reviewKit, 'irrigation'), true)
   await waitForText('[data-irrigation-error]', 'Review unavailable')
   assert.equal(await visibleText('[data-irrigation-map]'), null)
   await setField('#irrigation-time', '2026-12-07T13:05:00Z')
-  await openRoots('examples/roots/checks')
+  await openRoots(join(reviewKit, 'irrigation'))
   await waitForText('[data-irrigation-summary]', '0 of 4 sites · 4 unresolved')
   await waitForText('[data-irrigation-detail]', 'stale')
   await click(cdp, { selector: 'button', text: 'Clear irrigation review' })
@@ -648,6 +668,12 @@ try {
       })()`)
       for (const type of ['mousePressed', 'mouseReleased'])
         await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
+    }
+    const receipts = readFileSync(join(reviewKit, 'receipts.txt'), 'utf8')
+    assert.equal(receipts, 'pests ' + cropReceipt.manifestSha256 + '\nfence ' + fenceReceipt.manifestSha256 + '\n')
+    for (const [dir, name] of [[pest, 'pests'], [fence, 'fence']] as const) {
+      for (const file of ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'ground-checks.csv'])
+        assert.deepEqual(readFileSync(join(dir, file)), readFileSync(join(reviewKit, name, file.replace('blind/', ''))))
     }
     await setField('#scout-digest', cropReceipt.manifestSha256)
     await compareFiles(pest)
