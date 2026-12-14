@@ -145,11 +145,13 @@ try {
   assert.equal(costs.evidence, 'synthetic')
   assert.deepEqual(costs.results.map((entry: { centsPerAcceptedUnit: number }) => entry.centsPerAcceptedUnit), [4060, 6795, 3080])
   assert.equal(costs.growerAcceptanceVerified, false)
+  assert.deepEqual(costs.purchaseLimits.map((limit: { seasonalMaxEachCents: number }) => limit.seasonalMaxEachCents), [70800, 35700])
   const fenceLedger = example('farming-fence-costs.csv')
   const fenceCosts = runExpecting(2, false, 'farming:costs', fenceLedger)
   assert.deepEqual(runExpecting(2, true, 'farming:costs', fenceLedger), fenceCosts)
   assert.equal(fenceCosts.rateUnit, 'km')
   assert.equal(fenceCosts.results[0].unresolved, 500)
+  assert.deepEqual(fenceCosts.purchaseLimits, [])
   assert.equal(fenceCosts.results[0].centsPerAcceptedUnit, 24467)
   const canopyArgs = ['farming:canopy', example('canopy/visit-2.json'), '--previous', example('canopy/visit-1.json'), '--map']
   const canopyA = join(root, 'source-canopy.svg'), canopyB = join(root, 'compiled-canopy.svg')

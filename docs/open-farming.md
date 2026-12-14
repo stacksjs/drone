@@ -501,6 +501,33 @@ The one-aircraft option includes a rejected visit and a successful repeat.
 | Two aircraft | $2,329.50 | $679.50 | $67.95 |
 | Service | $308 | $308 | $30.80 |
 
+Use `purchaseLimits` to assess quotes. Each row pairs a fully accepted
+fleet with a fully accepted zero-aircraft option (manual work or a service).
+Incomplete options never enter a pair. An empty list means there is no
+eligible comparison. A partial ledger can still have complete pairs.
+
+| Maximum fully equipped price per aircraft against the example service | First season | Annualized |
+| --- | ---: | ---: |
+| One aircraft | $177 | $708 |
+| Two aircraft | $89.25 | $357 |
+
+Compare `eachCents` to `firstSeasonMaxEachCents` for first-season spending
+or `seasonalMaxEachCents` for the annualized comparison. Each limit is the
+highest whole-cent unit price at which the fleet costs no more than the
+reference. A zero allows only a free aircraft. A null means even free
+aircraft would exceed the reference. Limits keep shared purchases, crew
+time, rejected attempts and other costs fixed. Calculate them before
+rounding either option's cost, allowing different equipment lifetimes.
+
+For one aircraft, the example service costs $308 and the fleet costs $131
+to operate. The $177 difference over four seasons allows $708 for the
+complete aircraft. A $609 kit would leave $99 for the rest, including
+its battery, computer, camera, mounts, tax and delivery. The current
+[development build estimate](hardware.md#farm-trial-equipment-prices)
+exceeds that budget. Replace every fictional input with local quotes
+and measured effort before a purchase. If a cheaper build changes the
+number of visits, staffing or coverage, recalculate the ledger.
+
 The [fence example](../examples/farming-fence-costs.csv) deliberately exits
 2. Only 1.5 of 2 km were accepted for the shared aircraft. The remaining
 500 m require inspection. Compare completion before comparing rates. A

@@ -36,6 +36,33 @@ function option(fields: string[]) {
   }
 }
 
+// Monetary numerators use sixtieths of a cent to preserve fractional crew hours.
+type Budget = { name: string, aircraft: number, life: bigint, operating: bigint, capital: bigint, shared: bigint }
+
+function priceLimit(available: bigint, divisor: bigint) {
+  // Floor the exact limit. Rounding to the nearest cent can overspend the budget.
+  if (available < 0n) return null
+  const amount = available / divisor
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER)) invalid()
+  return Number(amount)
+}
+
+function purchaseLimits(complete: Budget[]) {
+  const alternatives = complete.filter(item => !item.aircraft)
+  return complete.filter(item => item.aircraft).flatMap(fleet => alternatives.map(reference => {
+    const savings = reference.operating - fleet.operating
+    const divisor = 60n * BigInt(fleet.aircraft)
+    return {
+      fleet: fleet.name, reference: reference.name,
+      firstSeasonMaxEachCents: priceLimit(savings + reference.capital - fleet.shared, divisor),
+      seasonalMaxEachCents: priceLimit(
+        (savings * fleet.life - fleet.shared) * reference.life + reference.capital * fleet.life,
+        divisor * reference.life,
+      ),
+    }
+  }))
+}
+
 /** Compare one season of identical declared work, including failed attempts. */
 export function compareFarmCosts(text: string) {
   if (typeof text !== 'string' || text.length > farmCostsByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
@@ -79,6 +106,7 @@ export function compareFarmCosts(text: string) {
     item.otherCents += count(fields[7])
   }
   const scale = task === 'fence' ? 1000 : 10000
+  const complete: Budget[] = []
   const results = Array.from(options.values(), ({ outcomes, ...entry }) => {
     // Missing rows must never silently erase a failed visit or its expense.
     if (outcomes.size !== work.size) invalid()
@@ -93,6 +121,9 @@ export function compareFarmCosts(text: string) {
     const life = BigInt(entry.seasons)
     const seasonal = capital + operating * life
     if (!seasonal) invalid()
+    if (accepted === requested) complete.push({
+      name: entry.name, aircraft: entry.aircraft, life, operating, capital, shared: 60n * BigInt(entry.sharedCents),
+    })
     return {
       ...entry, retries: entry.attempts - work.size, accepted, unresolved, rejectedQuantity: requested - accepted - unresolved,
       laborCents: cents(labor, 60n), operatingCents: cents(operating, 60n),
@@ -105,6 +136,7 @@ export function compareFarmCosts(text: string) {
     sourceSha256: createHash('sha256').update(text).digest('hex'), workItems: work.size, requested,
     quantityUnit: task === 'fence' ? 'm' : 'm2', rateUnit: task === 'fence' ? 'km' : 'ha',
     status: results.every(item => item.accepted === requested) ? 'complete' : 'partial', results,
+    purchaseLimits: purchaseLimits(complete),
     growerAcceptanceVerified: false, physicalPerformanceVerified: false,
   }
 }

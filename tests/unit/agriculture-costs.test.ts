@@ -68,3 +68,36 @@ test('Buddy emits a partial report with exit 2 and rejects malformed private dat
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
 }, 20000)
+
+test('compare every fully accepted fleet against fully accepted manual or service work only', () => {
+  const one = { fleet: 'one', reference: 'service', firstSeasonMaxEachCents: 17700, seasonalMaxEachCents: 70800 }
+  const two = { fleet: 'two', reference: 'service', firstSeasonMaxEachCents: 8925, seasonalMaxEachCents: 35700 }
+  expect(compareFarmCosts(input).purchaseLimits).toEqual([one, two])
+  expect(compareFarmCosts(incomplete).purchaseLimits).toEqual([two])
+  expect(compareFarmCosts(input.replace('service,east,accepted', 'service,east,rejected')).purchaseLimits).toEqual([])
+  expect(compareFarmCosts(readFileSync('examples/farming-fence-costs.csv', 'utf8')).purchaseLimits).toEqual([])
+  const manual = input.replace('two,2,110000,0,4', 'walk,0,0,0,1').replaceAll(',two,', ',walk,')
+  expect(compareFarmCosts(manual).purchaseLimits).toEqual([
+    { ...one, reference: 'walk', firstSeasonMaxEachCents: null, seasonalMaxEachCents: null }, one,
+  ])
+})
+
+test('floor per-aircraft prices after shared gear, different useful lives and fractional labor', () => {
+  const ledger = `farm-costs-v1,forecast,fence,EUR
+option,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents
+pair,2,500,100,4,0,1
+walk,0,0,101,3,0,1
+work,quantity
+lane,100
+attempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents
+a,pair,lane,accepted,1,0,0,0
+b,walk,lane,accepted,60,0,0,0
+`
+  // First year leaves 1 + 59/60 cents for two aircraft. Annual parity
+  // allows (101/3 + 59/60) * 4 - 100 = 38.6 cents for the entire pair.
+  expect(compareFarmCosts(ledger).purchaseLimits).toEqual([
+    { fleet: 'pair', reference: 'walk', firstSeasonMaxEachCents: 0, seasonalMaxEachCents: 19 },
+  ])
+  expect(compareFarmCosts(ledger.replace('500,100', '500,103')).purchaseLimits[0])
+    .toMatchObject({ firstSeasonMaxEachCents: null, seasonalMaxEachCents: 17 })
+})
