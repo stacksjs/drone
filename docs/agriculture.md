@@ -140,3 +140,115 @@ real field/dataset interchange, physical range/heading/pose accuracy, external k
 comparisons, ground agronomic measurements, real explicitly reviewed livestock records, richer
 parcel models, bench/HIL/vehicle campaigns and any physical operator/privacy requirements. The owned
 software evidence does not complete those acceptance gates. See [ADR 21](adr/0021-agriculture-sensing.md).
+
+## Review canopy temperatures before a field walk
+
+Use `farming:canopy` with a registered radiometric tile and independent wet
+and dry reference probes. The command identifies warm and cool areas to
+inspect. A temperature difference alone cannot establish a leak, irrigation
+need, repair success or a treatment rate. This offline path has only been
+tested with fictional data.
+
+```sh
+review_dir=$(mktemp -d)
+./buddy farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$review_dir/canopy.svg" > "$review_dir/review.json"
+```
+
+The [second example](../examples/canopy/visit-2.json) deliberately returns
+**exit 2**. Ten of twelve cells have canopy readings in both visits. Three
+readings lie outside the reference range, so check the probes before
+interpreting the two patches. The warm patch covers 12 m² and the cool
+patch covers 8 m². White rings on the SVG mark the strongest reading inside
+each patch where cell size permits. The optional `--map` destination must
+be unused. The compiled `drone` executable takes the same arguments.
+
+### Prepare the evidence
+
+Use the [first visit](../examples/canopy/visit-1.json) as a format example.
+Keep input and output private. The JSON includes coordinates and local IDs.
+Do not copy the example calibration, thresholds or uncertainties into a
+field campaign.
+
+- Supply one UTF-8 JSON file per visit, at most 4 MiB. Set `evidence` to
+  `synthetic` or `operator-imported`. Give each visit and exposure a distinct
+  opaque ID. Retain the original capture, calibration, weather observations,
+  reference measurements and RGB registration report with the tile.
+- Supply a north-first square grid in east/north metres. Use the
+  [surface reference contract](volumes.md#reference-and-provenance-contract).
+  Each dimension is at most 4,096 and the tile has at most 327,680 cells.
+  The flat arrays start at the northwest corner and advance east across
+  each row. Positions in the report are cell centres.
+- `rawDn` contains unsigned 16-bit sensor counts. Compute `rawSha256` over
+  the raw counts in little-endian order. `canopyMask` has one byte per cell,
+  with 0 for non-canopy, 1 for canopy and 2 for unknown. Hash these bytes
+  for `maskSha256`. A palette image, RGB greenness and a temperature-only
+  overlay cannot supply the raw counts or mask.
+- Supply independent cross-calibrated probe readings in kelvin and their
+  absolute error bounds. The wet and dry limits must remain ordered over
+  their full uncertainty ranges. Supply the air temperature, relative
+  humidity, wind, reflected background temperature and an independently
+  determined atmospheric transmission for this path. Humidity is recorded
+  for review. It does not by itself determine transmission.
+- Use Unix milliseconds on a common observation timebase. The total span
+  across capture, registered mask, probes and weather, plus twice the
+  declared clock bound, must fit the campaign's `maxSkewMs` (up to 60 s).
+  The registration error bound must be less than half a cell. Wind at or
+  above 4 m/s blocks the analysis under the
+  [Open Farming profile](https://github.com/theopenfarm/openfarm.ing/blob/main/docs/features/irrigation-analysis.md).
+- Agree on review thresholds before looking at the result. Their allowed
+  range is zero to one. Crop, site, weather and reference placement affect
+  interpretation. See the [review of CWSI measurement and mapping](https://www.mdpi.com/2311-7524/12/10/1239).
+
+### Calculation and limits
+
+The `planck-f1-no-window-v1` profile assumes a single atmospheric path, an
+opaque canopy, one emissivity and a calibrated detector response with
+Planck F equal to 1. Only use counts and constants that match this model.
+The profile uses the [Thermimage radiometric model](https://github.com/gtatters/Thermimage/blob/master/R/raw2temp.R)
+with R equal to R1 divided by R2. Temperature T is in kelvin. With
+transmission t and emissivity e, the computation is
+
+```text
+S(T) = R / (exp(B / T) - 1)
+objectSignal = (DN + offset - (1 - t) S(air) - t (1 - e) S(reflected)) / (t e)
+canopy = B / log(1 + R / objectSignal)
+CWSI = (canopy - wet) / (dry - wet)
+```
+
+The command excludes counts outside the declared valid range, nonpositive
+object signals and corrected temperatures outside 200 to 400 K. It reports
+canopy minus air separately. In the example the background contributes
+2,800 signal units and the transmission times emissivity is 0.72. A count
+of 11,080 gives 11,500 object signal units, 309.2662 K and CWSI 0.9633.
+
+The result retains indices below zero and above one. It evaluates the
+extreme combinations of corrected temperature and both probe bounds. The
+declared `correctedBoundK` must cover the whole temperature correction,
+including calibration and environmental uncertainty. A warm interval lies
+entirely above `warmAbove`, and a cool interval entirely below `coolBelow`.
+Intervals crossing a threshold stay uncertain. Equal labels join along
+shared edges only. A patch's inspection point is the measured cell with
+the highest warm or lowest cool index.
+
+The optional earlier visit must precede the current exposure even with
+clock bounds, and must use the same grid, reference, evidence class and
+thresholds. Differences are current minus previous. Their bounds subtract
+opposite interval ends. Missing values stay null. Combined registration
+error reaching half a cell suppresses all paired differences.
+
+Exit 0 means the requested calculations completed. Exit 2 preserves the
+report when coverage, uncertainty or reference conditions require review.
+No SVG is created without a usable current reading. Exit 1 indicates invalid
+evidence or I/O failure. A digest binds bytes without proving their origin.
+The command does not decode vendor containers, register images, remove
+sensor drift, infer a mask or confirm physical calibration. Inspect both
+flagged and comparison sites and retain independent soil moisture, meter,
+equipment and grower observations before making irrigation decisions.
+
+For an independent numerical check, the
+[Thermimage blackbody example](https://rdrr.io/cran/Thermimage/man/raw2temp.html)
+uses a count of 18,109, unit emissivity and zero distance. Evaluating its
+published constants at 45 decimal digits gives 296.77432649979356 K rounded
+to double precision. The regression checks that temperature separately
+from the fictional field tile. This is a numerical example with no field
+or hardware qualification.

@@ -148,6 +148,10 @@ view a clipped field/parcel sampling layer and record explicitly selected livest
 The numeric model is checked against pinned vendor panel-image extracts. Physical calibration,
 crop interpretation and animal identity remain unverified. Read [semantics and evidence](docs/agriculture.md).
 
+For registered thermal tiles, [review canopy temperatures](docs/agriculture.md#review-canopy-temperatures-before-a-field-walk)
+and compare repeat visits with `farming:canopy`. The offline report identifies
+areas to check on foot. Irrigation decisions require field measurements.
+
 ## Prescribed application
 
 Open `/application` to inspect an inert-water sprayer or inert-granule spreader on the owned

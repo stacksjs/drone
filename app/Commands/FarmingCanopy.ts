@@ -1,0 +1,37 @@
+import { createHash } from 'node:crypto'
+import { open } from 'node:fs/promises'
+import { defineCommand } from '@stacksjs/cli'
+import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { analyzeCanopy, canopyByteLimit } from '../../resources/functions/drone/agriculture/canopy'
+import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-map'
+import { readMissionFile } from '../../resources/functions/drone/missions/files'
+
+export default defineCommand({
+  name: 'farming:canopy <visit>',
+  description: 'Review registered thermal canopy measurements and optional previous visit offline',
+  options: {
+    '--previous <path>': 'Earlier registered visit for a cell-by-cell comparison',
+    '--map <path>': 'Unused destination for a private SVG inspection map',
+  },
+  async handle(options, visit) {
+    try {
+      const read = (path: string) => readMissionFile(path, { maxBytes: canopyByteLimit, preserveBom: true })
+      const report = analyzeCanopy(await read(visit), options.previous === undefined ? undefined : await read(options.previous))
+      let mapSha256: string | null = null
+      if (options.map !== undefined && report.supported) {
+        const svg = canopyMap(report)
+        const file = await open(options.map, 'wx', 0o600)
+        try { await file.writeFile(svg); await file.sync() }
+        finally { await file.close() }
+        mapSha256 = createHash('sha256').update(svg).digest('hex')
+      }
+      await printAsync(JSON.stringify({ ...report, mapSha256 }))
+      process.exitCode = report.status === 'computed' ? 0 : 2
+    }
+    catch {
+      process.exitCode = 1
+      try { await printErrorAsync('Canopy review unavailable. Check calibration, references, grid, timing, digests and output.') }
+      catch { /* Preserve failure when the error stream closes. */ }
+    }
+  },
+})
