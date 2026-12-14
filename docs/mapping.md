@@ -39,7 +39,8 @@ trial=$(mktemp -d)
 ```
 
 The standalone `drone` command accepts the same arguments. Open
-`maps/visit-2.png` and `scout/inspection.svg`. The [example camera](../examples/registration/generate.ts)
+`maps/visit-2.tif` as a raster layer in QGIS and `scout/inspection.svg`
+in a browser. The [example camera](../examples/registration/generate.ts)
 projects six synthetic photos independently of the registration code.
 Two photos per visit cover 12 by 8 m with a 4 m overlap. Each map has
 36 by 24 pixels. The loss screen finds two growing patches and one
@@ -90,7 +91,13 @@ detection. No images or field coordinates are sent to a service.
 ### Reading the output
 
 The output directory must be new with a private, trusted parent. Keep
-the returned manifest digest. Each `.png` has a matching
+the returned manifest digest. Each visit includes a standalone
+[GeoTIFF 1.1](https://docs.ogc.org/is/19-008r4/19-008r4.html) with the
+route's WGS84 UTM EPSG code, metre spacing and north-west outer corner.
+The example spans eastings 500000 to 500012 and northings 4099992 to
+4100000 in EPSG:32611. This 96 m² rectangle includes any coverage gaps.
+Transparent pixels are unknown. Check the map against independent field
+landmarks before using it for scouting. Each preview `.png` has a matching
 [world file](https://pro.arcgis.com/en/pro-app/3.3/help/data/imagery/world-files-for-raster-datasets.htm)
 with metre spacing, negative row step and upper-left pixel centre.
 Select the EPSG code from `manifest.json` when opening it in a GIS.

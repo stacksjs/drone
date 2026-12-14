@@ -139,7 +139,7 @@ try {
   for (const folder of [registeredA, registeredB]) {
     assert.equal(maps.manifestSha256, hash(join(folder, 'manifest.json')))
     const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
-    assert.equal(manifest.files.length, 18)
+    assert.equal(manifest.files.length, 21)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
   const fromPhotos = run(true, 'farming:pests', join(registeredA, 'route.json'), join(registeredA, 'history.json'), '1796518500000', join(root, 'from-photos'))

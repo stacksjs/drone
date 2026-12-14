@@ -8,6 +8,7 @@ import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { registeredGeoTiff } from './geotiff'
 import { registerPlane } from './registration'
 
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
@@ -170,6 +171,7 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
     const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     preview.data.set(pixels)
     for (let i = 0; i < sources.length; i++) preview.data[i * 4 + 3] = sources[i] ? 255 : 0
+    entries.push({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
     const png = await encode(preview, 'png')
     entries.push({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
     const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)

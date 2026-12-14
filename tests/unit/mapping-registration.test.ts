@@ -15,6 +15,27 @@ const fresh = () => JSON.parse(read(campaign))
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const temp = () => mkdtempSync(join(tmpdir(), 'registration-test-'))
 
+function checkGeoTiff(file: Buffer, pixels: Uint8Array | Uint8ClampedArray) {
+  expect(file.readUInt32LE(0)).toBe(0x002a4949)
+  const directory = file.readUInt32LE(4)
+  const fields = new Map<number, number>()
+  for (let i = 0; i < file.readUInt16LE(directory); i++) {
+    const entry = directory + 2 + 12 * i
+    fields.set(file.readUInt16LE(entry), file.readUInt32LE(entry + 8))
+  }
+  expect([fields.get(256), fields.get(257), fields.get(277), fields.get(338)]).toEqual([36, 24, 4, 2])
+  const keys = fields.get(34735)!
+  expect(Array.from({ length: 16 }, (_, i) => file.readUInt16LE(keys + i * 2))).toEqual([
+    1, 1, 1, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32611,
+  ])
+  const tie = fields.get(33922)!, scale = fields.get(33550)!
+  expect(Array.from({ length: 6 }, (_, i) => file.readDoubleLE(tie + i * 8))).toEqual([0, 0, 0, 500000, 4100000, 0])
+  const dx = file.readDoubleLE(scale), dy = file.readDoubleLE(scale + 8)
+  expect([36 * dx, 24 * dy]).toEqual([12, 8])
+  const strip = fields.get(273)!
+  expect(file.subarray(strip, strip + fields.get(279)!)).toEqual(Buffer.from(pixels))
+}
+
 test('known oblique camera agrees at 441 independent points, including both ground bounds', () => {
   const { sample } = registerPlane(fresh().visits[0].images[0].registration, 120, 120, 20)
   for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) {
@@ -61,13 +82,14 @@ test('six PNGs map to exact north-up cells and a single source-linked growth cro
     const file = (name: string) => readFileSync(join(target, name))
     expect(digest(file('manifest.json'))).toBe(result.manifestSha256)
     const manifest = JSON.parse(file('manifest.json').toString())
-    expect(manifest.files).toHaveLength(18)
+    expect(manifest.files).toHaveLength(21)
     for (const f of manifest.files) expect(digest(file(f.path))).toBe(f.sha256)
     const history = file('history.json').toString()
     const masks = [[], [26, 27, 38, 68], [26, 27, 28, 38, 39, 40, 50, 51, 68, 69]]
     for (const [i, mask] of masks.entries()) {
       expect(manifest.results[i].overlap).toBe(288)
       const map = await decode(file('visit-' + i + '.png'))
+      checkGeoTiff(file('visit-' + i + '.tif'), map.data)
       const selected = file('visit-' + i + '.sources')
       const values = Buffer.from(JSON.parse(history).visits[i].data, 'base64')
       expect([map.width, map.height]).toEqual([36, 24])
@@ -111,6 +133,7 @@ test('missing coverage stays transparent and cannot become an observed scouting 
     expect(run.status).toBe(2)
     expect(JSON.parse(run.stdout).unknownPixels).toBe(3 * 12 * 24)
     const map = await decode(readFileSync(join(target, 'visit-1.png')))
+    checkGeoTiff(readFileSync(join(target, 'visit-1.tif')), map.data)
     expect(map.data[35 * 4 + 3]).toBe(0)
     expect(analyzePests(read(route), read(join(target, 'history.json')), 1796518500000).report.unknownCells).toBe(96)
   }
