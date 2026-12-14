@@ -12,12 +12,15 @@ function parse(text: string) {
 }
 function time(value: unknown) { return int(value, 0, 8640000000000000) }
 export function pestRoute(text: string) {
-  const p = record(parse(text), 'profile source field revision crop stage routeId crs westMm northMm cellMm width height samplesPerSide excessGreenDn minLossBp minZ100 minComparable minIouBp maxShiftMm alertCells maxGapMs maxBaselineAgeMs maxAgeMs')
+  const input = parse(text)
+  const guarded = input !== null && typeof input === 'object' && Object.hasOwn(input, 'repeatChecks')
+  const p = record(input, 'profile source field revision crop stage routeId crs westMm northMm cellMm width height samplesPerSide excessGreenDn minLossBp minZ100 minComparable minIouBp maxShiftMm alertCells maxGapMs maxBaselineAgeMs maxAgeMs' + (guarded ? ' repeatChecks' : ''))
   if (p.profile !== 'rgb-loss-v1' || (p.source !== 'field' && p.source !== 'synthetic' && p.source !== 'benchmark')
     || typeof p.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(p.crs)) invalid()
   const width = int(p.width, 1, 512), height = int(p.height, 1, 512), size = width * height
   const westMm = int(p.westMm, 100000000, 900000000), northMm = int(p.northMm, 0, 1e10)
   const cellMm = int(p.cellMm, 10, 100000), samplesPerSide = int(p.samplesPerSide, 2, 128)
+  const repeat = guarded ? record(p.repeatChecks, 'minLocations maxShiftMm') : null
   if (size > 10000 || size * samplesPerSide ** 2 > 500000 || westMm + width * cellMm > 900000000 || northMm < height * cellMm) invalid()
   return {
     profile: p.profile, source: p.source, field: id(p.field), revision: id(p.revision), crop: id(p.crop), stage: id(p.stage), routeId: id(p.routeId),
@@ -25,6 +28,7 @@ export function pestRoute(text: string) {
     excessGreenDn: int(p.excessGreenDn, 1, 506), minLossBp: int(p.minLossBp, 1, 10000), minZ100: int(p.minZ100, 1, 10000),
     minComparable: int(p.minComparable, 2, size), minIouBp: int(p.minIouBp, 1, 10000), maxShiftMm: int(p.maxShiftMm, 0, 1e8),
     alertCells: int(p.alertCells, 1, size), maxGapMs: int(p.maxGapMs, 1, 31536000000),
+    repeatChecks: repeat ? { minLocations: int(repeat.minLocations, 1, 8192), maxShiftMm: int(repeat.maxShiftMm, 0, Math.floor((cellMm - 1) / 2)) } : undefined,
     maxBaselineAgeMs: int(p.maxBaselineAgeMs, 1, 31536000000), maxAgeMs: int(p.maxAgeMs, 1, 31536000000),
   }
 }
@@ -55,9 +59,27 @@ function capture(plan: Plan, raw: unknown) {
 type Frame = ReturnType<typeof capture>
 function metadata(frame: Frame) { return { ...frame, cover: Array.from(frame.cover) } }
 
-function segment(plan: Plan, baseline: Frame, frame: Frame) {
+interface Replay {
+  history: string
+  checkpoints: { comparisons: { from: number, to: number, locations: number, maxShiftMm: number }[] }
+}
+
+function repeatAlignment(plan: Plan, visit: number, replay?: Replay) {
+  const limits = plan.repeatChecks
+  if (!limits) return undefined
+  const checks = (visit === 1 ? [0] : [0, visit - 1]).map(from => {
+    const pair = replay?.checkpoints.comparisons.find(row => row.from === from && row.to === visit)
+    const locations = pair?.locations ?? 0, maxShiftMm = pair?.maxShiftMm ?? null
+    const reason = !replay ? 'replay-required' : locations < limits.minLocations ? 'insufficient-landmarks'
+      : maxShiftMm === null || maxShiftMm > limits.maxShiftMm ? 'landmark-shift' : null
+    return { from, to: visit, locations, maxShiftMm, reason }
+  })
+  return { checks, passed: checks.every(check => check.reason === null) }
+}
+
+function segment(plan: Plan, baseline: Frame, frame: Frame, alignment: ReturnType<typeof repeatAlignment>) {
   const age = frame.capturedAtMs - baseline.capturedAtMs
-  const issue = age > plan.maxBaselineAgeMs ? 'baseline-age' : baseline.calibrationId !== frame.calibrationId ? 'calibration'
+  const issue = alignment?.passed === false ? 'repeat-alignment' : age > plan.maxBaselineAgeMs ? 'baseline-age' : baseline.calibrationId !== frame.calibrationId ? 'calibration'
     : 2 * (baseline.errorMm + frame.errorMm) >= plan.cellMm ? 'registration' : null
   const losses = Array.from(frame.cover, (value, i) => issue || value < 0 || baseline.cover[i]! < 0 ? null : baseline.cover[i]! - value)
   let count = 0, sum = 0, squares = 0
@@ -172,8 +194,9 @@ function associate(plan: Plan, last: Layer | null, next: Layer, gap: boolean, ch
   return events
 }
 
-export function analyzePests(routeText: string, historyText: string, asOfMs: number) {
+export function analyzePests(routeText: string, historyText: string, asOfMs: number, replay?: Replay) {
   time(asOfMs)
+  if (replay && replay.history !== historyText) invalid()
   const plan = pestRoute(routeText)
   const history = record(parse(historyText), 'routeSha256 visits')
   if (history.routeSha256 !== plan.routeSha256 || !Array.isArray(history.visits) || history.visits.length < 2 || history.visits.length > 64 || history.visits.length * plan.width * plan.height > 65536) invalid()
@@ -196,10 +219,11 @@ export function analyzePests(routeText: string, historyText: string, asOfMs: num
     const previous: Frame = last?.frame ?? baseline
     if (frame.sequence <= previous.sequence || frame.capturedAtMs <= previous.capturedAtMs) invalid()
     const gap = frame.sequence !== previous.sequence + 1 || frame.capturedAtMs - previous.capturedAtMs > plan.maxGapMs
-    const fields = segment(plan, baseline, frame)
+    const alignment = repeatAlignment(plan, visits.size - 1, replay)
+    const fields = segment(plan, baseline, frame, alignment)
     const layer: Layer = { ...fields, ...patches(plan, fields.grid), frame }
     crossings.push(...associate(plan, last, layer, gap, chain))
-    timeline.push({ ...metadata(frame), gap, ...fields, patches: layer.patches })
+    timeline.push({ ...metadata(frame), gap, ...fields, alignment, patches: layer.patches })
     last = layer
   }
   if (!last || !baseline) invalid()
@@ -215,6 +239,7 @@ export function analyzePests(routeText: string, historyText: string, asOfMs: num
   const survey = [`scouting-v1,${plan.source},pest,${surveyId}`, 'sample,prediction', ...rows, ''].join('\n')
   const ambiguous = last.patches.some(p => !['new', 'initial', 'continued'].includes(p.association))
   const summary = {
+    ...(plan.repeatChecks ? { alignment: timeline.at(-1)!.alignment } : {}),
     status: stale || last.unknown || timeline.at(-1)!.gap || ambiguous ? 'partial' : 'screened', source: plan.source,
     stale, unknownCells: stale ? last.grid.length : last.unknown, patches: last.patches.length,
     historicalCrossings: crossings.length, currentAlerts: alerts.length, surveySha256: scoutingWorksheet(survey).receipt.surveySha256,

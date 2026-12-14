@@ -1,5 +1,6 @@
+import { shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -703,6 +704,22 @@ try {
     await press('Clear scout review')
     assert.equal(await visibleText('[data-scout-detail]'), null)
     assert.equal(await cdp.evaluate('document.querySelector("#scout-digest").value'), '')
+    const offsetMaps = join(groundRoot, 'offset-maps'), offsetReview = join(groundRoot, 'offset-review')
+    const offset = issue(['mapping:register', ...shiftedSurvey(join(groundRoot, 'offset-input')), offsetMaps], 0)
+    const withheld = issue(['farming:scout', offsetMaps, offset.manifestSha256, '1796518500000', offsetReview], 2)
+    assert.equal(withheld.alignment.checks[1].reason, 'landmark-shift')
+    const findings = readFileSync(join(offsetReview, 'blind/checks.csv'), 'utf8').replace('cell-0,unchecked', 'cell-0,present')
+    writeFileSync(join(offsetReview, 'ground-checks.csv'), findings)
+    await setField('#scout-digest', withheld.manifestSha256)
+    await compareFiles(offsetReview)
+    await waitForText('[data-scout-unavailable]', 'No comparable ground checks')
+    await waitForText('[data-scout-coverage]', 'Unknown survey 96')
+    await waitForText('[data-scout-detail]', 'Ground present')
+    await waitForText('main', 'All survey predictions are unknown')
+    assert.equal(await visibleText('[data-scout-totals]'), null)
+    await checkPage()
+    await press('Clear scout review')
+    console.log('PASS offline review withholds scores after cross-visit landmark shift')
     console.log('PASS offline comparison of recorded pest and fence walks with original receipts and map mismatch rejection')
     console.log('PASS offline walkthrough against five mobile downloads, original ratings and wrong depth rejection')
     console.log('PASS blind pest and fence maps, wrong worksheet refusal, offline downloads, resume and native comparison')

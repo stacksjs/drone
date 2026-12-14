@@ -40,7 +40,8 @@ function map(report: Report) {
     const x = 40 + index * 510, left = x + (470 - width * scale) / 2, top = 182 + (305 - height * scale) / 2
     parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + new Date(view.capturedAtMs).toISOString().slice(0, 10), 18))
     const area = view.patches.reduce((total, patch) => total + patch.areaM2, 0)
-    parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
+    if (view.alignment?.passed === false) parts.push(text(x + 258, 161, 'Check landmark alignment', 15, '#9d3924'))
+    else parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
     parts.push(`<g transform="translate(${left} ${top}) scale(${scale})">`)
     for (const [i, v] of view.grid.entries()) {
       const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
@@ -64,14 +65,16 @@ export async function writePestReview(directory: string, route: string, history:
 }
 
 export async function scoutRegisteredMaps(maps: string, digest: string, asOfMs: number, directory: string, review?: string) {
-  const { receipt, routeText, history } = await verifyRgbCampaign(maps, digest)
-  const result = await publishReview(directory, routeText, history, asOfMs, review, receipt)
+  const replay = await verifyRgbCampaign(maps, digest)
+  const { receipt, routeText, history } = replay
+  const result = await publishReview(directory, routeText, history, asOfMs, review, replay)
   return { ...result, registration: receipt }
 }
 
 async function publishReview(directory: string, route: string, history: string, asOfMs: number, review?: string,
-  registration?: Awaited<ReturnType<typeof verifyRgbCampaign>>['receipt']) {
-  const { report, summary, survey } = analyzePests(route, history, asOfMs)
+  replay?: Awaited<ReturnType<typeof verifyRgbCampaign>>) {
+  const registration = replay?.receipt
+  const { report, summary, survey } = analyzePests(route, history, asOfMs, replay)
   const reviews = pestReviews(report, review)
   const handled = new Set(reviews.map(r => r.alertId))
   const pending = report.alerts.filter(e => !handled.has(e.alertId))

@@ -61,9 +61,11 @@ async function openFiles(event: Event) {
     <p :if="error()" data-scout-error role="alert" class="text-red-200">Review unavailable. Check the receipt, survey, locations and returned checks. Use HTTPS or localhost.</p>
     <div :if="result()" class="mt-4 break-words">
       <p class="font-mono text-emerald-200 text-sm">{{ result()?.source }} / {{ result()?.crop ? 'Pest inspection' : 'Fence damage' }}</p>
-      <h2 data-scout-totals class="mt-2 text-2xl">Misses {{ result()?.totals.misses }} · False alarms {{ result()?.totals.falseAlarms }}</h2>
+      <h2 :if="!result()?.totals.comparable" data-scout-unavailable class="mt-2 text-2xl">No comparable ground checks</h2>
+      <h2 :if="result()?.totals.comparable" data-scout-totals class="mt-2 text-2xl">Misses {{ result()?.totals.misses }} · False alarms {{ result()?.totals.falseAlarms }}</h2>
       <p data-scout-coverage class="mt-2">Comparable {{ result()?.totals.comparable }} of {{ result()?.totals.samples }} · Unchecked {{ result()?.totals.unchecked }} · Unknown survey {{ result()?.totals.unknownCoverage }}</p>
-      <p :if="!result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Check both flagged and clear locations before comparing performance.</p>
+      <p :if="result()?.totals.unknownCoverage === result()?.totals.samples" class="mt-2 text-amber-200">All survey predictions are unknown. Review the survey before scoring ground checks.</p>
+      <p :if="result()?.totals.unknownCoverage !== result()?.totals.samples && !result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Check both flagged and clear locations before comparing performance.</p>
       <div class="grid gap-6 md:grid-cols-2 mt-6">
         <div class="min-w-0">
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>

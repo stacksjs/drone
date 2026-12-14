@@ -328,3 +328,53 @@ test('verified map pixel uses the exact winning source, rejects unrelated tamper
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('registered scouting requires distinct landmarks against both baseline and previous visits when the route specifies repeat checks', async () => {
+  const root = temp()
+  try {
+    const data = fresh(), path = join(root, 'campaign.json'), plan = join(root, 'route.json')
+    for (const visit of data.visits) {
+      for (const image of visit.images) {
+        const name = image.captureId + '.png'
+        copyFileSync(join(dir, name), join(root, name))
+      }
+    }
+    async function assess(name: string, minLocations: number, maxShiftMm: number) {
+      const maps = join(root, name), review = maps + '-review'
+      writeFileSync(plan, JSON.stringify({ ...JSON.parse(read(route)), repeatChecks: { minLocations, maxShiftMm } }))
+      data.routeSha256 = digest(readFileSync(plan))
+      writeFileSync(path, JSON.stringify(data))
+      const receipt = await registerRgbCampaign(plan, path, maps)
+      const result = spawnSync('./buddy', ['farming:scout', maps, receipt.manifestSha256, '1796518500000', review], { encoding: 'utf8' })
+      expect(result.stderr).toBe('')
+      const summary = JSON.parse(result.stdout)
+      const report = JSON.parse(read(join(review, 'report.json')))
+      expect(report.alignment).toEqual(summary.alignment)
+      return { maps, review, summary, report, exit: result.status }
+    }
+    const good = await assess('good', 6, 0)
+    expect(good.exit).toBe(0)
+    expect(good.summary).toMatchObject({ alignment: { passed: true }, currentAlerts: 1, patches: 2 })
+    const replay = await verifyRgbCampaign(good.maps, good.summary.registration.manifestSha256)
+    const standalone = analyzePests(replay.routeText, replay.history, 1796518500000)
+    expect(standalone.summary).toMatchObject({ currentAlerts: 0, unknownCells: 96, status: 'partial' })
+    expect(standalone.summary.alignment!.checks[0]!.reason).toBe('replay-required')
+    expect(() => analyzePests(replay.routeText, replay.history + ' ', 1796518500000, replay)).toThrow()
+    const sparse = await assess('sparse', 7, 20)
+    expect(sparse.exit).toBe(2)
+    expect(sparse.summary.alignment.checks[0]).toMatchObject({ locations: 6, reason: 'insufficient-landmarks' })
+    // Opposite errors of 12 mm each relative to baseline. Only the adjacent pair fails.
+    for (const i of [1, 2]) data.visits[i].images[0].registration.checks[0].x += (i === 1 ? 1 : -1) * 12 * 0.012 / (1 + 2 / 32)
+    const shifted = await assess('shifted', 6, 20)
+    expect(shifted.exit).toBe(2)
+    expect(shifted.summary).toMatchObject({ status: 'partial', currentAlerts: 0, historicalCrossings: 0, patches: 0, unknownCells: 96 })
+    expect(shifted.summary.alignment.checks[0].reason).toBeNull()
+    expect(shifted.summary.alignment.checks[1]).toMatchObject({ from: 1, to: 2, reason: 'landmark-shift' })
+    expect(shifted.summary.alignment.checks[1].maxShiftMm).toBeCloseTo(24, 5)
+    expect(shifted.report.timeline[1].reason).toBe('repeat-alignment')
+    expect(read(join(shifted.review, 'survey.csv')).match(/,unknown\n/g)).toHaveLength(96)
+    expect(read(join(shifted.review, 'inspection.svg'))).toContain('Check landmark alignment')
+    expect(read(join(shifted.review, 'blind/locations.geojson'))).not.toContain('landmark-shift')
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

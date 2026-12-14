@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -300,6 +301,12 @@ try {
   assert.deepEqual(fromPhotos.registration, mapReceipt)
   assert.equal(fromPhotos.currentAlerts, 1)
   assert.equal(fromPhotos.patches, 2)
+  const offsetMaps = join(root, 'offset-maps')
+  const offset = run(true, 'mapping:register', ...shiftedSurvey(join(root, 'offset-input')), offsetMaps)
+  const withheld = runExpecting(2, true, 'farming:scout', offsetMaps, offset.manifestSha256, '1796518500000', join(root, 'offset-output'))
+  assert.equal(withheld.alignment.checks[1].reason, 'landmark-shift')
+  assert.equal(withheld.unknownCells, 96)
+  assert.equal(withheld.currentAlerts, 0)
   const handoff = join(root, 'from-photos/blind')
   const points = JSON.parse(readFileSync(join(handoff, 'locations.geojson'), 'utf8'))
   assert.equal(points.type, 'FeatureCollection')

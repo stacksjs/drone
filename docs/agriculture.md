@@ -247,6 +247,41 @@ curl -fL 'https://huggingface.co/datasets/Project-AgML/CoFly-Weed-DB_weed_segmen
 bun scripts/benchmark-cofly.ts "$sample"
 ```
 
+### Require shared landmarks before scoring canopy loss
+
+For [registered photographs](mapping.md#register-photographs-of-a-flat-field),
+agree on the number of distinct shared survey locations and acceptable
+horizontal shift before collecting images. Add a top-level field to the
+route JSON before hashing it for the campaign. These values exercise the
+synthetic example and have no field qualification.
+
+```json
+"repeatChecks": { "minLocations": 6, "maxShiftMm": 20 }
+```
+
+Use integer counts from 1 to 8192 and a nonnegative integer shift in
+millimetres strictly below half a cell. The nested limit concerns fixed
+landmarks. The separate top-level `maxShiftMm` concerns patch movement.
+Omitting `repeatChecks` retains the original per-photo screening rules.
+
+Run `mapping:register` and then `farming:scout` with its manifest digest.
+For each revisit the scout compares the same surveyed locations against
+both the baseline and the preceding visit. Each pair must meet the count
+and every observed shift must fit the limit. Overlapping photos can add
+measurements at one location but cannot increase its count. See
+[`mapping:verify --checkpoints`](mapping.md#compare-the-same-landmarks-across-visits)
+for the measurements. The indices refer to campaign array order.
+
+An affected visit has unknown predictions across the grid. Its map remains
+available for inspection. No patch or alert can bridge the missing evidence.
+Read `alignment.checks` in the CLI output for the latest visit and each
+timeline entry in `report.json` for earlier visits. Reasons include
+`insufficient-landmarks` and `landmark-shift`. A history alone through
+`farming:pests` gives `replay-required` for these routes. A withheld latest
+visit exits 2. Retain the original receipt and investigate the underlying
+marks before interpreting crop changes. Even close agreement cannot
+exclude a common survey error or verify pest presence.
+
 ### Image and timing contract
 
 1. Freeze the [route](../examples/pests/route.json), crop stage, season
