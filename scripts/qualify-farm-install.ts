@@ -59,6 +59,9 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  const issued = run(false, 'farming:practice', resolve('examples'), join(root, 'practice-source'))
+  assert.equal(issued.files, 14)
+  assert.deepEqual(issued, run(true, 'farming:practice', resolve('examples'), join(root, 'practice-compiled')))
   const walkthrough = join(root, 'walkthrough.json')
   writeFileSync(walkthrough, JSON.stringify({
     profile: 'grower-walkthrough-v1', revision: 'a'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'not-asked',

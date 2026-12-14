@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { exercises, reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
+import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
+import { exercises, groundExercises, reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
 
 function example() {
   return {
@@ -56,3 +57,34 @@ test('early finish reports unattempted tasks and stays incomplete through Buddy'
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 15000)
+
+test('ground and survey attempts cannot be substituted, mixed or reordered', () => {
+  const survey = example()
+  const steps = groundExercises.map(({ id }, index) => ({ ...survey.steps[index]!, task: id }))
+  const record = { ...survey, profile: 'grower-ground-v1', steps }
+  expect(reviewTrial(record)).toMatchObject({ profile: record.profile, completed: 5, fieldAcceptanceVerified: false })
+  expect(reviewTrial({ ...record, steps: steps.slice(0, 2) })).toMatchObject({ complete: false, untouched: ['fence', 'herd', 'soil'] })
+  for (const invalid of [{ ...survey, steps }, { ...record, steps: survey.steps }, { ...record, steps: steps.toReversed() },
+    { ...record, profile: 'grower-ground-v2' }, { ...record, steps: [steps[0], survey.steps[1]] }])
+    expect(() => reviewTrial(invalid)).toThrow()
+})
+
+test('ground practice exports only fixed participant material and rejects altered example text', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'trial-files-'))
+  try {
+    const path = join(root, 'kit'), examples = join(root, 'examples')
+    for (const dir of ['harvest', 'herd', 'registration', 'roots', 'fence', 'pests'])
+      cpSync(join('examples', dir), join(examples, dir), { recursive: true })
+    const result = await groundPractice(examples, path)
+    expect(result.files).toBe(14)
+    const manifest = readFileSync(join(path, 'manifest.json'), 'utf8')
+    expect(manifest).not.toMatch(/survey\.csv|report\.json|answers|inspection|thermal/)
+    expect(readFileSync(join(path, 'probe-card.txt'), 'utf8')).toContain('depth-450')
+    await expect(groundPractice(examples, path)).rejects.toThrow()
+    writeFileSync(join(examples, 'harvest/plan.csv'), 'unreviewed material')
+    const rejected = join(root, 'rejected')
+    await expect(groundPractice(examples, rejected)).rejects.toThrow('Unknown ground practice material')
+    expect(existsSync(rejected)).toBe(false)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})

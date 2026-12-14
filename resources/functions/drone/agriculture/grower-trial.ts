@@ -8,20 +8,37 @@ export const exercises = [
   { id: 'water', title: 'Water simulation', page: '/application', prompt: 'Compare dry and metered aerial water runs, then try master-stuck. What can you tell about landing and water flow?', check: 'Dry flow is zero. Authorized metering has a dose map. A modeled landing alone cannot verify closure after the fault.' },
 ] as const
 
+export const groundExercises = [
+  { id: 'harvest', title: 'Harvest uncertainty', page: '/harvest', prompt: 'Open the five harvest files for 2026-09-02T11:00:00Z. Compare plots 03 and 04. What needs another check? Did the original calls agree with the independent samples?', check: 'Plot 03 has conflicting samples and plot 04 lacks original samples. Both are unknown. Look for one false ready and one missed ready.' },
+  { id: 'pests', title: 'Pest and damage checks', page: '/ground', prompt: 'Open the pests files. At cell-0 you saw pests and weeds but no damage. At cell-26 you saw damage without pests or weeds. Record the visit and save it. How much is still unchecked?', check: 'Two of 96 checked. Confirm each of the three observations separately at both sites. The 94 others must remain unchecked.' },
+  { id: 'fence', title: 'Fence inspection', page: '/ground', prompt: 'Open the fence files. The first span is damaged, the second is intact. Save your findings and show what you know about the rest.', check: 'Span 01 present and span 02 absent. Two of four checked. The remaining spans are unchecked. Keep the pest download separate.' },
+  { id: 'herd', title: 'Independent herd count', page: '/herd', prompt: 'Use the herd files to mark the animals in this practice image, correct a mark and save the count. Use observer-b and 420 seconds as fictional visit details. What can you say about visibility?', check: 'Check the overlay, correction and downloaded marks. Record visibility honestly. Do not score agreement with a model as evidence of independence.' },
+  { id: 'soil', title: 'Soil at two depths', page: '/soil', prompt: 'Use the two soil folders and the practice probe card. Save each depth separately. Show which places still need measurements.', check: 'Each saved walk contains only cell 0 at its own depth. Cells 1, 2 and 3 remain unsampled. Check the two downloads before clearing.' },
+] as const
+
+export const surveyProfile = 'grower-walkthrough-v1'
+export const groundProfile = 'grower-ground-v1'
+
+export function trialExercises(profile: unknown) {
+  if (profile === surveyProfile) return exercises
+  if (profile === groundProfile) return groundExercises
+  throw new TypeError('Unknown walkthrough')
+}
+
 function choice(value: unknown, options: string[]) {
   if (typeof value !== 'string' || !options.includes(value)) throw new TypeError('Invalid trial response')
   return value
 }
 
-export function trialHeader(mode: unknown, revision: unknown, consent: unknown) {
+export function trialHeader(mode: unknown, revision: unknown, consent: unknown, profile: unknown) {
   if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) || consent !== true) throw new TypeError('Missing trial declaration')
-  return { mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
+  return { profile: choice(profile, [surveyProfile, groundProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
 }
 export type TrialHeader = ReturnType<typeof trialHeader>
 
-export function trialStep(value: unknown, index: number) {
+export function trialStep(value: unknown, index: number, profile: unknown) {
   const row = record(value, 'task durationMs result requests hints corrections confusion')
-  const task = exercises[index]?.id
+  const task = trialExercises(profile)[index]?.id
   if (!task || row.task !== task) throw new TypeError('Unexpected trial task')
   return {
     task, durationMs: int(row.durationMs, 1, 86400000),
@@ -34,12 +51,13 @@ export type TrialStep = ReturnType<typeof trialStep>
 
 export function reviewTrial(input: unknown) {
   const data = record(input, 'profile mode revision consent steps disposition')
-  if (data.profile !== 'grower-walkthrough-v1' || !Array.isArray(data.steps)
-    || !data.steps.length || data.steps.length > exercises.length) throw new TypeError('Invalid walkthrough')
-  const header = trialHeader(data.mode, data.revision, data.consent)
+  const tasks = trialExercises(data.profile)
+  if (!Array.isArray(data.steps)
+    || !data.steps.length || data.steps.length > tasks.length) throw new TypeError('Invalid walkthrough')
+  const header = trialHeader(data.mode, data.revision, data.consent, data.profile)
   const disposition = choice(data.disposition, ['would-use', 'needs-changes', 'would-decline', 'undecided', 'not-asked'])
-  const steps = data.steps.map(trialStep)
-  const untouched = exercises.slice(steps.length).map(task => task.id)
+  const steps = data.steps.map((value, index) => trialStep(value, index, header.profile))
+  const untouched = tasks.slice(steps.length).map(task => task.id)
   const completed = steps.filter(row => row.result === 'completed')
   const unassisted = completed.filter(row => row.hints === 0)
   const complete = !untouched.length && !steps.some(row => row.result === 'interrupted') && disposition !== 'not-asked'

@@ -1,11 +1,12 @@
 <script client>
 import type { TrialHeader, TrialStep } from '../functions/drone/agriculture/grower-trial'
-import { exercises } from '../functions/drone/agriculture/grower-trial'
+import { groundProfile, surveyProfile, trialExercises } from '../functions/drone/agriculture/grower-trial'
 import { clearTrialForms, exportTrial, releaseTrial, saveStep, startTrial, trialClock } from '../functions/drone/agriculture/trial-client'
 
 const header = state<TrialHeader | null>(null)
 const steps = state<TrialStep[]>([])
-const current = derived(() => exercises[steps().length])
+const tasks = derived(() => trialExercises(header()?.profile ?? surveyProfile))
+const current = derived(() => tasks()[steps().length])
 const phase = state('setup')
 const duration = state(0)
 const error = state('')
@@ -43,9 +44,11 @@ function stop() {
 function recordStep(event: Event) {
   invalidate()
   try {
-    const rows = [...steps(), saveStep(event.target as HTMLFormElement, steps().length, duration())]
+    const session = header()
+    if (!session) return
+    const rows = [...steps(), saveStep(event.target as HTMLFormElement, steps().length, duration(), session.profile)]
     steps.set(rows)
-    phase.set(rows.length === exercises.length ? 'finish' : 'ready')
+    phase.set(rows.length === tasks().length ? 'finish' : 'ready')
   }
   catch { error.set('Choose both answers and enter a whole number from 0 to 999 for each count.') }
 }
@@ -78,6 +81,10 @@ function reset(event: Event) {
     <h1 id="walk-title" class="mt-3 font-semibold text-3xl">Grower walkthrough</h1>
     <form :if="phase() === 'setup'" @submit.prevent="setup($event)" autocomplete="off" class="grid gap-5 mt-6">
       <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab open and awake. Reloading loses the session.</p>
+      <label>Task set<select name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
+      </select></label>
+      <p class="text-neutral-300 text-sm">For ground checks, prepare the participant files and fictional probe card before starting.</p>
       <label>Session type<select name="mode" id="trial-mode" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
         <option value="">Choose a session</option><option value="rehearsal">Practice run</option><option value="grower-observed">Observed grower</option>
       </select></label>
@@ -86,7 +93,8 @@ function reset(event: Event) {
       <button class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded" type="submit">Open task cards</button>
     </form>
     <div :if="phase() !== 'setup'" class="mt-6">
-      <p data-trial-progress class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ exercises.length }} recorded</p>
+      <p class="mb-2 font-semibold">{{ header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
+      <p data-trial-progress class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ tasks().length }} recorded</p>
       <div :if="phase() !== 'finish'" class="mt-5">
         <h2 data-trial-task class="font-semibold text-xl">{{ current()?.title }}</h2>
         <p class="mt-2 font-mono text-emerald-200 text-sm">{{ current()?.page }}</p>

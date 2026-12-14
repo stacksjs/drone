@@ -101,6 +101,9 @@ try {
   const phone = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
     '1796631300000', join(root, 'phone-check'), '--view', 'examples/herd/view.json', '--reference', 'examples/herd/marks.json'], installed))
   assert.deepEqual(phone.comparison.scores, audit.comparison.scores)
+  const kit = JSON.parse(run('./drone', ['farming:practice', 'examples', join(root, 'practice')], installed))
+  assert.equal(kit.files, 14)
+  assert.equal(kit.manifestSha256, sha(join(root, 'practice/manifest.json')))
   const review = join(root, 'root-zone')
   const soil = spawnSync('./drone', ['farming:roots', 'examples/roots/plan.json', review, '--checks', 'examples/roots/checks',
     '--as-of', '1796641500000'], { cwd: installed, encoding: 'utf8', timeout: 30000 })

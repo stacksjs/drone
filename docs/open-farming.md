@@ -326,6 +326,70 @@ role are observer declarations. This file cannot prove identity,
 consent, ground accuracy or operating suitability. Keep it private.
 Only share agreed aggregates, separating rehearsals from grower sessions.
 
+### Rehearse harvest and ground checks
+
+Run this second session separately from **Survey and water simulation**.
+It uses five synthetic tasks and needs no aircraft, real farm records
+or external services. The observer and participant need separate screens.
+Use **Practice run** for a rehearsal. Get permission before an observed
+grower session and agree on how long to keep the private downloads.
+
+From the same checkout as the web application, create a fresh kit.
+
+```sh
+visit=$(mktemp -d)
+./buddy farming:practice examples "$visit/ground"
+git rev-parse HEAD
+```
+
+The command builds worksheets using the registered RGB campaign, fence
+comparison, reference photograph and root-zone plan. It checks all 14
+participant files against the fixed exercise before publication. A changed
+file or an existing destination fails the command. Use a clean checkout
+of the tested revision. This check covers the exported material only.
+
+Give the participant the **ground** folder, including the fictional
+probe card. Keep the observer page, answer checks and any downloads
+from earlier sessions separate. Start the frontend with
+`./buddy dev --frontend`. Preload the pages below on the participant
+device while connected. Keep each tab awake and use two fresh
+`/ground` tabs to separate pest and fence checks.
+
+| Participant page | Folder | What to have available |
+| --- | --- | --- |
+| `/harvest` | harvest | All five CSVs together and cutoff `2026-09-02T11:00:00Z` |
+| `/ground` | pests | The two matching worksheet files |
+| `/ground` | fence | The separate pair of fence files |
+| `/herd` | herd | The reference image and its worksheet |
+| `/soil` | soil | One worksheet per depth and `probe-card.txt` from the kit root |
+
+On the observer device, open `/trial`, select **Harvest and ground checks**,
+select the actual session type and enter the tested revision. Follow
+the [walkthrough procedure](#run-an-observed-walkthrough) above.
+Read only the prompt aloud. Record uncertainty and interruptions even
+if the participant eventually gets the right answer. Do not supply
+missing measurements. Avoid overwriting downloads with the same name.
+Save the pest and fence returns separately and keep the two depth
+returns as `200.json` and `450.json` in a dedicated directory.
+
+Afterward, review the observer download using `./buddy farming:trial`.
+The report must have profile `grower-ground-v1`. The earlier survey
+uses `grower-walkthrough-v1`. Keep the profiles, build revisions and
+rehearsals distinct when comparing results. An exit of 0 describes
+a complete record, even when a participant could not finish a task.
+
+To check the fictional probe exercise separately, point `checks` at
+the folder containing just the two renamed soil downloads.
+
+```sh
+./buddy farming:roots examples/roots/plan.json "$visit/soil-review" --checks "$checks" --as-of 1796641500000
+```
+
+For the intended entries, expect exit 2, one point to review and
+three unavailable. The other cells were never sampled. This is a
+usability check. No farmer participation, crop condition, treatment
+effect or field accuracy is established by the kit.
+
 ### Exercise the browser workflows
 
 The browser check uses the same pages through the native frontend. Start `./buddy dev --frontend`

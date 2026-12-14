@@ -32,7 +32,12 @@ async function checkPage() {
   assert.equal(await cdp.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'Page must fit a 375 px viewport')
 }
 
+const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
+const practice = join(practiceRoot, 'participant')
 try {
+  const kit = spawnSync('./buddy', ['farming:practice', 'examples', practice], { encoding: 'utf8', timeout: 30000 })
+  assert.equal(kit.status, 0, kit.stderr)
+  assert.equal(JSON.parse(kit.stdout).files, 14)
   assert(await navigate(cdp, new URL('/trial', base).href), 'Observer page must load')
   const trialRoot = mkdtempSync(join(tmpdir(), 'grower-walkthrough-'))
   try {
@@ -47,42 +52,55 @@ try {
     await waitForText('[data-trial-error]', 'Git revision')
     await setField('#trial-revision', 'a'.repeat(40))
     await press('Open task cards')
-    for (const [index, title] of ['Survey evidence', 'Missing coverage', 'Original image', 'Animal observation', 'Water simulation'].entries()) {
-      await waitForText('[data-trial-task]', title)
-      await press('Start task')
-      await press('Stop timer')
-      await waitForText('[data-trial-check]', 'seconds')
-      assert.equal(await cdp.evaluate('document.querySelector("#trial-hints").value'), '')
-      await setField('#trial-result', index === 1 ? 'incomplete' : 'completed')
-      await setField('#trial-confusion', index === 1 ? 'interpretation' : 'none')
-      await setField('#trial-requests', '1')
-      await setField('#trial-hints', index === 2 ? '1' : '0')
-      await setField('#trial-corrections', '0')
+    async function scoreTasks(titles: string[], profile: string) {
+      for (const [index, title] of titles.entries()) {
+        await waitForText('[data-trial-task]', title)
+        await press('Start task')
+        await press('Stop timer')
+        await waitForText('[data-trial-check]', 'seconds')
+        assert.equal(await cdp.evaluate('document.querySelector("#trial-hints").value'), '')
+        await setField('#trial-result', index === 1 ? 'incomplete' : 'completed')
+        await setField('#trial-confusion', index === 1 ? 'interpretation' : 'none')
+        await setField('#trial-requests', '1')
+        await setField('#trial-hints', index === 2 ? '1' : '0')
+        await setField('#trial-corrections', '0')
+        await checkPage()
+        await press('Record task')
+      }
+      await waitForText('[data-trial-progress]', '5 of 5')
+      await setField('#trial-disposition', 'needs-changes')
+      await press('Prepare report')
+      await waitForText('[data-trial-summary]', '4 completed · 3 without hints · 0 unattempted')
+      await click(cdp, { selector: 'a', text: 'Download walkthrough' })
+      const path = join(trialRoot, 'grower-walkthrough.json')
+      await waitFor(() => existsSync(path), 5000, { label: 'Saved walkthrough' })
+      const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
+      assert.equal(check.status, 0, check.stderr)
+      rmSync(path)
+      const report = JSON.parse(check.stdout)
+      assert.equal(report.profile, profile)
+      assert.deepEqual([report.mode, report.disposition, report.completed, report.unassisted, report.fieldAcceptanceVerified],
+        ['rehearsal', 'needs-changes', 4, 3, false])
+      assert(report.elapsedMs > 0)
+      await setField('#trial-disposition', 'undecided')
+      await waitFor(() => cdp.evaluate('!document.querySelector("[data-trial-download]")'), 5000)
+      await press('Clear session')
+      await press('Discard session')
+      await waitForText('main', 'Open task cards')
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), '')
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-disposition")?.value ?? ""'), '')
       await checkPage()
-      await press('Record task')
     }
-    await waitForText('[data-trial-progress]', '5 of 5')
-    await setField('#trial-disposition', 'needs-changes')
-    await press('Prepare report')
-    await waitForText('[data-trial-summary]', '4 completed · 3 without hints · 0 unattempted')
-    await click(cdp, { selector: 'a', text: 'Download walkthrough' })
-    const path = join(trialRoot, 'grower-walkthrough.json')
-    await waitFor(() => existsSync(path), 5000, { label: 'Saved walkthrough' })
-    const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
-    assert.equal(check.status, 0, check.stderr)
-    const report = JSON.parse(check.stdout)
-    assert.deepEqual([report.mode, report.disposition, report.completed, report.unassisted, report.fieldAcceptanceVerified],
-      ['rehearsal', 'needs-changes', 4, 3, false])
-    assert(report.elapsedMs > 0)
-    await setField('#trial-disposition', 'undecided')
-    await waitFor(() => cdp.evaluate('!document.querySelector("[data-trial-download]")'), 5000)
-    await press('Clear session')
-    await press('Discard session')
-    await waitForText('main', 'Open task cards')
-    assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
-    assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), '')
-    assert.equal(await cdp.evaluate('document.querySelector("#trial-disposition")?.value ?? ""'), '')
-    await checkPage()
+    await scoreTasks(['Survey evidence', 'Missing coverage', 'Original image', 'Animal observation', 'Water simulation'], 'grower-walkthrough-v1')
+    await setField('#trial-profile', 'grower-ground-v1')
+    await setField('#trial-mode', 'rehearsal')
+    await setField('#trial-revision', 'b'.repeat(40))
+    await cdp.evaluate('document.querySelector("#trial-consent").click()')
+    await press('Open task cards')
+    await scoreTasks(['Harvest uncertainty', 'Pest and damage checks', 'Fence inspection', 'Independent herd count', 'Soil at two depths'], 'grower-ground-v1')
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-profile").value'), 'grower-walkthrough-v1')
+    console.log('PASS offline ground task cards, downloaded report, native review and reset')
     console.log('PASS offline grower rehearsal, assistance counts, private download, Buddy review and reset')
   }
   finally {
@@ -97,9 +115,9 @@ try {
     const view = ['--view', 'examples/herd/view.json']
     const issued = spawnSync('./buddy', [...args, join(herdRoot, 'review'), ...view], { encoding: 'utf8', timeout: 30000 })
     assert.equal(issued.status, 0, issued.stderr)
-    const sheet = readFileSync(join(herdRoot, 'review/blind/herd-sheet.json'), 'utf8')
+    const sheet = readFileSync(join(practice, 'herd/herd-sheet.json'), 'utf8')
     assert.doesNotMatch(sheet, /expectedHead|candidate|thermal|threshold|locations|groups|northMm/)
-    const picture = readFileSync(join(herdRoot, 'review/blind/view.png')).toString('base64')
+    const picture = readFileSync(join(practice, 'herd/view.png')).toString('base64')
     async function openPhoto(saved = '', wrong = false) {
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
@@ -255,7 +273,7 @@ try {
   const selectVisit = async (directory: string, wrong = false) => {
     const files = await Promise.all(['plan', 'samples', 'review', 'independent', 'outcomes'].map(async name => {
       const folder = wrong && name === 'samples' ? 'trial/' : directory
-      return [name + '.csv', await Bun.file('examples/harvest/' + folder + name + '.csv').text()]
+      return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(practice, 'harvest', name + '.csv')).text()]
     }))
     await cdp.evaluate(`(() => {
       const input = document.querySelector('#harvest-files')
@@ -355,7 +373,7 @@ try {
     assert.equal(planned.status, 0, planned.stderr)
     for (const depth of ['200', '450']) {
       await click(cdp, { selector: 'button', text: 'Clear soil walk' })
-      const sheet = readFileSync(join(issued, 'blind', depth, 'soil-walk.json'), 'utf8')
+      const sheet = readFileSync(join(practice, 'soil', depth, 'soil-walk.json'), 'utf8')
       assert.doesNotMatch(sheet, /wilting|depletion|fieldCapacity|grower/)
       await openRoster(undefined, sheet)
       await waitForText('[data-soil-progress]', '0 of 4 recorded')
@@ -396,11 +414,12 @@ try {
     const campaign = issue(['mapping:register', 'examples/pests/route.json', 'examples/registration/campaign.json', maps], 0)
     issue(['farming:scout', maps, campaign.manifestSha256, '1796518500000', pest], 0)
     issue(['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json', 'examples/fence/today.json', '1796631300000', fence], 2)
-    const sheet = (dir: string) => join(dir, 'blind/checks.csv')
+    const material = (dir: string) => join(practice, dir === pest ? 'pests' : 'fence')
+    const sheet = (dir: string) => join(material(dir), 'checks.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
     const clearWalk = async () => { await press('Clear walk'); await press('Discard this walk') }
     async function openMap(dir: string, checks: string) {
-      const map = readFileSync(join(dir, 'blind/locations.geojson'), 'utf8')
+      const map = readFileSync(join(material(dir), 'locations.geojson'), 'utf8')
       const csv = readFileSync(checks, 'utf8')
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
@@ -536,5 +555,6 @@ try {
   console.log('PASS aerial grant, dose, loaded landing and failed closure on the rendered application page')
 }
 finally {
+  rmSync(practiceRoot, { recursive: true, force: true })
   await close()
 }

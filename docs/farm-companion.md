@@ -151,6 +151,13 @@ commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blo
 
 ## Review a grower walkthrough
 
+For the [harvest and ground checks](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#rehearse-harvest-and-ground-checks),
+run `./drone farming:practice examples "$HOME/ground-practice"` with a new
+destination. Transfer the generated folder privately to the participant.
+The observer uses the matching Stacks frontend on a separate device.
+Review the downloaded observer report with the command below. The ground
+task set uses `grower-ground-v1` and the survey uses `grower-walkthrough-v1`.
+
 Use the [observer instructions](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#run-an-observed-walkthrough)
 on a separate device with access to the Stacks frontend. Bring the saved
 report to the installed CLI privately. Run
