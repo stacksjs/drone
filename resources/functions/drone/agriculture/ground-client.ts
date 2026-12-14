@@ -29,7 +29,7 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
     return { paths: [[[lon, lat] as const]], task: 'Pest inspection', size: cellSizeM + ' m cell', location: lat + ', ' + lon, grid: utmCrs + ' · ' + eastM + ' E / ' + northM + ' N' }
   }
   const { lengthMm } = fields(properties, common + 'lengthMm')
-  if (typeof lengthMm !== 'number' || !Number.isSafeInteger(lengthMm) || lengthMm <= 0) invalid()
+  if (typeof lengthMm !== 'number' || !Number.isSafeInteger(lengthMm) || lengthMm <= 0 || lengthMm > 1000000) invalid()
   const parts = type === 'LineString' ? [coordinates] : type === 'MultiLineString' ? coordinates : invalid()
   if (!Array.isArray(parts) || !parts.length) invalid()
   const paths = parts.map(part => {
@@ -72,7 +72,7 @@ export function groundWalk(csv: string, locations: string) {
   })
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
   const crop = sites[0]!.task === 'Pest inspection'
-  if (context && !crop) invalid()
+  if (!crop && (context || sites.length > 256)) invalid()
   const walk = { surveySha256, sites, detailed: !!context, counted: !!counts }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
   if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
@@ -81,6 +81,18 @@ export function groundWalk(csv: string, locations: string) {
   const header = ['pest-counts-v3,' + surveySha256, pestCountColumns, ''].join('\n')
   if (crop && header.length + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
   return walk
+}
+
+/** Whole-span responses only. This is independent of image coverage and GPS travel. */
+export function fenceProgress(walk: GroundWalk | null) {
+  if (!walk || walk.sites[0]?.task !== 'Fence damage') return null
+  let answered = 0, pending = 0
+  for (const site of walk.sites) {
+    const length = site.lengthMm ?? invalid()
+    if (site.finding === 'unchecked') pending += length
+    else answered += length
+  }
+  return { totalM: (answered + pending) / 1000, answeredM: answered / 1000, pendingM: pending / 1000 }
 }
 
 export function serializeGround(walk: { surveySha256: string, detailed: boolean, counted?: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, count?: ReturnType<typeof plantCount> | null }[] }, blank = false) {

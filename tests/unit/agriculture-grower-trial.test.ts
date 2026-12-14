@@ -127,10 +127,13 @@ test('observer completion never fills gaps or conceals incorrect sample context,
 test('interpretation results stay separate from collection, including interruptions and undeclared participants', () => {
   const original = example()
   const steps = reviewExercises.map(({ id }, index) => ({ ...original.steps[index]!, task: id }))
-  const input = { ...original, profile: 'grower-review-v1', steps }
+  const input = { ...original, profile: 'grower-review-v2', steps }
   expect(reviewTrial(input)).toMatchObject({ complete: true, completed: 5, participantVerified: false, fieldAcceptanceVerified: false })
-  expect(reviewTrial({ ...input, steps: steps.slice(0, 3) })).toMatchObject({ complete: false, untouched: ['fence-map', 'herd-map'] })
-  for (const profile of ['grower-ground-v1', 'grower-walkthrough-v1']) expect(() => reviewTrial({ ...input, profile })).toThrow()
+  expect(reviewTrial({ ...input, steps: steps.slice(0, 3) })).toMatchObject({ complete: false, untouched: ['fence-length', 'herd-map'] })
+  const legacy = { ...input, profile: 'grower-review-v1', steps: steps.map(step => step.task === 'fence-length' ? { ...step, task: 'fence-map' } : step) }
+  expect(reviewTrial(legacy)).toMatchObject({ profile: 'grower-review-v1', complete: true })
+  expect(() => reviewTrial({ ...legacy, profile: input.profile })).toThrow()
+  for (const profile of ['grower-ground-v1', 'grower-walkthrough-v1', 'grower-review-v1']) expect(() => reviewTrial({ ...input, profile })).toThrow()
   expect(() => reviewTrial({ ...input, steps: [...steps.slice(0, 4), original.steps[4]] })).toThrow()
 })
 
@@ -139,7 +142,7 @@ test('fixed post-walk kit includes the operator receipts and excludes blind work
   try {
     const directory = join(root, 'ready')
     const kit = await groundPractice('examples', directory, true)
-    expect(kit).toMatchObject({ profile: 'grower-review-v1', files: 19, synthetic: true })
+    expect(kit).toMatchObject({ profile: 'grower-review-v2', files: 20, synthetic: true })
     const files = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')).files as { path: string, sha256: string }[]
     expect(files.some(f => /blind|probe-card|herd-sheet|soil-walk/.test(f.path))).toBe(false)
     const receipts = readFileSync(join(directory, 'receipts.txt'), 'utf8')
@@ -147,6 +150,10 @@ test('fixed post-walk kit includes the operator receipts and excludes blind work
       const sha = files.find(f => f.path === name + '/manifest.json')!.sha256
       expect(receipts).toContain(name + ' ' + sha + '\n')
     }
+    const fence = JSON.parse(readFileSync(join(directory, 'fence/manifest.json'), 'utf8'))
+    const report = fence.files.find((f: { path: string }) => f.path === 'report.json')
+    expect(files.find(f => f.path === 'fence/report.json')?.sha256).toBe(report.sha256)
+    expect(JSON.parse(readFileSync(join(directory, 'fence/report.json'), 'utf8'))).toMatchObject({ lengthMm: 32000, unknownMm: 9000 })
     expect(readFileSync(join(directory, 'herd/occluded.svg'), 'utf8')).toContain('18 cells unknown')
     const examples = join(root, 'examples')
     for (const dir of ['harvest', 'herd', 'registration', 'roots', 'fence', 'pests'])

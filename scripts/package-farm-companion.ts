@@ -197,19 +197,19 @@ try {
   assert.equal(kit.files, 14)
   assert.equal(kit.manifestSha256, sha(join(root, 'practice/manifest.json')))
   const completedKit = JSON.parse(run('./drone', ['farming:practice', 'examples', join(root, 'review-kit'), '--review'], installed))
-  assert.equal(completedKit.profile, 'grower-review-v1')
-  assert.equal(completedKit.files, 19)
+  assert.equal(completedKit.profile, 'grower-review-v2')
+  assert.equal(completedKit.files, 20)
   assert.equal(completedKit.manifestSha256, sha(join(root, 'review-kit/manifest.json')))
   if (browserPath) {
     const source = resolve(browserPath)
     const path = join(source, 'manifest.json')
     assert.equal(sha(path), browserDigest)
     const manifest = JSON.parse(readFileSync(path, 'utf8'))
-    assert.equal(manifest.profile, 'browser-rehearsal-v2')
+    assert.equal(manifest.profile, 'browser-rehearsal-v3')
     assert.equal(manifest.revision, revision)
     assert.equal(manifest.synthetic, true)
     assert.equal(manifest.participantVerified, false)
-    const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v1', 'grower-water-v1']
+    const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v2', 'grower-water-v1']
     const answers = ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json']
     const required = new Set([...profiles.flatMap(name => [name + '.json', 'expected/' + name + '.json']),
       ...answers.map(name => 'returns/' + name), 'expected/paired.json', 'expected/swapped.json',

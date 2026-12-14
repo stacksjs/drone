@@ -1,6 +1,6 @@
 <script client>
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
-import { groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
+import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import { plantCount } from '../functions/drone/agriculture/scouting-input'
 
 const plants = state('')
@@ -14,6 +14,7 @@ const busy = state(false)
 const message = state('')
 const confirmClear = state(false)
 const site = derived(() => walk()?.sites[index()])
+const progress = derived(() => fenceProgress(walk()))
 const completed = derived(() => walk()?.sites.filter(s => s.finding !== 'unchecked').length ?? 0)
 let generation = 0
 function release() {
@@ -115,6 +116,10 @@ onDestroy(() => { generation++; release() })
     <div :if="walk() && site()" class="mt-6">
       <p data-ground-task class="font-mono text-emerald-200 text-sm">{{ site()?.source }} / {{ site()?.task }}</p>
       <p data-ground-progress class="mt-2 font-semibold text-lg">{{ completed() }} of {{ walk()?.sites.length }} checked</p>
+      <div :if="progress()" class="mt-2 text-sm">
+        <p data-ground-length role="status" class="text-emerald-200">{{ progress()?.pendingM }} m unchecked · {{ progress()?.answeredM }} of {{ progress()?.totalM }} m with a response</p>
+        <p class="mt-1 text-neutral-300">Each answer covers a whole span. Leave it unchecked if you could only inspect part of it.</p>
+      </div>
       <form @submit.prevent="choose()" class="mt-5">
         <label for="ground-query" class="block mb-2 text-sm">Find a sample by ID</label>
         <div class="flex gap-2">

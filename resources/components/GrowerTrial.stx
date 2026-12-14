@@ -83,7 +83,7 @@ function reset(event: Event) {
       <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab open and awake. Reloading loses the session.</p>
       <label>Task set<select name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
         <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
-        <option value="grower-review-v1">Interpret field results</option>
+        <option value="grower-review-v2">Interpret field results</option>
         <option value="grower-water-v1">Aerial water review</option>
       </select></label>
       <p class="text-neutral-300 text-sm">Use the blind kit for ground checks. Keep the completed review kit separate until the walk is finished.</p>

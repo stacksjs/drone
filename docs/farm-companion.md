@@ -419,7 +419,7 @@ task set uses `grower-ground-v1` and the survey uses `grower-walkthrough-v1`.
 After the blind walk, prepare the separate interpretation exercise with
 `./drone farming:practice examples "$HOME/review-practice" --review`.
 Follow [Interpret completed field reviews](open-farming.md#interpret-completed-field-reviews)
-for the five tasks. Review this `grower-review-v1` report without
+for the five tasks. Review this `grower-review-v2` report without
 `--kit` or `--returns`.
 
 Use the [observer instructions](open-farming.md#run-an-observed-walkthrough)

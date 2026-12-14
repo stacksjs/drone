@@ -81,8 +81,8 @@ try {
   assert.equal(issued.files, 14)
   assert.deepEqual(issued, run(true, 'farming:practice', resolve('examples'), join(root, 'practice-compiled')))
   const readyKit = run(false, 'farming:practice', resolve('examples'), join(root, 'ready-source'), '--review')
-  assert.equal(readyKit.files, 19)
-  assert.equal(readyKit.profile, 'grower-review-v1')
+  assert.equal(readyKit.files, 20)
+  assert.equal(readyKit.profile, 'grower-review-v2')
   assert.deepEqual(readyKit, run(true, 'farming:practice', resolve('examples'), join(root, 'ready-compiled'), '--review'))
   const walkthrough = join(root, 'walkthrough.json')
   writeFileSync(walkthrough, JSON.stringify({

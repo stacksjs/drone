@@ -85,7 +85,7 @@ try {
   const reviewKit = join(practiceRoot, 'review')
   const ready = spawnSync('./buddy', ['farming:practice', 'examples', reviewKit, '--review'], { encoding: 'utf8', timeout: 30000 })
   assert.equal(ready.status, 0, ready.stderr)
-  assert.equal(JSON.parse(ready.stdout).files, 19)
+  assert.equal(JSON.parse(ready.stdout).files, 20)
   assert(await navigate(cdp, observerUrl), 'Observer page must load')
   const trialRoot = mkdtempSync(join(tmpdir(), 'grower-walkthrough-'))
   try {
@@ -106,6 +106,7 @@ try {
         await press('Start task')
         await press('Stop timer')
         await waitForText('[data-trial-check]', 'seconds')
+        if (title === 'Fence coverage') await waitForText('[data-trial-check]', '16 m unchecked, including 9 m without usable imagery')
         assert.equal(await cdp.evaluate('document.querySelector("#trial-hints").value'), '')
         await setField('#trial-result', index === 1 ? 'incomplete' : 'completed')
         await setField('#trial-confusion', index === 1 ? 'interpretation' : 'none')
@@ -151,12 +152,12 @@ try {
     await press('Open task cards')
     await scoreTasks(['Harvest uncertainty', 'Pest and damage checks', 'Fence inspection', 'Independent herd count', 'Soil at two depths'], 'grower-ground-v1')
     assert.equal(await cdp.evaluate('document.querySelector("#trial-profile").value'), 'grower-walkthrough-v1')
-    await setField('#trial-profile', 'grower-review-v1')
+    await setField('#trial-profile', 'grower-review-v2')
     await setField('#trial-mode', 'rehearsal')
     await setField('#trial-revision', revision ?? 'c'.repeat(40))
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
-    await scoreTasks(['Harvest map', 'Irrigation review', 'Pest discrepancies', 'Fence coverage', 'Herd discrepancies'], 'grower-review-v1')
+    await scoreTasks(['Harvest map', 'Irrigation review', 'Pest discrepancies', 'Fence coverage', 'Herd discrepancies'], 'grower-review-v2')
     await setField('#trial-profile', 'grower-water-v1')
     await setField('#trial-mode', 'rehearsal')
     await setField('#trial-revision', revision ?? 'd'.repeat(40))
@@ -636,6 +637,8 @@ try {
       await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir })
       await openMap(dir, sheet(dir))
       await waitForText('[data-ground-task]', crop ? 'Pest inspection' : 'Fence damage')
+      if (crop) assert.equal(await visibleText('[data-ground-length]'), null)
+      else await waitForText('[data-ground-length]', '32 m unchecked · 0 of 32 m with a response')
       await waitForText('[data-ground-site]', crop ? 'cell-0' : 'span-01')
       await waitForText('[data-ground-finding]', 'unchecked')
       await press('Present')
@@ -663,6 +666,7 @@ try {
       }
       await press('Absent')
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
+      if (!crop) await waitForText('[data-ground-length]', '16 m unchecked · 16 of 32 m with a response')
       await checkPage()
       const path = join(dir, 'ground-checks.csv')
       await saveDownload(path, 'Download checks')
@@ -709,6 +713,7 @@ try {
       await clearWalk()
       await openMap(dir, saved)
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
+      if (!crop) await waitForText('[data-ground-length]', '16 m unchecked · 16 of 32 m with a response')
       await waitForText('[data-ground-finding]', 'Recorded as present')
       if (crop) {
         await waitForText('[data-ground-weeds]', 'Weeds / present')
@@ -724,6 +729,7 @@ try {
       }
       await press('Unchecked')
       await waitForText('[data-ground-progress]', '1 of ' + count + ' checked')
+      if (!crop) await waitForText('[data-ground-length]', '24 m unchecked · 8 of 32 m with a response')
       await clearWalk()
     }
     const review = () => spawnSync('./buddy', ['farming:trial', observer, '--kit', practice, '--returns', returns], { encoding: 'utf8' })
@@ -758,7 +764,7 @@ try {
     await waitForText('main', 'Compare ground checks')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     async function compareFiles(dir: string, changed = false, intervals = false) {
-      const names = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'ground-checks.csv']
+      const names = ['manifest.json', 'survey.csv', intervals ? 'locations.geojson' : 'blind/locations.geojson', 'ground-checks.csv']
       if (intervals) names.push('report.json')
       const files = names.map(name =>
         [name.replace('blind/', ''), readFileSync(join(dir, name), 'utf8') + (changed && name.includes('locations') ? ' ' : '')])
@@ -810,6 +816,8 @@ try {
     await compareFiles(fence)
     await waitForText('[data-scout-totals]', 'Misses 0 · False alarms 0')
     await waitForText('[data-scout-coverage]', 'Comparable 2 of 4 · Unchecked 2')
+    await waitForText('[data-scout-length]', '16 m unchecked · 16 of 32 m with a response')
+    assert.equal(await visibleText('[data-fence-pending]'), null)
     await waitForText('[data-scout-detail]', 'span-01 · Found')
     await tapSite(1, 7)
     await waitForText('[data-scout-detail]', 'span-02 · Absent')
@@ -817,16 +825,21 @@ try {
     await waitForText('[data-scout-detail]', 'span-03 · Unknown survey')
     await waitForText('[data-scout-detail]', 'Ground unchecked')
     assert.equal(await visibleText('[data-fence-lengths]'), null)
-    await compareFiles(fence, false, true)
+    assert.deepEqual(readFileSync(join(fence, 'report.json')), readFileSync(join(reviewKit, 'fence/report.json')))
+    await compareFiles(join(reviewKit, 'fence'), false, true)
     await waitForText('[data-fence-lengths]', 'Fence 32 m · Contrast loss 2 m · Stable 21 m · Unknown 9 m')
     await waitForText('[data-fence-intervals]', '3 to 5 m · Contrast loss')
     await setField('#scout-site', 'span-03')
     await waitForText('[data-fence-intervals]', 'Unknown · masked')
-    await setField('#scout-site', 'span-04')
+    await waitForText('[data-fence-pending]', 'Unknown imagery 9 m · Contrast loss 0 m · Stable 7 m')
+    await press('Show unchecked span with the most unknown imagery')
+    await waitForText('[data-scout-detail]', 'span-04 · Unknown survey')
     await waitForText('[data-fence-intervals]', '0 to 8 m · Unknown · missing current')
     await checkPage()
     await press('Clear scout review')
     assert.equal(await visibleText('[data-fence-intervals]'), null)
+    assert.equal(await visibleText('[data-scout-length]'), null)
+    assert.equal(await visibleText('[data-fence-pending]'), null)
     console.log('PASS offline fence distances, masked rail and missing current image')
     assert.equal(await visibleText('[data-scout-detail]'), null)
     assert.equal(await cdp.evaluate('document.querySelector("#scout-digest").value'), '')
@@ -947,7 +960,7 @@ try {
     assert.equal(rehearsal.size, 17)
     const entries = Array.from(rehearsal, ([path, contents]) => ({ path, contents }))
     const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
-    const manifest = JSON.stringify({ profile: 'browser-rehearsal-v2', revision, synthetic: true, participantVerified: false, files }) + '\n'
+    const manifest = JSON.stringify({ profile: 'browser-rehearsal-v3', revision, synthetic: true, participantVerified: false, files }) + '\n'
     await writeCompletedArtifact(exportDirectory, entries, manifest)
     console.log('Rehearsal manifest digest ' + createHash('sha256').update(manifest).digest('hex'))
   }

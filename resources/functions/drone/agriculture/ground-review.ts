@@ -1,6 +1,6 @@
 import type { GroundWalk } from './ground-client'
 import { fenceCoverage } from './fence-coverage'
-import { groundWalk } from './ground-client'
+import { fenceProgress, groundWalk } from './ground-client'
 import { countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
 
@@ -74,7 +74,7 @@ export async function reviewGround(files: File[], expected: string) {
     return { ...site, prediction, status, color, priority, path: paths[i]!, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  return { source, crop, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>

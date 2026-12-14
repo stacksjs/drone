@@ -11,12 +11,15 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   if (report.profile !== 'rail-contrast-v1' || report.surveySha256 !== walk.surveySha256
     || report.source !== walk.sites[0]!.source || report.damageVerified !== false
     || !Array.isArray(report.segments) || report.segments.length !== walk.sites.length || report.segments.length > 256) invalid()
-  const lengths = new Map(walk.sites.map(site => [site.sample, site.lengthMm]))
+  const sites = new Map(walk.sites.map(site => [site.sample, site]))
   const sections = new Map<string, { flaggedM: number, unknownM: number, intervals: string[] }>()
   let total = 0, flagged = 0, unknown = 0
+  let pendingLength = 0, pendingLoss = 0, pendingGap = 0, largest = 0
+  let largestGap: string | null = null
   for (const section of report.segments) {
     const { segment, width, spans } = section
-    const length = lengths.get(segment) ?? invalid()
+    const site = sites.get(segment) ?? invalid()
+    const length = site.lengthMm ?? invalid()
     if (sections.has(segment) || length !== section.lengthMm || length > 1000000
       || !Number.isSafeInteger(width) || width < 8 || width > 1024 || width > length
       || !Array.isArray(spans) || spans.length > width) invalid()
@@ -37,11 +40,26 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     const prediction = loss ? 'flagged' : gap ? 'unknown' : 'clear'
     if (offset !== width || loss !== section.flaggedMm || gap !== section.unknownMm
       || prediction !== section.prediction || prediction !== observations.get(segment)) invalid()
+    if (site.finding === 'unchecked') {
+      pendingLength += length
+      pendingLoss += loss
+      pendingGap += gap
+      if (gap > largest) {
+        largest = gap
+        largestGap = site.sample
+      }
+    }
     total += length
     flagged += loss
     unknown += gap
     sections.set(segment, { flaggedM: loss / 1000, unknownM: gap / 1000, intervals })
   }
   if (report.lengthMm !== total || report.flaggedMm !== flagged || report.unknownMm !== unknown) invalid()
-  return { sections, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
+  const pending = {
+    unknownM: pendingGap / 1000,
+    flaggedM: pendingLoss / 1000,
+    stableM: (pendingLength - pendingLoss - pendingGap) / 1000,
+    largestGap,
+  }
+  return { sections, pending, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
 }

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
 import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
-import { groundDownload, openGroundWalk, releaseGroundDownload } from '../../resources/functions/drone/agriculture/ground-client'
+import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../../resources/functions/drone/agriculture/ground-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 
 const source = (path: string) => readFileSync('examples/' + path + '.json', 'utf8')
@@ -25,6 +25,26 @@ async function fixture(pest: boolean) {
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }
+
+test('blind fence progress weights whole responses by declared millimetres and respects withdrawals', async () => {
+  const { map, sheet } = await fixture(false)
+  const route = JSON.parse(map)
+  const lengths = [500, 1001, 9755, 34000]
+  for (const [i, feature] of route.features.entries()) feature.properties.lengthMm = lengths[i]
+  const walk = await openGroundWalk(files(JSON.stringify(route), sheet))
+  expect(fenceProgress(walk)).toEqual({ totalM: 45.256, answeredM: 0, pendingM: 45.256 })
+  walk.sites[0]!.finding = 'present'
+  walk.sites[1]!.finding = 'absent'
+  expect(fenceProgress(walk)).toEqual({ totalM: 45.256, answeredM: 1.501, pendingM: 43.755 })
+  walk.sites[0]!.finding = 'unchecked'
+  expect(fenceProgress(walk)).toEqual({ totalM: 45.256, answeredM: 1.001, pendingM: 44.255 })
+  for (const site of walk.sites) site.finding = 'absent'
+  expect(fenceProgress(walk)).toEqual({ totalM: 45.256, answeredM: 45.256, pendingM: 0 })
+  route.features[0].properties.lengthMm = 1000001
+  await expect(openGroundWalk(files(JSON.stringify(route), sheet))).rejects.toThrow()
+  const pest = await fixture(true)
+  expect(fenceProgress(await openGroundWalk(files(pest.map, pest.sheet)))).toBeNull()
+})
 
 test('blank and resumed downloads preserve the full blind roster in the native format', async () => {
   for (const pest of [false, true]) {
@@ -147,6 +167,26 @@ test('a flagged segment retains its masked stretch even when the scout finds dam
     ]
     const result = await reviewGround(selected(report), receipt.manifestSha256)
     expect(result.coverage).toMatchObject({ totalM: 32, flaggedM: 2, stableM: 20, unknownM: 10 })
+    expect(result.progress).toEqual({ totalM: 32, answeredM: 8, pendingM: 24 })
+    expect(result.coverage?.pending).toEqual({ unknownM: 9, flaggedM: 0, stableM: 15, largestGap: 'span-04' })
+    const blank = selected(report).with(3, new File([read('blind/checks.csv')], 'ground-checks.csv'))
+    const unchecked = await reviewGround(blank, receipt.manifestSha256)
+    expect(unchecked.coverage?.pending).toEqual({ unknownM: 10, flaggedM: 2, stableM: 20, largestGap: 'span-04' })
+    const respond = async (...samples: string[]) => {
+      let text = read('blind/checks.csv')
+      for (const sample of samples) text = text.replace(sample + ',unchecked', sample + ',absent')
+      const files = selected(report).with(3, new File([text], 'ground-checks.csv'))
+      return (await reviewGround(files, receipt.manifestSha256)).coverage?.pending
+    }
+    expect(await respond('span-04')).toEqual({ unknownM: 2, flaggedM: 2, stableM: 20, largestGap: 'span-01' })
+    expect(await respond('span-04', 'span-01', 'span-03')).toEqual({ unknownM: 0, flaggedM: 0, stableM: 8, largestGap: null })
+    const checked = selected(report).with(3, new File([read('blind/checks.csv').replaceAll('unchecked', 'absent')], 'ground-checks.csv'))
+    const complete = await reviewGround(checked, receipt.manifestSha256)
+    expect(complete.coverage?.pending).toEqual({ unknownM: 0, flaggedM: 0, stableM: 0, largestGap: null })
+    expect(complete.coverage?.unknownM).toBe(10)
+    const noReport = await reviewGround(checked.slice(0, 4), receipt.manifestSha256)
+    expect(noReport.progress?.pendingM).toBe(0)
+    expect(noReport.coverage).toBeNull()
     expect(result.sites[0]).toMatchObject({ sample: 'span-01', status: 'Found', section: {
       flaggedM: 2, unknownM: 1, intervals: ['0 to 1 m · Unknown · masked', '3 to 5 m · Contrast loss'],
     } })

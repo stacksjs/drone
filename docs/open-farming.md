@@ -455,13 +455,15 @@ consent and scoring instructions above. Use a fresh tab for each task.
 | `/harvest` | Five CSVs from `harvest` at 2026-09-02T11:00:00Z |
 | `/irrigation` | Three JSON files from `irrigation` at 2026-12-07T11:05:00Z |
 | `/scouting` | Four files from `pests` and only the 64 hexadecimal characters on the pests line of `receipts.txt` |
-| `/scouting` | Four files from `fence` and the corresponding fence digest |
+| `/scouting` | Five files from `fence`, including `report.json`, and the corresponding fence digest |
 | Local browser | Open `herd/comparison.svg` and `herd/occluded.svg` privately |
 
-Review the downloaded `grower-review-v1` report with
+Review the downloaded `grower-review-v2` report with
 `./buddy farming:trial /private/path/grower-walkthrough.json`.
 Omit the ground collection options `--kit` and `--returns`. Keep the
-scores separate from collection results. This exercise measures how
+scores separate from collection results. Older `grower-review-v1` reports
+remain readable and score a different fence task. Keep them separate from
+the length exercise in version 2. This exercise measures how
 participants interpret fictional evidence. It cannot establish field
 accuracy or justify a treatment.
 
@@ -1082,6 +1084,10 @@ local files while disconnected. A reload needs the frontend again.
    Inspect the full span using the GIS geometry. Record **Present** or
    **Absent** only after a conclusive inspection. Choose **Unchecked** to
    withdraw a finding. Recording leaves the same sample selected.
+   For fences, the phone totals the declared lengths of answered and
+   unchecked spans. A partial walk leaves the entire span unchecked.
+   These totals track responses, not GPS distance or unique ground covered.
+   The fence route limit is 256 spans of up to 1,000 m each.
 4. Choose **Download checks** regularly. To resume, reopen the original map
    with your latest downloaded CSV. Closing or clearing loses unsaved edits.
    Return only the final CSV privately. Keep precise locations private.
@@ -1104,8 +1110,9 @@ localhost before disconnecting. Keep the tab open.
    Add the scout's final `ground-checks.csv`. Keep all four at the
    same level. Retain the originals and the complete export separately.
    For fence inspections, add the original operator `report.json` as
-   a fifth file to review distances. Keep this report away from the
-   blind scout. Without it the page shows segment results only.
+   a fifth file to review image coverage. Keep this report away from the
+   blind scout. Whole-span response lengths come from the blind map
+   and remain available without the image report.
 3. Paste the digest, then select the files together. The page
    checks the manifest digest, byte counts and hashes of the original
    survey, locations and optional report. The returned worksheet must reference that
@@ -1123,6 +1130,12 @@ localhost before disconnecting. Keep the tab open.
    the whole span cannot fill a gap in image coverage. The synthetic
    photo example has 2 m of contrast loss, 21 m of stable contrast and
    9 m unknown. These distances describe the rail imagery only.
+   With responses on the first two spans, 16 m remain unchecked. Of
+   those, 9 m lack usable imagery and 7 m show stable contrast. Select
+   **Show unchecked span with the most unknown imagery** to inspect
+   span-04. The button compares the sum of unknown intervals within
+   each unchecked span. Ties use the first span in report order.
+   Keep follow-up findings separate from the original blind comparison.
    Check the original `intervals.geojson` for the mapped intervals. Use the
    source geometry for GIS work. Clear the review before sharing a device.
 

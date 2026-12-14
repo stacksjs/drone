@@ -16,7 +16,7 @@ import { rootWalk } from './root-export'
 export const practiceDigest = '51b9b3202e20b9ccaf4c7c8cea9d25c1677669fbb7243165c17dd5e05c2b91db'
 const hash = (input: string | Uint8Array) => createHash('sha256').update(input).digest('hex')
 
-const reviewDigest = '4631416adb538ebe3602a8c07e51cfbc3685a26e08c03b6435618ceb2ed45b78'
+const reviewDigest = 'f85a58f04c60da849db6094816bce524df192ec6e78941dad32925a2bd49c226'
 
 async function reviewInputs(scratch: string, input: (file: string) => Promise<string>) {
   const entries: CompletedArtifactEntry[] = []
@@ -40,6 +40,7 @@ async function reviewInputs(scratch: string, input: (file: string) => Promise<st
       { path: task + '/survey.csv', contents: await read('survey.csv') },
       { path: task + '/locations.geojson', contents: locations },
       { path: task + '/ground-checks.csv', contents: serializeGround(walk) })
+    if (task === 'fence') entries.push({ path: 'fence/report.json', contents: await read('report.json') })
     receipts += task + ' ' + hash(manifest) + '\n'
   }
   await writeHerdReview(join(scratch, 'occluded'), await input('herd/block.json'), await input('herd/occluded.json'), 1796631300000)

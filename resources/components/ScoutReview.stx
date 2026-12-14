@@ -54,7 +54,7 @@ async function openFiles(event: Event) {
         <label for="scout-files" class="block text-sm">Choose the review files together</label>
         <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest() || busy()" class="block mt-3 w-full text-sm">
         <p class="mt-3 text-neutral-400 text-sm">Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
-        <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to see distances and coverage gaps.</p>
+        <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to see rail imagery gaps within each span.</p>
       </div>
     </div>
     <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear scout review</button>
@@ -65,8 +65,17 @@ async function openFiles(event: Event) {
       <h2 :if="!result()?.totals.comparable" data-scout-unavailable class="mt-2 text-2xl">No comparable ground checks</h2>
       <h2 :if="result()?.totals.comparable" data-scout-totals class="mt-2 text-2xl">Misses {{ result()?.totals.misses }} · False alarms {{ result()?.totals.falseAlarms }}</h2>
       <p data-scout-coverage class="mt-2">Comparable {{ result()?.totals.comparable }} of {{ result()?.totals.samples }} · Unchecked {{ result()?.totals.unchecked }} · Unknown survey {{ result()?.totals.unknownCoverage }}</p>
+      <div :if="result()?.progress" class="mt-4">
+        <h3 class="font-semibold">Fence ground checks</h3>
+        <p data-scout-length class="mt-1">{{ result()?.progress?.pendingM }} m unchecked · {{ result()?.progress?.answeredM }} of {{ result()?.progress?.totalM }} m with a response</p>
+        <p class="mt-1 text-neutral-300 text-sm">Lengths count whole spans. A response does not verify distance walked or fill gaps in the images.</p>
+        <div :if="result()?.coverage && result()?.progress?.pendingM" class="mt-2 text-sm">
+          <p data-fence-pending>On unchecked spans · Unknown imagery {{ result()?.coverage?.pending.unknownM }} m · Contrast loss {{ result()?.coverage?.pending.flaggedM }} m · Stable {{ result()?.coverage?.pending.stableM }} m</p>
+          <button :if="result()?.coverage?.pending.largestGap" type="button" @click="selected.set(result()?.coverage?.pending.largestGap ?? '')" class="py-3 text-emerald-200 underline">Show unchecked span with the most unknown imagery</button>
+        </div>
+      </div>
       <p :if="result()?.coverage" data-fence-lengths class="mt-3 text-sm">Fence {{ result()?.coverage?.totalM }} m · Contrast loss {{ result()?.coverage?.flaggedM }} m · Stable {{ result()?.coverage?.stableM }} m · Unknown {{ result()?.coverage?.unknownM }} m</p>
-      <p :if="!result()?.crop && !result()?.coverage" class="mt-2 text-amber-200">Distances unavailable. Include report.json to check for gaps within flagged sections.</p>
+      <p :if="!result()?.crop && !result()?.coverage" class="mt-2 text-amber-200">Image coverage unavailable. Include report.json to check for gaps within spans.</p>
       <p :if="result()?.totals.unknownCoverage === result()?.totals.samples" class="mt-2 text-amber-200">All survey predictions are unknown. Review the survey before scoring ground checks.</p>
       <p :if="result()?.totals.unknownCoverage !== result()?.totals.samples && !result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Check both flagged and clear locations before comparing performance.</p>
       <div class="grid gap-6 md:grid-cols-2 mt-6">
