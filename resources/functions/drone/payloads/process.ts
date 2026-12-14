@@ -1,4 +1,5 @@
 import type { CameraPayloadAdapter, CameraPayloadDescriptor, PayloadCaptureAck, PayloadCaptureCommand, PayloadEvidence } from './types'
+import { openCameraMonotonicClock } from '../camera/boot-clock'
 import { PayloadCaptureError, payloadLimits } from './types'
 import { validateCaptureAck, validateCaptureCommand } from './capture'
 
@@ -16,7 +17,12 @@ interface PendingCapture {
 export async function openCameraPayloadProcess(options: { command: readonly string[], sessionId?: string, evidence: PayloadEvidence, now?: () => number }): Promise<CameraPayloadAdapter> {
   const command = [...options.command], evidence = options.evidence, now = options.now ?? (() => performance.now()), sessionId = options.sessionId ?? crypto.randomUUID()
   if (!command.length || !command.every(s => typeof s === 'string' && s.length > 0 && s.length < 4096) || !/^[\w-]{1,128}$/.test(sessionId) || !['fixture', 'hardware'].includes(evidence)) throw new PayloadCaptureError('invalid', 'Invalid camera process configuration')
-  const child = Bun.spawn([...command, '--session', sessionId], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' })
+  const host = evidence === 'hardware' ? openCameraMonotonicClock() : null
+  function launch() {
+    try { return Bun.spawn([...command, '--session', sessionId], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }) }
+    catch (error) { host?.close(); throw error }
+  }
+  const child = launch()
   let closed = false, exited = false, descriptor: CameraPayloadDescriptor | null = null, sequence = 0
   let pending: PendingCapture | null = null
   let startupResolve: (value: CameraPayloadDescriptor) => void = () => {}, startupReject: (error: unknown) => void = () => {}
@@ -25,7 +31,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
   const startupTimer = setTimeout(() => fail(new PayloadCaptureError('timeout', 'Camera startup timed out')), payloadLimits.startupTimeoutMs)
   function close() {
     if (closed) return
-    closed = true; clearTimeout(startupTimer)
+    closed = true; clearTimeout(startupTimer); host?.close()
     const error = new PayloadCaptureError('closed', 'Camera process closed; capture outcome may be unknown')
     startupReject(error)
     if (pending) { const p = pending; pending = null; p.cleanup(); p.reject(error) }
@@ -62,6 +68,17 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       validateCaptureCommand(active.command, descriptor, received)
       active.offsetMs = (received + active.syncSentAtMs) / 2 - p.monotonicMs
       active.uncertaintyMs = roundTrip / 2
+      if (host) {
+        // The worker shares the host monotonic epoch. Intersect the sync transit bounds with a
+        // local clock bracket so asymmetric IPC cannot bias the estimate by half a round trip.
+        const before = now(), sample = Number(host.nowNs()) / 1e6, after = now()
+        const low = Math.max(active.syncSentAtMs - p.monotonicMs, before - sample)
+        const high = Math.min(received - p.monotonicMs, after - sample)
+        if (!(before >= received && after >= before && after - before <= 2 * payloadLimits.clockUncertaintyMs && low <= high))
+          throw new PayloadCaptureError('invalid', 'Camera process does not match Linux monotonic clock')
+        active.offsetMs = (low + high) / 2
+        validateCaptureCommand(active.command, descriptor, after)
+      }
       active.phase = 'capture'
       emit({ version: 1, kind: 'capture', sessionId, bootId: descriptor.bootId, sequence: active.command.sequence, notBeforeMonotonicMs: active.command.issuedAtMs - active.offsetMs + active.uncertaintyMs, deadlineMonotonicMs: active.command.deadlineMs - active.offsetMs - active.uncertaintyMs })
       return

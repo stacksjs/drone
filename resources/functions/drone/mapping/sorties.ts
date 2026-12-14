@@ -1,3 +1,4 @@
+import { seriesCapacity } from '../payloads/series-budget'
 import { surveyMissionBudget } from './mission-budget'
 import type { SurveyPlan } from './types'
 import type { SensorVector } from '../sensors/types'
@@ -21,14 +22,17 @@ function distance(a: SensorVector, b: SensorVector) {
 }
 
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
-export function partitionSurvey(plan: SurveyPlan) {
+export function partitionSurvey(plan: SurveyPlan, series?: unknown) {
   const { lanes, config } = plan
   const { terrain, speedMps, power, altitudeAglM, calibration } = config
   const usableWh = power.availableWh * (1 - power.reservePercent / 100)
   const overhead: SensorVector = [0, 0, terrain.downAtOriginM - altitudeAglM]
   const bytesPerPhoto = calibration.output.width * calibration.output.height * 4
-  const photoLimit = Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
+  const storage = series === undefined ? undefined : seriesCapacity(series)
+  const photoLimit = storage?.photoLimit ?? Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
   const spacingM = Math.max(plan.captureSpacingM * surveyTriggerFraction, speedMps * config.minTriggerIntervalMs / 1000)
+  if (storage && (calibration.output.width !== 640 || calibration.output.height !== 480
+    || storage.maxCycleMs * speedMps > 1000 * spacingM)) throw new RangeError('Series dimensions or capture cycle incompatible with survey')
   const settlingSeconds = Math.max(4, config.minTriggerIntervalMs / 1000)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
@@ -74,6 +78,8 @@ export function partitionSurvey(plan: SurveyPlan) {
       const ownedSimulator = surveyMissionBudget({ ...plan, lanes: lanes.slice(start, end + 1) })
       return { ...flight, ownedSimulator }
     }),
+    ...(storage && { series: { ...storage, totalBudgetBytes: estimatedPhotos * storage.frameBytes + flights.length * storage.indexBytes,
+      cadenceVerified: false, physicalStorageVerified: false } }),
     usableWhPerFlight: usableWh, photoLimitPerFlight: photoLimit, requiredWh, estimatedPhotos,
     estimatedSeconds: flights.reduce((sum, f) => sum + f.estimatedSeconds, 0),
     spacingM, coverage: sampleCoverage(plan, positions),

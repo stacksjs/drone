@@ -9,6 +9,7 @@ export default defineCommand({
   name: 'mapping:plan',
   description: 'Clip calibrated camera survey lanes and validate overlap, trigger and endurance constraints',
   options: {
+    '--series <path>': 'Budget a disk-backed IMX500 series with --sorties',
     '--packs <path>': 'Compare battery inventory and crew costs with --sorties',
     '--sorties': 'Budget separate flights with fresh packs and sample planned coverage',
     '--config <path>': 'Bounded survey JSON; omit for the declared synthetic example',
@@ -20,9 +21,14 @@ export default defineCommand({
         try { input = JSON.parse(await readMissionFile(options.config)) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
       }
-      if (options.packs !== undefined) {
-        if (!options.sorties) throw new TypeError('Pack comparison requires --sorties')
-        const campaign = createSurveyCampaign(input)
+      if (options.packs !== undefined || options.series !== undefined) {
+        if (!options.sorties) throw new TypeError('Storage and pack comparisons require --sorties')
+        const campaign = createSurveyCampaign(input, options.series === undefined ? undefined
+          : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 })))
+        if (options.packs === undefined) {
+          print(JSON.stringify(campaign, null, 2))
+          return
+        }
         const packBudget = budgetSurveyPacks(campaign, JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 })))
         print(JSON.stringify({ ...campaign, packBudget }, null, 2))
         if (!packBudget.selected) process.exitCode = 2

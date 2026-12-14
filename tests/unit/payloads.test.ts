@@ -373,3 +373,51 @@ test('physical correction checks lens evidence, mode, observations and device be
   heldOut[0]!.bodyPointM[0] += 1
   expect(prepare).toThrow()
 })
+
+import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
+import { readdir } from 'node:fs/promises'
+
+test('series rejects excessive counts and occupied paths before triggering and leaves no index on a later failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'still-series-'))
+  const storage = { profile: 'imx500-series-v1', perSeriesMiB: 9, maxCycleMs: 3000 }
+  const calibration = { ...exampleVisionCalibration(), modeId: 'imx500-rgb888-640x480-15', evidence: 'declared-bench' }
+  const correction = prepareStillCorrection(JSON.stringify({ calibration, heldOut: exampleVisionValidation() }))
+  let triggers = 0, closes = 0
+  const jpeg = new Uint8Array(await readFile('tests/fixtures/camera/green.jpg'))
+  const descriptor = { ...rig().session.describe(), width: 640, height: 480, deviceId: calibration.cameraId,
+    evidence: 'hardware' as const, driver: 'pi-ai-camera' as const }
+  function open(failSecond: boolean) {
+    const adapter: CameraPayloadAdapter = {
+      describe: () => descriptor,
+      close: () => { closes++ },
+      async capture(command) {
+        triggers++
+        if (command.sequence === 2 && failSecond) throw new Error('Worker detached')
+        return { ...command, ...descriptor, capturedAtMs: performance.now(), acknowledgedAtMs: performance.now(),
+          clockUncertaintyMs: 0, timestampReference: 'sensor-first-row', jpeg, exposureTimeUs: 750 }
+      },
+    }
+    return createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
+  }
+  try {
+    const target = join(root, 'run')
+    await expect(captureStillSeries(open(false), correction, target, storage, 3)).rejects.toThrow('capacity')
+    await expect(captureStillSeries(open(false), correction, root, storage, 2)).rejects.toThrow()
+    expect(triggers).toBe(0)
+    await expect(captureStillSeries(open(true), correction, target, storage, 2)).rejects.toThrow('Worker detached')
+    expect(await readdir(target)).toEqual(['frame-001'])
+    expect(await readFile(join(target, 'frame-001/capture.jpg'))).toEqual(Buffer.from(jpeg))
+    expect(triggers).toBe(2)
+    expect(closes).toBe(3)
+    const stalled = join(root, 'stalled')
+    const slow = { ...correction, async render(capture: Parameters<typeof correction.render>[0]) {
+      await Bun.sleep(120)
+      return correction.render(capture)
+    } }
+    await expect(captureStillSeries(open(false), slow, stalled, { ...storage, maxCycleMs: 100 }, 2)).rejects.toThrow('timing')
+    expect(await readdir(stalled)).toEqual(['frame-001'])
+    expect(triggers).toBe(3)
+    expect(closes).toBe(4)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})

@@ -1,0 +1,5 @@
+{
+  "profile": "imx500-series-v1",
+  "perSeriesMiB": 768,
+  "maxCycleMs": 3000
+}

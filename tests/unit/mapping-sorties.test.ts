@@ -123,3 +123,20 @@ test('pack CLI rejects mismatched capacity and returns a report with exit 2 when
   }
   finally { await rm(dir, { recursive: true, force: true }) }
 }, 190000)
+
+test('disk series retains whole lanes, checks throughput and cannot remove simulator blockers', async () => {
+  const config = await Bun.file('examples/survey-74wh.json').json()
+  const storage = await Bun.file('examples/survey-series.json').json()
+  const campaign = createSurveyCampaign(config, storage)
+  expect(campaign.photoLimitPerFlight).toBe(191)
+  expect(campaign.series?.totalBudgetBytes).toBe((4 * 336 + 3) * 1024 * 1024)
+  expect(campaign.flights.map(f => f.estimatedPhotos)).toEqual([114, 145, 77])
+  expect(campaign.physicalFlightEnabled).toBe(false)
+  expect(campaign.flights.every(f => f.ownedSimulator.blockers.includes('camera'))).toBe(true)
+  expect(createSurveyCampaign(config, { ...storage, perSeriesMiB: 2048 }).photoLimitPerFlight).toBe(256)
+  expect(createSurveyCampaign(config).photoLimitPerFlight).toBe(54)
+  expect(() => createSurveyCampaign(config, { ...storage, maxCycleMs: 3658 })).toThrow('cycle')
+  expect(() => createSurveyCampaign(config, { ...storage, perSeriesMiB: 76 })).toThrow('Whole lane')
+  expect(() => createSurveyCampaign(exampleSurveyConfig(), storage)).toThrow('dimensions')
+  expect(() => createSurveyCampaign(config, { ...storage, extra: true })).toThrow()
+})

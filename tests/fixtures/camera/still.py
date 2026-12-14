@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Exercise the transferred worker without loading vendor modules or opening a camera."""
+import json
 import os
 from pathlib import Path
 import runpy
@@ -56,6 +57,17 @@ def encode(ext, frame, params):
     return True, Path(os.environ.get("FIXTURE_JPEG", Path(__file__).with_name("green.jpg"))).read_bytes()
 
 
+# Inject asymmetric sync transit after the worker timestamps its response.
+serialize = json.dumps
+
+
+def packet(data, **kwargs):
+    if data.get("kind") == "sync" and os.environ.get("FIXTURE_SYNC_DELAY"):
+        time.sleep(.004)
+    return serialize(data, **kwargs)
+
+
+json.dumps = packet
 assert sys.argv[1] == "-u" and sys.argv[3:5] == ["--payload", "--session"]
 sys.modules["picamera2"] = SimpleNamespace(Picamera2=Camera)
 sys.modules["cv2"] = SimpleNamespace(imencode=encode, IMWRITE_JPEG_QUALITY=1)

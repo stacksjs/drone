@@ -132,6 +132,30 @@ The command compares the fixed lane split, choosing fewer packs on a cost tie.
 Exit 2 retains the comparison with no selection when every choice exceeds
 the window. Exit 1 indicates an input or planning error.
 
+## Compare sequential storage
+
+Use the same area and energy inputs with an explicit disk-backed series budget.
+
+```sh
+./drone mapping:plan --sorties --config examples/survey-74wh.json --series examples/survey-series.json --packs examples/survey-packs.json
+```
+
+The example allows 768 MiB per series, or 191 frames after the index allowance.
+The plan groups 114, 145 and 77 exposures into three flights. Keep 1,347 MiB
+plus filesystem overhead available to retain all three at their logical
+limits. This compares with eight flights under the original raw-frame limit.
+The pack comparison selects three packs for ten visits at a modeled $343
+including crew time. Two packs still meet the example three-hour window.
+The middle flight consumes 50.16 Wh of the assumed 51.8 Wh usable budget.
+That small margin is especially sensitive to actual power and transit time.
+
+The planner rejects a declared cycle slower than the modeled trigger spacing
+or a different image size. Its 3,000 ms example must be checked with a
+[bench series](payloads.md#measure-a-series-on-the-bench). Neither the card
+nor real capture cadence is qualified. This comparison preserves the simulator
+limits. The bench command has no waypoint trigger, field coverage or aircraft
+control. Ground registration and survey timing still require separate evidence.
+
 ## Inspect the trial
 
 Compare `trial/receipt.json` with the terminal output and the executable digest in

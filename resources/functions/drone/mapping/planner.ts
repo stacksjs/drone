@@ -62,8 +62,8 @@ export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'
 }
 
 /** A campaign must check each separate launch and recovery against the declared pack. */
-export function createSurveyCampaign(input: unknown) {
-  return partitionSurvey(surveyGeometry(input, 'scaled'))
+export function createSurveyCampaign(input: unknown, series?: unknown) {
+  return partitionSurvey(surveyGeometry(input, 'scaled'), series)
 }
 
 function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {

@@ -16,7 +16,8 @@ export async function qualifyStillScout(installed: string, root: string) {
   function run(...args: string[]) {
     const result = spawnSync(join(installed, 'drone'), args, {
       cwd: root, timeout: 30000, encoding: 'utf8',
-      env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1', FIXTURE_JPEG: frame },
+      env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1', FIXTURE_JPEG: frame,
+        FIXTURE_SYNC_DELAY: args.includes('--series') ? '1' : '' },
     })
     if (result.error) throw result.error
     assert.equal(result.status, 0, result.stderr)
@@ -52,6 +53,28 @@ export async function qualifyStillScout(installed: string, root: string) {
     visits.push({ sequence, visitId: 'visit-' + sequence, triggers: [{ captureId, triggerId, capturedAtMs, imageSha256: c.imageSha256 }],
       images: [{ captureId, triggerId, capturedAtMs, registration }] })
   }
+  const series = run('payloads:capture', '--driver', 'imx500', '--project', installed, '--output', 'series',
+    '--rectify', lens, '--series', join(installed, 'examples/survey-series.json'), '--frames', '3')
+  assert.equal(series.count, 3)
+  assert.equal(series.manifestSha256, pestHash(readFileSync(series.manifest)))
+  const index = JSON.parse(readFileSync(series.manifest, 'utf8'))
+  assert.equal(index.frames.length, 3)
+  let total = 0
+  for (const [i, frame] of index.frames.entries()) {
+    const folder = join(root, 'series', 'frame-' + String(i + 1).padStart(3, '0'))
+    const metadata = readFileSync(join(folder, 'manifest.json'))
+    assert.equal(frame.manifestSha256, pestHash(metadata))
+    const manifest = JSON.parse(metadata.toString())
+    const original = readFileSync(join(folder, 'capture.json'))
+    assert.equal(manifest.captureSha256, pestHash(original))
+    assert.equal(JSON.parse(original.toString()).command.sequence, i + 1)
+    assert.equal(manifest.imageSha256, pestHash(readFileSync(join(folder, 'image.png'))))
+    assert.equal(manifest.jpegSha256, pestHash(readFileSync(join(folder, 'capture.jpg'))))
+    assert.equal(manifest.calibrationSha256, pestHash(readFileSync(join(folder, 'calibration.json'))))
+    total += frame.bytes
+  }
+  assert.equal(series.bytes, total + readFileSync(series.manifest).length)
+  assert(series.bytes <= series.budgetBytes)
   writeFileSync(join(root, 'campaign.json'), JSON.stringify({
     profile: 'plane-registration-v1', routeSha256: pestHash(readFileSync(route)), geometry: 'declared-flat-undistorted',
     independence: 'declared-held-out', calibrationId: calibration.id, toleranceMm: 20, maxVisitSpanMs: 1000, visits,

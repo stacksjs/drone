@@ -22,7 +22,7 @@ export function prepareStillCorrection(text: string) {
     if (device.deviceId !== profile.cameraId || device.width !== width || device.height !== height
       || device.driver !== 'pi-ai-camera' || device.evidence !== 'hardware') throw new TypeError('Calibration does not match camera')
   }
-  async function save(capture: PayloadCaptureResult, directory: string) {
+  async function render(capture: PayloadCaptureResult) {
     const snapshot = structuredClone(capture)
     check(snapshot.camera)
     if (pestHash(snapshot.jpeg) !== snapshot.sha256) throw new TypeError('Capture hash mismatch')
@@ -53,10 +53,14 @@ export function prepareStillCorrection(text: string) {
       requestId: snapshot.requestId, jpegSha256: snapshot.sha256, captureSha256: pestHash(payloadJson(snapshot) + '\n'),
       calibrationSha256: pestHash(text), report: camera.report, imageSha256: pestHash(png),
     }
+    return { manifest, png }
+  }
+  async function save(capture: PayloadCaptureResult, directory: string) {
+    const { manifest, png } = await render(capture)
     const files = await writeCompletedArtifact(join(directory, 'corrected'), [
       { path: 'image.png', contents: png }, { path: 'calibration.json', contents: text },
     ], JSON.stringify(manifest) + '\n')
     return { ...files, image: join(files.directory, 'image.png'), ...manifest }
   }
-  return { check, save }
+  return { check, save, render, text }
 }

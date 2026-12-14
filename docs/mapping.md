@@ -40,6 +40,11 @@ For a [pack inventory and crew cost comparison](farm-companion.md#compare-pack-i
 run `./buddy mapping:plan --sorties --config examples/survey-74wh.json --packs examples/survey-packs.json`.
 The optional `packBudget` adds ground time after the airborne partition is fixed.
 
+Use [sequential storage planning](farm-companion.md#compare-sequential-storage)
+to compare an explicitly budgeted Pi capture series with the default memory limit.
+This changes only the planning partition. The simulator still checks the original
+camera, mission and raw dataset limits.
+
 The original 40 by 24 m example uses 150 Wh, 240 W and a 30% reserve. The older
 geometry estimate of 294 images budgets both endpoints at maximum spacing.
 This report predicts 336 images using the owned trigger rule. It places

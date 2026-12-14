@@ -109,6 +109,38 @@ a process monotonic timestamp as UTC. Use `mapping:register` then `farming:scout
 for repeated visits. A canopy loss alert requests field inspection. It does
 not establish the cause or authorize treatment.
 
+## Measure a series on the bench
+
+With the same prerequisites as a corrected still, use a new private path and an
+explicit frame count. Stop other camera users first. Keep the aircraft disarmed
+with propellers removed. Aim the camera at a test card.
+
+```sh
+./drone payloads:capture --driver imx500 --project "$PWD" --rectify "$HOME/lens.json" --series examples/survey-series.json --frames 3 --output ../test-series
+```
+
+The command acquires as quickly as the single worker, correction and disk permit.
+It does not pace a survey, drive an aircraft or assign a pose. It uses one
+session, one outstanding exposure, no retry and no queue of image buffers.
+The next trigger waits for the previous frame's files and directories to sync.
+The profile sets two independent limits.
+
+* `perSeriesMiB` reserves 1 MiB for an index and 4 MiB per corrected frame
+  in the logical file budget. The count must be between two and the lesser
+  of 256 or the number of complete frames that fit. Free space is checked
+  before acquisition and before each exposure. Filesystem overhead, other
+  writers and storage power loss can still cause failure.
+* `maxCycleMs` limits elapsed time from request through synced frame output
+  and the gap between successive sensor timestamps including both uncertainty
+  bounds. Record achievable timing on the actual Pi and card under load.
+
+Each `frame-001` style folder contains the JPEG, capture record, calibration,
+corrected PNG and a hash manifest. Only a successful exit with
+`index/manifest.json` completes a series. It lists the ordered frame digests,
+byte counts and timings. A failure can leave individual frames or partial files.
+A shutter may have fired even when its frame was not saved. Investigate first,
+preserve the directory and never append or retry an ambiguous exposure.
+
 ## Timing and bounded protocol
 
 The dedicated `--payload` mode of `imx500_worker.py` uses version 1 NDJSON on local stdin/stdout.
@@ -116,7 +148,12 @@ Vendor diagnostics go to stderr. Startup has a 15 second deadline. A handshake r
 worker boot, actual camera device identity, model, evidence and dimensions. Each capture uses
 one increasing uint32 sequence scoped to that session and boot. The parent first sends a `sync`
 request; the child echoes that sequence with its monotonic timestamp. Parent send/receipt times
-bound the offset and half-round-trip uncertainty. No common process clock origin is assumed.
+bound the offset and half-round-trip uncertainty. On Linux the Pi adapter also
+brackets a local CLOCK_MONOTONIC sample between two parent clock reads.
+It intersects that offset range with the transit bounds before choosing the
+midpoint. This uses the same [Linux monotonic clock as Python](https://docs.python.org/3/library/time.html#time.monotonic)
+without assuming equal Bun and Python clock origins. Disjoint intervals fail
+before capture. The original half-round-trip uncertainty is retained.
 There is one synchronization attempt and no shutter retry. A round trip over 10 ms is rejected
 before sending a trigger; worker mapping plus round-trip uncertainty must fit the 5 ms budget.
 The clock-rate relationship is assumed stable during the two-second transaction; this is not a
