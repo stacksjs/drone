@@ -43,6 +43,21 @@ This is 6,558,502 bytes below 33,554,432. Exact 32 MiB and 32 MiB+1 valid manage
 
 ## Reproducibility and scope
 
+The farm camera replay and sortie planner in `3a6d701` and `3d5690c` moved
+trigger spacing, mission construction and capture limits out of the survey
+loop. The loop still allows one pending request, checks the 256-frame
+limit before issuing another and appends a frame only on a matching
+acknowledgment. Separate sorties do not share one managed recording.
+The proof now checks the shared limit directly and pins all three helpers
+alongside the loop. Neither a different trigger time nor an earlier
+mission timeout can increase the per-recording cap.
+
+On macOS ARM64 with Bun 1.4.4, nominal 10 and 100 second runs under both
+distance models produced 1 and 32 captures respectively. Comparing
+`135e125` and `39b0cca` by path and SHA-256 matched all 206 files and
+four manifests. The executable proof reproduced the 26,995,930-byte
+upper bound including the manifest.
+
 Run `bun scripts/qualify-public-safety-managed-budget.ts` from the checkout. The
 script renders a real valid collection, verifies the manifest shape and conservative
 arithmetic, and asserts the qualified Bun/zlib/ts-images versions and relevant source

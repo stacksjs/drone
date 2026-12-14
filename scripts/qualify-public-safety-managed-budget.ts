@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { surveyCaptureLimit } from '../resources/functions/drone/mapping/capture-limits'
 import { publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../resources/functions/drone/public-safety/evidence'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
@@ -22,11 +23,15 @@ const qualifiedSources = {
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
   'resources/functions/drone/public-safety/planner.ts': '7fd13821ba4578471d6956b08c63a0bc2065772fdb0b830db48495bd432b4fad',
   'resources/functions/drone/public-safety/runtime.ts': 'c3fe04c044cfcc7243df5a086d4b8efb42f7ffb8794e52c193aeeb75d0d15f7c',
-  'resources/functions/drone/mapping/runtime.ts': '82ffe321eb6d525ea2b3a7661707a6d1291ebd4a17dd673d69d240d74b0caaba'
+  'resources/functions/drone/mapping/runtime.ts': '443313360af7215d9fa0315d5d0a426f26161d4ea171c3ef6b593cdcda655c07',
+  'resources/functions/drone/mapping/capture-limits.ts': 'e8c7e7b380136fbd3da5228d87ce4f6240dc0340129cce32d3cff485943ee26a',
+  'resources/functions/drone/mapping/camera.ts': '0bf5592c5a2c60cf83259ef530f09b7f48ab1df0c37ed1e5219d99e3bd48e93d',
+  'resources/functions/drone/mapping/mission-budget.ts': 'e7b659bd115832ae055520e56e14b6a1d882ebe222e999545548ff90eeefea13',
 } as const
 for (const [path, expected] of Object.entries(qualifiedSources)) assert.equal(hash(path), expected, `Requalify changed source: ${path}`)
 const text = 'a'.repeat(256)
-const count = 256
+assert.equal(surveyCaptureLimit, 256, 'Requalify capture count, ID width and managed derivative budget')
+const count = surveyCaptureLimit
 const fileCount = 3 * count + 2
 const maximum = Number.MAX_SAFE_INTEGER
 const upperManifest = {
@@ -57,6 +62,11 @@ const models = ['scaled', 'direct'] as const
 for (const model of models) {
   const run = simulatePublicSafety({ seconds: 10 }, model)
   const data = await renderPublicSafetyDataset(run)
+  assert(run.survey.captures.length <= count)
+  assert.equal(run.captures.length, run.survey.captures.length)
+  assert.equal(data.files.length, 3 * run.captures.length + 2)
+  for (const [index, frame] of run.survey.captures.entries())
+    assert.equal(frame.id, `photo-${String(index + 1).padStart(4, '0')}`)
   const { canonical } = replayPublicSafetyRecording(run)
   assert.equal(Buffer.byteLength(canonical) <= publicSafetyEvidenceLimits.recordingBytes, true)
   assert(data.files.find(file => file.path === 'recording.json')?.contents === canonical + '\n', 'Managed recording must contain exactly the replay-matched canonical bytes and one LF')
