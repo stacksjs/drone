@@ -1,44 +1,19 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSerialStream } from '../resources/functions/drone/drivers/serial-stream'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { defaultLimits } from '../resources/functions/drone/safety'
+import { buildVirt } from './homeos-virt'
 
-const compiler = process.env.HOME_COMPILER, zig = process.env.ZIG ?? 'zig'
-assert(compiler && process.argv[2], 'Set HOME_COMPILER and supply the HomeOS checkout')
-const os = resolve(process.argv[2])
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
-const elf = join(work, 'kernel.elf')
 
-function run(tool: string, ...args: string[]) {
-  const child = spawnSync(tool, args, { cwd: os, timeout: 60000, stdio: 'inherit' })
-  if (child.error) throw child.error
-  assert.equal(child.status, 0, tool)
-}
-function build() {
-  const objects: string[] = []
-  for (const relative of ['arch/arm64/boot.s', 'virt_heartbeat.home', 'arch/arm64/arm64.home']) {
-    let source = join(os, 'kernel/src', relative)
-    const object = join(work, objects.length + '.o')
-    if (relative.endsWith('.home')) {
-      const assembly = object + '.s'
-      run(compiler!, 'build', source, '--kernel', '--target=aarch64-freestanding', '-o', assembly)
-      assert.doesNotMatch(readFileSync(assembly, 'utf8'), /# (ERROR|unsupported)/)
-      source = assembly
-    }
-    run(zig, 'cc', '-c', '-x', 'assembler', '-target', 'aarch64-freestanding', source, '-o', object)
-    objects.push(object)
-  }
-  run(zig, 'ld.lld', '-T', 'kernel/linker-virt.ld', '-o', elf, ...objects)
-}
-
-async function probe(mode: 'silence' | 'identity' | 'partial') {
+async function probe(elf: string, mode: 'silence' | 'identity' | 'partial') {
   const file = join(work, mode)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=62500000', '-m', '128M',
@@ -250,10 +225,10 @@ async function probe(mode: 'silence' | 'identity' | 'partial') {
   }
 }
 try {
-  build()
-  await probe('silence')
-  await probe('identity')
-  await probe('partial')
+  const elf = buildVirt(work, 'virt_heartbeat.home')
+  await probe(elf, 'silence')
+  await probe(elf, 'identity')
+  await probe(elf, 'partial')
   console.log('PASS QEMU virt HomeOS heartbeat fixture, zero transmitted bytes')
 }
 finally { rmSync(work, { recursive: true, force: true }) }

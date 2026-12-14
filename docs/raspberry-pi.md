@@ -183,6 +183,36 @@ emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and the native app interface.
 
+## Check Pi 5 board identity in a HomeOS guest
+
+Use [HomeOS 5508a38](https://github.com/home-lang/home-os/commit/5508a3890776b2ab1837ed2349620c59b5dc742e)
+and the Home compiler, Zig and QEMU versions above. From the Drone
+checkout, fetch the three pinned Raspberry Pi firmware trees into a new
+private directory. A verified directory can be reused for offline tests.
+
+```sh
+os=/path/to/home-os
+trees=$(mktemp -d)
+"$os/scripts/pi/fetch-firmware-dtb.sh" "$trees"
+HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
+  bun scripts/qualify-homeos-dtb.ts "$os" "$trees"
+```
+
+The harness verifies the SHA-256 pins, then supplies each blob and
+its independent byte count to a QEMU virt guest. The Home reader uses
+the [flattened device tree layout](https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html)
+with version 17, ordered blocks, up to 2 MiB of accessible memory and
+at most 64 nested nodes. The pinned files report model `Raspberry Pi 5`.
+The guest checks that the first two root compatible strings are
+`raspberrypi,5-model-b` and `brcm,bcm2712`. The host checks the actual
+property addresses and contents. Other tests cover QEMU's own tree,
+changed board and SoC identifiers, truncated buffers and invalid tokens.
+
+This fixture uses host-loaded memory. It cannot establish the physical
+firmware handoff, device addresses, installed memory or board authenticity.
+The boot path still needs the [HomeOS device tree integration](https://github.com/home-lang/home-os/issues/59)
+and the Pi hardware gate.
+
 ## Optional flight-controller telemetry
 
 Use this path when you want receive-only telemetry from an independent flight

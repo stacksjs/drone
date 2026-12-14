@@ -18,6 +18,7 @@
     "../scripts/build-runtime-cli.ts",
     "../scripts/qualify-farm-browser.ts",
     "../scripts/qualify-homeos-heartbeat.ts",
+    "../scripts/qualify-homeos-dtb.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/qualify-arducopter.ts",
     "../scripts/replay-survey-camera.ts",
