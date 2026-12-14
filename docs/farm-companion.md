@@ -8,36 +8,35 @@ include the Stacks web application, camera acquisition tools or board firmware.
 
 ## Install under your account
 
-Use a trusted, private account on the disconnected bench. Compare the archive SHA-256
-with the digest supplied independently by the builder before extracting or executing
-anything. A checksum stored beside an archive cannot authenticate its publisher.
-The build commit is a declaration. This is an unsigned transfer for testing, outside
-the flight runtime update and trust system.
+Use a trusted private account on disconnected 64-bit Linux ARM64 with
+glibc, a POSIX shell, GNU coreutils, tar, gzip and cmp. Copy the matching
+`.sh` installer and `.tar.gz` archive into one private folder. Keep their
+original names. Obtain the installer SHA-256 from the builder through
+a trusted separate channel. Comparing against a checksum received alongside
+the installer cannot authenticate the publisher. This unsigned transfer
+is for testing outside the flight runtime update and trust system.
 
-From the directory containing the archive, substitute its actual filename and the
-independently obtained expected digest. Use a new directory for each build.
+In that folder set the exact installer filename and independently supplied
+digest. The second command runs only if the installer checksum matches.
 
 ```sh
-set -eu
-umask 077
-test "$(uname -s)" = Linux
-test "$(uname -m)" = aarch64
-test "$(id -u)" != 0
-archive='REPLACE_WITH_ARCHIVE_NAME.tar.gz'
-expected='REPLACE_WITH_TRUSTED_SHA256'
-printf '%s  %s\n' "$expected" "$archive" | sha256sum --strict -c -
-install_dir=$(mktemp -d "$HOME/drone-bench.XXXXXXXX")
-tar -xzf "$archive" -C "$install_dir"
-cd "$install_dir/${archive%.tar.gz}"
-sha256sum --strict -c SHA256SUMS
-./drone farming:bench examples "$install_dir/trial"
-printf 'Installed in %s\n' "$PWD"
+installer='REPLACE_WITH_INSTALLER_NAME.sh'
+expected='REPLACE_WITH_INSTALLER_SHA256'
+printf '%s  %s\n' "$expected" "$installer" | sha256sum --strict -c - &&
+  /bin/sh "./$installer"
 ```
 
-The directory is the installation. Keep it intact. Nothing edits PATH or boot settings.
-Run the command again with another unused trial directory. The CLI refuses to replace
-existing results. A failed trial may leave a partial directory. Use only a successful
-exit and a matching receipt as evidence.
+The installer uses a new private directory under your home directory each
+time. It verifies a private copy of the archive against the embedded digest
+before extraction, checks all packaged files, runs the synthetic bench and
+compares its output with the saved receipt. Only use the result after a zero
+exit and the final installation path. An interrupted or failed attempt can
+leave a partial directory. No boot settings, system packages or PATH settings
+are changed on your account.
+
+Change into the printed installation directory for later commands. The
+`trial` folder and `result.json` sit one level above it. In the examples
+below set `install_dir=$(dirname "$PWD")` while inside that directory.
 
 ## Inspect the trial
 

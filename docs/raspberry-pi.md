@@ -18,8 +18,9 @@ bun scripts/package-farm-companion.ts "$(git rev-parse HEAD)" "$build_dir/qualif
 
 The builder checks the executable against the qualification receipt, packages
 an explicit file list, extracts it outside the repository and verifies the installed
-CLI on synthetic examples before copying out the archive. Transfer only the archive
-to the Pi. Supply its printed SHA-256 independently. No deployment, autostart,
+CLI on synthetic examples through the generated installer. It also tests a
+damaged transfer. Copy the matching `.sh` and `.tar.gz` to the Pi and
+supply the printed `installerSha256` independently. No deployment, autostart,
 web server, camera installation or hardware access occurs. CI rehearses this
 on Ubuntu ARM64. The source installation remains necessary for the web interface.
 

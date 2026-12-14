@@ -1,7 +1,8 @@
+import { farmInstaller } from './farm-installer'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -59,23 +60,52 @@ try {
   writeFileSync(join(folder, 'SHA256SUMS'), sums, { mode: 0o600 })
   const filename = label + '.tar.gz', archive = join(scratch, filename)
   run('tar', ['--sort=name', '--format=ustar', '--mtime=@0', '--owner=0', '--group=0', '--numeric-owner', '-czf', archive, label], scratch)
-  const unpack = join(scratch, 'unpacked')
-  mkdirSync(unpack)
-  run('tar', ['-xzf', archive], unpack)
-  const installed = join(unpack, label)
+  const archiveSha256 = sha(archive)
+  const installerName = label + '.sh', installer = join(scratch, installerName)
+  writeFileSync(installer, farmInstaller(label, archiveSha256), { flag: 'wx', mode: 0o600 })
+  const home = join(scratch, 'operator home')
+  mkdirSync(home, { mode: 0o700 })
+  function launchInstaller(path: string) {
+    const installation = spawnSync('/bin/sh', [path], {
+      cwd: home, env: { HOME: home }, encoding: 'utf8', timeout: 180000, maxBuffer: 1024 * 1024,
+    })
+    if (installation.error) throw installation.error
+    return installation
+  }
+  const install = launchInstaller(installer)
+  assert.equal(install.status, 0, install.stderr)
+  const roots = readdirSync(home).filter(name => /^drone-bench\.[A-Za-z0-9]{8}$/.test(name))
+  assert.equal(roots.length, 1)
+  const root = join(home, roots[0]!)
+  const installed = join(root, label)
+  assert.equal(lstatSync(root).mode & 0o777, 0o700)
+  assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
-  const test = join(scratch, 'test')
-  const result = run(join(installed, 'drone'), ['farming:bench', join(installed, 'examples'), test], unpack)
-  assert.equal(result, readFileSync(join(test, 'receipt.json'), 'utf8'))
+  const result = install.stdout
+  assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
+  const damaged = join(scratch, 'damaged transfer')
+  mkdirSync(damaged)
+  copyFileSync(installer, join(damaged, installerName))
+  writeFileSync(join(damaged, filename), 'truncated')
+  const rejected = launchInstaller(join(damaged, installerName))
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr, /Archive checksum mismatch/)
+  assert.equal(rejected.stdout, '')
+  const failed = readdirSync(home).filter(name => name.startsWith('drone-bench.') && name !== roots[0])
+  assert.equal(failed.length, 1)
+  assert.deepEqual(readdirSync(join(home, failed[0]!)), ['package.tar.gz'])
+  assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const bench = JSON.parse(result)
   assert(bench.kind === 'offline-farm-bench-v1' && bench.platform === 'linux' && bench.arch === 'arm64'
     && bench.standalone === true && bench.synthetic === true && bench.hardwareVerified === false && bench.physicalFlightEnabled === false
     && bench.executableSha256 === build.executableSha256 && bench.datasetSha256 === qualification.compiled.dataset)
-  const archiveSha256 = sha(archive)
   mkdirSync(output, { mode: 0o700 })
   copyFileSync(archive, join(output, filename))
   assert.equal(sha(join(output, filename)), archiveSha256)
   writeFileSync(join(output, filename + '.sha256'), archiveSha256 + '  ' + filename + '\n', { flag: 'wx', mode: 0o600 })
-  console.log(JSON.stringify({ filename, archiveSha256, build, bench }))
+  copyFileSync(installer, join(output, installerName))
+  const installerSha256 = sha(installer)
+  assert.equal(sha(join(output, installerName)), installerSha256)
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
