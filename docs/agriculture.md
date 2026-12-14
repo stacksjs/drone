@@ -360,14 +360,38 @@ what happened where the earlier patch was.
 
 ```sh
 review_dir=$(mktemp -d)
-./buddy farming:canopy examples/canopy/before.json > "$review_dir/points.json"
-./buddy farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json > "$review_dir/follow-up.json"
+./buddy farming:canopy examples/canopy/before.json --walk "$review_dir/first" > "$review_dir/points.json"
+./buddy farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json --walk "$review_dir/repeat" > "$review_dir/follow-up.json"
 ```
 
 The second command exits 2. Inspect `repeat.maintenance.sites`. At peak 1,
 the operator reported clearing a blockage. The index fell from 0.963 to
 0.500. At peak 3, the reported leak is still pending and the change interval
 includes zero. Neither result confirms a cause or a successful repair.
+
+Open a copy of `first/sites.geojson` in an offline GIS and label points
+by `id`. Verify the declared zone and position against surveyed landmarks.
+The example is synthetic. Each location is a measured thermal cell's
+centre, with the original UTM coordinates, registration bound, exposure
+time and patch area in the properties. Check probe references first
+where `review` is `check-references`. Keep the files private.
+
+For a real visit, copy `first/checks.template.json` outside the export
+directory. Keep its visit digest, evidence class and peak indices unchanged.
+Replace every null with actual observations. Measure the probe position
+independently. Remove unchecked rows and keep the remaining list, even
+if empty. Use this copy for `--maintenance` on the next visit. An
+unfinished row fails validation. Save the original survey, completed
+form and returned manifest digest together.
+
+When maintenance records are supplied, `repeat/sites.geojson` includes
+the earlier sites alongside current peaks. Filter by `phase` to see
+overlapping points. Earlier records retain their review status even
+when there is no current reading. Only current peaks get a fresh form.
+With no points to export, `walk` is null and no directory is written.
+The export accepts up to 10,000 combined points on a WGS84 UTM grid
+and requires a new directory. A planned cell centre alone cannot
+establish where to water.
 
 Use the [fictional checks](../examples/canopy/maintenance.json) as a format
 example. Supply one UTF-8 JSON document up to 4 MiB with version 1, matching

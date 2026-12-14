@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { analyzeCanopy } from '../../resources/functions/drone/agriculture/canopy'
 import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-map'
+import { writeCanopyWalk } from '../../resources/functions/drone/agriculture/canopy-walk'
 
 const first = 'examples/canopy/visit-1.json', second = 'examples/canopy/visit-2.json'
 const prior = readFileSync(first, 'utf8'), current = readFileSync(second, 'utf8')
@@ -243,4 +244,59 @@ test('Buddy refuses an unbound maintenance file before writing a map', () => {
     expect(existsSync(path)).toBe(false)
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('walk keeps earlier sites when a peak disappears, separates coincident visits and requires measured checks', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'canopy-walk-'))
+  try {
+    const folder = join(root, 'follow')
+    const report = reviewService(maintenance)
+    const receipt = await writeCanopyWalk(folder, report)
+    expect(receipt).toMatchObject({ currentPoints: 1, previousSites: 2, maintenanceSha256: digest(Buffer.from(maintenance)), repairVerified: false })
+    const read = (name: string) => readFileSync(join(folder, name))
+    expect(digest(read('manifest.json'))).toBe(receipt!.manifestSha256)
+    for (const entry of JSON.parse(read('manifest.json').toString()).files) {
+      expect(digest(read(entry.path))).toBe(entry.sha256)
+      expect(statSync(join(folder, entry.path)).mode & 0o777).toBe(0o600)
+    }
+    const sites = JSON.parse(read('sites.geojson').toString()).features
+    expect(sites).toHaveLength(3)
+    expect(sites[0].properties).toMatchObject({ id: 'current-3', review: 'inspect', trend: null, sourceSha256: report.visit.sourceSha256 })
+    expect(sites[1].properties).toMatchObject({ id: 'previous-1', review: 'review-with-grower', trend: 'lower', eastM: 500003, northM: 4100005 })
+    expect(sites[2].properties).toMatchObject({ id: 'previous-3', review: 'repair-pending', trend: 'unresolved', sourceSha256: report.repeat!.previous.sourceSha256 })
+    expect(sites[0].geometry).toEqual(sites[2].geometry)
+    const template = JSON.parse(read('checks.template.json').toString())
+    expect(template.previousSha256).toBe(report.visit.sourceSha256)
+    expect(template.checks).toHaveLength(1)
+    expect(template.checks[0]).toMatchObject({ peakIndex: 3, eastM: null, northM: null, soilWaterFraction: null, finding: null, action: null })
+    await expect(writeCanopyWalk(folder, report)).rejects.toThrow()
+    await writeCanopyWalk(join(root, 'before'), analyzeCanopy(beforeService))
+    expect(() => reviewService(readFileSync(join(root, 'before/checks.template.json'), 'utf8'))).toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('walk preserves unsupported visits and outside references without fabricating field positions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'canopy-missing-'))
+  try {
+    const empty = join(root, 'empty')
+    const windy = afterService.replace('"windMps": 2', '"windMps": 5')
+    expect(await writeCanopyWalk(empty, analyzeCanopy(windy))).toBeNull()
+    expect(existsSync(empty)).toBe(false)
+    const later = join(root, 'later')
+    const receipt = await writeCanopyWalk(later, reviewService(maintenance, windy))
+    expect(receipt).toMatchObject({ status: 'unavailable', currentPoints: 0, previousSites: 2 })
+    expect(existsSync(join(later, 'checks.template.json'))).toBe(false)
+    const previous = JSON.parse(readFileSync(join(later, 'sites.geojson'), 'utf8')).features
+    expect(previous[0].properties).toMatchObject({ phase: 'previous', trend: 'unavailable', review: 'repeat-measurement' })
+    const outside = join(root, 'outside')
+    await writeCanopyWalk(outside, analyzeCanopy(current))
+    const sites = JSON.parse(readFileSync(join(outside, 'sites.geojson'), 'utf8')).features
+    expect(sites[0].properties).toMatchObject({ outsideReferences: true, review: 'check-references' })
+    const local = JSON.parse(beforeService)
+    Object.assign(local.grid.reference.horizontalCrs, { kind: 'engineering', id: 'LOCAL:plot' })
+    await expect(writeCanopyWalk(empty, analyzeCanopy(JSON.stringify(local)))).rejects.toThrow()
+    expect(existsSync(empty)).toBe(false)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
 })

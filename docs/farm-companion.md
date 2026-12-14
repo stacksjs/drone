@@ -83,8 +83,17 @@ out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"
 ./drone farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 "$out/fence" || test "$?" = 2
 ./drone farming:canopy examples/canopy/visit-2.json --previous examples/canopy/visit-1.json --map "$out/canopy.svg" > "$out/canopy.json" || test "$?" = 2
-./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json > "$out/follow-up.json" || test "$?" = 2
+./drone farming:canopy examples/canopy/before.json --walk "$out/first" > "$out/first.json"
+./drone farming:canopy examples/canopy/after.json --previous examples/canopy/before.json --maintenance examples/canopy/maintenance.json --walk "$out/repeat" > "$out/follow-up.json" || test "$?" = 2
 ```
+
+Open copies of `first/sites.geojson` and `repeat/sites.geojson` in an
+offline GIS. Filter by `phase` to see earlier checks at the same position
+as a new peak. Compare `first/checks.template.json` with the fictional
+completed `examples/canopy/maintenance.json`. Keep measured probe positions
+and readings separate from planned locations. Follow the
+[field procedure](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#follow-up-a-reported-irrigation-fault)
+for a new survey.
 
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).

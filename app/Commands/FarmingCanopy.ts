@@ -4,6 +4,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { analyzeCanopy, canopyByteLimit } from '../../resources/functions/drone/agriculture/canopy'
 import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-map'
+import { writeCanopyWalk } from '../../resources/functions/drone/agriculture/canopy-walk'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
 export default defineCommand({
@@ -13,6 +14,7 @@ export default defineCommand({
     '--previous <path>': 'Earlier registered visit for a cell-by-cell comparison',
     '--maintenance <path>': 'Ground checks at previous inspection points between the two visits',
     '--map <path>': 'Unused destination for a private SVG inspection map',
+    '--walk <directory>': 'New private directory for UTM inspection sites and a blank maintenance form',
   },
   async handle(options, visit) {
     try {
@@ -26,7 +28,8 @@ export default defineCommand({
         finally { await file.close() }
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
-      await printAsync(JSON.stringify({ ...report, mapSha256 }))
+      const walk = options.walk === undefined ? undefined : await writeCanopyWalk(options.walk, report)
+      await printAsync(JSON.stringify({ ...report, mapSha256, walk }))
       process.exitCode = report.status === 'computed' ? 0 : 2
     }
     catch {

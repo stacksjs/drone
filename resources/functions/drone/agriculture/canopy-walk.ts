@@ -1,0 +1,66 @@
+import { createHash } from 'node:crypto'
+import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { utmPoint } from '../mapping/utm'
+import type { analyzeCanopy } from './canopy'
+import { canopyByteLimit } from './canopy'
+
+type Report = ReturnType<typeof analyzeCanopy>
+const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+
+// An old repair site and a new thermal peak may share a location. Preserve
+// both identities and never attach a ground observation to a later peak.
+export async function writeCanopyWalk(directory: string, report: Report) {
+  const { visit, inspectionPoints, repeat } = report
+  const { horizontalCrs } = visit.grid.reference
+  const follow = repeat?.maintenance
+  const previousSites = follow?.sites ?? []
+  if (!inspectionPoints.length && !previousSites.length) return null
+  if (horizontalCrs.kind !== 'wgs84-utm' || inspectionPoints.length + previousSites.length > 10000) throw new RangeError('Unsupported field walk')
+
+  function feature(point: Report['inspectionPoints'][number], source: Report['visit'], phase: 'current' | 'previous',
+    outsideReferences: boolean, review: string, trend: string | null) {
+    const { peakIndex, label, areaM2, eastM, northM } = point
+    const id = phase + '-' + peakIndex
+    return {
+      type: 'Feature', id, geometry: { type: 'Point', coordinates: utmPoint(horizontalCrs.id, eastM, northM) },
+      properties: {
+        id, phase, peakIndex, label, areaM2, eastM, northM, utmCrs: horizontalCrs.id,
+        visitId: source.visitId, capturedAtMs: source.capturedAtMs, evidence: source.evidence, sourceSha256: source.sourceSha256,
+        cellSizeM: source.grid.cellSizeM, registrationBoundM: source.positionBoundM, outsideReferences, review, trend,
+      },
+    }
+  }
+  const features = inspectionPoints.map(point => {
+    const outside = report.cells[point.peakIndex]!.outsideReferences
+    return feature(point, visit, 'current', outside, outside ? 'check-references' : 'inspect', null)
+  })
+  if (repeat && follow) {
+    for (const site of follow.sites) {
+      features.push(feature(site, repeat.previous, 'previous', site.prior.outsideReferences, site.review, site.trend))
+    }
+  }
+  const locations = JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
+  const entries = [{ path: 'sites.geojson', contents: locations }]
+  if (inspectionPoints.length) {
+    // Planned cell centres are not observations. Require every measured field
+    // to be filled explicitly, or the row to be removed as unchecked.
+    const checks = inspectionPoints.map(({ peakIndex }) => ({
+      id: 'current-' + peakIndex, peakIndex, eastM: null, northM: null, positionBoundM: null,
+      checkedAtMs: null, clockBoundMs: null, probeId: null, soilWaterFraction: null,
+      boundFraction: null, finding: null, action: null,
+    }))
+    const template = JSON.stringify({ version: 1, evidence: visit.evidence, previousSha256: visit.sourceSha256, checks }, null, 2) + '\n'
+    if (Buffer.byteLength(template) > canopyByteLimit) throw new RangeError('Field walk template exceeds maintenance limit')
+    entries.push({ path: 'checks.template.json', contents: template })
+  }
+  const receipt = {
+    kind: 'canopy-field-walk-v1', evidence: visit.evidence, status: report.status, visitSha256: visit.sourceSha256,
+    previousSha256: repeat?.previous.sourceSha256 ?? null, maintenanceSha256: follow?.sourceSha256 ?? null,
+    currentPoints: inspectionPoints.length, previousSites: previousSites.length,
+    irrigationNeedVerified: false, prescriptionCreated: false, repairVerified: false,
+  }
+  const files = entries.map(entry => ({ path: entry.path, bytes: Buffer.byteLength(entry.contents), sha256: digest(entry.contents) }))
+  const manifest = JSON.stringify({ ...receipt, files }) + '\n'
+  await writeCompletedArtifact(directory, entries, manifest)
+  return { ...receipt, manifestSha256: digest(manifest) }
+}
