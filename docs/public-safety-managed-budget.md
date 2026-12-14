@@ -85,3 +85,19 @@ they do not establish the bound above. Future encoder, runtime or profile change
 re-establish the proof or qualify a reachable managed boundary before updating the
 script's assertions. The production byte guard continues to enforce its declared cap.
 No hardware, power-loss or blocking-time guarantee follows.
+
+## Survey exposure integration
+
+[33d7886](https://github.com/stacksjs/drone/commit/33d7886) adds an optional
+version 2 survey renderer. The public-safety runtime provides its own
+camera factory. The survey runtime rejects a readout setting with a custom
+camera factory, and the managed replay keeps version 1. The qualification
+checks the version and absence of readout fields on the survey and its
+captures. The image count ceiling, identifier format, numeric joins,
+canonical encoding and PNG writer are unchanged.
+
+On Bun 1.4.4 on macOS ARM64, nominal 10 and 100 second recordings under
+both distance models matched the preceding revision f2e09d1 by SHA-256
+for all 206 files and four manifests. Independent of those samples, the
+source and compression bounds still give 618,273 bytes for the manifest
+and 26,995,930 bytes total.
