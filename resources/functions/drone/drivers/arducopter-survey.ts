@@ -77,3 +77,11 @@ export function syntheticSurveyLane() {
     throw new Error('Missing synthetic centre transect')
   return { ...lane, speedMps: config.speedMps }
 }
+
+/** Twelve independent simulator starts. Each visits two adjacent lanes in the fixed planner order. */
+export function syntheticSurveyPair(pair: number) {
+  const { config, lanes } = syntheticFarmPlan().survey
+  if (!Number.isInteger(pair) || pair < 1 || pair > 12 || lanes.length !== 24)
+    throw new Error('Invalid synthetic survey pair')
+  return lanes.slice(2 * pair - 2, 2 * pair).map(lane => ({ ...lane, speedMps: config.speedMps }))
+}

@@ -83,6 +83,49 @@ the test. The simulator must disarm automatically near the origin.
 An [offline camera replay](mapping.md#replay-a-synthetic-camera-on-a-recorded-simulator-lane) uses the retained position frames. These positions measure simulated tracking only. The run captures no images
 and does not execute the uploaded mission or demonstrate physical control.
 
+## Guided crosshatch campaign
+
+The [fixed two-parcel survey](mapping.md#verify-a-farm-survey-transfer-in-arducopter-sitl)
+also has a 12-run qualification. Each fresh simulator takes exactly two
+adjacent lanes from the original planner order, approaches the first,
+flies both with a connector, returns to the local origin, lands and
+disarms automatically. The first nine lanes run north/south for 40 m.
+The remaining fifteen run east/west for 24 m. The two-lane test has a
+24 m radial bound around the synthetic home and rejects a reported
+battery below 30%. The single-lane test retains its 18 m bound. Both
+require absolute local down below 15 m. These constraints apply only
+inside the isolated test. The owned runtime envelope stays unchanged.
+
+Use the pinned inputs and disposable container above. Run sequentially
+to avoid competing for simulator CPU time. Each command writes a new
+report. A failed process stops the campaign.
+
+```sh
+set -eu
+results=$(mktemp -d)
+for pair in 1 2 3 4 5 6 7 8 9 10 11 12
+do
+  COPYFILE_DISABLE=1 tar --no-xattrs -cf - resources/functions/drone scripts/qualify-arducopter.ts -C "$inputs" arducopter copter.parm |
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 440 bun scripts/qualify-arducopter.ts "--survey-pair=$1"' sh "$pair" > "$results/pair-$pair.json"
+done
+bun scripts/replay-survey-camera.ts "$results/map" --crosshatch "$results"
+```
+
+During the first batch, 12 processes shared six Linux VM CPUs.
+Pairs 2, 3, 8 and 9 stopped on stale telemetry. Pair 2 had completed
+its first lane. No partial trace from these runs entered the dataset.
+CPU saturation was observed, though the exact cause of each delay
+was not isolated. The one-second freshness limit stayed in effect.
+The observer now uses the midpoint of the two endpoints on the lateral
+axis to avoid trigonometric roundoff at the exact one-metre threshold.
+All retained samples are checked again using that calculation.
+
+The offline verifier requires the pinned simulator and defaults, ordered
+lane identities, fresh telemetry samples, the original lane endpoints,
+clock and frame ordering within each run, landing near home, reserve and
+disarm. The combined JSON is unsigned. It supports repeatable offline
+analysis and cannot authenticate the machine that produced it.
+
 ## Native Stacks tooling
 
 ```sh
@@ -310,7 +353,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP and single Guided lane above. Accepted resume, full mission execution and PX4 firmware remain open. |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. Accepted resume, full mission execution and PX4 firmware remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | COMMAND_INT, remote command cancellation and command-specific state checks | Deferred under #7 |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |

@@ -9,7 +9,7 @@ interface Gap { parcel: string, south: number, west: number, north: number, east
 
 /** Fixed synthetic survey only. Adjacent missing runs of equal width merge within a parcel. */
 export function mapSurveyReplay(images: ReturnType<typeof replaySurveyCamera>['images']) {
-  const { config } = syntheticFarmPlan()
+  const { config, survey } = syntheticFarmPlan()
   const { calibration, heldOut, origin, boundary, terrain, holes } = config.survey
   const camera = createCalibratedCamera(calibration, heldOut)
   const [south, west, north, east] = volumeBounds(boundary)
@@ -23,9 +23,13 @@ export function mapSurveyReplay(images: ReturnType<typeof replaySurveyCamera>['i
       throw new Error('Invalid replay image')
     seen.add(image.sequence)
   }
+  const headings = new Map(survey.lanes.map(lane => [lane.id, lane.headingDeg]))
+  const ns = images.filter(image => headings.get(image.reference) === 0)
+  const ew = images.filter(image => headings.get(image.reference) === 90)
+  if (ns.length + ew.length !== images.length) throw new Error('Unknown replay lane')
   const rgba = new Uint8Array(width * height * 4)
   const rows = ['row,column,views,sequence,pixelX,pixelY']
-  const parcels = config.parcels.map(({ id, boundsM }) => ({ id, boundsM, coveredM2: 0, multipleViewsM2: 0, missingM2: 0 }))
+  const parcels = config.parcels.map(({ id, boundsM }) => ({ id, boundsM, coveredM2: 0, multipleViewsM2: 0, bothAxesM2: 0, missingM2: 0 }))
   const gaps: Gap[] = []
   const adjacent = new Map<string, Gap>()
   for (let row = 0; row < height; row++) {
@@ -39,7 +43,12 @@ export function mapSurveyReplay(images: ReturnType<typeof replaySurveyCamera>['i
       })
       if (matching.length !== 1) throw new Error('Ambiguous replay parcel')
       const parcel = matching[0]!
-      const { selected, count } = nearestView(camera, images, [n, e, 0], output.width, output.height)
+      const vertical = nearestView(camera, ns, [n, e, 0], output.width, output.height)
+      const horizontal = nearestView(camera, ew, [n, e, 0], output.width, output.height)
+      const count = vertical.count + horizontal.count
+      if (vertical.count && horizontal.count) parcel.bothAxesM2 += pitchM ** 2
+      const selected = !vertical.selected || (horizontal.selected && horizontal.selected.distanceM < vertical.selected.distanceM)
+        ? horizontal.selected : vertical.selected
       if (selected) {
         const { view, pixel: [x, y] } = selected
         const offset = (y * output.width + x) * 4

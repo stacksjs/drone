@@ -5,7 +5,7 @@ track a selected person with a Pi AI Camera, and use ArduPilot or PX4 as optiona
 we implement our own runtime, estimation, controls and mission engine.
 
 **Status: experimental, simulation and bench development. Physical flight commands are disabled.**
-The MAVLink command adapters are for local ArduCopter/PX4 quadcopter SITL only. ArduCopter 4.7.3 completed [one simulated survey lane](docs/sitl.md) from takeoff through landing. Full survey execution, camera coverage and hardware flight remain unverified.
+The MAVLink command adapters are for local ArduCopter/PX4 quadcopter SITL only. ArduCopter 4.7.3 completed [24 simulated lanes in 12 separate flights](docs/mapping.md#replay-all-24-simulated-lanes). Uploaded mission execution, physical camera coverage and hardware flight remain unverified.
 
 Start with the [documentation guide](docs/index.md) for setup, workflow guides, implementation
 status and the dependency roadmap. Buddy serves the documentation at `/docs`.

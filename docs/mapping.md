@@ -154,6 +154,37 @@ coverage, crop health, ground accuracy or a reconstructed orthomosaic.
 The local world file has no projected EPSG code. Do not assign the PNG
 a latitude/longitude coordinate system or navigate to the synthetic gaps.
 
+## Replay all 24 simulated lanes
+
+```sh
+bun scripts/replay-survey-camera.ts /tmp/new-crosshatch --crosshatch
+```
+
+The [Guided campaign](driver-protocols.md#guided-crosshatch-campaign)
+uses twelve independent simulator starts. The [retained traces](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-crosshatch.json)
+cover 720 m of imaging lanes, excluding connectors, climbs and returns.
+The simulator captured no pictures. The offline camera uses recorded
+positions and assumes a level body aligned with north throughout.
+
+Use `pair` and `frame` together to look up a position. The model clock
+restarts on each lane. Each image has a lane-scoped session and
+`shutterSequence`. The dataset-wide `sequence` links each source row to
+the manifest. The map includes `bothAxesM2` for grid centres with a
+projected view from at least one north/south lane and one east/west lane.
+This describes the flight tracks. It does not measure camera heading.
+
+The retained run has 6225 position samples. All 15,360 grid centres
+have modeled views along both axes. Replay produces 327 synthetic PNGs.
+The nine 40 m lanes each yield 18 images instead of the 19 predicted at
+ideal spacing. The fifteen 24 m lanes each yield the predicted 11.
+The model can trigger only on available frames. Small delays after a
+spacing threshold accumulate along a lane.
+
+The twelve starts do not test the two-flight endurance estimate. No
+uploaded mission was executed. Simulated coverage does not measure real
+terrain, blur, camera synchronization, reconstruction quality or farm
+outcomes.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,

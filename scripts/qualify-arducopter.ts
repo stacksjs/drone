@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArduPilotDriver } from '../resources/functions/drone/drivers'
-import { syntheticSurveyItems, syntheticSurveyLane, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticSurveyItems, syntheticSurveyLane, syntheticSurveyPair, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
 import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-pass'
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
@@ -16,7 +16,8 @@ assert.equal(process.platform, 'linux')
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pass'
-assert(process.argv.length === 2 || surveyPass)
+const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(process.argv[2]!) : null
+assert(process.argv.length === 2 || surveyPass || pair)
 const root = mkdtempSync('/tmp/copter-')
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
@@ -77,15 +78,18 @@ async function run() {
       const withinFreshnessBudget = Math.max(cadence.heartbeat.maxGapMs, cadence.localPosition.maxGapMs,
         cadence.systemStatus.maxGapMs) <= defaultLimits.maxTelemetryAgeMs
       assert(withinFreshnessBudget, JSON.stringify(cadence))
-      if (surveyPass) {
+      if (surveyPass || pair) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
-        const lane = syntheticSurveyLane()
+        const lanes = pair ? syntheticSurveyPair(Number(pair[1])) : [syntheticSurveyLane()]
+        let minimumBatteryPercent = 100
         const current = () => {
           const t = adapter.read()
           assert(t && t.positionHealthy && !p.faulted && t.batteryPercent >= defaultLimits.minBatteryPercent)
+          minimumBatteryPercent = Math.min(minimumBatteryPercent, t.batteryPercent)
+          if (pair) assert(minimumBatteryPercent >= 30, 'Campaign battery reserve')
           const age = performance.now() - t.receivedAtMs
-          assert(age >= 0 && age <= defaultLimits.maxTelemetryAgeMs, 'Stale SITL telemetry')
-          assert(Math.hypot(t.position.north, t.position.east) < 18 && Math.abs(t.position.down) < 15)
+          assert(age >= 0 && age <= defaultLimits.maxTelemetryAgeMs, 'Stale SITL telemetry at ' + age + ' ms, window ' + JSON.stringify(adapter.telemetryWindow()))
+          assert(Math.hypot(t.position.north, t.position.east) < (pair ? 24 : 18) && Math.abs(t.position.down) < 15)
           return t
         }
         assert(!current().armed)
@@ -103,44 +107,52 @@ async function run() {
         }
         await waitFor(() => Math.abs(flying().position.down + 12) < 0.3, 25000, 'Takeoff incomplete')
         console.error('SITL airborne')
-        const track = observeSurveyPass()
-        async function leg(goal: number[], speed: number, deadline: number, surveying = false) {
+        async function leg(goal: number[], speed: number, deadline: number, track?: ReturnType<typeof observeSurveyPass>) {
+          const origin = flying().position
+          const dn = goal[0]! - origin.north, de = goal[1]! - origin.east
+          const length = Math.hypot(dn, de)
+          assert(length > 1)
           const start = performance.now()
-          let stable = 0, iterations = 0, lastFrame = -1, maxNorthM = 0, maxAltitudeErrorM = 0
+          let stable = 0, iterations = 0, lastFrame = -1, maxCrossTrackM = 0, maxAltitudeErrorM = 0
           while (performance.now() - start < deadline) {
             const t = flying()
             const { north, east, down } = t.position
             const n = goal[0]! - north, e = goal[1]! - east, d = goal[2]! - down
             const range = Math.hypot(n, e)
             const scale = Math.min(0.7, speed / Math.max(range, 0.001))
-            maxNorthM = Math.max(maxNorthM, Math.abs(north))
+            maxCrossTrackM = Math.max(maxCrossTrackM, Math.abs(de * n - dn * e) / length)
             maxAltitudeErrorM = Math.max(maxAltitudeErrorM, Math.abs(d))
-            assert(maxNorthM < 1 && maxAltitudeErrorM < 1)
+            assert(maxCrossTrackM < 1 && maxAltitudeErrorM < 1)
             adapter.send({ kind: 'velocity', reason: 'SITL survey', velocity: { north: n * scale, east: e * scale, down: d * 0.5 } })
             iterations++
             const frame = adapter.telemetryWindow().localPosition.frames
-            if (surveying) track.record(frame, performance.now() - start, t.position)
+            track?.record(frame, performance.now() - start, t.position)
             if (frame !== lastFrame) stable = range < 0.25 && Math.abs(d) < 0.25 && Math.hypot(t.velocity.north, t.velocity.east) < 0.2 ? stable + 1 : 0
             lastFrame = frame
-            if (stable >= 5) return { elapsedMs: performance.now() - start, iterations, maxNorthM, maxAltitudeErrorM, end: t.position }
+            if (stable >= 5) return { elapsedMs: performance.now() - start, iterations, maxCrossTrackM, maxAltitudeErrorM, end: t.position }
             await Bun.sleep(100)
           }
           throw new Error('Incomplete SITL leg')
         }
-        const approach = await leg(lane.fromM, 1.5, 25000)
-        console.error('SITL approach', approach.end)
-        const pass = await leg(lane.toM, lane.speedMps, 65000, true)
-        const observations = track.finish()
-        console.error('SITL pass', pass.end)
-        const back = await leg([0, 0, -12], 1.5, 25000)
+        const passes = []
+        for (const lane of lanes) {
+          const approach = await leg(lane.fromM, 1.5, 30000)
+          const track = observeSurveyPass(lane)
+          const pass = await leg(lane.toM, lane.speedMps, lane.lengthM === 40 ? 95000 : 65000, track)
+          const observations = track.finish()
+          passes.push({ lane, approach, pass, observations })
+          console.error('SITL completed', lane.id, minimumBatteryPercent)
+        }
+        const back = await leg([0, 0, -12], 1.5, 30000)
         console.error('SITL return', back.end)
         await p.sendCommand(176, [1, 9])
         await waitFor(() => current().mode === 'land', 3000, 'Land unavailable')
         await waitFor(() => !current().armed, 50000, 'No automatic disarm')
         const landed = current()
         assert(Math.abs(landed.position.down) < 1 && Math.hypot(landed.position.north, landed.position.east) < 1)
-        return { evidence: 'arducopter-sitl-guided-survey-pass', firmware, defaults, cadence,
-          lane, approach, pass, observations, back, landed, photosCaptured: 0, hardwareValidated: false }
+        const result = { firmware, defaults, cadence, back, landed, minimumBatteryPercent, photosCaptured: 0, hardwareValidated: false }
+        if (pair) return { evidence: 'arducopter-sitl-survey-pair', pair: Number(pair[1]), passes, ...result }
+        return { evidence: 'arducopter-sitl-guided-survey-pass', ...passes[0], ...result }
       }
       const before = await p.readParameter('SIM_WIND_SPD')
       assert.equal(before.index, null)

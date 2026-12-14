@@ -53,7 +53,7 @@ test('independent radial projection matches each exported grid centre, source pi
     const gaps = JSON.parse((await load('gaps.geojson')).toString())
     expect(gaps.features).toHaveLength(2)
     for (const parcel of info.map.parcels) {
-      expect([parcel.coveredM2, parcel.multipleViewsM2, parcel.missingM2]).toEqual([168, 168, 312])
+      expect([parcel.coveredM2, parcel.multipleViewsM2, parcel.bothAxesM2, parcel.missingM2]).toEqual([168, 168, 0, 312])
       const feature = gaps.features.find((f: { properties: { parcel: string } }) => f.properties.parcel === parcel.id)
       expect(feature.properties.areaM2).toBe(312)
       const ring = feature.geometry.coordinates[0]
