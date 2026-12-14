@@ -192,18 +192,22 @@ Measure the complete aircraft mass and thrust margin, then obtain endurance from
 
 ## Farm trial equipment prices
 
-US listings checked November 28, 2026. The purchase country and exact operating requirements
+US Black Friday listings checked November 28, 2026. Holybro kit and controller stock
+rechecked December 13, 2026. The purchase country and exact operating requirements
 determine the regional kit and delivered cost.
 
 | Equipment | Listed price | Role |
 | --- | --- | --- |
-| [Holybro X500 v2, Pixhawk 6C/M10](https://holybro.com/products/px4-development-kit-x500-v2) | $609 kit | First choice for Pi companion development. Holybro listed both Pixhawk 6C radio variants as sold out during the Black Friday check. |
-| [Holybro X500 v2 ARF, SKU 30125](https://holybro.com/products/x500-v2-kits) | $329 airframe | Listed in stock with motors, ESCs, propellers and power distribution. A complete build also needs a Pixhawk 6C, PM02 power module, M10 GPS and regional telemetry radios. Price the complete cart to compare with the development bundle. |
-| [Holybro S500 v2, Pixhawk 6C/M10](https://holybro.com/products/s500-v2-development-kit) | $549 kit | Lower-cost complete kit with the same flight controller. Holybro listed the 433 MHz kit in stock and the 915 MHz kit sold out. Qualify Pi mounting and loaded endurance on the S500 airframe before choosing it for this deployment. |
-| [Holybro X650, Pixhawk 6C/M10](https://holybro.com/products/x650-development-kit?variant=43004805415101) | $1,139 kit | Larger payload development candidate. The 6C kit was listed in stock. The simulated water trial requires no aircraft. |
+| [Holybro X500 v2, Pixhawk 6C/M10](https://holybro.com/products/px4-development-kit-x500-v2) | $609 kit | First choice for Pi companion development. Holybro listed both Pixhawk 6C radio variants as sold out at both checks. |
+| [Holybro X500 v2 ARF, SKU 30125](https://holybro.com/products/x500-v2-kits) | $329 airframe | Sold out at the December check. Includes motors, ESCs, propellers and power distribution. A complete build also needs a Pixhawk 6C, PM02 power module, M10 GPS and regional telemetry radios. Price the complete cart to compare with the development bundle. |
+| [Holybro S500 v2, Pixhawk 6C/M10](https://holybro.com/products/s500-v2-development-kit) | $549 kit | Lower-cost complete kit with the same flight controller. The [915 MHz kit](https://holybro.com/products/s500-v2-development-kit?variant=43018359832765) was available in December and the 433 MHz kit was sold out, reversing the November availability. Qualify Pi mounting and loaded endurance on the S500 airframe before choosing it for this deployment. |
+| [Holybro X650, Pixhawk 6C/M10](https://holybro.com/products/x650-development-kit?variant=43004805415101) | $1,139 kit | Larger payload development candidate. Both 6C variants were sold out at the December check. The simulated water trial requires no aircraft. |
 | [DJI Mini 4K](https://www.bhphotovideo.com/c/product/1852395-REG/dji_cp_ma_00000787_02_mini_4k_drone_gl.html) | $299 | Low-cost RGB visual scouting with DJI flight software. Drone has no driver for this model. |
 | [DJI Mini 3 with DJI RC](https://www.bestbuy.com/product/dji-mini-3-dji-rc-gl-gray/6524511/instore) | $465.99 Black Friday listing | RGB visual scouting with a screen-equipped remote. Drone has no driver for this model. |
 | [DJI Mavic 3M](https://www.bhphotovideo.com/c/product/1818346-REG/dji_cp_en_00000444_01_mavic_3m_multispectral_drone.html) | $5,729 | Candidate for collecting RGB and red/NIR reference data with [DJI's camera system](https://ag.dji.com/mavic-3-m). The Drone application still needs a qualified import path for these real captures. |
+
+The S500 saves $60 per kit before any extra mounting or qualification cost. Confirm the
+operating country and measure one complete installation before ordering a fleet.
 
 No in-stock X500 development bundle at the manufacturer's price was verified in the US checks.
 [Kilitronic](https://kilitronic.com/products/holybro-drone-development-kit-x500-v2) listed the
@@ -212,7 +216,7 @@ kit or price the exact ARF components and regional equivalents before ordering.
 
 Holybro listed the equivalent parts at **$649.97 before tax and shipping**. That adds a
 $217.99 Pixhawk 6C with PM02, a $43.99 M10 Standard GPS and a $58.99 SiK radio set to the
-$329 ARF kit. The controller and power module set was sold out when checked.
+$329 ARF kit. Both the ARF kit and controller with power module were sold out in December.
 [ARF kit](https://holybro.com/products/x500-v2-kits?variant=42541212041405),
 [Pixhawk and PM02](https://holybro.com/products/pixhawk-6c?variant=45417175580861),
 [GPS](https://holybro.com/products/m10-gps?variant=42991226192061),
