@@ -59,6 +59,15 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  const walkthrough = join(root, 'walkthrough.json')
+  writeFileSync(walkthrough, JSON.stringify({
+    profile: 'grower-walkthrough-v1', revision: 'a'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'not-asked',
+    steps: [{ task: 'mapping', durationMs: 15000, result: 'completed', requests: 1, hints: 1, corrections: 0, confusion: 'navigation' }],
+  }))
+  const practice = runExpecting(2, false, 'farming:trial', walkthrough)
+  assert.deepEqual(practice, runExpecting(2, true, 'farming:trial', walkthrough))
+  assert.equal(practice.unassisted, 0)
+  assert.equal(practice.fieldAcceptanceVerified, false)
   if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {
     for (const command of ['./buddy', binary]) {
       const target = join(root, 'unsupported-pi')

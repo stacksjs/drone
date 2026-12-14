@@ -33,6 +33,63 @@ async function checkPage() {
 }
 
 try {
+  assert(await navigate(cdp, new URL('/trial', base).href), 'Observer page must load')
+  const trialRoot = mkdtempSync(join(tmpdir(), 'grower-walkthrough-'))
+  try {
+    await waitForText('main', 'Open task cards')
+    const press = (text: string) => click(cdp, { selector: 'button', text })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: trialRoot })
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await setField('#trial-mode', 'rehearsal')
+    await setField('#trial-revision', 'invalid')
+    await cdp.evaluate('document.querySelector("#trial-consent").click()')
+    await press('Open task cards')
+    await waitForText('[data-trial-error]', 'Git revision')
+    await setField('#trial-revision', 'a'.repeat(40))
+    await press('Open task cards')
+    for (const [index, title] of ['Survey evidence', 'Missing coverage', 'Original image', 'Animal observation', 'Water simulation'].entries()) {
+      await waitForText('[data-trial-task]', title)
+      await press('Start task')
+      await press('Stop timer')
+      await waitForText('[data-trial-check]', 'seconds')
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-hints").value'), '')
+      await setField('#trial-result', index === 1 ? 'incomplete' : 'completed')
+      await setField('#trial-confusion', index === 1 ? 'interpretation' : 'none')
+      await setField('#trial-requests', '1')
+      await setField('#trial-hints', index === 2 ? '1' : '0')
+      await setField('#trial-corrections', '0')
+      await checkPage()
+      await press('Record task')
+    }
+    await waitForText('[data-trial-progress]', '5 of 5')
+    await setField('#trial-disposition', 'needs-changes')
+    await press('Prepare report')
+    await waitForText('[data-trial-summary]', '4 completed · 3 without hints · 0 unattempted')
+    await click(cdp, { selector: 'a', text: 'Download walkthrough' })
+    const path = join(trialRoot, 'grower-walkthrough.json')
+    await waitFor(() => existsSync(path), 5000, { label: 'Saved walkthrough' })
+    const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(check.status, 0, check.stderr)
+    const report = JSON.parse(check.stdout)
+    assert.deepEqual([report.mode, report.disposition, report.completed, report.unassisted, report.fieldAcceptanceVerified],
+      ['rehearsal', 'needs-changes', 4, 3, false])
+    assert(report.elapsedMs > 0)
+    await setField('#trial-disposition', 'undecided')
+    await waitFor(() => cdp.evaluate('!document.querySelector("[data-trial-download]")'), 5000)
+    await press('Clear session')
+    await press('Discard session')
+    await waitForText('main', 'Open task cards')
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), '')
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-disposition")?.value ?? ""'), '')
+    await checkPage()
+    console.log('PASS offline grower rehearsal, assistance counts, private download, Buddy review and reset')
+  }
+  finally {
+    rmSync(trialRoot, { recursive: true, force: true })
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
   assert(await navigate(cdp, new URL('/herd', base).href), 'Herd count must load')
   const herdRoot = mkdtempSync(join(tmpdir(), 'blind-herd-'))
   try {

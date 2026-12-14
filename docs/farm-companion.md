@@ -149,6 +149,15 @@ for a new survey.
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
 
+## Review a grower walkthrough
+
+Use the [observer instructions](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#run-an-observed-walkthrough)
+on a separate device with access to the Stacks frontend. Bring the saved
+report to the installed CLI privately. Run
+`./drone farming:trial /private/path/grower-walkthrough.json`.
+Exit 2 preserves an incomplete session. A complete report can contain
+failed tasks. Rehearsals and grower observations remain separate.
+
 ## Check a paired index map
 
 From the installed directory, run

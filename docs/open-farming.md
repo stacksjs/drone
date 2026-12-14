@@ -287,6 +287,47 @@ parcel, find the original frame and explain what a missing area means. For lives
 label against one explicit pixel and check that changing frames does not move the observation.
 These are synthetic tasks the grower can try before aircraft or farm data are available.
 
+### Run an observed walkthrough
+
+Use the **Grower walkthrough** link in Field observations on a separate
+observer device. The page at `/trial` contains the answer key. Keep it away
+from the participant. Use a clean build and copy its full commit from
+`git rev-parse HEAD`. Agree on consent and private storage first.
+
+1. Choose **Practice run** for staff rehearsal and automation. Choose
+   **Observed grower** only when observing a participating grower.
+   After loading, the observer page works with the network disconnected.
+   Keep the screen awake. Closing or refreshing loses unsaved results.
+   The participant's device still needs the Stacks application.
+2. Start the participant on the path shown on each card. Read only the
+   prompt, then start timing. Stop when the participant answers or gives
+   up. Compare with the observer check after stopping. Record difficulty,
+   requests for help, hints actually given and corrections made, including
+   explicit zeroes. Count any explanation beyond the prompt as a hint.
+   If the clock or the observation was interrupted, select **Interrupted**.
+3. Record a task even if the participant could not complete it. Use
+   **Finish early** between tasks when necessary. Ask whether the report
+   would be useful. Prepare and download the JSON before clearing the
+   session. If consent is withdrawn, discard the session and delete
+   any saved copies.
+4. Review the downloaded file locally with
+   `./buddy farming:trial /private/path/grower-walkthrough.json`.
+   The standalone CLI uses `./drone farming:trial` with the same file.
+   Exit 0 means all five attempts were recorded with reliable timing and
+   a response. A failed task or negative response remains visible.
+   Exit 2 means tasks are unattempted, timing was interrupted or the
+   participant response is missing. Exit 1 means invalid input.
+
+The summary counts completed tasks without hints as unassisted, even
+when someone requested help but received none. Elapsed time includes
+only the timed tasks. Compare individual task rows and the response
+before interpreting the totals. The revision, consent and participant
+role are observer declarations. This file cannot prove identity,
+consent, ground accuracy or operating suitability. Keep it private.
+Only share agreed aggregates, separating rehearsals from grower sessions.
+
+### Exercise the browser workflows
+
 The browser check uses the same pages through the native frontend. Start `./buddy dev --frontend`
 and pass the frontend URL it prints to `bun scripts/qualify-farm-browser.ts http://localhost:3000`,
 replacing the example URL when Buddy selects a different port. The check requires Chrome and

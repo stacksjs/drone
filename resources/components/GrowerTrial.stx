@@ -1,0 +1,124 @@
+<script client>
+import type { TrialHeader, TrialStep } from '../functions/drone/agriculture/grower-trial'
+import { exercises } from '../functions/drone/agriculture/grower-trial'
+import { clearTrialForms, exportTrial, releaseTrial, saveStep, startTrial, trialClock } from '../functions/drone/agriculture/trial-client'
+
+const header = state<TrialHeader | null>(null)
+const steps = state<TrialStep[]>([])
+const current = derived(() => exercises[steps().length])
+const phase = state('setup')
+const duration = state(0)
+const error = state('')
+const download = state('')
+const summary = state('')
+const confirm = state(false)
+let began = 0
+function invalidate() {
+  releaseTrial(download())
+  download.set('')
+  summary.set('')
+  error.set('')
+  confirm.set(false)
+}
+onDestroy(() => releaseTrial(download()))
+function setup(event: Event) {
+  invalidate()
+  try {
+    header.set(startTrial(event.target as HTMLFormElement))
+    phase.set('ready')
+  }
+  catch { error.set('Choose a session type, paste the full lowercase Git revision and confirm permission.') }
+}
+function start() {
+  invalidate()
+  began = trialClock()
+  phase.set('running')
+}
+function stop() {
+  const elapsed = Math.round(trialClock() - began)
+  if (elapsed < 1 || elapsed > 86400000) { error.set('Timing unavailable. Discard this session.'); return }
+  duration.set(elapsed)
+  phase.set('score')
+}
+function recordStep(event: Event) {
+  invalidate()
+  try {
+    const rows = [...steps(), saveStep(event.target as HTMLFormElement, steps().length, duration())]
+    steps.set(rows)
+    phase.set(rows.length === exercises.length ? 'finish' : 'ready')
+  }
+  catch { error.set('Choose both answers and enter a whole number from 0 to 999 for each count.') }
+}
+function prepare(event: Event) {
+  invalidate()
+  const session = header()
+  if (!session) return
+  try {
+    const report = exportTrial(session, steps(), event.target as HTMLFormElement)
+    const result = report.summary
+    summary.set(result.completed + ' completed · ' + result.unassisted + ' without hints · ' + result.untouched.length + ' unattempted')
+    download.set(report.url)
+  }
+  catch { error.set('Choose the participant response before exporting.') }
+}
+function reset(event: Event) {
+  clearTrialForms(event)
+  invalidate()
+  duration.set(0)
+  began = 0
+  steps.set([])
+  header.set(null)
+  phase.set('setup')
+}
+</script>
+
+<template>
+  <section class="max-w-2xl" aria-labelledby="walk-title">
+    <p class="font-mono text-emerald-200 text-xs">OBSERVER / SYNTHETIC TASKS</p>
+    <h1 id="walk-title" class="mt-3 font-semibold text-3xl">Grower walkthrough</h1>
+    <form :if="phase() === 'setup'" @submit.prevent="setup($event)" autocomplete="off" class="grid gap-5 mt-6">
+      <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab open and awake. Reloading loses the session.</p>
+      <label>Session type<select name="mode" id="trial-mode" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+        <option value="">Choose a session</option><option value="rehearsal">Practice run</option><option value="grower-observed">Observed grower</option>
+      </select></label>
+      <label>Tested build<input name="revision" id="trial-revision" required placeholder="Full Git commit, 40 characters" class="block mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded"></label>
+      <label><input type="checkbox" name="consent" id="trial-consent" required value="yes"> I have permission to record anonymous task results on this device.</label>
+      <button class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded" type="submit">Open task cards</button>
+    </form>
+    <div :if="phase() !== 'setup'" class="mt-6">
+      <p data-trial-progress class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ exercises.length }} recorded</p>
+      <div :if="phase() !== 'finish'" class="mt-5">
+        <h2 data-trial-task class="font-semibold text-xl">{{ current()?.title }}</h2>
+        <p class="mt-2 font-mono text-emerald-200 text-sm">{{ current()?.page }}</p>
+        <blockquote class="my-5 pl-4 text-lg border-emerald-300 border-l-2">{{ current()?.prompt }}</blockquote>
+        <button :if="phase() === 'ready'" type="button" @click="start()" class="py-3 w-full font-semibold text-neutral-950 bg-emerald-200 rounded">Start task</button>
+        <button :if="phase() === 'running'" type="button" @click="stop()" class="py-3 w-full font-semibold text-neutral-950 bg-amber-200 rounded">Stop timer</button>
+        <form :if="phase() === 'score'" @submit.prevent="recordStep($event)" class="grid gap-4 mt-4" autocomplete="off">
+          <p data-trial-check class="text-neutral-300">{{ duration() / 1000 }} seconds · {{ current()?.check }}</p>
+          <label>Observed result<select name="result" id="trial-result" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+            <option value="">Choose result</option><option value="completed">Completed</option><option value="incomplete">Could not complete</option><option value="interrupted">Interrupted or timing unreliable</option>
+          </select></label>
+          <label>Main difficulty<select name="confusion" id="trial-confusion" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+            <option value="">Choose difficulty</option><option value="none">None seen</option><option value="navigation">Finding a control</option><option value="language">Wording</option><option value="evidence">Finding evidence</option><option value="interpretation">Interpreting a result</option><option value="other">Other</option><option value="unsure">Unsure</option>
+          </select></label>
+          <label>Help requests<input name="requests" id="trial-requests" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          <label>Hints given<input name="hints" id="trial-hints" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          <label>Corrections made<input name="corrections" id="trial-corrections" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record task</button>
+        </form>
+        <button :if="phase() === 'ready' && steps().length > 0" type="button" @click="phase.set('finish')" class="py-3 underline">Finish early</button>
+      </div>
+      <form :if="phase() === 'finish'" @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5">
+        <label>Would you use the report?<select name="disposition" id="trial-disposition" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <option value="">Choose response</option><option value="would-use">Yes</option><option value="needs-changes">With changes</option><option value="would-decline">No</option><option value="undecided">Undecided</option><option value="not-asked">No response collected</option>
+        </select></label>
+        <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare report</button>
+      </form>
+      <p :if="summary()" data-trial-summary class="mt-4">{{ summary() }}</p>
+      <a :if="download()" data-trial-download :href="download()" download="grower-walkthrough.json" class="inline-block py-3 text-emerald-200 underline">Download walkthrough</a>
+      <button :if="!confirm()" type="button" @click="confirm.set(true)" class="block mt-5 py-3 underline">Clear session</button>
+      <button :if="confirm()" type="button" @click="reset($event)" class="block mt-5 py-3 text-amber-200 underline">Discard session</button>
+    </div>
+    <p :if="error()" role="alert" data-trial-error class="mt-4 text-red-200">{{ error() }}</p>
+  </section>
+</template>

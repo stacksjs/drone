@@ -92,6 +92,7 @@ import FarmingPests from '../app/Commands/FarmingPests'
 import FarmingScout from '../app/Commands/FarmingScout'
 import FarmingPlan from '../app/Commands/FarmingPlan'
 import FarmingCollect from '../app/Commands/FarmingCollect'
+import FarmingTrial from '../app/Commands/FarmingTrial'
 import FarmingVerify from '../app/Commands/FarmingVerify'
 import FarmingCompare from '../app/Commands/FarmingCompare'
 import FarmingWorksheet from '../app/Commands/FarmingWorksheet'
@@ -193,6 +194,7 @@ FarmingPests(app)
 FarmingScout(app)
 FarmingPlan(app)
 FarmingCollect(app)
+FarmingTrial(app)
 FarmingVerify(app)
 FarmingCompare(app)
 FarmingWorksheet(app)
