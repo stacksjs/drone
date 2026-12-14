@@ -316,6 +316,7 @@ landmarks before using it for scouting. Each preview `.png` has a matching
 [world file](https://pro.arcgis.com/en/pro-app/3.3/help/data/imagery/world-files-for-raster-datasets.htm)
 with metre spacing, negative row step and upper-left pixel centre.
 Select the EPSG code from `manifest.json` when opening it in a GIS.
+
 Output pixel centres project to the containing source pixel. For overlap
 the largest distance to an image edge divided by the longer image side
 wins, with campaign order breaking ties. Only opaque pixels contribute.
@@ -327,6 +328,40 @@ inpainting or colour adjustment occurs.
 Exit 0 means full raster coverage, 2 preserves a partial raster, and 1
 means invalid evidence, failed checks, a visit with no usable samples or
 a write failure. The manifest is published last.
+
+#### Compare the same landmarks across visits
+
+Read `checkpoints` in the output of `mapping:register`. Recompute it
+from retained inputs with the command below. The standard verification
+receipt used by scouting and the original map manifest stay unchanged.
+
+```sh
+./buddy mapping:verify "$trial/maps" "$digest" --checkpoints
+```
+
+The example has 18 image observations at six distinct ground locations.
+All six recur across three visits, giving 18 cross-visit pairs. Locations
+match by exact surveyed millimetre coordinates, even if renamed. Two
+photos from one visit alone give no cross-visit comparison. With no
+pairs, `largestShift` is null.
+
+- `observationRmseMm` is the square root of the mean squared horizontal
+  residual over image observations. A frequently photographed point
+  contributes more often. `maxErrorMm` is the largest observed residual.
+  Neither includes the bounds added for the tolerance check.
+- `largestShift.distanceMm` compares the inverse projections of the
+  same landmark in every pair of photos from different visits and
+  reports the greatest separation. The `from` and `to` entries give
+  zero-based visit, image and check indices in the campaign arrays.
+  Their east and north offsets are projected minus surveyed position
+  in millimetres. Positive values mean east and north respectively.
+
+For example, offsets of (+9, +12) and (-9, -12) mm each have a 15 mm
+residual but differ by 30 mm. Both can pass a 20 mm tolerance with
+small enough bounds. Check those photos before interpreting a change
+near a crop boundary. This diagnostic leaves the per-photo acceptance
+rule intact. It measures agreement at marked points, excludes raster
+sampling effects and cannot detect a common error in the survey.
 
 ### Trace a map pixel to the original photograph
 

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
 import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
-import { registerPlane } from '../../resources/functions/drone/mapping/registration'
+import { campaignCheckpoints, registerPlane } from '../../resources/functions/drone/mapping/registration'
 import { writePixelTrace } from '../../resources/functions/drone/mapping/trace'
 
 const route = 'examples/pests/route.json', dir = 'examples/registration', campaign = join(dir, 'campaign.json')
@@ -69,6 +69,47 @@ test('checks are held out, spatially distinct and subject to the declared total 
   const reversed = get()
   for (const p of reversed.control) p.x = 120 - p.x
   for (const bad of [crossed, duplicate, line, reversed]) expect(() => registerPlane(bad, 120, 120, 20)).toThrow()
+})
+
+test('overlapping images in one visit cannot establish repeat alignment', () => {
+  const checks = campaignCheckpoints(20)
+  const plane = registerPlane(fresh().visits[0].images[0].registration, 120, 120, 20)
+  checks.add(plane, 0, 0)
+  checks.add(plane, 0, 1)
+  expect(checks.report()).toMatchObject({ observations: 6, locations: 3, repeatedLocations: 0, pairs: 0, largestShift: null })
+})
+
+test('opposite marking errors at one site reveal a 30 mm shift despite both fitting the 20 mm budget', async () => {
+  const root = temp(), maps = join(root, 'maps'), path = join(root, 'campaign.json')
+  try {
+    const data = fresh()
+    for (const visit of data.visits) {
+      for (const image of visit.images) {
+        const name = image.captureId + '.png'
+        copyFileSync(join(dir, name), join(root, name))
+      }
+    }
+    // Independently project a 9 mm east, 12 mm north offset and its opposite.
+    for (const sign of [1, -1]) {
+      const point = data.visits[sign === 1 ? 0 : 2].images[0].registration.checks[0]
+      const east = 1 + sign * 0.009, south = 2 - sign * 0.012
+      point.x = 10 + 12 * east / (1 + south / 32)
+      point.y = 10 + 12 * south / (1 + south / 32)
+      if (sign === -1) point.id = 'renamed'
+    }
+    writeFileSync(path, JSON.stringify(data))
+    const { checkpoints, manifestSha256 } = await registerRgbCampaign(route, path, maps)
+    expect(checkpoints).toMatchObject({ observations: 18, locations: 6, repeatedLocations: 6, pairs: 18, toleranceMm: 20 })
+    expect(checkpoints.maxErrorMm).toBeCloseTo(15, 5)
+    expect(checkpoints.observationRmseMm).toBeCloseTo(5, 5)
+    expect(checkpoints.largestShift!.distanceMm).toBeCloseTo(30, 5)
+    expect(checkpoints.largestShift!.from).toMatchObject({ visit: 0, image: 0, check: 0 })
+    expect(checkpoints.largestShift!.from.northMm).toBeCloseTo(12, 5)
+    expect(checkpoints.largestShift!.to.visit).toBe(2)
+    expect(checkpoints.largestShift!.to.eastMm).toBeCloseTo(-9, 5)
+    expect((await verifyRgbCampaign(maps, manifestSha256)).checkpoints).toEqual(checkpoints)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
 })
 
 test('six PNGs map to exact north-up cells and a single source-linked growth crossing, replay from retained files', async () => {
@@ -137,6 +178,9 @@ test('missing coverage stays transparent and cannot become an observed scouting 
     const check = spawnSync('./buddy', ['mapping:verify', target, sha], { encoding: 'utf8' })
     expect(check.status).toBe(2)
     expect(JSON.parse(check.stdout).unknownPixels).toBe(864)
+    const detailed = spawnSync('./buddy', ['mapping:verify', target, sha, '--checkpoints'], { encoding: 'utf8' })
+    expect(detailed.status).toBe(2)
+    expect(JSON.parse(detailed.stdout)).toEqual({ ...JSON.parse(check.stdout), checkpoints: JSON.parse(run.stdout).checkpoints })
     const missing = spawnSync('./buddy', ['mapping:trace', target, sha, 'visit-1', '35', '0', join(root, 'missing')], { encoding: 'utf8' })
     expect(missing.status).toBe(2)
     expect(JSON.parse(missing.stdout)).toMatchObject({ status: 'unknown', point: { photo: null, views: 0, sample: 'cell-11' } })

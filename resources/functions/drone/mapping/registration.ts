@@ -88,13 +88,14 @@ export function registerPlane(input: unknown, width: number, height: number, tol
   }
   const extent = 2 * Math.abs(volumeSignedArea(ground))
   if (!checks.some(p => Math.abs(volumeCross2D(first, second, p.position)) >= 0.01 * extent)) invalid()
-  const residuals = checks.map(p => {
+  const offsets = checks.map(p => {
     if (!volumeInsideRing(p.position, ground) || !volumeInsideRing(p.pixel, image)) invalid()
     const [east, south] = reverse(p.pixel)
     const errorMm = Math.hypot(east - p.position[0], south - p.position[1])
     if (!(errorMm + p.boundMm + maxControl <= toleranceMm)) invalid()
-    return { id: p.key, errorMm, boundMm: p.boundMm }
+    return { eastMm: east - p.position[0], northMm: p.position[1] - south, errorMm }
   })
+  const residuals = checks.map((p, i) => ({ id: p.key, errorMm: offsets[i]!.errorMm, boundMm: p.boundMm }))
   function sample(eastMm: number, northMm: number) {
     const point: VolumeXY = [eastMm, -northMm]
     if (!volumeInsideRing(point, ground)) return null
@@ -106,5 +107,40 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])
     return { eastMm, northMm: -southMm }
   }
-  return { sample, pixelCentre, residuals, maxControl, control, checks }
+  return { sample, pixelCentre, residuals, maxControl, control, checks, offsets }
+}
+
+/** Compare the same surveyed location across visits, even under different point IDs. */
+export function campaignCheckpoints(toleranceMm: number) {
+  type Observation = { visit: number, image: number, check: number, eastMm: number, northMm: number }
+  const locations = new Map<string, Observation[]>()
+  const repeated = new Set<string>()
+  let observations = 0, sumSquares = 0, maxErrorMm = 0, pairs = 0
+  let largestShift: { from: Observation, to: Observation, distanceMm: number } | null = null
+  function add(plane: ReturnType<typeof registerPlane>, visit: number, image: number) {
+    for (const [check, offset] of plane.offsets.entries()) {
+      const key = plane.checks[check]!.position.join()
+      const prior = locations.get(key) ?? []
+      const to = { visit, image, check, eastMm: offset.eastMm, northMm: offset.northMm }
+      observations++
+      sumSquares += offset.errorMm ** 2
+      maxErrorMm = Math.max(maxErrorMm, offset.errorMm)
+      for (const from of prior) {
+        if (from.visit === visit) continue
+        repeated.add(key)
+        pairs++
+        const distanceMm = Math.hypot(to.eastMm - from.eastMm, to.northMm - from.northMm)
+        if (!largestShift || distanceMm > largestShift.distanceMm) largestShift = { from, to, distanceMm }
+      }
+      prior.push(to)
+      locations.set(key, prior)
+    }
+  }
+  function report() {
+    return {
+      toleranceMm, observations, locations: locations.size, repeatedLocations: repeated.size, pairs,
+      observationRmseMm: Math.sqrt(sumSquares / observations), maxErrorMm, largestShift,
+    }
+  }
+  return { add, report }
 }

@@ -271,6 +271,9 @@ try {
   const maps = run(false, ...registrationArgs, registeredA)
   assert.deepEqual(run(true, ...registrationArgs, registeredB), maps)
   assert.equal(maps.images, 6)
+  assert.equal(maps.checkpoints.observations, 18)
+  assert.equal(maps.checkpoints.repeatedLocations, 6)
+  assert.equal(maps.checkpoints.largestShift.distanceMm, 0)
   assert.equal(maps.unknownPixels, 0)
   assert.equal(maps.physicalAccuracyVerified, false)
   for (const folder of [registeredA, registeredB]) {
@@ -282,6 +285,10 @@ try {
   const mapReceipt = run(true, 'mapping:verify', registeredA, maps.manifestSha256)
   assert.deepEqual(mapReceipt, run(false, 'mapping:verify', registeredB, maps.manifestSha256))
   assert.equal(mapReceipt.verifiedFiles, 21)
+  for (const standalone of [false, true]) {
+    const detailed = run(standalone, 'mapping:verify', registeredA, maps.manifestSha256, '--checkpoints')
+    assert.deepEqual(detailed, { ...mapReceipt, checkpoints: maps.checkpoints })
+  }
   const traceArgs = [maps.manifestSha256, 'visit-2', '19', '10']
   const trace = run(false, 'mapping:trace', registeredA, ...traceArgs, join(root, 'trace-source'))
   assert.deepEqual(trace, run(true, 'mapping:trace', registeredB, ...traceArgs, join(root, 'trace-compiled')))

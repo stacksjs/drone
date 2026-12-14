@@ -7,6 +7,7 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { registeredGeoTiff } from './geotiff'
+import { campaignCheckpoints } from './registration'
 import { campaignPhotos, readBytes } from './photo'
 
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
@@ -55,6 +56,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   const seenVisits = new Set<string>(), frames = new Set<string>(), triggers = new Set<string>()
   const entries: CompletedArtifactEntry[] = [{ path: 'route.json', contents: routeText }, { path: 'images/campaign.json', contents: text }]
   const visits = [], results = []
+  const checkpoints = campaignCheckpoints(toleranceMm)
   const readPhoto = campaignPhotos(campaignPath, toleranceMm)
   let previousTime = -1, previousSequence = -1, work = 0
   for (const item of input.visits) {
@@ -91,6 +93,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
       work += width * height
       if (work > 32000000) invalid()
       const { bytes, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
+      checkpoints.add(plane, results.length, evidence.length)
       const { sample, residuals, maxControl } = plane
       entries.push({ path: 'images/' + filename, contents: bytes })
       evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...size, residuals, maxControl })
@@ -135,13 +138,13 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   }
   const manifest = JSON.stringify({ ...summary, results, files }) + '\n'
   if (selection && !trace) invalid()
-  return { entries, manifest, summary, routeText, history, files, trace }
+  return { entries, manifest, summary, routeText, history, files, trace, checkpoints: checkpoints.report() }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
-  const { entries, manifest, summary } = await renderCampaign(routePath, campaignPath)
+  const { entries, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath)
   await writeCompletedArtifact(destination, entries, manifest)
-  return { ...summary, manifestSha256: pestHash(manifest) }
+  return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
 
 // Work on a private, stationary copy. Generate paths from the validated
@@ -152,7 +155,7 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { manifest, files, summary, routeText, history, trace } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
+  const { manifest, files, summary, routeText, history, trace, checkpoints } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -167,12 +170,12 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
     if (pestHash(bytes) !== file.sha256) invalid()
   }
   const receipt = { ...summary, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
-  return { receipt, routeText, history, trace }
+  return { receipt, routeText, history, trace, checkpoints }
 }
 
 export async function verifyRgbCampaign(directory: string, digest: string) {
-  const { receipt, routeText, history } = await verifiedCampaign(directory, digest)
-  return { receipt, routeText, history }
+  const { receipt, routeText, history, checkpoints } = await verifiedCampaign(directory, digest)
+  return { receipt, routeText, history, checkpoints }
 }
 
 export async function traceRgbPixel(directory: string, digest: string, visitId: string, column: number, row: number) {

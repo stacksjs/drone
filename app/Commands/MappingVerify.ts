@@ -5,10 +5,11 @@ import { verifyRgbCampaign } from '../../resources/functions/drone/mapping/regis
 export default defineCommand({
   name: 'mapping:verify <maps> <manifestSha256>',
   description: 'Replay registered photographs and verify the survey against its original receipt',
-  async handle(_options, maps, manifestSha256) {
+  options: { '--checkpoints': 'Include horizontal residuals and cross-visit landmark shifts' },
+  async handle(options, maps, manifestSha256) {
     try {
-      const { receipt } = await verifyRgbCampaign(maps, manifestSha256)
-      await printAsync(JSON.stringify(receipt))
+      const { receipt, checkpoints } = await verifyRgbCampaign(maps, manifestSha256)
+      await printAsync(JSON.stringify(options.checkpoints ? { ...receipt, checkpoints } : receipt))
       process.exitCode = receipt.unknownPixels ? 2 : 0
     }
     catch {
