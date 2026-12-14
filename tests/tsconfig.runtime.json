@@ -19,6 +19,7 @@
     "../scripts/qualify-farm-browser.ts",
     "../scripts/qualify-homeos-heartbeat.ts",
     "../scripts/qualify-homeos-dtb.ts",
+    "../scripts/qualify-homeos-boot.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/benchmark-uscrn.ts",
     "../scripts/benchmark-sheffield.ts",

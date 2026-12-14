@@ -243,10 +243,52 @@ to the binding. Unsupported layouts return zero. The guest only reports
 the result in RAM. UART access, clock setup and physical serial output
 remain open in [HomeOS issue 58](https://github.com/home-lang/home-os/issues/58).
 
-This fixture uses host-loaded memory. It cannot establish the physical
-firmware handoff, device addresses, installed memory or board authenticity.
-The boot path still needs the [HomeOS device tree integration](https://github.com/home-lang/home-os/issues/59)
-and the Pi hardware gate.
+The parser checks above use a host-loaded buffer. The next check follows
+the address supplied at raw kernel entry.
+
+### Check the bootloader handoff in QEMU
+
+Use [HomeOS d7ad6c3](https://github.com/home-lang/home-os/commit/d7ad6c3bf3dae5a1b2030d16dd941e0e0551fa9c)
+and the verified firmware directory above. These commands use
+[Home 9724bc1](https://github.com/home-lang/home/commit/9724bc1f23430c0593c7ea9e039de6f94bda6d83),
+Zig `0.17.0-dev.2163+89ff10d56` and QEMU `10.2.2`. Build the compiler
+in its own checkout with `zig build home -Denable_jsc=false -Doptimize=Debug -j1`.
+Keep strict type checking enabled. This compiler selection applies to
+these companion tests only. HomeOS tracks its shared compiler separately
+in [issue 115](https://github.com/home-lang/home-os/issues/115).
+
+```sh
+export HOME_COMPILER=/path/to/home-compiler/zig-out/bin/home
+export ZIG=/path/to/zig
+bun scripts/qualify-homeos-boot.ts "$os" "$trees"
+```
+
+The [AArch64 boot protocol](https://docs.kernel.org/arch/arm64/booting.html)
+passes a device tree address in `x0`. The harness builds the Home guest
+with the existing ARM64 entry and the virt linker script, then extracts a
+raw image. The [QEMU virt loader](https://www.qemu.org/docs/master/system/arm/virt.html)
+supplies a tree on each raw boot. The guest accepts aligned addresses
+within a reserved test window from `0x42000000` up to but excluding
+`0x46000000`. It limits reads to the smaller of 2 MiB or the remaining
+window, independently of the tree header. It writes its report to test
+RAM at `0x41000000`. It never opens the reported UART.
+
+Each virtualization setting runs these ten boots.
+
+| Input | Expected evidence |
+| --- | --- |
+| Direct ELF | Zero address and no reported properties |
+| Raw image with 192 MiB | Address at the upper bound, no tree reads |
+| 96 and 128 MiB, QEMU tree | Addresses `0x43000000` and `0x44000000`, virt identity and no Pi console |
+| Same two sizes with each of three pinned Pi trees | Pi identity and translated console address `0x107d001000` |
+
+For all 16 accepted boots, the host checks the property names, lengths
+and contents in guest RAM, including a fresh boot argument and the RAM
+range for that launch. QEMU edits the supplied tree to describe the
+emulated machine. A Pi identity in this test does not establish board
+authenticity, installed Pi memory or real peripheral addresses. Physical
+boot, memory allocation and [HomeOS platform integration](https://github.com/home-lang/home-os/issues/59)
+still need independent evidence. Keep this virt image off Pi boot media.
 
 ## Optional flight-controller telemetry
 
