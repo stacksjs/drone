@@ -877,12 +877,47 @@ The standalone companion package does not serve this page.
    plot 02 in the southeast is a missed ready and both northern plots
    remain unknown.
 6. Use **Clear harvest review** before sharing the device. A new selection
-   or cutoff clears the previous result. Reopen all files for each visit.
+   or cutoff clears the current result. An explicitly kept earlier visit
+   stays in memory until you clear the review, replace it or leave the page.
 
 The page recalculates from the selected files in memory using Web Crypto.
 It does not upload the CSVs or save a copy. The digests check consistency
 between files. They do not authenticate the source. Verify the original
 plan, timing and grower identity separately.
+
+### Compare two harvest visits
+
+Open the four-zone example above and choose **Keep this visit for comparison**.
+Enter `2026-09-03T11:00:00Z` and select the three CSVs from
+[the repeat visit](../examples/harvest/repeat/). Compare the earlier and
+current decisions, then inspect the latest map and samples. Plot 02 moves
+from hold to ready. Plot 01 loses its earlier ready status because only one
+site was sampled. Recheck that zone. Plot 03 has conflicting measurements
+and plot 04 remains unsampled. A prior decision never fills a current gap.
+
+To retain a private copy of the comparison, run the same exercise locally.
+
+```sh
+trial=$(mktemp -d)
+second=examples/harvest/repeat
+./buddy farming:harvest "$second/plan.csv" "$second/samples.csv" 2026-09-03T11:00:00Z \
+  --review "$second/review.csv" --previous examples/harvest --since 2026-09-02T11:00:00Z \
+  --field "$trial/comparison"
+```
+
+Expect exit 2 for the partial current visit. The earlier directory must contain
+`plan.csv`, `samples.csv` and `review.csv`. Use the original earlier cutoff.
+The private export includes these files under `previous/`, both survey digests
+and the reasons in `report.json`, and the change per zone in `zones.geojson`.
+Only share the `blind/` directory with an independent scout.
+
+Use distinct visit IDs and the same source, field revision, zone names and
+bounds, coordinate system, grower, crop, moisture standard and trial rules.
+The later approval cannot predate the earlier approval. All new primary samples
+and reviews must follow the earlier cutoff. Comparison uses reviewed decisions
+only. Inspect harvest records separately, especially if a zone was cut or
+replanted between visits. Different sample sites can yield different results.
+The comparison cannot establish a drying rate or forecast a harvest date.
 
 ### Agree on a harvest trial before collecting evidence
 

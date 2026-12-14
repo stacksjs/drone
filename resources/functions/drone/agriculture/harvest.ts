@@ -255,3 +255,36 @@ export async function harvestAssessment(plan: string, samples: string, asOf: str
   const validation = independent === undefined ? undefined : await validateHarvest(plan, { ...report, survey }, independent, outcomes)
   return { report: { ...report, validation }, survey, plan, samples, review, independent, outcomes }
 }
+
+// Compare decisions from two recomputed visits. No same-plant or continuous crop assumption.
+export function compareHarvestVisits(before: Omit<Review, 'survey'>, after: Omit<Review, 'survey'>) {
+  const { approvedUtc: firstApproval, ...first } = before.standard
+  const { approvedUtc: nextApproval, ...next } = after.standard
+  if (before.visit === after.visit || before.asOfUtc >= after.asOfUtc || firstApproval > nextApproval
+    || before.source !== after.source || before.field !== after.field || before.revision !== after.revision
+    || before.crs !== after.crs || before.zones.length !== after.zones.length
+    || JSON.stringify(first) !== JSON.stringify(next) || JSON.stringify(before.criteria) !== JSON.stringify(after.criteria)
+    || !before.reviewSha256 || !after.reviewSha256) invalid()
+
+  const previous = new Map(before.zones.map(zone => [zone.zone, zone]))
+  const zones = after.zones.map(zone => {
+    const prior = previous.get(zone.zone)
+    if (!prior || prior.eastMm !== zone.eastMm || prior.westMm !== zone.westMm
+      || prior.northMm !== zone.northMm || prior.southMm !== zone.southMm
+      || zone.samples.some(sample => sample.collectedUtc <= before.asOfUtc)
+      || (zone.review && zone.review.reviewedUtc <= before.asOfUtc)) invalid()
+    const change = zone.decision === 'unknown' ? 'recheck'
+      : prior.decision === 'unknown' ? 'no-prior-decision'
+        : prior.decision === zone.decision ? 'unchanged'
+          : zone.decision === 'ready' ? 'hold-to-ready' : 'ready-to-hold'
+    return {
+      zone: zone.zone, previous: prior.decision, current: zone.decision, change,
+      previousReasons: prior.reasons, currentReasons: zone.reasons,
+    }
+  })
+  return {
+    previousVisit: before.visit, previousAsOfUtc: before.asOfUtc, previousSurveySha256: before.surveySha256,
+    currentVisit: after.visit, currentAsOfUtc: after.asOfUtc, currentSurveySha256: after.surveySha256,
+    zones, harvestAuthorized: false,
+  }
+}

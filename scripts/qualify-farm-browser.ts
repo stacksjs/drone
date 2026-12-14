@@ -328,7 +328,8 @@ try {
 
   assert(await navigate(cdp, new URL('/harvest', base).href), 'Harvest review must load')
   const selectVisit = async (directory: string, wrong = false) => {
-    const files = await Promise.all(['plan', 'samples', 'review', 'independent', 'outcomes'].map(async name => {
+    const names = directory === 'repeat/' ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
+    const files = await Promise.all(names.map(async name => {
       const folder = wrong && name === 'samples' ? 'trial/' : directory
       return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(reviewKit, 'harvest', name + '.csv')).text()]
     }))
@@ -389,6 +390,23 @@ try {
   await click(cdp, { selector: 'button', text: 'Clear harvest review' })
   assert.equal(await cdp.evaluate('document.querySelector("#harvest-time").value'), '')
   assert.equal(await visibleText('[data-harvest-map]'), null)
+  await setField('#harvest-time', '2026-09-02T11:00:00Z')
+  await selectVisit('')
+  await waitForText('[data-harvest-source]', 'visit-01')
+  await click(cdp, { selector: 'button', text: 'Keep this visit for comparison' })
+  await waitForText('[data-harvest-previous]', 'visit-01')
+  await setField('#harvest-time', '2026-09-03T11:00:00Z')
+  await selectVisit('repeat/')
+  await waitForText('[data-harvest-repeat]', 'plot-01 · ready to unknown · Recheck')
+  await waitForText('[data-harvest-repeat]', 'plot-02 · hold to ready')
+  await checkPage()
+  await selectVisit('')
+  await waitForText('[data-harvest-error]', 'Review unavailable')
+  assert.equal(await visibleText('[data-harvest-repeat]'), null)
+  assert.equal(await visibleText('[data-harvest-map]'), null)
+  await click(cdp, { selector: 'button', text: 'Clear harvest review' })
+  assert.equal(await visibleText('[data-harvest-previous]'), null)
+  console.log('PASS offline harvest repeat, lost coverage, same visit refusal and reset')
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
   console.log('PASS offline harvest map, independent sites, zoom and conflicting evidence')
   console.log('PASS harvest decisions, unknowns, evidence mismatch, paired labour and cutoff reset')

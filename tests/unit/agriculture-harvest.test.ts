@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { harvestAssessment, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
+import { compareHarvestVisits, harvestAssessment, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
@@ -200,3 +200,54 @@ test('reject post-hoc criteria, mismatched methods, missing time and downgrade a
     work.replace('disposition-v2', 'disposition-v1'), work.replace('assisted,3000\n', '')]) await expect(score(bad)).rejects.toThrow()
   expect((await harvestAssessment(plan, samples, asOf, review, independent, outcomes)).report.validation!.trial).toBeNull()
 })
+
+const nextTime = '2026-09-03T11:00:00Z'
+
+test('repeat decisions require the same field, rules and boundaries with new measurements after the previous cutoff', async () => {
+  const first = await reviewHarvest(plan, samples, asOf, review)
+  const original = read('repeat/plan')
+  async function revisit(input: string, measurements = read('repeat/samples')) {
+    const updated = measurements.replace(hash(original), hash(input))
+    const decisions = read('repeat/review').replace(hash(read('repeat/samples')), hash(updated))
+    return reviewHarvest(input, updated, nextTime, decisions)
+  }
+  const next = await revisit(original)
+  const comparison = compareHarvestVisits(first, next)
+  expect(comparison.zones.map(z => z.change)).toEqual(['recheck', 'hold-to-ready', 'recheck', 'recheck'])
+  expect(comparison.zones[0]!.currentReasons).toEqual(['insufficient-sites'])
+  expect(comparison.harvestAuthorized).toBe(false)
+  expect(() => compareHarvestVisits(next, first)).toThrow()
+  for (const changed of [
+    original.replace('field-a', 'field-b'), original.replace('visit-02', 'visit-01'),
+    original.replace('rev-03', 'rev-04'), original.replace('synthetic', 'field'),
+    original.replace('6500', '6600'), original.replace('trial-a', 'trial-b'),
+    original.replace('500000000', '500000001'), original.replace('32611', '32612'),
+  ]) {
+    const other = await revisit(changed)
+    expect(() => compareHarvestVisits(first, other)).toThrow()
+  }
+  const replay = await revisit(original, read('repeat/samples').replace('2026-09-03T09:00', '2026-09-02T11:00'))
+  expect(() => compareHarvestVisits(first, replay)).toThrow()
+  const reordered = await revisit(original.replace(/(plot-01,.*\n)(plot-02,.*\n)/, '$2$1'))
+  expect(compareHarvestVisits(first, reordered).zones[0]!.change).toBe('hold-to-ready')
+})
+
+test('Buddy retains the earlier evidence privately and keeps the blind worksheet free of decision history', () => {
+  const root = mkdtempSync(join(tmpdir(), 'harvest-repeat-'))
+  try {
+    const target = join(root, 'field')
+    const run = (...extra: string[]) => spawnSync('./buddy', ['farming:harvest', path('repeat/plan'), path('repeat/samples'),
+      nextTime, '--review', path('repeat/review'), '--field', target, ...extra], { encoding: 'utf8' })
+    expect(run('--previous', 'examples/harvest').status).toBe(1)
+    expect(run('--since', asOf).status).toBe(1)
+    const accepted = run('--previous', 'examples/harvest', '--since', asOf)
+    expect(accepted.status).toBe(2)
+    const file = (name: string) => readFileSync(join(target, name), 'utf8')
+    expect(JSON.parse(file('report.json')).repeat).toEqual(JSON.parse(accepted.stdout).repeat)
+    expect(file('previous/review.csv')).toBe(review)
+    expect(JSON.parse(file('zones.geojson')).features[1].properties.change).toBe('hold-to-ready')
+    expect(file('blind/locations.geojson')).not.toContain('change')
+    expect(file('blind/checks.csv')).not.toContain('hold-to-ready')
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

@@ -1,0 +1,8 @@
+harvest-v1,synthetic,visit-02,field-a,rev-03,EPSG:32611
+crop,variety,use,method,grower,approvedUtc,minBp,maxBp,maxAgeMinutes,minSites
+corn,trial-a,silage-bunker,whole-plant-wet-basis,grower-a,2026-09-01T09:00:00Z,6500,6900,360,2
+zone,westMm,southMm,eastMm,northMm
+plot-01,500000000,4100000000,500050000,4100050000
+plot-02,500050000,4100000000,500100000,4100050000
+plot-03,500000000,4100050000,500050000,4100100000
+plot-04,500050000,4100050000,500100000,4100100000

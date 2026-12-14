@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint } from '../mapping/utm'
-import type { reviewHarvest, harvestAssessment } from './harvest'
+import type { compareHarvestVisits, reviewHarvest, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
 type Zone = Awaited<ReturnType<typeof reviewHarvest>>['zones'][number]
@@ -24,7 +24,10 @@ function rectangle(zone: Zone, crs: string) {
   return { type: 'Polygon', coordinates: [ring] }
 }
 
-export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>) {
+export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>, history?: {
+  previous: { plan: string, samples: string, review: string }
+  repeat: ReturnType<typeof compareHarvestVisits>
+}) {
   const { report, plan, samples, review, independent, outcomes, survey } = assessment
   const { source, surveySha256, crs, validation } = report
   const layers = [], blind = [], sites = []
@@ -42,6 +45,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
       ...key, areaM2, asOfUtc: report.asOfUtc, decision: zone.decision, reasons: zone.reasons.join(','),
       sites: zone.samples.length, reviewedUtc: zone.review?.reviewedUtc ?? null, harvestAuthorized: false,
       check: actual?.check ?? null, disposition: actual?.outcome?.disposition ?? null,
+      change: history?.repeat.zones[i]?.change,
     } })
     for (const [role, readings] of [['original', zone.samples], ['independent', actual?.samples ?? []]] as const) {
       for (const reading of readings) sites.push({
@@ -54,11 +58,15 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
   const collection = (features: unknown[]) => JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
   const entries = [
     { path: 'plan.csv', contents: plan }, { path: 'samples.csv', contents: samples },
-    { path: 'survey.csv', contents: survey }, { path: 'report.json', contents: JSON.stringify(report) + '\n' },
+    { path: 'survey.csv', contents: survey }, { path: 'report.json', contents: JSON.stringify({ ...report, repeat: history?.repeat }) + '\n' },
     { path: 'zones.geojson', contents: collection(layers) }, { path: 'sites.geojson', contents: collection(sites) },
     { path: 'blind/locations.geojson', contents: collection(blind) },
     { path: 'blind/checks.csv', contents: scoutingWorksheet(survey).csv },
   ]
+  if (history) {
+    for (const [name, contents] of Object.entries(history.previous))
+      entries.push({ path: 'previous/' + name + '.csv', contents })
+  }
   if (review !== undefined) entries.push({ path: 'review.csv', contents: review })
   if (independent !== undefined && validation) entries.push({ path: 'independent.csv', contents: independent }, { path: 'checks.csv', contents: validation.csv })
   if (outcomes !== undefined) entries.push({ path: 'outcomes.csv', contents: outcomes })

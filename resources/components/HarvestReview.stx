@@ -1,9 +1,12 @@
 <script client>
 import type { HarvestVisit } from '../functions/drone/agriculture/harvest-client'
 import { harvestMap, harvestRows, readHarvestVisit } from '../functions/drone/agriculture/harvest-client'
+import { compareHarvestVisits } from '../functions/drone/agriculture/harvest'
 
 const cutoff = state('')
 const visit = state<HarvestVisit | null>(null)
+const previous = state<HarvestVisit | null>(null)
+const repeat = state<ReturnType<typeof compareHarvestVisits> | null>(null)
 const error = state(false)
 const busy = state(false)
 const rows = derived(() => harvestRows(visit()))
@@ -18,12 +21,20 @@ let generation = 0
 function forgetVisit() {
   generation++
   visit.set(null)
+  repeat.set(null)
   selected.set('')
   zoom.set(false)
   error.set(false)
   busy.set(false)
 }
-function reset() { forgetVisit(); cutoff.set('') }
+function reset() { forgetVisit(); cutoff.set(''); previous.set(null) }
+function keepVisit() {
+  const current = visit()
+  if (!current?.reviewSha256) return
+  previous.set(current)
+  forgetVisit()
+  cutoff.set('')
+}
 onDestroy(() => { generation++ })
 async function openFiles(event: Event) {
   const input = event.target as HTMLInputElement
@@ -36,6 +47,8 @@ async function openFiles(event: Event) {
   try {
     const report = await readHarvestVisit(files, cutoff())
     if (token === generation) {
+      const baseline = previous()
+      if (baseline) repeat.set(compareHarvestVisits(baseline, report))
       selected.set(report.zones[0]!.zone)
       visit.set(report)
     }
@@ -63,10 +76,18 @@ async function openFiles(event: Event) {
       </div>
     </div>
     <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear harvest review</button>
+    <p :if="previous()" data-harvest-previous class="mt-2 break-words text-sm">Comparing with {{ previous()?.field }} / {{ previous()?.visit }} at {{ previous()?.asOfUtc }}. Enter the later cutoff and select the later files including review.csv. Clear harvest review removes both visits.</p>
+    <p :if="previous() && error()" class="mt-2 text-sm">Check that the visit is later and uses the same field, zones, grower and moisture rules.</p>
     <p :if="busy()" role="status">Checking field evidence...</p>
     <p :if="error()" data-harvest-error role="alert" class="text-red-200">Review unavailable. Check the UTC cutoff, file names, sizes and evidence for this visit. Use HTTPS or localhost.</p>
     <div :if="visit()" class="mt-4 break-words">
       <p data-harvest-source class="font-mono text-emerald-200 text-sm">{{ visit()?.source }} / {{ visit()?.field }} / {{ visit()?.revision }} / {{ visit()?.visit }}</p>
+      <button :if="visit()?.reviewSha256" type="button" @click="keepVisit()" class="py-3 text-sm underline underline-offset-4">Keep this visit for comparison</button>
+      <section :if="repeat()" data-harvest-repeat class="my-4 p-4 border border-neutral-700 rounded">
+        <h2 class="text-lg">Earlier and current decisions</h2>
+        <p class="my-2 text-neutral-300 text-sm">Check actual harvest records separately. A decision change alone cannot establish crop development.</p>
+        <p :for="item in repeat()?.zones ?? []" class="py-1 text-sm">{{ item.zone }} · {{ item.previous }} to {{ item.current }}{{ item.change === 'recheck' ? ' · Recheck' : '' }}</p>
+      </section>
       <h2 class="mt-2 text-2xl">{{ visit()?.standard.crop }} · {{ visit()?.standard.variety }} · {{ visit()?.standard.use }}</h2>
       <p class="mt-2 text-sm">{{ visit()?.standard.method }} · {{ (visit()?.standard.minBp ?? 0) / 100 }}% to {{ (visit()?.standard.maxBp ?? 0) / 100 }}% · {{ visit()?.asOfUtc }}</p>
       <div :if="checks()" data-harvest-checks class="mt-6 py-5 text-sm border-neutral-700 border-y">
