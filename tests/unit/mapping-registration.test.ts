@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { analyzePests } from '../../resources/functions/drone/agriculture/pests'
-import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
+import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { registerPlane } from '../../resources/functions/drone/mapping/registration'
 
 const route = 'examples/pests/route.json', dir = 'examples/registration', campaign = join(dir, 'campaign.json')
@@ -132,10 +132,58 @@ test('missing coverage stays transparent and cannot become an observed scouting 
     const run = spawnSync('./buddy', ['mapping:register', route, path, target], { encoding: 'utf8' })
     expect(run.status).toBe(2)
     expect(JSON.parse(run.stdout).unknownPixels).toBe(3 * 12 * 24)
+    const sha = JSON.parse(run.stdout).manifestSha256
+    const check = spawnSync('./buddy', ['mapping:verify', target, sha], { encoding: 'utf8' })
+    expect(check.status).toBe(2)
+    expect(JSON.parse(check.stdout).unknownPixels).toBe(864)
+    const scout = spawnSync('./buddy', ['farming:scout', target, sha, '1796518500000', join(root, 'review')], { encoding: 'utf8' })
+    expect(scout.status).toBe(2)
+    expect(JSON.parse(read(join(root, 'review/registration.json')))).toEqual(JSON.parse(check.stdout))
     const map = await decode(readFileSync(join(target, 'visit-1.png')))
     checkGeoTiff(readFileSync(join(target, 'visit-1.tif')), map.data)
     expect(map.data[35 * 4 + 3]).toBe(0)
     expect(analyzePests(read(route), read(join(target, 'history.json')), 1796518500000).report.unknownCells).toBe(96)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)
+
+test('map replay rejects altered outputs, replacement receipts, extra sidecars and linked inputs before scouting', async () => {
+  const root = temp(), maps = join(root, 'maps'), review = join(root, 'review')
+  try {
+    const { manifestSha256 } = await registerRgbCampaign(route, campaign, maps)
+    const verify = (sha = manifestSha256) => verifyRgbCampaign(maps, sha)
+    expect((await verify()).receipt.verifiedFiles).toBe(21)
+    await expect(verify('0'.repeat(64))).rejects.toThrow()
+    const sidecar = join(maps, 'visit-1.tif.aux.xml')
+    writeFileSync(sidecar, '<PAMDataset/>')
+    await expect(verify()).rejects.toThrow()
+    rmSync(sidecar)
+    for (const name of ['visit-1.sources', 'visit-2.pgw', 'history.json', 'images/frame-1-4.png']) {
+      const path = join(maps, name), bytes = readFileSync(path)
+      writeFileSync(path, Buffer.alloc(bytes.length))
+      await expect(verify()).rejects.toThrow()
+      writeFileSync(path, bytes)
+    }
+    const path = join(maps, 'visit-1.tif'), bytes = readFileSync(path)
+    rmSync(path)
+    await expect(verify()).rejects.toThrow()
+    writeFileSync(join(root, 'alias'), bytes)
+    symlinkSync(join(root, 'alias'), path)
+    await expect(verify()).rejects.toThrow()
+    rmSync(path)
+    const changed = Buffer.from(bytes)
+    changed[changed.length - 1] = 0
+    writeFileSync(path, changed)
+    const scout = spawnSync('./buddy', ['farming:scout', maps, manifestSha256, '1796518500000', review], { encoding: 'utf8' })
+    expect(scout.status).toBe(1)
+    expect(scout.stdout).toBe('')
+    expect(scout.stderr).not.toContain(root)
+    expect(existsSync(review)).toBe(false)
+    const manifest = join(maps, 'manifest.json')
+    const replacement = Buffer.from(read(manifest).replace(digest(bytes), digest(changed)))
+    expect(digest(replacement)).not.toBe(manifestSha256)
+    writeFileSync(manifest, replacement)
+    await expect(verify(digest(replacement))).rejects.toThrow()
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)

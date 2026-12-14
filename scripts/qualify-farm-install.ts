@@ -142,7 +142,12 @@ try {
     assert.equal(manifest.files.length, 21)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
-  const fromPhotos = run(true, 'farming:pests', join(registeredA, 'route.json'), join(registeredA, 'history.json'), '1796518500000', join(root, 'from-photos'))
+  const mapReceipt = run(true, 'mapping:verify', registeredA, maps.manifestSha256)
+  assert.deepEqual(mapReceipt, run(false, 'mapping:verify', registeredB, maps.manifestSha256))
+  assert.equal(mapReceipt.verifiedFiles, 21)
+  const fromPhotos = run(true, 'farming:scout', registeredA, maps.manifestSha256, '1796518500000', join(root, 'from-photos'))
+  assert.deepEqual(fromPhotos, run(false, 'farming:scout', registeredB, maps.manifestSha256, '1796518500000', join(root, 'source-from-photos')))
+  assert.deepEqual(fromPhotos.registration, mapReceipt)
   assert.equal(fromPhotos.currentAlerts, 1)
   assert.equal(fromPhotos.patches, 2)
   const pestArgs = ['farming:pests', example('pests/route.json'), example('pests/history.json'), '1796518500000']

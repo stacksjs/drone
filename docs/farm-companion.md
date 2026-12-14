@@ -46,11 +46,23 @@ Compare `trial/receipt.json` with the terminal output and the executable digest 
 synthetic collection with 32 captures, successful replay, ten paired canopy cells,
 one canopy-loss alert, two heat candidates, a two-metre fence flag, two comparable
 harvest checks and zero simulated water discharge. The trial intentionally includes
-incomplete and conflicting observations. Review `trial/maps/visit-2.png`,
+incomplete and conflicting observations. Check that `verifiedMapFiles` is
+21 and that `trial/scouting/registration.json` references the receipt's
+`mapSha256`. Review a copy of `trial/maps/visit-2.tif` in GIS,
 `trial/scouting/inspection.svg` and the underlying private reports. Archive the
 receipt and recorded build identity separately from the trial. Record the actual
 board model, OS, power and thermal observations separately. No hardware is verified
 by a software receipt.
+
+To verify the original files again, set `digest` to the saved
+`mapSha256` from the bench receipt. Keep the original directory free
+of added files, including GIS sidecars. The second command repeats
+verification before it produces a new inspection list.
+
+```sh
+./drone mapping:verify "$install_dir/trial/maps" "$digest"
+./drone farming:scout "$install_dir/trial/maps" "$digest" 1796518500000 "$install_dir/recheck"
+```
 
 From the installed directory you can try more private examples. Choose a new
 parent each time. Exit 2 indicates a partial report for the fence, fence cost and canopy examples.

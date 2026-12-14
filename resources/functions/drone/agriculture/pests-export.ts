@@ -1,4 +1,5 @@
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { verifyRgbCampaign } from '../mapping/registered-rgb'
 import { analyzePests, pestHash, pestReviews } from './pests'
 
 type Report = ReturnType<typeof analyzePests>['report']
@@ -40,6 +41,17 @@ function map(report: Report) {
 }
 
 export async function writePestReview(directory: string, route: string, history: string, asOfMs: number, review?: string) {
+  return publishReview(directory, route, history, asOfMs, review)
+}
+
+export async function scoutRegisteredMaps(maps: string, digest: string, asOfMs: number, directory: string, review?: string) {
+  const { receipt, routeText, history } = await verifyRgbCampaign(maps, digest)
+  const result = await publishReview(directory, routeText, history, asOfMs, review, receipt)
+  return { ...result, registration: receipt }
+}
+
+async function publishReview(directory: string, route: string, history: string, asOfMs: number, review?: string,
+  registration?: Awaited<ReturnType<typeof verifyRgbCampaign>>['receipt']) {
   const { report, summary, survey } = analyzePests(route, history, asOfMs)
   const reviews = pestReviews(report, review)
   const handled = new Set(reviews.map(r => r.alertId))
@@ -50,6 +62,7 @@ export async function writePestReview(directory: string, route: string, history:
     { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: map(report) },
   ]
   if (review !== undefined) entries.push({ path: 'review.json', contents: review })
+  if (registration) entries.push({ path: 'registration.json', contents: JSON.stringify(registration) + '\n' })
   const files = entries.map(entry => ({ path: entry.path, sha256: pestHash(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
   const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
   await writeCompletedArtifact(directory, entries, manifest)

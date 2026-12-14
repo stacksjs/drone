@@ -11,7 +11,7 @@ import { planFarmingObservation } from './farming-plan'
 import { compareFence } from './fence'
 import { reviewHarvest } from './harvest'
 import { analyzeHerd } from './herd'
-import { writePestReview } from './pests-export'
+import { scoutRegisteredMaps } from './pests-export'
 import { compareScouting } from './scouting'
 
 function requireCheck(condition: boolean) {
@@ -36,8 +36,7 @@ export async function runFarmBench(examples: string, directory: string) {
   const maps = join(directory, 'maps')
   const mapped = await registerRgbCampaign(join(examples, 'pests/route.json'), join(examples, 'registration/campaign.json'), maps)
   requireCheck(mapped.source === 'synthetic' && mapped.visits === 3 && mapped.images === 6 && !mapped.unknownPixels)
-  const pests = await writePestReview(join(directory, 'scouting'), await readMissionFile(join(maps, 'route.json')),
-    await readMissionFile(join(maps, 'history.json')), 1796518500000)
+  const pests = await scoutRegisteredMaps(maps, mapped.manifestSha256, 1796518500000, join(directory, 'scouting'))
   requireCheck(pests.currentAlerts === 1 && pests.patches === 2 && !pests.treatmentAuthorized)
   const dry = simulateAerialApplication(JSON.parse(await input('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
   const water = processApplication(dry)
@@ -55,7 +54,7 @@ export async function runFarmBench(examples: string, directory: string) {
     executableSha256, synthetic: true, physicalFlightEnabled: false, hardwareVerified: false,
     lanes: plan.plan.survey.lanes.length, captures: record.outcome.captures, verifiedFiles: verified.verifiedDatasetFiles,
     attemptSha256: delivery.attempt.manifestSha256, datasetSha256: record.dataset.manifestSha256,
-    mapSha256: mapped.manifestSha256, scoutingSha256: pests.manifestSha256, alerts: pests.currentAlerts,
+    mapSha256: mapped.manifestSha256, verifiedMapFiles: pests.registration.verifiedFiles, scoutingSha256: pests.manifestSha256, alerts: pests.currentAlerts,
     canopyPairs: canopy.repeat!.comparable, harvestChecks: checks.comparable, fenceFlaggedMm: fence.summary.flaggedMm,
     heatCandidates: herd.summary.candidateCount, waterMode: dry.status, waterEmitted: water.emittedAmount,
   }

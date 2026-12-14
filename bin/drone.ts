@@ -64,6 +64,7 @@ import VisionValidate from '../app/Commands/VisionValidate'
 import VisionSimulate from '../app/Commands/VisionSimulate'
 import MappingCheckpoints from '../app/Commands/MappingCheckpoints'
 import MappingRegister from '../app/Commands/MappingRegister'
+import MappingVerify from '../app/Commands/MappingVerify'
 import MappingDepressions from '../app/Commands/MappingDepressions'
 import MappingPlan from '../app/Commands/MappingPlan'
 import MappingSimulate from '../app/Commands/MappingSimulate'
@@ -85,6 +86,7 @@ import FarmingHarvest from '../app/Commands/FarmingHarvest'
 import FarmingFence from '../app/Commands/FarmingFence'
 import FarmingHerd from '../app/Commands/FarmingHerd'
 import FarmingPests from '../app/Commands/FarmingPests'
+import FarmingScout from '../app/Commands/FarmingScout'
 import FarmingPlan from '../app/Commands/FarmingPlan'
 import FarmingCollect from '../app/Commands/FarmingCollect'
 import FarmingVerify from '../app/Commands/FarmingVerify'
@@ -160,6 +162,7 @@ VisionValidate(app)
 VisionSimulate(app)
 MappingCheckpoints(app)
 MappingRegister(app)
+MappingVerify(app)
 MappingDepressions(app)
 MappingPlan(app)
 MappingSimulate(app)
@@ -181,6 +184,7 @@ FarmingHarvest(app)
 FarmingFence(app)
 FarmingHerd(app)
 FarmingPests(app)
+FarmingScout(app)
 FarmingPlan(app)
 FarmingCollect(app)
 FarmingVerify(app)

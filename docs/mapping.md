@@ -33,12 +33,16 @@ lacks surveyed controls and cannot establish field accuracy.
 ```sh
 umask 077
 trial=$(mktemp -d)
-./buddy mapping:register examples/pests/route.json examples/registration/campaign.json "$trial/maps"
-./buddy farming:pests "$trial/maps/route.json" "$trial/maps/history.json" 1796518500000 "$trial/scout"
+./buddy mapping:register examples/pests/route.json examples/registration/campaign.json "$trial/maps" > "$trial/receipt.json"
+digest=$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).manifestSha256)' "$trial/receipt.json")
+./buddy mapping:verify "$trial/maps" "$digest"
+./buddy farming:scout "$trial/maps" "$digest" 1796518500000 "$trial/scout"
 ./buddy farming:worksheet "$trial/scout/survey.csv" "$trial/checks.csv"
 ```
 
-The standalone `drone` command accepts the same arguments. Open
+Keep the original receipt separately. On the standalone companion use
+`./drone` with the same arguments and copy the receipt's `manifestSha256`
+into `digest` manually if Bun is unavailable. Open
 `maps/visit-2.tif` as a raster layer in QGIS and `scout/inspection.svg`
 in a browser. The [example camera](../examples/registration/generate.ts)
 projects six synthetic photos independently of the registration code.
@@ -111,7 +115,26 @@ inpainting or colour adjustment occurs.
 
 Exit 0 means full raster coverage, 2 preserves a partial raster, and 1
 means invalid evidence, failed checks, a visit with no usable samples or
-a write failure. The manifest is published last. Reprocess using
+a write failure. The manifest is published last.
+
+### Verify before scouting
+
+Keep an unmodified survey in a private directory with no concurrent
+writers. Use a copy for GIS work because tools can add sidecar files.
+`mapping:verify` replays the registration from the saved photos and
+controls, compares the complete manifest with the original digest and
+checks every file. Unknown files, symbolic links, missing data and byte changes
+fail verification. Exit 2 preserves genuine coverage gaps. The digest
+checks consistency with a trusted receipt. It cannot authenticate who
+created it or establish that the declared controls were surveyed.
+
+`farming:scout` repeats verification itself, screens the regenerated
+history in memory and saves the receipt in `registration.json` with
+the inspection files. It accepts the same optional `--review` decisions
+as `farming:pests`. Exit 2 also covers incomplete screening. Use
+`farming:pests` for separate route and history inputs without photo
+verification. For a new registration with a different software version,
+reprocess using
 `maps/route.json` and `maps/images/campaign.json` in another new directory.
 One visit supports mapping. Scouting requires at least two visits, and
 a growth crossing requires at least two revisits after the baseline.

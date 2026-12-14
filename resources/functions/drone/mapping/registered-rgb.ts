@@ -1,10 +1,10 @@
 import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { lstat, open, opendir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { crc32, inflateSync } from 'node:zlib'
 import { createImageData, decode, encode } from 'ts-images'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
-import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { completedArtifactLimits, writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
@@ -14,11 +14,11 @@ import { registerPlane } from './registration'
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
 const MiB = 1024 * 1024
 
-async function readPng(path: string, remaining: number) {
+async function readBytes(path: string, maximum: number, minimum: number) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await file.stat()
-    if (!stat.isFile() || stat.size > Math.min(remaining, 32 * MiB) || stat.size < 57) invalid()
+    if (!stat.isFile() || stat.size > maximum || stat.size < minimum) invalid()
     const bytes = Buffer.alloc(stat.size + 1)
     let used = 0
     while (used < bytes.length) {
@@ -81,7 +81,7 @@ interface FrameEvidence {
   residuals: { id: string, errorMm: number, boundMm: number }[]
 }
 
-export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
+async function renderCampaign(routePath: string, campaignPath: string) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
   const text = await readMissionFile(campaignPath, { maxBytes: 2 * MiB, preserveBom: true })
@@ -127,7 +127,7 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
       if (trigger.captureId !== captureId || trigger.capturedAtMs !== image.capturedAtMs) invalid()
       log.delete(triggerId)
       const filename = captureId + '.png'
-      const bytes = await readPng(join(dirname(campaignPath), filename), remaining)
+      const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, 32 * MiB), 57)
       remaining -= bytes.length
       if (pestHash(bytes) !== trigger.sha256) invalid()
       const size = checkPng(bytes)
@@ -189,6 +189,37 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
     unknownPixels: results.reduce((sum, r) => sum + r.unknown, 0), physicalAccuracyVerified: false, terrainReconstructed: false,
   }
   const manifest = JSON.stringify({ ...summary, results, files }) + '\n'
+  return { entries, manifest, summary, routeText, history, files }
+}
+
+export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
+  const { entries, manifest, summary } = await renderCampaign(routePath, campaignPath)
   await writeCompletedArtifact(destination, entries, manifest)
   return { ...summary, manifestSha256: pestHash(manifest) }
+}
+
+// Work on a private, stationary copy. Generate paths from the validated
+// campaign, never from the supplied manifest. Reject extra GIS sidecars.
+export async function verifyRgbCampaign(directory: string, digest: string) {
+  if (!directory || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) invalid()
+  const root = resolve(directory), images = join(root, 'images')
+  if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
+  const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
+  if (pestHash(saved) !== digest) invalid()
+  const { manifest, files, summary, routeText, history } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'))
+  if (!saved.equals(Buffer.from(manifest))) invalid()
+  const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
+  for (const prefix of ['', 'images/']) {
+    for await (const entry of await opendir(join(root, prefix))) {
+      const path = prefix + entry.name
+      if (!expected.delete(path) || !(path === 'images' ? entry.isDirectory() : entry.isFile())) invalid()
+    }
+  }
+  if (expected.size) invalid()
+  for (const file of files) {
+    const bytes = await readBytes(join(root, file.path), file.bytes, file.bytes)
+    if (pestHash(bytes) !== file.sha256) invalid()
+  }
+  const receipt = { ...summary, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
+  return { receipt, routeText, history }
 }
