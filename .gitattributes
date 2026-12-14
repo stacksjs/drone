@@ -39,3 +39,4 @@ examples/farming-*.csv text eol=lf
 examples/harvest/*.csv text eol=lf
 examples/fence/*.json text eol=lf
 examples/herd/*.json text eol=lf
+examples/pests/*.json text eol=lf

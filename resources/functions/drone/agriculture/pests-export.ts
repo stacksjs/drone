@@ -1,0 +1,57 @@
+import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { analyzePests, pestHash, pestReviews } from './pests'
+
+type Report = ReturnType<typeof analyzePests>['report']
+function map(report: Report) {
+  const { width, height, cellMm } = report.plan
+  const text = (x: number, y: number, label: string, size = 16, color = '#153f39') =>
+    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
+  const parts = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="588" viewBox="0 0 1060 588" font-family="system-ui,sans-serif">',
+    '<title>Canopy loss for ground inspection</title><rect width="1060" height="588" fill="#faf9f3"/>',
+    text(40, 40, report.source.toUpperCase() + '   /   ' + (report.stale ? 'STALE VISIT' : report.status.toUpperCase()), 14),
+    text(40, 84, 'Canopy loss between surveys', 33),
+    text(40, 118, 'North up   /   ' + cellMm / 1000 + ' m cells   /   Both views compared with the same baseline'),
+  ]
+  const scale = Math.min(470 / width, 305 / height)
+  const active = new Set(report.alerts.map(e => e.trackId))
+  const views = report.timeline.slice(-2)
+  for (const [index, view] of views.entries()) {
+    const x = 40 + index * 510, left = x + (470 - width * scale) / 2, top = 182 + (305 - height * scale) / 2
+    parts.push(text(x, 161, 'Visit ' + view.sequence + '   /   ' + new Date(view.capturedAtMs).toISOString().slice(0, 10), 18))
+    const area = view.patches.reduce((total, patch) => total + patch.areaM2, 0)
+    parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
+    parts.push(`<g transform="translate(${left} ${top}) scale(${scale})">`)
+    for (const [i, v] of view.grid.entries()) {
+      const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
+      parts.push(`<rect x="${i % width}" y="${Math.floor(i / width)}" width="1" height="1" fill="${fill}" stroke="#faf9f3" stroke-width="${Math.min(0.04, 1 / scale)}"/>`)
+    }
+    for (const p of view.patches) {
+      const i = p.inspection.cell
+      if (view === views.at(-1) && active.has(p.trackId)) parts.push(`<circle cx="${i % width + 0.5}" cy="${Math.floor(i / width) + 0.5}" r="0.43" fill="none" stroke="#ffdc56" stroke-width="0.09"/>`)
+      parts.push(`<circle cx="${i % width + 0.5}" cy="${Math.floor(i / width) + 0.5}" r="0.28" fill="none" stroke="white" stroke-width="0.07"/>`)
+    }
+    parts.push('</g>')
+  }
+  parts.push(text(40, 526, 'Red / Canopy loss'), text(260, 526, 'White ring / Inspection point'),
+    text(550, 526, 'Gold ring / Area alert'), text(810, 526, 'Grey / Unknown'),
+    text(40, 559, 'Check the cause on foot. Aerial changes alone cannot identify insects or justify treatment.', 15), '</svg>')
+  return parts.join('\n') + '\n'
+}
+
+export async function writePestReview(directory: string, route: string, history: string, asOfMs: number, review?: string) {
+  const { report, summary, survey } = analyzePests(route, history, asOfMs)
+  const reviews = pestReviews(report, review)
+  const handled = new Set(reviews.map(r => r.alertId))
+  const pending = report.alerts.filter(e => !handled.has(e.alertId))
+  const entries = [
+    { path: 'route.json', contents: route }, { path: 'history.json', contents: history },
+    { path: 'report.json', contents: JSON.stringify({ ...report, reviews, pending, reviewerAuthenticated: false }) + '\n' },
+    { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: map(report) },
+  ]
+  if (review !== undefined) entries.push({ path: 'review.json', contents: review })
+  const files = entries.map(entry => ({ path: entry.path, sha256: pestHash(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
+  const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
+  await writeCompletedArtifact(directory, entries, manifest)
+  return { kind: 'canopy-loss-review', ...summary, pending: pending.length, manifestSha256: pestHash(manifest) }
+}

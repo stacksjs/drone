@@ -122,6 +122,106 @@ when adding another declaration. `agriculture:process --observations <path>` als
 those declarations when reprocessing a recording; output is always a new private dataset. Workspace observations
 remain in the analysis session; the CLI retains them on disk.
 
+## Find canopy changes for pest scouting
+
+[The pest monitoring plan](https://github.com/theopenfarm/openfarm.ing/issues/9)
+starts with anomalies on a repeated route. The offline `farming:pests`
+command locates unusually large losses of green cover in registered
+visible images. Use the map to plan ground checks. A loss can also follow
+harvest, weather damage, changes in illumination or a shift in registration.
+This method cannot identify a pest, establish an economic threshold or
+authorize treatment.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:pests examples/pests/route.json examples/pests/history.json 1796518500000 "$trial/survey"
+./buddy farming:worksheet "$trial/survey/survey.csv" "$trial/checks.csv"
+./buddy farming:pests examples/pests/route.json examples/pests/history.json 1796518500000 "$trial/reviewed" --review examples/pests/review.json
+```
+
+The synthetic history uses one baseline and two revisits. Open
+`inspection.svg` to see the total flagged area grow from 4 to 10 m².
+The larger patch grows from 3 to 8 m² and crosses the example's six-cell
+alert threshold. The smaller one grows from 1 to 2 m². Only the first
+has a gold ring. A white ring marks an actual flagged cell near each
+patch centre. In the reviewed bundle, the scout chose to inspect the
+larger patch. The alert remains in the history, with zero pending reviews.
+
+The compiled CLI accepts the same arguments with `drone` replacing
+`./buddy`. Use a new directory under a trusted private parent at each step.
+Retain its manifest digest separately. Each bundle preserves the original
+inputs, a machine-readable timeline, an SVG of the last two revisits and
+a survey of the latest grid. Exit 0 means the latest screen has full
+support without ambiguous links. Exit 2 preserves partial results. Exit 1
+means invalid inputs or failed publication.
+
+### Image and timing contract
+
+1. Freeze the [route](../examples/pests/route.json), crop stage, season
+   baseline, sampling geometry and thresholds before evaluating outcomes.
+   Use source `synthetic`, `benchmark` or `field`. Opaque IDs start with a
+   lowercase letter and contain up to 64 lowercase letters, digits or
+   hyphens. Use integer Unix milliseconds and WGS84 UTM millimetres.
+   The outer north-west corner anchors a square-cell grid. Columns go east
+   and rows go south. Cell numbers start at zero in row-major order.
+2. Register every visit on that same grid upstream. Keep the original
+   photographs, calibration and alignment records privately. For each
+   cell use `samplesPerSide` by `samplesPerSide` pixels. Encode the entire
+   image in row-major order, interleaving four unsigned bytes per pixel
+   (red, green, blue, validity). Validity is 1 for usable and 0 for
+   masked. Use standard padded Base64. Any masked pixel or channel at
+   0 or 255 makes the whole cell unknown. Combined baseline and revisit
+   registration error must be below half a cell, and the calibration ID
+   must match. The program cannot verify these operator declarations.
+3. Follow the [history format](../examples/pests/history.json). Hash the
+   exact route file and decoded pixels with SHA-256, using lowercase hex.
+   Each visit digest hashes the UTF-8 bytes of the compact array below.
+
+   ```ts
+   JSON.stringify([routeSha256, sequence, visitId, captureId, capturedAtMs,
+     calibrationId, registrationId, errorMm, pixelSha256])
+   ```
+
+4. Start with sequence zero. Include one or more later visits in increasing
+   order. Exact duplicates are ignored. Conflicting IDs, out-of-order records
+   and future dates fail. Sequence gaps and excessive time gaps reset
+   continuity. An expired baseline prevents comparison. A stale latest
+   visit leaves the historical map for review, suppresses active alerts
+   and marks every worksheet prediction unknown. Limits are 16 MiB per
+   input, 64 records, 10,000 cells, 500,000 pixels per image and 65,536
+   cells across the history.
+
+### From pixels to a field walk
+
+The [green-cover literature](https://mdpi-res.com/d_attachment/remotesensing/remotesensing-08-00474/article_deploy/remotesensing-08-00474.pdf?version=1466676690) discusses
+colour-index segmentation. This profile uses `2 * green - red - blue`
+on byte values with a declared minimum. It counts green pixels per cell
+and subtracts the current count from the baseline. Both the minimum loss
+as a fraction of all samples (`minLossBp` in basis points) and the minimum
+population z score over comparable cells (`minZ100` in hundredths) must
+be met. Too few comparable cells or zero variance makes the visit unknown.
+Uniform field-wide declines therefore need a separate assessment.
+
+Each patch is a four-connected group of flagged cells. Its closed UTM
+rectangle rings exactly tile the patch, including around holes. One-to-one
+overlap must meet the declared intersection-over-union minimum in basis
+points and the centroid shift limit. Splits, merges, changed coverage,
+occlusion and weak matches break continuity. The tracker never selects
+an arbitrary successor. A new patch already above threshold has no
+observed crossing. An established patch crossing from below opens one
+local alert. It persists until recovery or lost continuity. A later
+recrossing has a different ID. Replaying the same history preserves alert
+IDs. No notification is sent.
+
+For each decision in the optional [review file](../examples/pests/review.json),
+copy the alert ID from the report, assign a unique review ID and record
+the reviewer, time and `inspect`, `dismiss` or `defer`. Review records
+are declarations. Keep the [independent scout](open-farming.md#compare-scouting-samples-with-ground-checks)
+blind to predictions. Provide the grid key, sample flagged and unflagged
+places and retain pest, damage, count and crop stage separately. A clear
+cell means only that the anomaly rule did not fire.
+
 ## Review overlapping thermal pasture images
 
 Use `farming:herd` to locate warm patches on a registered block grid and

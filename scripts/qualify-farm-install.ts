@@ -109,6 +109,23 @@ try {
       for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
     }
   }
+  const pestArgs = ['farming:pests', example('pests/route.json'), example('pests/history.json'), '1796518500000']
+  const pestA = join(root, 'source-pests'), pestB = join(root, 'compiled-pests')
+  const pest = run(false, ...pestArgs, pestA, '--review', example('pests/review.json'))
+  assert.deepEqual(run(true, ...pestArgs, pestB, '--review', example('pests/review.json')), pest)
+  assert.equal(pest.currentAlerts, 1)
+  assert.equal(pest.pending, 0)
+  assert.equal(pest.treatmentAuthorized, false)
+  for (const folder of [pestA, pestB]) {
+    assert.equal(pest.manifestSha256, hash(join(folder, 'manifest.json')))
+    const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'))
+    assert.equal(manifest.files.length, 6)
+    for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
+  }
+  const pestSheet = join(root, 'pest-worksheet.csv')
+  const pestReceipt = run(true, 'farming:worksheet', join(pestA, 'survey.csv'), pestSheet)
+  assert.equal(pestReceipt.surveySha256, pest.surveySha256)
+  assert.equal(pestReceipt.samples, 96)
   const fenceArgs = ['farming:fence', example('fence/route.json'), example('fence/prior.json'), example('fence/today.json'), '1796631300000']
   const fenceA = join(root, 'source-fence'), fenceB = join(root, 'compiled-fence')
   const review = example('fence/review.json')

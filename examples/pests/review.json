@@ -1,0 +1,11 @@
+{
+  "reviews": [
+    {
+      "alertId": "c43d49696fa414535af8c71f5a648e09ed9b0fbb4479f50e3c658cdf09024443",
+      "reviewId": "walk-01",
+      "reviewer": "scout-a",
+      "reviewedAtMs": 1796518490000,
+      "decision": "inspect"
+    }
+  ]
+}
