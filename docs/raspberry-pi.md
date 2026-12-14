@@ -185,7 +185,7 @@ checks, measured sensor reception and the native app interface.
 
 ## Check Pi 5 board identity in a HomeOS guest
 
-Use [HomeOS 5508a38](https://github.com/home-lang/home-os/commit/5508a3890776b2ab1837ed2349620c59b5dc742e)
+Use [HomeOS 15f8e65](https://github.com/home-lang/home-os/commit/15f8e6521d2ad5667ea686d456382d611782a759)
 and the Home compiler, Zig and QEMU versions above. From the Drone
 checkout, fetch the three pinned Raspberry Pi firmware trees into a new
 private directory. A verified directory can be reused for offline tests.
@@ -207,6 +207,30 @@ The guest checks that the first two root compatible strings are
 `raspberrypi,5-model-b` and `brcm,bcm2712`. The host checks the actual
 property addresses and contents. Other tests cover QEMU's own tree,
 changed board and SoC identifiers, truncated buffers and invalid tokens.
+
+### Check memory and console declarations
+
+The same command reads named nodes in the guest and checks the returned
+property addresses against the original bytes. The
+[device tree memory layout](https://devicetree-specification.readthedocs.io/en/stable/devicenodes.html)
+uses the parent address and size cell counts. This reader supports one
+64-bit address and one 64-bit size per named range. Static reservations
+also require matching cell counts and an empty `ranges` property.
+
+| Declaration | Three pinned Model B files | QEMU virt example |
+| --- | --- | --- |
+| Memory node | `memory@0`, 640 MiB | `memory@40000000`, 128 MiB |
+| Static `reserved-memory/atf@0` | 512 KiB at zero | No such entry |
+| Chosen console | `serial10:115200n8` | `/pl011@9000000` |
+| `serial10` alias | `/soc@107c000000/serial@7d001000` | No such entry |
+
+These are declarations in the supplied blobs. Firmware can change them
+before boot. Do not size a Pi purchase or allocate RAM from these numbers.
+The guest rejects the zero-sized NVRAM placeholder as a range. Mutated
+fixtures exercise high addresses, wraparound, unsupported cell widths,
+incorrect device type, truncated tuples and duplicate paths.
+The reader does not enumerate all banks or reservations, subtract firmware
+and kernel regions, resolve bus address translations or configure a UART.
 
 This fixture uses host-loaded memory. It cannot establish the physical
 firmware handoff, device addresses, installed memory or board authenticity.

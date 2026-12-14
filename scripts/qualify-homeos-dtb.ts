@@ -12,7 +12,13 @@ run('scripts/pi/fetch-firmware-dtb.sh', '--verify', directory)
 const work = mkdtempSync(join(tmpdir(), 'homeos-dtb-'))
 
 const pi = ['Raspberry Pi 5\0', 'raspberrypi,5-model-b\0brcm,bcm2712\0'] as const
-async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly string[] | null, capacity = bytes.length) {
+const piBank = '00000000000000000000000028000000'
+const piAtf = '00000000000000000000000000080000'
+const piConsole = ['serial10:115200n8\0', '/soc@107c000000/serial@7d001000\0'] as const
+type Property = string | Buffer | null
+const piNodes: Property[] = [Buffer.from(piBank, 'hex'), null, Buffer.from(piAtf, 'hex'), null, ...piConsole]
+async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly string[] | null, capacity = bytes.length,
+  nodes: Property[] = expectedProperties ? piNodes : Array(6).fill(null)) {
   const file = join(work, 'ram'), input = join(work, 'input')
   writeFileSync(input, bytes)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
@@ -25,24 +31,28 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
   const closed = once(child, 'close')
   let fd: number | undefined
   try {
-    const report = Buffer.alloc(40), until = performance.now() + 5000
+    const report = Buffer.alloc(88), until = performance.now() + 5000
     while (performance.now() < until && child.exitCode === null && !child.signalCode) {
       if (fd === undefined && existsSync(file)) fd = openSync(file, 'r')
-      if (fd !== undefined && readSync(fd, report, 0, 40, 0x1000000) === 40 && report.readBigUInt64LE(24) === 1n) break
+      if (fd !== undefined && readSync(fd, report, 0, report.length, 0x1000000) === report.length && report.readBigUInt64LE(24) === 1n) break
       await Bun.sleep(5)
     }
     assert.equal(report.readBigUInt64LE(24), 1n, 'Guest did not finish')
     assert.equal(report.readBigUInt64LE(0), BigInt(capacity))
     assert.equal(report.readBigUInt64LE(32), expectedProperties === pi ? 1n : 0n)
-    for (const [index, expected] of (expectedProperties ?? pi).entries()) {
-      const pointer = Number(report.readBigUInt64LE(8 + index * 8))
-      if (!expectedProperties) { assert.equal(pointer, 0); continue }
+    assert.equal(nodes.length, 6)
+    const pointers: number[] = []
+    for (const [index, expected] of [...(expectedProperties ?? [null, null]), ...nodes].entries()) {
+      const pointer = Number(report.readBigUInt64LE((index < 2 ? 8 : 24) + index * 8))
+      if (expected === null) { assert.equal(pointer, 0); pointers.push(0); continue }
       const offset = pointer - 0x42000000
+      pointers.push(offset)
       assert(offset >= 40 && offset + 8 + expected.length <= capacity)
       assert.equal(bytes.readUInt32BE(offset), expected.length)
       const data = bytes.subarray(offset + 8, offset + 8 + expected.length)
       assert.deepEqual(data, Buffer.from(expected))
     }
+    return pointers
   }
   finally {
     if (fd !== undefined) closeSync(fd)
@@ -60,9 +70,51 @@ try {
   }
   const virt = join(work, 'virt.dtb')
   run(process.env.QEMU ?? 'qemu-system-aarch64', '-machine', 'virt,dumpdtb=' + virt, '-cpu', 'cortex-a76', '-m', '128M', '-display', 'none', '-monitor', 'none', '-serial', 'none')
-  await inspect(elf, readFileSync(virt), ['linux,dummy-virt\0', 'linux,dummy-virt\0'])
+  const machine = readFileSync(virt)
+  await inspect(elf, machine, ['linux,dummy-virt\0', 'linux,dummy-virt\0'], machine.length,
+    [null, Buffer.from('00000000400000000000000008000000', 'hex'), null, null, '/pl011@9000000\0', null])
   console.log('PASS QEMU virt identity is distinct from Pi 5')
   const original = readFileSync(join(directory, 'bcm2712-rpi-5-b.dtb'))
+  const offsets = await inspect(elf, original, pi)
+  for (const index of [2, 4]) {
+    const offset = offsets[index]! + 8
+    for (const [start, length] of [[0n, 0n], [0xfffffffffffffff0n, 16n], [0x100000000n, 0x200000001n]] as const) {
+      const changed = Buffer.from(original)
+      changed.writeBigUInt64BE(start, offset)
+      changed.writeBigUInt64BE(length, offset + 8)
+      const expected = start === 0x100000000n ? changed.subarray(offset, offset + 16) : null
+      await inspect(elf, changed, pi, changed.length, piNodes.with(index - 2, expected))
+    }
+  }
+  console.log('PASS memory and reservation declarations, zero sizes, 64-bit ranges and wrap rejection')
+  // Offsets below are specific to the pinned bcm2712-rpi-5-b fixture.
+  // Preserve block lengths so a bad declaration cannot hide behind a broken tree.
+  for (const [offset, before, after, unavailable] of [
+    [124, 2, 1, [0, 2]], [140, 2, 1, [0, 2]],
+    [4064, 2, 1, [2]], [4080, 2, 1, [2]],
+    [47128, 0x6d656d6f, 0x4d656d6f, [0]],
+    [47148 - 8, 16, 15, [0]], [4124 - 8, 16, 15, [2]],
+  ] as const) {
+    const changed = Buffer.from(original)
+    assert.equal(changed.readUInt32BE(offset), before)
+    changed.writeUInt32BE(after, offset)
+    const expected = piNodes.slice()
+    for (const index of unavailable) expected[index] = null
+    await inspect(elf, changed, pi, changed.length, expected)
+  }
+  for (const [offset, before, after, unavailable] of [
+    [4292, 'nvram@0', 'atf@0', [2]], [49140, 'aliases', 'chosen', [4, 5]],
+    [47104, 'memory@0', 'memory@1', [0]],
+  ] as const) {
+    const changed = Buffer.from(original)
+    assert.equal(changed.toString('ascii', offset, offset + before.length), before)
+    changed.fill(0, offset, offset + before.length)
+    changed.write(after, offset)
+    const expected = piNodes.slice()
+    for (const index of unavailable) expected[index] = null
+    await inspect(elf, changed, pi, changed.length, expected)
+  }
+  console.log('PASS unsupported cell widths, bad memory type, short tuples, duplicate and missing paths')
   for (const identity of ['raspberrypi,5-model-b', 'brcm,bcm2712']) {
     const other = Buffer.from(original)
     const offset = other.indexOf(identity)
