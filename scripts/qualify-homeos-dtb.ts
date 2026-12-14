@@ -18,7 +18,8 @@ const piConsole = ['serial10:115200n8\0', '/soc@107c000000/serial@7d001000\0'] a
 type Property = string | Buffer | null
 const piNodes: Property[] = [Buffer.from(piBank, 'hex'), null, Buffer.from(piAtf, 'hex'), null, ...piConsole]
 async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly string[] | null, capacity = bytes.length,
-  nodes: Property[] = expectedProperties ? piNodes : Array(6).fill(null)) {
+  nodes: Property[] = expectedProperties ? piNodes : Array(6).fill(null),
+  consoleAddress = expectedProperties === pi && nodes[4] === piConsole[0] && nodes[5] === piConsole[1] ? 0x107d001000n : 0n) {
   const file = join(work, 'ram'), input = join(work, 'input')
   writeFileSync(input, bytes)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
@@ -31,7 +32,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
   const closed = once(child, 'close')
   let fd: number | undefined
   try {
-    const report = Buffer.alloc(88), until = performance.now() + 5000
+    const report = Buffer.alloc(96), until = performance.now() + 5000
     while (performance.now() < until && child.exitCode === null && !child.signalCode) {
       if (fd === undefined && existsSync(file)) fd = openSync(file, 'r')
       if (fd !== undefined && readSync(fd, report, 0, report.length, 0x1000000) === report.length && report.readBigUInt64LE(24) === 1n) break
@@ -40,6 +41,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
     assert.equal(report.readBigUInt64LE(24), 1n, 'Guest did not finish')
     assert.equal(report.readBigUInt64LE(0), BigInt(capacity))
     assert.equal(report.readBigUInt64LE(32), expectedProperties === pi ? 1n : 0n)
+    assert.equal(report.readBigUInt64LE(88), consoleAddress)
     assert.equal(nodes.length, 6)
     const pointers: number[] = []
     for (const [index, expected] of [...(expectedProperties ?? [null, null]), ...nodes].entries()) {
@@ -89,6 +91,34 @@ try {
   console.log('PASS memory and reservation declarations, zero sizes, 64-bit ranges and wrap rejection')
   // Offsets below are specific to the pinned bcm2712-rpi-5-b fixture.
   // Preserve block lengths so a bad declaration cannot hide behind a broken tree.
+  for (const [offset, before, after, address] of [
+    [4720, 0, 0x7c000000, 0x1001001000n], [4724, 0x10, 0x11, 0x117d001000n],
+    [4732, 0x80000000, 0x7d001200, 0x107d001000n], [4732, 0x80000000, 0x7d0011ff, 0n],
+    [4720, 0, 0x7d001001, 0n], [4720, 0, 0x80000001, 0n],
+    [4748, 1, 2, 0n], [4764, 1, 2, 0n], [4712, 16, 15, 0n],
+    [5816, 8, 7, 0n], [5824, 0x7d001000, 0x7d002000, 0n], [5828, 512, 0, 0n],
+    [5936, 0x6f6b6179, 0x6661696c, 0n],
+  ] as const) {
+    const changed = Buffer.from(original)
+    assert.equal(changed.readUInt32BE(offset), before)
+    changed.writeUInt32BE(after, offset)
+    await inspect(elf, changed, pi, changed.length, piNodes, address)
+  }
+  const wrapping = Buffer.from(original)
+  wrapping.writeBigUInt64BE(0xfffffffffffff000n, 4724)
+  await inspect(elf, wrapping, pi, wrapping.length, piNodes, 0n)
+  for (const offset of [4696, 5772, 5786, 5796]) {
+    const changed = Buffer.from(original)
+    changed[offset] = 88
+    await inspect(elf, changed, pi, changed.length, piNodes, 0n)
+  }
+  for (const index of [0, 1] as const) {
+    const changed = Buffer.from(original)
+    const replacement = piConsole[index].replace('10', '11')
+    changed.write(replacement, offsets[6 + index]! + 8)
+    await inspect(elf, changed, pi, changed.length, piNodes.with(4 + index, replacement), 0n)
+  }
+  console.log('PASS console alias, PL011 binding, bus translation, range limits and overflow rejection')
   for (const [offset, before, after, unavailable] of [
     [124, 2, 1, [0, 2]], [140, 2, 1, [0, 2]],
     [4064, 2, 1, [2]], [4080, 2, 1, [2]],
@@ -100,7 +130,7 @@ try {
     changed.writeUInt32BE(after, offset)
     const expected = piNodes.slice()
     for (const index of unavailable) expected[index] = null
-    await inspect(elf, changed, pi, changed.length, expected)
+    await inspect(elf, changed, pi, changed.length, expected, offset === 124 || offset === 140 ? 0n : undefined)
   }
   for (const [offset, before, after, unavailable] of [
     [4292, 'nvram@0', 'atf@0', [2]], [49140, 'aliases', 'chosen', [4, 5]],

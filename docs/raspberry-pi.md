@@ -185,7 +185,7 @@ checks, measured sensor reception and the native app interface.
 
 ## Check Pi 5 board identity in a HomeOS guest
 
-Use [HomeOS 15f8e65](https://github.com/home-lang/home-os/commit/15f8e6521d2ad5667ea686d456382d611782a759)
+Use [HomeOS 3dfda7a](https://github.com/home-lang/home-os/commit/3dfda7a0e74801fb77804b6fba9dae2eb8fcc0bc)
 and the Home compiler, Zig and QEMU versions above. From the Drone
 checkout, fetch the three pinned Raspberry Pi firmware trees into a new
 private directory. A verified directory can be reused for offline tests.
@@ -229,8 +229,18 @@ before boot. Do not size a Pi purchase or allocate RAM from these numbers.
 The guest rejects the zero-sized NVRAM placeholder as a range. Mutated
 fixtures exercise high addresses, wraparound, unsupported cell widths,
 incorrect device type, truncated tuples and duplicate paths.
-The reader does not enumerate all banks or reservations, subtract firmware
-and kernel regions, resolve bus address translations or configure a UART.
+The reader does not enumerate all banks or reservations or subtract firmware
+and kernel regions.
+
+For this specific console binding, HomeOS checks the chosen alias, enabled
+PL011 node, compatibility strings and 512-byte register span. It uses the
+[simple bus ranges property](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html)
+to compute the parent address as parent base plus the register offset
+from the child base. All three files yield `0x107d001000`. Tests relocate
+the window and reject overflow, a window one byte too short and changes
+to the binding. Unsupported layouts return zero. The guest only reports
+the result in RAM. UART access, clock setup and physical serial output
+remain open in [HomeOS issue 58](https://github.com/home-lang/home-os/issues/58).
 
 This fixture uses host-loaded memory. It cannot establish the physical
 firmware handoff, device addresses, installed memory or board authenticity.
