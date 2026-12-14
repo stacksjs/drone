@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { publicSafetyEvidenceLimits } from '../resources/functions/drone/public-safety/evidence'
+import { publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../resources/functions/drone/public-safety/evidence'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
 // Explicit qualification for the documented pinned profile, not a flight or power-loss test.
@@ -18,7 +18,7 @@ const qualifiedSources = {
   'node_modules/ts-images/dist/chunk-5z5cky6h.js': '0151ff3f2723494f9b0c47073c40972d04cef164c7b1b0538aeea1ab092ee978',
   'node_modules/ts-images/dist/chunk-8edz5tfp.js': '20c31345f33e3252cd9583881443c82b66a21e371fedbc823c34667a1f334d22',
   'resources/functions/drone/public-safety/export.ts': '89f9bca35bf92c55cd34325fdacd439b5739c8e3f20c983b028a678fa7fc0a45',
-  'resources/functions/drone/public-safety/evidence.ts': '4fe354819c4eea3a77b4b4f3be6cceac7c89a118950d26bf2a14de45e5f8888a',
+  'resources/functions/drone/public-safety/evidence.ts': 'ace645925e3ac87e400470a7c6bad064d5b7f03f1961eae844c6373c13b1de54',
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
   'resources/functions/drone/public-safety/planner.ts': '7fd13821ba4578471d6956b08c63a0bc2065772fdb0b830db48495bd432b4fad',
   'resources/functions/drone/public-safety/runtime.ts': 'c3fe04c044cfcc7243df5a086d4b8efb42f7ffb8794e52c193aeeb75d0d15f7c',
@@ -55,7 +55,11 @@ const upperManifest = {
 let readmeBytes = 0
 const models = ['scaled', 'direct'] as const
 for (const model of models) {
-  const data = await renderPublicSafetyDataset(simulatePublicSafety({ seconds: 10 }, model))
+  const run = simulatePublicSafety({ seconds: 10 }, model)
+  const data = await renderPublicSafetyDataset(run)
+  const { canonical } = replayPublicSafetyRecording(run)
+  assert.equal(Buffer.byteLength(canonical) <= publicSafetyEvidenceLimits.recordingBytes, true)
+  assert(data.files.find(file => file.path === 'recording.json')?.contents === canonical + '\n', 'Managed recording must contain exactly the replay-matched canonical bytes and one LF')
   readmeBytes = Math.max(readmeBytes, Buffer.byteLength(data.files.find(file => file.path === 'README.txt')!.contents))
   assert(readmeBytes <= 4096)
   const actual = JSON.parse(data.manifestJson)

@@ -2,6 +2,8 @@
 
 This is a source derivation for the current qualified encoder/runtime. The existing managed 32 MiB check still includes the manifest. Under the pinned current profile an admissible source cannot reach that check's numerical boundary because a tighter bound applies first.
 
+The replay change in [fa1f352](https://github.com/stacksjs/drone/commit/fa1f352) preserves the canonical writer, byte and node limits, capture formats and renderer. It exposes the string that already matched full deterministic replay. Qualification compares that exact string plus one LF with the managed recording under both distance models. On macOS ARM64 with the pinned Bun version, the 10 and 100 second nominal runs under both models matched the prior writer across all 206 rendered files and four manifests by SHA-256. The size proof below still applies independently of those examples.
+
 ## Source pixels constrain derivative size
 
 Let S be the canonical UTF-8 source size, C the accepted capture count and N the sum of capture width*height across those captures.
