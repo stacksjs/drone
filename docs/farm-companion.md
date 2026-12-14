@@ -144,6 +144,28 @@ for a new survey.
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
 
+## Issue a blind herd count
+
+The companion creates the worksheet and compares returned marks.
+Open the Stacks app's `/herd` page separately over HTTPS or localhost
+before disconnecting the phone. The installer contains the CLI only.
+
+```sh
+trial=$(mktemp -d)
+./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/issued" --view examples/herd/view.json
+```
+
+Give the observer only the two files in `issued/blind`. Select both
+files on the phone, mark the animal centres and download the result.
+Use the downloaded file in place of the synthetic marks in this command.
+
+```sh
+./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/checked" --view examples/herd/view.json --reference examples/herd/marks.json
+```
+
+Follow the [registered reference protocol](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#mark-a-registered-reference-photograph-on-a-phone)
+for actual field observations. Partial visibility withholds scores.
+
 ## Compare harvest review labour
 
 Run this second synthetic example from the installation directory.

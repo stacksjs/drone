@@ -1,3 +1,4 @@
+import { prepareHerdView } from './herd-view'
 import { compareHerdReference } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
@@ -99,16 +100,19 @@ function referenceMap(report: Report, reference: string, comparison: ReturnType<
   return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
 }
 
-export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number, earlier?: string, reference?: string) {
+export async function writeHerdReview(directory: string, block: string, patrol: string, asOfMs: number, earlier?: string, input?: string, viewPath?: string) {
   const { summary, report } = analyzeHerd(block, patrol, asOfMs)
   const history = earlier === undefined ? undefined : herdHistory(block, report, earlier)
   if (history && !history.complete) {
     summary.status = 'partial'
     summary.differenceFromExpected = null
   }
+  const view = viewPath === undefined ? undefined : await prepareHerdView(report, viewPath, input)
+  const reference = view ? view.reference : input
   const comparison = reference === undefined ? undefined : compareHerdReference(report, reference)
   const assessment = { ...report, ...summary, history, comparison }
   const entries = [
+    ...(view?.entries ?? []),
     { path: 'block.json', contents: block }, { path: 'patrol.json', contents: patrol },
     { path: 'report.json', contents: JSON.stringify(assessment) + '\n' }, { path: 'inspection.svg', contents: inspectionMap(assessment) },
     { path: 'locations.geojson', contents: locations(report, history) },
@@ -121,7 +125,7 @@ export async function writeHerdReview(directory: string, block: string, patrol: 
   ]
   const files = entries.map(entry => ({ path: entry.path, sha256: herdDigest(entry.contents), bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length }))
   const manifest = JSON.stringify({ profile: report.profile, files }) + '\n'
-  await writeCompletedArtifact(directory, entries, manifest)
+  await writeCompletedArtifact(directory, entries, manifest, { directories: view ? ['blind'] : [] })
   return {
     kind: 'thermal-herd-screen', source: report.source, ...summary, manifestSha256: herdDigest(manifest),
     ...(comparison ? { comparison: { status: comparison.status, scores: comparison.scores, referenceSha256: comparison.referenceSha256 } } : {}),

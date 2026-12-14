@@ -349,6 +349,59 @@ or misbound input exits 1. Exit 0 means the comparison ran, including
 when it found errors. Empty denominators produce null metrics.
 Observer independence and physical animal identity remain unverified.
 
+### Mark a registered reference photograph on a phone
+
+Use this workflow when a second observer can count from an independent
+visible image synchronized with the thermal patrol. Prepare the view and
+freeze the tolerance before exposing any predictions. The [example
+image](../examples/herd/view.png) is a synthetic illustration.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/issued" --view examples/herd/view.json
+```
+
+1. The coordinator keeps the command output and manifest private. Supply
+   **only** `issued/blind/herd-sheet.json` and `issued/blind/view.png` to
+   the observer. Check the picture itself for labels or other clues.
+2. Open `/herd` on HTTPS or localhost before going offline. Select both
+   files together. The browser checks the image digest locally. Tap
+   each animal centre once. Use **Enlarge** and pan to inspect close
+   animals. **Undo last** removes the latest mark.
+3. Enter an opaque lowercase observer ID and actual follow-up seconds.
+   Choose partial visibility when uncertain. Declare independence only
+   if the review was blind. Choose **Prepare count**, then **Download
+   marks** before refreshing or closing. Zero is a valid count.
+   For a correction select both original files and the saved marks
+   together. Reconfirm the review details. No automatic upload or
+   persistent browser storage is involved.
+4. Return `herd-marks.json` to the coordinator. Run the comparison with
+   the original view. Substitute the downloaded path for the example
+   marks below. Keep all original inputs private.
+
+```sh
+./buddy farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$trial/checked" --view examples/herd/view.json --reference examples/herd/marks.json
+```
+
+Use [view.json](../examples/herd/view.json) for the input format.
+Place `view.png` beside it. Hash the exact block, patrol and photo bytes.
+The photo must be an externally registered, north-up full-block image
+whose outer edges coincide with the thermal grid. Ordinary perspective
+photos cannot be used directly. Use an opaque 8-bit RGB or RGBA PNG
+with only IHDR, IDAT and IEND chunks, no interlacing, up to 16 MiB,
+16 million pixels and 16,384 pixels per side. The pixel pitch must be
+at least 1 mm and the block aspect ratio must match exactly.
+
+The command converts each selected pixel centre to the block's UTM
+millimetres. It binds the marks to the original metadata and image.
+Include positioning, registration and observer selection errors in
+`positionBoundMm`. The minimum accepted bound covers half a pixel
+diagonal plus rounding. Use the actual exposure time and clock bound,
+independent of when the observer annotates the photo. Up to 2000 marks
+are supported. Hashes cannot establish registration accuracy, timing,
+observer independence or physical animal presence.
+
 ### Compare short thermal sequences
 
 ```sh

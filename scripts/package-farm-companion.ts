@@ -20,7 +20,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
-  'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
+  'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-scouting.csv',
@@ -93,6 +93,9 @@ try {
     '1796631300000', join(root, 'reference-check'), '--reference', 'examples/herd/reference.json'], installed))
   assert.equal(audit.comparison.scores.missed, 1)
   assert.equal(audit.comparison.scores.falsePositives, 1)
+  const phone = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
+    '1796631300000', join(root, 'phone-check'), '--view', 'examples/herd/view.json', '--reference', 'examples/herd/marks.json'], installed))
+  assert.deepEqual(phone.comparison.scores, audit.comparison.scores)
   const result = install.stdout
   assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const damaged = join(scratch, 'damaged transfer')

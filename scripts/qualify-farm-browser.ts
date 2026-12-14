@@ -33,6 +33,89 @@ async function checkPage() {
 }
 
 try {
+  assert(await navigate(cdp, new URL('/herd', base).href), 'Herd count must load')
+  const herdRoot = mkdtempSync(join(tmpdir(), 'blind-herd-'))
+  try {
+    const args = ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json', '1796631300000']
+    const view = ['--view', 'examples/herd/view.json']
+    const issued = spawnSync('./buddy', [...args, join(herdRoot, 'review'), ...view], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(issued.status, 0, issued.stderr)
+    const sheet = readFileSync(join(herdRoot, 'review/blind/herd-sheet.json'), 'utf8')
+    assert.doesNotMatch(sheet, /expectedHead|candidate|thermal|threshold|locations|groups|northMm/)
+    const picture = readFileSync(join(herdRoot, 'review/blind/view.png')).toString('base64')
+    async function openPhoto(saved = '', wrong = false) {
+      await cdp.evaluate(`(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([${JSON.stringify(sheet)}], 'herd-sheet.json'))
+        const bytes = Uint8Array.from(atob(${JSON.stringify(picture)}), c => c.charCodeAt(0))
+        if (${wrong}) bytes[42] ^= 1
+        transfer.items.add(new File([bytes], 'view.png', {type:'image/png'}))
+        const saved = ${JSON.stringify(saved)}
+        if (saved) transfer.items.add(new File([saved], 'saved.json'))
+        const input = document.querySelector('#herd-files')
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: herdRoot })
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await openPhoto('', true)
+    await waitForText('[data-herd-error]', 'matching worksheet')
+    await openPhoto()
+    await waitForText('[data-herd-total]', '0 marked')
+    await waitFor(() => cdp.evaluate('document.querySelector("#herd-photo")?.naturalWidth === 640'), 5000)
+    const press = (text: string) => click(cdp, { selector: 'button', text })
+    const photoWidth = () => cdp.evaluate<number>('document.querySelector("#herd-photo").getBoundingClientRect().width')
+    const originalWidth = await photoWidth()
+    await press('Enlarge')
+    await waitForText('body', 'Fit view')
+    assert((await photoWidth()) >= originalWidth * 1.9, 'Enlarged photo must fill twice the review width')
+    await press('Fit view')
+    for (const [x, y] of [[148, 120], [528, 120], [312, 220], [388, 240], [80, 320]]) {
+      const pos = await cdp.evaluate<{ x: number, y: number }>(`(() => {
+        const photo = document.querySelector('#herd-photo')
+        photo.scrollIntoView({block:'center'})
+        const r = photo.getBoundingClientRect()
+        return {x:r.left+r.width*${x}/640, y:r.top+r.height*${y}/400}
+      })()`)
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
+    }
+    await waitForText('[data-herd-total]', '5 marked')
+    assert.equal(await cdp.evaluate('document.querySelectorAll("svg circle[cx]").length'), 5)
+    assert(await cdp.evaluate(`(() => {
+      const photo = document.querySelector('#herd-photo').getBoundingClientRect()
+      const marker = document.querySelector('svg circle[cx]').getBoundingClientRect()
+      return Math.abs(marker.left + marker.width/2 - photo.left - photo.width * 148/640) < 2
+        && Math.abs(marker.top + marker.height/2 - photo.top - photo.height * 120/400) < 2
+    })()`), 'A marker must overlay its selected pixel')
+    await setField('#herd-observer', 'observer-b')
+    await setField('#herd-seconds', '420')
+    await setField('#herd-visibility', 'full')
+    await cdp.evaluate('document.querySelector("#herd-independent").click()')
+    await press('Prepare count')
+    await click(cdp, { selector: 'a', text: 'Download marks' })
+    const path = join(herdRoot, 'herd-marks.json')
+    await waitFor(() => existsSync(path), 5000, { label: 'Saved herd marks' })
+    const result = spawnSync('./buddy', [...args, join(herdRoot, 'checked'), ...view, '--reference', path], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout).comparison.scores, { matched: 4, missed: 1, falsePositives: 1, precision: 0.8, recall: 0.8 })
+    await press('Undo last')
+    await waitForText('[data-herd-total]', '4 marked')
+    assert.equal(await visibleText('[data-herd-download]'), null)
+    await press('Clear review')
+    await press('Discard this count')
+    await openPhoto(readFileSync(path, 'utf8'))
+    await waitForText('[data-herd-total]', '5 marked')
+    await checkPage()
+    console.log('PASS offline herd marks, wrong image refusal, downloaded reference through Buddy, undo and resume')
+  }
+  finally {
+    rmSync(herdRoot, { recursive: true, force: true })
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
+
   assert(await navigate(cdp, new URL('/mapping', base).href), 'Mapping page must load')
   await click(cdp, { selector: 'button', text: 'Run survey scenario' })
   await click(cdp, { selector: 'button', text: 'End of recording' })

@@ -187,6 +187,10 @@ try {
   assert.deepEqual(run(true, ...tracking, join(root, 'compiled-reference'), '--reference', reference), audit)
   assert.equal(audit.differenceFromExpected, 0)
   assert.deepEqual(audit.comparison.scores, { matched: 4, falsePositives: 1, missed: 1, precision: 0.8, recall: 0.8 })
+  const view = ['--view', example('herd/view.json'), '--reference', example('herd/marks.json')]
+  const phoneReview = run(false, ...tracking, join(root, 'source-herd-phone'), ...view)
+  assert.deepEqual(run(true, ...tracking, join(root, 'compiled-herd-phone'), ...view), phoneReview)
+  assert.deepEqual(phoneReview.comparison.scores, audit.comparison.scores)
   const trackA = join(root, 'source-history'), trackB = join(root, 'compiled-history')
   const historyFile = example('herd/history.json')
   const tracks = run(false, ...tracking, trackA, '--history', historyFile)

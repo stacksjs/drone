@@ -1,0 +1,10 @@
+{
+  "profile": "north-up-block-v1",
+  "blockSha256": "7cee74f1adab44b8315b97936dc7a09cebd8071ae4f04556a07326f1ce5961dc",
+  "visitSha256": "919bda1c13a8f11a3186fd4d239a4436171464d448403a461bb115a3e0c51349",
+  "photoSha256": "ce448de5a91958441ecd6525b720ec419527b26b475d6ed79b8f272dc0919e13",
+  "observedAtMs": 1796631200005,
+  "clockBoundMs": 2,
+  "positionBoundMm": 100,
+  "toleranceMm": 750
+}

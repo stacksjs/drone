@@ -8,6 +8,7 @@ export default defineCommand({
   name: 'farming:herd <block> <patrol> <asOfMs> <directory>',
   description: 'Screen a registered thermal snapshot for overlapping pasture heat signatures',
   options: {
+    '--view <path>': 'Registered north-up reference view for blind phone marking',
     '--history <path>': 'Earlier snapshots and a maximum gap for matching heat signatures',
     '--reference <path>': 'Independent simultaneous block count and locations',
   },
@@ -17,7 +18,7 @@ export default defineCommand({
       const read = (path: string) => readMissionFile(path, { maxBytes: herdByteLimit, preserveBom: true })
       const result = await writeHerdReview(directory, await read(block), await read(patrol), Number(asOfMs),
         options.history === undefined ? undefined : await read(options.history),
-        options.reference === undefined ? undefined : await read(options.reference))
+        options.reference === undefined ? undefined : await read(options.reference), options.view)
       await printAsync(JSON.stringify(result))
       process.exitCode = result.status === 'screened' && (!result.comparison || result.comparison.status === 'compared') ? 0 : 2
     }

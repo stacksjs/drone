@@ -30,7 +30,7 @@ export async function readBytes(path: string, maximum: number, minimum: number) 
 
 // Bound the raster before invoking the image codec. Accept only unambiguous
 // non-interlaced 8-bit RGB/RGBA with no orientation or colour transform.
-function checkPng(bytes: Buffer) {
+export function checkPng(bytes: Buffer) {
   if (bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
     || bytes.toString('hex', 12, 16) !== '49484452' || bytes[24] !== 8 || ![2, 6].includes(bytes[25]!)
     || bytes[26] || bytes[27] || bytes[28]) invalid()
