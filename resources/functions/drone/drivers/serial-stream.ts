@@ -39,6 +39,11 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   let heartbeatSequence: number | null = null, batterySequence: number | null = null
   const start = now()
   const heartbeat = arrivals(), position = arrivals(), battery = arrivals()
+  const knownBattery = arrivals()
+  const skipped = {
+    sameHeartbeatSequence: 0, sameBatterySequence: 0, invalidBattery: 0,
+    repeatedBootTime: 0, regressedOrAmbiguousBootTime: 0, nonFinitePositionOrVelocity: 0,
+  }
   let terminal: { reason: End, durationMs: number } | undefined
 
   function close(reason: End = 'stopped') {
@@ -71,23 +76,30 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           if (heartbeatSequence !== null) return close('profile-changed')
           continue
         }
-        if (frame.sequence === heartbeatSequence) continue
+        if (frame.sequence === heartbeatSequence) { skipped.sameHeartbeatSequence++; continue }
         if (!session.receive(frame)) return close('protocol-fault')
         heartbeatSequence = frame.sequence
         heartbeat.accept(receivedMs)
       }
       else if (heartbeatSequence !== null && frame.id === 1) {
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
-        if (frame.sequence === batterySequence || value < -1 || value > 100) continue
+        if (frame.sequence === batterySequence) { skipped.sameBatterySequence++; continue }
+        if (value < -1 || value > 100) { skipped.invalidBattery++; continue }
         if (!session.receive(frame)) return close('protocol-fault')
         batterySequence = frame.sequence
         battery.accept(receivedMs)
+        if (value !== -1) knownBattery.accept(receivedMs)
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
         const bootMs = payload.getUint32(0, true)
         const advance = lastFix === null ? 1 : (bootMs - lastFix) >>> 0
-        if (advance === 0 || advance >= 0x80000000 || ![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(payload.getFloat32(offset, true)))) continue
+        if (advance === 0) { skipped.repeatedBootTime++; continue }
+        if (advance >= 0x80000000) { skipped.regressedOrAmbiguousBootTime++; continue }
+        if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(payload.getFloat32(offset, true)))) {
+          skipped.nonFinitePositionOrVelocity++
+          continue
+        }
         if (!session.receive(frame)) return close('protocol-fault')
         lastFix = bootMs
         position.accept(receivedMs)
@@ -109,6 +121,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       return {
         kind: 'serial-receipt-v1', driver, systemId, componentId, durationMs, reason,
         heartbeat: heartbeat.report(durationMs), sysStatus: battery.report(durationMs), localPositionNed: position.report(durationMs),
+        knownBattery: knownBattery.report(durationMs), unknownBatteryCount: battery.count - knownBattery.count, skipped: { ...skipped },
         positionHealthy: false, physicalCommands: false,
       }
     },

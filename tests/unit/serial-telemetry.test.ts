@@ -68,6 +68,35 @@ test('serial summary counts only accepted arrivals and freezes gaps and age on p
   expect(JSON.stringify(report)).not.toMatch(/batteryPercent|north|east|velocity|device|bootMs/)
 })
 
+test('known battery timing excludes missing values and skips never refresh accepted messages', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const send = (...frames: Uint8Array[]) => stream.push(Buffer.concat(frames))
+  send(heartbeat(12, 1), battery(80, 2), position(0xfffffff0, 1, 3))
+  now = 100
+  send(battery(-1, 4), position(20, 2, 5), heartbeat(12, 1))
+  now = 200
+  send(battery(77, 4), battery(-2, 6), battery(101, 7), position(20, 3, 8), position(19, 4, 9))
+  send(position(0x80000014, 5, 10), position(21, NaN, 11))
+  now = 400
+  send(battery(75, 12), position(21, 6, 13))
+  now = 500
+  send(battery(-1, 14))
+  stream.close()
+  const report = stream.report()
+  expect(report).toMatchObject({
+    sysStatus: { count: 4, meanHz: 6, finalAgeMs: 0 }, unknownBatteryCount: 2,
+    knownBattery: { count: 2, meanHz: 2.5, maxGapMs: 400, finalAgeMs: 100 },
+    localPositionNed: { count: 3, finalAgeMs: 100 },
+    skipped: {
+      sameHeartbeatSequence: 1, sameBatterySequence: 1, invalidBattery: 2,
+      repeatedBootTime: 1, regressedOrAmbiguousBootTime: 2, nonFinitePositionOrVelocity: 1,
+    },
+  })
+  report.skipped.invalidBattery = 0
+  expect(stream.report().skipped.invalidBattery).toBe(2)
+})
+
 test('an empty serial observation and batched frames have no measurable frequency', () => {
   let clock = 0
   const stream = createSerialStream({ driver: 'px4', now: () => clock++ })
@@ -184,8 +213,27 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
     await withReceiver(async ({ sample, exit }) => {
+      await send(heartbeat(12, 1), battery(-1, 2), position(10, 3, 3))
+      await Bun.sleep(500)
+      await send(heartbeat(12, 1), battery(-1, 4), position(20, 4, 5))
+      expect(await peerCommand('quiet')).toBe('quiet')
+      expect(await sample()).toMatchObject({
+        reason: 'heartbeat-expired', settingsRestored: true, positionHealthy: false, physicalCommands: false,
+        heartbeat: { count: 1 }, skipped: { sameHeartbeatSequence: 1 }, localPositionNed: { count: 2 },
+        sysStatus: { count: 2 }, knownBattery: { count: 0, meanHz: null }, unknownBatteryCount: 2,
+      })
+      expect(await exit()).toMatchObject({ code: 1, signal: null })
+    }, true)
+    expect(await peerCommand('restored')).toBe('restored')
+    await withReceiver(async ({ sample, exit }) => {
+      await send(heartbeat(12, 1), battery(80, 2), position(100, 5, 3))
+      await Bun.sleep(250)
+      expect(await peerCommand('quiet')).toBe('quiet')
       expect(await peerCommand('detach')).toBe('detached')
-      expect(await sample()).toMatchObject({ reason: 'transport-ended', settingsRestored: false })
+      expect(await sample()).toMatchObject({
+        reason: 'transport-ended', settingsRestored: false, physicalCommands: false, positionHealthy: false,
+        heartbeat: { count: 1 }, knownBattery: { count: 1 }, localPositionNed: { count: 1 },
+      })
       expect(await exit()).toMatchObject({ code: 1, signal: null, error: expect.stringContaining('Telemetry receiver unavailable') })
     }, true)
   }

@@ -104,7 +104,9 @@ after the check. Keep the separate collection above for a later inspection.
 
 The `farm-linux-arm64` CI job runs these commands on an Ubuntu ARM64 runner.
 The serial tests use a Linux pseudo-terminal to check incoming frames, zero
-outbound data, terminal restoration and disconnect. A physical Pi OS boot,
+outbound data, terminal restoration, heartbeat expiry after a duplicate
+heartbeat with further battery and position traffic, and detach after
+all three streams have started. A physical Pi OS boot,
 the controller's actual USB device and a camera still need bench evidence.
 
 ## Owned runtime development
@@ -242,6 +244,20 @@ age separately because the mean excludes both. These measurements include host
 buffering and scheduling. They cannot establish sender frequency, upstream fix
 age, sensor accuracy or suitability for flight. SYS_STATUS can contain an unknown
 battery value. A position message cannot make physical position healthy.
+
+Compare `knownBattery` timing with `sysStatus`. Only accepted messages
+with a reported 0 to 100 percent enter the former. A sentinel of -1 adds
+to `unknownBatteryCount`. A measurable SYS_STATUS rate with zero known
+readings gives no battery reserve evidence. The summary omits percentages.
+
+Inspect `skipped` for the selected system and component. After the first
+matching heartbeat the reader counts same-sequence heartbeats and battery
+messages, invalid percentages, repeated or regressed/ambiguous position
+boot times and non-finite position or velocity. Each skipped frame counts
+once, at its first failed check. A forward boot counter wrap is allowed.
+These counters exclude traffic discarded by the decoder and other sources.
+Sequence numbers can wrap. The counters cannot prove replay or measure
+all packet loss. Skipped frames never refresh the accepted rates.
 
 Exit 0 means a normal stop with all three rates measurable and settings restored.
 Exit 2 means a normal stop with at least one rate unavailable. Exit 1 indicates
