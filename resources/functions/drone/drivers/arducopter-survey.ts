@@ -1,0 +1,71 @@
+import type { MissionWaypoint } from './messages'
+import { exampleAgricultureConfig } from '../agriculture/fixtures'
+import { createAgriculturePlan } from '../agriculture/planner'
+import { geodeticToNed, nedToGeodetic } from '../estimation/frames'
+import { driverProtocolLimits, normalizeWaypoint } from './messages'
+
+// Fixed disarmed SITL transfer fixture. No input for a field location or vehicle.
+function fixture() {
+  const config = exampleAgricultureConfig()
+  const survey = config.survey
+  survey.id = config.id = 'synthetic-crosshatch'
+  survey.origin = { latitudeDeg: 1, longitudeDeg: 1, ellipsoidHeightM: 100 }
+  survey.boundary = [[-20, -12], [20, -12], [20, 12], [-20, 12]]
+  survey.altitudeAglM = 12
+  survey.maxGsdM = 0.5
+  survey.crosshatch = true
+  survey.speedMps = 0.6
+  survey.power.availableWh = 150
+  // Analytical Brown5 corner rays at 15 m with the 4 cm camera lever.
+  survey.calibration.id = 'synthetic-crosshatch-brown5'
+  survey.heldOut.push(
+    { id: 'far-left', pixel: [23.76, 17.82], opticalDepthM: 15, bodyPointM: [-4.5, 6, 15.04] },
+    { id: 'far-right', pixel: [72.24, 54.18], opticalDepthM: 15, bodyPointM: [4.5, -6, 15.04] },
+  )
+  config.gridResolutionM = 1
+  config.parcels[0]!.boundsM = [-20, -12, 0, 12]
+  config.parcels[1]!.boundsM = [0, -12, 20, 12]
+  return createAgriculturePlan(config)
+}
+
+function expectedSurvey() {
+  const plan = fixture()
+  const { config, lanes } = plan.survey
+  const endpoints = lanes.flatMap(lane => [lane.fromM, lane.toM])
+  if (endpoints.length + 1 > driverProtocolLimits.missionItems) throw new RangeError('Survey exceeds mission capacity')
+  // Row zero is firmware home in MSL. Never use ellipsoid height for this field.
+  const home = normalizeWaypoint({ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1,
+    altitudeM: 10, acceptanceRadiusM: 0, yawDeg: 0 })
+  const items = endpoints.map(position => {
+    const { latitudeDeg, longitudeDeg } = nedToGeodetic(position, config.origin)
+    return normalizeWaypoint({ command: 16, frame: 6, latitudeDeg, longitudeDeg,
+      altitudeM: -position[2], acceptanceRadiusM: 0, yawDeg: 0 })
+  })
+  return { plan, endpoints, items: [home, ...items] }
+}
+
+export function syntheticSurveyItems() { return expectedSurvey().items }
+
+/** Independently rebuild the expected rows so a mutation of the upload cannot bless the return. */
+export function verifySyntheticSurvey(rows: readonly Required<MissionWaypoint>[]) {
+  const { plan, endpoints, items } = expectedSurvey()
+  const { config, lanes, areaM2, estimatedPhotos } = plan.survey
+  if (rows.length !== items.length) throw new Error('Survey item count mismatch')
+  const home = rows[0]
+  if (!home || home.command !== 16 || home.frame !== 5 || !(Math.abs(home.latitudeDeg - 1) < 0.0001
+    && Math.abs(home.longitudeDeg - 1) < 0.0001 && Math.abs(home.altitudeM - 10) < 2)) throw new Error('Survey home mismatch')
+  let maxHorizontalErrorM = 0
+  for (let i = 1; i < items.length; i++) {
+    const actual = rows[i], expected = items[i]!
+    if (!actual || (Object.keys(expected) as (keyof MissionWaypoint)[]).some(key => actual[key] !== expected[key]))
+      throw new Error('Survey waypoint mismatch at row ' + i)
+    const [north, east] = geodeticToNed({ latitudeDeg: actual.latitudeDeg, longitudeDeg: actual.longitudeDeg,
+      ellipsoidHeightM: config.origin.ellipsoidHeightM + actual.altitudeM }, config.origin)
+    const endpoint = endpoints[i - 1]!
+    maxHorizontalErrorM = Math.max(maxHorizontalErrorM, Math.hypot(north - endpoint[0], east - endpoint[1]))
+  }
+  // At this synthetic origin half a 1e-7 degree step on both axes is under 8 mm.
+  if (!(maxHorizontalErrorM <= 0.008)) throw new Error('Survey horizontal encoding error')
+  return { source: 'synthetic', parcels: plan.config.parcels.length, areaM2, lanes: lanes.length, estimatedPhotos,
+    verifiedEndpoints: endpoints.length, maxHorizontalErrorM, flightExecuted: false, photosCaptured: 0 }
+}

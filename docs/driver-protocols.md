@@ -50,7 +50,9 @@ and requires exact readback of the second entry with zero optional fields.
 
 The driver observes item selection at index one. The firmware rejects
 continue (command 193, result 4) in this disarmed scenario. This is the
-expected negative case. Finally the test suspends the simulator with
+expected negative case. It then replaces that mission with a synthetic
+[two-parcel survey](mapping.md#verify-a-farm-survey-transfer-in-arducopter-sitl)
+and checks all 48 endpoints without requesting execution. Finally the test suspends the simulator with
 its socket open. The driver must expire the heartbeat, reject further
 transactions, withdraw telemetry and produce a release decision.
 An accepted resume, flight, physical link loss, hardware and PX4
@@ -284,10 +286,10 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | Pending pinned-firmware campaigns, actual supported commands, parameter metadata, mission variants and measured rates |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP evidence above. Accepted resume, flight, other mission variants and PX4 firmware remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | COMMAND_INT, remote command cancellation and command-specific state checks | Deferred under #7 |
-| TCP stream framing, bounded output and explicit fresh-session reconnection | Implemented for scripted loopback peers; actual firmware transport campaigns remain open |
+| TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
 | Serial transport and automatic reconnect policy | Deferred under #7; no serial adapter or transparent transaction replay |
 | Signing key lifecycle and persistent replay state | Deferred under #7/#9 |
 | Complete mission commands, fence/rally, terrain, opaque IDs, partial transfers and mission ownership | Deferred under #7/#10/#11 |

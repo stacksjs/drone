@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArduPilotDriver } from '../resources/functions/drone/drivers'
+import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
@@ -92,6 +93,12 @@ async function run() {
       await assert.rejects(p.resumeMission(1), (e: unknown) => e instanceof DriverProtocolError
         && e.code === 'rejected' && e.message === 'COMMAND_ACK rejected command 193, result 4')
       assert.equal(adapter.read()?.armed, false)
+      const survey = syntheticSurveyItems()
+      const accepted = await p.uploadMission(survey)
+      assert.deepEqual(accepted, { count: survey.length, accepted: true })
+      const returned = await p.downloadMission()
+      const surveyTransfer = { ...verifySyntheticSurvey(returned), accepted, returned }
+      assert.equal(adapter.read()?.armed, false)
       // Freeze the simulator with its socket open. No FIN, RST or final command should be needed.
       process.kill(sim.pid, 'SIGSTOP')
       await waitFor(() => adapter.transportSnapshot().state === 'failed', 3000, 'Silent peer still available')
@@ -105,7 +112,7 @@ async function run() {
       await assert.rejects(p.readParameter(before.id), (e: unknown) => e instanceof DriverProtocolError && e.code === 'transport-lost')
       const silence = { lastHeartbeatAgeMs, fault: p.snapshot().fault, decision }
       return { evidence: 'disarmed-arducopter-sitl-tcp', firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion,
-        rates, cadence, withinFreshnessBudget, silence, before, changed, restored, upload, items, resume: 'rejected-193-result-4', flightValidated: false, hardwareValidated: false }
+        rates, cadence, withinFreshnessBudget, silence, surveyTransfer, before, changed, restored, upload, items, resume: 'rejected-193-result-4', flightValidated: false, hardwareValidated: false }
     }
     finally { adapter.close() }
   }

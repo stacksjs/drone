@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import vectors from '../fixtures/drivers/wire.json'
 import { decodeDatagram, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 
@@ -14,6 +15,7 @@ test('MAVLink 2 protocol packets match independent pymavlink fixtures with exten
 })
 
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
+import { syntheticSurveyItems, verifySyntheticSurvey } from '../../resources/functions/drone/drivers/arducopter-survey'
 import { commandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
@@ -331,4 +333,53 @@ test('ArduCopter MISSION_ITEM_INT aliases preserve altitude reference, integer c
       }
     }
   }
+})
+
+test('the disarmed farm fixture reserves home and alternates 9 north and 15 east transects', () => {
+  const items = syntheticSurveyItems()
+  expect(items.length).toBe(49)
+  expect(items[0]).toMatchObject({ frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 })
+  // Independent local linear scale at latitude one degree. Check every end,
+  // including turn order, without calling the planner or inverse transform.
+  for (let lane = 0; lane < 24; lane++) {
+    const northbound = lane < 9
+    const row = northbound ? lane : lane - 9
+    for (const end of [0, 1]) {
+      const item = items[1 + 2 * lane + end]!
+      const sign = row % 2 === end ? -1 : 1
+      const north = northbound ? sign * 20 : 20 - (row + 0.5) * 40 / 15
+      const east = northbound ? -12 + (row + 0.5) * 24 / 9 : sign * 12
+      expect(Math.abs((item.latitudeDeg - 1) * 110576 - north)).toBeLessThan(0.006)
+      expect(Math.abs((item.longitudeDeg - 1) * 111305 - east)).toBeLessThan(0.006)
+      expect(item).toMatchObject({ command: 16, frame: 6, altitudeM: 12 })
+    }
+  }
+  const report = verifySyntheticSurvey(items)
+  expect(report).toMatchObject({ areaM2: 960, lanes: 24, parcels: 2, verifiedEndpoints: 48, flightExecuted: false, photosCaptured: 0 })
+  expect(report.maxHorizontalErrorM).toBeLessThan(0.008)
+})
+
+test('farm readback rejects a lost endpoint, shifted row, wrong datum and stale mission', () => {
+  const items = syntheticSurveyItems()
+  expect(() => verifySyntheticSurvey(items.slice(1))).toThrow()
+  expect(() => verifySyntheticSurvey(items.slice(0, -1))).toThrow()
+  expect(() => verifySyntheticSurvey([...items, items[1]!])).toThrow()
+  for (const change of [{ frame: 5 as const }, { altitudeM: -12 }, { latitudeDeg: items[24]!.latitudeDeg + 0.0000001 },
+    { holdSeconds: 1 }, { yawDeg: null }, items[25]!]) {
+    const altered = items.slice()
+    altered[24] = { ...items[24]!, ...change }
+    expect(() => verifySyntheticSurvey(altered)).toThrow('row 24')
+  }
+  items[0]!.altitudeM = 100
+  expect(() => verifySyntheticSurvey(items)).toThrow('home')
+})
+
+test('retained disarmed survey readback agrees with the current planner and transfer receipt', () => {
+  const report = JSON.parse(readFileSync('docs/arducopter-sitl-evidence.json', 'utf8'))
+  expect(report.evidence).toBe('disarmed-arducopter-sitl-tcp')
+  const { returned, accepted, ...receipt } = report.surveyTransfer
+  expect(accepted).toEqual({ count: 49, accepted: true })
+  const { maxHorizontalErrorM, ...actual } = verifySyntheticSurvey(returned)
+  expect(maxHorizontalErrorM).toBeCloseTo(receipt.maxHorizontalErrorM, 7)
+  expect({ ...actual, maxHorizontalErrorM: receipt.maxHorizontalErrorM }).toEqual(receipt)
 })

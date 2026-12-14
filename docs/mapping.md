@@ -17,6 +17,37 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+## Verify a farm survey transfer in ArduCopter SITL
+
+The [disarmed firmware test](driver-protocols.md#disarmed-arducopter-firmware-qualification)
+runs the agriculture planner on two synthetic parcels in a 40 by 24 m
+rectangle. The [fixed fixture](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/drivers/arducopter-survey.ts)
+uses a level plane, synthetic calibration and a declared power budget.
+The planner produces nine north-south and fifteen east-west lanes.
+Each lane has two ordered endpoints. Consecutive lanes in each pass
+alternate direction.
+
+The driver uses the fixed simulator home at latitude 1°, longitude 1°.
+Row zero is reserved for firmware home in the MSL frame. Its nominal
+10 m altitude is independent of the synthetic WGS84 ellipsoid height
+of 100 m used for local coordinate conversion. Each of the 48 following
+rows uses the home-relative frame. In this level fixture the NED down
+component is -12 m, so the transmitted height is +12 m.
+
+The test downloads the mission, rebuilds the expected plan and checks
+every endpoint, altitude reference and waypoint field in order.
+See `surveyTransfer.returned` in the
+[firmware report](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-evidence.json).
+The maximum horizontal error compares encoded coordinates converted
+back to the local frame with the original planner coordinates. The
+8 mm bound covers coordinate rounding in this fixture only.
+
+This is a geometry transfer test. There is no launch, turn control,
+speed command, camera trigger or landing sequence. The planner estimates
+294 images and the test collects zero. Physical accuracy, actual coverage,
+endurance and flight execution remain unverified. The owned simulator's
+separate mission limits below still apply.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,
