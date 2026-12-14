@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -150,6 +150,20 @@ try {
   assert.deepEqual(fromPhotos.registration, mapReceipt)
   assert.equal(fromPhotos.currentAlerts, 1)
   assert.equal(fromPhotos.patches, 2)
+  const handoff = join(root, 'from-photos/blind')
+  const points = JSON.parse(readFileSync(join(handoff, 'locations.geojson'), 'utf8'))
+  assert.equal(points.type, 'FeatureCollection')
+  assert.equal(points.features.length, 96)
+  assert.deepEqual(points.features[0].geometry.coordinates, [-116.999994377, 37.046217969])
+  assert.deepEqual(points.features[95].geometry.coordinates, [-116.999870674, 37.046154868])
+  const blankGrid = readFileSync(join(handoff, 'checks.csv'), 'utf8')
+  const returned = join(root, 'returned.csv')
+  writeFileSync(returned, blankGrid.replace('cell-0,unchecked', 'cell-0,present').replace('cell-26,unchecked', 'cell-26,absent'))
+  const ground = run(true, 'farming:compare', join(root, 'source-from-photos/survey.csv'), returned)
+  assert.equal(ground.surveySha256, fromPhotos.surveySha256)
+  assert.equal(ground.misses, 1)
+  assert.equal(ground.falseAlarms, 1)
+  assert.equal(ground.unchecked, 94)
   const pestArgs = ['farming:pests', example('pests/route.json'), example('pests/history.json'), '1796518500000']
   const pestA = join(root, 'source-pests'), pestB = join(root, 'compiled-pests')
   const pest = run(false, ...pestArgs, pestA, '--review', example('pests/review.json'))

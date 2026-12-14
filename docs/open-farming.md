@@ -574,6 +574,9 @@ measurements, acceptance criteria and grower decisions in private records.
    and can be guessed for small known surveys. Keep all files private.
 3. Give an independent scout the worksheet, sample locations and definition
    of the condition. Withhold the survey until the checks are recorded.
+   For verified RGB visits, [registered scouting](mapping.md#locate-checks-without-revealing-predictions)
+   generates both files in the private `blind` directory. Copy that
+   directory only. The location key contains sensitive coordinates.
    Preserve the first two rows of the [checks file](../examples/farming-checks.csv),
    including the original survey digest. Record every sample once in any order.
    Replace only the reference values. Use `present`,

@@ -54,6 +54,15 @@ receipt and recorded build identity separately from the trial. Record the actual
 board model, OS, power and thermal observations separately. No hardware is verified
 by a software receipt.
 
+The private `trial/scouting/blind` folder contains 96 synthetic point
+locations in `locations.geojson` and a matching blank `checks.csv`.
+For a practice round copy just that folder. Label points by `sample`
+in an offline GIS. Leave uncertain cells unchecked and record only
+`present` or `absent` for completed checks in the copied CSV. Use
+`./drone farming:compare "$install_dir/trial/scouting/survey.csv" path/to/copied/checks.csv`
+to review the result. Exit 2 means the checks lack either flagged or
+clear samples. These synthetic points are not real farm destinations.
+
 To verify the original files again, set `digest` to the saved
 `mapSha256` from the bench receipt. Keep the original directory free
 of added files, including GIS sidecars. The second command repeats

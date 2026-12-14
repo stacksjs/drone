@@ -1,8 +1,27 @@
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { verifyRgbCampaign } from '../mapping/registered-rgb'
+import { utmPoint } from '../mapping/utm'
 import { analyzePests, pestHash, pestReviews } from './pests'
+import { scoutingWorksheet } from './scouting'
 
 type Report = ReturnType<typeof analyzePests>['report']
+
+// Enumerate the entire frozen grid independently of the prediction layer.
+function blindLocations(plan: Report['plan'], surveySha256: string) {
+  const { width, height, cellMm, westMm, northMm, crs, source } = plan
+  const features = Array.from({ length: width * height }, (_, cell) => {
+    const eastM = (westMm + (cell % width + 0.5) * cellMm) / 1000
+    const northM = (northMm - (Math.floor(cell / width) + 0.5) * cellMm) / 1000
+    const sample = 'cell-' + cell
+    return {
+      type: 'Feature', id: sample,
+      geometry: { type: 'Point', coordinates: utmPoint(crs, eastM, northM) },
+      properties: { sample, source, surveySha256, cellSizeM: cellMm / 1000, utmCrs: crs, eastM, northM },
+    }
+  })
+  return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
+}
+
 function map(report: Report) {
   const { width, height, cellMm } = report.plan
   const text = (x: number, y: number, label: string, size = 16, color = '#153f39') =>
@@ -62,7 +81,13 @@ async function publishReview(directory: string, route: string, history: string, 
     { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: map(report) },
   ]
   if (review !== undefined) entries.push({ path: 'review.json', contents: review })
-  if (registration) entries.push({ path: 'registration.json', contents: JSON.stringify(registration) + '\n' })
+  if (registration) {
+    entries.push(
+      { path: 'registration.json', contents: JSON.stringify(registration) + '\n' },
+      { path: 'blind/checks.csv', contents: scoutingWorksheet(survey).csv },
+      { path: 'blind/locations.geojson', contents: blindLocations(report.plan, summary.surveySha256) },
+    )
+  }
   const files = entries.map(entry => ({ path: entry.path, sha256: pestHash(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
   const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
   await writeCompletedArtifact(directory, entries, manifest)

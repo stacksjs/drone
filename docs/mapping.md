@@ -37,7 +37,7 @@ trial=$(mktemp -d)
 digest=$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).manifestSha256)' "$trial/receipt.json")
 ./buddy mapping:verify "$trial/maps" "$digest"
 ./buddy farming:scout "$trial/maps" "$digest" 1796518500000 "$trial/scout"
-./buddy farming:worksheet "$trial/scout/survey.csv" "$trial/checks.csv"
+cp -R "$trial/scout/blind" "$trial/field-copy"
 ```
 
 Keep the original receipt separately. On the standalone companion use
@@ -50,6 +50,32 @@ Two photos per visit cover 12 by 8 m with a 4 m overlap. Each map has
 36 by 24 pixels. The loss screen finds two growing patches and one
 threshold crossing. This tests a known image pattern, not real pest
 detection. No images or field coordinates are sent to a service.
+
+### Locate checks without revealing predictions
+
+Give the independent scout only the private `field-copy` directory.
+Use an offline GIS to open `locations.geojson` and label points by
+`sample`. Each point marks the centre of one grid cell. Every sample
+appears, including cells with incomplete coverage. The matching
+`checks.csv` starts with every reference set to `unchecked`. Keep the
+originals in `scout` unchanged. The example's synthetic coordinates
+are for software checks only.
+
+The location key includes the original UTM metres, cell size, source
+and survey digest. WGS84 longitude and latitude use the inverse
+[Transverse Mercator projection](https://proj.org/en/stable/operations/projections/tmerc.html#mathematical-definition).
+The exporter rejects centres outside 80° S to 84° N. Confirm the UTM
+zone and hemisphere independently. Decimal precision does not measure
+survey or receiver accuracy. Use surveyed markers to identify small
+cells and leave any ambiguous location unchecked.
+
+Agree on the condition and inspection window with the grower. Follow
+the [ground check procedure](open-farming.md#compare-scouting-samples-with-ground-checks)
+and compare the returned copy with the original survey.
+
+```sh
+./buddy farming:compare "$trial/scout/survey.csv" "$trial/field-copy/checks.csv"
+```
 
 ### Field preparation
 

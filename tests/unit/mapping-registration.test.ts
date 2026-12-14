@@ -139,6 +139,22 @@ test('missing coverage stays transparent and cannot become an observed scouting 
     const scout = spawnSync('./buddy', ['farming:scout', target, sha, '1796518500000', join(root, 'review')], { encoding: 'utf8' })
     expect(scout.status).toBe(2)
     expect(JSON.parse(read(join(root, 'review/registration.json')))).toEqual(JSON.parse(check.stdout))
+    const blank = read(join(root, 'review/blind/checks.csv'))
+    const key = read(join(root, 'review/blind/locations.geojson'))
+    const shaSurvey = digest(readFileSync(join(root, 'review/survey.csv')))
+    expect(blank.startsWith('checks-v1,' + shaSurvey + '\nsample,reference\n')).toBe(true)
+    expect(key).not.toMatch(/flagged|unknown|clear|alert|prediction|patch|trackId/)
+    const points = JSON.parse(key).features
+    expect(points).toHaveLength(96)
+    for (const [i, point] of points.entries()) {
+      expect(point.id).toBe('cell-' + i)
+      expect(blank).toContain('\n' + point.id + ',unchecked\n')
+      expect(point.geometry.type).toBe('Point')
+      expect(point.properties).toEqual({
+        sample: point.id, source: 'synthetic', surveySha256: shaSurvey, cellSizeM: 1, utmCrs: 'EPSG:32611',
+        eastM: 500000.5 + i % 12, northM: 4099999.5 - Math.floor(i / 12),
+      })
+    }
     const map = await decode(readFileSync(join(target, 'visit-1.png')))
     checkGeoTiff(readFileSync(join(target, 'visit-1.tif')), map.data)
     expect(map.data[35 * 4 + 3]).toBe(0)
