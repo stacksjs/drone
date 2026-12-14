@@ -30,10 +30,15 @@ export function validateCaptureAck(ack: PayloadCaptureAck, c: PayloadCaptureComm
   const dimensions = jpegDimensions(ack.jpeg)
   if (dimensions.width !== d.width || dimensions.height !== d.height) throw new PayloadCaptureError('invalid', 'JPEG dimensions disagree with capture metadata')
 }
+export function validateCameraDescriptor(descriptor: CameraPayloadDescriptor) {
+  if (descriptor.version !== 1 || !['replay-camera', 'pi-ai-camera'].includes(descriptor.driver) || !['fixture', 'hardware'].includes(descriptor.evidence) || ![descriptor.deviceId, descriptor.sessionId, descriptor.bootId].every(s => typeof s === 'string' && s.length > 0 && s.length <= 256) || ![descriptor.width, descriptor.height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) || !Number.isInteger(descriptor.maxImageBytes) || descriptor.maxImageBytes < 16 || descriptor.maxImageBytes > payloadLimits.maxImageBytes || descriptor.physicalFlightEnabled !== false || descriptor.sensorTimingCalibrated !== false || descriptor.cameraExtrinsicsCalibrated !== false) throw new PayloadCaptureError('invalid', 'Invalid camera payload descriptor')
+}
+
 /** At most one trigger, never automatically retried. Cancellation or timeout retires the adapter session. */
 export function createPayloadCaptureSession(options: { adapter: CameraPayloadAdapter, poses: PayloadPoseTimeline, now?: () => number }) {
   const adapter = options.adapter, poses = options.poses, now = options.now ?? (() => performance.now()), descriptor = structuredClone(adapter.describe())
-  if (descriptor.version !== 1 || !['replay-camera', 'pi-ai-camera'].includes(descriptor.driver) || !['fixture', 'hardware'].includes(descriptor.evidence) || ![descriptor.deviceId, descriptor.sessionId, descriptor.bootId].every(s => typeof s === 'string' && s.length > 0 && s.length <= 256) || ![descriptor.width, descriptor.height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) || !Number.isInteger(descriptor.maxImageBytes) || descriptor.maxImageBytes < 16 || descriptor.maxImageBytes > payloadLimits.maxImageBytes || descriptor.physicalFlightEnabled !== false || descriptor.sensorTimingCalibrated !== false || descriptor.cameraExtrinsicsCalibrated !== false) { adapter.close(); throw new PayloadCaptureError('invalid', 'Invalid camera payload descriptor') }
+  try { validateCameraDescriptor(descriptor) }
+  catch (error) { adapter.close(); throw error }
   let sequence = 0, lastNow = -Infinity, closed = false, busy = false
   let cancelPending: (() => void) | undefined
   function close() { if (!closed) { closed = true; cancelPending?.(); adapter.close() } }

@@ -376,8 +376,11 @@ test('physical correction checks lens evidence, mode, observations and device be
 })
 
 import { piReading, piSeriesMonitor } from '../../resources/functions/drone/agriculture/pi-health'
+import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
+import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
-import { readdir } from 'node:fs/promises'
+import { readdir, writeFile } from 'node:fs/promises'
+import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('series rejects excessive counts and occupied paths before triggering and leaves no index on a later failure', async () => {
   const root = await mkdtemp(join(tmpdir(), 'still-series-'))
@@ -422,7 +425,7 @@ test('series rejects excessive counts and occupied paths before triggering and l
     expect(closes).toBe(4)
 
     function instrument(masks: string[]) {
-      return piSeriesMonitor('fixture', () => piReading('throttled=0x' + masks.shift(), "temp=51.0'C", 'EXT5V_V volt(24)=5.02V'), () => performance.now())
+      return piSeriesMonitor('Raspberry Pi 5 Model B Rev 1.0', () => piReading('throttled=0x' + masks.shift(), "temp=51.0'C", 'EXT5V_V volt(24)=5.02V'), () => performance.now())
     }
     for (const mask of ['1', '80000000', 'bad-status']) {
       const before = triggers
@@ -438,6 +441,39 @@ test('series rejects excessive counts and occupied paths before triggering and l
     expect(completed.piHealth?.reviewRequired).toBe(true)
     expect(completed.piHealth?.samples.map(sample => sample.sequence)).toEqual([0, 1, 2])
     expect(JSON.parse(await readFile(completed.manifest, 'utf8')).piHealth).toEqual(completed.piHealth)
+    const config = JSON.parse(await readFile('examples/survey-74wh.json', 'utf8'))
+    const budget = JSON.parse(await readFile('examples/survey-series.json', 'utf8'))
+    const campaign = createSurveyCampaign(config, budget)
+    const directory = join(root, 'review')
+    const bench = await compareBenchSeries(campaign, directory, completed.manifestSha256)
+    expect(bench.concerns).toEqual(['short-series', 'firmware-warning'])
+    expect(bench.maxExposureUs).toBe(750)
+    expect(bench.maxExposureGapMs).toBe(completed.maxExposureGapMs)
+    expect(bench.maxRequestIntervalMs).toBeGreaterThan(0)
+    expect(bench.physicalTimingVerified).toBe(false)
+    expect(bench.requiredFrames).toBe(Math.max(...campaign.flights.map(f => f.estimatedPhotos)))
+    const shorter = createSurveyCampaign({ ...config, exposureTimeUs: 700 }, budget)
+    expect((await compareBenchSeries(shorter, directory, completed.manifestSha256)).concerns).toContain('long-exposure')
+    await expect(compareBenchSeries(campaign, directory, '0'.repeat(64))).rejects.toThrow()
+    const index = JSON.parse(await readFile(completed.manifest, 'utf8'))
+    for (const changed of [{ ...index, maxCycleMs: 0 }, { ...index, frames: index.frames.toReversed() },
+      { ...index, piHealth: { ...index.piHealth, reviewRequired: false } },
+      { ...index, frames: [index.frames[0], { ...index.frames[1], gapMs: 0 }] }]) {
+      const text = JSON.stringify(changed) + '\n'
+      await writeFile(completed.manifest, text)
+      await expect(compareBenchSeries(campaign, directory, pestHash(text))).rejects.toThrow()
+    }
+    await writeFile(completed.manifest, JSON.stringify(index) + '\n')
+    await writeFile(join(directory, 'frame-002/image.png'), 'changed')
+    await expect(compareBenchSeries(campaign, directory, completed.manifestSha256)).rejects.toThrow()
+    const tiny = join(root, 'tiny.json')
+    await writeFile(tiny, JSON.stringify({ ...config, crosshatch: false, boundary: [[-2, -1], [2, -1], [2, 1], [-2, 1]] }))
+    const clear = await captureStillSeries(open(false), correction, join(root, 'clear'), storage, 2, instrument(['0', '0', '0']))
+    const args = ['mapping:plan', '--sorties', '--series', 'examples/survey-series.json', '--config', tiny, '--bench', join(root, 'clear')]
+    const reviewed = await cliCommand([...args, '--bench-sha256', clear.manifestSha256]).withTimeout(60000)
+    expect(reviewed.exitCode).toBe(0)
+    expect(JSON.parse(reviewed.stdout).bench).toMatchObject({ concerns: [], requiredFrames: 2, physicalTimingVerified: false })
+    expect((await cliCommand(args).withTimeout(60000)).exitCode).toBe(1)
     const delayed = instrument(['0', '0', '0'])
     const sample = delayed.sample
     delayed.sample = sequence => {
@@ -445,7 +481,7 @@ test('series rejects excessive counts and occupied paths before triggering and l
       sample(sequence)
     }
     await expect(captureStillSeries(open(false), correction, join(root, 'slow-probe'), { ...storage, maxCycleMs: 100 }, 2, delayed)).rejects.toThrow('timing')
-    expect(triggers).toBe(before + 3)
+    expect(triggers).toBe(before + 5)
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

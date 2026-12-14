@@ -156,6 +156,43 @@ nor real capture cadence is qualified. This comparison preserves the simulator
 limits. The bench command has no waypoint trigger, field coverage or aircraft
 control. Ground registration and survey timing still require separate evidence.
 
+## Compare a camera run with the survey
+
+Keep the original `manifestSha256` printed by the
+[series capture](payloads.md#check-pi-health-with-the-camera-running)
+separately from the files. For a private run in `../test-series-health`,
+paste that digest at the prompt. Use the same plan and timing inputs
+you intend to evaluate.
+
+```sh
+printf 'Original series index SHA-256\n'
+read -r digest
+./drone mapping:plan --sorties --config examples/survey-74wh.json --series examples/survey-series.json --sitl-timing docs/arducopter-sitl-crosshatch.json --bench ../test-series-health --bench-sha256 "$digest"
+```
+
+The example needs 134 consecutive frames to match its longest flight
+by photo count. A three-frame checkout should report `short-series`.
+Review `bench.concerns` before considering the timing budget. Exit 2
+means a short run, missing Pi readings, firmware warnings, exposure
+above the plan, a cycle over budget or an infeasible pack selection
+when `--packs` is supplied. Exit 1 means the comparison failed.
+Keep the original evidence when investigating a mismatch.
+
+The reader checks the index digest, frame file hashes, byte counts,
+calibration consistency, camera session and capture timestamps. It
+compares the worst of request spacing, synced frame time and exposure
+gap including clock uncertainty with the shorter of nominal and replay
+trigger intervals. A positive interval margin alone does not meet a
+stricter declared cycle budget. First-row travel estimates motion at
+planned speed during the longest observed shutter delay including clock
+uncertainty. The report leaves the original modeled coverage unchanged.
+
+A clean result describes only the supplied run. A fast bench burst
+does not measure time in the air or sustained thermal behavior over an
+entire flight. Unsigned files cannot prove device identity. Calibration
+agreement with the survey camera, sensor timing, spatial accuracy,
+battery performance and flight authorization remain separate checks.
+
 ## Check the plan against recorded passes
 
 From the installation folder run the synthetic 74 Wh case with the

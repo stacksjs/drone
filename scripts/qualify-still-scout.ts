@@ -68,6 +68,17 @@ export async function qualifyStillScout(installed: string, root: string) {
     assert.equal(existsSync(output), false)
   }
   assert.equal(series.manifestSha256, pestHash(readFileSync(series.manifest)))
+  const planned = spawnSync(join(installed, 'drone'), ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
+    '--series', 'examples/survey-series.json', '--sitl-timing', 'docs/arducopter-sitl-crosshatch.json',
+    '--bench', join(root, 'series'), '--bench-sha256', series.manifestSha256],
+  { cwd: installed, encoding: 'utf8', timeout: 30000 })
+  assert.equal(planned.status, 2, planned.stderr)
+  const comparison = JSON.parse(planned.stdout)
+  assert.deepEqual(comparison.bench.concerns, ['short-series', 'missing-pi-health'])
+  assert.equal(comparison.bench.requiredFrames, 134)
+  assert.equal(comparison.bench.maxExposureGapMs, series.maxExposureGapMs)
+  assert.equal(comparison.bench.physicalTimingVerified, false)
+  assert.equal(comparison.series.cadenceVerified, false)
   const index = JSON.parse(readFileSync(series.manifest, 'utf8'))
   assert.equal(index.frames.length, 3)
   let total = 0

@@ -19,9 +19,14 @@ export function piReading(status: string, temperature: string, supply: string) {
   const temp = /^temp=(-?\d{1,3}\.\d{1,3})'C\r?\n?$/.exec(temperature)
   const voltage = /^[ \t]*EXT5V_V[ \t]+volt\(\d+\)=(\d{1,2}\.\d{1,9})V[ \t]*\r?\n?$/.exec(supply)
   if (!raw || !temp || !voltage || Number(voltage[1]) <= 0) invalid()
-  const mask = Number.parseInt(raw[1]!, 16)
+  return piMeasurements(Number.parseInt(raw[1]!, 16), Number(temp[1]), Number(voltage[1]))
+}
+
+export function piMeasurements(mask: number, socCelsius: number, externalVolts: number) {
+  if (!Number.isInteger(mask) || mask < 0 || mask > 0xffffffff || !Number.isFinite(socCelsius)
+    || Math.abs(socCelsius) >= 1000 || !Number.isFinite(externalVolts) || externalVolts <= 0 || externalVolts >= 100) invalid()
   return {
-    mask, socCelsius: Number(temp[1]), externalVolts: Number(voltage[1]),
+    mask, socCelsius, externalVolts,
     active: flags.filter((_, bit) => mask & (1 << bit)),
     historical: flags.filter((_, bit) => mask & (1 << (bit + 16))),
     unknownBits: (mask & ~0x000f000f) >>> 0,

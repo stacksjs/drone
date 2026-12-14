@@ -1,6 +1,7 @@
 import { retainedSurveyTiming } from '../../resources/functions/drone/drivers/survey-campaign'
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
@@ -11,6 +12,8 @@ export default defineCommand({
   description: 'Clip calibrated camera survey lanes and validate overlap, trigger and endurance constraints',
   options: {
     '--sitl-timing <path>': 'Use the retained synthetic crosshatch pass timings and recorded positions with --sorties',
+    '--bench <directory>': 'Compare a completed IMX500 bench series against the survey timing and frame count',
+    '--bench-sha256 <digest>': 'Index manifest SHA-256 from the original capture receipt',
     '--series <path>': 'Budget a disk-backed IMX500 series with --sorties',
     '--packs <path>': 'Compare battery inventory and crew costs with --sorties',
     '--sorties': 'Budget separate flights with fresh packs and sample planned coverage',
@@ -18,6 +21,9 @@ export default defineCommand({
   },
   async handle(options) {
     try {
+      const checking = options.bench !== undefined || options.benchSha256 !== undefined
+      if (checking && (!options.bench || !options.benchSha256 || !options.series || !options.sorties))
+        throw new TypeError('Provide --bench and --bench-sha256 with --series and --sorties')
       let input: unknown = exampleSurveyConfig()
       if (options.config) {
         try { input = JSON.parse(await readMissionFile(options.config)) }
@@ -29,17 +35,23 @@ export default defineCommand({
           : retainedSurveyTiming(await readMissionFile(options.sitlTiming, { preserveBom: true, maxBytes: 1024 * 1024 }))
         const campaign = createSurveyCampaign(input, options.series === undefined ? undefined
           : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 })), timing)
-        if (options.packs === undefined) {
-          print(JSON.stringify(campaign, null, 2))
-          return
+        let bench
+        if (options.bench && options.benchSha256) {
+          try { bench = await compareBenchSeries(campaign, options.bench, options.benchSha256) }
+          catch { throw new TypeError('Check the original bench receipt, index and frame files') }
         }
-        const packBudget = budgetSurveyPacks(campaign, JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 })))
-        print(JSON.stringify({ ...campaign, packBudget }, null, 2))
-        if (!packBudget.selected) process.exitCode = 2
+        const packBudget = options.packs === undefined ? undefined
+          : budgetSurveyPacks(campaign, JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 })))
+        await printAsync(JSON.stringify({ ...campaign, bench, packBudget }, null, 2))
+        if (bench?.concerns.length || (packBudget && !packBudget.selected)) process.exitCode = 2
         return
       }
-      print(JSON.stringify(options.sorties ? createSurveyCampaign(input) : createSurveyPlan(input), null, 2))
+      await printAsync(JSON.stringify(options.sorties ? createSurveyCampaign(input) : createSurveyPlan(input), null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) {
+      process.exitCode = 1
+      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      catch { /* Preserve failure status if diagnostics close. */ }
+    }
   },
 })
