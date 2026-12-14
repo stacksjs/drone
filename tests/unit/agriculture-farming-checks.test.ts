@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
+import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
 const survey = 'examples/farming-scouting.csv'
 const checks = 'examples/farming-checks.csv'
@@ -102,3 +102,67 @@ test('checking only flagged plots returns an incomplete comparison through Buddy
   }
   finally { rmSync(directory, { recursive: true, force: true }) }
 }, 35000)
+
+test('each task produces a sorted worksheet with no decision, location, visit or original order', () => {
+  for (const task of ['animal-presence', 'irrigation-need', 'fence-damage', 'harvest-ready', 'pest'] as const) {
+    const input = `scouting-v1,field,${task},visit-private\r\nsample,prediction\r\nz,unknown\r\na,clear\r\ng,flagged\r\n`
+    const { csv, receipt } = scoutingWorksheet(input)
+    expect(csv).toBe(`checks-v1,${createHash('sha256').update(input).digest('hex')}\nsample,reference\na,unchecked\ng,unchecked\nz,unchecked\n`)
+    expect(receipt.samples).toBe(3)
+    expect(receipt.worksheetSha256).toBe(createHash('sha256').update(csv).digest('hex'))
+    expect(compareScouting(input, csv).unchecked).toBe(3)
+    const returned = csv.replace('a,unchecked', 'a,present').replace('g,unchecked', 'g,absent')
+    const result = compareScouting(input, returned)
+    expect(result.task).toBe(task)
+    expect(result.bothGroupsChecked).toBe(true)
+    expect(result.misses).toBe(1)
+    expect(result.falseAlarms).toBe(1)
+    expect(result.unknown.unchecked).toBe(1)
+    expect(() => compareScouting(input.replace('clear', 'flagged'), returned)).toThrow()
+  }
+})
+
+test('a worksheet must fit the comparison byte and sample limits including unchecked answers', () => {
+  const header = 'scouting-v1,benchmark,pest,visit\nsample,prediction\n'
+  const rows = Array.from({ length: 10000 }, (_, i) => `sample-${i},clear\n`)
+  const input = header + rows.join('')
+  const { csv } = scoutingWorksheet(input)
+  expect(compareScouting(input, csv).unchecked).toBe(10000)
+  const expanded = input.replaceAll('sample-', 'sample-longer-')
+  expect(expanded.length).toBeLessThan(262144)
+  expect(() => scoutingWorksheet(expanded)).toThrow()
+  expect(() => scoutingWorksheet(input + 'extra,clear\n')).toThrow()
+  expect(() => scoutingWorksheet(source.replace('plot-01', 'plot-02'))).toThrow()
+})
+
+test('Buddy creates a private worksheet once and the CLI compares the returned ground labels', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ground-checks-'))
+  const sheet = join(root, 'private.csv')
+  const options = { encoding: 'utf8' as const, timeout: 30000 }
+  const run = (input: string, output: string) => spawnSync('./buddy', ['farming:worksheet', input, output], options)
+  try {
+    const created = run(survey, sheet)
+    expect(created.status).toBe(0)
+    expect(JSON.parse(created.stdout)).toEqual(scoutingWorksheet(source).receipt)
+    expect(statSync(sheet).mode & 0o077).toBe(0)
+    const compare = () => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'farming:compare', survey, sheet], options)
+    expect(compare().status).toBe(2)
+    const completed = readFileSync(sheet, 'utf8').replace('plot-01,unchecked', 'plot-01,present').replace('plot-03,unchecked', 'plot-03,absent')
+    writeFileSync(sheet, completed)
+    const checked = compare()
+    expect(checked.status).toBe(0)
+    expect(JSON.parse(checked.stdout).comparable).toBe(2)
+    const link = join(root, 'link.csv')
+    symlinkSync(sheet, link)
+    const unused = join(root, 'unused.csv')
+    for (const [input, output] of [[survey, sheet], [survey, link], [link, unused], [checks, unused]] as const) {
+      const refused = run(input, output)
+      expect(refused.status).toBe(1)
+      expect(refused.stdout).toBe('')
+      expect(refused.stderr).not.toMatch(/private|plot-|visit-|\.csv/)
+    }
+    expect(readFileSync(sheet, 'utf8')).toBe(completed)
+    expect(() => statSync(unused)).toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 90000)

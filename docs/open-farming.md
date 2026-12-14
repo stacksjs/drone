@@ -347,12 +347,24 @@ measurements, acceptance criteria and grower decisions in private records.
    or `unknown`. Reserve `clear` for observed samples. Use opaque visit and
    sample IDs of up to 64 lowercase letters, digits or hyphens starting
    with a letter.
-2. Record the exact survey file's SHA-256 using `shasum -a 256 survey.csv`.
-   Give an independent scout the sample locations and definition of the
-   condition. Withhold predictions until the checks are recorded.
-3. In the [checks file](../examples/farming-checks.csv), put `checks-v1,`
-   followed by the saved lowercase digest on the first line. After
-   `sample,reference`, include every sample once in any order. Use `present`,
+2. Create the worksheet in a private directory with an unused filename.
+
+   ```sh
+   ./buddy farming:worksheet survey.csv checks.csv
+   ```
+
+   The compiled `drone farming:worksheet` accepts the same arguments. Save
+   the JSON receipt with the survey. It records the sample count and SHA-256
+   digests of both original files. The command refuses existing files and
+   worksheets that would exceed 256 KiB. It sorts by sample ID, omits the
+   predictions and starts every reference at `unchecked`. Use neutral IDs
+   that reveal nothing about the prediction. A digest is a consistency check
+   and can be guessed for small known surveys. Keep all files private.
+3. Give an independent scout the worksheet, sample locations and definition
+   of the condition. Withhold the survey until the checks are recorded.
+   Preserve the first two rows of the [checks file](../examples/farming-checks.csv),
+   including the original survey digest. Record every sample once in any order.
+   Replace only the reference values. Use `present`,
    `absent` or `unchecked` for an inconclusive or missing check. Both files
    use plain ASCII with commas, no quotes or extra fields, up to 10,000
    samples and 256 KiB each. Keep the original survey bytes unchanged.

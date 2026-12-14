@@ -79,6 +79,7 @@ import FarmingPlan from '../app/Commands/FarmingPlan'
 import FarmingCollect from '../app/Commands/FarmingCollect'
 import FarmingVerify from '../app/Commands/FarmingVerify'
 import FarmingCompare from '../app/Commands/FarmingCompare'
+import FarmingWorksheet from '../app/Commands/FarmingWorksheet'
 import ApplicationPlan from '../app/Commands/ApplicationPlan'
 import ApplicationSimulate from '../app/Commands/ApplicationSimulate'
 import ApplicationProcess from '../app/Commands/ApplicationProcess'
@@ -164,6 +165,7 @@ FarmingPlan(app)
 FarmingCollect(app)
 FarmingVerify(app)
 FarmingCompare(app)
+FarmingWorksheet(app)
 ApplicationPlan(app)
 ApplicationSimulate(app)
 ApplicationProcess(app)
