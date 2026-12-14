@@ -24,7 +24,7 @@ const files = [
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/fence/photos/campaign.json',
+  'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
@@ -126,6 +126,14 @@ try {
   assert.equal(campaign.estimatedPhotos, 336)
   assert.equal(campaign.coverage.coveredSamples, 4096)
   for (const flight of campaign.flights) assert(flight.ownedSimulator.blockers.includes('radius'))
+  const budget = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
+    '--packs', 'examples/survey-packs.json'], installed))
+  assert.equal(budget.physicalFlightEnabled, false)
+  assert.equal(budget.flights.length, 8)
+  assert.equal(budget.photoLimitPerFlight, 54)
+  assert.equal(budget.packBudget.minimumPacksInWindow, 6)
+  assert.equal(budget.packBudget.selected.packs, 8)
+  assert.equal(budget.packBudget.selected.totalCents, 74125)
   const audit = JSON.parse(run('./drone', ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json',
     '1796631300000', join(root, 'reference-check'), '--reference', 'examples/herd/reference.json'], installed))
   assert.equal(audit.comparison.scores.missed, 1)

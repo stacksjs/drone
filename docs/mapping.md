@@ -36,7 +36,11 @@ A whole lane that cannot fit causes an error. The campaign limit is 2048
 predicted images. The original single-flight command still rejects plans
 that exceed its energy budget.
 
-The 40 by 24 m example uses 150 Wh, 240 W and a 30% reserve. The older
+For a [pack inventory and crew cost comparison](farm-companion.md#compare-pack-inventory),
+run `./buddy mapping:plan --sorties --config examples/survey-74wh.json --packs examples/survey-packs.json`.
+The optional `packBudget` adds ground time after the airborne partition is fixed.
+
+The original 40 by 24 m example uses 150 Wh, 240 W and a 30% reserve. The older
 geometry estimate of 294 images budgets both endpoints at maximum spacing.
 This report predicts 336 images using the owned trigger rule. It places
 one at each lane start, then every 80% of the maximum spacing or the

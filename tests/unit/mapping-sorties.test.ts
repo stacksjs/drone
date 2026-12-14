@@ -70,3 +70,56 @@ test('coverage excludes holes, validates input and respects minimum camera inter
   expect(() => createSurveyCampaign({ ...c, minTriggerIntervalMs: 900 })).toThrow('trigger capacity')
   expect(createSurveyCampaign(exampleSurveyConfig()).flights[0]!.ownedSimulator.blockers).toEqual([])
 })
+
+import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('farm pack comparison keeps storage and energy limits separate and prices repeated visits', async () => {
+  const standard = await Bun.file('examples/survey-farm.json').json()
+  standard.power.availableWh = 74
+  expect(createSurveyCampaign(standard).flights).toHaveLength(3)
+  const input = await Bun.file('examples/survey-packs.json').json()
+  const campaign = createSurveyCampaign(await Bun.file('examples/survey-74wh.json').json())
+  expect(campaign.photoLimitPerFlight).toBe(Math.floor(64 * 1024 * 1024 / (640 * 480 * 4)))
+  expect(campaign.flights.map(f => f.estimatedPhotos)).toEqual([38, 38, 38, 38, 52, 44, 44, 44])
+  expect(campaign.usableWhPerFlight).toBeCloseTo(51.8)
+  for (const f of campaign.flights) expect(f.ownedSimulator.blockers).toContain('camera')
+  const report = budgetSurveyPacks(campaign, input)
+  expect(report.minimumPacksInWindow).toBe(6)
+  expect(report.selected).toMatchObject({ packs: 8, elapsedSeconds: 3615, waitSeconds: 0, inventoryCents: 44000, totalCents: 74125 })
+  expect(budgetSurveyPacks(campaign, { ...input, visits: 3 }).selected?.packs).toBe(7)
+  const once = budgetSurveyPacks(campaign, { ...input, visits: 1 })
+  expect(once.selected).toMatchObject({ packs: 6, elapsedSeconds: 8866, waitSeconds: 5251, inventoryCents: 33000, totalCents: 40389 })
+  const timeline = once.selected!.timeline
+  expect(timeline[0]!.recharge).toEqual({ startSeconds: 1176, readySeconds: 4776 })
+  expect(timeline[1]!.recharge).toEqual({ startSeconds: 4776, readySeconds: 8376 })
+  expect(timeline[6]).toMatchObject({ pack: 1, startSeconds: 4956, recharge: null })
+  expect(timeline[7]).toMatchObject({ pack: 2, startSeconds: 8556, recharge: null })
+  expect(budgetSurveyPacks(campaign, { ...input, windowSeconds: 3615, supervisedRecharge: null }).minimumPacksInWindow).toBe(8)
+  expect(budgetSurveyPacks(campaign, { ...input, windowSeconds: 3614 }).selected).toBeNull()
+  for (const bad of [{ packWh: 150 }, { windowSeconds: 0 }, { visits: 1.5 }, { crewCentsPerHour: -1 },
+    { supervisedRecharge: {} }, { supervisedRecharge: { preparationSeconds: 1, chargerSeconds: 0 } }, { extra: true }])
+    expect(() => budgetSurveyPacks(campaign, { ...input, ...bad })).toThrow()
+})
+
+test('pack CLI rejects mismatched capacity and returns a report with exit 2 when no option fits', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pack-report-'))
+  try {
+    const file = join(dir, 'packs.json')
+    const input = await Bun.file('examples/survey-packs.json').json()
+    await writeFile(file, JSON.stringify({ ...input, windowSeconds: 3600 }))
+    const args = ['mapping:plan', '--packs', file]
+    expect((await command(args).withTimeout(60000)).exitCode).toBe(1)
+    expect((await command([...args, '--sorties', '--config', 'examples/survey-farm.json']).withTimeout(60000)).exitCode).toBe(1)
+    const result = await command([...args, '--sorties', '--config', 'examples/survey-74wh.json']).withTimeout(60000)
+    expect(result.exitCode).toBe(2)
+    const report = JSON.parse(result.stdout)
+    expect(report.packBudget.minimumPacksInWindow).toBeNull()
+    expect(report.packBudget.selected).toBeNull()
+    expect(report.packBudget.alternatives).toHaveLength(8)
+    expect(report.physicalFlightEnabled).toBe(false)
+  }
+  finally { await rm(dir, { recursive: true, force: true }) }
+}, 190000)

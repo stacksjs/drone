@@ -85,6 +85,53 @@ The report estimates 336 images across two flights using the declared
 Both entries list owned simulator blockers. The coverage grid is a planning
 prediction. No aircraft, camera or physical endurance is qualified by it.
 
+## Compare pack inventory
+
+Run the same synthetic 40 by 24 metre crosshatch with an illustrative
+74 Wh pack, 30% reserve, 240 W assumed power and 640 by 480 output.
+These dimensions match the still worker. The lens, timing and power data
+remain synthetic. This configuration exceeds the owned simulator's camera
+limit and cannot authorize a flight.
+
+```sh
+./drone mapping:plan --sorties --config examples/survey-74wh.json --packs examples/survey-packs.json
+```
+
+Changing only the original pack from 150 to 74 Wh raises the plan from
+two to three flights. At 640 by 480, the 64 MiB raw RGBA limit fits only
+54 images per flight. Keeping each lane intact gives eight flights for
+336 images, with 51.8 Wh budgeted per flight after reserve. This is a
+software collection limit. The example cannot predict loaded endurance
+or how many JPEGs fit on a physical SD card.
+
+The example assumes one aircraft, a three-hour window, three minutes per
+swap, $55 per pack and $30 per hour for the entire crew. It models 15 minutes
+of preparation and 60 minutes in a single independently supervised charging
+bay. These are scheduling assumptions only. Use measured times for the actual
+equipment. Set `supervisedRecharge` to `null` when no independent charging
+arrangement is available. Then each planned flight requires its own full pack.
+
+| Packs | Elapsed per visit | Initial packs | Packs and crew for one visit | Packs and crew for ten visits |
+| ---: | ---: | ---: | ---: | ---: |
+| 6 | 2 h 27 m 46 s | $330 | $403.89 | $1,068.84 |
+| 7 | 1 h 27 m 46 s | $385 | $428.89 | $823.84 |
+| 8 | 1 h 00 m 15 s | $440 | $470.13 | $741.25 |
+
+Five packs miss the window by 27 minutes 46 seconds. The smallest feasible
+inventory wins for one visit. At ten visits eight packs cost less under these
+assumptions. This excludes charger purchase, battery replacement, travel,
+electricity and time between visits. Count any packs already in the airframe
+budget only once.
+
+Copy the JSON files before changing them. Match `packWh` to the campaign's
+declared available energy before reserve. Enter whole seconds, USD cents
+and a whole visit count. Each visit starts fully charged. The model allocates
+packs in rotation, waits for a full pack before starting the swap, and charges
+only packs that will be reused. Crew time rounds up to a cent across all visits.
+The command compares the fixed lane split, choosing fewer packs on a cost tie.
+Exit 2 retains the comparison with no selection when every choice exceeds
+the window. Exit 1 indicates an input or planning error.
+
 ## Inspect the trial
 
 Compare `trial/receipt.json` with the terminal output and the executable digest in

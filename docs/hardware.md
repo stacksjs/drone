@@ -73,6 +73,9 @@ camera evidence and field operation still require qualification.
 Use the X500 as the lower-cost development candidate for the Pi and a small fixed sensor. Holybro
 lists 1.5 kg without the battery at 70% throttle, and about 18 minutes of hover with a 5,000 mAh
 battery and no additional payload. Its payload and endurance figures describe different conditions.
+The [Holybro technical guide](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2)
+also quotes about 1 kg with a 4S 5,000 mAh pack at 70% throttle. Neither figure
+establishes usable mission time with an installed Pi, camera or liquid load.
 Use measurements of the mounted build to establish what load it can carry for the required mission.
 
 Compare the [Holybro X650 Pixhawk 6C/M10 kit](https://holybro.com/products/x650-development-kit)
@@ -244,3 +247,22 @@ lists $159 per day with a three-day minimum ($477), a refundable deposit and add
 The Mavic 3M bands are optical. The irrigation trial's radiometric temperature has a separate
 sensor and ground-reference requirement. See [grower trial acceptance](open-farming.md#first-grower-trials)
 before pricing a fleet for all tasks.
+
+## Price and battery cross-check
+
+Checked December 13, 2026 Pacific time. [Premium-Modellbau in Germany](https://www.premium-modellbau.de/holybro-px4-development-kit-x500-v2-433mhz-m10-gps-pixhawk-6c-30188)
+listed SKU 30188 (433 MHz, 6C/M10) in stock at €1,149.90 including VAT, reduced
+from €1,199.90. [Baltic Drones](https://balticdrones.lt/products/fpv-kit-holybro-x500-v2-kit-pixhawk-6c-pm02-m10-gps-433mhz-radio)
+showed €810.58 subject to supplier confirmation. [NewBeeDrone](https://newbeedrone.com/products/holybro-x500-v2-full-kit-pixhawk-6c915mhz-telemetry-radio)
+showed $999.99 for the 915 MHz version with conflicting stock text. Confirm local
+radio requirements, delivered cost and exact stock before buying. No Black Friday
+offer was verified on the recommended kit. Wait for affordable stock unless the
+development timetable justifies the premium.
+
+A [conventional 4S 5,000 mAh LiPo example](https://amewi.com/LiPo-Akku-4S-148V-5000mAh-XT60)
+lists 14.8 V nominal, 74 Wh, 434 g and 140 by 45 by 35 mm. This illustrates
+the energy and mass calculation only. Tray fit and actual usable energy are untested.
+The 150 Wh crosshatch example exceeds the nominal energy of this single pack.
+Use the [pack comparison](farm-companion.md#compare-pack-inventory) before
+estimating fleet economics. Start with one aircraft and one pack for measurement.
+The planning examples do not justify a bulk battery purchase.
