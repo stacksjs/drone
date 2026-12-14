@@ -379,6 +379,30 @@ Use the downloaded file in place of the synthetic marks in this command.
 Follow the [registered reference protocol](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#mark-a-registered-reference-photograph-on-a-phone)
 for actual field observations. Partial visibility withholds scores.
 
+## Compare repeat harvest visits
+
+Run this synthetic comparison from the installed directory. Keep the
+earlier cutoff tied to the earlier visit.
+
+```sh
+trial=$(mktemp -d)
+p=examples/harvest/repeat
+./drone farming:harvest "$p/plan.csv" "$p/samples.csv" 2026-09-03T11:00:00Z \
+  --review "$p/review.csv" --previous examples/harvest --since 2026-09-02T11:00:00Z \
+  --field "$trial/field" > "$trial/result.json" || test "$?" = 2
+```
+
+Exit 2 means the current example is partial. Inspect `repeat.zones` in
+`result.json` and the change property in `field/zones.geojson`. Plot 01
+needs another sample. Plot 02 moved from hold to ready. Plots 03 and 04
+remain unresolved. Check actual crop and cutting records separately.
+Only `field/blind/` is for independent scouts. The private `field/previous/`
+folder contains the earlier plan, measurements and grower decisions.
+
+The package test checks the same export manifest against both Buddy and
+the standalone executable, then hashes each installed output file. This
+checks transfer and decision consistency on synthetic evidence.
+
 ## Compare harvest review labour
 
 Run this second synthetic example from the installation directory.

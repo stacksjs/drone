@@ -401,6 +401,16 @@ try {
   assert.deepEqual(harvest.zones.map((z: { decision: string }) => z.decision), ['ready', 'hold', 'unknown', 'unknown'])
   assert.equal(harvest.surveySha256, hash(harvestA))
   assert.equal(harvest.surveySha256, hash(harvestB))
+  const repeatArgs = ['farming:harvest', example('harvest/repeat/plan.csv'), example('harvest/repeat/samples.csv'),
+    '2026-09-03T11:00:00Z', '--review', example('harvest/repeat/review.csv'),
+    '--previous', example('harvest'), '--since', '2026-09-02T11:00:00Z', '--field']
+  const repeated = runExpecting(2, false, ...repeatArgs, join(root, 'repeat-source'))
+  assert.deepEqual(runExpecting(2, true, ...repeatArgs, join(root, 'repeat-compiled')), repeated)
+  assert.equal(repeated.repeat.previousSurveySha256, harvest.surveySha256)
+  assert.equal(repeated.repeat.currentSurveySha256, repeated.surveySha256)
+  assert.equal(repeated.repeat.harvestAuthorized, false)
+  assert.deepEqual(repeated.repeat.zones.map((z: { change: string }) => z.change),
+    ['recheck', 'hold-to-ready', 'recheck', 'recheck'])
   const trialArgs = [...harvestArgs.slice(0, -1), '--independent', example('harvest/independent.csv'), '--outcomes', example('harvest/outcomes.csv'), '--field']
   const fieldA = join(root, 'field-a'), fieldB = join(root, 'field-b')
   const trial = runExpecting(2, false, ...trialArgs, fieldA)
@@ -455,7 +465,7 @@ try {
   assert.equal(grouped.byWeeds.unchecked.unknownCoverage, 1)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
-    binarySha256: hash(binary), source, compiled, physicalFlightEnabled: false,
+    binarySha256: hash(binary), source, compiled, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
   }))
 }
 finally {

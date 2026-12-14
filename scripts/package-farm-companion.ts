@@ -32,6 +32,7 @@ const files = [
   'examples/canopy/soil-plan.json', 'examples/canopy/soil-checks.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
   'examples/harvest/plan.csv', 'examples/harvest/samples.csv', 'examples/harvest/review.csv', 'examples/harvest/checks.csv',
+  ...['plan', 'samples', 'review'].map(name => 'examples/harvest/repeat/' + name + '.csv'),
   ...['plan', 'samples', 'review', 'independent', 'outcomes'].map(name => 'examples/harvest/trial/' + name + '.csv'),
   'examples/harvest/independent.csv', 'examples/harvest/outcomes.csv',
   ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
@@ -171,6 +172,19 @@ try {
   assert.equal(report.prescriptionCreated, false)
   assert.deepEqual(report.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
+  const repeatDirectory = join(root, 'harvest-repeat')
+  const repeat = spawnSync('./drone', ['farming:harvest', 'examples/harvest/repeat/plan.csv', 'examples/harvest/repeat/samples.csv',
+    '2026-09-03T11:00:00Z', '--review', 'examples/harvest/repeat/review.csv', '--previous', 'examples/harvest',
+    '--since', '2026-09-02T11:00:00Z', '--field', repeatDirectory], { cwd: installed, encoding: 'utf8', timeout: 30000 })
+  if (repeat.error) throw repeat.error
+  assert.equal(repeat.status, 2, repeat.stderr)
+  const repeatReport = JSON.parse(repeat.stdout)
+  const repeatHarvestManifestSha256 = sha(join(repeatDirectory, 'manifest.json'))
+  assert.equal(repeatHarvestManifestSha256, qualification.repeatHarvestManifestSha256)
+  assert.equal(repeatHarvestManifestSha256, repeatReport.bundle.manifestSha256)
+  assert.equal(repeatReport.repeat.harvestAuthorized, false)
+  for (const entry of JSON.parse(readFileSync(join(repeatDirectory, 'manifest.json'), 'utf8')).files)
+    assert.equal(sha(join(repeatDirectory, entry.path)), entry.sha256)
   const result = install.stdout
   assert.equal(result, readFileSync(join(root, 'trial/receipt.json'), 'utf8'))
   const damaged = join(scratch, 'damaged transfer')
@@ -196,6 +210,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256 }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
