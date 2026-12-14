@@ -734,6 +734,18 @@ try {
     assert.equal(summary.completed, 4)
     assert.equal(summary.returns.results[0].observer, 'incomplete')
     retain('expected/paired.json', matched.stdout)
+    const herdFile = join(returns, 'herd-marks.json')
+    const correct = readFileSync(herdFile)
+    const misplaced = JSON.parse(correct.toString())
+    misplaced.marks[4] = { x: 0, y: 0 }
+    writeFileSync(herdFile, JSON.stringify(misplaced))
+    const incorrect = review()
+    assert.equal(incorrect.status, 2)
+    const checked = JSON.parse(incorrect.stdout).returns
+    assert.equal(checked.allFilesMatch, false)
+    assert.deepEqual(checked.results[2].differences, ['missing-southwest', 'off-animal'])
+    writeFileSync(herdFile, correct)
+    console.log('PASS five downloaded herd marks with one moved to grass fail the paired review')
     for (const item of ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json'])
       retain('returns/' + item, readFileSync(join(returns, item)))
     copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))

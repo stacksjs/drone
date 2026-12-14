@@ -102,10 +102,14 @@ try {
   }))
   const kit = join(root, 'practice-compiled')
   copyFileSync(join(kit, 'fence/checks.csv'), join(root, 'fence.csv'))
+  const repeatedAnimal = JSON.parse(readFileSync(example('herd/marks.json'), 'utf8'))
+  repeatedAnimal.marks[4] = { x: 149, y: 120 }
+  writeFileSync(join(root, 'herd-marks.json'), JSON.stringify(repeatedAnimal))
   const groundArgs = ['farming:trial', groundReport, '--kit', kit, '--returns', root]
   const groundCheck = runExpecting(2, true, ...groundArgs)
   assert.deepEqual(groundCheck, runExpecting(2, false, ...groundArgs))
   assert.equal(groundCheck.completed, 5)
+  assert.deepEqual(groundCheck.returns.results[2].differences, ['multiple-northwest', 'missing-southwest'])
   assert.equal(groundCheck.returns.allFilesMatch, false)
   assert.deepEqual(groundCheck.returns.results[1].differences, ['span-01', 'span-02'])
   if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {

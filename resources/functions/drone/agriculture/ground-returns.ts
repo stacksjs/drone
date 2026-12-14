@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { decode } from 'ts-images'
+import { readBytes } from '../mapping/photo'
+import type { HerdMark, HerdSheet } from './herd-marks'
 import { readMissionFile } from '../missions/files'
 import { practiceDigest } from './ground-practice'
 import type { reviewTrial } from './grower-trial'
@@ -8,7 +11,7 @@ import { herdMarks, herdSheet } from './herd-marks'
 import { parseChecks } from './scouting-input'
 import { openSoilWalk } from './soil-client'
 
-const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+const digest = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex')
 const read = (root: string, path: string) => readMissionFile(join(root, path), { maxBytes: 65536, preserveBom: true })
 
 function checkWalk(blank: string, saved: string, pests: boolean) {
@@ -29,17 +32,68 @@ function checkWalk(blank: string, saved: string, pests: boolean) {
   return differences
 }
 
+// Only for the pinned practice drawing. Each seed identifies one connected
+// silhouette in the source artwork, independent of the thermal candidates.
+async function practiceAnimals(photo: Uint8Array, sheet: HerdSheet) {
+  if (sheet.source !== 'synthetic' || digest(photo) !== sheet.photoSha256) throw new Error('Wrong practice input')
+  const { width, height, data } = await decode(photo)
+  if (width !== sheet.width || height !== sheet.height) throw new Error('Wrong practice image size')
+  const animals = [
+    ['northwest', 148, 120], ['northeast', 528, 120], ['center-west', 312, 220],
+    ['center-east', 388, 240], ['southwest', 80, 320],
+  ] as const
+  const labels = new Uint8Array(width * height)
+  for (let i = 0; i < labels.length; i++) {
+    const rgb = data[i * 4]! * 65536 + data[i * 4 + 1]! * 256 + data[i * 4 + 2]!
+    if (rgb === 0x37271b || rgb === 0xefe7d4) labels[i] = 255
+  }
+  for (const [index, [, x, y]] of animals.entries()) {
+    const start = y * width + x
+    if (labels[start] !== 255) throw new Error('Wrong practice silhouette')
+    labels[start] = index + 1
+    const queue = [start]
+    for (const pixel of queue) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const column = pixel % width + dx
+          const next = pixel + dy * width + dx
+          if (column < 0 || column >= width || labels[next] !== 255) continue
+          labels[next] = index + 1
+          queue.push(next)
+        }
+      }
+    }
+  }
+  if (labels.includes(255)) throw new Error('Unassigned practice silhouette')
+  return (marks: HerdMark[]) => {
+    const hits = new Uint16Array(animals.length + 1)
+    for (const { x, y } of marks) {
+      const label = labels[y * width + x]!
+      hits[label] = hits[label]! + 1
+    }
+    const differences: string[] = []
+    for (const [index, [name]] of animals.entries()) {
+      const taps = hits[index + 1]!
+      if (taps !== 1) differences.push((taps ? 'multiple-' : 'missing-') + name)
+    }
+    if (hits[0]) differences.push('off-animal')
+    return differences
+  }
+}
+
 /** Compare only saved answers. Participant identity, verbal interpretation and independence remain unverified. */
 export async function reviewGroundReturns(trial: ReturnType<typeof reviewTrial>, kit: string | undefined, directory: string | undefined) {
   if (trial.profile !== 'grower-ground-v1' || !kit || !directory) throw new Error('Ground practice required')
   const manifest = await read(kit, 'manifest.json')
   if (digest(manifest) !== practiceDigest) throw new Error('Wrong practice version')
   const files: { path: string, sha256: string }[] = JSON.parse(manifest).files
-  const original = async (path: string) => {
-    const text = await read(kit, path)
-    if (digest(text) !== files.find(file => file.path === path)?.sha256) throw new Error('Wrong practice input')
-    return text
+  const inputs = new Map<string, Uint8Array>()
+  for (const { path, sha256 } of files) {
+    const bytes = await readBytes(join(kit, path), 1024 * 1024, 1)
+    if (digest(bytes) !== sha256) throw new Error('Wrong practice input')
+    inputs.set(path, bytes)
   }
+  const original = (path: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(inputs.get(path)!)
   const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[]>) => {
     const observer = trial.steps.find(step => step.task === task)?.result ?? 'unattempted'
     const saved = await read(directory, path).catch((error: NodeJS.ErrnoException) => {
@@ -56,20 +110,21 @@ export async function reviewGroundReturns(trial: ReturnType<typeof reviewTrial>,
   }
   const results = []
   for (const task of ['pests', 'fence']) {
-    const sheet = await original(task + '/checks.csv')
+    const sheet = original(task + '/checks.csv')
     results.push(await compare(task, task + '.csv', async saved => checkWalk(sheet, saved, task === 'pests')))
   }
-  const sheet = herdSheet(JSON.parse(await original('herd/herd-sheet.json')))
+  const sheet = herdSheet(JSON.parse(original('herd/herd-sheet.json')))
+  const checkAnimals = await practiceAnimals(inputs.get('herd/view.png')!, sheet)
   results.push(await compare('herd', 'herd-marks.json', async saved => {
     const count = herdMarks(sheet, JSON.parse(saved))
     return [
-      ...(!count.marks.length ? ['marks'] : []),
+      ...checkAnimals(count.marks),
       ...(count.observerId !== 'observer-b' ? ['observerId'] : []),
       ...(count.followUpSeconds !== 420 ? ['followUpSeconds'] : []),
     ]
   }))
   for (const depthMm of [200, 450]) {
-    const roster = await original('soil/' + depthMm + '/soil-walk.json')
+    const roster = original('soil/' + depthMm + '/soil-walk.json')
     results.push(await compare('soil', 'soil/' + depthMm + '.json', async saved => {
       const { samples } = await openSoilWalk([new File([roster], 'soil-walk.json'), new File([saved], 'readings.json')])
       const expected = {

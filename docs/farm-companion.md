@@ -420,6 +420,13 @@ report to the installed CLI privately. Run
 Exit 2 preserves an incomplete session. A complete report can contain
 failed tasks. Rehearsals and grower observations remain separate.
 
+For the ground tasks, keep the original kit intact and follow the
+[download layout](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#rehearse-harvest-and-ground-checks).
+Run `./drone farming:trial report.json --kit ground-practice --returns returns`
+with the paths for this session. The paired review checks all 14 original
+files and the five participant downloads. A correct total with a missed
+animal still fails the practice image check.
+
 For [Aerial water review](https://github.com/stacksjs/drone/blob/main/docs/open-farming.md#observe-the-aerial-water-exercise)
 choose the five water tasks on the observer device. Review the resulting
 `grower-water-v1` report with the same command and no ground kit. The

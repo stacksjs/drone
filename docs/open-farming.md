@@ -390,10 +390,15 @@ two soil downloads under `soil/200.json` and `soil/450.json`.
 ./buddy farming:trial "$visit/grower-walkthrough.json" --kit "$visit/ground" --returns "$visit/returns"
 ```
 
-This checks the pinned manifest and the five source worksheets. It
+This verifies the pinned manifest and all 14 original practice files. It
 compares every pest, weed, damage and fence entry including untouched
 sites, and both soil readings against the probe card. Herd review checks
-the photo references, valid nonempty marks and fictional visit details.
+the photo references and fictional visit details. In this fixed practice
+drawing, place one mark inside each visible animal. The review reports
+missed animals (for example, `missing-southwest`), repeated marks on one
+animal (`multiple-northwest`) and taps on the background (`off-animal`).
+The five silhouettes come from the verified illustration. Thermal findings
+play no role in this exercise. This check applies only to that drawing.
 The observer still assesses visibility, mark corrections, harvest
 interpretation and explanations. A file match cannot establish who made
 a file or which session it came from. Keep the downloads and their

@@ -170,3 +170,31 @@ test('water review preserves unattempted tasks and separates reported observatio
   expect(() => reviewTrial({ ...water, steps: steps.toReversed() })).toThrow()
   expect(() => reviewTrial({ ...water, consent: false })).toThrow()
 })
+
+test('ground review requires one tap per visible practice animal even when the count is right', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'herd-practice-'))
+  try {
+    const kit = join(root, 'kit')
+    await groundPractice('examples', kit)
+    const survey = example()
+    const steps = groundExercises.map(({ id }, index) => ({ ...survey.steps[index]!, task: id }))
+    const trial = reviewTrial({ ...survey, profile: 'grower-ground-v1', steps })
+    const reference = JSON.parse(readFileSync('examples/herd/marks.json', 'utf8'))
+    const review = async (marks: { x: number, y: number }[]) => {
+      writeFileSync(join(root, 'herd-marks.json'), JSON.stringify({ ...reference, marks }))
+      return (await reviewGroundReturns(trial, kit, root)).results.find(row => row.task === 'herd')
+    }
+    const four = reference.marks.slice(0, 4)
+    expect(await review([...four, { x: 149, y: 120 }])).toMatchObject({
+      status: 'different', differences: ['multiple-northwest', 'missing-southwest'],
+    })
+    expect(await review([...four, { x: 0, y: 0 }])).toMatchObject({
+      status: 'different', differences: ['missing-southwest', 'off-animal'],
+    })
+    expect(await review([{ x: 81, y: 320 }, ...four.reverse()])).toMatchObject({ status: 'matched' })
+    expect(await review([...reference.marks, { x: 639, y: 399 }])).toMatchObject({ status: 'different', differences: ['off-animal'] })
+    writeFileSync(join(kit, 'herd/view.png'), 'substitute')
+    await expect(review(reference.marks)).rejects.toThrow('Wrong practice input')
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
