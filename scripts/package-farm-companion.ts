@@ -1,3 +1,4 @@
+import { qualifySerialScout } from './qualify-serial-scout'
 import { qualifyStillScout } from './qualify-still-scout'
 import { farmInstaller } from './farm-installer'
 import assert from 'node:assert/strict'
@@ -116,6 +117,7 @@ try {
     for (const file of ['capture.jpg', 'capture.json']) assert.equal(lstatSync(join(target, file)).mode & 0o777, 0o600)
   }
   await qualifyStillScout(installed, join(root, 'synthetic-scout'))
+  const concurrent = await qualifySerialScout(installed, join(root, 'synthetic-scout'))
   const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map')], installed))
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)
@@ -194,6 +196,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

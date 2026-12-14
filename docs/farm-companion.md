@@ -395,6 +395,32 @@ zones. The difference exactly meets the invented 600-second target. Omit
 `--outcomes` and its path to see `incomplete` and exit 2. Neither result
 demonstrates real savings or authorizes harvest.
 
+## Check concurrent capture and telemetry
+
+During packaging the Linux ARM64 test starts two processes from the
+installed executable. One listens on a Linux pseudo-terminal while
+the other runs the bundled still worker with a simulated camera API
+and corrects and saves 134 frames. This matches the longest planned
+series in the 74 Wh example by count. The camera fixture supplies
+the same JPEG each time. Neither fixture ships in the transfer.
+
+Read `concurrent` in the builder's JSON output. The sender schedules
+one position every 100 ms and one heartbeat and battery report per
+five positions. Counts must match exactly. Accepted local intervals
+and final ages must stay within the default 1,000 ms telemetry window.
+The test checks for bytes sent back on the link and verifies terminal
+restoration. It reopens the saved series through `mapping:plan`,
+checks the file hashes and requires `missing-pi-health` to remain
+visible. The receipt cannot establish physical timing or a pose for
+any photograph.
+
+On the physical bench use separate processes, retain the serial
+[summary](raspberry-pi.md#measure-the-receive-only-serial-link)
+and collect the [camera health readings](payloads.md#check-pi-health-with-the-camera-running)
+over the same interval. Check delivered power and camera timing under
+load. Confirm real rates with independent equipment. The synthetic
+test does not open the Pi camera, USB device or a flight interface.
+
 ## Measure companion memory
 
 Run from the Drone source checkout with a matching Linux ARM64 standalone
