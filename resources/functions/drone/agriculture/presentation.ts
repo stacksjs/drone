@@ -2,7 +2,7 @@ import type { AgricultureCalibratedImage, AgricultureCapture, AgricultureLayer }
 import { rasterPreviewDataUri } from '../presentation/raster'
 
 /** One fixed -1..1 index scale; grey is nodata. Colours do not classify crop health. */
-function indexColour(value: number | null): [number, number, number, number] {
+export function indexColour(value: number | null): [number, number, number, number] {
   if (value === null || !Number.isFinite(value)) return [38, 38, 38, 255]
   const t = Math.max(0, Math.min(1, (value + 1) / 2))
   return [Math.round(220 * (1 - t)), Math.round(40 + 180 * t), Math.round(55 + 60 * (1 - Math.abs(2 * t - 1))), 255]

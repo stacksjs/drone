@@ -20,6 +20,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
   'LICENSE.md', 'docs/farm-companion.md',
+  'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
@@ -82,6 +83,9 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map')], installed))
+  assert.equal(indexMap.observed, 8)
+  assert.equal(indexMap.mean, 0.28125)
   const campaign = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json'], installed))
   assert.equal(campaign.evidence, 'planned-only')
   assert.equal(campaign.physicalFlightEnabled, false)

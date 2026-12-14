@@ -1,0 +1,16 @@
+{
+  "profile": "paired-index-f32le-v1",
+  "source": "synthetic",
+  "visit": "plot-a",
+  "grid": "declared-registered-north-up",
+  "bands": "declared-common-linear-scale",
+  "width": 4,
+  "height": 2,
+  "crs": "EPSG:32611",
+  "westM": 500000,
+  "northM": 4100000,
+  "pitchM": 0.5,
+  "noData": -9999,
+  "redSha256": "6d612a5c9efd702cd1f221b5fc40adf40ec8d7b73dfc7236590c4f2b1c7c3b77",
+  "nirSha256": "3f7b1198351f006b5cc888f72bcf2d43520734c9b1e5b6b86a288e3402b066bc"
+}

@@ -77,6 +77,7 @@ import InspectionSimulate from '../app/Commands/InspectionSimulate'
 import InspectionReview from '../app/Commands/InspectionReview'
 import InspectionCompare from '../app/Commands/InspectionCompare'
 import AgriculturePlan from '../app/Commands/AgriculturePlan'
+import AgricultureIndex from '../app/Commands/AgricultureIndex'
 import AgricultureSimulate from '../app/Commands/AgricultureSimulate'
 import AgricultureProcess from '../app/Commands/AgricultureProcess'
 import AgricultureObserve from '../app/Commands/AgricultureObserve'
@@ -177,6 +178,7 @@ InspectionSimulate(app)
 InspectionReview(app)
 InspectionCompare(app)
 AgriculturePlan(app)
+AgricultureIndex(app)
 AgricultureSimulate(app)
 AgricultureProcess(app)
 AgricultureObserve(app)

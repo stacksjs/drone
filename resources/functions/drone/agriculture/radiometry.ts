@@ -190,8 +190,9 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
     }
     if (rejected) continue
     const [r, n] = values as [number, number]
-    if (r + n <= 1e-10) { invalid('near-zero-ndvi-denominator'); continue }
-    red[index] = r; nir[index] = n; ndvi[index] = (n - r) / (n + r)
+    const value = vegetationIndex(r, n)
+    if (value === null) { invalid('near-zero-ndvi-denominator'); continue }
+    red[index] = r; nir[index] = n; ndvi[index] = value
     const lowerSum = lows[1]! + highs[0]!, upperSum = highs[1]! + lows[0]!
     lower[index] = lowerSum > 1e-10 ? (lows[1]! - highs[0]!) / lowerSum : -1
     upper[index] = upperSum > 1e-10 ? (highs[1]! - lows[0]!) / upperSum : 1
@@ -199,4 +200,9 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
   }
   const validFraction = validCount / size
   return { width: image.width, height: image.height, red, nir, ndvi, lower, upper, valid, invalidReasons, qualified: validFraction >= .5, validFraction, uncertaintyEvidence: 'conditional-declared-input-bounds' }
+}
+
+/** For nonnegative, co-registered bands on the same linear scale. */
+export function vegetationIndex(red: number, nir: number) {
+  return red + nir <= 1e-10 ? null : (nir - red) / (nir + red)
 }

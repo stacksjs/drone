@@ -149,6 +149,15 @@ for a new survey.
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning guide is at [stacksjs/drone](https://github.com/stacksjs/drone/blob/main/docs/raspberry-pi.md).
 
+## Check a paired index map
+
+From the installed directory, run
+`./drone agriculture:index examples/index-map/input.json "$install_dir/index-check"`.
+The eight synthetic pixels cover 2 m² with mean NDVI 0.28125. Use the
+[band input guide](https://github.com/stacksjs/drone/blob/main/docs/agriculture.md#map-a-registered-red-and-near-infrared-pair)
+for externally prepared rasters. The CLI reads registered Float32 bands
+and writes a numeric GeoTIFF. Field calibration remains unverified.
+
 ## Issue a blind herd count
 
 The companion creates the worksheet and compares returned marks.

@@ -70,6 +70,61 @@ application prescription. No autonomous spraying or animal identity inference is
 Agronomic interpretation needs appropriate ground measurements, crop/season context and qualified
 field validation.
 
+## Map a registered red and near-infrared pair
+
+Use this offline path when a survey provider has already registered both
+bands on one grid and supplied comparable linear values. Ask for the
+calibration record, common scale, no-data definition and registration
+checks. Ordinary RGB imagery cannot supply the near-infrared band.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy agriculture:index examples/index-map/input.json "$trial/map"
+```
+
+Open `index.tif` in a GIS. It contains a single Float32 NDVI band.
+`preview.png` uses the same fixed colour scale as the agriculture view.
+Grey pixels are unknown. The manifest reports support, extrema and
+the mean of observed pixels across the rectangle, including background.
+Keep the input files with the receipt. Input declarations and hashes
+cannot verify calibration, registration, ownership or the field boundary.
+
+- Follow [input.json](../examples/index-map/input.json). Use a private
+  folder containing the metadata and two headerless files `red.f32`
+  and `nir.f32`. Each has width times height little-endian Float32
+  values in row order starting at the north-west. Hash each file
+  separately with SHA-256. Use a single negative no-data value.
+- Supply WGS84 UTM, the north-west outer corner in metres and a square
+  pixel size from 0.001 to 100 metres. Each side is limited to 16,384
+  pixels and the rectangle to eight million pixels. Label evidence
+  `synthetic`, `benchmark` or `field`. Retain the same visit ID for
+  the source and derived map.
+- Exit 0 means complete support. Exit 2 preserves gaps as NaN where
+  either band lacks data or the sum is at most 1e-10. Exit 1 covers
+  invalid input, no usable pixels or publication failure. Unexpected
+  negatives, infinities, NaNs and digest mismatches reject the pair.
+
+### Reproduce the FIELDimageR benchmark
+
+The [FIELDimageR multispectral example](https://github.com/OpenDroneMap/FIELDimageR/blob/38e5fc15067fe5bcf30634151784aa725cd5da86/README.md#L1049-L1076)
+uses red band 1 and NIR band 5. Download its
+[EX1_5Band.tif](https://drive.google.com/open?id=1vYb3l41yHgzBiscXm_va8HInQsJR1d5Y)
+to a fresh private directory. With libtiff's `tiffcp` available, run
+`bun scripts/benchmark-fieldimager.ts /path/to/directory` from the checkout.
+The benchmark pins the original and decoded plane hashes. It uses the
+full uncropped raster without the tutorial's soil masking and rotation.
+It assumes comparable band scales solely to exercise the arithmetic.
+
+The 1,492 by 4,231 grid at 2 cm in EPSG:32616 yielded 6,233,774 values.
+Of 78,878 gaps, 18,067 lacked red alone, 6,552 lacked NIR alone and
+54,259 lacked both. The benchmark reads back the exported GeoTIFF,
+checks every missing location and compares every supported pixel
+with `2 / (1 + red / nir) - 1`. Maximum absolute difference was below
+3e-8. This checks the software calculation on field imagery. It cannot
+establish the sensor's reflectance accuracy, crop health, irrigation
+need, harvest timing or agreement with an independent farm survey.
+
 ## Route, timing and field support
 
 `createAgriculturePlan` reuses the polygon/hole-aware survey planner, explicit LOCAL_NED origin,

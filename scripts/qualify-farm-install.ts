@@ -204,6 +204,11 @@ try {
     assert.equal(manifest.files.length, 7)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
+  const indexArgs = ['agriculture:index', example('index-map/input.json')]
+  const indexMap = run(false, ...indexArgs, join(root, 'index-source'))
+  assert.deepEqual(indexMap, run(true, ...indexArgs, join(root, 'index-compiled')))
+  assert.equal(indexMap.observed, 8)
+  assert.equal(indexMap.mean, 0.28125)
   const registrationArgs = ['mapping:register', example('pests/route.json'), example('registration/campaign.json')]
   const registeredA = join(root, 'registered-source'), registeredB = join(root, 'registered-compiled')
   const maps = run(false, ...registrationArgs, registeredA)
