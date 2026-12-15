@@ -1,28 +1,10 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { utmPoint } from '../mapping/utm'
-import type { compareHarvestVisits, reviewHarvest, harvestAssessment } from './harvest'
+import { utmPoint, utmRectangle } from '../mapping/utm'
+import type { compareHarvestVisits, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
-type Zone = Awaited<ReturnType<typeof reviewHarvest>>['zones'][number]
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
-
-function rectangle(zone: Zone, crs: string) {
-  const { westMm: w, eastMm: e, southMm: s, northMm: n } = zone
-  const ring: number[][] = []
-  function edge(x: number, y: number, dx: number, dy: number) {
-    const steps = Math.ceil(Math.hypot(dx, dy) / 50000)
-    if (steps > 2000) throw new RangeError('Zone too large for field map')
-    for (let i = 0; i < steps; i++) ring.push(utmPoint(crs, (x + dx * i / steps) / 1000, (y + dy * i / steps) / 1000))
-  }
-  edge(w, s, e - w, 0)
-  edge(e, s, 0, n - s)
-  edge(e, n, w - e, 0)
-  edge(w, n, 0, s - n)
-  ring.push(ring[0]!)
-  if (ring.some((p, i) => i && Math.abs(p[0]! - ring[i - 1]![0]!) > 180)) throw new RangeError('Zone crosses the date line')
-  return { type: 'Polygon', coordinates: [ring] }
-}
 
 export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>, history?: {
   previous: { plan: string, samples: string, review: string }
@@ -33,7 +15,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
   const layers = [], blind = [], sites = []
   let vertices = 0
   for (const [i, zone] of report.zones.entries()) {
-    const geometry = rectangle(zone, crs)
+    const geometry = utmRectangle(zone, crs)
     vertices += geometry.coordinates[0]!.length
     if (vertices > 262144) throw new RangeError('Field map too large')
     const key = { sample: zone.zone, source, surveySha256 }

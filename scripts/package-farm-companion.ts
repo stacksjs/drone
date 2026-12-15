@@ -156,9 +156,11 @@ try {
   }
   await qualifyStillScout(installed, join(root, 'synthetic-scout'))
   const concurrent = await qualifySerialScout(installed, join(root, 'synthetic-scout'))
-  const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map')], installed))
+  const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map'), '--blocks', '2'], installed))
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)
+  const blocks = JSON.parse(readFileSync(join(root, 'index-map/blocks.geojson'), 'utf8'))
+  assert.deepEqual(blocks.features.map((f: { properties: { mean: number } }) => f.properties.mean), [0.125, 0.4375])
   const campaign = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json'], installed))
   assert.equal(campaign.evidence, 'planned-only')
   assert.equal(campaign.physicalFlightEnabled, false)

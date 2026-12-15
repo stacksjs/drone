@@ -271,6 +271,14 @@ try {
   assert.deepEqual(indexMap, run(true, ...indexArgs, join(root, 'index-compiled')))
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)
+  assert.equal(indexMap.blocks, undefined)
+  const tiles = run(false, ...indexArgs, join(root, 'block-source'), '--blocks', '2')
+  assert.deepEqual(tiles, run(true, ...indexArgs, join(root, 'block-compiled'), '--blocks', '2'))
+  assert.deepEqual(tiles.blocks, { pixels: 2, rows: 1, columns: 2, complete: 2, partial: 0, missing: 0 })
+  for (const name of ['blocks.svg', 'blocks.geojson']) {
+    const file = tiles.files.find((entry: { path: string }) => entry.path === name)
+    assert.equal(file.sha256, hash(join(root, 'block-compiled', name)))
+  }
   const registrationArgs = ['mapping:register', example('pests/route.json'), example('registration/campaign.json')]
   const registeredA = join(root, 'registered-source'), registeredB = join(root, 'registered-compiled')
   const maps = run(false, ...registrationArgs, registeredA)

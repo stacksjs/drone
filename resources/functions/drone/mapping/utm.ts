@@ -38,3 +38,21 @@ export function utmPoint(crs: string, east: number, north: number): [number, num
   const longitude = meridian + Math.atan2(Math.sinh(y), Math.cos(x)) * degrees
   return [Number((((longitude + 540) % 360) - 180).toFixed(9)), Number(latitude.toFixed(9))]
 }
+
+export function utmRectangle(zone: { westMm: number, eastMm: number, southMm: number, northMm: number }, crs: string) {
+  const { westMm: w, eastMm: e, southMm: s, northMm: n } = zone
+  if (![w, e, s, n].every(Number.isFinite) || w >= e || s >= n) throw new RangeError('Invalid zone extent')
+  const ring: number[][] = []
+  function edge(x: number, y: number, dx: number, dy: number) {
+    const steps = Math.ceil(Math.hypot(dx, dy) / 50000)
+    if (steps > 2000) throw new RangeError('Zone too large for field map')
+    for (let i = 0; i < steps; i++) ring.push(utmPoint(crs, (x + dx * i / steps) / 1000, (y + dy * i / steps) / 1000))
+  }
+  edge(w, s, e - w, 0)
+  edge(e, s, 0, n - s)
+  edge(e, n, w - e, 0)
+  edge(w, n, 0, s - n)
+  ring.push(ring[0]!)
+  if (ring.some((p, i) => i && Math.abs(p[0]! - ring[i - 1]![0]!) > 180)) throw new RangeError('Zone crosses the date line')
+  return { type: 'Polygon', coordinates: [ring] }
+}

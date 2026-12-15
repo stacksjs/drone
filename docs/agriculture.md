@@ -105,6 +105,37 @@ cannot verify calibration, registration, ownership or the field boundary.
   invalid input, no usable pixels or publication failure. Unexpected
   negatives, infinities, NaNs and digest mismatches reject the pair.
 
+### Inspect the map in scouting blocks
+
+Choose how many pixels to group along each side. For a 2 m block on
+a 0.02 m grid use `--blocks 100`. On the small synthetic 0.5 m grid,
+try 2 pixels for a 1 m block.
+
+```sh
+trial=$(mktemp -d)
+./buddy agriculture:index examples/index-map/input.json "$trial/scouting" --blocks 2
+```
+
+Open `blocks.svg` directly in a browser. Hover over a block or use Tab
+to read its ID, UTM bounds and coverage. Green indicates a higher mean
+within this image. Brown indicates a lower mean. Each map uses its own
+range. Compare numbers across visits only with aligned grids and comparable
+measurements. Hatched blocks have partial coverage and dark blocks have
+none. Both withhold the mean. Inspect the original image for soil, paths,
+field edges and missing data before choosing sites for a walk.
+
+Open `blocks.geojson` with `index.tif` in a GIS. Each polygon includes the
+visit and metadata digest, zero-based row and column from the north-west,
+declared UTM bounds, observed and unknown pixel counts and areas in m².
+The mean uses the exported Float32 values and requires every pixel in
+the block. The last row and column stop at the raster boundary. These
+blocks partition the image rectangle. They cannot identify a crop, a
+cause of stress or a treatment. Keep precise locations private.
+
+The option takes an integer from 1 to 16,384. The export permits at most
+10,000 blocks and 262,144 polygon vertices. Choose larger blocks for
+larger images. Without this option the original map files are unchanged.
+
 ### Reproduce the FIELDimageR benchmark
 
 The [FIELDimageR multispectral example](https://github.com/OpenDroneMap/FIELDimageR/blob/38e5fc15067fe5bcf30634151784aa725cd5da86/README.md#L1049-L1076)
@@ -121,7 +152,10 @@ Of 78,878 gaps, 18,067 lacked red alone, 6,552 lacked NIR alone and
 54,259 lacked both. The benchmark reads back the exported GeoTIFF,
 checks every missing location and compares every supported pixel
 with `2 / (1 + red / nir) - 1`. Maximum absolute difference was below
-3e-8. This checks the software calculation on field imagery. It cannot
+3e-8. At 100 pixels per side, 632 of 645 blocks were complete, 10 were
+partial and three had no valid pairs. A separate pass over the two source
+bands checks every block count and mean. The south-east block contains
+92 by 31 pixels. This checks the software calculation on field imagery. It cannot
 establish the sensor's reflectance accuracy, crop health, irrigation
 need, harvest timing or agreement with an independent farm survey.
 

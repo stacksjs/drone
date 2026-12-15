@@ -3,6 +3,7 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { indexGeoTiff } from '../mapping/geotiff'
 import { readBytes } from '../mapping/photo'
+import { indexBlocks } from './index-blocks'
 import { id, int, record } from './patrol-input'
 import { pestHash } from './pests'
 import { indexColour } from './presentation'
@@ -14,7 +15,7 @@ function number(value: unknown) {
   return value
 }
 
-export async function writeIndexMap(metadata: string, destination: string) {
+export async function writeIndexMap(metadata: string, destination: string, blocks?: string) {
   const input = await readBytes(metadata, 8192, 1)
   const data = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input)),
     'profile source visit grid bands width height crs westM northM pitchM noData redSha256 nirSha256')
@@ -64,11 +65,16 @@ export async function writeIndexMap(metadata: string, destination: string) {
     { path: 'input.json', contents: input }, { path: 'index.tif', contents: tif },
     { path: 'preview.png', contents: await encode(preview, 'png') },
   ]
+  const grid = blocks === undefined ? undefined : indexBlocks(blocks, values, {
+    source, visit, crs, width, height, westM, northM, pitchM, inputSha256: pestHash(input),
+  })
+  if (grid) entries.push({ path: 'blocks.svg', contents: grid.preview }, { path: 'blocks.geojson', contents: grid.contents })
   const report = {
     profile: 'external-ndvi-v1', source, visit, crs, width, height, westM, northM, pitchM,
     observed, unknown: size - observed, redOnlyMissing, nirOnlyMissing, bothMissing, dark,
     observedM2: observed * pitchM ** 2, min, max, mean: sum / observed,
     physicalCalibrationVerified: false, registrationVerified: false, agronomicInference: false,
+    ...(grid && { blocks: grid.summary }),
     files: entries.map(entry => ({ path: entry.path, bytes: entry.contents.length, sha256: pestHash(entry.contents) })),
   }
   const manifest = JSON.stringify(report) + '\n'

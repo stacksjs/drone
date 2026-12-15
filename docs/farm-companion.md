@@ -536,6 +536,12 @@ The eight synthetic pixels cover 2 m² with mean NDVI 0.28125. Use the
 for externally prepared rasters. The CLI reads registered Float32 bands
 and writes a numeric GeoTIFF. Field calibration remains unverified.
 
+To inspect [scouting blocks](agriculture.md#inspect-the-map-in-scouting-blocks),
+use a fresh destination and add `--blocks 2`. Open `blocks.svg` in a browser.
+The two complete synthetic blocks have means of 0.125 and 0.4375. Open
+`blocks.geojson` in a GIS for the corresponding ground bounds. Neither
+number is a watering or harvest recommendation.
+
 ## Issue a blind herd count
 
 The companion creates the worksheet and compares returned marks.
