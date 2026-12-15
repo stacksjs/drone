@@ -13,9 +13,27 @@ function raster(grid: number[], width: number, colors: string[]) {
 }
 
 const { survey, roots, harvest, pests, herd, fence, water, costs } = seed
-const cheapest = costs.options.reduce((a, b) => a.perHa < b.perHa ? a : b)
 const names: Record<string, string> = { one: 'One drone', two: 'Two drones', service: 'Service' }
 const money = (value: number) => '$' + (value / 100).toFixed(2)
+
+export const seasons = costs.map((season) => {
+  const { options, hectares, price, life, ceiling, cashCeiling } = season
+  const cheapest = options.reduce((a, b) => a.perHa < b.perHa ? a : b)
+  const single = options.find(o => o.name === 'one')!
+  const service = options.find(o => o.name === 'service')!
+  const difference = single.first - service.first
+  const cash = difference === 0 ? 'matches the service' : 'costs ' + money(Math.abs(difference)) + (difference > 0 ? ' more' : ' less') + ' than service'
+  return {
+    hectares, tab: 'Costs', title: 'Does ownership pay off?', metric: money(cheapest.perHa) + ' per accepted ha',
+    detail: names[cheapest.name] + ' costs least at ' + hectares + ' ha per season with a ' + money(price) + ' drone spread over ' + life
+      + ' seasons. One drone needs ' + single.retries + (single.retries === 1 ? ' retry.' : ' retries.'),
+    action: 'In year one, buying one drone ' + cash + '. To match service, spend at most ' + money(cashCeiling)
+      + ' upfront or ' + money(ceiling) + ' spread over ' + life + ' seasons.',
+    legend: 'USD per accepted hectare / repeated 10 ha jobs with the same costs and retries',
+    tiles: options.map((o, i) => tile(30, 42 + i * 98, 540 * o.perHa / Math.max(...options.map(c => c.perHa)), 80,
+      o === cheapest ? green : grey, names[o.name] + '   ' + money(o.perHa))),
+  }
+})
 
 export const chapters = [
   {
@@ -72,14 +90,7 @@ export const chapters = [
     legend: 'Blue / planned water     Yellow / excluded     Green / outside zone',
     tiles: raster(water.grid, 8, [dark, blue, yellow]),
   },
-  {
-    tab: 'Costs', title: 'Does ownership pay off?', metric: money(cheapest.perHa) + ' per accepted ha',
-    detail: names[cheapest.name] + ' costs least in this ' + costs.hectares + ' ha example. The single drone needed one retry. These are model inputs in USD, not quotes.',
-    action: 'Compare local service bids with ownership using actual labour, repeat visits and accepted hectares.',
-    legend: 'Mapping cost / USD per accepted hectare',
-    tiles: costs.options.map((o, i) => tile(30, 42 + i * 98, 540 * o.perHa / Math.max(...costs.options.map(c => c.perHa)), 80,
-      o === cheapest ? green : grey, names[o.name] + '   ' + money(o.perHa))),
-  },
+  seasons[0]!,
 ].map((chapter, index) => ({ ...chapter, index }))
 
 export const duration = 120

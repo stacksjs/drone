@@ -24,3 +24,18 @@ test('pause, scene repetition and tour completion preserve the chosen mode', () 
   expect(advanceDemo(p, 2, true)).toEqual(startDemo(0, true, true))
   expect(advanceDemo(p, 2, false)).toEqual({ ...startDemo(7), tick: duration })
 })
+
+test('season changes repeat failed work but charge equipment and seasonal overhead once', () => {
+  expect(seed.costs.map(s => s.hectares)).toEqual([10, 20, 40, 50, 60])
+  for (const scenario of seed.costs) {
+    const jobs = scenario.jobs
+    const one = scenario.options.find(o => o.name === 'one')!
+    const service = scenario.options.find(o => o.name === 'service')!
+    expect(one.retries).toBe(jobs)
+    expect(one.first).toBe(110000 + 5000 + jobs * 8100)
+    expect(service.first).toBe(jobs * 30800)
+    expect(scenario.cashCeiling).toBe(jobs * 22700 - 5000)
+    expect(scenario.ceiling).toBe(scenario.cashCeiling * 4)
+    expect(scenario.hectares).toBe(10 * jobs)
+  }
+})

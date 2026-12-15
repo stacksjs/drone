@@ -35,6 +35,16 @@ try {
     assert.equal(await cdp.evaluate('document.querySelectorAll("[data-tile]").length'), chapter.tiles.length)
     assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   }
+  const choose = (text: string) => click(cdp, { selector: 'article button', text })
+  await choose('20 ha')
+  await see('#metric', '$24.35 per accepted ha')
+  assert((await label('#farm-check')).includes('$696.00 more'))
+  assert((await label('svg text')).includes('$24.35'))
+  await choose('50 ha')
+  assert((await label('#farm-check')).includes('$15.00 more'))
+  await choose('60 ha')
+  await see('#metric', '$13.52 per accepted ha')
+  assert((await label('#farm-check')).includes('$212.00 less'))
   await press('#speed')
   await press('#speed')
   await see('#speed', 'Speed 4×')
@@ -55,6 +65,9 @@ try {
     assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   }
   await see('#toggle', 'Replay')
+  await choose('40 ha')
+  await see('#metric', '$16.23 per accepted ha')
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.deepEqual(cdp.errors, [])
   console.log('Eight offline farm scenes, pause, loop, replay and full mobile tour verified.')
 }

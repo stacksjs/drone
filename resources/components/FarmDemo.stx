@@ -1,8 +1,18 @@
 <script client>
-import { advanceDemo, chapters, duration, startDemo } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, duration, seasons, startDemo } from '../functions/drone/agriculture/demo'
 
 const player = state(startDemo())
-const chapter = derived(() => chapters[player().index]!)
+const workload = state(10)
+const costScene = derived(() => player().index === chapters.length - 1)
+const chapter = derived(() => costScene() ? seasons.find(s => s.hectares === workload())! : chapters[player().index]!)
+function selectWorkload(hectares: number) {
+  player.set(startDemo(chapters.length - 1, false))
+  workload.set(hectares)
+}
+function restartTour() {
+  workload.set(10)
+  player.set(startDemo(0, true, true))
+}
 const speed = state(1)
 const loop = state(false)
 function toggle() {
@@ -24,7 +34,7 @@ useInterval(() => {
   </nav>
   <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
     <button id="toggle" type="button" @click="toggle()" class="px-5 py-3 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
-    <button id="tour" type="button" @click="player.set(startDemo(0, true, true))" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
+    <button id="tour" type="button" @click="restartTour()" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
     <button id="single" type="button" @click="player.set(startDemo(player().index, false, true))" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Replay scene</button>
     <button id="speed" type="button" @click="speed.set(speed() === 4 ? 1 : speed() * 2)" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Speed {{ speed() }}×</button>
     <button id="loop" type="button" :aria-pressed="loop()" @click="loop.set(!loop())" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Loop {{ loop() ? 'on' : 'off' }}</button>
@@ -47,9 +57,15 @@ useInterval(() => {
     </figure>
     <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">
       <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
+      <div :if="costScene()" class="flex flex-col gap-2">
+        <span class="font-medium text-sm">Mapped hectares per season</span>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Mapped hectares per season">
+          <button :for="scenario in seasons" type="button" :aria-pressed="workload() === scenario.hectares" @click="selectWorkload(scenario.hectares)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">{{ scenario.hectares }} ha</button>
+        </div>
+      </div>
       <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
       <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
-      <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p>{{ chapter().action }}</p></div>
+      <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
     </article>
   </section>
   <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>

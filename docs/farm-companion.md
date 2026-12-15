@@ -65,7 +65,18 @@ fixtures and do not represent a single field or measured performance.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
 7. In **Dry run**, find the exclusion. A separate inert-water simulation released zero litres.
-8. Finish with **Costs**. Ask how local service prices, retries and seasonal hectares change the comparison.
+8. In **Costs**, select 10, 20, 40, 50 or 60 hectares. Selection pauses playback.
+   **Restart tour** restores 10 ha. Each step adds identical 10 ha jobs from
+   `examples/farming-costs.csv`, including travel, labour and one retry per
+   single-drone job. Fixed costs and equipment purchases occur once in the ledger.
+
+The chart compares cost per accepted hectare with equipment spread over four
+seasons. The text also compares cash spent in the first season. At 20 ha the
+single aircraft costs $24.35/ha against $30.80/ha for service, yet needs $696
+more cash that first season. At 50 ha that gap falls to $15 and at 60 ha the
+aircraft saves $212 in year one. The purchase ceilings compare one aircraft
+with service. They assume identical seasons and no financing. These synthetic
+figures do not establish real capacity, local prices or grower savings.
 
 For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review the
 numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.

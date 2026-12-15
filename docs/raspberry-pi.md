@@ -6,7 +6,12 @@ Track the first aircraft setup and measured bench results in the [commissioning 
 
 For a self-contained CLI trial, [install a private ARM64 bench bundle](farm-companion.md).
 Build on a trusted, clean Linux ARM64 checkout as a non-root user. Use the frozen
-dependencies and app setup below. The build host needs GNU tar, gzip, coreutils and /usr/bin/python3.
+dependencies and app setup below. The build host needs GNU tar, gzip, coreutils, /usr/bin/python3 and a C17
+compiler with Linux development headers and libutil. The camera fixture
+uses Python and the serial fixture compiles a pseudo-terminal peer. For a
+minimal Debian 13 builder install `python3 gcc libc6-dev` alongside the
+archive tools. The synthetic installer on the Pi needs neither compiler
+nor Python.
 
 ```sh
 set -eu
