@@ -335,6 +335,12 @@ loopback URL. The included farm pages use the same stx components as
 the source application. For private trial cards, run the same command
 with `--observer` on a separate device. Stop each server with Ctrl+C.
 
+For the [partner presentation](docs/farm-companion.md#present-the-offline-tour),
+run `bun scripts/export-farm-demo.ts farm-tour.html` and open the resulting
+file offline. The same eight synthetic scenes are available with
+`./buddy farming:workspace --demo` or `./drone farming:workspace --demo`
+in the farm build.
+
 ## Runtime diagnostics and replay
 
 Issue #9 adds bounded private journals of the native host runtime, explicit loss accounting,

@@ -1,0 +1,97 @@
+import seed from './demo-seed.json'
+
+const green = '#92d5a7', yellow = '#ffd178', grey = '#aec0bf', dark = '#387668', blue = '#8fd6f4'
+function tile(x: number, y: number, w: number, h: number, fill: string, label = '') {
+  return { x, y, w, h, fill, label }
+}
+
+function raster(grid: number[], width: number, colors: string[]) {
+  const height = grid.length / width
+  const size = Math.min(560 / width, 320 / height)
+  return grid.map((value, i) => tile((600 - width * size) / 2 + i % width * size,
+    (360 - height * size) / 2 + Math.floor(i / width) * size, size, size, colors[value]!))
+}
+
+const { survey, roots, harvest, pests, herd, fence, water, costs } = seed
+const cheapest = costs.options.reduce((a, b) => a.perHa < b.perHa ? a : b)
+const names: Record<string, string> = { one: 'One drone', two: 'Two drones', service: 'Service' }
+const money = (value: number) => '$' + (value / 100).toFixed(2)
+
+export const chapters = [
+  {
+    tab: 'Mapping', title: 'How do we cover a field?', metric: survey.estimatedPhotos + ' photos planned',
+    detail: 'The planner divides a ' + survey.areaM2 + ' m² practice plot into ' + survey.lanes + ' passes. Arrows show alternating travel in this schematic.',
+    action: 'Check the boundary and photo overlap before collection. This plan contains no captured images.',
+    legend: 'Survey lanes / illustrative route',
+    tiles: Array.from({ length: survey.lanes }, (_, i) => tile(30, 30 + i * 300 / survey.lanes, 540, 300 / survey.lanes,
+      i % 2 ? green : '#c3e895', (i % 2 ? '←     ' : '') + 'Pass 0' + (i + 1) + (i % 2 ? '' : '     →'))),
+  },
+  {
+    tab: 'Irrigation', title: 'Where should we check water?', metric: 'Review site 1',
+    detail: 'Only site 1 stays above the ' + roots.trigger + ' mm deficit trigger. Site 3 crosses it and site 4 lacks a reading.',
+    action: 'Check the soil at site 1 and repeat uncertain readings. These ranges describe a deficit, not a watering amount.',
+    legend: 'Root-zone deficit / four sample sites',
+    tiles: roots.sites.map(({ range, decision }, i) => tile(32 + i % 2 * 268, 32 + Math.floor(i / 2) * 148, 268, 148,
+      decision === 'review-irrigation' ? yellow : decision === 'below-trigger' ? green : grey,
+      'S' + (i + 1) + '   ' + (range ? Math.round(range.lowMm) + ' to ' + Math.round(range.highMm) + ' mm' : 'Missing'))),
+  },
+  {
+    tab: 'Harvest', title: 'Which plot looks ready?', metric: 'Plot 01 meets criteria',
+    detail: 'Corn silage samples support plot 01. Hold plot 02. The samples disagree on 03 and nobody sampled 04.',
+    action: 'Resample the northern plots. The grower decides when to harvest.',
+    legend: 'Silage review / north at top',
+    tiles: harvest.map(({ name, decision }, i) => tile(32 + i % 2 * 268, i < 2 ? 180 : 32, 268, 148,
+      decision === 'ready' ? green : decision === 'hold' ? yellow : grey, name.slice(-2) + '   ' + decision)),
+  },
+  {
+    tab: 'Pests', title: 'Where should a scout walk?', metric: pests.patches + ' patches, ' + pests.alerts + ' alert',
+    detail: 'The yellow cells show crop loss. Comparing visits flags a change worth checking. A loss pattern alone cannot identify an insect.',
+    action: 'Inspect leaves in the patches and nearby healthy rows. Record what you find before deciding on treatment.',
+    legend: 'Yellow / crop loss     Green / comparison area',
+    tiles: raster(pests.grid, pests.width, [dark, yellow]),
+  },
+  {
+    tab: 'Livestock', title: 'Where might animals be?', metric: herd.candidates + ' possible sightings',
+    detail: herd.unresolved + ' groups remain unresolved and ' + herd.unseen + ' cells were unseen. Warm shapes can overlap or come from other heat sources.',
+    action: 'Walk the blind spots and verify the warm areas. Do not use this as a herd count.',
+    legend: 'Yellow / warm     Grey / unseen     Green / cool',
+    tiles: raster(herd.grid, herd.width, [grey, dark, yellow]),
+  },
+  {
+    tab: 'Fences', title: 'Which stretch needs a visit?', metric: fence.loss + ' m of possible loss',
+    detail: 'Two visits cover a ' + fence.length + ' m fence route. The first section changed between metres 3 and 5. Another ' + fence.unknown + ' m cannot be assessed.',
+    action: 'Inspect the yellow span on foot and revisit grey sections. A gap in coverage cannot confirm a break.',
+    legend: 'Four 8 m sections / green stable, yellow change, grey unknown',
+    tiles: fence.sections.flatMap((section, i) => section.map(s => tile(36 + s.start * 66, 32 + 74 * i, (s.end - s.start) * 66, 66,
+      s.state === 'loss' ? yellow : s.state === 'stable' ? green : grey, (s.end - s.start) + ' m'))),
+  },
+  {
+    tab: 'Dry run', title: 'Can we rehearse a water pass?', metric: water.emitted + ' ' + water.unit + ' released',
+    detail: 'Blue marks a preselected water zone. Yellow marks cells touching an exclusion. This example uses a separate plan from the soil checks.',
+    action: 'Review the exclusion with the grower. The simulation has no connection to a pump or aircraft.',
+    legend: 'Blue / planned water     Yellow / excluded     Green / outside zone',
+    tiles: raster(water.grid, 8, [dark, blue, yellow]),
+  },
+  {
+    tab: 'Costs', title: 'Does ownership pay off?', metric: money(cheapest.perHa) + ' per accepted ha',
+    detail: names[cheapest.name] + ' costs least in this ' + costs.hectares + ' ha example. The single drone needed one retry. These are model inputs in USD, not quotes.',
+    action: 'Compare local service bids with ownership using actual labour, repeat visits and accepted hectares.',
+    legend: 'Mapping cost / USD per accepted hectare',
+    tiles: costs.options.map((o, i) => tile(30, 42 + i * 98, 540 * o.perHa / Math.max(...costs.options.map(c => c.perHa)), 80,
+      o === cheapest ? green : grey, names[o.name] + '   ' + money(o.perHa))),
+  },
+].map((chapter, index) => ({ ...chapter, index }))
+
+export const duration = 120
+export function startDemo(index = 0, tour = true, playing = false) {
+  return { index, tour, playing, tick: 0 }
+}
+
+export function advanceDemo(current: ReturnType<typeof startDemo>, speed: number, loop: boolean) {
+  if (!current.playing) return current
+  const tick = current.tick + speed
+  if (tick < duration) return { ...current, tick }
+  if (current.tour && current.index + 1 < chapters.length) return startDemo(current.index + 1, true, true)
+  if (loop) return startDemo(current.tour ? 0 : current.index, current.tour, true)
+  return { ...current, tick: duration, playing: false }
+}

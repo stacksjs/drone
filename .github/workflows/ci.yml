@@ -646,6 +646,9 @@ jobs:
           curl --noproxy '*' --fail --silent --show-error --max-time 10 --retry 30 --retry-connrefused --retry-delay 1 --retry-max-time 45 \
             --output /dev/null http://localhost:3000/agriculture
           bun scripts/qualify-farm-browser.ts http://localhost:3000
+          bun scripts/qualify-partner-demo.ts http://localhost:3000/demo
+          bun scripts/export-farm-demo.ts "$RUNNER_TEMP/demo.html"
+          bun scripts/qualify-partner-demo.ts "file://$RUNNER_TEMP/demo.html"
       - name: Verify the standalone farm interface without a source server
         run: |
           export CHROME_PATH="$(command -v google-chrome)"

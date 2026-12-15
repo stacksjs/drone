@@ -1,0 +1,56 @@
+<script client>
+import { advanceDemo, chapters, duration, startDemo } from '../functions/drone/agriculture/demo'
+
+const player = state(startDemo())
+const chapter = derived(() => chapters[player().index]!)
+const speed = state(1)
+const loop = state(false)
+function toggle() {
+  const p = player()
+  player.set(p.tick === duration ? startDemo(p.tour ? 0 : p.index, p.tour, true) : { ...p, playing: !p.playing })
+}
+useInterval(() => {
+  if (player().playing) player.set(advanceDemo(player(), speed(), loop()))
+}, 100, { whileVisible: true })
+</script>
+
+<template>
+  <header class="flex flex-wrap gap-3 items-center justify-between pb-5 border-b border-stone-300">
+    <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
+    <span class="font-medium text-sm">Synthetic examples · No flight or discharge</span>
+  </header>
+  <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
+    <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="player.set(startDemo(item.index, false))" class="px-2 py-3 font-medium text-sm aria-pressed:text-white bg-white aria-pressed:bg-emerald-900 hover:bg-lime-100 rounded-lg">{{ item.tab }}</button>
+  </nav>
+  <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
+    <button id="toggle" type="button" @click="toggle()" class="px-5 py-3 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
+    <button id="tour" type="button" @click="player.set(startDemo(0, true, true))" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
+    <button id="single" type="button" @click="player.set(startDemo(player().index, false, true))" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Replay scene</button>
+    <button id="speed" type="button" @click="speed.set(speed() === 4 ? 1 : speed() * 2)" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Speed {{ speed() }}×</button>
+    <button id="loop" type="button" :aria-pressed="loop()" @click="loop.set(!loop())" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Loop {{ loop() ? 'on' : 'off' }}</button>
+    <span class="ml-auto font-mono text-xs">{{ player().tour ? 'TOUR' : 'SCENE' }} / 0{{ player().index + 1 }} OF 08</span>
+  </div>
+  <section class="grid overflow-hidden lg:grid-cols-[1.5fr_1fr] bg-white rounded-2xl shadow-sm">
+    <figure class="p-4 sm:p-6 min-w-0 text-white bg-emerald-950">
+      <div class="flex justify-between font-mono text-lime-200 text-sm uppercase"><span id="chapter">{{ chapter().tab }}</span><span id="clock">{{ Math.floor(player().tick / 10) }} / 12 s</span></div>
+      <svg class="block my-2 w-full" viewBox="0 0 600 360" role="img" :aria-label="chapter().legend">
+        <defs><pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#639d87" stroke-width="0.65"/></pattern></defs>
+        <rect width="600" height="360" fill="url(#mesh)"/>
+        <g :for="cell in chapter().tiles">
+          <rect data-tile :x="cell.x" :y="cell.y" :width="cell.w" :height="cell.h" :fill="cell.fill" stroke="#07382d" stroke-width="2" rx="3"/>
+          <text :x="cell.x + cell.w / 2" :y="cell.y + cell.h / 2 + 7" fill="#093627" text-anchor="middle" font-size="20" font-weight="600" x-text="cell.label"></text>
+        </g>
+        <rect :x="player().tick * 5" y="0" :width="600 - player().tick * 5" height="360" fill="#03291f" :opacity="player().tick ? 0.36 : 0"/>
+        <line :x1="player().tick * 5" :x2="player().tick * 5" y1="0" y2="360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
+      </svg>
+      <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
+    </figure>
+    <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">
+      <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
+      <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
+      <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
+      <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p>{{ chapter().action }}</p></div>
+    </article>
+  </section>
+  <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
+</template>

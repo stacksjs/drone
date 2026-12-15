@@ -1,12 +1,12 @@
 import { gunzipSync } from 'node:zlib'
 
 export const participantPages = ['mapping', 'agriculture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application'] as const
-export const farmPages = [...participantPages, 'trial'] as const
+export const farmPages = [...participantPages, 'trial', 'demo'] as const
 export const farmIcon = '/images/logos/favicon.svg'
 export const farmAsset = /^\/_stx\/(?:css\.[a-f0-9]+\.css|(?:router|runtime)\.[a-f0-9]+\.js)$/
 
 // Serve an immutable snapshot only. Never resolve request paths on the host.
-export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' = 'participant') {
+export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' | 'demo' = 'participant') {
   const data = gunzipSync(Buffer.from(compressed, 'base64'), { maxOutputLength: 8 * 1024 * 1024 })
   const files = new Map<string, string>(Object.entries(JSON.parse(data.toString('utf8'))))
   const pages = new Set(['/', ...farmPages.map(p => '/' + p)])
@@ -17,8 +17,8 @@ export function serveFarmWorkspace(compressed: string, role: 'participant' | 'ob
   }
 
   // An observer session has a different origin and never serves participant screens.
-  const observer = role === 'observer'
-  const allowed = new Set(observer ? ['/trial'] : ['/', ...participantPages.map(page => '/' + page)])
+  const entry = role === 'demo' ? '/demo' : role === 'observer' ? '/trial' : '/'
+  const allowed = new Set(entry !== '/' ? [entry] : ['/', ...participantPages.map(page => '/' + page)])
   const active = new Map<string, string>([[farmIcon, files.get(farmIcon)!]])
   for (const path of allowed) {
     const html = files.get(path)!
@@ -52,5 +52,5 @@ export function serveFarmWorkspace(compressed: string, role: 'participant' | 'ob
       } })
     },
   })
-  return { url: 'http://127.0.0.1:' + server.port + (observer ? '/trial' : '/'), stop: () => server.stop(true) }
+  return { url: 'http://127.0.0.1:' + server.port + entry, stop: () => server.stop(true) }
 }

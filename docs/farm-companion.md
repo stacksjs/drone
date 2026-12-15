@@ -4,7 +4,7 @@ This personal bench package contains the standalone Drone CLI, its embedded Bun 
 the project licence, build metadata and synthetic farm examples. It targets a 64-bit
 Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
 network, flight controller, camera or service startup for the synthetic checks. It includes
-the optional IMX500 still worker, nine participant tools and a private observer page. Board firmware is separate.
+the optional IMX500 still worker, nine participant tools, a private observer page and a separate presentation. Board firmware is separate.
 
 ## Install under your account
 
@@ -43,6 +43,34 @@ The [Pi setup](raspberry-pi.md), [trial protocol](open-farming.md#run-an-observe
 and [crop and herd examples](agriculture.md) travel with the package. Links
 to source files outside the package use the build revision and need internet access.
 
+## Present the offline tour
+
+Open the exported HTML file directly in Chrome. From a checkout, create a new file
+with `bun scripts/export-farm-demo.ts farm-tour.html`. For the installed farm
+package use `./drone farming:workspace --demo` and open the printed local URL.
+Close the presentation before a blind grower trial. The participant and observer
+servers exclude this page. Never use the presentation as a trial response.
+
+Choose **Play tour** for eight 12-second scenes. **Pause** holds the current
+frame. Select a topic for a still view, then **Play scene** to run only that
+example. **Loop** repeats the selected mode. **Speed** cycles through 1×, 2×
+and 4×. **Restart tour** returns to mapping and plays every scene. The moving
+line indicates playback time only. Examples come from separate synthetic
+fixtures and do not represent a single field or measured performance.
+
+1. Start at **Mapping**. Point out the five planned passes. No aircraft collected these photos.
+2. Compare the **Irrigation** deficit intervals with the trigger. Ask why site 3 needs another check.
+3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
+4. Pause on **Pests**. Ask how someone on foot would check a loss patch for other causes.
+5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
+6. On **Fences**, compare a changed span with a section the camera missed.
+7. In **Dry run**, find the exclusion. A separate inert-water simulation released zero litres.
+8. Finish with **Costs**. Ask how local service prices, retries and seasonal hectares change the comparison.
+
+For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review the
+numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.
+The presentation does not read participant responses, connect to hardware or store answers.
+
 ## Open the farm workspace
 
 From the installed directory on a trusted computer, run the command below.
@@ -60,8 +88,8 @@ for synthetic files. Save downloads before navigating away. Files stay on
 the browser device until you transfer them. The participant server returns 404 for
 `/trial`. On a private observer device, run `./drone farming:workspace --observer`
 and open its printed address. It serves only the cards and their assets.
-Both roles ship in one executable. Anyone with terminal access can start
-either role, so prepare the participant browser yourself and supervise the
+All three modes ship in one executable. Anyone with terminal access can start
+any mode, so prepare the participant browser yourself and supervise the
 session. Keep review files and observer downloads off the participant device. Close the tabs and press Ctrl+C when finished.
 
 The command starts a temporary server on 127.0.0.1 at an automatically

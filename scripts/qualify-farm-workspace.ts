@@ -5,11 +5,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { farmAsset, farmIcon, farmPages } from '../resources/functions/drone/agriculture/workspace'
+import { farmAsset, farmIcon, farmPages, participantPages } from '../resources/functions/drone/agriculture/workspace'
 
-async function withWorkspace<T>(binary: string, observer: boolean, check: (url: string) => Promise<T>) {
+async function withWorkspace<T>(binary: string, role: 'participant' | 'observer' | 'demo', check: (url: string) => Promise<T>) {
   const directory = mkdtempSync(join(tmpdir(), 'farm-web-'))
-  const child = spawn(resolve(binary), ['farming:workspace', ...(observer ? ['--observer'] : [])], {
+  const child = spawn(resolve(binary), ['farming:workspace', ...(role === 'participant' ? [] : ['--' + role])], {
     cwd: directory, stdio: ['ignore', 'pipe', 'inherit'], env: { HOME: directory },
   })
   const closed = once(child, 'close')
@@ -18,7 +18,7 @@ async function withWorkspace<T>(binary: string, observer: boolean, check: (url: 
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
     const url = (await lines.next()).value
     assert(url)
-    assert.match(url, observer ? /^http:\/\/127\.0\.0\.1:\d+\/trial$/ : /^http:\/\/127\.0\.0\.1:\d+\/$/)
+    assert.match(url, role === 'demo' ? /^http:\/\/127\.0\.0\.1:\d+\/demo$/ : role === 'observer' ? /^http:\/\/127\.0\.0\.1:\d+\/trial$/ : /^http:\/\/127\.0\.0\.1:\d+\/$/)
     return await check(url)
   }
   finally {
@@ -32,13 +32,24 @@ async function withWorkspace<T>(binary: string, observer: boolean, check: (url: 
 }
 
 export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[]) {
-  return withWorkspace(binary, false, url => withWorkspace(binary, true, async (observerUrl) => {
+  await withWorkspace(binary, 'demo', async (demo) => {
+    const html = await fetch(demo).then(r => r.text())
+    assert(html.includes('Farm tour'))
+    for (const page of ['', ...participantPages, 'trial'])
+      assert.equal((await fetch(new URL('/' + page, demo))).status, 404)
+    if (browserArgs) {
+      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', timeout: 120000 })
+      assert.equal(result.status, 0)
+    }
+  })
+  return withWorkspace(binary, 'participant', url => withWorkspace(binary, 'observer', async (observerUrl) => {
     assert.notEqual(new URL(url).origin, new URL(observerUrl).origin)
     const participant = new Set<string>([farmIcon])
     const cards = new Set<string>([farmIcon])
     const home = await fetch(url).then(response => response.text())
     assert(home.includes('Farm workspace'))
-    for (const page of ['', ...farmPages]) {
+    for (const base of [url, observerUrl]) assert.equal((await fetch(new URL('/demo', base))).status, 404)
+    for (const page of ['', ...participantPages, 'trial']) {
       const privatePage = page === 'trial'
       if (page && !privatePage) assert(home.includes('href="/' + page + '"'))
       const response: Response = await fetch(privatePage ? observerUrl : url + page)

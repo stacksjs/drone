@@ -73,3 +73,22 @@ test('observer answers and page-specific assets stay off the participant origin'
     await participant.stop()
   }
 })
+
+test('demo pages and assets stay separate from both trial roles', async () => {
+  const path = '/_stx/css.abc123.css'
+  const bundle = encode({ ...snapshot, '/demo': '<link href="' + path + '">Farm tour', [path]: 'demo{}' })
+  const demo = serveFarmWorkspace(bundle, 'demo')
+  const participant = serveFarmWorkspace(bundle)
+  const observer = serveFarmWorkspace(bundle, 'observer')
+  try {
+    expect(await fetch(demo.url).then(r => r.text())).toContain('Farm tour')
+    expect(await fetch(new URL(path, demo.url)).then(r => r.text())).toBe('demo{}')
+    for (const page of ['', ...farmPages.filter(p => p !== 'demo')])
+      expect((await fetch(new URL('/' + page, demo.url))).status).toBe(404)
+    for (const other of [observer, participant]) {
+      for (const asset of [path, '/demo'])
+        expect((await fetch(new URL(asset, other.url))).status).toBe(404)
+    }
+  }
+  finally { await Promise.all([demo.stop(), participant.stop(), observer.stop()]) }
+})
