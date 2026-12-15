@@ -22,6 +22,8 @@
     "../scripts/qualify-homeos-dtb.ts",
     "../scripts/qualify-homeos-boot.ts",
     "../scripts/benchmark-cofly.ts",
+    "../scripts/benchmark-herd-photo.ts",
+    "./unit/agriculture-herd-photo.test.ts",
     "../scripts/benchmark-uscrn.ts",
     "../scripts/benchmark-sheffield.ts",
     "../scripts/benchmark-farm-memory.ts",

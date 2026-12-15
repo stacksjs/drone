@@ -1,5 +1,29 @@
-import type { HerdMark, HerdSheet } from './herd-marks'
-import { herdMarks, herdSheet } from './herd-marks'
+import { jpegFrame } from './herd-jpeg'
+import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
+import { herdMarks, herdSheet, photoMarks } from './herd-marks'
+
+async function digestPhoto(bytes: ArrayBuffer) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(digest, n => n.toString(16).padStart(2, '0')).join('')
+}
+
+export async function openHerdJpeg(files: File[]) {
+  const photo = files.find(f => /\.jpe?g$/i.test(f.name))
+  const saved = files.find(f => f !== photo)
+  if (!photo || files.length > 2 || photo.size > 16777216 || (saved && (!/\.json$/i.test(saved.name) || saved.size > 131072)))
+    throw new Error('Invalid photo selection')
+  const bytes = await photo.arrayBuffer()
+  const raw = jpegFrame(new Uint8Array(bytes))
+  const blob = new Blob([bytes], { type: 'image/jpeg' })
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+  const { width, height } = bitmap
+  bitmap.close()
+  if (!(width === raw.width && height === raw.height || width === raw.height && height === raw.width))
+    throw new Error('Unexpected decoded dimensions')
+  const sheet = { width, height, photoSha256: await digestPhoto(bytes) }
+  const marks = saved ? photoMarks(sheet, JSON.parse(await saved.text())).marks : []
+  return { sheet, marks, image: URL.createObjectURL(blob) }
+}
 
 export async function openHerdView(files: File[]) {
   const sheetFile = files.find(f => f.name === 'herd-sheet.json')
@@ -10,9 +34,8 @@ export async function openHerdView(files: File[]) {
   const sheet = herdSheet(JSON.parse(await sheetFile.text()))
   const marks = saved ? herdMarks(sheet, JSON.parse(await saved.text())).marks : []
   const bytes = await photo.arrayBuffer()
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const header = new DataView(bytes)
-  if (Array.from(digest, n => n.toString(16).padStart(2, '0')).join('') !== sheet.photoSha256
+  if (await digestPhoto(bytes) !== sheet.photoSha256
     || header.getUint32(0) !== 0x89504E47 || header.getUint32(4) !== 0x0D0A1A0A
     || header.getUint32(16) !== sheet.width || header.getUint32(20) !== sheet.height)
     throw new Error('Wrong view')
@@ -21,7 +44,7 @@ export async function openHerdView(files: File[]) {
   return { sheet, marks, image: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })) }
 }
 
-export function markHerdPoint(sheet: HerdSheet, marks: HerdMark[], event: MouseEvent) {
+export function markHerdPoint(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
   const rect = (event.target as HTMLImageElement).getBoundingClientRect()
   const x = Math.floor((event.clientX - rect.left) * sheet.width / rect.width)
   const y = Math.floor((event.clientY - rect.top) * sheet.height / rect.height)
@@ -30,12 +53,15 @@ export function markHerdPoint(sheet: HerdSheet, marks: HerdMark[], event: MouseE
   return [...marks, { x, y }]
 }
 
-export function herdDownload(sheet: HerdSheet, marks: HerdMark[], form: HTMLFormElement) {
+export function herdDownload(sheet: HerdSheet | HerdPhoto, marks: HerdMark[], form: HTMLFormElement) {
   const data = new FormData(form)
   const seconds = data.get('seconds')
   if (typeof seconds !== 'string' || !/^\d{1,5}$/.test(seconds) || !['full', 'partial'].includes(String(data.get('visibility'))))
     throw new Error('Invalid review')
-  const result = herdMarks(sheet, { profile: 'herd-marks-v1', photoSha256: sheet.photoSha256, viewSha256: sheet.viewSha256,
+  const result = !('viewSha256' in sheet)
+    ? photoMarks(sheet, { ...sheet, profile: 'herd-photo-pixels-v1', observerId: data.get('observer'),
+      followUpSeconds: Number(seconds), visibility: data.get('visibility') === 'full' ? 'whole-photo' : 'partial', marks })
+    : herdMarks(sheet, { profile: 'herd-marks-v1', photoSha256: sheet.photoSha256, viewSha256: sheet.viewSha256,
     observerId: data.get('observer'), followUpSeconds: Number(seconds), independent: data.get('independent') === 'yes',
     fullBlock: data.get('visibility') === 'full', marks })
   return URL.createObjectURL(new Blob([JSON.stringify(result) + '\n'], { type: 'application/json' }))

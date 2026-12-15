@@ -509,6 +509,54 @@ or misbound input exits 1. Exit 0 means the comparison ran, including
 when it found errors. Empty denominators produce null metrics.
 Observer independence and physical animal identity remain unverified.
 
+### Count animals in one JPEG
+
+Open `/herd` on localhost or HTTPS. Once loaded, the page can work offline.
+Choose **Count in a single JPEG instead**. Use **Enlarge** and scroll to
+inspect small animals. Tap each visible centre once. Undo corrects the
+last mark. Enter an observer code, follow-up time and visibility, then
+choose **Prepare count** and **Download marks** before leaving the page.
+Keep the original private. It may contain location metadata.
+
+To resume, select the original JPEG and `herd-photo-marks.json` together.
+Reconfirm the review details. The marks use the SHA-256 of the entire
+file, including camera padding. Re-encoding or editing metadata changes
+that hash. Use a browser-decodable 8-bit baseline or progressive JPEG
+up to 16 MiB, 32 million pixels and 16,384 pixels per side.
+
+`herd-photo-pixels-v1` records up to 2,000 distinct pixel positions in
+the displayed orientation after EXIF rotation. The top left pixel is
+(0, 0), x increases right and y increases down. Visibility describes
+only the photo. Counts are manual. They establish neither animal identity
+nor pasture coverage. These points have no ground coordinates and cannot
+serve as registered thermal references.
+
+The offline browser test uses two known points on a small fixture by
+default. To repeat the cattle test, take three files from the Derval
+set in [Drone images and their annotations of grazing cows by Adrien
+Lebreton and Louise Helary](https://zenodo.org/records/11048412)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+Copy `DJI_20230809151207_0038_V` with each of the following extensions
+from `Cattle_drone_images/Derval/` into one private directory.
+
+| Extension | Directory |
+| --- | --- |
+| .JPG | JPGImages/DJI_202308091507_014 |
+| .xml | Pascal_VOC1.1/DJI_202308091507_014 |
+| .txt | YOLO_1.1/DJI_202308091507_014/obj_train_data |
+
+With the workspace running, supply its local address and this directory.
+
+```sh
+bun scripts/benchmark-herd-photo.ts http://localhost:3000 /private/path
+```
+
+The test verifies the file hashes, matches the two sets of annotations,
+then clicks the 14 known centres on a phone-sized browser viewport.
+It checks saved positions, rejection of a changed file and reopening
+with the original. This measures coordinate handling only. Detection
+accuracy and grower performance require separate trials.
+
 ### Mark a registered reference photograph on a phone
 
 Use this workflow when a second observer can count from an independent
@@ -566,7 +614,7 @@ Use [view.json](../examples/herd/view.json) for the input format.
 Place `view.png` beside it. Hash the exact block, patrol and photo bytes.
 The photo must be an externally registered, north-up full-block image
 whose outer edges coincide with the thermal grid. Ordinary perspective
-photos cannot be used directly. Use an opaque 8-bit RGB or RGBA PNG
+photos cannot be used directly for thermal comparison. Use an opaque 8-bit RGB or RGBA PNG
 with only IHDR, IDAT and IEND chunks, no interlacing, up to 16 MiB,
 16 million pixels and 16,384 pixels per side. The pixel pitch must be
 at least 1 mm and the block aspect ratio must match exactly.

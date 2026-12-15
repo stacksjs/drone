@@ -1,8 +1,12 @@
 <script client>
-import type { HerdMark, HerdSheet } from '../functions/drone/agriculture/herd-marks'
-import { herdDownload, markHerdPoint, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
+import type { HerdMark, HerdPhoto, HerdSheet } from '../functions/drone/agriculture/herd-marks'
+import { herdDownload, markHerdPoint, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
 
-const sheet = state<HerdSheet | null>(null)
+const sheet = state<HerdSheet | HerdPhoto | null>(null)
+const registered = derived(() => {
+  const view = sheet()
+  return view && 'viewSha256' in view ? view : null
+})
 const marks = state<HerdMark[]>([])
 const markers = derived(() => {
   const current = sheet()
@@ -36,7 +40,7 @@ function reset() {
   enlarged.set(false)
 }
 onDestroy(() => { generation++; releaseHerdFile(image()); releaseHerdFile(download()) })
-async function load(event: Event) {
+async function load(event: Event, jpeg = false) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
@@ -45,13 +49,13 @@ async function load(event: Event) {
   busy.set(true)
   invalidate()
   try {
-    const view = await openHerdView(files)
+    const view = jpeg ? await openHerdJpeg(files) : await openHerdView(files)
     if (token !== generation) { releaseHerdFile(view.image); return }
     image.set(view.image)
     marks.set(view.marks)
     sheet.set(view.sheet)
   }
-  catch { error.set('Open the matching worksheet and PNG together on HTTPS or localhost. Include only marks saved from this view.') }
+  catch { error.set(jpeg ? 'Choose a supported JPEG and only marks from this exact photo.' : 'Open the matching worksheet and PNG together on HTTPS or localhost. Include only marks saved from this view.') }
   finally { if (token === generation) busy.set(false) }
 }
 function mark(event: MouseEvent) {
@@ -70,7 +74,7 @@ function prepare(event: Event) {
   if (!current) return
   invalidate()
   try { download.set(herdDownload(current, marks(), event.target as HTMLFormElement)) }
-  catch { error.set('Check the observer ID, seconds, visibility and independent review declaration.') }
+  catch { error.set(registered() ? 'Check the observer ID, seconds, visibility and independent review declaration.' : 'Check the observer ID, seconds and photo visibility.') }
 }
 </script>
 
@@ -82,10 +86,13 @@ function prepare(event: Event) {
       <p class="text-neutral-300">Select herd-sheet.json and view.png from the blind folder together. To resume, include your saved marks. Confirm the review details again before exporting.</p>
       <label for="herd-files" class="block mb-2 mt-5 text-sm">Worksheet, photograph and optional saved marks</label>
       <input type="file" multiple accept=".json,.png" id="herd-files" :disabled="busy()" @change="load($event)" class="p-3 w-full border border-neutral-600 rounded">
+      <label for="herd-jpeg" class="block mb-2 mt-6 font-medium">Count in a single JPEG instead</label>
+      <p class="mb-2 text-neutral-300 text-sm">Choose a JPEG up to 16 MiB and 32 megapixels. You can include its saved photo marks. Locations stay in the image.</p>
+      <input type="file" multiple accept=".jpg,.jpeg,.json" id="herd-jpeg" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-600 rounded">
       <p class="mt-3 text-neutral-400 text-sm">Open this page over HTTPS or localhost before going offline. Files stay in this tab. Closing or refreshing loses unsaved work.</p>
     </div>
     <div :if="sheet()" class="mt-5">
-      <p class="text-neutral-300 text-sm">Source / {{ sheet()?.source }} · North up · {{ sheet()?.width }} × {{ sheet()?.height }} pixels</p>
+      <p class="text-neutral-300 text-sm">{{ registered() ? 'Source / ' + registered()?.source + ' · North up' : 'Photo only · Field coverage and orientation unknown' }} · {{ sheet()?.width }} × {{ sheet()?.height }} pixels</p>
       <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. Leave uncertain areas unmarked and select partial visibility.</p>
       <div class="flex flex-wrap gap-4 items-center my-3">
         <strong data-herd-total class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
@@ -93,10 +100,10 @@ function prepare(event: Event) {
         <button type="button" @click="enlarged.set(!enlarged())" class="py-3 underline">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
       </div>
       <div class="overflow-auto max-h-[65vh] w-full">
-        <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'">
-          <img id="herd-photo" :src="image()" @click="mark($event)" alt="Registered pasture view for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
+        <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
+          <img id="herd-photo" :src="image()" @click="mark($event)" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-            <circle :for="point in markers()" :cx="point.x" :cy="point.y" r="11" fill="#5eead4" stroke="#042f2e" stroke-width="4" />
+            <circle :for="point in markers()" :cx="point.x" :cy="point.y" :r="enlarged() && !registered() ? 3 : 11" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 4" />
           </svg>
         </div>
       </div>
@@ -104,12 +111,12 @@ function prepare(event: Event) {
         <label>Observer ID<input name="observer" id="herd-observer" required placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
         <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
         <label>Visibility<select name="visibility" id="herd-visibility" required class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
-          <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">Entire block visible</option>
+          <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">{{ registered() ? 'Entire block visible' : 'Whole photo checked' }}</option>
         </select></label>
-        <label><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
+        <label :if="registered()"><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
         <button type="submit" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare count</button>
       </form>
-      <a :if="download()" :href="download()" download="herd-marks.json" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
+      <a :if="download()" :href="download()" :download="registered() ? 'herd-marks.json' : 'herd-photo-marks.json'" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="block mt-4 py-3 underline">Clear review</button>
       <button :if="confirmClear()" type="button" @click="reset()" class="block mt-4 py-3 text-amber-200 underline">Discard this count</button>
     </div>
