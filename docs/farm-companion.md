@@ -82,6 +82,37 @@ For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review th
 numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.
 The presentation does not read participant responses, connect to hardware or store answers.
 
+## Prepare a separate participant device
+
+For an observed session, give the participant the dedicated `farm-participant`
+executable. Keep the full `drone` application and the partner presentation on
+staff devices. Build both applications from the same clean revision on a
+trusted machine for each target OS and architecture.
+
+```sh
+bun run runtime:cli --farm-ui
+bun run runtime:cli --farm-participant
+bun scripts/qualify-farm-workspace.ts --participant
+git rev-parse HEAD
+```
+
+The last test uses Chrome, the separate participant executable, and a staff
+observer server. Record the full revision on the observer device. Copy only
+`storage/runtime-build/cli/farm-participant` and `LICENSE.md` to the participant
+computer. Share the blind ground folder only for the ground session. Hold
+back the completed review kit until that session ends.
+
+```sh
+./farm-participant farming:workspace
+```
+
+Open the printed address on that computer. The program serves the home page,
+nine task pages and their assets on loopback. It has no observer or demo
+templates, trial reviewer or practice generator. It refuses extra arguments.
+It does not establish prior knowledge, participant identity or independence.
+Keep the devices separate, obtain consent and follow the
+[observer protocol](open-farming.md#run-an-observed-walkthrough).
+
 ## Open the farm workspace
 
 From the installed directory on a trusted computer, run the command below.
@@ -99,9 +130,9 @@ for synthetic files. Save downloads before navigating away. Files stay on
 the browser device until you transfer them. The participant server returns 404 for
 `/trial`. On a private observer device, run `./drone farming:workspace --observer`
 and open its printed address. It serves only the cards and their assets.
-All three modes ship in one executable. Anyone with terminal access can start
-any mode, so prepare the participant browser yourself and supervise the
-session. Keep review files and observer downloads off the participant device. Close the tabs and press Ctrl+C when finished.
+All three modes ship in the full executable. Anyone with terminal access can
+switch modes. Use the [dedicated build](#prepare-a-separate-participant-device)
+when handing a computer to a participant. Keep review files and observer downloads off the participant device. Close the tabs and press Ctrl+C when finished.
 
 The command starts a temporary server on 127.0.0.1 at an automatically
 assigned port. It serves only the packaged pages and their static assets.

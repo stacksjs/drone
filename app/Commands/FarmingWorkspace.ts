@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { holdFarmWorkspace } from '../../resources/functions/drone/agriculture/hold-workspace'
+import { printErrorAsync } from '../../resources/functions/cli/output'
 import { serveFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace'
 import { buildFarmWorkspace } from '../../scripts/build-farm-workspace'
 
@@ -16,16 +17,7 @@ export default defineCommand({
       const compressed = typeof DRONE_EMBEDDED_FARM === 'undefined' ? buildFarmWorkspace() : DRONE_EMBEDDED_FARM
       if (!compressed) throw new Error('Build with bun run runtime:cli --farm-ui to include farm pages.')
       workspace = serveFarmWorkspace(compressed, options.demo === true ? 'demo' : options.observer === true ? 'observer' : 'participant')
-      await printAsync(workspace.url)
-      await new Promise<void>(resolve => {
-        function stop() {
-          process.off('SIGINT', stop)
-          process.off('SIGTERM', stop)
-          resolve()
-        }
-        process.once('SIGINT', stop)
-        process.once('SIGTERM', stop)
-      })
+      await holdFarmWorkspace(workspace)
     }
     catch (error) {
       process.exitCode = 1

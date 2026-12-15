@@ -1,3 +1,4 @@
+import type { SpawnSyncReturns } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -31,7 +32,15 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
   }
 }
 
-export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[]) {
+export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[], participantBinary?: string) {
+  if (participantBinary) {
+    for (const args of [['farming:workspace', '--observer'], ['farming:workspace', '--demo'], ['farming:trial'], ['farming:practice'], ['--help']]) {
+      const refused: SpawnSyncReturns<string> = spawnSync(resolve(participantBinary), args, { encoding: 'utf8', timeout: 5000 })
+      assert.equal(refused.status, 1)
+      assert.equal(refused.stdout, '')
+      assert.match(refused.stderr, /without options/)
+    }
+  }
   await withWorkspace(binary, 'demo', async (demo) => {
     const html = await fetch(demo).then(r => r.text())
     assert(html.includes('Farm tour'))
@@ -42,7 +51,7 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.equal(result.status, 0)
     }
   })
-  return withWorkspace(binary, 'participant', url => withWorkspace(binary, 'observer', async (observerUrl) => {
+  return withWorkspace(participantBinary ?? binary, 'participant', url => withWorkspace(binary, 'observer', async (observerUrl) => {
     assert.notEqual(new URL(url).origin, new URL(observerUrl).origin)
     const participant = new Set<string>([farmIcon])
     const cards = new Set<string>([farmIcon])
@@ -57,7 +66,7 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.match(response.headers.get('content-type') ?? '', /^text\/html/)
       const html = await response.text()
       assert.equal((await fetch(privatePage ? url + page : new URL('/' + page, observerUrl))).status, 404)
-      if (!privatePage) assert(!html.includes('href="/trial"') && !html.includes('North is unseen'))
+      if (!privatePage) assert.doesNotMatch(html, /href="\/(trial|demo)"|North is unseen|grower-ground-v1|Farm tour/)
       const assets = privatePage ? cards : participant
       assert(html.includes('Farm workspace') && !html.includes('Main navigation'))
       for (const [, asset] of html.matchAll(/(?:href|src)="(\/_stx\/[^"]+)"/g)) {
@@ -90,4 +99,8 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
   }))
 }
 
-if (import.meta.main) console.log(await qualifyFarmWorkspace('storage/runtime-build/cli/drone', process.argv.slice(2)))
+if (import.meta.main) {
+  const split = process.argv[2] === '--participant'
+  console.log(await qualifyFarmWorkspace('storage/runtime-build/cli/drone', process.argv.slice(split ? 3 : 2),
+    split ? 'storage/runtime-build/cli/farm-participant' : undefined))
+}

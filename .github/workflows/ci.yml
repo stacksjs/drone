@@ -654,6 +654,11 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           bun run runtime:cli --farm-ui
           bun scripts/qualify-farm-workspace.ts
+      - name: Exercise the standalone participant binary with a separate observer
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          bun run runtime:cli --farm-participant
+          bun scripts/qualify-farm-workspace.ts --participant
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

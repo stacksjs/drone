@@ -341,6 +341,9 @@ file offline. The same eight synthetic scenes are available with
 `./buddy farming:workspace --demo` or `./drone farming:workspace --demo`
 in the farm build.
 
+For observed grower trials use the [participant-only build](docs/farm-companion.md#prepare-a-separate-participant-device)
+on the grower device. It omits the observer cards, presentation and staff commands.
+
 ## Runtime diagnostics and replay
 
 Issue #9 adds bounded private journals of the native host runtime, explicit loss accounting,

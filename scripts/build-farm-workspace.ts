@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { farmAsset, farmIcon, farmPages } from '../resources/functions/drone/agriculture/workspace'
+import { farmAsset, farmIcon, farmPages, participantPages } from '../resources/functions/drone/agriculture/workspace'
 
 // Match a complete directory component. A relative module such as
 // agriculture/trial-client.ts can contain the checkout name "/trial".
@@ -22,8 +22,9 @@ export function assertPortableAsset(contents: string, directory: string) {
   }
 }
 
-export function buildFarmWorkspace() {
-  return gzipSync(JSON.stringify(buildFarmPages(['farm', ...farmPages]))).toString('base64')
+export function buildFarmWorkspace(participantOnly = false) {
+  const files = buildFarmPages(['farm', ...(participantOnly ? participantPages : farmPages)])
+  return gzipSync(JSON.stringify(files)).toString('base64')
 }
 
 export function buildFarmPages(pages: ('farm' | typeof farmPages[number])[]) {

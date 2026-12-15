@@ -92,3 +92,20 @@ test('demo pages and assets stay separate from both trial roles', async () => {
   }
   finally { await Promise.all([demo.stop(), participant.stop(), observer.stop()]) }
 })
+
+test('participant-only builds reject staff pages, unattached assets and missing participant pages', async () => {
+  const files: Record<string, string> = { ...snapshot }
+  delete files['/demo']
+  delete files['/trial']
+  for (const extra of [{ '/trial': 'private' }, { '/demo': 'private' }, { '/_stx/css.abc123.css': 'private' }, { '/soil': undefined }])
+    expect(() => serveFarmWorkspace(encode({ ...files, ...extra }), 'participant-only')).toThrow()
+  expect(() => serveFarmWorkspace(encode(files), 'observer')).toThrow()
+  expect(() => serveFarmWorkspace(encode(files), 'demo')).toThrow()
+  const server = serveFarmWorkspace(encode(files), 'participant-only')
+  try {
+    for (const path of ['trial', 'demo', 'trial.html', '?observer=1'])
+      expect((await fetch(server.url + path)).status).toBe(404)
+    expect(await fetch(server.url + 'soil').then(r => r.text())).toBe('Local soil')
+  }
+  finally { await server.stop() }
+})

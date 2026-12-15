@@ -289,15 +289,16 @@ These are synthetic tasks the grower can try before aircraft or farm data are av
 
 ### Run an observed walkthrough
 
-For packaged sessions, run `./drone farming:workspace` on the participant
+For packaged sessions, run [`./farm-participant farming:workspace`](farm-companion.md#prepare-a-separate-participant-device) on the participant
 device and `./drone farming:workspace --observer` on a separate private
 device. Open the printed address on each device. The source frontend
 includes a **Grower walkthrough** link in Field observations, so reserve
 it for staff rehearsals. The page at `/trial` contains the answer key. Keep it away
 from the participant. Agree on consent and private storage first.
 
-On an installed companion, open `build.json` and copy the full 40-character
-`revision`. Check that both devices show the same value. Run the following
+From the staff installation, copy the 40-character `revision` from
+`build.json` or the build record. Compare it with the recorded participant
+build revision before starting. Run the following
 from the installed folder to prepare a blind kit without Git or Bun.
 
 ```sh

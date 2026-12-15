@@ -4,8 +4,10 @@ import { resolve } from 'node:path'
 
 const directory = resolve('storage/runtime-build/cli')
 await mkdir(directory, { recursive: true })
-const artifact = `${directory}/drone${process.platform === 'win32' ? '.exe' : ''}`
-const define = { DRONE_EMBEDDED_FARM: JSON.stringify(process.argv.includes('--farm-ui') ? buildFarmWorkspace() : null) }
-const result = await Bun.build({ define, entrypoints: ['bin/drone.ts'], target: 'bun', minify: true, compile: { outfile: artifact, autoloadBunfig: false, autoloadDotenv: false, autoloadTsconfig: false, autoloadPackageJson: false } })
+const participant = process.argv.includes('--farm-participant')
+if (participant && process.argv.includes('--farm-ui')) throw new Error('Select only one farm build.')
+const artifact = `${directory}/${participant ? 'farm-participant' : 'drone'}${process.platform === 'win32' ? '.exe' : ''}`
+const define = { DRONE_EMBEDDED_FARM: JSON.stringify(participant || process.argv.includes('--farm-ui') ? buildFarmWorkspace(participant) : null) }
+const result = await Bun.build({ define, entrypoints: [participant ? 'bin/farm-participant.ts' : 'bin/drone.ts'], target: 'bun', minify: true, compile: { outfile: artifact, autoloadBunfig: false, autoloadDotenv: false, autoloadTsconfig: false, autoloadPackageJson: false } })
 if (!result.success) throw new AggregateError(result.logs, 'Runtime CLI compilation failed')
 console.log(artifact)

@@ -5,6 +5,7 @@
     "../storage/framework/types/env.d.ts",
     "../database/types.d.ts",
     "../bin/drone.ts",
+    "../bin/farm-participant.ts",
     "../resources/functions/drone/drivers/**/*.ts",
     "../resources/functions/drone/udp.ts",
     "../resources/functions/drone/tcp.ts",

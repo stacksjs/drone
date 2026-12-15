@@ -6,10 +6,11 @@ export const farmIcon = '/images/logos/favicon.svg'
 export const farmAsset = /^\/_stx\/(?:css\.[a-f0-9]+\.css|(?:router|runtime)\.[a-f0-9]+\.js)$/
 
 // Serve an immutable snapshot only. Never resolve request paths on the host.
-export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' | 'demo' = 'participant') {
+export function serveFarmWorkspace(compressed: string, role: 'participant' | 'observer' | 'demo' | 'participant-only' = 'participant') {
   const data = gunzipSync(Buffer.from(compressed, 'base64'), { maxOutputLength: 8 * 1024 * 1024 })
   const files = new Map<string, string>(Object.entries(JSON.parse(data.toString('utf8'))))
-  const pages = new Set(['/', ...farmPages.map(p => '/' + p)])
+  const participantOnly = role === 'participant-only'
+  const pages = new Set(['/', ...(participantOnly ? participantPages : farmPages).map(p => '/' + p)])
   for (const path of [...pages, farmIcon]) if (!files.has(path)) throw new Error('Incomplete farm workspace')
   for (const [path, body] of files) {
     if (typeof body !== 'string' || !body || (!pages.has(path) && path !== farmIcon && !farmAsset.test(path)))
@@ -28,6 +29,7 @@ export function serveFarmWorkspace(compressed: string, role: 'participant' | 'ob
       active.set(asset, files.get(asset)!)
     }
   }
+  if (participantOnly && active.size !== files.size) throw new Error('Unused participant asset')
   const server = Bun.serve({
     hostname: '127.0.0.1', port: 0, development: false, maxRequestBodySize: 1024,
     fetch(request, instance) {
