@@ -4,7 +4,7 @@ import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { seedFarmDemo } from '../../scripts/seed-farm-demo'
 
 test('presentation matches all eight synthetic workflows with no discharge', async () => {
-  expect(await seedFarmDemo()).toEqual(seed)
+  expect(seed).toEqual(await seedFarmDemo())
   expect(seed.water.emitted).toBe(0)
   expect(seed.roots.sites.map(site => site.decision)).toEqual(['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   expect(seed.harvest.map(plot => plot.decision)).toEqual(['ready', 'hold', 'unknown', 'unknown'])

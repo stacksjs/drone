@@ -41,7 +41,10 @@ export async function seedFarmDemo() {
       sections: fence.report.segments.map(s => s.spans.map(p => ({ state: p.state, start: p.fromMm / 1000, end: p.toMm / 1000 }))) },
     water: { emitted: water.emittedAmount, unit: water.unit,
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
-    costs: { hectares: costs.requested / 10000, options: costs.results.map(c => ({ name: c.name, perHa: c.centsPerAcceptedUnit, retries: c.retries })) },
+    costs: { hectares: costs.requested / 10000, options: costs.results.map((c) => {
+      assert(c.centsPerAcceptedUnit !== null, 'Demo costs require accepted hectares')
+      return { name: c.name, perHa: c.centsPerAcceptedUnit, retries: c.retries }
+    }) },
   }
 }
 
