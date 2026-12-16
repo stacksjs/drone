@@ -2,7 +2,7 @@ import { jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
 
-async function digestPhoto(bytes: ArrayBuffer) {
+export async function digestPhoto(bytes: ArrayBuffer) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(digest, n => n.toString(16).padStart(2, '0')).join('')
 }

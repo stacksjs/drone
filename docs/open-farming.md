@@ -390,6 +390,11 @@ missing measurements. Avoid overwriting downloads with the same name.
 Save the pest and fence returns separately and keep the two depth
 returns as `200.json` and `450.json` in a dedicated directory.
 
+Keep the optional [two-person JPEG exercise](agriculture.md#compare-two-counts-privately)
+separate from scoring. Finish the blind tasks and save the trial report
+first. Only the observer workspace offers the comparison on `/trial`.
+The JPEG counts cannot replace the registered herd worksheet return.
+
 Afterward, review the observer download using `./buddy farming:trial`.
 The report must have profile `grower-ground-v1`. The earlier survey
 uses `grower-walkthrough-v1`. Keep the profiles, build revisions and

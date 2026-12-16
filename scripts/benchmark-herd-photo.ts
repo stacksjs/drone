@@ -41,9 +41,9 @@ const points = directory ? targets(directory) : [{ x: 101, y: 105 }, { x: 514, y
 const scratch = mkdtempSync(join(tmpdir(), 'herd-jpeg-'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
 const press = (text: string) => click(cdp, { selector: 'button', text })
-async function open(files: string[]) {
+async function open(files: string[], selector = '#herd-jpeg') {
   const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#herd-jpeg' }) as { nodeId: number }
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
   await cdp.send('DOM.setFileInputFiles', { nodeId, files })
 }
 async function count(n: number) {
@@ -94,8 +94,55 @@ try {
   await waitFor(() => cdp.evaluate('document.querySelector("[data-herd-error]")?.textContent.includes("exact photo")'), 5000)
   await open([file, saved])
   await count(points.length)
+  assert(await cdp.evaluate('!document.querySelector("#photo-comparison")'))
+  const observer = new URL(process.env.DRONE_TEST_OBSERVER_URL ?? '/trial', base)
+  assert(['localhost', '127.0.0.1'].includes(observer.hostname))
+  const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  await network(false)
+  assert(await navigate(cdp, observer.href))
+  const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
+  await check('!!document.querySelector("#photo-comparison")')
+  await network(true)
+  await click(cdp, { selector: '#photo-comparison summary' })
+  const second = join(scratch, 'second.json')
+  const shifted = [...result.marks.slice(0, -1), { x: 0, y: 0 }]
+  writeFileSync(second, JSON.stringify({ ...result, observerId: 'other', marks: shifted }))
+  await open([file], '#compare-jpeg')
+  await open([saved], '#compare-first')
+  await open([saved], '#compare-second')
+  await cdp.evaluate('document.querySelector("#compare-radius").value = "0"')
+  const submit = () => click(cdp, { selector: '#compare-counts' })
+  await submit()
+  await check('!!document.querySelector("[data-compare-error]")')
+  await open([changed], '#compare-jpeg')
+  await open([second], '#compare-second')
+  await check('!document.querySelector("[data-compare-error]")')
+  await submit()
+  await check('!!document.querySelector("[data-compare-error]")')
+  await open([file], '#compare-jpeg')
+  await submit()
+  await check(`document.querySelector("[data-pairs]")?.textContent.includes("${points.length - 1} pairs · 2 marks")`)
+  await check(`document.querySelector("#compare-photo")?.viewBox.baseVal.width === ${width} && document.querySelector("#compare-photo image").getBoundingClientRect().height > 0 && !!document.querySelector("[data-partial]")`)
+  await check(`document.querySelectorAll("#compare-photo circle").length === ${2 * points.length}`)
+  for (const side of ['A', 'B']) {
+    await click(cdp, { selector: '#compare-next' })
+    await check(`document.querySelector("[data-focus]").textContent.includes("${side} · unpaired") && document.querySelector("#compare-photo").viewBox.baseVal.width === 160`)
+  }
+  await click(cdp, { selector: 'a', text: 'Download comparison' })
+  const comparison = join(scratch, 'herd-photo-comparison.json')
+  await waitFor(() => existsSync(comparison), 5000)
+  const report = JSON.parse(readFileSync(comparison, 'utf8'))
+  assert.equal(report.observerASha256, hash(readFileSync(saved)))
+  assert.equal(report.observerBSha256, hash(readFileSync(second)))
+  assert.equal(report.observerB.marks.at(-1).x, 0)
+  assert.equal(report.paired, points.length - 1)
+  assert.equal(report.physicalCountVerified, false)
+  await cdp.evaluate('document.querySelector("#compare-radius").dispatchEvent(new Event("input", { bubbles: true }))')
+  await check('!document.querySelector("#compare-photo")')
+  await press('Clear comparison')
+  await check('document.querySelector("#compare-first").files.length === 0')
   assert.deepEqual(cdp.errors, [])
-  console.log(JSON.stringify({ ...photo, marks: points.length, maxPixelError: Math.max(...errors), resumed: true, changedPhotoRejected: true }))
+  console.log(JSON.stringify({ ...photo, marks: points.length, maxPixelError: Math.max(...errors), compared: true, resumed: true, changedPhotoRejected: true }))
 }
 finally {
   await close()

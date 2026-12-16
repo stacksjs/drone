@@ -531,6 +531,30 @@ only the photo. Counts are manual. They establish neither animal identity
 nor pasture coverage. These points have no ground coordinates and cannot
 serve as registered thermal references.
 
+### Compare two counts privately
+
+After the walkthrough, agree on a maximum centre distance in displayed
+pixels before either person starts the photo exercise. Zero requires
+identical pixels. Use separate sessions, distinct observer codes and
+the exact same JPEG. Save each return in a separate folder. Both
+downloads have the same name.
+
+On the observer device open **Compare two pasture counts** at the bottom
+of `/trial`. Select the JPEG and both JSON files, enter the agreed
+distance and choose **Compare counts**. Green rings show A and larger
+gold rings show B. A pair must be the only possible match on both sides
+within the chosen distance, including the boundary. A mark alone has no
+candidate. Every mark in a competing group stays ambiguous. **Next mark**
+zooms to each unresolved position, first A then B. The white ring shows
+the current mark. Keep the originals for follow-up.
+
+**Download comparison** saves `herd-photo-comparison.json` with the three
+file hashes, tolerance, visibility, pixel positions and zero-based pair
+indices into the other count. It excludes image bytes. Keep the report
+private. Distinct codes cannot prove independence. Both reviewers can
+miss the same animal. Even complete agreement cannot verify herd size,
+animal absence or detector performance.
+
 The offline browser test uses two known points on a small fixture by
 default. To repeat the cattle test, take three files from the Derval
 set in [Drone images and their annotations of grazing cows by Adrien
@@ -545,7 +569,9 @@ from `Cattle_drone_images/Derval/` into one private directory.
 | .xml | Pascal_VOC1.1/DJI_202308091507_014 |
 | .txt | YOLO_1.1/DJI_202308091507_014/obj_train_data |
 
-With the workspace running, supply its local address and this directory.
+With the development server running, supply its local address and this directory.
+For separate compiled workspaces set `DRONE_TEST_OBSERVER_URL` to the observer
+address ending in `/trial` and pass the participant address below.
 
 ```sh
 bun scripts/benchmark-herd-photo.ts http://localhost:3000 /private/path
@@ -554,7 +580,9 @@ bun scripts/benchmark-herd-photo.ts http://localhost:3000 /private/path
 The test verifies the file hashes, matches the two sets of annotations,
 then clicks the 14 known centres on a phone-sized browser viewport.
 It checks saved positions, rejection of a changed file and reopening
-with the original. This measures coordinate handling only. Detection
+with the original. It also shifts one position in a scripted second count
+and checks that both unmatched marks appear in the private review.
+This measures coordinate handling only. Detection
 accuracy and grower performance require separate trials.
 
 ### Mark a registered reference photograph on a phone
