@@ -126,14 +126,14 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision c1031c7](https://github.com/home-lang/home-os/commit/c1031c7a0d52668f4450f90c7dd4e36af6743488)
+[HomeOS revision bc85f6e](https://github.com/home-lang/home-os/commit/bc85f6e3465d1a401e823f22c5c9f0b8c45ed709)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
 
 Run from the Drone checkout with a separate HomeOS checkout, the Home
-compiler at [9724bc1](https://github.com/home-lang/home/commit/9724bc1f23430c0593c7ea9e039de6f94bda6d83),
-Zig 0.17.0-dev.2163+89ff10d56 and QEMU 10.2.2.
+compiler at [9724bc1](https://github.com/home-lang/home/commit/9724bc1f23430c0593c7ea9e039de6f94bda6d83)
+in Debug mode, Zig 0.17.1 and QEMU 10.2.2.
 
 ```sh
 HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
@@ -192,9 +192,33 @@ The partial-loss boot checks each stream separately, including the
 interval after heartbeat freshness expires but before session expiry.
 Neither source IDs nor CRC authenticate the aircraft.
 
-The host compiler reports an [allocator leak](https://github.com/home-lang/home/issues/1068)
-even for an empty kernel entry. The generated receiver passed all eight
-emulated boots. [Issue 114](https://github.com/stacksjs/drone/issues/114)
+The guest exposes the [serial input counters](#when-the-heartbeat-count-is-zero)
+for its three supported message types. After the byte count at offset 8,
+read the following little-endian 64-bit fields on the test page.
+
+| Offset | Counter |
+| --- | --- |
+| 160 | Decoded unsigned frames with matching checksum, including other sources |
+| 168 | Heartbeats from another system or component |
+| 176 | Selected source, another autopilot |
+| 184 | Selected source and autopilot, generic vehicle type |
+| 192 | Selected source and autopilot, other non-quadrotor type |
+
+The comparison covers complete envelopes from the shared message subset.
+The Linux decoder supports additional messages and can decode a complete
+batch before a terminal fault. The guest stops on the terminal byte.
+
+One 54 MHz boot schedules ten seconds of synthetic data at the
+[PX4 onboard stream targets](hardware.md#what-fits-on-the-pixhawk-6c).
+It sends 10 heartbeats, 50 battery reports and 300 positions, including
+a wire sequence wrap, without waiting for acknowledgements. After input
+stops, the guest must clear freshness and the oldest receipt on expiry.
+The test checks aggregate counts, final values, input diagnostics and
+loss handling. Host scheduling and QEMU buffering affect arrival times.
+This does not measure sustained capacity or guarantee uninterrupted freshness.
+
+The generated receiver passed all nine emulated boots with zero bytes
+transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and the native app interface.
 

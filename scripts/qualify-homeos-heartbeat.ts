@@ -13,7 +13,7 @@ import { buildVirt } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
-async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock', hz: number) {
+async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence', hz: number) {
   const file = join(work, mode + '-' + hz)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
@@ -23,7 +23,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(160)
+  const memory = Buffer.alloc(200)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   async function wait(label: string, ready: () => boolean) {
     const until = performance.now() + 5000
@@ -38,6 +38,12 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
   let bytes = 0, now = 0, accepted = 0
   const sampleTicks = new Map<number, number>()
   const stream = createSerialStream({ driver: 'px4', now: () => now })
+  function input() {
+    return {
+      bytes: field(8), decodedFrames: field(160), otherSourceHeartbeats: field(168),
+      otherAutopilotHeartbeats: field(176), genericVehicleHeartbeats: field(184), otherVehicleHeartbeats: field(192),
+    }
+  }
   const battery = (value: number, sequence: number) => {
     const data = Buffer.alloc(31)
     data.writeInt8(value, 30)
@@ -92,12 +98,58 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
     }
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
+    assert.equal(input().bytes, 0)
+    if (mode === 'cadence') {
+      // Synthetic PX4 onboard stream targets. No per-frame acknowledgement
+      // or pacing feedback from the guest. The sequence wraps on this run.
+      const started = performance.now()
+      let sequence = 0
+      const next = () => sequence++ % 256
+      for (let i = 0; i < 300; i++) {
+        const ms = Math.round(i * 1000 / 30)
+        await Bun.sleep(Math.max(0, started + ms - performance.now()))
+        const frames = []
+        if (i % 30 === 0) frames.push(encodeFrameV2(0, payload, next(), 1, 1))
+        if (i % 6 === 0) frames.push(battery(100 - i / 6, next()))
+        frames.push(position(1000 + ms, next(), [i / 4, -3, -2, 7.5, 0, 0]))
+        const batch = Buffer.concat(frames)
+        bytes += batch.length
+        now = performance.now() - started
+        assert(stream.push(batch))
+        child.stdin.write(batch)
+      }
+      await wait('paced stream', () => field(8) === bytes)
+      const counts = stream.counters()
+      assert.deepEqual([field(32), field(72), field(96)], [10, 50, 300])
+      assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
+      assert.equal(field(80), counts.lastFix)
+      assert.equal(field(56), stream.read()!.batteryPercent)
+      assert.equal(memory.readFloatLE(104), stream.read()!.position.north)
+      assert.equal(field(128), field(16))
+      const gap = (field(88) - field(16)) * 1000 / hz
+      assert(gap > 800 && gap < driverProtocolLimits.heartbeatMs)
+      await wait('loss after paced stream', () => field(0) === 3)
+      const expiry = (field(40) - field(16)) * 1000 / hz
+      assert(expiry > driverProtocolLimits.heartbeatMs && expiry < driverProtocolLimits.heartbeatMs + 100)
+      assert.equal(field(136), 0)
+      assert.equal(field(128), 0)
+      now += driverProtocolLimits.heartbeatMs + 1
+      assert.equal(stream.read(), undefined)
+      assert.deepEqual(input(), stream.report().input)
+      assert.equal(input().decodedFrames, 360)
+      console.log({ mode, hz, ...input(), ...counts, gap, expiry })
+      return
+    }
     await send(Uint8Array.of(0, 27, 41))
+    assert.equal(input().decodedFrames, 0)
     await send(encodeFrame(0, payload, 1, 2, 1))
     await send(encodeFrameV2(0, payload, 2, 1, 2))
     const broken = encodeFrame(0, payload, 3, 1, 1)
     broken[8] = 1
     await send(broken)
+    const damagedSource = encodeFrameV2(0, payload, 4, 2, 1)
+    damagedSource[6] = 2
+    await send(damagedSource)
     const signing = createMavlinkSigning({ key: new Uint8Array(32), linkId: 1, timestamp: () => 100n })
     await send(encodeFrameV2(0, payload, 4, 1, 1, signing))
     const nested = new Uint8Array(31)
@@ -107,6 +159,21 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
     maximum.set([0xFD, 255, 1])
     maximum.set(encodeFrame(0, payload, 8, 1, 1), 20)
     await send(maximum)
+    assert.deepEqual(input(), { bytes, decodedFrames: 2, otherSourceHeartbeats: 2,
+      otherAutopilotHeartbeats: 0, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 0 })
+    const generic = payload.slice()
+    generic[4] = 0
+    const split = encodeFrameV2(0, generic, 3, 1, 1)
+    await send(split.subarray(0, 8))
+    assert.equal(input().genericVehicleHeartbeats, 0)
+    await send(split.subarray(8))
+    const fixedWing = payload.slice()
+    fixedWing[4] = 1
+    await send(encodeFrame(0, fixedWing, 4, 1, 1))
+    generic[5] = 3
+    await send(encodeFrameV2(0, generic, 5, 1, 1))
+    assert.deepEqual(input(), { bytes, decodedFrames: 5, otherSourceHeartbeats: 2,
+      otherAutopilotHeartbeats: 1, genericVehicleHeartbeats: 1, otherVehicleHeartbeats: 1 })
     const vector = [12.5, -3, -2, 0.125, -0.5, 0.25]
     await send(battery(90, 9))
     await send(position(2, 10, vector))
@@ -118,6 +185,10 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
     assert.equal(accepted, 1)
     const initial = field(16)
     assert(initial > 0)
+    await send(encodeFrameV2(0, generic, 7, 1, 2))
+    assert.equal(input().otherSourceHeartbeats, 3)
+    assert.equal(input().otherAutopilotHeartbeats, 1)
+    assert.equal(field(16), initial)
     await send(first)
     assert.equal(field(16), initial)
     const next = encodeFrameV2(0, payload, 0, 1, 1)
@@ -213,6 +284,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       assert(elapsed > driverProtocolLimits.heartbeatMs && elapsed < driverProtocolLimits.heartbeatMs + 100)
       now += elapsed
       assert.equal(stream.read(), undefined)
+      assert.deepEqual(input(), stream.report().input)
       console.log({ mode, hz, bytes, ...stream.counters(), elapsed })
     }
     else {
@@ -222,6 +294,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       child.stdin.write(changed)
       assert.equal(stream.push(changed), false)
       await wait('profile change', () => field(0) === 4)
+      assert.deepEqual(input(), stream.report().input)
       assert.equal(field(136), 0)
       assert.equal(field(16), last)
       assert.equal(field(32), 3)
@@ -240,6 +313,7 @@ try {
   const elf = buildVirt(work, 'virt_heartbeat.home')
   await probe(elf, 'invalid-clock', 999)
   await probe(elf, 'identity', 62500000)
+  await probe(elf, 'cadence', 54000000)
   for (const hz of [54000000, 62500000, 1000000000]) {
     await probe(elf, 'silence', hz)
     await probe(elf, 'partial', hz)
