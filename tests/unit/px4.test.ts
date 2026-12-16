@@ -2,6 +2,7 @@ import { createSocket } from 'node:dgram'
 import { expect, test } from 'bun:test'
 import { decodeAutopilotMode } from '../../resources/functions/drone/drivers/profiles'
 import { createArduPilotDriver, createPx4Driver } from '../../resources/functions/drone/drivers'
+import { decide } from '../../resources/functions/drone/safety'
 import { decodeDatagram, encodeFrame } from '../../resources/functions/drone/mavlink'
 
 async function bind() {
@@ -92,4 +93,75 @@ test('drivers refuse the other autopilot heartbeat and retain an immutable profi
   const ardu = await createArduPilotDriver({ kind: 'telemetry-only', listenPort: await port() })
   try { expect(ardu.driver).toBe('ardupilot'); expect(() => ardu.primeOffboard()).toThrow() }
   finally { ardu.close() }
+})
+
+test('PX4 mission and other AUTO heartbeats revoke priming even between Offboard samples', async () => {
+  const peer = await bind()
+  let now = 0
+  const driver = await createPx4Driver({ kind: 'sitl', listenPort: 0, now: () => now })
+  const packets: Uint8Array[] = []
+  peer.on('message', packet => packets.push(packet))
+  const receive = (mode: number) => peer.send(Buffer.concat([heartbeat(12, mode), ...state()]), driver.localPort, '127.0.0.1')
+  try {
+    for (let step = 0; step <= 8; step++) {
+      now = step * 200
+      receive(6 << 16)
+      await until(() => driver.read()?.receivedAtMs === now)
+      expect(driver.primeOffboard().ready).toBe(step === 8)
+    }
+    await until(() => packets.length === 9)
+    for (const [sub, mode] of [[4, 'mission'], [3, 'auto'], [255, 'auto']] as const) {
+      receive((4 << 16) | (sub << 24))
+      await until(() => driver.read()?.mode === mode)
+      expect(decide({ enabled: true, nowMs: now, telemetry: driver.read(), targetId: 'fixture',
+        behavior: { name: 'unreachable', velocity: () => { throw new Error('Unexpected velocity') } } }))
+        .toEqual({ kind: 'release', reason: 'Autopilot has control' })
+      driver.send({ kind: 'hold', reason: 'automatic mode' })
+      receive(6 << 16)
+      await until(() => driver.read()?.mode === 'guided')
+      driver.send({ kind: 'hold', reason: 'prior preparation must be invalid' })
+      receive((4 << 16) | (sub << 24))
+      await until(() => driver.read()?.mode === mode)
+      expect(driver.primeOffboard().ready).toBeFalse()
+    }
+    await Bun.sleep(40)
+    expect(packets).toHaveLength(9)
+  }
+  finally { driver.close(); peer.close() }
+})
+
+import { replayPx4Survey } from '../../resources/functions/drone/drivers/px4-survey-replay'
+
+async function recordedFlights(): Promise<Parameters<typeof replayPx4Survey>[0]> {
+  return Bun.file('docs/px4-sitl-crosshatch.json').json()
+}
+
+test('the two PX4 missions reached all endpoints with reserve but missed a metre of lane 5', async () => {
+  const runs = await recordedFlights()
+  const result = replayPx4Survey(runs)
+  expect(result.legs.map(l => [l.endpoints, l.minimumBatteryPercent])).toEqual([[32, 48], [16, 79]])
+  expect(result).toMatchObject({ plannedMetres: 720, supportedMetres: 719, photosCaptured: 0, hardwareVerified: false })
+  expect(result.legs.flatMap(l => l.lanes).filter(l => l.missing.length)).toEqual([
+    { id: 'lane-5', supportedMetres: 39, missing: [34] },
+  ])
+  for (const row of runs[0]!.trace) row[4] = 0
+  expect(replayPx4Survey(runs).supportedMetres).toBe(192)
+})
+
+test('missing sorties, reserve failures, stale tracks and incomplete returns invalidate PX4 replay', async () => {
+  const runs = await recordedFlights()
+  expect(() => replayPx4Survey(runs.slice(1))).toThrow()
+  expect(() => replayPx4Survey(runs.slice().reverse())).toThrow()
+  for (const fault of ['reserve', 'timing', 'sequence', 'landing', 'return', 'frame', 'mode']) {
+    const changed = structuredClone(runs)
+    const leg = changed[0]!
+    if (fault === 'reserve') leg.min = 29
+    if (fault === 'timing') leg.cadence.cadence.heartbeat.maxGapMs = 1001
+    if (fault === 'sequence') leg.reports.pop()
+    if (fault === 'landing') leg.end.armed = true
+    if (fault === 'return') leg.end.position.north = 5
+    if (fault === 'frame') leg.trace[3]![0] = 2
+    if (fault === 'mode') leg.trace[3]![7] = 'guided'
+    expect(() => replayPx4Survey(changed)).toThrow()
+  }
 })

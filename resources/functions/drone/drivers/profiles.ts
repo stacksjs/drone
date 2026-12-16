@@ -11,5 +11,7 @@ export function decodeAutopilotMode(driver: AutopilotDriverId, customMode: numbe
   if (driver === 'ardupilot') return customMode === 4 ? 'guided' : customMode === 6 ? 'rtl' : customMode === 9 ? 'land' : 'manual'
   const main = (customMode >>> 16) & 0xFF
   const sub = (customMode >>> 24) & 0xFF
-  return main === 6 ? 'guided' : main === 4 && sub === 5 ? 'rtl' : main === 4 && sub === 6 ? 'land' : 'manual'
+  if (main !== 4) return main === 6 ? 'guided' : 'manual'
+  if (sub === 4) return 'mission'
+  return sub === 5 ? 'rtl' : sub === 6 ? 'land' : 'auto'
 }

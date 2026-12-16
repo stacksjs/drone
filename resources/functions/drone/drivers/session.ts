@@ -72,6 +72,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         heartbeatAt = receivedAt
         telemetry.armed = (view.getUint8(6) & 128) !== 0
         telemetry.mode = decodeAutopilotMode(driver, view.getUint32(0, true))
+        if (driver === 'px4' && telemetry.mode !== 'manual' && telemetry.mode !== 'guided') primeStarted = -Infinity
       }
       else if (frame.id === 1) { batteryAt = receivedAt; telemetry.batteryPercent = view.getInt8(30) }
       else if (frame.id === 32) {
@@ -86,7 +87,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       const timestamp = now(), t = read()
       if (!t || protocol.faulted || !transport.available() || !Number.isFinite(timestamp) || t.receivedAtMs > timestamp
         || timestamp - t.receivedAtMs > 1000 || !finiteVector(t.position) || !finiteVector(t.velocity)
-        || t.batteryPercent < 25 || t.batteryPercent > 100 || t.mode === 'rtl' || t.mode === 'land') {
+        || t.batteryPercent < 25 || t.batteryPercent > 100 || (t.mode !== 'manual' && t.mode !== 'guided')) {
         primeStarted = -Infinity
         return { ready: false, reason: 'Fresh simulator telemetry and battery reserve required' }
       }

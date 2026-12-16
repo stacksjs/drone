@@ -6,7 +6,7 @@ export interface Telemetry {
   velocity: Vector3
   batteryPercent: number
   positionHealthy: boolean
-  mode: 'guided' | 'manual' | 'land' | 'rtl'
+  mode: 'guided' | 'manual' | 'land' | 'rtl' | 'mission' | 'auto'
   armed: boolean
   /** Monotonic local receipt time, never a remote device's wall clock. */
   receivedAtMs: number

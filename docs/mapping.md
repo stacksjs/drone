@@ -72,6 +72,49 @@ check only. This planning command does not issue commands, capture photos
 or establish physical battery endurance. The same aircraft can make multiple
 flights with pack changes or recharging between them.
 
+## Replay the uploaded PX4 survey
+
+The [retained tracks](https://github.com/stacksjs/drone/blob/main/docs/px4-sitl-crosshatch.json)
+come from two independent Linux ARM64 runs of the same
+[PX4 1.18.0 SIH build](driver-protocols.md#disarmed-px4-survey-transfer).
+Each isolated loopback simulator received the ordered waypoint list
+for its partition, returned it for exact comparison and reported a valid
+mission. The app started each mission from row zero. Resume remains
+unsupported in the tested path. Both simulations returned home,
+landed and disarmed. Neither captured images.
+
+| Lanes | Endpoints reached | Minimum simulated charge | One-metre sections with position evidence |
+| --- | ---: | ---: | ---: |
+| 1 through 16 | 32 | 48% | 527 of 528 |
+| 17 through 24 | 16 | 79% | 192 of 192 |
+
+A separate single-flight attempt reached all 48 endpoints but dropped
+to 29% during return. The test stopped before landing because it requires
+30% reserve. The table uses the existing whole-lane partition with
+the same fictional 150 Wh pack, 240 W hover draw and 0.6 m/s survey
+speed request. The simulator used a 2,250 second linear discharge with
+a zero floor, 0.25 m waypoint acceptance and 12 m return altitude.
+These figures cannot establish X500 battery life or carrying capacity.
+
+Run `bun test tests/unit/px4.test.ts` from the checkout to replay the
+recordings without a simulator. The [checker](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/drivers/px4-survey-replay.ts)
+rebuilds the partition, checks waypoint progress, reserve, frame
+continuity, arrival gaps and disarmed return. The initial frame zero
+is a baseline. Subsequent trace rows contain position frame number,
+host elapsed milliseconds, local north, east and down in metres,
+battery percent, armed flag and normalized mode. The simulated local
+origin is near the launch point. These positions include estimator
+error. Host time can run faster than the simulated vehicle clock.
+
+For each lane the checker brackets travel from the last poll before
+the start waypoint was reported through the first report of the end
+waypoint. It counts each metre at most once, using actual armed
+Mission samples less than one metre from the line and less than
+one metre from the planned altitude. No interpolation fills gaps.
+On lane 5, samples from 34 to 35 m along the lane fell outside the
+lateral limit. The evidence supports 719 of 720 metres. It establishes
+neither photographic coverage nor field accuracy.
+
 ## Verify a farm survey transfer in PX4 SITL
 
 The [disarmed PX4 run](driver-protocols.md#disarmed-px4-survey-transfer)

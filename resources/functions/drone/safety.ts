@@ -42,6 +42,7 @@ export function decide(input: {
   const hold = (reason: string): Decision => ({ kind: 'hold', reason })
   if (!enabled) return release('Autonomy disabled')
   if (!Number.isFinite(nowMs) || !t || !fresh(t.receivedAtMs, nowMs, limits.maxTelemetryAgeMs)) return release('Telemetry stale or missing')
+  if (t.mode === 'mission' || t.mode === 'auto') return release('Autopilot has control')
   if (!t.armed || t.mode !== 'guided') return release('Pilot has control')
   if (!finiteVector(t.position) || !finiteVector(t.velocity) || !t.positionHealthy) return release('Position estimate unavailable')
   if (!Number.isFinite(t.batteryPercent) || t.batteryPercent < limits.minBatteryPercent || t.batteryPercent > 100) return release('Battery reserve reached or unknown')

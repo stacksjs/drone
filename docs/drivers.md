@@ -27,9 +27,13 @@ time wrap, and keeps physical position health unqualified. The receiver supports
 with the corresponding explicit `px4` or `ardupilot` selection. See the
 [Pi bench procedure](raspberry-pi.md#optional-flight-controller-telemetry).
 
-PX4 `custom_mode` stores main mode in bits 16-23 and submode in bits 24-31. Main 6 is Offboard;
-Auto submodes 5/6 are Return/Land. These are distinct from ArduCopter's mode numbers.
-The existing generic `guided` field means external-velocity authority, not a PX4 mode name.
+PX4 `custom_mode` stores the main mode in bits 16-23 and the submode in bits 24-31.
+Main 6 is Offboard, represented by the shared `guided` value. For main 4,
+[PX4 1.18](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/commander/px4_custom_mode.h#L55-L65)
+submode 4 means `mission`, 5 means `rtl`, and 6 means `land`. Other AUTO
+submodes report `auto`. Every AUTO heartbeat cancels simulator Offboard
+preparation. Returning to Offboard requires a fresh preparation period.
+Neither `mission` nor `auto` confirms which waypoints were reached.
 
 ## Acknowledged protocol services
 
@@ -37,7 +41,7 @@ The new `driver.protocol` interface adds capability discovery, COMMAND_ACK/retri
 requests, parameter read/write with readback and bounded mission upload/download/resume.
 Read the [protocol contract, native conformance CLI and limits](driver-protocols.md).
 The disarmed ArduCopter TCP test covers firmware negotiation, message timing, parameter
-changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. Uploaded mission execution and physical validation remain open. Physical receivers cannot transmit through any of these methods.
+changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. ArduCopter uploaded mission execution and physical validation remain open. Physical receivers cannot transmit through any of these methods.
 
 ## PX4 Offboard entry
 
@@ -45,7 +49,7 @@ PX4 requires a continuing proof-of-life setpoint stream before entering Offboard
 `primeOffboard()` is explicit, PX4-SITL-only and transmits one zero-velocity setpoint per call.
 Call at 5 Hz. This implementation requires 1.5 seconds of priming and resets readiness after a
 400 ms gap. Fresh heartbeat/position/battery data, finite local estimates and battery reserve are
-required. It refuses priming in Return/Land. It never arms or changes modes.
+required. It refuses priming throughout AUTO. It never arms or changes modes.
 
 After priming, the simulated pilot must select Offboard explicitly. Continue sending at 5 Hz; the
 adapter refuses the velocity stream if it was not primed or has a timing gap. Release stops the
@@ -59,7 +63,7 @@ bun run sitl:px4 --enable-sitl
 Use only with a local PX4 quadcopter simulator forwarding MAVLink to `127.0.0.1:14540`, with no
 physical forwarding. The runner has a 30-second cap, a synthetic target 20 m north of EKF origin,
 and no arm/mode commands. Configure sufficient telemetry rates and take off to 12 m through the
-simulator's own ground station. The [disarmed PX4 test](driver-protocols.md#disarmed-px4-survey-transfer) covers survey transfer and preparation. PX4 SITL flight remains unverified.
+simulator's own ground station. The [disarmed PX4 test](driver-protocols.md#disarmed-px4-survey-transfer) covers survey transfer and preparation. [Two uploaded missions](mapping.md#replay-the-uploaded-px4-survey) flew in PX4 SIH. Offboard flight remains unverified.
 
 Follow the [PX4 simulation guide](https://docs.px4.io/main/en/simulation/) for the selected version.
 A fixed-wing or rover cannot inherit this quadcopter velocity contract merely because it speaks
