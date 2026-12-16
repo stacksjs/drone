@@ -59,6 +59,12 @@ line indicates playback time only. Examples come from separate synthetic
 fixtures and do not represent a single field or measured performance.
 
 1. Start at **Mapping**. Point out the five planned passes. No aircraft collected these photos.
+   Select **Replay two simulated flights** to pause the tour for a separate PX4 example.
+   Pick a flight, press **Replay** or drag the slider. Each recording plays in 25 seconds.
+   Compare the minimum charge against the 30% reserve. Flight 2 reached 79% during
+   flight and reported 83% after landing. Point out the orange gap on lane 5 of
+   flight 1. Neither track proves camera coverage. **Back to farm tour** preserves
+   the scene and clock. Press **Resume** to continue a paused tour.
 2. Compare the **Irrigation** deficit intervals with the trigger. Ask why site 3 needs another check.
 3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
 4. Pause on **Pests**. Ask how someone on foot would check a loss patch for other causes.

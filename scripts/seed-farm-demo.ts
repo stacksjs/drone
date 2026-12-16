@@ -9,6 +9,30 @@ import { reviewHarvest } from '../resources/functions/drone/agriculture/harvest'
 import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
 import { analyzePests } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
+import { replayPx4Survey } from '../resources/functions/drone/drivers/px4-survey-replay'
+
+function surveyReplay() {
+  const flights: Parameters<typeof replayPx4Survey>[0] = JSON.parse(readFileSync('docs/px4-sitl-crosshatch.json', 'utf8'))
+  const report = replayPx4Survey(flights)
+  // Keep the annotation and narration tied to the recorded location of the gap.
+  assert.deepEqual(report.legs.flatMap(leg => leg.lanes.filter(lane => lane.missing.length)),
+    [{ id: 'lane-5', missing: [34], supportedMetres: 39 }])
+  return flights.map(({ trace, end }, index) => {
+    const leg = report.legs[index]!
+    const supported = leg.lanes.reduce((sum, lane) => sum + lane.supportedMetres, 0)
+    const planned = supported + leg.lanes.reduce((sum, lane) => sum + lane.missing.length, 0)
+    let cursor = 0
+    // Last recorded sample at each playback time. Never invent a position between frames.
+    const samples = Array.from({ length: 501 }, (_, i) => {
+      const time = trace.at(-1)![1] * i / 500
+      while (cursor + 1 < trace.length && trace[cursor + 1]![1] <= time) cursor++
+      const [, , north, east, , charge, , mode] = i === 500 ? trace.at(-1)! : trace[cursor]!
+      return [Number((190 + east * 10).toFixed(2)), Number((235 - north * 10).toFixed(2)),
+        i === 500 ? end.batteryPercent : charge, i === 500 ? 'LANDED' : mode.toUpperCase()]
+    })
+    return { supported, planned, minimum: leg.minimumBatteryPercent, lanes: leg.lanes.length, samples }
+  })
+}
 
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
@@ -31,6 +55,7 @@ export async function seedFarmDemo() {
   assert(!plan.physicalFlightEnabled && !harvest.harvestAuthorized && !moisture.prescriptionCreated && !pests.summary.treatmentAuthorized)
   assert(!dry.physicalFlightEnabled && dry.status === 'dry-completed' && water.emittedAmount === 0)
   return {
+    flights: surveyReplay(),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map(s => ({ name: s.zone, decision: s.decision, reasons: s.reasons })),
@@ -48,5 +73,8 @@ export async function seedFarmDemo() {
 
 if (import.meta.main) {
   const seed = await seedFarmDemo()
-  await Bun.write('resources/functions/drone/agriculture/demo-seed.json', JSON.stringify(seed, null, 2).replace(/"grid": \[[\d,\s]+\]/g, grid => grid.replace(/\s+/g, '')) + '\n')
+  const json = JSON.stringify(seed, null, 2)
+    .replace(/\[\s*[0-9.]+,\s*[0-9.]+,\s*[0-9]+,\s*"[A-Z]+"\s*\]/g, row => row.replace(/\s+/g, ''))
+    .replace(/"grid": \[[\d,\s]+\]/g, grid => grid.replace(/\s+/g, ''))
+  await Bun.write('resources/functions/drone/agriculture/demo-seed.json', json + '\n')
 }

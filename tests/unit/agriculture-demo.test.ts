@@ -68,3 +68,15 @@ test('the first cheaper visit excludes ties even when the displayed per-hectare 
     expect(compareQuotes('1', '0', invalid)).toBeNull()
   }
 })
+
+test('the survey replay keeps minimum charge separate from the final telemetry reading', () => {
+  const [first, second] = seed.flights
+  expect(first).toMatchObject({ supported: 527, planned: 528, lanes: 16, minimum: 48 })
+  expect(second).toMatchObject({ supported: 192, planned: 192, lanes: 8, minimum: 79 })
+  for (const flight of seed.flights) {
+    expect(flight.samples).toHaveLength(501)
+    expect(flight.samples[0]!.slice(2)).toEqual([100, 'MISSION'])
+    expect(flight.samples.some(row => row[3] === 'RTL')).toBeTrue()
+  }
+  expect(second!.samples.at(-1)!.slice(2)).toEqual([83, 'LANDED'])
+})
