@@ -7,6 +7,7 @@ import { zero, finiteVector } from '../geometry'
 import { encodeFrameV2, encodeVelocity } from '../mavlink'
 import { decodeAutopilotMode, driverProfiles } from './profiles'
 import { createDriverProtocol } from './protocol'
+import { createCadenceWindow } from './cadence'
 
 export interface AutopilotSessionOptions {
   driver?: AutopilotDriverId
@@ -21,6 +22,8 @@ export interface AutopilotAdapter extends FlightAdapter {
   readonly driver: AutopilotDriverId
   readonly localPort: number
   readonly protocol: AutopilotProtocol
+  startTelemetryWindow(): void
+  telemetryWindow(): ReturnType<ReturnType<typeof createCadenceWindow>['snapshot']>
   /** One zero setpoint per call. Caller must sustain >= 5Hz during explicit SITL preparation. */
   primeOffboard: () => { ready: boolean, reason: string }
 }
@@ -33,6 +36,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   const profile = driverProfiles[driver], now = options.now ?? (() => performance.now())
   const systemId = options.systemId ?? 1, componentId = options.componentId ?? 1
   if (![systemId, componentId].every(id => Number.isInteger(id) && id >= 1 && id <= 255)) throw new RangeError('Invalid autopilot identity')
+  let cadence = createCadenceWindow(now())
   let sequence = 0, closed = false, transportError = false
   let heartbeatAt = -Infinity, positionAt = -Infinity, batteryAt = -Infinity, primeStarted = -Infinity, lastSetpointAt = -Infinity
   let telemetry: Telemetry = { position: zero(), velocity: zero(), batteryPercent: -1, positionHealthy: false, armed: false, mode: 'manual', receivedAtMs: -Infinity }
@@ -54,6 +58,8 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   }
   return {
     kind, driver, read, protocol, transportLost,
+    startTelemetryWindow() { cadence = createCadenceWindow(now()) },
+    telemetryWindow() { return cadence.snapshot(now()) },
     receive(frame: MavlinkFrame): boolean {
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = now()
@@ -61,6 +67,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       // A delayed frame can itself expire the session before the poll timer fires.
       protocol.receive(frame)
       if (protocol.faulted) return false
+      if (frame.id === 0 || Number.isFinite(heartbeatAt)) cadence.receive(frame.id, receivedAt)
       if (frame.id === 0) {
         heartbeatAt = receivedAt
         telemetry.armed = (view.getUint8(6) & 128) !== 0

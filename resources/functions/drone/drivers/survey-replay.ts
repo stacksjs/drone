@@ -4,7 +4,7 @@ import { nedToGeodetic } from '../estimation/frames'
 import { createSurveyCamera } from '../mapping/camera'
 import { recordedStations } from '../mapping/stations'
 import { projectSurveyFootprint } from '../mapping/geometry'
-import { syntheticFarmPlan, syntheticSurveyLane } from './arducopter-survey'
+import { syntheticFarmPlan, syntheticSurveyLane } from './synthetic-survey'
 import { observeSurveyPass } from './survey-pass'
 
 /** Offline only. The position stream supplies no attitude. Model a level north-aligned camera. */

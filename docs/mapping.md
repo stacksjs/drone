@@ -72,11 +72,19 @@ check only. This planning command does not issue commands, capture photos
 or establish physical battery endurance. The same aircraft can make multiple
 flights with pack changes or recharging between them.
 
+## Verify a farm survey transfer in PX4 SITL
+
+The [disarmed PX4 run](driver-protocols.md#disarmed-px4-survey-transfer)
+returned the same 24 lanes described below. The first row is already
+a planned endpoint. All 48 rows use relative altitude. The driver
+verifies every row against a new plan and rejects an extra home entry.
+PX4 refused mission resume. The transfer produced no imagery.
+
 ## Verify a farm survey transfer in ArduCopter SITL
 
 The [disarmed firmware test](driver-protocols.md#disarmed-arducopter-firmware-qualification)
 runs the agriculture planner on two synthetic parcels in a 40 by 24 m
-rectangle. The [fixed fixture](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/drivers/arducopter-survey.ts)
+rectangle. The [fixed fixture](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/drivers/synthetic-survey.ts)
 uses a level plane, synthetic calibration and a declared power budget.
 The planner produces nine north-south and fifteen east-west lanes.
 Each lane has two ordered endpoints. Consecutive lanes in each pass

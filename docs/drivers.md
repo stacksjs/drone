@@ -59,7 +59,7 @@ bun run sitl:px4 --enable-sitl
 Use only with a local PX4 quadcopter simulator forwarding MAVLink to `127.0.0.1:14540`, with no
 physical forwarding. The runner has a 30-second cap, a synthetic target 20 m north of EKF origin,
 and no arm/mode commands. Configure sufficient telemetry rates and take off to 12 m through the
-simulator's own ground station. This release has local UDP tests, not a completed PX4 SITL flight.
+simulator's own ground station. The [disarmed PX4 test](driver-protocols.md#disarmed-px4-survey-transfer) covers survey transfer and preparation. PX4 SITL flight remains unverified.
 
 Follow the [PX4 simulation guide](https://docs.px4.io/main/en/simulation/) for the selected version.
 A fixed-wing or rover cannot inherit this quadcopter velocity contract merely because it speaks

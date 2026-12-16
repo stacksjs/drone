@@ -15,7 +15,7 @@ test('MAVLink 2 protocol packets match independent pymavlink fixtures with exten
 })
 
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
-import { syntheticSurveyItems, verifySyntheticSurvey } from '../../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticSurveyItems, verifySyntheticSurvey } from '../../resources/functions/drone/drivers/synthetic-survey'
 import { commandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
@@ -336,7 +336,7 @@ test('ArduCopter MISSION_ITEM_INT aliases preserve altitude reference, integer c
 })
 
 test('the disarmed farm fixture reserves home and alternates 9 north and 15 east transects', () => {
-  const items = syntheticSurveyItems()
+  const items = syntheticSurveyItems('ardupilot')
   expect(items.length).toBe(49)
   expect(items[0]).toMatchObject({ frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 })
   // Independent local linear scale at latitude one degree. Check every end,
@@ -354,24 +354,24 @@ test('the disarmed farm fixture reserves home and alternates 9 north and 15 east
       expect(item).toMatchObject({ command: 16, frame: 6, altitudeM: 12 })
     }
   }
-  const report = verifySyntheticSurvey(items)
+  const report = verifySyntheticSurvey('ardupilot', items)
   expect(report).toMatchObject({ areaM2: 960, lanes: 24, parcels: 2, verifiedEndpoints: 48, flightExecuted: false, photosCaptured: 0 })
   expect(report.maxHorizontalErrorM).toBeLessThan(0.008)
 })
 
 test('farm readback rejects a lost endpoint, shifted row, wrong datum and stale mission', () => {
-  const items = syntheticSurveyItems()
-  expect(() => verifySyntheticSurvey(items.slice(1))).toThrow()
-  expect(() => verifySyntheticSurvey(items.slice(0, -1))).toThrow()
-  expect(() => verifySyntheticSurvey([...items, items[1]!])).toThrow()
+  const items = syntheticSurveyItems('ardupilot')
+  expect(() => verifySyntheticSurvey('ardupilot', items.slice(1))).toThrow()
+  expect(() => verifySyntheticSurvey('ardupilot', items.slice(0, -1))).toThrow()
+  expect(() => verifySyntheticSurvey('ardupilot', [...items, items[1]!])).toThrow()
   for (const change of [{ frame: 5 as const }, { altitudeM: -12 }, { latitudeDeg: items[24]!.latitudeDeg + 0.0000001 },
     { holdSeconds: 1 }, { yawDeg: null }, items[25]!]) {
     const altered = items.slice()
     altered[24] = { ...items[24]!, ...change }
-    expect(() => verifySyntheticSurvey(altered)).toThrow('row 24')
+    expect(() => verifySyntheticSurvey('ardupilot', altered)).toThrow('row 24')
   }
   items[0]!.altitudeM = 100
-  expect(() => verifySyntheticSurvey(items)).toThrow('home')
+  expect(() => verifySyntheticSurvey('ardupilot', items)).toThrow('home')
 })
 
 test('retained disarmed survey readback agrees with the current planner and transfer receipt', () => {
@@ -379,7 +379,54 @@ test('retained disarmed survey readback agrees with the current planner and tran
   expect(report.evidence).toBe('disarmed-arducopter-sitl-tcp')
   const { returned, accepted, ...receipt } = report.surveyTransfer
   expect(accepted).toEqual({ count: 49, accepted: true })
-  const { maxHorizontalErrorM, ...actual } = verifySyntheticSurvey(returned)
+  const { maxHorizontalErrorM, ...actual } = verifySyntheticSurvey('ardupilot', returned)
+  expect(maxHorizontalErrorM).toBeCloseTo(receipt.maxHorizontalErrorM, 7)
+  expect({ ...actual, maxHorizontalErrorM: receipt.maxHorizontalErrorM }).toEqual(receipt)
+})
+
+test('PX4 row zero holds the first planned endpoint and ArduCopter reserves it for home', () => {
+  const rows = syntheticSurveyItems('px4')
+  expect(rows).toEqual(syntheticSurveyItems('ardupilot').slice(1))
+  expect(verifySyntheticSurvey('px4', rows)).toMatchObject({ verifiedEndpoints: 48, lanes: 24, flightExecuted: false })
+  expect(() => verifySyntheticSurvey('px4', syntheticSurveyItems('ardupilot'))).toThrow('count')
+  expect(() => verifySyntheticSurvey('ardupilot', rows)).toThrow('count')
+  expect(() => syntheticSurveyItems('unknown' as AutopilotDriverId)).toThrow()
+  for (const index of [0, 47]) {
+    const changed = structuredClone(rows)
+    changed[index]!.longitudeDeg += 1e-7
+    expect(() => verifySyntheticSurvey('px4', changed)).toThrow('row ' + index)
+  }
+})
+
+test('retained PX4 SIH transfer matches the planner and distinguishes local stream configuration from remote refusal', () => {
+  const report = JSON.parse(readFileSync('docs/px4-sitl-evidence.json', 'utf8'))
+  expect(report).toMatchObject({
+    evidence: 'disarmed-px4-sih-udp', flightSoftwareVersion: 0x011200FF,
+    airframe: { id: 'SYS_AUTOSTART', value: 10040, type: 6 },
+    heartbeatRate: { command: 511, result: 4 }, resume: { command: 224, result: 3 },
+    silence: { fault: 'Autopilot heartbeat expired', decision: { kind: 'release' } },
+    flightValidated: false, hardwareValidated: false,
+  })
+  expect(report.restored).toEqual(report.before)
+  expect(report.changed).toEqual({ ...report.before, value: 0.25 })
+  expect(report.baseline.withinFreshnessBudget).toBeFalse()
+  expect(report.baseline.cadence.heartbeat.maxGapMs).toBeGreaterThan(1000)
+  expect(report.configured.withinFreshnessBudget).toBeTrue()
+  const { cadence } = report.configured
+  expect(cadence.elapsedMs).toBeGreaterThanOrEqual(10000)
+  for (const stream of [cadence.heartbeat, cadence.localPosition, cadence.systemStatus]) {
+    expect(stream.frames).toBeGreaterThan(1)
+    expect(stream.maxGapMs).toBeLessThanOrEqual(1000)
+  }
+  expect(report.observations).toHaveLength(2)
+  expect(report.observations[1].timestampUs).toBeGreaterThan(report.observations[0].timestampUs)
+  for (const row of report.observations) {
+    expect(row.velocity).toBeTrue()
+    expect(row.ageSeconds).toBeLessThan(0.5)
+  }
+  const { returned, accepted, ...receipt } = report.surveyTransfer
+  expect(accepted).toEqual({ count: 48, accepted: true })
+  const { maxHorizontalErrorM, ...actual } = verifySyntheticSurvey('px4', returned)
   expect(maxHorizontalErrorM).toBeCloseTo(receipt.maxHorizontalErrorM, 7)
   expect({ ...actual, maxHorizontalErrorM: receipt.maxHorizontalErrorM }).toEqual(receipt)
 })

@@ -1,0 +1,666 @@
+{
+  "evidence": "disarmed-px4-sih-udp",
+  "revision": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
+  "firmware": "2a7740dfae31e0d5b2be22ec8d38cd62d3a9de2fbe62a953926c9acd66e9cd0a",
+  "arch": "arm64",
+  "flightSoftwareVersion": 17957119,
+  "airframe": {
+    "id": "SYS_AUTOSTART",
+    "type": 6,
+    "value": 10040,
+    "count": 970,
+    "index": 907
+  },
+  "rates": [
+    {
+      "command": 511,
+      "result": 0,
+      "progress": null,
+      "executionConfirmed": false
+    },
+    {
+      "command": 511,
+      "result": 0,
+      "progress": null,
+      "executionConfirmed": false
+    }
+  ],
+  "heartbeatRate": {
+    "command": 511,
+    "result": 4
+  },
+  "baseline": {
+    "cadence": {
+      "elapsedMs": 10001.423177,
+      "heartbeat": {
+        "frames": 8,
+        "hz": 0.7998861620411565,
+        "maxGapMs": 1307.7745700000014
+      },
+      "localPosition": {
+        "frames": 40,
+        "hz": 3.9994308102057823,
+        "maxGapMs": 314.2432769999996
+      },
+      "systemStatus": {
+        "frames": 16,
+        "hz": 1.599772324082313,
+        "maxGapMs": 675.2445149999994
+      }
+    },
+    "withinFreshnessBudget": false
+  },
+  "configured": {
+    "cadence": {
+      "elapsedMs": 10049.663956999999,
+      "heartbeat": {
+        "frames": 17,
+        "hz": 1.6915988507415525,
+        "maxGapMs": 591.9146020000007
+      },
+      "localPosition": {
+        "frames": 43,
+        "hz": 4.278750034228633,
+        "maxGapMs": 238.31880300000012
+      },
+      "systemStatus": {
+        "frames": 17,
+        "hz": 1.6915988507415525,
+        "maxGapMs": 592.0408950000019
+      }
+    },
+    "withinFreshnessBudget": true
+  },
+  "observations": [
+    {
+      "velocity": true,
+      "timestampUs": 13624000,
+      "ageSeconds": 0.18
+    },
+    {
+      "velocity": true,
+      "timestampUs": 18604000,
+      "ageSeconds": 0.172
+    }
+  ],
+  "before": {
+    "id": "SIH_WIND_N",
+    "type": 9,
+    "value": 0,
+    "count": 970,
+    "index": 897
+  },
+  "changed": {
+    "id": "SIH_WIND_N",
+    "type": 9,
+    "value": 0.25,
+    "count": 970,
+    "index": 897
+  },
+  "restored": {
+    "id": "SIH_WIND_N",
+    "type": 9,
+    "value": 0,
+    "count": 970,
+    "index": 897
+  },
+  "surveyTransfer": {
+    "source": "synthetic",
+    "parcels": 2,
+    "areaM2": 960,
+    "lanes": 24,
+    "estimatedPhotos": 294,
+    "verifiedEndpoints": 48,
+    "maxHorizontalErrorM": 0.005697803308100975,
+    "flightExecuted": false,
+    "photosCaptured": 0,
+    "accepted": {
+      "count": 48,
+      "accepted": true
+    },
+    "returned": [
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 0.9999042,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 0.9999042,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 0.9999281,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 0.9999281,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 0.9999521,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 0.9999521,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 0.999976,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 0.999976,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 1,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 1,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 1.000024,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 1.000024,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 1.0000479,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 1.0000479,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 1.0000719,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 1.0000719,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998191,
+        "longitudeDeg": 1.0000958,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001809,
+        "longitudeDeg": 1.0000958,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001688,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001688,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001447,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001447,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001206,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0001206,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000965,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000965,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000723,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000723,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000482,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000482,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000241,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1.0000241,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 1,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999759,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999759,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999518,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999518,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999277,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999277,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999035,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9999035,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998794,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998794,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998553,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998553,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998312,
+        "longitudeDeg": 0.9998922,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      },
+      {
+        "command": 16,
+        "frame": 6,
+        "latitudeDeg": 0.9998312,
+        "longitudeDeg": 1.0001078,
+        "altitudeM": 12,
+        "holdSeconds": 0,
+        "acceptanceRadiusM": 0,
+        "passRadiusM": 0,
+        "yawDeg": 0
+      }
+    ]
+  },
+  "resume": {
+    "command": 224,
+    "result": 3
+  },
+  "silence": {
+    "lastHeartbeatAgeMs": 1509.1217150000011,
+    "fault": "Autopilot heartbeat expired",
+    "decision": {
+      "kind": "release",
+      "reason": "Telemetry stale or missing"
+    }
+  },
+  "flightValidated": false,
+  "hardwareValidated": false
+}

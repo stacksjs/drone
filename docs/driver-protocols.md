@@ -55,9 +55,8 @@ expected negative case. It then replaces that mission with a synthetic
 and checks all 48 endpoints without requesting execution. Finally the test suspends the simulator with
 its socket open. The driver must expire the heartbeat, reject further
 transactions, withdraw telemetry and produce a release decision.
-An accepted resume, full mission execution, physical link loss, hardware and PX4
+An accepted resume, full mission execution, physical link loss and hardware
 require separate evidence.
-
 
 ## Isolated Guided survey pass
 
@@ -125,6 +124,85 @@ lane identities, fresh telemetry samples, the original lane endpoints,
 clock and frame ordering within each run, landing near home, reserve and
 disarm. The combined JSON is unsigned. It supports repeatable offline
 analysis and cannot authenticate the machine that produced it.
+
+## Disarmed PX4 survey transfer
+
+The [recorded run](px4-sitl-evidence.json) used the
+[PX4 v1.18.0 source](https://github.com/PX4/PX4-Autopilot/tree/935addf1d6bec6e955b155494a52e7eb4b750eb3)
+on Linux ARM64. The Stacks driver exchanged MAVLink 2 packets with
+the PX4 SIH quadrotor on UDP loopback. The simulator remained disarmed.
+The test sent zero velocity during Offboard preparation. It did not
+request Offboard mode, arm, take off or trigger a camera.
+
+* **Transfer.** The planner covered two fictional parcels with 24 lanes.
+  PX4 stored and returned the 48 ordered endpoints. It uses row zero
+  for the first waypoint. An ArduCopter home row here would add an
+  unintended destination. Maximum horizontal rounding error against
+  the planner was 5.7 mm. This measures coordinate conversion only.
+* **Timing.** PX4 acknowledged the position and system status requests.
+  Its [interval handler](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/mavlink/mavlink_receiver.cpp#L2505-L2507)
+  rejected the remote heartbeat interval request with command 511,
+  result 4. With the default 1 Hz heartbeat, the longest observed gap
+  was 1,308 ms. That exceeds the controller's 1,000 ms freshness limit.
+  A separate simulator-local configuration requested 2 Hz on the
+  Offboard link. The longest observed heartbeat gap fell to 592 ms.
+  These are host arrival times during two ten-second windows. Both
+  controller and protocol deadlines stayed unchanged. The production
+  driver does not issue local PX4 shell commands.
+* **Preparation.** In the second window two successive PX4 topic samples
+  reported velocity mode requests with advancing timestamps. This
+  confirms receipt of the preparation stream. It cannot prove that
+  the aircraft would enter Offboard or follow the path.
+* **Parameters and resume.** The driver read the integer airframe ID
+  and changed and restored simulated north wind. PX4 rejected command
+  224 with result 3 (unsupported). No continue command followed.
+* **Loss.** With PX4 suspended and its socket open, the heartbeat
+  expired after the 1,500 ms limit. The final UDP snapshot remained
+  available for inspection with unhealthy position. The controller
+  returned release and the driver refused another parameter read.
+
+### Repeat the PX4 check
+
+Use a trusted clean Linux checkout of PX4 with the
+[PX4 build dependencies](https://docs.px4.io/main/en/dev_setup/dev_env_linux).
+The recorded build used Debian 13 ARM64, GCC 14.2, CMake 3.31.6 and
+the Python dependencies in the release's Tools/setup/requirements.txt.
+Build the SIH simulator from the pinned revision, outside Drone.
+
+```sh
+set -eu
+git clone --depth 1 --branch v1.18.0 https://github.com/PX4/PX4-Autopilot.git
+cd PX4-Autopilot
+test "$(git rev-parse HEAD)" = 935addf1d6bec6e955b155494a52e7eb4b750eb3
+git submodule update --init --recursive --depth 1 src/modules/mavlink/mavlink
+git submodule update --init --depth 1 src/drivers/gps/devices src/lib/events/libevents \
+  src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client src/lib/cdrstream/cyclonedds \
+  src/lib/cdrstream/rosidl src/lib/heatshrink/heatshrink src/lib/crypto/monocypher
+make -j2 px4_sitl_sih
+export sitl="$PWD/build/px4_sitl_sih"
+```
+
+From the Drone root in the same shell, mount that build read-only.
+Use the same architecture and a compatible Linux runtime. The runner
+checks the embedded revision, records the executable digest and
+requires a non-root account with only loopback. Its UDP peer must
+belong to the spawned simulator. The revision string does not
+authenticate an arbitrary third-party binary.
+
+```sh
+set -eu
+tar cf - resources/functions/drone scripts/qualify-px4.ts |
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+    --user 1000:1000 -w /tmp -i -v "$sitl:/sitl:ro" oven/bun:1.4.4 \
+    sh -ec 'tar xf -; timeout 80 bun scripts/qualify-px4.ts'
+```
+
+Treat the JSON on stdout as evidence only after exit zero. PX4 logs
+go to stderr. The synthetic latitude and longitude are both 1 degree
+and simulator home is 10 m MSL. Every survey altitude is relative
+to home. Never send this fixture to a physical controller. A booting
+Pixhawk, Pi serial timing, loaded flight and real imagery need
+separate tests.
 
 ## Native Stacks tooling
 
@@ -219,7 +297,7 @@ record reports connection state, backpressure, pending callback bytes, runtime w
 active progress/block timestamps in the local `performance.now()` clock domain. These local queue
 observations do not establish remote receipt or execution and cannot change transport authority.
 
-Use `startTelemetryWindow()` on a TCP adapter to reset just the counters,
+Use `startTelemetryWindow()` on a TCP or UDP adapter to reset just the counters,
 then read `telemetryWindow()` for a detached snapshot. The maximum
 gap includes both partial intervals at the edges of the window.
 Neither method changes protocol deadlines or telemetry freshness.
@@ -353,7 +431,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. Accepted resume, full mission execution and PX4 firmware remain open. |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. Accepted resume and full mission execution remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | COMMAND_INT, remote command cancellation and command-specific state checks | Deferred under #7 |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |

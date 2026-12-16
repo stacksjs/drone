@@ -1,5 +1,5 @@
 import type { Vector3 } from '../types'
-import { syntheticSurveyLane } from './arducopter-survey'
+import { syntheticSurveyLane } from './synthetic-survey'
 
 /** Observe distinct position frames on the fixed synthetic survey.
  * Each metre requires an actual sample. Never fill gaps by interpolation. */

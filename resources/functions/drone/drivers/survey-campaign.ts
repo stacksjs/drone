@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { stationSpacing, type SurveyTiming } from '../mapping/stations'
 import assert from 'node:assert/strict'
 import type { Vector3 } from '../types'
-import { syntheticFarmPlan, syntheticSurveyPair } from './arducopter-survey'
+import { syntheticFarmPlan, syntheticSurveyPair } from './synthetic-survey'
 import { observeSurveyPass } from './survey-pass'
 import { replaySurveyCamera } from './survey-replay'
 

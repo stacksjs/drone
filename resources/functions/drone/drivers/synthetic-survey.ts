@@ -1,4 +1,5 @@
 import type { MissionWaypoint } from './messages'
+import type { AutopilotDriverId } from './profiles'
 import { exampleAgricultureConfig } from '../agriculture/fixtures'
 import { createAgriculturePlan } from '../agriculture/planner'
 import { geodeticToNed, nedToGeodetic } from '../estimation/frames'
@@ -28,40 +29,42 @@ export function syntheticFarmPlan() {
   return createAgriculturePlan(config)
 }
 
-function expectedSurvey() {
+function expectedSurvey(driver: AutopilotDriverId) {
+  if (driver !== 'ardupilot' && driver !== 'px4') throw new TypeError('Unknown survey driver')
   const plan = syntheticFarmPlan()
   const { config, lanes } = plan.survey
   const endpoints = lanes.flatMap(lane => [lane.fromM, lane.toM])
-  if (endpoints.length + 1 > driverProtocolLimits.missionItems) throw new RangeError('Survey exceeds mission capacity')
-  // Row zero is firmware home in MSL. Never use ellipsoid height for this field.
-  const home = normalizeWaypoint({ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1,
-    altitudeM: 10, acceptanceRadiusM: 0, yawDeg: 0 })
+  const offset = driver === 'ardupilot' ? 1 : 0
+  if (endpoints.length + offset > driverProtocolLimits.missionItems) throw new RangeError('Survey exceeds mission capacity')
   const items = endpoints.map(position => {
     const { latitudeDeg, longitudeDeg } = nedToGeodetic(position, config.origin)
     return normalizeWaypoint({ command: 16, frame: 6, latitudeDeg, longitudeDeg,
       altitudeM: -position[2], acceptanceRadiusM: 0, yawDeg: 0 })
   })
-  return { plan, endpoints, items: [home, ...items] }
+  // Only ArduCopter reserves a firmware home row in MSL. PX4 would fly it as a waypoint.
+  if (offset) items.unshift(normalizeWaypoint({ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1,
+    altitudeM: 10, acceptanceRadiusM: 0, yawDeg: 0 }))
+  return { plan, endpoints, items, offset }
 }
 
-export function syntheticSurveyItems() { return expectedSurvey().items }
+export function syntheticSurveyItems(driver: AutopilotDriverId) { return expectedSurvey(driver).items }
 
 /** Independently rebuild the expected rows so a mutation of the upload cannot bless the return. */
-export function verifySyntheticSurvey(rows: readonly Required<MissionWaypoint>[]) {
-  const { plan, endpoints, items } = expectedSurvey()
+export function verifySyntheticSurvey(driver: AutopilotDriverId, rows: readonly Required<MissionWaypoint>[]) {
+  const { plan, endpoints, items, offset } = expectedSurvey(driver)
   const { config, lanes, areaM2, estimatedPhotos } = plan.survey
   if (rows.length !== items.length) throw new Error('Survey item count mismatch')
   const home = rows[0]
-  if (!home || home.command !== 16 || home.frame !== 5 || !(Math.abs(home.latitudeDeg - 1) < 0.0001
-    && Math.abs(home.longitudeDeg - 1) < 0.0001 && Math.abs(home.altitudeM - 10) < 2)) throw new Error('Survey home mismatch')
+  if (offset && (!home || home.command !== 16 || home.frame !== 5 || !(Math.abs(home.latitudeDeg - 1) < 0.0001
+    && Math.abs(home.longitudeDeg - 1) < 0.0001 && Math.abs(home.altitudeM - 10) < 2))) throw new Error('Survey home mismatch')
   let maxHorizontalErrorM = 0
-  for (let i = 1; i < items.length; i++) {
+  for (let i = offset; i < items.length; i++) {
     const actual = rows[i], expected = items[i]!
     if (!actual || (Object.keys(expected) as (keyof MissionWaypoint)[]).some(key => actual[key] !== expected[key]))
       throw new Error('Survey waypoint mismatch at row ' + i)
     const [north, east] = geodeticToNed({ latitudeDeg: actual.latitudeDeg, longitudeDeg: actual.longitudeDeg,
       ellipsoidHeightM: config.origin.ellipsoidHeightM + actual.altitudeM }, config.origin)
-    const endpoint = endpoints[i - 1]!
+    const endpoint = endpoints[i - offset]!
     maxHorizontalErrorM = Math.max(maxHorizontalErrorM, Math.hypot(north - endpoint[0], east - endpoint[1]))
   }
   // At this synthetic origin half a 1e-7 degree step on both axes is under 8 mm.

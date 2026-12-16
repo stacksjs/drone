@@ -3,7 +3,7 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import { nedToGeodetic } from '../estimation/frames'
 import { nearestView } from '../mapping/nearest-view'
 import { volumeBounds } from '../volumes/geometry'
-import { syntheticFarmPlan } from './arducopter-survey'
+import { syntheticFarmPlan } from './synthetic-survey'
 
 interface Gap { parcel: string, south: number, west: number, north: number, east: number }
 

@@ -1,7 +1,6 @@
 import type { Socket } from 'node:net'
 import { createConnection } from 'node:net'
 import type { AutopilotAdapter, AutopilotSessionOptions } from './drivers/session'
-import { createCadenceWindow } from './drivers/cadence'
 import { createAutopilotSession } from './drivers/session'
 import { createMavlinkSigning } from './drivers/signing'
 import { createMavlinkStreamDecoder } from './mavlink'
@@ -18,15 +17,12 @@ export interface TcpTransportSnapshot {
 }
 export interface TcpAdapter extends AutopilotAdapter {
   transportSnapshot(): TcpTransportSnapshot
-  startTelemetryWindow(): void
-  telemetryWindow(): ReturnType<ReturnType<typeof createCadenceWindow>['snapshot']>
 }
 
 /** One explicit loopback connection. Reconnect by creating a new adapter and reconciling state. */
 export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter> {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new RangeError('Invalid TCP port')
   const signing = options.signing ? createMavlinkSigning(options.signing) : undefined
-  let cadence = createCadenceWindow(performance.now())
   const decoder = createMavlinkStreamDecoder(signing)
   let socket: Socket | undefined, connected = false, closed = false, failed = false, blocked = false, matchedHeartbeat = false
   let timer: ReturnType<typeof setInterval> | undefined
@@ -84,7 +80,6 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
           if (session.protocol.faulted) { fail(); return }
           if (!admitted) continue
           if (frame.id === 0) matchedHeartbeat = true
-          cadence.receive(frame.id, performance.now())
         }
       }
     }
@@ -120,8 +115,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   return {
     kind: session.kind, driver: session.driver, read: session.read, protocol: session.protocol, localPort: transport.localPort!,
     send: session.send, primeOffboard: session.primeOffboard,
-    startTelemetryWindow() { cadence = createCadenceWindow(performance.now()) },
-    telemetryWindow() { return cadence.snapshot(performance.now()) },
+    startTelemetryWindow: session.startTelemetryWindow, telemetryWindow: session.telemetryWindow,
     transportSnapshot() {
       return { state: closed ? 'closed' : failed ? 'failed' : 'connected', backpressured: blocked,
         pendingCallbackBytes: queuedBytes, runtimeWritableBytes: transport.writableLength,

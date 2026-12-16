@@ -35,7 +35,7 @@ companion application and simulator, not a native board autopilot.
 - An optional visual guard that holds metric follow logic on lost, unconfirmed, stale or changed visual selection.
 - Explicit ArduPilot and PX4 quadcopter drivers for a limited telemetry/local-SITL setpoint contract.
 - Shared acknowledged command/parameter/waypoint transactions and optional strict MAVLink 2 signing.
-  Scripted UDP conformance passes; firmware SITL, transports and sub-services remain open in [#7](https://github.com/stacksjs/drone/issues/7).
+  [Disarmed PX4 UDP and ArduCopter TCP survey transfers](../driver-protocols.md) pass. Resume, transports and sub-services remain open in [#7](https://github.com/stacksjs/drone/issues/7).
 - PX4 Offboard preparation with a rate-checked zero-velocity stream. Both hardware drivers remain receive-only.
 
 - Range-backed avoidance, terrain-clearance, RTL and selected-site landing through owned physics,

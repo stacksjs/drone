@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArduPilotDriver } from '../resources/functions/drone/drivers'
-import { syntheticSurveyItems, syntheticSurveyLane, syntheticSurveyPair, verifySyntheticSurvey } from '../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticSurveyItems, syntheticSurveyLane, syntheticSurveyPair, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
 import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-pass'
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
@@ -175,11 +175,11 @@ async function run() {
       await assert.rejects(p.resumeMission(1), (e: unknown) => e instanceof DriverProtocolError
         && e.code === 'rejected' && e.message === 'COMMAND_ACK rejected command 193, result 4')
       assert.equal(adapter.read()?.armed, false)
-      const survey = syntheticSurveyItems()
+      const survey = syntheticSurveyItems('ardupilot')
       const accepted = await p.uploadMission(survey)
       assert.deepEqual(accepted, { count: survey.length, accepted: true })
       const returned = await p.downloadMission()
-      const surveyTransfer = { ...verifySyntheticSurvey(returned), accepted, returned }
+      const surveyTransfer = { ...verifySyntheticSurvey('ardupilot', returned), accepted, returned }
       assert.equal(adapter.read()?.armed, false)
       // Freeze the simulator with its socket open. No FIN, RST or final command should be needed.
       process.kill(sim.pid, 'SIGSTOP')

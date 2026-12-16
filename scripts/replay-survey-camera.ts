@@ -7,7 +7,7 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { replaySurveyCamera } from '../resources/functions/drone/drivers/survey-replay'
 import { mapSurveyReplay } from '../resources/functions/drone/drivers/survey-map'
-import { syntheticSurveyLane } from '../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticSurveyLane } from '../resources/functions/drone/drivers/synthetic-survey'
 
 function singleLane(source: string) {
   const run = JSON.parse(source)

@@ -98,6 +98,26 @@ currently targets a separate neutral-output Pico 2 bench board. The DJI options 
 flight firmware. Supported models expose [vendor SDK interfaces](https://developer.dji.com/mobile-sdk/)
 for companion applications.
 
+### What fits on the Pixhawk 6C
+
+The [PX4 v1.18.0 release](https://github.com/PX4/PX4-Autopilot/releases/tag/v1.18.0)
+includes `px4_fmu-v6c_default.px4`. The downloaded package matched the
+published SHA-256 `540af208d5ef19f0cd3531a79ec4ee2bf6eb1b2dd570a46ae3fd1fdf7069f0fa`.
+The [6C target](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/firmware.prototype)
+and package both identify board 56. The decompressed image contains
+the [4019_x500_v2 profile name](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/ROMFS/px4fmu_common/init.d/airframes/4019_x500_v2).
+It occupies 1,920,208 of 1,966,080 bytes, leaving 45,872 bytes under the
+image limit. This measures firmware size only. Keep Linux, Bun, imagery
+and the Stacks app on the companion.
+
+The [disarmed transfer test](driver-protocols.md#disarmed-px4-survey-transfer)
+used a Linux simulator built from the same source revision. Its generic
+quadrotor model differs from the X500. No board was flashed. A real
+installation still needs a board identity check, boot, Pi serial timing,
+power measurements and independent RC checks under [#112](https://github.com/stacksjs/drone/issues/112).
+
+### Radio and battery selection
+
 Choose a legal telemetry frequency locally. The manufacturer offers 433 and 915 MHz; its regional
 labels are a starting point, not permission to use that band in every country. RC control is a separate link.
 The kit supports 4S batteries. Manufacturer guidance is **4S 3,000-5,000 mAh, 20C or higher, XT60**.

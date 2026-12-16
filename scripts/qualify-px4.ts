@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs'
+import { createPx4Driver } from '../resources/functions/drone/drivers'
+import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
+import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
+import { decide, defaultLimits } from '../resources/functions/drone/safety'
+
+// Run inside a disposable Linux container with the trusted SIH build mounted read-only.
+const revision = '935addf1d6bec6e955b155494a52e7eb4b750eb3'
+const binary = '/sitl/bin/px4'
+const sitlPort = 14580
+assert.equal(process.platform, 'linux')
+assert.equal(process.argv.length, 2)
+assert(process.getuid?.() !== 0)
+assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
+const image = readFileSync(binary)
+assert(image.includes(Buffer.from(revision)), 'Expected the PX4 v1.18.0 source revision')
+const firmware = createHash('sha256').update(image).digest('hex')
+
+function ownsPort(pid: number) {
+  const port = ':' + sitlPort.toString(16).toUpperCase()
+  const rows = readFileSync('/proc/net/udp', 'utf8').trim().split('\n').map(row => row.trim().split(/\s+/))
+    .filter(row => row[1]?.endsWith(port))
+  if (rows.length !== 1 || readlinkSync('/proc/' + pid + '/exe') !== binary) return false
+  const dir = '/proc/' + pid + '/fd'
+  return readdirSync(dir).some(fd => {
+    try { return readlinkSync(dir + '/' + fd) === 'socket:[' + rows[0]![9] + ']' }
+    catch { return false }
+  })
+}
+
+async function until(check: () => boolean, ms: number, reason: string) {
+  const deadline = performance.now() + ms
+  while (!check()) {
+    if (performance.now() >= deadline) throw new Error(reason)
+    await Bun.sleep(25)
+  }
+}
+
+async function refusal(request: Promise<unknown>, command: number, result: number) {
+  await assert.rejects(request, (e: unknown) => e instanceof DriverProtocolError && e.code === 'rejected'
+    && e.message === 'COMMAND_ACK rejected command ' + command + ', result ' + result)
+  return { command, result }
+}
+
+async function run(cwd: string) {
+  const adapter = await createPx4Driver({ kind: 'sitl', listenPort: 14540, sitlPort })
+  try {
+    const sim = Bun.spawn([binary, '-d', '/sitl/etc'], {
+      cwd, env: { HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
+        PX4_HOME_LAT: '1', PX4_HOME_LON: '1', PX4_HOME_ALT: '10' },
+      stdout: 2, stderr: 'inherit',
+    })
+    try {
+      const p = adapter.protocol
+      await until(() => Number.isFinite(p.snapshot().lastHeartbeatAtMs), 15000, 'No PX4 heartbeat')
+      function disarmed() {
+        assert(ownsPort(sim.pid), 'Only the isolated PX4 process may own the simulator port')
+        assert.equal(adapter.read()?.armed, false)
+        assert.notEqual(adapter.read()?.mode, 'guided')
+        assert(!p.faulted)
+      }
+      disarmed()
+      const version = await p.discover()
+      assert.equal(version.flightSoftwareVersion, 0x011200FF)
+      assert(version.missionInt && !version.physicalCommands && version.parameterEncoding === 'bytewise')
+      const airframe = await p.readParameter('SYS_AUTOSTART')
+      assert(airframe.type === 6 && airframe.value === 10040)
+      for (const [id, expected] of [['SIH_LOC_LAT0', 1], ['SIH_LOC_LON0', 1], ['SIH_LOC_H0', 10]] as const)
+        assert.equal((await p.readParameter(id)).value, expected)
+      const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
+      const heartbeatRate = await refusal(p.setMessageRate(0, 2), 511, 4)
+      await until(() => {
+        const sample = adapter.read()
+        return !!sample && sample.batteryPercent >= 0 && performance.now() - sample.receivedAtMs <= defaultLimits.maxTelemetryAgeMs
+      }, 15000, 'Missing fresh simulated telemetry')
+      function measure() {
+        const cadence = adapter.telemetryWindow()
+        assert(cadence.elapsedMs >= 10000)
+        const streams = [cadence.heartbeat, cadence.localPosition, cadence.systemStatus]
+        for (const s of streams) assert(s.frames > 1 && s.maxGapMs <= driverProtocolLimits.heartbeatMs)
+        return { cadence, withinFreshnessBudget: streams.every(s => s.maxGapMs <= defaultLimits.maxTelemetryAgeMs) }
+      }
+      async function local(args: string[]) {
+        const command = Bun.spawn(args, { cwd, stdout: 'pipe', stderr: 'inherit' })
+        const text = await new Response(command.stdout).text()
+        assert.equal(await command.exited, 0, text)
+        return text
+      }
+      async function observe() {
+        const text = await local(['/sitl/bin/px4-listener', 'offboard_control_mode'])
+        const match = /timestamp: (\d+) \(([\d.]+) seconds ago\)/.exec(text)
+        assert(match && Number(match[2]) < 0.5, text)
+        assert.deepEqual(text.match(/\w+: True/g), ['velocity: True'])
+        return { velocity: true, timestampUs: Number(match[1]), ageSeconds: Number(match[2]) }
+      }
+      adapter.startTelemetryWindow()
+      await Bun.sleep(10000)
+      const baseline = measure()
+      disarmed()
+      // The remote rate command was refused. Exercise a separate PX4-local configuration explicitly.
+      await local(['/sitl/bin/px4-mavlink', 'stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'])
+      await Bun.sleep(1000)
+      adapter.startTelemetryWindow()
+      const observations = []
+      for (let i = 0; i < 50; i++) {
+        assert.equal(adapter.read()?.armed, false)
+        const prime = adapter.primeOffboard()
+        if (i > 10) assert(prime.ready, prime.reason)
+        await Bun.sleep(200)
+        if (i === 20 || i === 49) observations.push(await observe())
+      }
+      const configured = measure()
+      assert(configured.withinFreshnessBudget, JSON.stringify(configured))
+      assert(observations[1]!.timestampUs > observations[0]!.timestampUs)
+      disarmed()
+      const before = await p.readParameter('SIH_WIND_N')
+      assert(before.type === 9 && before.value === 0)
+      const changed = await p.writeParameter(before.id, 0.25, before.type)
+      assert.equal(changed.value, 0.25)
+      const restored = await p.writeParameter(before.id, before.value, before.type)
+      assert.equal(restored.value, before.value)
+      disarmed()
+      const accepted = await p.uploadMission(syntheticSurveyItems('px4'))
+      assert.deepEqual(accepted, { count: 48, accepted: true })
+      const returned = await p.downloadMission()
+      const surveyTransfer = { ...verifySyntheticSurvey('px4', returned), accepted, returned }
+      const resume = await refusal(p.resumeMission(1), 224, 3)
+      disarmed()
+      process.kill(sim.pid, 'SIGSTOP')
+      await until(() => p.faulted, 3000, 'Heartbeat did not expire')
+      const lastHeartbeatAgeMs = performance.now() - p.snapshot().lastHeartbeatAtMs
+      assert(lastHeartbeatAgeMs > driverProtocolLimits.heartbeatMs)
+      assert.equal(p.snapshot().fault, 'Autopilot heartbeat expired')
+      assert.equal(adapter.read()?.positionHealthy, false)
+      const decision = decide({ nowMs: performance.now(), enabled: true, telemetry: adapter.read(), targetId: 'fixture',
+        behavior: { name: 'unreachable', velocity: () => { throw new Error('Behavior called after loss') } } })
+      assert.equal(decision.kind, 'release')
+      await assert.rejects(p.readParameter(before.id), (e: unknown) => e instanceof DriverProtocolError && e.code === 'transport-lost')
+      return { evidence: 'disarmed-px4-sih-udp', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion,
+        airframe, rates, heartbeatRate, baseline, configured, observations, before, changed, restored, surveyTransfer, resume,
+        silence: { lastHeartbeatAgeMs, fault: p.snapshot().fault, decision }, flightValidated: false, hardwareValidated: false }
+    }
+    finally { sim.kill('SIGKILL'); await sim.exited }
+  }
+  finally { adapter.close() }
+}
+
+const cwd = mkdtempSync('/tmp/px4-')
+try { console.log(JSON.stringify(await run(cwd), null, 2)) }
+finally { rmSync(cwd, { recursive: true, force: true }) }

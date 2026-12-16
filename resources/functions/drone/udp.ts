@@ -42,6 +42,7 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
   return {
     kind: session.kind, driver: session.driver, read: session.read, protocol: session.protocol, localPort: socket.address().port,
     send: session.send, primeOffboard: session.primeOffboard,
+    startTelemetryWindow: session.startTelemetryWindow, telemetryWindow: session.telemetryWindow,
     close() { if (!closed) { closed = true; clearInterval(timer); session.close(); socket.close() } },
   }
 }

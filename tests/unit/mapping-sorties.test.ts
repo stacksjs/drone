@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
-import { syntheticFarmPlan } from '../../resources/functions/drone/drivers/arducopter-survey'
+import { syntheticFarmPlan } from '../../resources/functions/drone/drivers/synthetic-survey'
 
 test('native farm campaign retains all 24 lanes and flags unsupported simulation before execution', async () => {
   const result = await command(['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json']).withTimeout(60000)
