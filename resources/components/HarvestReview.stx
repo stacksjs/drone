@@ -128,7 +128,8 @@ async function openFiles(event: Event) {
           <div class="min-w-0 text-sm" data-harvest-detail aria-live="polite">
             <h4 class="font-semibold text-lg">{{ map()?.focus.id }} · {{ map()?.focus.status }}</h4>
             <p class="mt-2 font-mono text-neutral-300 text-xs">{{ map()?.bounds }} (m)</p>
-            <p class="mt-4">Original decision {{ map()?.decision }} · {{ map()?.reviewed ?? 'No review' }}</p>
+            <p class="mt-4">Moisture {{ map()?.moisture }} · Range {{ map()?.range }}</p>
+            <p class="mt-1">Original decision {{ map()?.decision }} · {{ map()?.reviewed ?? 'No review' }}</p>
             <p class="text-amber-200">{{ map()?.reasons }}</p>
             <h5 class="mt-5 font-semibold">Original samples · White circles</h5>
             <p :if="!map()?.original.length" class="mt-2">No original samples</p>

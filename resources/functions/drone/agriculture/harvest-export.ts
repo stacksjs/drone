@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint, utmRectangle } from '../mapping/utm'
+import { harvestMoisture } from './harvest'
 import type { compareHarvestVisits, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
@@ -25,6 +26,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
     const areaM2 = (zone.eastMm - zone.westMm) * (zone.northMm - zone.southMm) / 1e6
     layers.push({ ...feature, properties: {
       ...key, areaM2, asOfUtc: report.asOfUtc, decision: zone.decision, reasons: zone.reasons.join(','),
+      moistureBand: harvestMoisture(zone), minBp: report.standard.minBp, maxBp: report.standard.maxBp,
       sites: zone.samples.length, reviewedUtc: zone.review?.reviewedUtc ?? null, harvestAuthorized: false,
       check: actual?.check ?? null, disposition: actual?.outcome?.disposition ?? null,
       change: history?.repeat.zones[i]?.change,

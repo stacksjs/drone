@@ -109,6 +109,16 @@ function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard']
   return { ...zone, bands: [...bands], reasons, moisture: candidate === 'ready' ? 'within' : candidate === 'hold' ? 'outside' : 'unknown', decision: reasons.length ? 'unknown' : candidate }
 }
 
+/** Give direction only when the site and time checks support a single moisture band. */
+export function harvestMoisture(zone: ReturnType<typeof classify>) {
+  if (zone.moisture === 'within') return 'within'
+  if (zone.moisture === 'outside' && zone.bands.length === 1) {
+    const band = zone.bands[0]
+    if (band === 'above' || band === 'below') return band
+  }
+  return 'unknown'
+}
+
 function prediction(decision: string) {
   return decision === 'ready' ? 'flagged' : decision === 'hold' ? 'clear' : 'unknown'
 }

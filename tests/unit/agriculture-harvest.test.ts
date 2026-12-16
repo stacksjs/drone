@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { compareHarvestVisits, harvestAssessment, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
+import { compareHarvestVisits, harvestAssessment, harvestMoisture, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
@@ -28,6 +28,16 @@ test('review every declared zone and retain source measurements even when the gr
   expect((await reviewHarvest(plan, samples, asOf)).zones.every(z => z.decision === 'unknown')).toBe(true)
   expect((await reviewHarvest(plan, samples, asOf, review.replace(',ready', ',hold'))).zones[0]!.reasons).toEqual(['review-disagreement'])
   expect((await reviewHarvest(plan, samples, asOf, review.replace(',ready', ',defer'))).zones[0]!.reasons).toEqual(['deferred'])
+})
+
+test('map moisture direction independently of grower agreement and withhold unsupported bands', async () => {
+  const below = (await withSamples(samples.replace('6700', '6100').replace('6800', '6400'))).zones[0]!
+  expect(below.decision).toBe('unknown')
+  expect(harvestMoisture(below)).toBe('below')
+  const stale = await reviewHarvest(plan, samples, '2026-09-02T15:00:01Z')
+  expect(harvestMoisture(stale.zones[0]!)).toBe('unknown')
+  expect(harvestMoisture((await withSamples(samples.replace('6700', '6549'))).zones[0]!)).toBe('unknown')
+  expect(harvestMoisture((await withSamples(samples.replace(/^s2,.*\n/m, ''))).zones[0]!)).toBe('unknown')
 })
 
 test('require the entire error interval inside the agreed band and every site within the age limit', async () => {
@@ -150,6 +160,8 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
     const zones = JSON.parse(file('zones.geojson')).features
     const blind = JSON.parse(file('blind/locations.geojson')).features
     expect(zones).toHaveLength(4)
+    expect(zones.map((z: { properties: { moistureBand: string } }) => z.properties.moistureBand)).toEqual(['within', 'above', 'unknown', 'unknown'])
+    expect(zones[0].properties).toMatchObject({ minBp: 6500, maxBp: 6900 })
     for (const [i, zone] of zones.entries()) {
       expect(zone.properties.areaM2).toBe(2500)
       expect(zone.geometry.coordinates[0][0]).toEqual(zone.geometry.coordinates[0].at(-1))
@@ -158,7 +170,7 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
     expect(zones[0].geometry.coordinates[0][0]).toEqual([-117, 37.046222476])
     expect(zones[2].properties).toMatchObject({ decision: 'unknown', reasons: 'conflicting-samples', disposition: 'harvested' })
     expect(zones[3].properties.sites).toBe(0)
-    expect(file('blind/locations.geojson')).not.toMatch(/ready|held|harvested|decision|reviewed|grower|sites|reason|valueBp/)
+    expect(file('blind/locations.geojson')).not.toMatch(/ready|held|harvested|decision|reviewed|grower|sites|reason|valueBp|moisture|minBp|maxBp/)
     expect(file('blind/checks.csv')).toBe(scoutingWorksheet(assessment.survey).csv)
     const sites = JSON.parse(file('sites.geojson')).features
     expect(sites[0].properties).toMatchObject({ sample: 's1', role: 'original', valueBp: 6700, collectedUtc: '2026-09-02T09:00:00Z' })

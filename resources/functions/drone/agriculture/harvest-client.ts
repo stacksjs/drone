@@ -1,4 +1,4 @@
-import { harvestAssessment, harvestByteLimit } from './harvest'
+import { harvestAssessment, harvestByteLimit, harvestMoisture } from './harvest'
 
 const names = ['plan.csv', 'samples.csv', 'review.csv', 'independent.csv', 'outcomes.csv']
 
@@ -82,6 +82,7 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
     original: locations(selected.samples), independent: locations(reference?.samples ?? []),
     reasons: selected.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
     referenceReasons: reference?.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
+    moisture: harvestMoisture(selected), range: report.standard.minBp / 100 + '% to ' + report.standard.maxBp / 100 + '%',
     decision: selected.decision, reviewed: selected.review?.reviewedUtc, outcome: reference?.outcome,
     disagreements: plots.filter(p => p.status === 'False ready' || p.status === 'Missed ready').length,
     unknown: plots.filter(p => p.status === 'Unknown').length,

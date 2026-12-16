@@ -833,7 +833,11 @@ failure. The compiled `drone farming:harvest` accepts the same arguments.
 Add `--field` to publish an exclusive private directory. Open copies of
 `zones.geojson` and `sites.geojson` together in an offline GIS. Label the
 zones by `sample`, style by `decision` and read `reasons` for missing,
-stale, conflicting or unreviewed evidence. Filter sites by `role` and
+stale, conflicting or unreviewed evidence. For a separate view, style by
+`moistureBand` (within, above, below or unknown). Divide `minBp` and `maxBp`
+by 100 for percentages. A band requires enough recent, consistent samples
+including their uncertainty. A missing grower review leaves the decision
+unknown even when the moisture band is clear. Filter sites by `role` and
 check the sample date, moisture and error bound in the point properties.
 The GeoJSON export interpolates UTM rectangle edges at most 50 m apart.
 It rejects date-line crossings, edges over 100 km and more than 262,144
@@ -892,6 +896,50 @@ Rehearse the comparison using the deliberately disagreeing synthetic checks.
 This produces one false ready and one missed ready. Of the unknown zones,
 one was ready on independent inspection and one remained unchecked. Keep
 these gaps in the trial report even when the comparison command succeeds.
+
+### Replay Minnesota combine measurements
+
+This retrospective benchmark uses the University of Minnesota Precision
+Agriculture Center's [Gartner corn monitor data](https://kwstat.github.io/agridat/reference/gartner.corn.html)
+via agridat and [Rdatasets](https://vincentarelbundock.github.io/Rdatasets/).
+The source and adapted data are [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+Keep that attribution, licence and the changes below with redistributed data.
+The measurements were collected **during** harvest on November 5, 2011.
+They cannot validate pre-harvest predictions or represent independent farm
+decisions. No review or harvest outcome is inferred.
+
+Run from the project root with Bun, Buddy and the PROJ command line tools
+(tested with PROJ 9.6.0). The script verifies both file digests before use.
+
+```sh
+trial=$(mktemp -d)
+curl -fL https://vincentarelbundock.github.io/Rdatasets/csv/agridat/gartner.corn.csv -o "$trial/corn.csv"
+awk -F, 'NR>1{print $2,$3}' "$trial/corn.csv" |
+  LC_ALL=C proj -f '%.3f' +proj=utm +zone=15 +datum=WGS84 > "$trial/utm.tsv"
+bun scripts/benchmark-gartner.ts "$trial/corn.csv" "$trial/utm.tsv" "$trial/run"
+```
+
+The script assumes WGS84 and uses the documented start of 12:38:03 Central
+daylight time plus elapsed seconds. It groups projected points into 135
+rectangles of 50 m by 50 m covering the bounding box, including places
+outside the crop. Test assumptions are a 1 m position bound per axis,
+0.2 percentage points of moisture error, three sites, five hours of freshness
+and a 15% to 17% comparison range. These values exercise the code only.
+They do not model combine lag, swath width, calibration or a grower's target.
+
+Of 4,949 rows, five had no grain flow, two regressed in time, 350 touched
+zone boundaries within the assumed error and 21 had overlapping position
+boxes. Both members of each overlapping pair are excluded. The remaining
+4,571 readings produced 18 zones within range, one above, none below and
+116 unknown. The benchmark checks each zone against independent sample
+extrema and every exported site against the source coordinates within
+0.00000001 degrees. That tolerance measures conversion agreement only.
+All 135 decisions remain unknown. The script expects Buddy exit 2.
+
+For a phone replay select only `plan.csv` and `samples.csv` from
+`$trial/run/field` with cutoff `2011-11-05T22:10:42Z`. Compare cell-2
+(within), cell-128 (above) and cell-1 (unknown) with the missing review.
+Keep this historical exercise separate from a blind grower trial.
 
 ### Review a visit on a phone
 
