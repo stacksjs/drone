@@ -1,3 +1,4 @@
+import { defaultPrices, priceSeasons } from './demo-costs'
 import seed from './demo-seed.json'
 
 const green = '#92d5a7', yellow = '#ffd178', grey = '#aec0bf', dark = '#387668', blue = '#8fd6f4'
@@ -12,29 +13,42 @@ function raster(grid: number[], width: number, colors: string[]) {
     (360 - height * size) / 2 + Math.floor(i / width) * size, size, size, colors[value]!))
 }
 
-const { survey, roots, harvest, pests, herd, fence, water, costs } = seed
+const { survey, roots, harvest, pests, herd, fence, water } = seed
 const names: Record<string, string> = { one: 'One drone', two: 'Two drones', service: 'Service' }
 const money = (value: number) => '$' + (value / 100).toFixed(2)
 
-export const seasons = costs.map((season) => {
-  const { options, hectares, price, life, ceiling, cashCeiling } = season
-  const cheapest = options.reduce((a, b) => a.perHa < b.perHa ? a : b)
-  const single = options.find(o => o.name === 'one')!
-  const service = options.find(o => o.name === 'service')!
-  const difference = single.first - service.first
-  const cash = difference === 0 ? 'matches the service' : 'costs ' + money(Math.abs(difference)) + (difference > 0 ? ' more' : ' less') + ' than service'
-  return {
-    hectares, tab: 'Costs', title: 'Does ownership pay off?', metric: money(cheapest.perHa) + ' per accepted ha',
-    detail: names[cheapest.name] + ' costs least at ' + hectares + ' ha per season with a ' + money(price) + ' drone spread over ' + life
-      + ' seasons. One drone needs ' + single.retries + (single.retries === 1 ? ' retry.' : ' retries.'),
-    action: 'In year one, buying one drone ' + cash + '. To match service, spend at most ' + money(cashCeiling)
-      + ' upfront or ' + money(ceiling) + ' spread over ' + life + ' seasons.',
-    legend: 'USD per accepted hectare / repeated 10 ha jobs with the same costs and retries',
-    tiles: options.map((o, i) => tile(30, 42 + i * 98, 540 * o.perHa / Math.max(...options.map(c => c.perHa)), 80,
-      o === cheapest ? green : grey, names[o.name] + '   ' + money(o.perHa))),
+export function compareQuotes(equipment: string, common: string, contractor: string) {
+  const scenarios = priceSeasons(equipment, common, contractor)
+  if (!scenarios) return null
+  const threshold = (key: 'first' | 'total') => {
+    const first = scenarios.find(({ options }) => options.find(o => o.name === 'one')![key] < options.find(o => o.name === 'service')![key])
+    return first ? 'after ' + first.jobs + (first.jobs === 1 ? ' visit' : ' visits') : 'never within 7 visits'
   }
-})
-
+  const savings = 'One drone beats service on annualized cost ' + threshold('total') + ' and on first-season cash ' + threshold('first') + '.'
+  return scenarios.map(({ options, hectares, price, shared, life, ceiling, cashCeiling, jobs }) => {
+    const cheapest = options.reduce((a, b) => a.total < b.total ? a : b)
+    const winners = options.filter(o => o.total === cheapest.total).map(o => names[o.name])
+    const single = options.find(o => o.name === 'one')!
+    const service = options.find(o => o.name === 'service')!
+    const difference = single.first - service.first
+    const cash = difference === 0 ? 'matches the service' : 'costs ' + money(Math.abs(difference)) + (difference > 0 ? ' more' : ' less') + ' than service'
+    const budget = ceiling === null
+      ? 'Even a free aircraft would exceed the service cost over ' + life + ' seasons.'
+      : 'After shared costs, spend at most ' + money(ceiling) + ' on the aircraft over ' + life + ' seasons. '
+        + (cashCeiling === null ? 'Even a free aircraft costs more in year one.' : 'The year-one limit is ' + money(cashCeiling) + '.')
+    return {
+      hectares, savings, tab: 'Costs', title: 'Does ownership pay off?', metric: money(cheapest.perHa) + ' per accepted ha',
+      detail: winners.join(' and ') + (winners.length === 1 ? ' costs least' : ' tie') + ' over ' + jobs + (jobs === 1 ? ' visit' : ' visits')
+        + ' of 10 ha each. Equipment lasts ' + life + ' seasons at ' + money(price) + ' per drone plus ' + money(shared)
+        + ' shared. One drone needs ' + single.retries + (single.retries === 1 ? ' retry.' : ' retries.'),
+      action: 'In year one, buying one drone ' + cash + '. ' + budget,
+      legend: 'USD per accepted hectare / repeated 10 ha jobs with the same costs and retries',
+      tiles: options.map((o, i) => tile(30, 56 + i * 109, 540 * o.perHa / Math.max(...options.map(c => c.perHa)), 50,
+        o.total === cheapest.total ? green : grey, names[o.name] + '   ' + money(o.perHa))),
+    }
+  })
+}
+export const seasons = compareQuotes(defaultPrices[0]!, defaultPrices[1]!, defaultPrices[2]!)!
 export const chapters = [
   {
     tab: 'Mapping', title: 'How do we cover a field?', metric: survey.estimatedPhotos + ' photos planned',

@@ -65,8 +65,9 @@ fixtures and do not represent a single field or measured performance.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
 7. In **Dry run**, find the exclusion. A separate inert-water simulation released zero litres.
-8. In **Costs**, select 10, 20, 40, 50 or 60 hectares. Selection pauses playback.
-   **Restart tour** restores 10 ha. Each step adds identical 10 ha jobs from
+8. In **Costs**, choose 10 to 70 hectares in steps of 10. Selecting a workload
+   or focusing a price field pauses playback. **Restart tour** restores 10 ha
+   and the example prices. Each step adds identical 10 ha jobs from
    `examples/farming-costs.csv`, including travel, labour and one retry per
    single-drone job. Fixed costs and equipment purchases occur once in the ledger.
 
@@ -77,6 +78,20 @@ more cash that first season. At 50 ha that gap falls to $15 and at 60 ha the
 aircraft saves $212 in year one. The purchase ceilings compare one aircraft
 with service. They assume identical seasons and no financing. These synthetic
 figures do not establish real capacity, local prices or grower savings.
+
+To try a quote, enter the price of one fully equipped aircraft, the gear
+shared across the fleet and a contractor fee per 10 ha. Include tax and
+delivery. The same shared amount applies once to either fleet. The service
+adds $8 of staff time per job. Prices are USD with up to two decimal places.
+The comparison uses the same ledger calculation as `farming:costs`. Changes
+stay in the page. **Reset prices** keeps the selected workload.
+
+Try **60 ha** with **1016.86** per aircraft, **192.50** shared and **300**
+for service. One aircraft saves $102.64 in first-season cash. Add $110 for
+a new computer by changing the first field to **1126.86**. The same six
+visits now cost $7.36 more than service. Select **70 ha** to see the first
+cash saving. The text below the chart identifies the first workload with
+strict savings among the seven choices. Equal totals do not count as savings.
 
 For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review the
 numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.

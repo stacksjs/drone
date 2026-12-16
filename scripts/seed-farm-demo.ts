@@ -10,32 +10,6 @@ import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
 import { analyzePests } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
 
-// Repeat the same jobs with distinct work and attempt IDs. The option rows
-// (including capital and seasonal overhead) occur once per season.
-function season(ledger: string, jobs: number) {
-  const rows = ledger.trimEnd().split(/\r?\n/)
-  const work = rows.indexOf('work,quantity')
-  const attempts = rows.findIndex(row => row.startsWith('attempt,'))
-  assert(work > 1 && attempts > work)
-  const repeat = (records: string[], indexes: number[]) => Array.from({ length: jobs }, (_, i) =>
-    records.map(row => row.split(',').map((field, index) => indexes.includes(index) ? field + '-' + i : field).join(','))).flat()
-  const report = compareFarmCosts([...rows.slice(0, work + 1), ...repeat(rows.slice(work + 1, attempts), [0]),
-    rows[attempts]!, ...repeat(rows.slice(attempts + 1), [0, 2])].join('\n'))
-  assert(report.status === 'complete' && report.currency === 'USD' && report.task === 'mapping' && report.evidence === 'synthetic')
-  const limit = report.purchaseLimits.find(item => item.fleet === 'one' && item.reference === 'service')
-  assert(limit && limit.seasonalMaxEachCents !== null && limit.firstSeasonMaxEachCents !== null)
-  const fleet = report.results.find(item => item.name === 'one')
-  assert(fleet && fleet.aircraft === 1)
-  return {
-    hectares: report.requested / 10000, jobs, price: fleet.eachCents, life: fleet.seasons,
-    ceiling: limit.seasonalMaxEachCents, cashCeiling: limit.firstSeasonMaxEachCents,
-    options: report.results.map((c) => {
-      assert(c.centsPerAcceptedUnit !== null, 'Demo costs require accepted hectares')
-      return { name: c.name, perHa: c.centsPerAcceptedUnit, retries: c.retries, first: c.firstSeasonCents }
-    }),
-  }
-}
-
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
   const read = (path: string) => readFileSync('examples/' + path, 'utf8')
@@ -50,6 +24,8 @@ export async function seedFarmDemo() {
   const dry = simulateAerialApplication(JSON.parse(read('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
   const water = processApplication(dry)
   const ledger = read('farming-costs.csv')
+  const comparison = compareFarmCosts(ledger)
+  assert(comparison.status === 'complete' && comparison.currency === 'USD' && comparison.task === 'mapping' && comparison.evidence === 'synthetic')
   for (const source of [roots.evidence, harvest.source, pests.summary.source, herd.report.source, fence.report.source])
     assert.equal(source, 'synthetic')
   assert(!plan.physicalFlightEnabled && !harvest.harvestAuthorized && !moisture.prescriptionCreated && !pests.summary.treatmentAuthorized)
@@ -66,7 +42,7 @@ export async function seedFarmDemo() {
       sections: fence.report.segments.map(s => s.spans.map(p => ({ state: p.state, start: p.fromMm / 1000, end: p.toMm / 1000 }))) },
     water: { emitted: water.emittedAmount, unit: water.unit,
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
-    costs: [1, 2, 4, 5, 6].map(jobs => season(ledger, jobs)),
+    ledger,
   }
 }
 

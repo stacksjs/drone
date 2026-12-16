@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
-import { advanceDemo, chapters, duration, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
+import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
+import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { seedFarmDemo } from '../../scripts/seed-farm-demo'
 
 test('presentation matches all eight synthetic workflows with no discharge', async () => {
@@ -26,8 +28,10 @@ test('pause, scene repetition and tour completion preserve the chosen mode', () 
 })
 
 test('season changes repeat failed work but charge equipment and seasonal overhead once', () => {
-  expect(seed.costs.map(s => s.hectares)).toEqual([10, 20, 40, 50, 60])
-  for (const scenario of seed.costs) {
+  const scenarios = priceSeasons('1100', '0', '300')!
+  expect(defaultPrices).toEqual(['1100.00', '0.00', '300.00'])
+  expect(scenarios.map(s => s.hectares)).toEqual([10, 20, 30, 40, 50, 60, 70])
+  for (const scenario of scenarios) {
     const jobs = scenario.jobs
     const one = scenario.options.find(o => o.name === 'one')!
     const service = scenario.options.find(o => o.name === 'service')!
@@ -35,7 +39,32 @@ test('season changes repeat failed work but charge equipment and seasonal overhe
     expect(one.first).toBe(110000 + 5000 + jobs * 8100)
     expect(service.first).toBe(jobs * 30800)
     expect(scenario.cashCeiling).toBe(jobs * 22700 - 5000)
-    expect(scenario.ceiling).toBe(scenario.cashCeiling * 4)
+    expect(scenario.ceiling).toBe(scenario.cashCeiling! * 4)
     expect(scenario.hectares).toBe(10 * jobs)
+  }
+})
+
+test('shared prices apply once and an odd service cent survives the parcel split', () => {
+  const priced = priceSeasons('1016.86', '192.50', '300.01')!
+  for (const { jobs, options } of priced) {
+    const report = compareFarmCosts(demoLedger(jobs, 101686, 19250, 30001))
+    expect(report.evidence).toBe('synthetic')
+    expect(report.results.map(r => r.purchaseCents)).toEqual([120936, 222622, 0])
+    expect(options.map(o => o.first)).toEqual([120936 + 5000 + jobs * 8100, 222622 + 8000 + jobs * 4950, jobs * 30801])
+    expect(options.map(o => o.perHa)).toEqual(report.results.map(r => r.centsPerAcceptedUnit!))
+  }
+})
+
+test('the first cheaper visit excludes ties even when the displayed per-hectare rates match', () => {
+  expect(compareQuotes('708', '0', '300')![0]!.detail).toContain('tie')
+  expect(compareQuotes('707.99', '0', '300')![0]!.detail).toContain('One drone costs least')
+  expect(compareQuotes('708.01', '0', '300')![0]!.detail).toContain('Service costs least')
+  expect(compareQuotes('177', '0', '300')![0]!.action).toContain('matches the service')
+  expect(priceSeasons('1100', '0', '0')!.every(row => row.ceiling === null && row.cashCeiling === null)).toBe(true)
+  expect(compareQuotes('0', '0', '300')).toBeNull()
+  for (const invalid of ['', ' ', '-1', '1.000', '01', '1e3', '2,00', '100000', 'Infinity']) {
+    expect(compareQuotes(invalid, '0', '300')).toBeNull()
+    expect(compareQuotes('1', invalid, '300')).toBeNull()
+    expect(compareQuotes('1', '0', invalid)).toBeNull()
   }
 })
