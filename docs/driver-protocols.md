@@ -276,9 +276,28 @@ so a delayed timer cannot admit a late connection or first heartbeat after an ev
 The stream decoder reconstructs v1/v2 packets across fragmented or coalesced reads, with CRC and
 the existing strict signing verifier. Its partial-frame storage is 280 bytes, the signed MAVLink 2
 wire maximum; each decoding call accepts at most 65,536 bytes. TCP reads larger than that are
-processed in bounded chunks. Invalid CRC/length candidates resynchronize rather than refreshing
-telemetry. Unknown dialects and unsupported flags cannot satisfy a transaction. A decoder reset
+processed in bounded chunks. Invalid CRC/length candidates for supported unsigned messages
+can resynchronize without refreshing telemetry. An unsupported message has no known CRC extra.
+The reader consumes its complete declared envelope, including any signature, and never
+searches the payload or checksum for another frame. A damaged length on an unsupported
+message can therefore lose subsequent bytes within that envelope. Unknown dialects and
+unsupported flags cannot satisfy a transaction. A decoder reset
 clears framing bytes while preserving the supplied verifier's in-session replay watermark.
+
+The [mixed stream fixtures](../tests/fixtures/px4-sih-stream.json) come from an isolated,
+disarmed PX4 1.18.0 SIH quadrotor. A HIGHRES_IMU payload contained start markers and
+an EXTENDED_SYS_STATE checksum began with FE. The tests split these packets before
+a LOCAL_POSITION_NED message at every byte boundary. The Linux pseudo-terminal
+test also sends the original consecutive IMU and position packets.
+
+In one 25.5 s loopback observation, the receiver consumed 8,780 UDP packets
+(521,577 bytes) from the onboard stream. Replaying those bytes in arrival order
+through the [HomeOS virt guest](raspberry-pi.md#test-the-homeos-heartbeat-receiver-in-qemu)
+and the Drone serial reader gave the same accepted counts as preserving packet
+boundaries. Both accepted 20 heartbeats, 100 SYS_STATUS reports and 600 positions.
+Before the framing fix the serial reader accepted 598 positions. The longest observed
+heartbeat gap was about 1,239 ms, longer than the 1,000 ms combined freshness window.
+This replay cannot establish a continuous fresh sample or physical link performance.
 
 The per-connection stream watermark is 4 KiB so native pressure is observed below the separate
 application cap. Outbound bytes awaiting write callbacks are capped at 16 KiB, alongside the runtime's reported

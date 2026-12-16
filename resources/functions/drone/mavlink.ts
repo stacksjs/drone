@@ -61,6 +61,10 @@ export function encodeFrameV2(id: number, payload: Uint8Array, sequence = 0, sys
   return signing ? signing.sign(frame) : frame
 }
 
+function messageId(bytes: Uint8Array, offset: number, v2: boolean) {
+  return v2 ? bytes[offset + 7]! | (bytes[offset + 8]! << 8) | (bytes[offset + 9]! << 16) : bytes[offset + 5]!
+}
+
 /** Handles multiple v1/v2 frames in one datagram. Signed v2 is refused without a verifier. */
 export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): MavlinkFrame[] {
   const result: MavlinkFrame[] = []
@@ -75,7 +79,7 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     const signed = (incompatibilityFlags & 1) !== 0
     const total = header + length + 2 + (signed ? 13 : 0)
     if (offset + total > bytes.length) break
-    const id = v2 ? bytes[offset + 7]! | (bytes[offset + 8]! << 8) | (bytes[offset + 9]! << 16) : bytes[offset + 5]!
+    const id = messageId(bytes, offset, v2)
     const definition = definitions[id]
     if (definition && (incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)) && (!signing || signed) && (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length)) {
       const expected = bytes[offset + header + length]! | (bytes[offset + header + length + 1]! << 8)
@@ -118,6 +122,9 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           if (recovering && v2 && (pending[2]! & ~1) !== 0) { discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
+          // No CRC extra is known for an unsupported message. Its payload
+          // and checksum can contain start bytes or entire nested frames.
+          if (!definitions[messageId(pending, 0, v2)]) { discard(length); continue }
           const decoded = decodeDatagram(pending.subarray(0, length), signing)
           if (decoded.length === 1) { frames.push(decoded[0]!); discard(length) }
           // Signed and unsupported envelopes must not yield nested unsigned messages.

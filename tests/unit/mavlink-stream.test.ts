@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import fixtures from '../fixtures/mavlink.json'
+import sih from '../fixtures/px4-sih-stream.json'
 import vectors from '../fixtures/drivers/wire.json'
 import { createMavlinkStreamDecoder, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
@@ -15,6 +16,34 @@ test('a stream reconstructs independent v1 and v2 wire fixtures across every spl
       expect(frames[0]!.systemId).toBe(1)
       expect(decoder.retainedBytes).toBe(0)
     }
+  }
+})
+
+test('unhandled PX4 messages leave the next position available at every byte boundary', () => {
+  // Consecutive HIGHRES_IMU and LOCAL_POSITION_NED packets from disarmed PX4 1.18.0 SIH.
+  const imu = Buffer.from(sih.imu, 'hex')
+  const position = Buffer.from(sih.position, 'hex')
+  const state = Buffer.from(sih.state, 'hex')
+  for (const prefix of [imu, state]) {
+    const wire = Buffer.concat([prefix, position])
+    for (let split = 0; split <= wire.length; split++) {
+      const decoder = createMavlinkStreamDecoder()
+      const frames = [...decoder.push(wire.subarray(0, split)), ...decoder.push(wire.subarray(split))]
+      expect(frames.map(f => [f.id, f.sequence])).toEqual([[32, 108]])
+      expect(decoder.retainedBytes).toBe(0)
+    }
+  }
+})
+
+test('unsupported v1 and v2 message bodies cannot supply nested heartbeats', () => {
+  const inner = Buffer.from(fixtures.v1Heartbeat, 'hex')
+  const real = Buffer.from(fixtures.v2Heartbeat, 'hex')
+  for (const header of [[0xFE, inner.length, 0, 1, 1, 200], [0xFD, inner.length, 0, 0, 0, 1, 1, 0, 0, 1]]) {
+    const wire = Buffer.concat([Buffer.from(header), inner, Buffer.alloc(2), real])
+    const decoder = createMavlinkStreamDecoder()
+    const frames = Array.from(wire).flatMap(byte => decoder.push(Uint8Array.of(byte)))
+    expect(frames.map(f => f.version)).toEqual([2])
+    expect(decoder.retainedBytes).toBe(0)
   }
 })
 

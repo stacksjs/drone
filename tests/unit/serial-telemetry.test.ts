@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import sih from '../fixtures/px4-sih-stream.json'
 import { encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import { createSerialStream } from '../../resources/functions/drone/drivers/serial-stream'
@@ -229,7 +230,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     await withReceiver(async ({ stop, sample, exit }) => {
       await send(genericPx4(), heartbeat(12, 1), battery(65, 2), position(100, 17, 3))
       await Bun.sleep(250)
-      await send(heartbeat(12, 4), battery(64, 5), position(120, 19, 6))
+      await send(heartbeat(12, 4), battery(64, 5), Buffer.from(sih.imu, 'hex'), Buffer.from(sih.position, 'hex'))
       await Bun.sleep(250)
       expect(await peerCommand('quiet')).toBe('quiet')
       stop()
