@@ -110,6 +110,23 @@ It occupies 1,920,208 of 1,966,080 bytes, leaving 45,872 bytes under the
 image limit. This measures firmware size only. Keep Linux, Bun, imagery
 and the Stacks app on the companion.
 
+The package's decompressed `parameter_xml` lists `SYS_USB_AUTO=2` and
+`USB_MAV_MODE=2`. This revision's [USB startup policy](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/cdcacm_autostart/cdcacm_autostart.cpp#L697-L702)
+starts MAVLink without waiting for a host message in that configuration.
+Auto-detect (1) waits for host bytes. Our receiver sends none. The
+[onboard stream targets](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/mavlink/mavlink_main.cpp#L1743-L1800)
+include LOCAL_POSITION_NED at 30 Hz and SYS_STATUS at 5 Hz, with a
+[1 Hz heartbeat](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/mavlink/mavlink_main.cpp#L2578).
+These are software defaults. Check the installed version and measure actual
+arrivals, including any gaps or missing estimates.
+
+The package metadata starts with system/component 1/1, `SYS_AUTOSTART=0`
+and generic `MAV_TYPE=0`. The X500 v2 profile loads
+[multicopter defaults](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/ROMFS/px4fmu_common/init.d/rc.mc_defaults#L10-L11)
+with quadrotor type 2. A bare controller can therefore be audible yet
+fail identification. Check the [serial input counters](raspberry-pi.md#when-the-heartbeat-count-is-zero)
+before drawing conclusions about a cable or board.
+
 The [disarmed transfer test](driver-protocols.md#disarmed-px4-survey-transfer)
 used a Linux simulator built from the same source revision. Its generic
 quadrotor model differs from the X500. No board was flashed. A real
@@ -232,7 +249,7 @@ Measure the complete aircraft mass and thrust margin, then obtain endurance from
 ## Farm trial equipment prices
 
 US Black Friday listings checked November 28, 2026. Holybro kit and controller stock
-rechecked December 13, 2026. The X500, S500 and X650 kit feeds were checked again December 14. The purchase country and exact operating requirements
+rechecked December 13, 2026. The X500, S500, X650 and Pixhawk 6C feeds were checked again December 16. The purchase country and exact operating requirements
 determine the regional kit and delivered cost.
 
 | Equipment | Listed price | Role |
@@ -246,7 +263,7 @@ determine the regional kit and delivered cost.
 | [DJI Mavic 3M](https://www.bhphotovideo.com/c/product/1818346-REG/dji_cp_en_00000444_01_mavic_3m_multispectral_drone.html) | $5,729 | Candidate for collecting RGB and red/NIR reference data with [DJI's camera system](https://ag.dji.com/mavic-3-m). The Drone application still needs a qualified import path for these real captures. |
 
 The [X650 Pixhawk 6X/M10 kit](https://holybro.com/products/x650-development-kit)
-was listed at $1,289 with both radio options available in the
+was listed at $1,289 with only the 915 MHz option (30183) available in the
 [manufacturer feed](https://holybro.com/products/x650-development-kit.js).
 [PX4 documents a 6X build target](https://docs.px4.io/main/en/flight_controller/pixhawk6x).
 At $680 more than the X500 6C kit before batteries, it needs a demonstrated
@@ -271,11 +288,22 @@ kit or price the exact ARF components and regional equivalents before ordering.
 
 Holybro listed the equivalent parts at **$649.97 before tax and shipping**. That adds a
 $217.99 Pixhawk 6C with PM02, a $43.99 M10 Standard GPS and a $58.99 SiK radio set to the
-$329 ARF kit. Both the ARF kit and controller with power module were sold out in December.
+$329 ARF kit. Both the ARF kit and plastic controller with power module were sold out in December.
 [ARF kit](https://holybro.com/products/x500-v2-kits?variant=42541212041405),
 [Pixhawk and PM02](https://holybro.com/products/pixhawk-6c?variant=45417175580861),
 [GPS](https://holybro.com/products/m10-gps?variant=42991226192061),
 [regional radio options](https://holybro.com/products/sik-telemetry-radio-v3).
+
+For a USB bench only, first try to borrow a Pixhawk 6C. The
+[aluminum controller alone](https://holybro.com/products/pixhawk-6c?variant=42783569903805)
+was listed available at $209 (11055), or [$227.99 with PM02](https://holybro.com/products/pixhawk-6c?variant=42420293533885).
+Buying the $209 board and then the complete kit would spend $818 before
+accessories and duplicate the controller. The aluminum case adds
+[24.7 g](https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification)
+compared with plastic. The $135 frame kit lacks the ARF electronics.
+Holybro's [X500 spare parts](https://holybro.com/products/spare-parts-x500-v2-kit)
+showed the matching ESC (520081) and distribution board (18069A) unavailable.
+Do not budget the bare frame as a complete aircraft.
 
 For the first multispectral benchmark, compare a shared aircraft or a local operator quote with
 purchase. As a price reference, [one Minnesota rental supplier](https://www.maverickdrone.com/products/dji-mavic-3-multispectral-rental)

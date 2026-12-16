@@ -40,6 +40,10 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   const start = now()
   const heartbeat = arrivals(), position = arrivals(), battery = arrivals()
   const knownBattery = arrivals()
+  const input = {
+    bytes: 0, decodedFrames: 0, otherSourceHeartbeats: 0,
+    otherAutopilotHeartbeats: 0, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 0,
+  }
   const skipped = {
     sameHeartbeatSequence: 0, sameBatterySequence: 0, invalidBattery: 0,
     repeatedBootTime: 0, regressedOrAmbiguousBootTime: 0, nonFinitePositionOrVelocity: 0,
@@ -69,10 +73,19 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   function push(chunk: Uint8Array) {
     if (!active()) return false
     const receivedMs = now() - start
-    for (const frame of decoder.push(chunk)) {
-      if (frame.systemId !== systemId || frame.componentId !== componentId) continue
+    const frames = decoder.push(chunk)
+    input.bytes += chunk.byteLength
+    input.decodedFrames += frames.length
+    for (const frame of frames) {
+      if (frame.systemId !== systemId || frame.componentId !== componentId) {
+        if (frame.id === 0) input.otherSourceHeartbeats++
+        continue
+      }
       if (frame.id === 0) {
         if (frame.payload[4] !== profile.vehicleType || frame.payload[5] !== profile.autopilotId) {
+          if (frame.payload[5] !== profile.autopilotId) input.otherAutopilotHeartbeats++
+          else if (frame.payload[4] === 0) input.genericVehicleHeartbeats++
+          else input.otherVehicleHeartbeats++
           if (heartbeatSequence !== null) return close('profile-changed')
           continue
         }
@@ -120,6 +133,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       const { durationMs, reason } = terminal
       return {
         kind: 'serial-receipt-v1', driver, systemId, componentId, durationMs, reason,
+        input: { ...input },
         heartbeat: heartbeat.report(durationMs), sysStatus: battery.report(durationMs), localPositionNed: position.report(durationMs),
         knownBattery: knownBattery.report(durationMs), unknownBatteryCount: battery.count - knownBattery.count, skipped: { ...skipped },
         positionHealthy: false, physicalCommands: false,

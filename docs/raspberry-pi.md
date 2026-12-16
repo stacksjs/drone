@@ -367,6 +367,30 @@ A transport end can mean EOF or a read error. Only an independent observation ca
 identify a physical disconnect. A profile change and a heartbeat expiry have
 separate reasons. Start a fresh session after investigating any fault.
 
+### When the heartbeat count is zero
+
+Use the final receipt's `input` counters. Older receipts without this object
+cannot distinguish the following cases. Keep the board disarmed and the link
+receive-only throughout.
+
+| Observation | What the receiver saw |
+| --- | --- |
+| `bytes` is zero | No data reached the decoder during this observation. Check the selected device, cable and firmware's USB startup policy. |
+| Bytes arrived, `decodedFrames` is zero | No complete supported frame passed decoding. Incomplete, corrupt, unsupported or unverified signed traffic can give this result. |
+| `otherSourceHeartbeats` | Heartbeats from a different system or component. Check the expected source independently. |
+| `otherAutopilotHeartbeats` | Selected source, different autopilot. Verify the installed firmware and selected driver. |
+| `genericVehicleHeartbeats` | Selected source and autopilot, generic vehicle type 0. Verify the recorded airframe configuration. |
+| `otherVehicleHeartbeats` | Selected source and autopilot, another non-quadrotor vehicle type. |
+
+The first two counters cover entire reads including the final batch.
+Each processed mismatched heartbeat counts in one category, in table order.
+After a match, a changed vehicle or autopilot on the selected source still
+ends the session. Other sources never qualify it. No counter authorizes
+changing the profile or sending traffic. A board can transmit other messages
+without supplying a usable heartbeat.
+
+### Reading the accepted stream timings
+
 For each of HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED, inspect the accepted
 count, first and last local receipt times, longest interval between accepted
 messages and age at termination. Times are monotonic milliseconds relative to

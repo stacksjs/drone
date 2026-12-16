@@ -24,6 +24,40 @@ function positionPayload(bootMs: number, north: number) {
   return payload
 }
 const position = (bootMs: number, north: number, sequence: number) => encodeFrame(32, positionPayload(bootMs, north), sequence, 1, 1)
+const genericPx4 = () => encodeFrameV2(0, Uint8Array.from([0, 0, 0, 0, 0, 12, 0, 4, 3]), 1, 1, 1)
+
+test('serial evidence separates noise from silence and a non-quadrotor profile', () => {
+  const noise = createSerialStream({ driver: 'px4' })
+  noise.push(Uint8Array.of(1, 2, 3))
+  noise.close()
+  expect(noise.report().input).toMatchObject({ bytes: 3, decodedFrames: 0 })
+  const stream = createSerialStream({ driver: 'px4' })
+  stream.push(encodeFrame(0, Uint8Array.from([0, 0, 0, 0, 1, 12, 0, 4, 3]), 1, 1, 1))
+  stream.close()
+  expect(stream.report()).toMatchObject({ input: { otherVehicleHeartbeats: 1, genericVehicleHeartbeats: 0 }, heartbeat: { count: 0 } })
+})
+
+test('serial evidence separates undecodable bytes and unmatched heartbeats from accepted telemetry', () => {
+  const stream = createSerialStream({ driver: 'px4' })
+  const generic = genericPx4()
+  const noise = Uint8Array.of(1, 2, 3)
+  const unmatched = Buffer.concat([heartbeat(12, 1, 2), heartbeat(3, 2), battery(81, 3), position(120, 2, 4)])
+  stream.push(noise)
+  stream.push(generic.subarray(0, 7))
+  stream.push(generic.subarray(7))
+  stream.push(unmatched)
+  stream.close()
+  const report = stream.report()
+  expect(report).toMatchObject({
+    input: {
+      bytes: noise.length + generic.length + unmatched.length, decodedFrames: 5,
+      otherSourceHeartbeats: 1, otherAutopilotHeartbeats: 1, genericVehicleHeartbeats: 1, otherVehicleHeartbeats: 0,
+    },
+    heartbeat: { count: 0 }, sysStatus: { count: 0 }, localPositionNed: { count: 0 },
+  })
+  expect(stream.push(heartbeat(12, 5))).toBe(false)
+  expect(stream.report()).toEqual(report)
+})
 
 test('heartbeat expiry is terminal even before the next poll and duplicates cannot extend it', () => {
   for (const delayed of [false, true]) {
@@ -61,6 +95,7 @@ test('serial summary counts only accepted arrivals and freezes gaps and age on p
   const report = stream.report()
   expect(report).toMatchObject({
     durationMs: 850, reason: 'profile-changed', physicalCommands: false, positionHealthy: false,
+    input: { otherSourceHeartbeats: 1, otherAutopilotHeartbeats: 1 },
     heartbeat: { count: 2, meanHz: 2, maxGapMs: 500, finalAgeMs: 250 },
     sysStatus: { count: 1, meanHz: null, maxGapMs: null, finalAgeMs: 750 },
     localPositionNed: { count: 3, firstMs: 100, lastMs: 600, meanHz: 4, maxGapMs: 300, finalAgeMs: 250 },
@@ -192,7 +227,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     })
     expect(await peerCommand('restored')).toBe('restored')
     await withReceiver(async ({ stop, sample, exit }) => {
-      await send(heartbeat(12, 1), battery(65, 2), position(100, 17, 3))
+      await send(genericPx4(), heartbeat(12, 1), battery(65, 2), position(100, 17, 3))
       await Bun.sleep(250)
       await send(heartbeat(12, 4), battery(64, 5), position(120, 19, 6))
       await Bun.sleep(250)
@@ -201,6 +236,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       const report = await sample()
       expect(report).toMatchObject({
         kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 115200,
+        input: { decodedFrames: 7, genericVehicleHeartbeats: 1 },
         heartbeat: { count: 2, meanHz: expect.any(Number) }, sysStatus: { count: 2 }, localPositionNed: { count: 2 },
       })
       expect(JSON.stringify(report)).not.toContain(path)
@@ -208,8 +244,19 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     }, true)
     expect(await peerCommand('restored')).toBe('restored')
     await withReceiver(async ({ stop, sample, exit }) => {
+      await send(genericPx4(), battery(-1, 2))
+      await Bun.sleep(250)
+      expect(await peerCommand('quiet')).toBe('quiet')
       stop()
-      expect(await sample()).toMatchObject({ reason: 'stopped', settingsRestored: true, heartbeat: { count: 0 } })
+      expect(await sample()).toMatchObject({
+        input: { decodedFrames: 2, genericVehicleHeartbeats: 1 },
+        heartbeat: { count: 0 }, sysStatus: { count: 0 }, settingsRestored: true,
+      })
+      expect(await exit()).toMatchObject({ code: 2, signal: null })
+    }, true)
+    await withReceiver(async ({ stop, sample, exit }) => {
+      stop()
+      expect(await sample()).toMatchObject({ reason: 'stopped', settingsRestored: true, heartbeat: { count: 0 }, input: { bytes: 0, decodedFrames: 0 } })
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
     await withReceiver(async ({ sample, exit }) => {
