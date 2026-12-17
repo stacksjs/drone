@@ -1,7 +1,7 @@
 <script client>
 import type { TrialHeader, TrialStep } from '../functions/drone/agriculture/grower-trial'
 import { groundProfile, reviewProfile, surveyProfile, trialExercises, waterProfile } from '../functions/drone/agriculture/grower-trial'
-import { clearTrialForms, exportTrial, releaseTrial, saveStep, startTrial, trialClock } from '../functions/drone/agriculture/trial-client'
+import { checkpointText, checkpointUrl, clearTrialForms, exportTrial, releaseTrial, saveStep, startTrial, trialClock } from '../functions/drone/agriculture/trial-client'
 
 const header = state<TrialHeader | null>(null)
 const steps = state<TrialStep[]>([])
@@ -11,29 +11,48 @@ const phase = state('setup')
 const duration = state(0)
 const error = state('')
 const download = state('')
+const checkpoint = state('')
+const opening = state(false)
 const summary = state('')
 const confirm = state(false)
 let began = 0
+let generation = 0
 function invalidate() {
+  generation++
+  releaseTrial(checkpoint())
+  checkpoint.set('')
   releaseTrial(download())
   download.set('')
   summary.set('')
   error.set('')
   confirm.set(false)
 }
-onDestroy(() => releaseTrial(download()))
-function setup(event: Event) {
+onDestroy(() => {
+  generation++
+  releaseTrial(checkpoint())
+  releaseTrial(download())
+})
+async function setup(event: Event) {
+  if (opening()) return
   invalidate()
+  opening.set(true)
   try {
-    header.set(startTrial(event.target as HTMLFormElement))
+    const { session, steps: saved } = await startTrial(event.target as HTMLFormElement)
+    header.set(session)
+    steps.set(saved)
     phase.set('ready')
   }
-  catch { error.set('Choose a session type, paste the full lowercase Git revision and confirm permission.') }
+  catch { error.set('Check the task set, session type, full Git revision and permission. If resuming, use the original checkpoint from this session.') }
+  finally { opening.set(false) }
 }
 function start() {
   invalidate()
   began = trialClock()
   phase.set('running')
+}
+function finishEarly() {
+  invalidate()
+  phase.set('finish')
 }
 function stop() {
   const elapsed = Math.round(trialClock() - began)
@@ -41,7 +60,7 @@ function stop() {
   duration.set(elapsed)
   phase.set('score')
 }
-function recordStep(event: Event) {
+async function recordStep(event: Event) {
   invalidate()
   try {
     const session = header()
@@ -49,6 +68,16 @@ function recordStep(event: Event) {
     const rows = [...steps(), saveStep(event.target as HTMLFormElement, steps().length, duration(), session.profile)]
     steps.set(rows)
     phase.set(rows.length === tasks().length ? 'finish' : 'ready')
+    if (rows.length < tasks().length) {
+      const request = generation
+      try {
+        const text = await checkpointText(session, rows)
+        if (generation === request) checkpoint.set(checkpointUrl(text))
+      }
+      catch {
+        if (generation === request) error.set('Task recorded. Checkpoint unavailable. Keep this tab open until you download the report.')
+      }
+    }
   }
   catch { error.set('Choose both answers and enter a whole number from 0 to 999 for each count.') }
 }
@@ -80,7 +109,7 @@ function reset(event: Event) {
     <p class="font-mono text-emerald-200 text-xs">OBSERVER / SYNTHETIC TASKS</p>
     <h1 id="walk-title" class="mt-3 font-semibold text-3xl">Grower walkthrough</h1>
     <form :if="phase() === 'setup'" @submit.prevent="setup($event)" autocomplete="off" class="grid gap-5 mt-6">
-      <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab open and awake. Reloading loses the session.</p>
+      <p class="text-neutral-300">Use a second device. The participant works in Drone. Keep this screen private and read only the prompts aloud. Keep the tab awake. Reloading loses unsaved work.</p>
       <label>Task set<select name="profile" id="trial-profile" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
         <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
         <option value="grower-review-v2">Interpret field results</option>
@@ -91,8 +120,12 @@ function reset(event: Event) {
         <option value="">Choose a session</option><option value="rehearsal">Practice run</option><option value="grower-observed">Observed grower</option>
       </select></label>
       <label>Tested build<input name="revision" id="trial-revision" required placeholder="Full Git commit, 40 characters" class="block mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded"></label>
+      <label>Resume between tasks (optional)
+        <input name="checkpoint" id="trial-checkpoint" type="file" accept=".json,application/json" class="block mt-2 w-full text-sm">
+        <span class="block mt-2 text-neutral-300 text-sm">Choose the latest checkpoint for this same participant and session. Never repeat an interrupted task from an older file.</span>
+      </label>
       <label><input type="checkbox" name="consent" id="trial-consent" required value="yes"> I have permission to record anonymous task results on this device.</label>
-      <button class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded" type="submit">Open task cards</button>
+      <button :disabled="opening()" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded" type="submit">Open task cards</button>
     </form>
     <div :if="phase() !== 'setup'" class="mt-6">
       <p class="mb-2 font-semibold">{{ header()?.profile === waterProfile ? 'Aerial water review' : header()?.profile === reviewProfile ? 'Interpret field results' : header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
@@ -116,7 +149,11 @@ function reset(event: Event) {
           <label>Corrections made<input name="corrections" id="trial-corrections" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
           <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Record task</button>
         </form>
-        <button :if="phase() === 'ready' && steps().length > 0" type="button" @click="phase.set('finish')" class="py-3 underline">Finish early</button>
+        <div :if="phase() === 'ready' && checkpoint()" class="mt-4">
+          <a data-trial-checkpoint :href="checkpoint()" :download="'grower-checkpoint-' + steps().length + '.json'" class="inline-block py-3 text-emerald-200 underline">Download checkpoint</a>
+          <p class="text-neutral-300 text-sm">Saves recorded tasks only. Keep the file private and delete saved copies if permission is withdrawn.</p>
+        </div>
+        <button :if="phase() === 'ready' && steps().length > 0" type="button" @click="finishEarly()" class="py-3 underline">Finish early</button>
       </div>
       <form :if="phase() === 'finish'" @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5">
         <label>Would you use the report?<select name="disposition" id="trial-disposition" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">

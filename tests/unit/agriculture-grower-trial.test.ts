@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
 import { exercises, groundExercises, reviewExercises, reviewTrial, waterExercises } from '../../resources/functions/drone/agriculture/grower-trial'
+import { checkpointText, restoreCheckpoint } from '../../resources/functions/drone/agriculture/trial-client'
 
 function example() {
   return {
@@ -15,6 +16,29 @@ function example() {
     })),
   }
 }
+
+test('private checkpoints preserve ordered attempts and cannot serve as a finished report', async () => {
+  const { steps, disposition, ...session } = example()
+  steps[1]!.result = 'interrupted'
+  steps[1]!.hints = 2
+  const partial = steps.slice(0, 2)
+  const file = (text: string) => new File([text], 'progress.json')
+  const text = await checkpointText(session, partial)
+  const saved = JSON.parse(text)
+  expect(() => reviewTrial(saved)).toThrow()
+  expect(text).not.toMatch(/check"|prompt|disposition|would-use/)
+  const restored = await restoreCheckpoint(session, file(text))
+  expect(restored).toEqual(partial)
+  const report = reviewTrial({ ...session, disposition, steps: [...restored, ...steps.slice(2)] })
+  expect(report.complete).toBe(false)
+  expect(report.steps).toEqual(steps)
+  for (const changed of [{ profile: 'grower-ground-v1' }, { mode: 'grower-observed' }, { revision: 'd'.repeat(40) }, { consent: false }])
+    await expect(restoreCheckpoint({ ...session, ...changed }, file(text))).rejects.toThrow()
+  for (const bad of [text.replace('interrupted', 'completed'), text.slice(0, -8), '', ' '.repeat(16385), JSON.stringify(example())])
+    await expect(restoreCheckpoint(session, file(bad))).rejects.toThrow()
+  for (const rows of [[], steps, partial.slice().reverse()])
+    await expect(checkpointText(session, rows)).rejects.toThrow()
+})
 
 test('attempted tasks, completion and independence remain distinct from the grower response', () => {
   const record = example()

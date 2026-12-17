@@ -1,11 +1,44 @@
 import type { TrialHeader, TrialStep } from './grower-trial'
 import { trialExercises, reviewTrial, trialHeader, trialStep } from './grower-trial'
 
-export function startTrial(form: HTMLFormElement) {
+const checkpointKind = 'grower-checkpoint-v1'
+
+/** The digest catches changed files. It cannot identify the observer or participant. */
+export async function checkpointText(header: TrialHeader, steps: TrialStep[]) {
+  const session = trialHeader(header.mode, header.revision, header.consent, header.profile)
+  const checked = reviewTrial({ ...session, steps, disposition: 'not-asked' })
+  if (!checked.untouched.length) throw new TypeError('Use the final report')
+  const data = { kind: checkpointKind, ...session, steps: checked.steps }
+  const bytes = new TextEncoder().encode(JSON.stringify(data))
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  const sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+  return JSON.stringify({ ...data, sha256 }, null, 2) + '\n'
+}
+
+export async function restoreCheckpoint(header: TrialHeader, file: File): Promise<TrialStep[]> {
+  if (!file.size || file.size > 16384) throw new TypeError('Invalid checkpoint size')
+  const bytes = await file.arrayBuffer()
+  if (bytes.byteLength !== file.size) throw new TypeError('Incomplete checkpoint')
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  const saved = JSON.parse(text)
+  // Rebuild from the newly confirmed header. Exact bytes also rule out
+  // duplicate keys, extra metadata and final reports presented as drafts.
+  if (saved?.kind !== checkpointKind || text !== await checkpointText(header, saved.steps))
+    throw new TypeError('Mismatched checkpoint')
+  return saved.steps
+}
+
+export async function startTrial(form: HTMLFormElement) {
   const data = new FormData(form)
   const session = trialHeader(data.get('mode'), data.get('revision'), data.get('consent') === 'yes', data.get('profile'))
+  const input = form.elements.namedItem('checkpoint') as HTMLInputElement
+  const file = input.files?.[0]
+  const steps = file ? await restoreCheckpoint(session, file) : []
+  const current = new FormData(form)
+  if (input.files?.[0] !== file || ['mode', 'revision', 'profile', 'consent'].some(key => current.get(key) !== data.get(key)))
+    throw new TypeError('Trial setup changed during import')
   form.reset()
-  return session
+  return { session, steps }
 }
 
 export function clearTrialForms(event: Event) {
@@ -37,6 +70,10 @@ export function exportTrial(header: TrialHeader, steps: TrialStep[], form: HTMLF
   const summary = reviewTrial(record)
   const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + '\n'], { type: 'application/json' }))
   return { url, summary }
+}
+
+export function checkpointUrl(text: string) {
+  return URL.createObjectURL(new Blob([text], { type: 'application/json' }))
 }
 
 export function releaseTrial(url: string) {

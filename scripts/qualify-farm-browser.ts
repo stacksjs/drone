@@ -101,9 +101,11 @@ try {
     await setField('#trial-revision', revision ?? 'a'.repeat(40))
     await press('Open task cards')
     async function scoreTasks(titles: string[], profile: string) {
+      let savedSteps
       for (const [index, title] of titles.entries()) {
         await waitForText('[data-trial-task]', title)
         await press('Start task')
+        assert.equal(await visibleText('[data-trial-checkpoint]'), null)
         await press('Stop timer')
         await waitForText('[data-trial-check]', 'seconds')
         if (title === 'Fence coverage') await waitForText('[data-trial-check]', '16 m unchecked, including 9 m without usable imagery')
@@ -115,6 +117,35 @@ try {
         await setField('#trial-corrections', '0')
         await checkPage()
         await press('Record task')
+        if (index === 1 && profile === 'grower-walkthrough-v1') {
+          await waitForText('[data-trial-checkpoint]', 'Download checkpoint')
+          const checkpoint = join(trialRoot, 'grower-checkpoint-2.json')
+          await saveDownload(checkpoint, 'Download checkpoint')
+          const text = readFileSync(checkpoint, 'utf8')
+          savedSteps = JSON.parse(text).steps
+          assert.equal(savedSteps.length, 2)
+          assert.equal(savedSteps[1].result, 'incomplete')
+          assert.equal(spawnSync('./buddy', ['farming:trial', checkpoint], { encoding: 'utf8', timeout: 30000 }).status, 1)
+          // Reopen the local page in a new document, then disconnect again before import.
+          await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+          assert(await navigate(cdp, observerUrl))
+          await waitForText('main', 'Open task cards')
+          await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+          assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
+          await setField('#trial-mode', 'rehearsal')
+          await setField('#trial-revision', revision ?? 'a'.repeat(40))
+          await cdp.evaluate('document.querySelector("#trial-consent").click()')
+          for (const contents of [text.replace('incomplete', 'completed'), text]) {
+            await cdp.evaluate(`(() => {
+              const transfer = new DataTransfer()
+              transfer.items.add(new File([${JSON.stringify(contents)}], 'grower-checkpoint-2.json'))
+              document.querySelector('#trial-checkpoint').files = transfer.files
+            })()`)
+            await press('Open task cards')
+            if (contents !== text) await waitForText('[data-trial-error]', 'original checkpoint')
+          }
+          await waitForText('[data-trial-progress]', '2 of 5 recorded')
+        }
       }
       await waitForText('[data-trial-progress]', '5 of 5')
       await setField('#trial-disposition', 'needs-changes')
@@ -129,6 +160,7 @@ try {
       if (profile === 'grower-ground-v1') copyFileSync(path, observer)
       rmSync(path)
       const report = JSON.parse(check.stdout)
+      if (savedSteps) assert.deepEqual(report.steps.slice(0, 2), savedSteps)
       assert.equal(report.profile, profile)
       if (revision) assert.equal(report.revision, revision)
       assert.deepEqual([report.mode, report.disposition, report.completed, report.unassisted, report.fieldAcceptanceVerified],
@@ -141,6 +173,7 @@ try {
       await waitForText('main', 'Open task cards')
       assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
       assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), '')
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-checkpoint").files.length'), 0)
       assert.equal(await cdp.evaluate('document.querySelector("#trial-disposition")?.value ?? ""'), '')
       await checkPage()
     }
@@ -167,7 +200,7 @@ try {
     console.log('PASS offline aerial water observer cards, exported ratings and native review')
     console.log('PASS separate offline interpretation cards, downloaded report and native review')
     console.log('PASS offline ground task cards, downloaded report, native review and reset')
-    console.log('PASS offline grower rehearsal, assistance counts, private download, Buddy review and reset')
+    console.log('PASS observer checkpoint download, reload, changed file rejection, offline restore, Buddy review and reset')
   }
   finally {
     rmSync(trialRoot, { recursive: true, force: true })

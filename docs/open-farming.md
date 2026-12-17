@@ -316,6 +316,7 @@ trial. Skip source setup steps. For a clean source checkout use
    **Observed grower** only when observing a participating grower.
    After loading, the observer page works with the network disconnected.
    Keep the screen awake. Closing or refreshing loses unsaved results.
+   For a break between tasks use the [private checkpoint](#resume-an-observer-session).
    Keep the participant workspace open on its own device.
 2. Start the participant on the path shown on each card. Read only the
    prompt, then start timing. Stop when the participant answers or gives
@@ -343,6 +344,29 @@ before interpreting the totals. The revision, consent and participant
 role are observer declarations. This file cannot prove identity,
 consent, ground accuracy or operating suitability. Keep it private.
 Only share agreed aggregates, separating rehearsals from grower sessions.
+
+### Resume an observer session
+
+1. After recording a task and before starting the next one, choose
+   **Download checkpoint**. Keep each session in its own private folder.
+   The number in the filename is the number of recorded tasks. The file
+   contains those results, timings, session type, task set, revision and
+   permission declaration. It has no prompts, answer key or participant
+   response. The app keeps no automatic backup.
+2. Reopen the observer page from the same local build. After the page loads
+   you can disconnect. Select the same task set and session type, enter
+   the same revision and choose the latest original file under **Resume
+   between tasks**. Confirm permission again and choose **Open task cards**.
+   Verify the count and next prompt before starting the timer.
+3. Use this only to continue the same session with the same person.
+   The checksum detects changes to the file but cannot authenticate it or
+   distinguish people. Never replay a lost attempt using an older checkpoint.
+   If the observation was interrupted, record **Interrupted** when possible.
+   If that attempt was lost, retain the earlier results as an incomplete
+   visit using **Finish early** and **No response collected**.
+4. Download the final walkthrough for `farming:trial`. A checkpoint cannot
+   be scored as a report. Clearing the page leaves downloaded copies on disk.
+   Delete the checkpoints and reports if permission is withdrawn.
 
 ### Rehearse harvest and ground checks
 
