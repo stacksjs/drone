@@ -18,6 +18,38 @@ async function enterPrice(id: string, amount: string) {
 async function see(selector: string, target: string, timeout = 5000) {
   await waitFor(async () => await label(selector) === target, timeout, { label: selector + ' ' + target })
 }
+async function checkWater(mobile: boolean) {
+  await click(cdp, { selector: 'nav button', text: 'Dry run' })
+  await press('#water-runs')
+  await see('#water-play', 'Replay')
+  await waitFor(() => cdp.evaluate('document.querySelector("#water-play").getBoundingClientRect().top >= 0 && document.querySelector("#water-play").getBoundingClientRect().bottom <= innerHeight'), 3000)
+  const amounts = () => cdp.evaluate<string[]>('Array.from(document.querySelectorAll("[data-after]"), n => n.textContent.trim())')
+  const final = ['0.000 mL', '0.014 mL', '43.670 mL']
+  assert.deepEqual(await amounts(), final)
+  assert.equal(await cdp.evaluate('document.querySelector("[data-water-row]:last-child rect:last-child").getAttribute("width")'), '87.34%')
+  assert((await label('#water-results')).includes('3.848 mL inside exclusion'))
+  assert((await label('#water-results')).includes('Blocked · Still flowing'))
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await press('#water-play')
+  await see('#water-play', 'Pause')
+  await press('#water-play')
+  await see('#water-play', 'Play')
+  const paused = await amounts()
+  await Bun.sleep(250)
+  assert.deepEqual(await amounts(), paused)
+  await cdp.evaluate('(() => { const s = document.querySelector("#water-seek"); s.value = 0; s.dispatchEvent(new Event("input", { bubbles: true })) })()')
+  await waitFor(async () => (await amounts()).every(value => value === '0.000 mL'), 3000)
+  assert.equal(await cdp.evaluate('document.querySelector("[data-water-row]:last-child rect:last-child").getAttribute("width")'), '0%')
+  await press('#water-play')
+  if (!mobile) {
+    await see('#water-play', 'Replay', 20000)
+    assert.deepEqual(await amounts(), final)
+    assert((await label('[data-water-row]:last-child')).includes('2.124 mL/s'))
+  }
+  await press('#back-water')
+  await see('#toggle', 'Play scene')
+  await see('#metric', chapters[6]!.metric)
+}
 async function goOffline() {
   await cdp.send('Network.enable', {})
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -52,6 +84,7 @@ try {
   assert.equal(await label('#clock'), position)
   await press('#toggle')
   await see('#toggle', 'Pause')
+  await checkWater(false)
   for (const chapter of chapters) {
     await click(cdp, { selector: 'nav button', text: chapter.tab })
     await see('#metric', chapter.metric)
@@ -101,6 +134,7 @@ try {
   await press('#toggle')
   await see('#toggle', 'Pause')
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
+  await checkWater(true)
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
   await press('#flights')
   await see('#battery', '48%')
@@ -124,6 +158,6 @@ try {
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.deepEqual(cdp.errors, [])
-  console.log('Eight offline farm scenes, PX4 playback, pause, loop and full mobile tour verified.')
+  console.log('Eight offline farm scenes, PX4 and water playback, pause, loop and full mobile tour verified.')
 }
 finally { await close() }

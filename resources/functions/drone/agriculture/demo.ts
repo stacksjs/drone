@@ -120,3 +120,17 @@ export function advanceDemo(current: ReturnType<typeof startDemo>, speed: number
   if (loop) return startDemo(current.tour ? 0 : current.index, current.tour, true)
   return { ...current, tick: duration, playing: false }
 }
+
+// Align the modeled probes at the stop request. Hold and label each last
+// observation once the shorter recording ends.
+export const lastWaterStep = Math.max(...water.runs.map(run => run.tail.length)) - 1
+export function waterFrames(index: number) {
+  return water.runs.map(run => {
+    const step = Math.min(index, run.tail.length - 1)
+    const [amount, flow] = run.tail[step]!
+    return {
+      name: run.name, verified: run.verified, width: amount! * 2, amount: amount!.toFixed(3), flow: flow!.toFixed(3),
+      time: (step * 0.02).toFixed(2), ended: step === run.tail.length - 1,
+    }
+  })
+}

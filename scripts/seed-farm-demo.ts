@@ -34,6 +34,26 @@ function surveyReplay() {
   })
 }
 
+function shutdownRecording(name: string, run: ReturnType<typeof simulateAerialApplication>) {
+  const report = processApplication(run)
+  const { requestedAtMs: stopMs, finalAtMs: endMs, closureVerified: verified, emittedAfterRequest } = run.shutdown
+  assert(!run.physicalFlightEnabled && run.vehicle.mission.reason === 'landed' && report.unit === 'L')
+  const probes = run.probes.filter(probe => probe.atMs >= stopMs)
+  const start = probes[0]!.state.emittedAmount
+  const ml = (litres: number) => Number((litres * 1000).toFixed(3))
+  const tail = probes.map(({ atMs, state }, i) => {
+    assert.equal(atMs, stopMs + i * 20)
+    return [ml(state.emittedAmount - start), ml(state.flowPerSecond)]
+  })
+  assert.equal(probes.at(-1)!.atMs, endMs)
+  assert.equal(tail.at(-1)![0], ml(emittedAfterRequest))
+  return {
+    name, stopMs, endMs, verified, tail,
+    emittedMl: ml(report.emittedAmount), excludedMl: ml(report.excludedAmount), outsideMl: ml(report.outsideAmount),
+    covered: Number(report.coveredAreaM2.toFixed(2)), missed: Number(report.missedAreaM2.toFixed(2)),
+  }
+}
+
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
   const read = (path: string) => readFileSync('examples/' + path, 'utf8')
@@ -45,7 +65,12 @@ export async function seedFarmDemo() {
   const pests = analyzePests(read('pests/route.json'), read('pests/history.json'), 1796518500000)
   const herd = analyzeHerd(read('herd/block.json'), read('herd/occluded.json'), 1796631300000)
   const fence = compareFence(read('fence/route.json'), read('fence/prior.json'), read('fence/today.json'), 1796631300000)
-  const dry = simulateAerialApplication(JSON.parse(read('application-aerial-water.json')), { testMode: true, authorizeImplement: false })
+  const config = JSON.parse(read('application-aerial-water.json'))
+  const grant = { testMode: false, authorizeImplement: true }
+  const metered = simulateAerialApplication(config, grant)
+  const fault = simulateAerialApplication(config, { ...grant, scenario: 'master-stuck' })
+  assert(metered.status === 'completed' && fault.status === 'blocked')
+  const dry = simulateAerialApplication(config, { testMode: true, authorizeImplement: false })
   const water = processApplication(dry)
   const ledger = read('farming-costs.csv')
   const comparison = compareFarmCosts(ledger)
@@ -66,6 +91,7 @@ export async function seedFarmDemo() {
     fence: { length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,
       sections: fence.report.segments.map(s => s.spans.map(p => ({ state: p.state, start: p.fromMm / 1000, end: p.toMm / 1000 }))) },
     water: { emitted: water.emittedAmount, unit: water.unit,
+      runs: [shutdownRecording('Dry run', dry), shutdownRecording('Metered water', metered), shutdownRecording('Failed shutoff', fault)],
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
     ledger,
   }
@@ -75,6 +101,7 @@ if (import.meta.main) {
   const seed = await seedFarmDemo()
   const json = JSON.stringify(seed, null, 2)
     .replace(/\[\s*[0-9.]+,\s*[0-9.]+,\s*[0-9]+,\s*"[A-Z]+"\s*\]/g, row => row.replace(/\s+/g, ''))
+    .replace(/"tail": \[[\d.,\s\[\]]+\]/g, rows => rows.replace(/\s+/g, ''))
     .replace(/"grid": \[[\d,\s]+\]/g, grid => grid.replace(/\s+/g, ''))
   await Bun.write('resources/functions/drone/agriculture/demo-seed.json', json + '\n')
 }

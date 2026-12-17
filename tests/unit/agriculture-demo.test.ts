@@ -5,7 +5,7 @@ import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functio
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { seedFarmDemo } from '../../scripts/seed-farm-demo'
 
-test('presentation matches all eight synthetic workflows with no discharge', async () => {
+test('presentation matches all eight synthetic workflows with the dry run as default', async () => {
   expect(seed).toEqual(await seedFarmDemo())
   expect(seed.water.emitted).toBe(0)
   expect(seed.roots.sites.map(site => site.decision)).toEqual(['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
@@ -79,4 +79,19 @@ test('the survey replay keeps minimum charge separate from the final telemetry r
     expect(flight.samples.some(row => row[3] === 'RTL')).toBeTrue()
   }
   expect(second!.samples.at(-1)!.slice(2)).toEqual([83, 'LANDED'])
+})
+
+test('the recorded stop requests separate modeled landing, coverage and closure', () => {
+  const runs = seed.water.runs
+  expect(runs.map(run => run.name)).toEqual(['Dry run', 'Metered water', 'Failed shutoff'])
+  expect(runs.map(run => run.verified)).toEqual([true, true, false])
+  expect(runs.map(run => run.excludedMl)).toEqual([0, 0, 3.848])
+  expect(runs.map(run => run.emittedMl)).toEqual([0, 33.088, 61.63])
+  expect(runs.map(run => run.tail.at(-1))).toEqual([[0, 0], [0.014, 0], [43.67, 2.124]])
+  expect(runs[1]).toMatchObject({ covered: 2.65, missed: 24.87 })
+  for (const run of runs) {
+    expect(run.tail[0]![0]).toBe(0)
+    expect(run.tail.length).toBe(1 + (run.endMs - run.stopMs) / 20)
+    expect(run.tail.every(([amount], i) => !i || amount! >= run.tail[i - 1]![0]!)).toBe(true)
+  }
 })

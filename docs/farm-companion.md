@@ -70,7 +70,17 @@ fixtures and do not represent a single field or measured performance.
 4. Pause on **Pests**. Ask how someone on foot would check a loss patch for other causes.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
-7. In **Dry run**, find the exclusion. A separate inert-water simulation released zero litres.
+7. In **Dry run**, find the exclusion. Choose **Compare three simulated shutoffs**.
+   Press **Replay**, pause or drag the slider. The stop requests occurred at
+   different times. The chart aligns them at zero and holds the last reading
+   for each run. The cards below always describe the entire run.
+   Ask which run was still flowing at the last reading and how much water
+   reached the exclusion. The dry run used no grant and released nothing.
+   The metered simulation released 33.088 mL including 0.014 mL after the
+   stop request. The failed shutoff released 43.670 mL after the request
+   and deposited 3.848 mL inside the exclusion over the full run. Landing
+   alone cannot confirm closure. All numbers describe simulations.
+   Return to the paused scene with **Back to farm tour**.
 8. In **Costs**, choose 10 to 70 hectares in steps of 10. Selecting a workload
    or focusing a price field pauses playback. **Restart tour** restores 10 ha
    and the example prices. Each step adds identical 10 ha jobs from
