@@ -48,6 +48,26 @@ export function compareQuotes(equipment: string, common: string, contractor: str
     }
   })
 }
+export const pestVisits = pests.visits.map(({ grid, patches, alerts }, index) => {
+  const tiles = raster(grid, pests.width, [dark, yellow])
+  const [a, b] = patches
+  const previous = pests.visits[0]!.patches
+  tiles[a!.cell]!.label = 'A'
+  tiles[b!.cell]!.label = 'B'
+  return {
+    tab: 'Pests', title: 'Where should a scout walk?',
+    metric: patches.length + ' patches, ' + alerts + (alerts === 1 ? ' alert' : ' alerts'),
+    detail: (index
+      ? 'Three days later, patch A grew from ' + previous[0]!.area + ' to ' + a!.area + ' m². B grew from ' + previous[1]!.area + ' to ' + b!.area + ' m².'
+      : 'Compared with the baseline, soybean cover fell across ' + a!.area + ' m² at A and ' + b!.area + ' m² at B.')
+      + ' The scouting threshold is ' + pests.threshold + ' m².',
+    action: (index ? 'Inspect A first. Compare leaves with B and nearby healthy rows.' : 'Check both marked cells on foot and revisit the same grid.')
+      + ' Cover loss alone cannot identify an insect.',
+    legend: 'Yellow / reduced cover     Green / comparison area     A and B / inspection points',
+    tiles,
+  }
+})
+
 export const seasons = compareQuotes(defaultPrices[0]!, defaultPrices[1]!, defaultPrices[2]!)!
 export const chapters = [
   {
@@ -75,13 +95,7 @@ export const chapters = [
     tiles: harvest.map(({ name, decision }, i) => tile(32 + i % 2 * 268, i < 2 ? 180 : 32, 268, 148,
       decision === 'ready' ? green : decision === 'hold' ? yellow : grey, name.slice(-2) + '   ' + decision)),
   },
-  {
-    tab: 'Pests', title: 'Where should a scout walk?', metric: pests.patches + ' patches, ' + pests.alerts + ' alert',
-    detail: 'The yellow cells show crop loss. Comparing visits flags a change worth checking. A loss pattern alone cannot identify an insect.',
-    action: 'Inspect leaves in the patches and nearby healthy rows. Record what you find before deciding on treatment.',
-    legend: 'Yellow / crop loss     Green / comparison area',
-    tiles: raster(pests.grid, pests.width, [dark, yellow]),
-  },
+  pestVisits[0]!,
   {
     tab: 'Livestock', title: 'Where might animals be?', metric: herd.candidates + ' possible sightings',
     detail: herd.unresolved + ' groups remain unresolved and ' + herd.unseen + ' cells were unseen. Warm shapes can overlap or come from other heat sources.',

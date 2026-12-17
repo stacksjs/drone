@@ -50,6 +50,8 @@ with `bun scripts/export-farm-demo.ts farm-tour.html`. For the installed farm
 package use `./drone farming:workspace --demo` and open the printed local URL.
 Close the presentation before a blind grower trial. The participant and observer
 servers exclude this page. Never use the presentation as a trial response.
+For a business partner session, keep a private copy of the
+[observation sheet](partner-walkthrough.md) with the facilitator.
 
 Choose **Play tour** for eight 12-second scenes. **Pause** holds the current
 frame. Select a topic for a still view, then **Play scene** to run only that
@@ -67,7 +69,13 @@ fixtures and do not represent a single field or measured performance.
    the scene and clock. Press **Resume** to continue a paused tour.
 2. Compare the **Irrigation** deficit intervals with the trigger. Ask why site 3 needs another check.
 3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
-4. Pause on **Pests**. Ask how someone on foot would check a loss patch for other causes.
+4. Select **Pests** and press **Play scene**. The first follow-up compares soybean
+   cover with a common baseline. At six seconds the map switches to a second survey
+   three days later. Use **First follow-up** and **3 days later** to pause on either
+   map. Each yellow cell covers one square metre. Ask which patch to inspect first.
+   A grows from 3 to 8 m² and crosses the 6 m² scouting threshold. B grows from 1
+   to 2 m². The letters mark sample cells within each patch and can move between
+   visits. Ask what else could explain lost cover before considering treatment.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
 7. In **Dry run**, find the exclusion. Choose **Compare three simulated shutoffs**.

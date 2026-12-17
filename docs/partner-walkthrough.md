@@ -1,0 +1,54 @@
+# Farm tour observation sheet
+
+Use one private copy per business partner. Ask for permission to take notes.
+Use a session code and omit names, locations and farm records. Keep completed
+copies outside the checkout. A presentation is separate from a blind grower trial.
+
+Session code __________   Date __________   Demo revision __________
+
+Device and browser ____________________   Opened offline ☐ yes ☐ no
+
+Open the exported HTML with networking off. Let the partner drive. Record the
+first answer before offering help. If a control fails, record what the partner
+tried and where they stopped. Leave unanswered items unobserved.
+
+## Pests
+
+Ask the partner to replay both visits and choose a place to walk first.
+What changed there? What would they need to check in person?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Dry run
+
+Ask what happened outside the computer in each example. Which run still
+showed flow at the end? How did they tell?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Costs
+
+Ask the partner to change the workload and a price. Which number matters
+for first-season cash? What would they need before making a purchase?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Facilitator review after the walkthrough
+
+- A crosses the scouting threshold. Reduced cover has several possible causes.
+  The map cannot identify a pest or authorize treatment.
+- No physical water was released. Only the failed shutoff simulation has
+  positive flow at its last sample. A simulated landing cannot prove closure.
+- The first-season comparison charges the full equipment purchase. The
+  per-hectare chart spreads it over four seasons. Both depend on assumptions
+  and need local quotes, operating costs and realistic capacity.
+
+Control or wording to improve _______________________________________
+
+Help given and result on retry ______________________________________

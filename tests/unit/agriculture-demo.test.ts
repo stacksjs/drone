@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { advanceDemo, chapters, compareQuotes, duration, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -14,6 +14,16 @@ test('presentation matches all eight synthetic workflows with the dry run as def
   for (const scene of chapters)
     expect(scene.tiles.every(t => t.fill && t.x >= 0 && t.y >= 0 && t.x + t.w <= 600 && t.y + t.h <= 360)).toBe(true)
 }, 30000)
+
+test('soybean playback reveals the crossing only on the second visit and marks actual inspection cells', () => {
+  expect(pestVisits.map(v => v.metric)).toEqual(['2 patches, 0 alerts', '2 patches, 1 alert'])
+  expect(pestVisits.map(v => v.tiles.flatMap((t, i) => t.label ? [[i, t.label]] : [])))
+    .toEqual([[[26, 'A'], [68, 'B']], [[39, 'A'], [68, 'B']]])
+  expect(pestVisits.map(v => v.tiles.filter(t => t.fill === '#ffd178').length)).toEqual([4, 10])
+  expect(pestVisits[0]!.detail).toContain('3 m²')
+  expect(pestVisits[1]!.detail).toContain('3 to 8 m²')
+  expect(pestVisits[1]!.action).toContain('A')
+})
 
 test('pause, scene repetition and tour completion preserve the chosen mode', () => {
   const idle = startDemo()

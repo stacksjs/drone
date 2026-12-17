@@ -62,7 +62,29 @@ export async function seedFarmDemo() {
   const roots = rootPlan(read('roots/plan.json'))
   const moisture = compareRoots(roots, new Map([200, 450].map(depth => [depth, read('roots/checks/' + depth + '.json')])), 1796641500000)
   const harvest = await reviewHarvest(read('harvest/plan.csv'), read('harvest/samples.csv'), '2026-09-02T11:00:00Z', read('harvest/review.csv'))
-  const pests = analyzePests(read('pests/route.json'), read('pests/history.json'), 1796518500000)
+  const route = read('pests/route.json')
+  const history = JSON.parse(read('pests/history.json'))
+  const pests = analyzePests(route, JSON.stringify(history), 1796518500000)
+  const { timeline, plan: pestPlan, alerts } = pests.report
+  assert.equal(timeline.length, 2)
+  const [first, second] = timeline
+  assert(first && second && second.capturedAtMs - first.capturedAtMs === 3 * 86400000)
+  const prior = analyzePests(route, JSON.stringify({ ...history, visits: history.visits.slice(0, 2) }), first.capturedAtMs)
+  const tracks = first.patches.map(p => p.trackId)
+  assert.equal(tracks.length, 2)
+  assert.equal(pestPlan.cellMm, 1000)
+  assert.equal(pestPlan.crop, 'soybean')
+  assert.deepEqual(alerts.map(a => a.trackId), [tracks[0]])
+  assert.equal(prior.summary.currentAlerts, 0)
+  const visits = [prior, pests].map(({ report, summary }) => {
+    const layer = report.timeline.at(-1)!
+    assert.equal(summary.status, 'screened')
+    assert.deepEqual(layer.patches.map(p => p.trackId), tracks)
+    return {
+      alerts: summary.currentAlerts, grid: Array.from(layer.grid),
+      patches: layer.patches.map(p => ({ area: p.areaM2, cell: p.inspection.cell })),
+    }
+  })
   const herd = analyzeHerd(read('herd/block.json'), read('herd/occluded.json'), 1796631300000)
   const fence = compareFence(read('fence/route.json'), read('fence/prior.json'), read('fence/today.json'), 1796631300000)
   const config = JSON.parse(read('application-aerial-water.json'))
@@ -84,8 +106,7 @@ export async function seedFarmDemo() {
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map(s => ({ name: s.zone, decision: s.decision, reasons: s.reasons })),
-    pests: { alerts: pests.summary.currentAlerts, patches: pests.summary.patches,
-      width: pests.report.plan.width, grid: Array.from(pests.report.timeline.at(-1)!.grid) },
+    pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,
       unseen: herd.summary.unseenCells, width: herd.report.width, grid: herd.report.grid },
     fence: { length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,

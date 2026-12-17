@@ -18,6 +18,27 @@ async function enterPrice(id: string, amount: string) {
 async function see(selector: string, target: string, timeout = 5000) {
   await waitFor(async () => await label(selector) === target, timeout, { label: selector + ' ' + target })
 }
+async function checkPests() {
+  await click(cdp, { selector: 'nav button', text: 'Pests' })
+  const cells = () => cdp.evaluate<number[]>('Array.from(document.querySelectorAll("[data-tile]")).flatMap((t, i) => t.getAttribute("fill") === "#ffd178" ? [i] : [])')
+  await see('#metric', '2 patches, 0 alerts')
+  assert.deepEqual(await cells(), [26, 27, 38, 68])
+  await press('#pest-next')
+  await see('#metric', '2 patches, 1 alert')
+  await see('#clock', '6 / 12 s')
+  await see('#toggle', 'Resume')
+  assert.deepEqual(await cells(), [26, 27, 28, 38, 39, 40, 50, 51, 68, 69])
+  assert((await label('#farm-check')).includes('Inspect A first'))
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await press('#pest-first')
+  await see('#metric', '2 patches, 0 alerts')
+  await see('#clock', '0 / 12 s')
+  await press('#toggle')
+  await see('#metric', '2 patches, 1 alert', 9000)
+  await press('#pest-first')
+  await see('#toggle', 'Play scene')
+  assert.deepEqual(await cells(), [26, 27, 38, 68])
+}
 async function checkWater(mobile: boolean) {
   await click(cdp, { selector: 'nav button', text: 'Dry run' })
   await press('#water-runs')
@@ -85,6 +106,7 @@ try {
   await press('#toggle')
   await see('#toggle', 'Pause')
   await checkWater(false)
+  await checkPests()
   for (const chapter of chapters) {
     await click(cdp, { selector: 'nav button', text: chapter.tab })
     await see('#metric', chapter.metric)
@@ -135,6 +157,7 @@ try {
   await see('#toggle', 'Pause')
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
   await checkWater(true)
+  await checkPests()
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
   await press('#flights')
   await see('#battery', '48%')
@@ -158,6 +181,6 @@ try {
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.deepEqual(cdp.errors, [])
-  console.log('Eight offline farm scenes, PX4 and water playback, pause, loop and full mobile tour verified.')
+  console.log('Eight offline farm scenes, PX4, pest and water playback, pause, loop and full mobile tour verified.')
 }
 finally { await close() }

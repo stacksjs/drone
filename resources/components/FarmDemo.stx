@@ -1,11 +1,16 @@
 <script client>
-import { advanceDemo, chapters, compareQuotes, duration, lastWaterStep, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import seed from '../functions/drone/agriculture/demo-seed.json'
 
 const player = state(startDemo())
 const workload = state(10)
 const costScene = derived(() => player().index === chapters.length - 1)
+const pestScene = derived(() => chapters[player().index]!.tab === 'Pests')
+const later = derived(() => player().tick >= duration / 2)
+function selectVisit(second: boolean) {
+  player.set({ ...player(), playing: false, tick: second ? duration / 2 : 0 })
+}
 const equipment = state(defaultPrices[0]!)
 const common = state(defaultPrices[1]!)
 const contractor = state(defaultPrices[2]!)
@@ -15,7 +20,7 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   tab: 'Costs', title: 'Does ownership pay off?', metric: 'Check your prices', tiles: [],
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
-} : chapters[player().index]!)
+} : pestScene() && later() ? pestVisits[1]! : chapters[player().index]!)
 function resetPrices() {
   equipment.set(defaultPrices[0]!)
   common.set(defaultPrices[1]!)
@@ -119,11 +124,15 @@ useInterval(() => {
           <rect width="600" height="360" fill="url(#mesh)"/>
           <g :for="cell in chapter().tiles">
             <rect data-tile :x="cell.x" :y="cell.y" :width="cell.w" :height="cell.h" :fill="cell.fill" stroke="#07382d" stroke-width="2" rx="3"/>
-            <text :x="costScene() ? 30 : cell.x + cell.w / 2" :y="costScene() ? cell.y - 12 : cell.y + cell.h / 2 + 7" :fill="costScene() ? '#ffffff' : '#093627'" :text-anchor="costScene() ? 'start' : 'middle'" font-size="20" font-weight="600" x-text="cell.label"></text>
+            <text :x="costScene() ? 30 : cell.x + cell.w / 2" :y="costScene() ? cell.y - 12 : cell.y + cell.h / 2 + (pestScene() ? 10 : 7)" :fill="costScene() ? '#ffffff' : '#093627'" :text-anchor="costScene() ? 'start' : 'middle'" :font-size="pestScene() ? 28 : 20" font-weight="600" x-text="cell.label"></text>
           </g>
-          <rect :x="player().tick * 5" y="0" :width="600 - player().tick * 5" height="360" fill="#03291f" :opacity="player().tick ? 0.36 : 0"/>
-          <line :x1="player().tick * 5" :x2="player().tick * 5" y1="0" y2="360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
+          <rect :x="player().tick * 5" y="0" :width="600 - player().tick * 5" height="360" fill="#03291f" :opacity="player().tick && !pestScene() ? 0.36 : 0"/>
+          <line :x1="pestScene() ? 0 : player().tick * 5" :x2="player().tick * 5" :y1="pestScene() ? 354 : 0" :y2="pestScene() ? 354 : 360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
         </svg>
+        <div :if="pestScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Soybean survey visits">
+          <button id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">First follow-up</button>
+          <button id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">3 days later</button>
+        </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
       </figure>
