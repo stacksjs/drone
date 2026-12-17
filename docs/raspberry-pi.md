@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision bc85f6e](https://github.com/home-lang/home-os/commit/bc85f6e3465d1a401e823f22c5c9f0b8c45ed709)
+[HomeOS revision 8d86eda](https://github.com/home-lang/home-os/commit/8d86edaa3e6cceb8b80852e8a2eee00bd4d6c0ce)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -172,8 +172,19 @@ The fixture selects PX4 multirotor system 1, component 1. It accepts
 unsigned HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED. It ignores other
 sources and consecutive duplicate heartbeat or battery sequences,
 checks CRC and rejects signed envelopes without
-a verifier. It buffers at most 280 bytes and consumes complete declared
-envelopes. It does not implement Drone's damaged-length recovery.
+a verifier. It buffers at most 280 bytes. When a known unsigned frame
+fails its length or checksum check, the receiver scans the retained
+bytes for a following frame. Unknown message IDs and signed envelopes
+stay opaque. An incomplete frame can delay decoding until its declared
+length arrives. Only a valid new heartbeat can renew the deadline.
+
+Two recovery boots at 62.5 MHz exercise MAVLink 1 and 2. Each drops
+the final checksum byte, sends the next start marker separately and
+checks that only the complete next heartbeat advances the sequence.
+A nested heartbeat inside an unknown message must have no effect.
+Finally a length overstated by one byte precedes a change of autopilot.
+Both receivers must end the session and the guest must clear freshness.
+
 Each boot uses one virtual channel. The ARM64 boot entry passes the device
 tree address in x0 and the counter frequency from CNTFRQ_EL0 in x1. The
 guest records that frequency in Hz at offset 152. It refuses clocks below
@@ -217,7 +228,7 @@ The test checks aggregate counts, final values, input diagnostics and
 loss handling. Host scheduling and QEMU buffering affect arrival times.
 This does not measure sustained capacity or guarantee uninterrupted freshness.
 
-The generated receiver passed all nine emulated boots with zero bytes
+The generated receiver passed all eleven emulated boots with zero bytes
 transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and the native app interface.

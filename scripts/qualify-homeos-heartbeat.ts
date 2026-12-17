@@ -13,7 +13,7 @@ import { buildVirt } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
-async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence', hz: number) {
+async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
   const file = join(work, mode + '-' + hz)
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
@@ -99,6 +99,41 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'recover-v1' || mode === 'recover-v2') {
+      const encode = mode === 'recover-v1' ? encodeFrame : encodeFrameV2
+      await send(encode(0, payload, 10, 1, 1))
+      const damaged = encode(0, payload, 11, 1, 1)
+      const following = encode(0, payload, 12, 1, 1)
+      // The first byte of the next frame completes a failed checksum.
+      await send(damaged.subarray(0, -1))
+      await send(following.subarray(0, 1))
+      assert.equal(accepted, 1)
+      await send(following.subarray(1))
+      assert.equal(accepted, 2)
+      const changed = payload.slice()
+      changed[5] = 3
+      const mismatch = encode(0, changed, 13, 1, 1)
+      // No checksum definition exists for this opaque outer message.
+      const opaque = Buffer.alloc(12 + mismatch.length)
+      opaque.set([0xFD, mismatch.length, 0, 0, 1, 1, 1, 255, 255, 255])
+      opaque.set(mismatch, 10)
+      await send(opaque)
+      assert.equal(accepted, 2)
+      const last = field(16)
+      damaged[1] = damaged[1]! + 1
+      const batch = Buffer.concat([damaged, mismatch])
+      bytes += batch.length
+      child.stdin.write(batch)
+      assert.equal(stream.push(batch), false)
+      await wait('recovered profile change', () => field(0) === 4 && field(8) === bytes)
+      assert.deepEqual(input(), stream.report().input)
+      assert.equal(field(16), last)
+      assert.equal(field(32), 2)
+      assert.equal(field(136), 0)
+      assert.equal(field(128), 0)
+      console.log({ mode, bytes, accepted })
+      return
+    }
     if (mode === 'cadence') {
       // Synthetic PX4 onboard stream targets. No per-frame acknowledgement
       // or pacing feedback from the guest. The sequence wraps on this run.
@@ -311,6 +346,8 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
 }
 try {
   const elf = buildVirt(work, 'virt_heartbeat.home')
+  await probe(elf, 'recover-v1', 62500000)
+  await probe(elf, 'recover-v2', 62500000)
   await probe(elf, 'invalid-clock', 999)
   await probe(elf, 'identity', 62500000)
   await probe(elf, 'cadence', 54000000)
