@@ -63,6 +63,7 @@ test('time and location bounds include instrument uncertainty', () => {
     const site = compareRoots(plan, changed(patch), now).sites[0]!
     expect(site.reasons).toContain(reason)
     expect(site.interval).toBeNull()
+    expect(site.contributions).toBeNull()
   }
 })
 
@@ -82,7 +83,7 @@ test('write-once private output separates the blind sheets and rejects unexpecte
     const out = join(dir, 'out'), empty = join(dir, 'empty'), link = join(dir, 'link')
     await rootWalk(path, out)
     for (const file of ['200/soil-walk.json', '450/soil-walk.json', 'locations.geojson'])
-      expect(read(join(out, 'blind', file))).not.toMatch(/grower|depletion|fieldCapacity|wilting/)
+      expect(read(join(out, 'blind', file))).not.toMatch(/grower|depletion|fieldCapacity|wilting|contributions|excess/)
     await expect(rootWalk(path, out)).rejects.toThrow()
     mkdirSync(empty)
     symlinkSync(empty, link)
@@ -147,4 +148,52 @@ test('rechecks isolate bad depths and preserve profile-wide conflicts', () => {
   expect(compareRoots(plan, new Map(), now).sites[0]?.rechecks).toEqual([
     { depthMm: 200, reasons: ['missing'] }, { depthMm: 450, reasons: ['missing'] },
   ])
+})
+
+test('Colorado profile keeps excess in two wet layers separate from depletion below', async () => {
+  const dir = 'examples/roots/colorado/'
+  const text = read(dir + 'plan.json')
+  const profile = rootPlan(text)
+  const data = new Map([75, 300, 600, 900].map(depth => [depth, read(dir + 'checks/' + depth + '.json')]))
+  const review = () => compareRoots(profile, data, 1343131200000)
+  const files = [new File([text], 'plan.json'), ...Array.from(data, ([depth, json]) => new File([json], depth + '.json'))]
+  const app = await irrigationReview(files, '2012-07-24T12:00:00Z')
+  expect(app.comparison).toEqual(review())
+  expect(app.sites[0]?.range).toBe('24.9 mm')
+  expect(app.sites[0]?.layers[0]?.excess).toBe('Above field capacity by 2.55 mm.')
+  const site = review().sites[0]!
+  expect(site.interval).toEqual({ lowMm: 24.9, highMm: 24.9 })
+  expect(site.contributions?.map(l => [l.depthMm, l.depletion.lowMm, l.excess.lowMm])).toEqual([
+    [75, 0, 2.55], [300, 0, 3.6], [600, 7.8, 0], [900, 17.1, 0],
+  ])
+  for (const [depth, raw] of data) {
+    const sheet = JSON.parse(raw)
+    sheet.readings[0].errorPpm = 10000
+    data.set(depth, JSON.stringify(sheet))
+  }
+  const uncertain = review().sites[0]!
+  expect(uncertain.interval).toEqual({ lowMm: 18.9, highMm: 30.9 })
+  expect(uncertain.contributions?.[0]?.excess).toEqual({ lowMm: 1.05, highMm: 4.05 })
+  expect(uncertain.contributions?.[3]?.depletion).toEqual({ lowMm: 14.1, highMm: 20.1 })
+  data.delete(900)
+  expect(review().sites[0]).toMatchObject({ interval: null, contributions: null, missingDepthsMm: [900] })
+})
+
+test('uncertainty at capacity and wilting point is clipped per layer before summation', () => {
+  const layer = (waterPpm: number) => compareRoots(plan, changed({ waterPpm, errorPpm: 10000 }), now).sites[0]?.contributions?.[1]
+  expect(layer(280000)).toMatchObject({ depletion: { lowMm: 0, highMm: 3 }, excess: { lowMm: 0, highMm: 3 } })
+  expect(layer(120000)).toMatchObject({ depletion: { lowMm: 45, highMm: 48 }, excess: { lowMm: 0, highMm: 0 } })
+  expect(layer(270000)?.excess).toEqual({ lowMm: 0, highMm: 0 })
+  expect(layer(290000)?.depletion).toEqual({ lowMm: 0, highMm: 0 })
+})
+
+test('the operator sees possible excess separately from confirmed excess', async () => {
+  const data = changed({ waterPpm: 280000, errorPpm: 10000 })
+  const file = new File([data.get(450)!], '450.json')
+  const report = await irrigationReview([planFile, depthFile(200), file], utc)
+  expect(report.sites[0]?.layers[1]).toMatchObject({
+    depletion: '0 to 3 mm', excess: 'May exceed field capacity by up to 3 mm.',
+  })
+  const partial = await irrigationReview([planFile, file], utc)
+  expect(partial.sites[0]?.layers[1]).toMatchObject({ depletion: '', excess: '' })
 })

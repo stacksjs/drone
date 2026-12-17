@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "planSha256": "ee42fd910e3159a559a01a2f6d1743ff27256e13f6ce4b0e0327c4431f8be4fd",
+  "visitSha256": "92c567b0772e84bbba68dc4b0fbdbe50124554d10422a4d6ff0c66e7690cd290",
+  "readings": [
+    {
+      "depthMm": 600,
+      "waterPpm": 204000,
+      "errorPpm": 0,
+      "index": 0,
+      "probeId": "simulation",
+      "calibrationId": "simulation",
+      "readingId": "r-600",
+      "eastM": 500001,
+      "northM": 4100005,
+      "positionBoundM": 0,
+      "clockBoundMs": 0,
+      "measuredAtMs": 1343131200000
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "profile": "root-zone-v1",
+  "evidence": "synthetic",
+  "visitId": "colorado-replay",
+  "crop": "corn",
+  "stage": "simulation",
+  "soilId": "simulation",
+  "grower": "simulation",
+  "approvedAtMs": 1343131199000,
+  "crs": "EPSG:32611",
+  "westM": 500000,
+  "southM": 4100000,
+  "cellSizeM": 2,
+  "width": 4,
+  "height": 3,
+  "indices": [
+    0
+  ],
+  "maxOffsetM": 0.4,
+  "maxAgeMs": 3600000,
+  "maxSpanMs": 600000,
+  "depletionLimitPpm": 500000,
+  "layers": [
+    {
+      "thicknessMm": 150,
+      "depthMm": 75,
+      "fieldCapacityPpm": 270000,
+      "wiltingPpm": 0
+    },
+    {
+      "thicknessMm": 300,
+      "depthMm": 300,
+      "fieldCapacityPpm": 250000,
+      "wiltingPpm": 0
+    },
+    {
+      "thicknessMm": 300,
+      "depthMm": 600,
+      "fieldCapacityPpm": 230000,
+      "wiltingPpm": 0
+    },
+    {
+      "thicknessMm": 300,
+      "depthMm": 900,
+      "fieldCapacityPpm": 215000,
+      "wiltingPpm": 0
+    }
+  ]
+}

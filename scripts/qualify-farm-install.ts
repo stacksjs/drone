@@ -275,6 +275,15 @@ try {
   assert.equal(soilProfile.review, 1)
   assert.equal(soilProfile.unresolved, 2)
   assert.deepEqual(soilProfile, runExpecting(2, true, ...roots, join(root, 'profile-cli'), ...rootChecks))
+  const colorado = ['farming:roots', example('roots/colorado/plan.json')]
+  const layers = ['--checks', example('roots/colorado/checks'), '--as-of', '1343131200000']
+  const coloradoReview = run(false, ...colorado, join(root, 'colorado-source'), ...layers)
+  assert.deepEqual(coloradoReview, run(true, ...colorado, join(root, 'colorado-cli'), ...layers))
+  const profile = JSON.parse(readFileSync(join(root, 'colorado-cli/review.json'), 'utf8'))
+  assert.deepEqual(profile.sites[0].interval, { lowMm: 24.9, highMm: 24.9 })
+  assert.equal(profile.sites[0].contributions[0].excess.lowMm, 2.55)
+  assert.equal(profile.sites[0].contributions[3].depletion.highMm, 17.1)
+  assert.equal(profile.prescriptionCreated, false)
   const indexMap = run(false, ...indexArgs, join(root, 'index-source'))
   assert.deepEqual(indexMap, run(true, ...indexArgs, join(root, 'index-compiled')))
   assert.equal(indexMap.observed, 8)

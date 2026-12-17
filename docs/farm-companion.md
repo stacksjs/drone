@@ -812,6 +812,11 @@ The check never certifies power delivery, camera readiness or flight.
 
 ## Collect a root-zone profile
 
+For an operator rehearsal with wet topsoil and dry lower layers, use the
+[Colorado example](agriculture.md#replay-wet-and-dry-layers-from-colorado).
+Use `./drone` in place of `./buddy` in the installed directory. Keep the
+example and computed layer results away from a blind sampler.
+
 Run this synthetic [root-zone review](agriculture.md#review-root-zone-water-depletion-on-foot)
 in the installed directory. Expect exit 2 with one point to review and two unresolved.
 

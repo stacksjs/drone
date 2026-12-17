@@ -962,6 +962,53 @@ where the introductory bullets give 0.70 and 0.10. The table reproduces the publ
 totals of 3.12 inches available, 1.56 inches at the example trigger and 1.08 inches depleted.
 The example threshold is specific to the exercise.
 
+#### Replay wet and dry layers from Colorado
+
+The [Colorado example](../examples/roots/colorado/plan.json) uses four water readings
+and field capacities from the [USDA-ARS Colorado maize dataset](https://doi.org/10.15482/USDA.ADC/1439968)
+by Comas and colleagues. See the [workbook](https://ndownloader.figshare.com/files/44526245),
+Water Balance ET row 974 and Soil Field Capacity for treatment 6 on 24 July 2012.
+This synthetic replay uses a fixed 105 cm profile. The 75 mm label represents
+the top 150 mm layer. The coordinates, clock, approval, probe IDs, zero error,
+zero wilting point and trigger are fictional. Ignore the threshold decision in
+this arithmetic example. The source has no paired drone temperatures.
+
+```sh
+trial=$(mktemp -d)
+p=examples/roots/colorado
+./buddy farming:roots "$p/plan.json" "$trial/review" --checks "$p/checks" --as-of 1343131200000
+cat "$trial/review/review.json"
+```
+
+For a self-contained operator page, run
+`bun scripts/export-farm-demo.ts Irrigation.html --irrigation` from the checkout.
+Open the file directly in Chrome. Copy the plan and four depth files into
+one private folder for the file picker. Keep them out of the blind walk.
+
+On the operator's irrigation page enter `2012-07-24T12:00:00Z`. Choose the
+plan and all four checks together. Tap **Layer details** for thickness,
+wilting point and instrument records.
+
+| Depth label | Water content | Field capacity | Depletion | Water above capacity |
+| --- | ---: | ---: | ---: | ---: |
+| 75 mm | 28.7% | 27% | 0 mm | 2.55 mm |
+| 300 mm | 26.2% | 25% | 0 mm | 3.60 mm |
+| 600 mm | 20.4% | 23% | 7.8 mm | 0 mm |
+| 900 mm | 15.8% | 21.5% | 17.1 mm | 0 mm |
+
+The two deeper layers contribute 24.9 mm. Subtracting the upper layers' surplus
+would give 18.75 mm from the displayed inputs. The workbook's SWD_105 value
+is 18.6 mm. Keep the 0.15 mm residual visible when comparing calculations.
+
+In `review.json`, each site's `contributions` follows plan order. Each layer has
+`depletion` and `excess` bounds in mm of water. A positive lower excess bound
+puts the full reading interval above field capacity. A positive upper bound
+alone indicates possible excess. If a reading straddles capacity, depletion
+and excess can both have positive upper bounds at opposite ends of the error
+interval. Never add the two. Neither estimates drainage or a watering dose.
+An unavailable profile has null contributions. Recheck the flagged depths
+before interpreting any layer. Blind worksheets contain no layer estimates.
+
 #### Replay a year of soil moisture
 
 The [NOAA hourly files](https://www.ncei.noaa.gov/pub/data/uscrn/products/hourly02/2024/)

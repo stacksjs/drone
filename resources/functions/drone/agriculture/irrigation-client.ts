@@ -29,6 +29,10 @@ const followUp: Record<string, string> = {
   'threshold-overlap': 'Repeat the profile to check the threshold overlap.',
 }
 
+function waterRange({ lowMm, highMm }: { lowMm: number, highMm: number }) {
+  return (lowMm === highMm ? String(lowMm) : lowMm + ' to ' + highMm) + ' mm'
+}
+
 export async function irrigationReview(files: File[], utc: string) {
   const asOf = Date.parse(utc)
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(utc)
@@ -53,12 +57,19 @@ export async function irrigationReview(files: File[], utc: string) {
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
     x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,
     number: size >= 12 + String(site.index).length * 8 ? String(site.index) : '',
-    range: site.interval ? site.interval.lowMm + ' to ' + site.interval.highMm + ' mm' : 'Unavailable',
+    range: site.interval ? waterRange(site.interval) : 'Unavailable',
     reasonsText: site.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
-    layers: plan.layers.map(({ sheet }, i) => {
+    layers: plan.layers.map(({ sheet, fc, thickness, wilt }, i) => {
       const reading = readings[i]!.get(site.index)
       const issues = site.rechecks.find(check => check.depthMm === sheet.depthMm)
+      const contribution = site.contributions?.[i]
+      const excess = contribution?.excess
       return {
+        thickness: thickness / 10, capacity: fc / 10000, wilting: wilt / 10000,
+        depletion: contribution ? waterRange(contribution.depletion) : '',
+        excess: !excess || excess.highMm === 0 ? '' : excess.lowMm > 0
+          ? 'Above field capacity by ' + waterRange(excess) + '.'
+          : 'May exceed field capacity by up to ' + excess.highMm + ' mm.',
         followUp: issues?.reasons.map(reason => followUp[reason]).join(' ') ?? '',
         depth: sheet.depthMm, value: reading ? reading.waterPpm / 10000 + '% ± ' + reading.errorPpm / 10000 + ' pp' : 'Missing',
         time: reading ? new Date(reading.measuredAtMs).toISOString() + ' ± ' + reading.clockBoundMs + ' ms' : '',

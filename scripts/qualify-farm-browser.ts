@@ -683,10 +683,13 @@ try {
     const plan = readFileSync(join(reviewKit, 'irrigation/plan.json'), 'utf8')
     const shallow = readFileSync(join(folder, '200.json'), 'utf8')
     const deep = readFileSync(join(folder, '450.json'), 'utf8')
+    await selectRoots([['450.json', swapped ? shallow : deep], ['plan.json', plan], ['200.json', shallow]])
+  }
+  async function selectRoots(files: string[][]) {
     await cdp.evaluate(`(() => {
       const input = document.querySelector('#irrigation-files')
       const transfer = new DataTransfer()
-      for (const [name, text] of ${JSON.stringify([['450.json', swapped ? shallow : deep], ['plan.json', plan], ['200.json', shallow]])})
+      for (const [name, text] of ${JSON.stringify(files)})
         transfer.items.add(new File([text], name))
       input.files = transfer.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -724,10 +727,36 @@ try {
   await waitForText('[data-irrigation-summary]', '0 of 4 sites · 4 unresolved')
   await waitForText('[data-irrigation-detail]', 'stale')
   await waitForText('[data-irrigation-detail]', 'Collect a fresh reading.')
+  assert.equal(await visibleText('[data-layer-depletion]'), null)
+  await setField('#irrigation-time', '2012-07-24T12:00:00Z')
+  const colorado = ['plan.json', 'checks/75.json', 'checks/300.json', 'checks/600.json', 'checks/900.json']
+    .map(name => [basename(name), readFileSync(join('examples/roots/colorado', name), 'utf8')])
+  await selectRoots(colorado)
+  await waitForText('[data-irrigation-detail]', 'Above field capacity by 2.55 mm.')
+  await waitForText('[data-irrigation-detail]', 'Layer depletion · 17.1 mm')
+  await waitForText('[data-irrigation-detail]', 'Layer depletion · 7.8 mm')
+  await checkPage()
+  await selectRoots(colorado.slice(0, -1))
+  await waitForText('[data-irrigation-detail]', '900 mm depth · Missing')
+  assert.equal(await visibleText('[data-layer-depletion]'), null)
+  assert.equal(await visibleText('[data-layer-excess]'), null)
   await click(cdp, { selector: 'button', text: 'Clear irrigation review' })
   assert.equal(await visibleText('[data-irrigation-detail]'), null)
   assert.equal(await cdp.evaluate('document.querySelector("#irrigation-time").value'), '')
   await checkPage()
+  if (process.env.DRONE_TEST_PACKAGED_UI !== '1') {
+    const offline = join(practiceRoot, 'Irrigation.html')
+    writeFileSync(offline, exportFarmDemo('irrigation'), { flag: 'wx' })
+    assert(await navigate(cdp, pathToFileURL(offline).href))
+    await waitForText('main', 'Review irrigation needs')
+    assert(await cdp.evaluate('!document.querySelector(\'a[href^="/"]\')'))
+    await setField('#irrigation-time', '2012-07-24T12:00:00Z')
+    await selectRoots(colorado)
+    await waitForText('[data-irrigation-detail]', 'Above field capacity by 3.6 mm.')
+    await click(cdp, { selector: '[data-irrigation-detail] summary', text: 'Field capacity 27% · Layer details' })
+    await waitForText('[data-irrigation-detail] details[open]', '150 mm thick')
+    await checkPage()
+  }
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
   console.log('PASS offline irrigation review with mobile downloads, four decisions, stale readings, wrong depth and reset')
 
