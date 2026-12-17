@@ -471,6 +471,47 @@ Exit 2 means a normal stop with at least one rate unavailable. Exit 1 indicates
 a failed session, including link loss or a failed restoration. No rate is treated
 as an acceptance threshold. This receiver never requests a stream or commands a vehicle.
 
+## Review a saved PX4 pilot source
+
+Before the props-off pilot check, save a fresh [QGroundControl parameter export](https://docs.qgroundcontrol.com/master/en/qgc-user-guide/setup_view/parameters.html)
+privately after the controller has booted and the parameter download has finished.
+Keep the original text file outside the repository. Never load the test fixture onto a vehicle.
+
+```sh
+./buddy telemetry:inspect-px4 /private/path/vehicle.params
+# In a newly built standalone companion installation
+./drone telemetry:inspect-px4 /private/path/vehicle.params
+```
+
+This offline review reads a regular UTF-8 file up to 1 MiB in
+[QGroundControl's five-column format](https://github.com/mavlink/qgroundcontrol/blob/22c37bac674744b6e855325b654d9ae87e285dd9/src/FactSystem/ParameterManager.cc#L1285-L1306).
+It expects vehicle 1 and autopilot component 1. Other components cannot supply the
+autopilot settings. Keep the SHA-256 with the private bench notes. It identifies the
+bytes read and cannot prove the configuration is current or came from the aircraft.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The selected fields match the comparison below. Pilot authority remains unverified. |
+| 2 | Review the differences in the JSON report before continuing. |
+| 1 | Could not inspect the file. Check the export format, IDs, required fields and types. |
+
+The reference is PX4 v1.18.0, X500 v2 profile 4019 and independent RC-only input.
+Both stock release packages instead declare [COM_RC_IN_MODE](https://docs.px4.io/v1.18/en/advanced_config/parameter_reference#COM_RC_IN_MODE)
+3. A MAVLink joystick that supplies the first valid manual input can retain selection
+even after timeout. Ordinary heartbeat traffic does not select a joystick. Mode 0
+selects RC only and requires a calibrated receiver. Review every other mode.
+For comparison the pinned release defaults are COM_RC_LOSS_T 0.5 s,
+COM_FAIL_ACT_T 5 s, COM_RCL_EXCEPT 0 and NAV_RCL_ACT 2 (Return).
+Assess the suitability of each value for the actual site and aircraft.
+The input timeout and action delay describe different stages. Neither measures
+time from a radio failure to aircraft response.
+
+With propellers removed, verify the active settings, calibration and channel mapping.
+Check cold starts with and without the ground station, radio loss and radio recovery.
+Repeat with the receive-only Pi connected. Stop if another input takes control or the
+last stick values remain usable on loss. Keep those observations separate from the
+file report. The command cannot change settings, verify a radio or authorize flight.
+
 ## Wiring responsibilities
 
 - Battery XT60 feeds the supplied flight-controller power module and airframe power distribution.

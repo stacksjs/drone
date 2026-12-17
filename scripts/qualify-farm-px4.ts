@@ -42,9 +42,9 @@ for (const [target, board, digest] of targets) {
 
   const xml = unpack('parameter_xml').toString()
   const parameters = new Map(Array.from(xml.matchAll(/<parameter name="([^"]+)" default="([^"]+)"/g), match => [match[1], match[2]] as const))
-  const defaults = { SYS_USB_AUTO: 2, USB_MAV_MODE: 2, MAV_SYS_ID: 1, MAV_COMP_ID: 1, SYS_AUTOSTART: 0, MAV_TYPE: 0 }
+  const defaults = { SYS_USB_AUTO: 2, USB_MAV_MODE: 2, MAV_SYS_ID: 1, MAV_COMP_ID: 1, SYS_AUTOSTART: 0, MAV_TYPE: 0, COM_RC_IN_MODE: 3, COM_RC_LOSS_T: 0.5, COM_FAIL_ACT_T: 5, COM_RCL_EXCEPT: 0, NAV_RCL_ACT: 2 }
   for (const [name, value] of Object.entries(defaults))
-    assert.equal(parameters.get(name), String(value), name)
+    assert.equal(Number(parameters.get(name) || 'NaN'), value, name)
 
   // Startup scripts can mention a parameter even when the module is absent.
   const dedicatedCrsf = image.includes('crsf_rc\0')

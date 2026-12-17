@@ -1,0 +1,20 @@
+import { defineCommand } from '@stacksjs/cli'
+import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { inspectPilotSource } from '../../resources/functions/drone/drivers/px4-pilot-source'
+import { readMissionFile } from '../../resources/functions/drone/missions/files'
+
+export default defineCommand({
+  name: 'telemetry:inspect-px4 <file>',
+  description: 'Review the pilot source and loss settings in a saved X500 v2 QGroundControl export offline',
+  async handle(_options, file) {
+    try {
+      const report = inspectPilotSource(await readMissionFile(file, { preserveBom: true, maxBytes: 1024 * 1024 }))
+      await printAsync(JSON.stringify(report))
+      if (report.concerns.length) process.exitCode = 2
+    }
+    catch (error) {
+      await printErrorAsync(error instanceof Error ? error.message : 'Cannot read PX4 export')
+      process.exitCode = 1
+    }
+  },
+})

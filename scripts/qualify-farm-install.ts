@@ -62,6 +62,14 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  const pilotFile = resolve('tests/fixtures/px4-source-export.txt')
+  const pilot = runExpecting(2, false, 'telemetry:inspect-px4', pilotFile)
+  assert.equal(pilot.source, 'keep-first')
+  assert.equal(pilot.sha256, hash(pilotFile))
+  assert.equal(pilot.pilotAuthorityVerified, false)
+  assert.equal(pilot.physicalFlightEnabled, false)
+  assert.deepEqual(pilot.concerns, ['manual-source-is-not-rc-only'])
+  assert.deepEqual(runExpecting(2, true, 'telemetry:inspect-px4', pilotFile), pilot)
   function rollingSurvey(standalone: boolean) {
     const output = join(root, standalone ? 'rolling-compiled' : 'rolling-source')
     const result = run(standalone, 'mapping:simulate', '--readout-us', '12000', '--output', output)

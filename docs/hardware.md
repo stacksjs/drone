@@ -166,6 +166,16 @@ before counting it as compatible. Do not assume SBUS provides return telemetry.
 For either board, check channel mapping, RC loss behavior and pilot authority with
 propellers removed and the Pi disconnected, then repeat with it connected.
 
+The [RadioMaster ER6](https://radiomasterrc.com/products/er6-2-4ghz-elrs-pwm-receiver)
+is a candidate for the Pocket ELRS and the [6C SBUS input](https://docs.px4.io/v1.18/en/assembly/quick_start_pixhawk6c).
+RadioMaster lists SBUS output and an included SBUS lead for HP0157.RX-ER6.
+The December 17 price of $24.99 adds $6 to the RP1 allowance below.
+Verify the shipped firmware, power, polarity and connector before connection.
+Record whether [receiver loss](https://www.expresslrs.org/3.0/quick-start/transmitters/lua-howto/)
+stops output or sends the last channel values with a failsafe flag.
+The [Pi commissioning check](raspberry-pi.md#review-a-saved-px4-pilot-source) reviews
+manual source selection separately. Both pinned releases default to keeping the first valid source.
+
 ### Radio and battery selection
 
 Choose a legal telemetry frequency locally. The manufacturer offers 433 and 915 MHz; its regional
