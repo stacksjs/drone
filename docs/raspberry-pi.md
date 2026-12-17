@@ -440,6 +440,32 @@ These counters exclude traffic discarded by the decoder and other sources.
 Sequence numbers can wrap. The counters cannot prove replay or measure
 all packet loss. Skipped frames never refresh the accepted rates.
 
+### How often were all three readings fresh together?
+
+Inspect `jointFreshness` even when the command exits successfully. Each accepted
+heartbeat, position and battery report must be within `windowMs` (the default
+1,000 ms telemetry limit). An accepted unknown battery reading immediately ends
+coverage. Zero percent is known but provides no reserve. The calculation uses
+local read times and includes silence through termination.
+
+- `firstFreshMs` is the start of the first positive interval of coverage.
+- `freshMs` totals all covered time. Divide by `durationMs` for the full session
+  fraction, or by `durationMs - firstFreshMs` to exclude startup.
+- `recoveredGaps` counts breaks between covered intervals. The longest such
+  break is `longestRecoveredGapMs`, zero if there were none.
+- `terminalGapMs` measures time from the last covered interval to termination.
+  Without any coverage both this and `firstFreshMs` are null. Skip ratios
+  with a missing or zero denominator.
+
+For example, a disarmed PX4 1.18.0 SIH capture replayed with its original
+loopback receipt times had 20 heartbeats, 100 known battery reports and 600
+positions accepted over 25.502 s. Coverage began at 1.580 s and lasted a
+total of 19.976 s (78.3% overall, 83.5% after startup). There were 19
+recovered gaps up to 239 ms and a final 174 ms gap. The longest heartbeat
+interval was 1,239 ms, below the 1,500 ms session timeout. Check the timing
+again on the actual USB link. These figures cannot establish sensor accuracy,
+physical link quality or flight readiness.
+
 Exit 0 means a normal stop with all three rates measurable and settings restored.
 Exit 2 means a normal stop with at least one rate unavailable. Exit 1 indicates
 a failed session, including link loss or a failed restoration. No rate is treated

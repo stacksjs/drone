@@ -5,12 +5,14 @@ import { createAutopilotSession } from './session'
 import { createMavlinkSigning } from './signing'
 import { driverProfiles } from './profiles'
 import { createMavlinkStreamDecoder } from '../mavlink'
+import { defaultLimits } from '../safety'
 
 type End = 'heartbeat-expired' | 'stopped' | 'transport-ended' | 'profile-changed' | 'protocol-fault'
 
 function arrivals() {
   let count = 0, firstMs: number | null = null, lastMs: number | null = null, maxGapMs: number | null = null
   return {
+    get last() { return lastMs ?? -Infinity },
     get count() { return count },
     accept(at: number) {
       firstMs ??= at
@@ -40,6 +42,27 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   const start = now()
   const heartbeat = arrivals(), position = arrivals(), battery = arrivals()
   const knownBattery = arrivals()
+  const windowMs = defaultLimits.maxTelemetryAgeMs
+  let accountedMs = 0, freshMs = 0, lastFreshEndMs = 0
+  let recoveredGaps = 0, longestRecoveredGapMs = 0
+  let firstFreshMs: number | null = null, batteryKnown = false
+
+  // Account for the previous state before replacing any receipts from this read.
+  function accountUntil(endMs: number) {
+    const expiry = Math.min(heartbeat.last, position.last, battery.last) + windowMs
+    const until = Math.min(endMs, expiry)
+    if (batteryKnown && until > accountedMs) {
+      if (firstFreshMs !== null && accountedMs > lastFreshEndMs) {
+        recoveredGaps++
+        longestRecoveredGapMs = Math.max(longestRecoveredGapMs, accountedMs - lastFreshEndMs)
+      }
+      firstFreshMs ??= accountedMs
+      freshMs += until - accountedMs
+      lastFreshEndMs = until
+    }
+    accountedMs = endMs
+  }
+
   const input = {
     bytes: 0, decodedFrames: 0, otherSourceHeartbeats: 0,
     otherAutopilotHeartbeats: 0, genericVehicleHeartbeats: 0, otherVehicleHeartbeats: 0,
@@ -57,6 +80,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       if (reason === 'protocol-fault' && Number.isFinite(lastHeartbeat) && end - lastHeartbeat > driverProtocolLimits.heartbeatMs)
         reason = 'heartbeat-expired'
       terminal = { reason, durationMs: end - start }
+      accountUntil(terminal.durationMs)
       closed = true
       decoder.reset()
       session.close()
@@ -73,6 +97,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   function push(chunk: Uint8Array) {
     if (!active()) return false
     const receivedMs = now() - start
+    accountUntil(receivedMs)
     const frames = decoder.push(chunk)
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
@@ -101,7 +126,8 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         if (!session.receive(frame)) return close('protocol-fault')
         batterySequence = frame.sequence
         battery.accept(receivedMs)
-        if (value !== -1) knownBattery.accept(receivedMs)
+        batteryKnown = value !== -1
+        if (batteryKnown) knownBattery.accept(receivedMs)
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
@@ -133,6 +159,10 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       const { durationMs, reason } = terminal
       return {
         kind: 'serial-receipt-v1', driver, systemId, componentId, durationMs, reason,
+        jointFreshness: {
+          windowMs, firstFreshMs, freshMs, recoveredGaps, longestRecoveredGapMs,
+          terminalGapMs: firstFreshMs === null ? null : durationMs - lastFreshEndMs,
+        },
         input: { ...input },
         heartbeat: heartbeat.report(durationMs), sysStatus: battery.report(durationMs), localPositionNed: position.report(durationMs),
         knownBattery: knownBattery.report(durationMs), unknownBatteryCount: battery.count - knownBattery.count, skipped: { ...skipped },

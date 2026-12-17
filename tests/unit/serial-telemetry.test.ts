@@ -238,6 +238,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(report).toMatchObject({
         kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 115200,
         input: { decodedFrames: 7, genericVehicleHeartbeats: 1 },
+        jointFreshness: { windowMs: 1000, firstFreshMs: expect.any(Number), freshMs: expect.any(Number) },
         heartbeat: { count: 2, meanHz: expect.any(Number) }, sysStatus: { count: 2 }, localPositionNed: { count: 2 },
       })
       expect(JSON.stringify(report)).not.toContain(path)
@@ -293,3 +294,48 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     await rm(root, { recursive: true, force: true })
   }
 }, 35000)
+
+test('joint receipt coverage measures startup, expiry, recovery, unknown battery and shutdown', () => {
+  let now = 7000
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  stream.push(heartbeat(12, 1))
+  now += 100
+  stream.push(Buffer.concat([battery(80, 2), position(1, 1, 3)]))
+  now += 800
+  stream.push(Buffer.concat([heartbeat(12, 1), battery(80, 4), position(2, 1, 5)]))
+  now += 350
+  stream.push(heartbeat(12, 6))
+  now += 200
+  stream.push(battery(-1, 7))
+  now += 300
+  stream.push(battery(0, 8))
+  now += 500
+  stream.close()
+  now += 1000
+  // Fresh from 100 to 1000, 1250 to 1450 and 1750 to position expiry at 1900.
+  expect(stream.report().jointFreshness).toEqual({ windowMs: 1000, firstFreshMs: 100, freshMs: 1250, recoveredGaps: 2, longestRecoveredGapMs: 300, terminalGapMs: 350 })
+})
+
+test('joint receipt coverage counts only positive intervals and includes a terminal timeout', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  stream.push(Buffer.concat([heartbeat(12, 1), position(1, 1, 2), battery(-1, 3)]))
+  now = 1000
+  stream.push(battery(75, 4))
+  now = 1501
+  expect(stream.active()).toBe(false)
+  expect(stream.report().jointFreshness).toEqual({ windowMs: 1000, firstFreshMs: null, freshMs: 0, recoveredGaps: 0, longestRecoveredGapMs: 0, terminalGapMs: null })
+})
+
+test('a batch at the freshness boundary extends coverage without a gap', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  for (const sequence of [1, 2, 3]) {
+    stream.push(Buffer.concat([heartbeat(12, sequence), battery(50, sequence), position(sequence, 1, sequence)]))
+    now += 1000
+  }
+  stream.close()
+  expect(stream.report().jointFreshness).toEqual({
+    windowMs: 1000, firstFreshMs: 0, freshMs: 3000, recoveredGaps: 0, longestRecoveredGapMs: 0, terminalGapMs: 0,
+  })
+})
