@@ -1,5 +1,6 @@
 <script client>
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
+import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
 import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import { plantCount } from '../functions/drone/agriculture/scouting-input'
 
@@ -14,6 +15,20 @@ const busy = state(false)
 const message = state('')
 const confirmClear = state(false)
 const site = derived(() => walk()?.sites[index()])
+const showMap = state(false)
+const plot = state<ReturnType<typeof fieldPlot>>([])
+const outlines = derived(() => plot().map(shape => shape.path).join(' '))
+const endpoints = derived(() => plot().map(shape => shape.endpoints).join(' ').trim())
+const answered = derived(() => {
+  const current = walk()
+  return current ? plot().filter((_, i) => current.sites[i]?.finding !== 'unchecked').map(shape => shape.path).join(' ') : ''
+})
+function pick(event: MouseEvent) {
+  if (query().trim()) { message.set('Find the sample or clear the search before using the map.'); return }
+  const position = tappedSite(plot(), event)
+  if (position === null) { message.set('Tap closer to one sample or find it by ID.'); return }
+  selectSite(position)
+}
 const progress = derived(() => fenceProgress(walk()))
 const completed = derived(() => walk()?.sites.filter(s => s.finding !== 'unchecked').length ?? 0)
 let generation = 0
@@ -44,6 +59,8 @@ function next() {
 }
 function clear() {
   generation++
+  showMap.set(false)
+  plot.set([])
   release()
   plants.set('')
   pests.set('')
@@ -97,7 +114,10 @@ async function loadFiles(event: Event) {
   message.set('')
   try {
     const result = await openGroundWalk(files)
-    if (token === generation) show(result)
+    if (token === generation) {
+      plot.set(fieldPlot(result.sites))
+      show(result)
+    }
   }
   catch { if (token === generation) message.set('Choose locations.geojson and one matching checks CSV from the same pest or fence survey.') }
   finally { if (token === generation) busy.set(false) }
@@ -128,6 +148,19 @@ onDestroy(() => { generation++; release() })
         </div>
       </form>
       <p :if="query().trim()" class="mt-2 text-amber-200 text-sm">Find the sample or clear the search before recording.</p>
+      <button type="button" id="ground-overview" :aria-expanded="showMap()" @click="showMap.set(!showMap())" class="mt-3 px-4 py-3 border border-neutral-600 rounded">{{ showMap() ? 'Hide sample map' : 'Show sample map' }}</button>
+      <figure :if="showMap()" class="mt-3 max-w-sm">
+        <p class="flex justify-between text-emerald-200 text-sm"><span>Sample locations</span><span>North ↑</span></p>
+        <svg data-ground-map viewBox="0 0 320 320" role="img" aria-label="North-up sample locations. Use Find by ID to select a sample." @click="pick($event)" class="block mt-2 w-full bg-neutral-900 rounded cursor-pointer">
+          <path :d="outlines()" stroke="#a3a3a3" fill="none" stroke-linecap="round" stroke-width="7" />
+          <path data-ground-answered :d="answered()" stroke="#6ee7b7" fill="none" stroke-linecap="round" stroke-width="10" />
+          <path data-ground-selected :d="plot()[index()]?.path" stroke="#fcd34d" fill="none" stroke-linecap="round" stroke-width="16" />
+          <path :d="plot()[index()]?.path" :stroke="site()?.finding === 'unchecked' ? '#a3a3a3' : '#6ee7b7'" fill="none" stroke-linecap="round" stroke-width="7" />
+          <path :d="endpoints()" stroke="#171717" fill="none" stroke-linecap="round" stroke-width="6" />
+        </svg>
+        <figcaption class="mt-2 text-sm text-neutral-300">Grey unchecked · Green answered · Gold selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
+        <p :if="message()" data-map-error class="mt-2 text-amber-200">{{ message() }}</p>
+      </figure>
       <div class="mt-6 py-5 border-neutral-700 border-y">
         <h2 data-ground-site class="break-all font-semibold text-2xl">{{ site()?.sample }}</h2>
         <p class="mt-2 text-sm">{{ site()?.size }} · Latitude, longitude</p>

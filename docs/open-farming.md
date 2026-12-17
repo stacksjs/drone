@@ -1157,7 +1157,14 @@ local files while disconnected. A reload needs the frontend again.
    the source label and task. Verify coordinates independently against
    the original map and landmarks. Matching survey digests and sample IDs
    do not authenticate geography or the observer.
-3. Use the exact sample ID from the offline GIS or **Next unchecked site**.
+3. Choose **Show sample map**, enter an exact sample ID from the offline GIS,
+   or use **Next unchecked site**. The north-up overview shows the blind
+   locations and your own progress. Gold outlines the selection. Green means
+   answered and grey means unchecked, regardless of what you found. Dots along
+   a fence mark span ends. Tap inside a span or near a cell. If samples overlap
+   or a tap is ambiguous, use the ID. Verify the selected ID and coordinates
+   before answering. The overview has no live positioning or navigation.
+   Finish or discard a draft plant count before changing sites.
    Crop checks show a cell centre. Fence checks show the span endpoints.
    Inspect the full span using the GIS geometry. Record **Present** or
    **Absent** only after a conclusive inspection. Choose **Unchecked** to

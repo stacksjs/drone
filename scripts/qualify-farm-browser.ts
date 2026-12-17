@@ -668,6 +668,20 @@ try {
     const sheet = (dir: string) => join(material(dir), 'checks.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
     const clearWalk = async () => { await press('Clear walk'); await press('Discard this walk') }
+    async function tapGround(x: number, y: number) {
+      const point = await cdp.evaluate<{ x: number, y: number }>(`(() => {
+        const svg = document.querySelector('[data-ground-map]')
+        svg.scrollIntoView({block:'center'})
+        const p = svg.createSVGPoint()
+        p.x = ${x}
+        p.y = ${y}
+        const screen = p.matrixTransform(svg.getScreenCTM())
+        return { x: screen.x, y: screen.y }
+      })()`)
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
+    }
+    const mappedAnswers = () => cdp.evaluate<number>(`(document.querySelector('[data-ground-answered]').getAttribute('d') || '').split('M').length - 1`)
     async function openMap(dir: string, checks: string) {
       const map = readFileSync(join(material(dir), 'locations.geojson'), 'utf8')
       const csv = readFileSync(checks, 'utf8')
@@ -692,8 +706,22 @@ try {
       else await waitForText('[data-ground-length]', '32 m unchecked · 0 of 32 m with a response')
       await waitForText('[data-ground-site]', crop ? 'cell-0' : 'span-01')
       await waitForText('[data-ground-finding]', 'unchecked')
+      await press('Show sample map')
+      assert.equal(await mappedAnswers(), 0)
+      await tapGround(crop ? 68 : 196, crop ? 68 : 160)
+      await waitForText('[data-ground-site]', crop ? 'cell-2' : 'span-03')
+      await tapGround(160, crop ? 10 : 160)
+      await waitForText('[data-map-error]', 'Tap closer')
+      await waitForText('[data-ground-site]', crop ? 'cell-2' : 'span-03')
+      await tapGround(crop ? 16 : 52, crop ? 68 : 160)
+      await waitForText('[data-ground-site]', crop ? 'cell-0' : 'span-01')
       await press('Present')
       await waitForText('[data-ground-finding]', 'Recorded as present')
+      assert.equal(await mappedAnswers(), 1)
+      await press('Unchecked')
+      await waitForText('[data-ground-finding]', 'unchecked')
+      assert.equal(await mappedAnswers(), 0)
+      await press('Present')
       if (crop) {
         await press('Weeds seen')
         await press('No damage')
@@ -731,6 +759,9 @@ try {
         await press('Find')
         await waitForText('[data-ground-site]', 'cell-0')
         await setField('#ground-plants', '5')
+        await tapGround(68, 68)
+        await waitForText('[data-map-error]', 'before changing sites')
+        await waitForText('[data-ground-site]', 'cell-0')
         await setField('#ground-pests', '0')
         await press('Record count')
         await waitForText('[data-ground-error]', 'Choose Present')
@@ -764,6 +795,8 @@ try {
       await clearWalk()
       await openMap(dir, saved)
       await waitForText('[data-ground-progress]', '2 of ' + count + ' checked')
+      await press('Show sample map')
+      assert.equal(await mappedAnswers(), 2)
       if (!crop) await waitForText('[data-ground-length]', '16 m unchecked · 16 of 32 m with a response')
       await waitForText('[data-ground-finding]', 'Recorded as present')
       if (crop) {

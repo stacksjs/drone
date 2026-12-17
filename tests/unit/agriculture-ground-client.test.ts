@@ -7,6 +7,7 @@ import { registerRgbCampaign } from '../../resources/functions/drone/mapping/reg
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../../resources/functions/drone/agriculture/ground-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
+import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture/field-plot'
 
 const source = (path: string) => readFileSync('examples/' + path + '.json', 'utf8')
 const files = (map: string, sheet: string) => [new File([map], 'locations.geojson'), new File([sheet], 'checks.csv')]
@@ -25,6 +26,27 @@ async function fixture(pest: boolean) {
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }
+
+test('offline map picks the closest cell or segment and refuses ambiguous or distant taps', () => {
+  const cells = fieldPlot([{ paths: [[[0, 0]]] }, { paths: [[[1, 1]]] }])
+  expect(pickSite(cells, 16, 304)).toBe(0)
+  expect(pickSite(cells, 304, 16)).toBe(1)
+  expect(pickSite(cells, 160, 160)).toBeNull()
+  expect(cells[0]!.endpoints).toBe('')
+  const fence = fieldPlot([
+    { paths: [[[179, 0], [180, 0]], [[-180, 0], [-179, 0]]] },
+    { paths: [[[-179, 0], [-179, 1]]] },
+  ])
+  expect(fence[0]!.path).toBe('M16,232 L160,232 M160,232 L304,232')
+  expect(fence[0]!.endpoints).toBe('M16,232 h0 M304,232 h0')
+  expect(pickSite(fence, 91, 235)).toBe(0)
+  expect(pickSite(fence, 305, 170)).toBe(1)
+  expect(pickSite(fence, 304, 232)).toBeNull()
+  const split = fieldPlot([{ paths: [[[0, 0], [1, 0]], [[2, 0], [3, 0]]] }])
+  expect(pickSite(split, 160, 160)).toBeNull()
+  const duplicate = { paths: [[[0, 0] as const]] }
+  expect(pickSite(fieldPlot([duplicate, duplicate]), 160, 160)).toBeNull()
+})
 
 test('blind fence progress weights whole responses by declared millimetres and respects withdrawals', async () => {
   const { map, sheet } = await fixture(false)
