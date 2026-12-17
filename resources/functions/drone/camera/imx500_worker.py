@@ -183,7 +183,8 @@ def main():
             raise ValueError("Unsupported Picamera2 inference counter layout")
         imx500 = IMX500(MODEL)
         intrinsics = imx500.network_intrinsics
-        if intrinsics and (intrinsics.task not in (None, "object detection") or intrinsics.postprocess not in (None, "")):
+        if (not intrinsics or intrinsics.task != "object detection" or intrinsics.postprocess not in (None, "")
+                or not intrinsics.labels or intrinsics.labels[0] != "person" or imx500.get_input_size() != (320, 320)):
             raise ValueError("Unsupported network output contract; use the documented SSD model")
         camera = Picamera2(imx500.camera_num)
     try:
@@ -201,6 +202,11 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
         config = camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4)
         camera.start(config, show_preview=False)
         imx500.set_inference_aspect_ratio(imx500.get_input_size())
+        # Picamera2 can log an ioctl failure and leave the full sensor ROI in config.
+        # A 320 x 320 input requests the centered square of the 4056 x 3040 sensor.
+        crop = imx500.config.get("roi")
+        if crop is None or crop.to_tuple() != (508, 0, 3040, 3040):
+            raise RuntimeError("IMX500 inference crop was not confirmed by Picamera2")
     running = True
 
     def stop(_signal, _frame):

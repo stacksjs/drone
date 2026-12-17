@@ -129,3 +129,20 @@ test.skipIf(process.platform !== 'linux')('a live but stalled worker loses its l
   }
   finally { session.stop() }
 }, 10000)
+
+test.skipIf(process.platform !== 'linux')('IMX500 refuses the wrong model or an unconfirmed crop before any preview', () => {
+  for (const mode of ['wrong-label', 'wrong-size', 'crop-missing', 'crop-rejected', 'crop-offset']) {
+    const result = Bun.spawnSync(['/usr/bin/python3', '-u', 'tests/fixtures/camera/inference.py', mode], { timeout: 3000 })
+    const error = result.stderr.toString()
+    expect(result.stdout.byteLength).toBe(0)
+    expect(result.exitCode).toBe(1)
+    if (mode.startsWith('crop-')) {
+      expect(error).toContain('stopped before capture\ncamera closed')
+      expect(error).toContain('IMX500 inference crop')
+    }
+    else {
+      expect(error).toContain('Unsupported network output contract')
+      expect(error).not.toContain('camera closed')
+    }
+  }
+}, 20000)

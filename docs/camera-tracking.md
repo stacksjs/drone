@@ -19,6 +19,35 @@ Follow the official reboot/firmware setup instructions. This bridge supports onl
 It expects that model's postprocessed boxes/scores/COCO classes, with person class 0. Arbitrary RPK
 models have different tensor contracts and are deliberately not accepted as user-selected paths.
 
+### Check the installed camera packages
+
+From the source checkout, run the following without a connected camera.
+Use the distribution packages above. This optional check targets the
+specific package set below and opens no sensor.
+
+```sh
+dpkg-query -W python3-picamera2 python3-libcamera python3-opencv imx500-models imx500-firmware
+/usr/bin/python3 tests/hardware/check_imx500_sdk.py -v
+```
+
+On December 16, 2026 the check passed as a regular user on Debian Trixie
+ARM64 with the signed Raspberry Pi repository enabled. Picamera2 0.3.39-1,
+python3-libcamera 0.8.0+rpt20261104-1, python3-opencv 4.10.0+dfsg-5,
+imx500-models 1:1.0.0-1 and imx500-firmware 0.FF23+3 were installed.
+The model SHA-256 was
+`c7d92dd1e6dce90ac22aa8d34a8f115ed2505021987aa25dcdfad182409d526c`.
+The test uses that digest and the package's private model parser so that
+it can read the actual RPK without uploading firmware. Review any package
+or model change before updating this test. The parser emitted a jsonschema
+metaschema deprecation warning. Check it again after SDK updates.
+
+The check exercises the SDK tensor decoder, coordinate conversion and JPEG
+codec with synthetic inputs. The rejected crop test deliberately sends the
+SDK request to a non-camera descriptor. Expect an ioctl error and two
+passing tests. No camera, driver timing or real detection was validated.
+
+### Connect to the camera page
+
 Generate a unique local operator secret, for example:
 
 ```sh
@@ -60,6 +89,15 @@ The worker captures a Picamera2 request, reads its sensor timestamp and IMX500 i
 extracts detections, maps boxes through `convert_inference_coords`, encodes a bounded 640 x 480 JPEG,
 and emits one NDJSON packet for each new inference result. Repeated inference counters and absent
 output tensors do not refresh detections. Every camera request is released, including error paths.
+
+The tracking worker requires a 320 × 320 object detection model with
+`person` as class zero. After startup it checks that Picamera2 recorded the
+centered 3040 × 3040 crop at (508, 0). The SDK can log a failed driver
+request and return with the previous rectangle. A missing, offset or
+full-sensor crop ends the worker before the first preview. Inspect the
+driver diagnostics and restart explicitly. This is a software configuration
+check only. Verify the actual crop against a test chart on the Pi.
+The separate mapping still worker loads no inference network.
 
 The worker checks the [Picamera2 IMX500 metadata layout](https://github.com/raspberrypi/picamera2/blob/ae3f32ff8c80417f51d7e041dfbc1a71f9ee43d6/picamera2/devices/imx500/imx500.py).
 This contract requires a 712-byte structure with the single-byte

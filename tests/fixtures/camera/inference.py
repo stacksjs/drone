@@ -56,24 +56,35 @@ class Camera:
         return self.previous
 
     def stop(self):
-        assert self.previous.released
+        if sys.argv[1].startswith("crop-"):
+            assert self.previous is None
+            print("stopped before capture", file=sys.stderr)
+        else:
+            assert self.previous.released
 
     def close(self):
-        pass
+        print("camera closed", file=sys.stderr)
 
 
 class Sensor:
     camera_num = 0
-    network_intrinsics = None
+    network_intrinsics = SimpleNamespace(task="object detection", postprocess=None,
+                                         labels=["person", "bicycle"], bbox_normalization=None, bbox_order=None)
 
     def __init__(self, path):
-        pass
+        self.config = {}
+        if sys.argv[1] == "wrong-label":
+            self.network_intrinsics.labels[0] = "bicycle"
 
     def set_inference_aspect_ratio(self, size):
-        pass
+        assert size == (320, 320)
+        if sys.argv[1] == "crop-missing":
+            return
+        rect = {"crop-rejected": (0, 0, 4056, 3040), "crop-offset": (0, 0, 3040, 3040)}
+        self.config["roi"] = SimpleNamespace(to_tuple=lambda: rect.get(sys.argv[1], (508, 0, 3040, 3040)))
 
     def get_input_size(self):
-        return (320, 320)
+        return (640, 640) if sys.argv[1] == "wrong-size" else (320, 320)
 
     def get_outputs(self, metadata, add_batch):
         index = metadata["index"]
