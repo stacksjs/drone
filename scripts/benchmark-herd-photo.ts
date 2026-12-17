@@ -11,13 +11,28 @@ import { photoMarks } from '../resources/functions/drone/agriculture/herd-marks'
 const base = new URL(process.argv[2]!)
 assert(['localhost', '127.0.0.1'].includes(base.hostname))
 const directory = process.argv[3]
-const stem = 'DJI_20230809151207_0038_V'
+const crowded = process.argv[4] === '--crowded'
+assert(process.argv.length <= 4 || (process.argv.length === 5 && directory && crowded))
+const stem = crowded ? 'DJI_20240322152911_0041_V' : 'DJI_20230809151207_0038_V'
 const file = directory ? resolve(directory, stem + '.JPG') : resolve('tests/fixtures/camera/green.jpg')
 const bytes = readFileSync(file)
 const hash = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 const photo = { ...jpegFrame(bytes), photoSha256: hash(bytes) }
 const { width, height } = photo
 function targets(folder: string) {
+  if (crowded) {
+    assert.equal(photo.photoSha256, '6aed387579be789d877eea775244644a51a4c98347a6bcb0ad065e4fab4fcb7f')
+    const labels = readFileSync(join(folder, stem + '.txt'))
+    assert.equal(hash(labels), '4f56fbfaa2a54bb4b0aa69eb8a764fc38a6d49077b427088634765933be91019')
+    assert.deepEqual([width, height], [5280, 3956])
+    const rows = labels.toString().trim().split(/\r?\n/)
+    assert.equal(rows.length, 90)
+    return rows.map(row => {
+      const [category, x, y] = row.split(' ').map(Number)
+      assert.equal(category, 0)
+      return { x: x! * width, y: y! * height }
+    })
+  }
   assert.equal(photo.photoSha256, 'f2fcaba4185ca2991cd2795e04bf1a5c48002249c9d4be690b22f9bda9f838fe')
   const xml = readFileSync(join(folder, stem + '.xml'))
   const yolo = readFileSync(join(folder, stem + '.txt'))
@@ -60,7 +75,7 @@ try {
   assert(await cdp.evaluate('document.body.innerText.includes("Photo only") && !document.body.innerText.includes("North up")'))
   await press('Enlarge')
   await waitFor(() => cdp.evaluate(`document.querySelector('#herd-photo')?.getBoundingClientRect().width >= ${width}`), 5000)
-  for (const [i, point] of points.entries()) {
+  async function tap(point: { x: number, y: number }) {
     const pos = await cdp.evaluate<{ x: number, y: number }>(`(() => {
       const image = document.querySelector('#herd-photo')
       const pane = image.parentElement.parentElement
@@ -72,12 +87,51 @@ try {
     })()`)
     for (const type of ['mousePressed', 'mouseReleased'])
       await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
-    await count(i + 1)
+  }
+  const first = { x: 40, y: 40 }
+  await tap(first)
+  await count(1)
+  await tap({ x: 53, y: 40 })
+  await count(2)
+  for (const [i, point] of points.entries()) {
+    if (!i) continue
+    await tap(point)
+    await count(i + 2)
   }
   await cdp.evaluate(`for (const [id, value] of [['observer','benchmark'], ['seconds','0'], ['visibility','partial']])
     document.querySelector('#herd-' + id).value = value`)
   await press('Prepare count')
   await waitFor(() => cdp.evaluate('!!document.querySelector("[data-herd-download]")'), 5000)
+  await press('Edit mark')
+  assert(await cdp.evaluate('!document.querySelector("[data-herd-download]") && document.querySelector("button[type=submit]").disabled'))
+  await tap(first)
+  const selected = (index: number) => waitFor(() => cdp.evaluate('document.querySelector("[data-edit-status]")?.textContent.includes("Mark ' + index + ' ·") && !!document.querySelector("[data-edit-ring]")'), 4000)
+  await selected(1)
+  await press('Next nearby (1/2)')
+  await selected(2)
+  assert(await cdp.evaluate(`(() => {
+    const ring = document.querySelector('[data-edit-ring]').getBoundingClientRect()
+    const frame = document.querySelector('#herd-photo').getBoundingClientRect()
+    return Math.abs((ring.left + ring.width / 2 - frame.left) * ${width} / frame.width - 53) < 2
+      && Math.abs((ring.top + ring.height / 2 - frame.top) * ${height} / frame.height - 40) < 2
+      && document.documentElement.scrollWidth <= innerWidth
+  })()`))
+  await press('Remove mark')
+  await count(points.length)
+  await press('Edit mark')
+  await tap(first)
+  await selected(1)
+  await press('Move mark')
+  await tap(points[1]!)
+  await waitFor(() => cdp.evaluate('!!document.querySelector("[data-herd-error]")'), 4000)
+  await press('Cancel edit')
+  await press('Edit mark')
+  await tap(first)
+  await selected(1)
+  await press('Move mark')
+  await tap(points[0]!)
+  await count(points.length)
+  await press('Prepare count')
   await click(cdp, { selector: 'a', text: 'Download marks' })
   const saved = join(scratch, 'herd-photo-marks.json')
   await waitFor(() => existsSync(saved), 5000)
@@ -142,7 +196,7 @@ try {
   await press('Clear comparison')
   await check('document.querySelector("#compare-first").files.length === 0')
   assert.deepEqual(cdp.errors, [])
-  console.log(JSON.stringify({ ...photo, marks: points.length, maxPixelError: Math.max(...errors), compared: true, resumed: true, changedPhotoRejected: true }))
+  console.log(JSON.stringify({ ...photo, marks: points.length, maxPixelError: Math.max(...errors), corrected: true, compared: true, resumed: true, changedPhotoRejected: true }))
 }
 finally {
   await close()

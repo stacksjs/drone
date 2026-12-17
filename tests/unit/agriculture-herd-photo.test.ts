@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
+import { markHerdPoint, nearbyHerdMarks } from '../../resources/functions/drone/agriculture/herd-client'
 import { jpegFrame } from '../../resources/functions/drone/agriculture/herd-jpeg'
 import { herdMarks, herdSheet, photoMarks } from '../../resources/functions/drone/agriculture/herd-marks'
 import { comparePhotoCounts } from '../../resources/functions/drone/agriculture/herd-photo-comparison'
@@ -60,4 +61,28 @@ test('crowded neighbours stay unresolved on both sides even at the ends of a cha
   }
   const marks = Array.from({ length: 2000 }, (_, i) => ({ x: i % 50, y: Math.floor(i / 50) }))
   expect(comparePhotoCounts(photo, { ...a, marks }, { ...saved, marks }, 100).unresolvedMarks).toBe(4000)
+})
+
+function tap(clientX: number, clientY: number) {
+  const target = { getBoundingClientRect: () => ({ left: -100, top: 10, width: 320, height: 240 }) }
+  return { target, clientX, clientY } as unknown as MouseEvent
+}
+
+test('herd corrections find every near mark in screen space and keep the source order on a move', () => {
+  const points = [{ x: 200, y: 40 }, { x: 202, y: 40 }, { x: 246, y: 40 }, { x: 247, y: 40 }]
+  expect(nearbyHerdMarks(photo, points, tap(1.25, 30.25))).toEqual([1, 0, 2])
+  expect(nearbyHerdMarks(photo, points, tap(0.75, 30.25))).toEqual([0, 1])
+  expect(nearbyHerdMarks(photo, points, tap(190, 30))).toEqual([])
+  const updated = markHerdPoint(photo, points, tap(100, 120), 1)
+  expect(updated).toEqual([points[0]!, { x: 400, y: 220 }, ...points.slice(2)])
+  expect(points[1]).toEqual({ x: 202, y: 40 })
+  for (const index of [-1, 4, 1.5]) expect(() => markHerdPoint(photo, points, tap(100, 120), index)).toThrow()
+  expect(() => markHerdPoint(photo, points, tap(0, 30), 1)).toThrow()
+  expect(() => markHerdPoint(photo, points, tap(220, 30), 1)).toThrow()
+})
+
+test('a full photo permits replacement but never a 2001st mark', () => {
+  const points = Array.from({ length: 2000 }, (_, i) => ({ x: i % 640, y: Math.floor(i / 640) }))
+  expect(markHerdPoint(photo, points, tap(219.75, 249.75), 0)[0]).toEqual({ x: 639, y: 479 })
+  expect(() => markHerdPoint(photo, points, tap(219.75, 249.75))).toThrow()
 })

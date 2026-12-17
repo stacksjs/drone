@@ -245,7 +245,7 @@ try {
     await waitForText('body', 'Fit view')
     assert((await photoWidth()) >= originalWidth * 1.9, 'Enlarged photo must fill twice the review width')
     await press('Fit view')
-    for (const [x, y] of [[148, 120], [528, 120], [312, 220], [388, 240], [80, 320]]) {
+    async function tapRegistered(x: number, y: number) {
       const pos = await cdp.evaluate<{ x: number, y: number }>(`(() => {
         const photo = document.querySelector('#herd-photo')
         photo.scrollIntoView({block:'center'})
@@ -255,7 +255,15 @@ try {
       for (const type of ['mousePressed', 'mouseReleased'])
         await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
     }
+    for (const [x, y] of [[60, 40], [528, 120], [312, 220], [388, 240], [80, 320]] as const)
+      await tapRegistered(x, y)
     await waitForText('[data-herd-total]', '5 marked')
+    await press('Edit mark')
+    await tapRegistered(60, 40)
+    await waitForText('[data-edit-status]', 'Mark 1 ·')
+    await press('Move mark')
+    await tapRegistered(148, 120)
+    await waitFor(() => cdp.evaluate('!document.querySelector("[data-edit-ring]")'), 3000)
     assert.equal(await cdp.evaluate('document.querySelectorAll("svg circle[cx]").length'), 5)
     assert(await cdp.evaluate(`(() => {
       const photo = document.querySelector('#herd-photo').getBoundingClientRect()

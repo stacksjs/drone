@@ -1,6 +1,6 @@
 <script client>
 import type { HerdMark, HerdPhoto, HerdSheet } from '../functions/drone/agriculture/herd-marks'
-import { herdDownload, markHerdPoint, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
+import { herdDownload, markHerdPoint, nearbyHerdMarks, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
 
 const sheet = state<HerdSheet | HerdPhoto | null>(null)
 const registered = derived(() => {
@@ -16,6 +16,12 @@ const markers = derived(() => {
     y: (point.y + 0.5) * 1000 / current.height,
   }))
 })
+const editing = state(false)
+const moving = state(false)
+const candidates = state<number[]>([])
+const choice = state(0)
+const selected = derived(() => candidates()[choice()])
+const focusPoint = derived(() => markers()[selected() ?? -1])
 const image = state('')
 const download = state('')
 const error = state('')
@@ -29,9 +35,22 @@ function invalidate() {
   error.set('')
   confirmClear.set(false)
 }
+function edit(active: boolean) {
+  invalidate()
+  moving.set(false)
+  candidates.set([])
+  choice.set(0)
+  editing.set(active)
+}
+function removeSelected() {
+  const index = selected()
+  if (index === undefined || moving()) return
+  marks.set(marks().filter((_, i) => i !== index))
+  edit(false)
+}
 function reset() {
   generation++
-  invalidate()
+  edit(false)
   releaseHerdFile(image())
   image.set('')
   sheet.set(null)
@@ -62,16 +81,27 @@ function mark(event: MouseEvent) {
   const current = sheet()
   if (!current) return
   invalidate()
-  try { marks.set(markHerdPoint(current, marks(), event)) }
-  catch { error.set('Mark a different pixel inside the image. The limit is 2000 marks.') }
+  if (editing() && !moving()) {
+    choice.set(0)
+    candidates.set(nearbyHerdMarks(current, marks(), event))
+    if (!candidates().length) error.set('Tap closer to a mark or cancel the correction.')
+    return
+  }
+  if (moving() && selected() === undefined) return
+  try {
+    marks.set(markHerdPoint(current, marks(), event, selected()))
+    edit(false)
+  }
+  catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
 }
 function undo() {
+  if (editing()) return
   invalidate()
   marks.set(marks().slice(0, -1))
 }
 function prepare(event: Event) {
   const current = sheet()
-  if (!current) return
+  if (!current || editing()) return
   invalidate()
   try { download.set(herdDownload(current, marks(), event.target as HTMLFormElement)) }
   catch { error.set(registered() ? 'Check the observer ID, seconds, visibility and independent review declaration.' : 'Check the observer ID, seconds and photo visibility.') }
@@ -96,14 +126,26 @@ function prepare(event: Event) {
       <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. Leave uncertain areas unmarked and select partial visibility.</p>
       <div class="flex flex-wrap gap-4 items-center my-3">
         <strong data-herd-total class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
-        <button type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline">Undo last</button>
+        <button :if="!editing()" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline">Edit mark</button>
+        <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline">Cancel edit</button>
+        <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline">Undo last</button>
         <button type="button" @click="enlarged.set(!enlarged())" class="py-3 underline">{{ enlarged() ? 'Fit view' : 'Enlarge' }}</button>
+      </div>
+      <div :if="editing()" class="mb-3 p-3 bg-neutral-900 border border-amber-200 rounded">
+        <p role="status" data-edit-status>{{ selected() === undefined ? 'Tap a mark to select it.' : 'Mark ' + ((selected() ?? 0) + 1) + (moving() ? ' · Tap the new centre.' : ' · Check the white ring before changing this mark.') }}</p>
+        <p :if="error()" data-herd-error role="alert" class="mt-2 text-red-200">{{ error() }}</p>
+        <div :if="selected() !== undefined && !moving()" class="flex flex-wrap gap-4 items-center">
+          <button :if="candidates().length > 1" type="button" @click="choice.set((choice() + 1) % candidates().length)" class="py-3 underline">Next nearby ({{ choice() + 1 }}/{{ candidates().length }})</button>
+          <button type="button" @click="moving.set(true)" class="py-3 text-emerald-200 underline">Move mark</button>
+          <button type="button" @click="removeSelected()" class="py-3 text-red-200 underline">Remove mark</button>
+        </div>
       </div>
       <div class="overflow-auto max-h-[65vh] w-full">
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
           <img id="herd-photo" :src="image()" @click="mark($event)" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
             <circle :for="point in markers()" :cx="point.x" :cy="point.y" :r="enlarged() && !registered() ? 3 : 11" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 4" />
+            <circle :if="focusPoint()" data-edit-ring :cx="focusPoint()?.x" :cy="focusPoint()?.y" :r="enlarged() && !registered() ? 4 : 15" fill="none" stroke="#ffffff" stroke-width="3" vector-effect="non-scaling-stroke" />
           </svg>
         </div>
       </div>
@@ -114,12 +156,12 @@ function prepare(event: Event) {
           <option value="">Choose visibility</option><option value="partial">Partial or uncertain</option><option value="full">{{ registered() ? 'Entire block visible' : 'Whole photo checked' }}</option>
         </select></label>
         <label :if="registered()"><input id="herd-independent" name="independent" type="checkbox" value="yes" required> I counted independently before seeing the thermal results.</label>
-        <button type="submit" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare count</button>
+        <button type="submit" :disabled="editing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare count</button>
       </form>
       <a :if="download()" :href="download()" :download="registered() ? 'herd-marks.json' : 'herd-photo-marks.json'" data-herd-download class="inline-block mt-3 py-3 text-emerald-200 underline">Download marks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="block mt-4 py-3 underline">Clear review</button>
       <button :if="confirmClear()" type="button" @click="reset()" class="block mt-4 py-3 text-amber-200 underline">Discard this count</button>
     </div>
-    <p :if="error()" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
+    <p :if="error() && !editing()" data-herd-error role="alert" class="mt-4 text-red-200">{{ error() }}</p>
   </section>
 </template>

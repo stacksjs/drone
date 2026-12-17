@@ -514,7 +514,16 @@ Observer independence and physical animal identity remain unverified.
 Open `/herd` on localhost or HTTPS. Once loaded, the page can work offline.
 Choose **Count in a single JPEG instead**. Use **Enlarge** and scroll to
 inspect small animals. Tap each visible centre once. Undo corrects the
-last mark. Enter an observer code, follow-up time and visibility, then
+last mark. For an earlier correction, choose **Edit mark** and tap the
+mark. The white ring identifies the selected point. **Next nearby**
+cycles through other marks within 22 screen pixels of the tap, closest
+first. Enlarge to separate them. Choose **Move mark** and tap the new
+centre, **Remove mark**, or **Cancel edit**. A move keeps the mark in
+its original place in the list. It cannot replace a second mark. The same
+controls work for registered reference photographs. Starting an edit
+retires the prepared download. Prepare the count again before saving.
+
+Enter an observer code, follow-up time and visibility, then
 choose **Prepare count** and **Download marks** before leaving the page.
 Keep the original private. It may contain location metadata.
 
@@ -584,6 +593,24 @@ with the original. It also shifts one position in a scripted second count
 and checks that both unmatched marks appear in the private review.
 This measures coordinate handling only. Detection
 accuracy and grower performance require separate trials.
+
+For a crowded example from the same archive, copy
+`DJI_20240322152911_0041_V.JPG` and the matching `.txt` file into a
+private folder. Under `Cattle_drone_images/Other_farms` use the
+`DJI_202403221522_071` subdirectory of `JPGImages` and `YOLO1.1`
+respectively. Keep location metadata private.
+
+```sh
+bun scripts/benchmark-herd-photo.ts http://localhost:3000 /private/path --crowded
+```
+
+In the 375-pixel offline browser test, two deliberate mistakes preceded
+89 correct locations. The test cycled between the neighbours, removed
+one, rejected a move onto an occupied pixel and moved the first mark to
+the remaining labelled centre. All 90 saved points on the 5280 × 3956
+image were within one source pixel of their published centres. This
+checks manual editing and export against known positions. The script
+does not detect animals or measure independent observer agreement.
 
 ### Mark a registered reference photograph on a phone
 

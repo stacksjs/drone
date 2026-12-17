@@ -44,12 +44,28 @@ export async function openHerdView(files: File[]) {
   return { sheet, marks, image: URL.createObjectURL(new Blob([bytes], { type: 'image/png' })) }
 }
 
-export function markHerdPoint(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
+// Use the displayed pixel centres, including any pan and zoom. A nearby
+// mark is only a candidate. The observer must choose the correction.
+export function nearbyHerdMarks(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
+  const rect = (event.target as HTMLImageElement).getBoundingClientRect()
+  const x = event.clientX - rect.left, y = event.clientY - rect.top
+  if (!(x >= 0 && x < rect.width && y >= 0 && y < rect.height)) return []
+  return marks.map((mark, index) => ({
+    index, distance: Math.hypot((mark.x + 0.5) * rect.width / sheet.width - x, (mark.y + 0.5) * rect.height / sheet.height - y),
+  })).filter(item => item.distance <= 22).sort((a, b) => a.distance - b.distance).map(item => item.index)
+}
+
+export function markHerdPoint(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent, replace?: number) {
   const rect = (event.target as HTMLImageElement).getBoundingClientRect()
   const x = Math.floor((event.clientX - rect.left) * sheet.width / rect.width)
   const y = Math.floor((event.clientY - rect.top) * sheet.height / rect.height)
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= sheet.width || y >= sheet.height
-    || marks.length >= 2000 || marks.some(mark => mark.x === x && mark.y === y)) throw new Error('Invalid mark')
+    || marks.some((mark, i) => i !== replace && mark.x === x && mark.y === y)) throw new Error('Invalid mark')
+  if (replace !== undefined) {
+    if (!Number.isInteger(replace) || replace < 0 || replace >= marks.length) throw new Error('Missing mark')
+    return marks.map((mark, i) => i === replace ? { x, y } : mark)
+  }
+  if (marks.length >= 2000) throw new Error('Too many marks')
   return [...marks, { x, y }]
 }
 
