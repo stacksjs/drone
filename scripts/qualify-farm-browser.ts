@@ -1,10 +1,12 @@
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
+import { exportFarmDemo } from './export-farm-demo'
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 
@@ -331,6 +333,51 @@ try {
   }
 
   assert(await navigate(cdp, new URL('/mapping', base).href), 'Mapping page must load')
+  const fieldRoot = mkdtempSync(join(tmpdir(), 'survey-lanes-'))
+  try {
+    await waitFor(() => cdp.evaluate('!!document.querySelector("#field-files")'), 5000)
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: fieldRoot })
+    async function selectField(config: string) {
+      const files = ['examples/field.geojson', config].map(path => [basename(path), readFileSync(path, 'utf8')])
+      await cdp.evaluate(`(() => {
+        const input = document.querySelector('#field-files')
+        const transfer = new DataTransfer()
+        for (const [name, text] of ${JSON.stringify(files)}) transfer.items.add(new File([text], name))
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    await selectField('examples/field-survey.json')
+    await waitForText('[data-field-summary]', '369.3 m² · 8 lanes · 74 planned photos')
+    await waitForText('[data-field-coverage]', '3840 of 3840')
+    await checkPage()
+    const download = join(fieldRoot, 'survey-lanes.geojson')
+    await saveDownload(download, 'Download lane map')
+    const planned = spawnSync('./buddy', ['mapping:plan', '--sorties', '--config', 'examples/field-survey.json', '--field', 'examples/field.geojson'], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(planned.status, 0, planned.stderr)
+    assert.deepEqual(JSON.parse(readFileSync(download, 'utf8')), JSON.parse(planned.stdout).field.lanes)
+    await selectField('examples/survey-farm.json')
+    await waitForText('[data-field-error]', 'Omit both boundary and holes')
+    assert(await cdp.evaluate('!document.querySelector("[data-field-map],a[download]")'))
+    await click(cdp, { selector: 'button', text: 'Clear field' })
+    if (process.env.DRONE_TEST_PACKAGED_UI !== '1') {
+      const offline = join(fieldRoot, 'Field-planner.html')
+      writeFileSync(offline, exportFarmDemo('mapping'), { flag: 'wx' })
+      assert(await navigate(cdp, pathToFileURL(offline).href))
+      await waitFor(() => cdp.evaluate('!!document.querySelector("#field-files")'), 5000)
+      assert(await cdp.evaluate('!document.querySelector(\'a[href^="/"]\')'))
+      await selectField('examples/field-survey.json')
+      await waitForText('[data-field-summary]', '369.3 m² · 8 lanes · 74 planned photos')
+      assert.deepEqual(await cdp.evaluate('fetch(document.querySelector("a[download]").href).then(r => r.json())'), JSON.parse(planned.stdout).field.lanes)
+    }
+  }
+  finally {
+    rmSync(fieldRoot, { recursive: true, force: true })
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
+  if (process.env.DRONE_TEST_PACKAGED_UI !== '1') assert(await navigate(cdp, new URL('/mapping', base).href))
   await click(cdp, { selector: 'button', text: 'Run survey scenario' })
   await click(cdp, { selector: 'button', text: 'End of recording' })
   await waitForText('[data-mapping-outcome]', 'Recording outcome: completed')

@@ -17,6 +17,79 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+## Plan from a field boundary
+
+On **Mapping**, under **Plan a field survey**, select the
+[synthetic field](../examples/field.geojson) and
+[survey configuration](../examples/field-survey.json) together. The page works
+offline once loaded. The gold lines are planned imaging passes. This example
+leaves a hole in the middle, giving eight separate passes and 74 planned
+photos over 369.3 m². Choose **Download lane map** to inspect the passes in
+an offline GIS alongside the original polygon. **Clear field** removes the
+preview. The separate synthetic recording below it never flies the import.
+
+To take the planner alone to a disconnected laptop, run
+`bun scripts/export-farm-demo.ts Field-planner.html --mapping` from the
+checkout. Open the new HTML file directly in Chrome. Keep the two inputs
+alongside it. The HTML contains the application, with no field data embedded.
+
+On the Pi use the installed `./drone` in place of `./buddy`.
+
+```sh
+./buddy mapping:plan --field examples/field.geojson --config examples/field-survey.json --sorties
+```
+
+For a private field, export a single [GeoJSON Polygon](https://www.rfc-editor.org/rfc/rfc7946#section-3.1.6)
+in WGS84 longitude, latitude order. A Feature or a single-feature FeatureCollection
+also works. Keep the file under 256 KiB. Use two numbers per position, explicitly
+close every ring and omit legacy CRS declarations. Export one parcel at a time.
+Properties do not supply planning settings. The first ring is the boundary.
+Up to eight interior rings exclude imaging lanes. Each ring can have 3 to 64
+vertices apart from closure, with 128 total. The existing topology checks apply.
+
+Set the configuration's fixed origin explicitly, including WGS84 ellipsoidal
+height in metres. Omit both `boundary` and `holes` when using `--field`.
+The importer projects the vertices at the origin height into LOCAL_NED and
+keeps north and east. Each must be within 500 m of the origin along each
+axis. Use a local field away from poles and the date line. Set terrain,
+camera, overlap, speed, power and reserve separately. The example values
+are synthetic. Do not combine an imported field with retained SITL timing.
+
+The command records the exact boundary file digest in `field.sha256` and
+the two-dimensional lane FeatureCollection in `field.lanes`. Each line
+has two endpoints in traversal order rounded to nine decimal places.
+Precision of the file does not establish geographic accuracy. Verify the
+outline, local origin, exclusions and scale independently. Keep coordinates
+private. The export omits transit, takeoff, return and altitude. Footprints
+and transit can cross exclusions. It provides no obstacle or flight clearance.
+
+### Replay a published grassland outline
+
+The [Dutch BRP crop parcel registry](https://www.pdok.nl/ogc-apis/-/article/basisregistratie-gewaspercelen-brp-)
+provided this 2025 outline. Only the geometry comes from the registry. The
+origin is a calculation reference. It does not designate a launch location.
+From a checkout with curl and jq, reproduce the December 17 comparison with
+the original bytes. Stop if the provider has revised the file.
+
+```sh
+(
+  set -eu
+  sample=$(mktemp -d)
+  curl -fsSL 'https://api.pdok.nl/rvo/gewaspercelen/ogc/v1/collections/brpgewas/items/b922602a-cbc5-5c52-a144-f3b4bccd0673?f=json' -o "$sample/field.geojson"
+  echo "f6d325d6c38089a7ae29d0c2605fef3d57ad6b0c9ea94f7831fc940002a8010f  $sample/field.geojson" | shasum -a 256 -c -
+  jq '.origin={latitudeDeg:51.9526,longitudeDeg:5.6407,ellipsoidHeightM:0} | .id="brp-benchmark"' examples/field-survey.json > "$sample/config.json"
+  ./buddy mapping:plan --sorties --config "$sample/config.json" --field "$sample/field.geojson" > "$sample/plan.json"
+  jq '.field.lanes' "$sample/plan.json" > "$sample/lanes.geojson"
+  echo "$sample"
+)
+```
+
+The 35 vertices produced 3,199.9 m², 34 lanes, 558 planned photos and three
+modelled flights. All 1,873 in-field sample centres fell in at least two
+modelled views. The estimate was 46.5 minutes in the air and 185.9 Wh total.
+No aircraft collected imagery here. Neither parcel accuracy nor battery
+performance was measured.
+
 ## Budget several flights for one field
 
 ```sh
