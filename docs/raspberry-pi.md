@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 8d86eda](https://github.com/home-lang/home-os/commit/8d86edaa3e6cceb8b80852e8a2eee00bd4d6c0ce)
+[HomeOS revision b4dd368](https://github.com/home-lang/home-os/commit/b4dd368493188338a0fd589223d90897873da3f8)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -228,10 +228,18 @@ The test checks aggregate counts, final values, input diagnostics and
 loss handling. Host scheduling and QEMU buffering affect arrival times.
 This does not measure sustained capacity or guarantee uninterrupted freshness.
 
+A separate boot tests the native Home monitor with 15 sets of scalar
+arguments. These include unknown links, invalid clocks, future receipts,
+the exact one-second limit and a valid empty battery. During receiver tests
+the harness compares the monitor word at offset 200 with the receiver state,
+freshness mask and battery percentage. See the [v1 interface](https://github.com/home-lang/home-os/blob/b4dd368493188338a0fd589223d90897873da3f8/docs/RASPBERRY_PI_5.md#separate-receive-only-emulator-test).
+This linked code runs at kernel privilege. It cannot verify GPS quality or
+establish flight readiness.
+
 The generated receiver passed all eleven emulated boots with zero bytes
 transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
-checks, measured sensor reception and the native app interface.
+checks, measured sensor reception and integration with a native Pi application.
 
 ## Check Pi 5 board identity in a HomeOS guest
 

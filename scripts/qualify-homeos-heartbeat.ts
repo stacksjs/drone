@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
@@ -13,18 +13,52 @@ import { buildVirt } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
-async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
+// Link, state, current tick, frequency, three receipt ticks, percent, expected word.
+const cases = [
+  [1, 2, 2000, 1000, 1000, 1000, 1000, 0, 0x01020000],
+  [1, 2, 2000, 1000, 2000, 2000, 2000, 100, 0x01020064],
+  [1, 2, 2000, 1000, 999, 1000, 1000, 54, 0x010201FF],
+  [1, 2, 2000, 1000, 1000, 999, 1000, 54, 0x010202FF],
+  [1, 2, 2000, 1000, 1000, 1000, 999, 54, 0x010204FF],
+  [1, 2, 2000, 1000, 2001, 2001, 2001, 54, 0x010207FF],
+  [1, 2, 10, 1000, 0, 0, 0, 54, 0x010207FF],
+  [1, 2, 10, 1000, 1, 2, 3, 101, 0x010202FF],
+  [1, 2, 10, 1000, 1, 2, 3, 255, 0x010202FF],
+  [1, 2, 10, 999, 1, 2, 3, 54, 0],
+  [1, 2, 10, 4294967296, 1, 2, 3, 54, 0],
+  [2, 2, 10, 1000, 1, 2, 3, 54, 0],
+  [1, 0, 10, 1000, 1, 2, 3, 54, 0],
+  [1, 7, 10, 1000, 1, 2, 3, 54, 0],
+  [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
+] as const
+
+async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
   const file = join(work, mode + '-' + hz)
+  const loader: string[] = []
+  if (mode === 'abi') {
+    const input = join(work, 'arguments')
+    const data = Buffer.alloc(8 + cases.length * 64)
+    data.writeBigUInt64LE(BigInt(cases.length))
+    cases.forEach((row, i) => row.slice(0, 8).forEach((value, j) =>
+      data.writeBigUInt64LE(BigInt(value), 8 + i * 64 + j * 8)))
+    writeFileSync(input, data)
+    loader.push('-device', 'loader,file=' + input + ',addr=0x42000000,force-raw=on')
+  }
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
     '-object', 'memory-backend-file,id=mem,size=128M,mem-path=' + file + ',share=on',
-    '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-kernel', elf,
+    ...loader, '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-kernel', elf,
   ], { stdio: ['pipe', 'pipe', 'inherit'] })
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(200)
+  const memory = Buffer.alloc(208)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
+  function checkMonitor() {
+    const state = field(0), missing = state === 2 ? 7 ^ field(136) : 7
+    const percent = missing === 0 ? field(56) : 255
+    assert.equal(field(200), 0x01000000 + state * 65536 + missing * 256 + percent, 'Native observer status')
+  }
   async function wait(label: string, ready: () => boolean) {
     const until = performance.now() + 5000
     while (performance.now() < until && child.exitCode === null && !child.signalCode) {
@@ -82,9 +116,17 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
     assert.equal(field(32), accepted)
     assert.equal(field(24), (counts.heartbeatSequence ?? -1) + 1)
     assert.equal(field(0), accepted ? 2 : 1)
+    checkMonitor()
   }
   try {
+    if (mode === 'abi') {
+      await wait('observer ABI', () => field(0) === cases.length)
+      cases.forEach((row, i) => assert.equal(field(8 + i * 8), row[8], 'Observer case ' + i))
+      console.log('PASS native observer ABI', cases.length)
+      return
+    }
     await wait('boot', () => field(0) !== 0)
+    checkMonitor()
     assert.equal(field(152), hz, 'Guest counter frequency')
     if (mode === 'invalid-clock') {
       assert.equal(field(0), 6)
@@ -92,6 +134,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       await Bun.sleep(100)
       await wait('clock refusal', () => field(0) === 6)
       assert.equal(field(8), 0)
+      checkMonitor()
       assert.equal(field(136), 0)
       console.log({ mode, hz })
       return
@@ -129,6 +172,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       assert.deepEqual(input(), stream.report().input)
       assert.equal(field(16), last)
       assert.equal(field(32), 2)
+      checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
       console.log({ mode, bytes, accepted })
@@ -158,6 +202,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       assert.deepEqual([field(32), field(72), field(96)], [10, 50, 300])
       assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
       assert.equal(field(80), counts.lastFix)
+      checkMonitor()
       assert.equal(field(56), stream.read()!.batteryPercent)
       assert.equal(memory.readFloatLE(104), stream.read()!.position.north)
       assert.equal(field(128), field(16))
@@ -166,6 +211,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       await wait('loss after paced stream', () => field(0) === 3)
       const expiry = (field(40) - field(16)) * 1000 / hz
       assert(expiry > driverProtocolLimits.heartbeatMs && expiry < driverProtocolLimits.heartbeatMs + 100)
+      checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
       now += driverProtocolLimits.heartbeatMs + 1
@@ -273,6 +319,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       const ages: number[] = []
       async function stale(mask: number, offset: number) {
         await wait('stale stream ' + offset, () => field(136) === mask)
+        checkMonitor()
         const age = (field(144) - field(offset)) * 1000 / hz
         assert(age > defaultLimits.maxTelemetryAgeMs && age < defaultLimits.maxTelemetryAgeMs + 100)
         assert.equal(field(0), 2)
@@ -303,6 +350,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       await send(position(19, 40, vector))
       await stale(6, 16)
       await wait('expiry despite fresh battery and position', () => field(0) === 3)
+      checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
       console.log({ mode, hz, ages })
@@ -313,6 +361,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       await send(refresh)
       assert.equal(field(16), last)
       await wait('heartbeat expiry', () => field(0) === 3)
+      checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
       const elapsed = (field(40) - last) * 1000 / hz
@@ -330,6 +379,7 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
       assert.equal(stream.push(changed), false)
       await wait('profile change', () => field(0) === 4)
       assert.deepEqual(input(), stream.report().input)
+      checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(16), last)
       assert.equal(field(32), 3)
@@ -345,7 +395,9 @@ async function probe(elf: string, mode: 'silence' | 'identity' | 'partial' | 'in
   }
 }
 try {
-  const elf = buildVirt(work, 'virt_heartbeat.home')
+  const app = '../../apps/telemetry_monitor.home'
+  await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
+  const elf = buildVirt(work, 'virt_heartbeat.home', app)
   await probe(elf, 'recover-v1', 62500000)
   await probe(elf, 'recover-v2', 62500000)
   await probe(elf, 'invalid-clock', 999)
