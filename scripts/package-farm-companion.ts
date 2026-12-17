@@ -27,7 +27,7 @@ assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.so
 const files = [
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
-  'examples/field.geojson', 'examples/field-survey.json',
+  'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/fence/photos/campaign.json',
@@ -168,6 +168,11 @@ try {
   assert.equal(field.field.lanes.features.length, 8)
   assert.equal(field.config.holes.length, 1)
   assert.equal(field.estimatedPhotos, 74)
+  const strip = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-survey.json', '--field', 'examples/field-strip.geojson'], installed))
+  assert.equal(strip.headings.options[0].missed, 70)
+  assert.equal(strip.headings.best.headingDeg, 90)
+  assert.equal(strip.headings.best.missed, 0)
+  assert.equal(strip.config.headingDeg, 0)
   const campaign = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json'], installed))
   assert.equal(campaign.evidence, 'planned-only')
   assert.equal(campaign.physicalFlightEnabled, false)

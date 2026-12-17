@@ -158,7 +158,7 @@ onDestroy(() => { generation++; release() })
           <path :d="plot()[index()]?.path" :stroke="site()?.finding === 'unchecked' ? '#a3a3a3' : '#6ee7b7'" fill="none" stroke-linecap="round" stroke-width="7" />
           <path :d="endpoints()" stroke="#171717" fill="none" stroke-linecap="round" stroke-width="6" />
         </svg>
-        <figcaption class="mt-2 text-sm text-neutral-300">Grey unchecked · Green answered · Gold selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
+        <figcaption class="mt-2 text-neutral-300 text-sm">Grey unchecked · Green answered · Gold selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
         <p :if="message()" data-map-error class="mt-2 text-amber-200">{{ message() }}</p>
       </figure>
       <div class="mt-6 py-5 border-neutral-700 border-y">

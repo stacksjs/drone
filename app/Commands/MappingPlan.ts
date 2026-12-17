@@ -3,6 +3,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
 import { importSurveyField, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
+import { compareHeadings } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
@@ -18,6 +19,7 @@ export default defineCommand({
     '--series <path>': 'Budget a disk-backed IMX500 series with --sorties',
     '--packs <path>': 'Compare battery inventory and crew costs with --sorties',
     '--sorties': 'Budget separate flights with fresh packs and sample planned coverage',
+    '--compare-headings': 'Compare 24 survey directions with --sorties and optional --packs',
     '--field <path>': 'Use one WGS84 GeoJSON polygon with a config that omits boundary and holes',
     '--config <path>': 'Bounded survey JSON; omit for the declared synthetic example',
   },
@@ -42,7 +44,9 @@ export default defineCommand({
       function output(plan: ReturnType<typeof createSurveyPlan> | ReturnType<typeof createSurveyCampaign>) {
         return fieldSha256 ? { field: { sha256: fieldSha256, lanes: surveyFieldPreview(plan) }, physicalFlightEnabled: false, evidence: 'planned-only' } : {}
       }
-      if (options.sitlTiming !== undefined || options.packs !== undefined || options.series !== undefined) {
+      if (options.compareHeadings && (!options.sorties || options.sitlTiming !== undefined || options.series !== undefined))
+        throw new TypeError('Use --compare-headings with --sorties and without --sitl-timing or --series')
+      if (options.compareHeadings || options.sitlTiming !== undefined || options.packs !== undefined || options.series !== undefined) {
         if (!options.sorties) throw new TypeError('Storage and pack comparisons require --sorties')
         const timing = options.sitlTiming === undefined ? undefined
           : retainedSurveyTiming(await readMissionFile(options.sitlTiming, { preserveBom: true, maxBytes: 1024 * 1024 }))
@@ -53,10 +57,11 @@ export default defineCommand({
           try { bench = await compareBenchSeries(campaign, options.bench, options.benchSha256) }
           catch { throw new TypeError('Check the original bench receipt, index and frame files') }
         }
-        const packBudget = options.packs === undefined ? undefined
-          : budgetSurveyPacks(campaign, JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 })))
-        await printAsync(JSON.stringify({ ...campaign, ...output(campaign), bench, packBudget }, null, 2))
-        if (bench?.concerns.length || (packBudget && !packBudget.selected)) process.exitCode = 2
+        const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
+        const packBudget = packs === undefined ? undefined : budgetSurveyPacks(campaign, packs)
+        const headings = options.compareHeadings ? await compareHeadings(campaign, packs) : undefined
+        await printAsync(JSON.stringify({ ...campaign, ...output(campaign), bench, packBudget, headings }, null, 2))
+        if (bench?.concerns.length || (packBudget && !packBudget.selected) || (headings && !headings.best)) process.exitCode = 2
         return
       }
       const plan = options.sorties ? createSurveyCampaign(input) : createSurveyPlan(input)

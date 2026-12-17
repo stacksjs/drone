@@ -1,18 +1,48 @@
 <script client>
-import { laneDownload, planFieldFiles, releaseLanes } from '../functions/drone/mapping/field-client'
+import { fieldChoices, fieldDownloads, planFieldFiles, releaseField } from '../functions/drone/mapping/field-client'
 
-const fieldPlan = state<Awaited<ReturnType<typeof planFieldFiles>> | null>(null)
+type Source = Awaited<ReturnType<typeof planFieldFiles>>
+let source: Source | null = null
+const fieldPlan = state<Source['original'] | null>(null)
+const comparison = state<Awaited<ReturnType<typeof fieldChoices>> | null>(null)
+const progress = state(0)
 const fieldBusy = state(false)
 const fieldError = state('')
-const laneUrl = state('')
+const downloads = state<ReturnType<typeof fieldDownloads> | null>(null)
 let requestId = 0
 function clearField() {
   requestId++
-  if (laneUrl()) releaseLanes(laneUrl())
-  laneUrl.set('')
+  source = null
+  comparison.set(null)
+  progress.set(0)
+  releaseField(downloads())
+  downloads.set(null)
   fieldPlan.set(null)
   fieldBusy.set(false)
   fieldError.set('')
+}
+function showHeading(angle: string) {
+  if (!source || !angle) return
+  const plan = angle === String(source.original.headingDeg) ? source.original : source.preview(Number(angle))
+  const next = fieldDownloads(plan)
+  releaseField(downloads())
+  downloads.set(next)
+  fieldPlan.set(plan)
+}
+async function compareDirections() {
+  if (!source || progress()) return
+  const token = requestId
+  progress.set(1)
+  fieldError.set('')
+  try {
+    const choices = await fieldChoices(source, done => {
+      if (token !== requestId) throw new Error('Cancelled')
+      progress.set(done)
+    })
+    if (token === requestId) comparison.set(choices)
+  }
+  catch { if (token === requestId) fieldError.set('Could not compare survey directions.') }
+  finally { if (token === requestId) progress.set(0) }
 }
 async function openField(event: Event) {
   const input = event.target as HTMLInputElement
@@ -25,8 +55,8 @@ async function openField(event: Event) {
   try {
     const plan = await planFieldFiles(files)
     if (token !== requestId) return
-    laneUrl.set(laneDownload(plan.geojson))
-    fieldPlan.set(plan)
+    source = plan
+    showHeading(String(plan.original.headingDeg))
   }
   catch (error) {
     if (token === requestId) fieldError.set(error instanceof Error && !(error instanceof SyntaxError) ? error.message : 'Check both files for valid JSON.')
@@ -39,24 +69,45 @@ onDestroy(() => clearField())
   <section aria-labelledby="field-title" class="mb-10 pb-8 border-b border-neutral-700">
     <h2 id="field-title" class="font-semibold text-2xl">Plan a field survey</h2>
     <p class="mt-2 max-w-2xl text-neutral-300">Select one WGS84 polygon (.geojson) and a survey configuration (.json) together. Set a nearby origin and omit boundary and holes in the configuration. Files stay in this tab.</p>
-    <label for="field-files" class="block mt-4 mb-2 text-sm">Field and configuration</label>
+    <p class="mt-2 text-neutral-400 text-sm">Optional · Include survey-packs.json to compare battery purchases and crew time.</p>
+    <label for="field-files" class="block mb-2 mt-4 text-sm">Field and configuration</label>
     <input type="file" multiple accept=".geojson,.json" id="field-files" @change="openField($event)" class="max-w-full text-sm">
     <p :if="fieldBusy()" role="status" class="mt-3">Planning survey…</p>
     <p :if="fieldError()" data-field-error role="alert" class="mt-3 break-words text-amber-200">{{ fieldError() }}</p>
-    <div :if="fieldPlan()" class="grid gap-5 items-center mt-6 md:grid-cols-2">
+    <div :if="fieldPlan()" class="grid gap-5 items-center md:grid-cols-2 mt-6">
       <figure class="min-w-0">
         <svg data-field-map viewBox="0 0 320 320" role="img" aria-label="Field outline and planned imaging lanes with north up" class="block max-w-sm w-full bg-emerald-950 rounded">
           <path :d="fieldPlan()?.outline" fill="#145846" fill-rule="evenodd" stroke="#a7f3d0" stroke-width="1.5" />
           <path data-field-passes :d="fieldPlan()?.passes" fill="none" stroke="#fcd34d" stroke-width="1.5" />
+          <path data-field-gaps :d="fieldPlan()?.gaps" fill="none" stroke="#fb7185" stroke-width="4" stroke-linecap="round" />
         </svg>
-        <figcaption class="mt-2 text-neutral-300 text-sm">North up · Gold lines show planned imaging passes only.</figcaption>
+        <figcaption class="mt-2 text-neutral-300 text-sm">North up · Gold lines show planned passes. Pink dots mark missed samples.</figcaption>
       </figure>
       <div class="min-w-0">
         <p data-field-summary class="font-semibold text-emerald-200 text-xl">{{ fieldPlan()?.area }} m² · {{ fieldPlan()?.lanes }} lanes · {{ fieldPlan()?.photos }} planned photos</p>
         <p data-field-flights class="mt-2">{{ fieldPlan()?.flights }} planned {{ fieldPlan()?.flights === 1 ? 'flight' : 'flights' }} · {{ fieldPlan()?.minutes }} min · {{ fieldPlan()?.energy }} Wh total</p>
+        <p data-field-direction class="mt-2 font-semibold">{{ fieldPlan()?.headingDeg }}° · {{ fieldPlan()?.missed }} missed · {{ fieldPlan()?.singleView }} seen once</p>
+        <p :if="fieldPlan()?.visits" data-field-cost class="mt-2">{{ fieldPlan()?.cost }}</p>
         <p data-field-coverage class="mt-2">Modelled views cover {{ fieldPlan()?.covered }} of {{ fieldPlan()?.samples }} sampled points. Camera evidence is {{ fieldPlan()?.camera }}.</p>
+        <button :if="!comparison()" id="compare-directions" type="button" @click="compareDirections()" :disabled="!!progress()" class="mt-4 px-4 py-3 border border-neutral-600 rounded">{{ progress() ? 'Compared ' + progress() + ' of 24' : 'Compare 24 directions' }}</button>
+        <div :if="comparison()" class="mt-4">
+          <label for="field-angle" class="block mb-2 text-sm">Survey direction from north</label>
+          <select id="field-angle" :value="String(fieldPlan()?.headingDeg)" @change="showHeading($event.target.value)" class="p-3 w-full text-sm bg-neutral-900 border border-neutral-600 rounded">
+            <option :for="choice in comparison()?.choices ?? []" :value="choice.angle">{{ choice.label }}</option>
+          </select>
+          <p class="mt-2 text-neutral-300 text-sm">Ranking requires two modelled views at every sampled point. {{ fieldPlan()?.visits ? 'Compare eligible costs first, then flights and energy.' : 'Fewer flights rank first, then lower energy.' }}</p>
+          <button :if="comparison()?.best" id="field-best" type="button" @click="showHeading(comparison()?.best ?? '')" class="mt-3 px-4 py-3 font-semibold text-neutral-950 bg-lime-300 rounded">Preview best · {{ comparison()?.best }}°</button>
+          <p :if="!comparison()?.best" class="mt-2 text-amber-200">No direction met all ranking conditions.</p>
+          <details :if="comparison()?.rejected.length" class="mt-2 text-sm">
+            <summary>Unavailable directions ({{ comparison()?.rejected.length }})</summary>
+            <p :for="reason in comparison()?.rejected ?? []">{{ reason }}</p>
+          </details>
+        </div>
         <p class="mt-3 text-amber-200 text-sm">Planning only. Transfers and camera footprints may cross holes or field edges. No flight commands or obstacle checks. Keep locations private.</p>
-        <a :href="laneUrl()" download="survey-lanes.geojson" class="inline-block mt-4 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download lane map</a>
+        <div class="flex flex-wrap gap-3 mt-4">
+          <a :href="downloads()?.map" download="survey-lanes.geojson" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download lane map</a>
+          <a :href="downloads()?.config" download="survey-settings.json" class="px-4 py-3 border border-neutral-600 rounded">Save settings</a>
+        </div>
       </div>
     </div>
     <button :if="fieldPlan() || fieldBusy() || fieldError()" type="button" @click="clearField()" class="block mt-4 px-4 py-3 text-sm border border-neutral-600 rounded">Clear field</button>

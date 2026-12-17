@@ -63,6 +63,57 @@ outline, local origin, exclusions and scale independently. Keep coordinates
 private. The export omits transit, takeoff, return and altitude. Footprints
 and transit can cross exclusions. It provides no obstacle or flight clearance.
 
+### Compare survey directions and costs
+
+On **Mapping**, load the [strip outline](../examples/field-strip.geojson)
+and [settings](../examples/field-survey.json). Pink dots mark sampled
+locations with no modelled view. Choose **Compare 24 directions**.
+The original plan stays on screen until you select a direction or press
+**Preview best**. The 0° example misses 70 of 1,430 points in the strip.
+The 90° preview takes longer and covers every sampled point at least twice.
+Check the map before saving. **Download lane map** exports the current
+preview. **Save settings** writes its configuration, including the local
+origin and selected heading. Keep the original polygon separately and
+reopen it with the saved settings to repeat the plan.
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-strip.geojson --config examples/field-survey.json
+```
+
+The comparison needs a valid starting campaign. It keeps the first direction
+and checks 23 more in clockwise 15° increments, including reverse starts.
+Directions are relative to north. Negative values turn west. A crosshatch
+keeps both sweeps. Every direction repeats lane clipping, station placement,
+whole-lane battery partitioning and the same 64 × 64 coverage check. Only
+directions with at least one in-field sample and two or more modelled views
+at every in-field sample enter the ranking. This rule screens sampled gaps.
+It cannot certify actual overlap, resolve features between samples or
+establish flight feasibility. Review the field edges and camera assumptions.
+
+By default fewer flights win, followed by lower total energy rounded to
+0.001 Wh. With a budget, only schedules inside the declared window qualify,
+and lower total pack and crew cost takes priority. Exact ties retain the
+first direction tested. The search compares a finite set and uses the
+existing lane partition for each direction. It does not optimise over all
+possible routes, purchase schedules or charging arrangements.
+
+For a priced example, set `power.availableWh` to 74 in a private copy of
+the settings. Select the [survey-packs.json](../examples/survey-packs.json)
+file along with the other two inputs, retaining that filename, or pass
+`--packs examples/survey-packs.json` to Buddy. In this example the original
+direction would cost $90.59 across ten visits but misses the strip. The
+90° direction costs $105.00 including one pack and crew time. These are
+synthetic estimates and exclude the aircraft, travel, charging equipment,
+wear and electricity.
+
+The command keeps the original campaign and lane export. Read
+`headings.options`, `headings.rejected` and `headings.best` to compare.
+Set `headingDeg` in a copy of the input to replan a different direction.
+Exit 2 retains the report if no candidate qualifies or the original pack
+schedule misses the time window. Recorded SITL timing, bench receipts and
+series limits cannot be transferred to different passes. Compare directions
+separately before testing a chosen configuration against those constraints.
+
 ### Replay a published grassland outline
 
 The [Dutch BRP crop parcel registry](https://www.pdok.nl/ogc-apis/-/article/basisregistratie-gewaspercelen-brp-)

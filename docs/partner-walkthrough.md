@@ -4,7 +4,11 @@ Use one private copy per business partner. Ask for permission to take notes.
 Use a session code and omit names, locations and farm records. Keep completed
 copies outside the checkout. A presentation is separate from a blind grower trial.
 
-Session code __________   Date __________   Demo revision __________
+Session code __________
+
+Date __________
+
+Demo revision __________
 
 Device and browser ____________________   Opened offline ☐ yes ☐ no
 

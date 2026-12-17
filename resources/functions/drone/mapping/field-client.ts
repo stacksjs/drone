@@ -1,32 +1,80 @@
 import { importSurveyField, surveyFieldPreview } from './field'
+import { compareHeadings, headingSummary } from './headings'
 import { createSurveyCampaign } from './planner'
 
 export async function planFieldFiles(files: File[]) {
   const field = files.find(f => f.name.endsWith('.geojson'))
-  const settings = files.find(f => f.name.endsWith('.json'))
-  if (files.length !== 2 || !field || !settings || field.size > 262144 || settings.size > 8 * 1024 * 1024)
-    throw new TypeError('Select one .geojson field up to 256 KiB and one .json configuration up to 8 MiB.')
+  const costs = files.find(f => f.name === 'survey-packs.json')
+  const settings = files.find(f => f.name !== 'survey-packs.json' && f.name.endsWith('.json'))
+  if (files.length !== (costs ? 3 : 2) || !field || !settings || field.size > 262144 || settings.size > 8 * 1024 * 1024 || (costs && costs.size > 4096))
+    throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optionally survey-packs.json up to 4 KiB.')
   const decode = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const config = JSON.parse(decode.decode(await settings.arrayBuffer()))
   const plan = createSurveyCampaign(importSurveyField(config, decode.decode(await field.arrayBuffer())))
-  const { boundary, holes, calibration } = plan.config
+  const packs = costs ? JSON.parse(decode.decode(await costs.arrayBuffer())) : undefined
+  return {
+    original: displayField(plan, packs),
+    compare: (progress: (done: number) => Promise<void>) => compareHeadings(plan, packs, progress),
+    preview: (headingDeg: number) => displayField(createSurveyCampaign({ ...plan.config, headingDeg }), packs),
+  }
+}
+
+function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unknown) {
+  const { boundary, holes, ...settings } = plan.config
   const north = boundary.map(p => p[0]), east = boundary.map(p => p[1])
   const n = (Math.min(...north) + Math.max(...north)) / 2
   const e = (Math.min(...east) + Math.max(...east)) / 2
   const scale = 288 / Math.max(Math.max(...north) - Math.min(...north), Math.max(...east) - Math.min(...east))
   const point = (p: number[]) => [160 + (p[1]! - e) * scale, 160 - (p[0]! - n) * scale].join(',')
+  const summary = headingSummary(plan, packs)
+  const { totalCents, packs: count, visits } = summary
+  const cost = totalCents === null ? 'No pack schedule meets the time window.'
+    : count + (count === 1 ? ' pack' : ' packs') + ' · $' + (totalCents / 100).toFixed(2)
+      + ' for packs and crew across ' + visits + (visits === 1 ? ' visit' : ' visits')
   return {
+    ...summary, cost,
     outline: [boundary, ...holes].map(r => 'M' + r.map(point).join(' L') + ' Z').join(' '),
     passes: plan.lanes.map(l => 'M' + point(l.fromM) + ' L' + point(l.toM)).join(' '),
-    area: plan.areaM2.toFixed(1), camera: calibration.evidence, lanes: plan.lanes.length,
-    flights: plan.flights.length, photos: plan.estimatedPhotos, minutes: Math.ceil(plan.estimatedSeconds / 60),
-    energy: plan.requiredWh.toFixed(1), samples: plan.coverage.areaSamples, covered: plan.coverage.coveredSamples,
-    geojson: JSON.stringify(surveyFieldPreview(plan)),
+    gaps: plan.coverage.missingCentresM.map(p => 'M' + point(p) + ' h0').join(' '),
+    area: plan.areaM2.toFixed(1), camera: settings.calibration.evidence, minutes: Math.ceil(plan.estimatedSeconds / 60),
+    energy: plan.requiredWh.toFixed(1), covered: plan.coverage.coveredSamples,
+    geojson: JSON.stringify(surveyFieldPreview(plan)), settings: JSON.stringify(settings, null, 2),
   }
 }
 
-export function laneDownload(text: string) {
-  return URL.createObjectURL(new Blob([text], { type: 'application/geo+json' }))
+export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFiles>>, progress: (done: number) => void) {
+  const { options, best, rejected } = await source.compare(async done => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    progress(done)
+  })
+  const priced = source.original.visits !== null
+  const choices = options.map((row, i) => {
+    const cost = !priced ? '' : row.totalCents === null ? ' · Outside window' : ' · $' + (row.totalCents / 100).toFixed(2)
+    const caption = i === 0 ? ' · Original' : ''
+    const status = row === best ? ' · Best' : row.eligible ? '' : ' · Unranked'
+    return {
+      angle: String(row.headingDeg),
+      label: row.headingDeg + '° · ' + row.flights + (row.flights === 1 ? ' flight' : ' flights')
+        + ' · ' + row.requiredWh.toFixed(1) + ' Wh' + cost + caption + status,
+    }
+  })
+  return { choices, best: best ? String(best.headingDeg) : '', rejected: rejected.map(r => r.headingDeg + '° · ' + r.reason) }
 }
 
-export function releaseLanes(url: string) { URL.revokeObjectURL(url) }
+export function fieldDownloads(plan: ReturnType<typeof displayField>) {
+  const map = URL.createObjectURL(new Blob([plan.geojson], { type: 'application/geo+json' }))
+  try {
+    const config = URL.createObjectURL(new Blob([plan.settings], { type: 'application/json' }))
+    return { map, config }
+  }
+  catch (error) {
+    URL.revokeObjectURL(map)
+    throw error
+  }
+}
+
+export function releaseField(urls: ReturnType<typeof fieldDownloads> | null) {
+  if (!urls) return
+  URL.revokeObjectURL(urls.map)
+  URL.revokeObjectURL(urls.config)
+}
