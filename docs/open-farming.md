@@ -726,6 +726,20 @@ sheet stay with the reviewer until checks are complete.
    Column intervals include the start and exclude the end. Flagged spans
    include interpolated UTM endpoints. The drawing scales each strip to
    fit and labels the first loss. Use the report for every location.
+
+   Include `report.json` in Scout review to see each section’s sample
+   spacing and the consecutive samples required for a flag. Divide section
+   length by column count to get the spacing. Divide the minimum loss run
+   by that spacing and round up before rounding any interval endpoints.
+   An 8 m section with 64 columns samples every 125 mm. A 1 m minimum
+   takes eight consecutive loss samples. A 25 mm gap can fall between
+   samples. In the synthetic photos, a 950 mm gap starting at 3 m flagged
+   eight columns. Moving it 93 mm along the rail left only seven and the
+   section became unknown. Walk apparently clear sections too. Agree on
+   the smallest relevant break with the grower and test several offsets
+   against measured gaps before relying on a survey. Denser sampling
+   still requires sufficient image resolution and registration accuracy.
+
 5. Keep the entire bundle, including the two patrol inputs, route,
    `survey.csv`, report, sheet and completion manifest. The destination
    must be new under a trusted private parent. Save the printed manifest

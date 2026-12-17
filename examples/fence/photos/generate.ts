@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
-const dir = import.meta.dir
 function chunk(name: string, bytes: Buffer) {
   const out = Buffer.alloc(12 + bytes.length)
   out.writeUInt32BE(bytes.length)
@@ -14,8 +13,7 @@ function chunk(name: string, bytes: Buffer) {
   return out
 }
 
-const triggers: Record<string, unknown>[] = []
-async function visit(current: boolean) {
+async function visit(current: boolean, dir: string, triggers: Record<string, unknown>[], startMm: number, endMm: number) {
   const visitId = current ? 'today' : 'prior', images = []
   const focal = current ? 0.109 : 0.106, tilt = current ? 0.00008 : -0.00009
   for (let section = 1; section <= (current ? 3 : 4); section++) {
@@ -32,7 +30,7 @@ async function visit(current: boolean) {
       const south = v / scale
       for (let x = 0; x < 960; x++) {
         const distance = 4000 + (x + 0.5 - 480) / scale
-        const gap = current && section === 1 && distance >= 3000 && distance < 5000
+        const gap = current && section === 1 && distance >= startMm && distance < endMm
         const hidden = current && section === 3 && distance >= 2000 && distance < 3000
         const rail = Math.abs(south) < 60 && !gap
         const shade = (x + y * 3 + section * 7) % 11
@@ -55,10 +53,18 @@ async function visit(current: boolean) {
   return { visitId, images }
 }
 
-const campaign = {
-  profile: 'top-rail-v1', routeSha256: sha(await Bun.file(join(dir, '../route.json')).bytes()),
-  geometry: 'declared-rail-plane-undistorted', visibility: 'declared-alpha-masked',
-  calibrationId: 'simulated-response', rowPitchMm: 40, toleranceMm: 2, errorDn: 3,
-  triggers, reference: await visit(false), current: await visit(true),
+export async function generateFencePhotos(dir: string, route: string, startMm: number, endMm: number) {
+  const triggers: Record<string, unknown>[] = []
+  const reference = await visit(false, dir, triggers, startMm, endMm)
+  const current = await visit(true, dir, triggers, startMm, endMm)
+  const campaign = {
+    profile: 'top-rail-v1', routeSha256: sha(Buffer.from(route)),
+    geometry: 'declared-rail-plane-undistorted', visibility: 'declared-alpha-masked',
+    calibrationId: 'simulated-response', rowPitchMm: 40, toleranceMm: 2, errorDn: 3,
+    triggers, reference, current,
+  }
+  await Bun.write(join(dir, 'campaign.json'), JSON.stringify(campaign, null, 2) + '\n')
 }
-await Bun.write(join(dir, 'campaign.json'), JSON.stringify(campaign, null, 2) + '\n')
+
+if (import.meta.main)
+  await generateFencePhotos(import.meta.dir, await Bun.file(join(import.meta.dir, '../route.json')).text(), 3000, 5000)

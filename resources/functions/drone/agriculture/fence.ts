@@ -1,3 +1,4 @@
+import { minimumLossColumns } from './fence-sampling'
 import { createHash } from 'node:crypto'
 import { id, int, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
@@ -148,6 +149,7 @@ export function compareFence(routeText: string, earlier: string, later: string, 
       const result = compareColumn(plan, a!, b!, width, x)
       return flat && result !== 'masked' ? 'flat-image' : result
     })
+    const requiredColumns = minimumLossColumns(lengthMm, width, plan.minSpanMm)
     const spans = []
     const locate = (column: number) => ({
       eastMm: segment.from.eastMm + Math.round((segment.to.eastMm - segment.from.eastMm) * column / width),
@@ -158,7 +160,7 @@ export function compareFence(routeText: string, earlier: string, later: string, 
       let end = start + 1
       while (end < width && columns[end] === columns[start]) end++
       const fromMm = Math.round(start * lengthMm / width), toMm = Math.round(end * lengthMm / width)
-      const state = columns[start] === 'loss' && (end - start) * lengthMm < plan.minSpanMm * width ? 'short-loss' : columns[start]!
+      const state = columns[start] === 'loss' && end - start < requiredColumns ? 'short-loss' : columns[start]!
       if (state === 'loss') flaggedMm += toMm - fromMm
       else if (state !== 'stable') unknownMm += toMm - fromMm
       spans.push({ state, start, end, fromMm, toMm, ...(state === 'loss' ? { from: locate(start), to: locate(end) } : {}) })

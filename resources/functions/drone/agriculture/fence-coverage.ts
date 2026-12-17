@@ -1,3 +1,4 @@
+import { minimumLossColumns } from './fence-sampling'
 import type { GroundWalk } from './ground-client'
 import { invalid, label } from './scouting-input'
 
@@ -11,8 +12,13 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   if (report.profile !== 'rail-contrast-v1' || report.surveySha256 !== walk.surveySha256
     || report.source !== walk.sites[0]!.source || report.damageVerified !== false
     || !Array.isArray(report.segments) || report.segments.length !== walk.sites.length || report.segments.length > 256) invalid()
+  const { minSpanMm } = report
+  if (!Number.isSafeInteger(minSpanMm) || minSpanMm < 1) invalid()
   const sites = new Map(walk.sites.map(site => [site.sample, site]))
-  const sections = new Map<string, { flaggedM: number, unknownM: number, intervals: string[] }>()
+  const sections = new Map<string, {
+    pitchMm: number, minSpanMm: number, requiredColumns: number,
+    flaggedM: number, unknownM: number, intervals: string[],
+  }>()
   let total = 0, flagged = 0, unknown = 0
   let pendingLength = 0, pendingLoss = 0, pendingGap = 0, largest = 0
   let largestGap: string | null = null
@@ -20,9 +26,10 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     const { segment, width, spans } = section
     const site = sites.get(segment) ?? invalid()
     const length = site.lengthMm ?? invalid()
-    if (sections.has(segment) || length !== section.lengthMm || length > 1000000
+    if (sections.has(segment) || length !== section.lengthMm || length > 1000000 || length < minSpanMm
       || !Number.isSafeInteger(width) || width < 8 || width > 1024 || width > length
       || !Array.isArray(spans) || spans.length > width) invalid()
+    const requiredColumns = minimumLossColumns(length, width, minSpanMm)
     const intervals = []
     let offset = 0, loss = 0, gap = 0
     for (const span of spans) {
@@ -31,6 +38,8 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
         || fromMm !== Math.round(start * length / width) || toMm !== Math.round(end * length / width)) invalid()
       offset = end
       const state = label(span.state, states)
+      if ((state === 'loss' && end - start < requiredColumns)
+        || (state === 'short-loss' && end - start >= requiredColumns)) invalid()
       if (state === 'stable') continue
       if (state === 'loss') loss += toMm - fromMm
       else gap += toMm - fromMm
@@ -52,7 +61,10 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     total += length
     flagged += loss
     unknown += gap
-    sections.set(segment, { flaggedM: loss / 1000, unknownM: gap / 1000, intervals })
+    sections.set(segment, {
+      pitchMm: Number((length / width).toFixed(2)), minSpanMm, requiredColumns,
+      flaggedM: loss / 1000, unknownM: gap / 1000, intervals,
+    })
   }
   if (report.lengthMm !== total || report.flaggedMm !== flagged || report.unknownMm !== unknown) invalid()
   const pending = {

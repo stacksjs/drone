@@ -103,6 +103,8 @@ async function openFiles(event: Event) {
             <h4 class="font-semibold">From the first endpoint</h4>
             <p>Contrast loss {{ focus()?.section?.flaggedM }} m · Unknown {{ focus()?.section?.unknownM }} m</p>
             <p :for="interval in focus()?.section?.intervals ?? []" class="mt-2">{{ interval }}</p>
+            <p data-fence-sampling class="mt-3">Samples about {{ focus()?.section?.pitchMm }} mm apart · Minimum loss run {{ focus()?.section?.minSpanMm }} mm · Consecutive samples needed {{ focus()?.section?.requiredColumns }}</p>
+            <p class="mt-2 text-neutral-300">A narrow break can fall between samples. Near the minimum, moving a gap slightly can change the flag. Distances are rounded to whole millimetres.</p>
             <p class="mt-2 text-neutral-300">Inspect contrast changes on foot. Revisit unknown stretches. Stable contrast cannot confirm a safe fence.</p>
           </div>
           <p class="mt-4 text-neutral-300">{{ result()?.crop ? 'A pest sighting alone cannot explain canopy loss.' : 'One result represents the whole span. Inspect the interval map for gaps within it.' }}</p>

@@ -210,10 +210,12 @@ test('a flagged segment retains its masked stretch even when the scout finds dam
     expect(noReport.progress?.pendingM).toBe(0)
     expect(noReport.coverage).toBeNull()
     expect(result.sites[0]).toMatchObject({ sample: 'span-01', status: 'Found', section: {
+      pitchMm: 125, minSpanMm: 1000, requiredColumns: 8,
       flaggedM: 2, unknownM: 1, intervals: ['0 to 1 m · Unknown · masked', '3 to 5 m · Contrast loss'],
     } })
     await expect(reviewGround(selected(report + ' '), receipt.manifestSha256)).rejects.toThrow()
     for (const altered of [
+      report.replace('"minSpanMm":1000', '"minSpanMm":2001'),
       report.replace('"start":0', '"start":1'), report.replace('"unknownMm":10000', '"unknownMm":10001'),
       report.replace(result.surveySha256, '0'.repeat(64)), report.replace('"masked"', '"stable"'),
       report.replace('"segment":"span-02"', '"segment":"span-01"'),

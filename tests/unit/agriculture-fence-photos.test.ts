@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { generateFencePhotos } from '../../examples/fence/photos/generate'
 import { compareFence, fenceDigest } from '../../resources/functions/drone/agriculture/fence'
 import { writeFencePhotos } from '../../resources/functions/drone/agriculture/fence-export'
 import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
@@ -100,6 +101,34 @@ test('wrong section, stale bindings, reused photo, bad checkpoint and linked or 
     rmSync(name)
     symlinkSync(join(process.cwd(), dir, 'prior-1.png'), name)
     await reject(fresh())
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('sample spacing and offset bound what a clear fence prediction can mean', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rail-offset-'))
+  try {
+    for (const [width, offset, gap, prediction, state] of [
+      [64, 0, 25, 'clear', 'stable'],
+      [64, 62, 25, 'unknown', 'short-loss'],
+      [64, 0, 950, 'flagged', 'loss'],
+      [64, 93, 950, 'unknown', 'short-loss'],
+      [200, 0, 950, 'unknown', 'short-loss'],
+      [200, 0, 1000, 'flagged', 'loss'],
+      [400, 0, 25, 'unknown', 'alignment'],
+    ] as const) {
+      const plan = JSON.parse(route)
+      plan.segments[0].width = width
+      const text = JSON.stringify(plan)
+      await generateFencePhotos(root, text, 3000 + offset, 3000 + offset + gap)
+      const output = join(root, [width, offset, gap].join('-'))
+      await writeFencePhotos(output, text, join(root, 'campaign.json'), time)
+      const report = JSON.parse(read(join(output, 'report.json')))
+      expect(report.segments[0].prediction).toBe(prediction)
+      expect(report.segments[0].spans).toContainEqual(expect.objectContaining({ state }))
+      expect(report.segments[2].unknownMm).toBe(1000)
+      expect(read(join(output, 'blind/locations.geojson'))).not.toMatch(/minSpanMm|pitchMm|prediction|short-loss/)
+    }
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

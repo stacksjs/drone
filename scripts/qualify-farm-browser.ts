@@ -1021,6 +1021,8 @@ try {
     assert.deepEqual(readFileSync(join(fence, 'report.json')), readFileSync(join(reviewKit, 'fence/report.json')))
     await compareFiles(join(reviewKit, 'fence'), false, true)
     await waitForText('[data-fence-lengths]', 'Fence 32 m · Contrast loss 2 m · Stable 21 m · Unknown 9 m')
+    await waitForText('[data-fence-sampling]', 'Samples about 125 mm apart · Minimum loss run 1000 mm · Consecutive samples needed 8')
+    await waitForText('[data-fence-intervals]', 'A narrow break can fall between samples')
     await waitForText('[data-fence-intervals]', '3 to 5 m · Contrast loss')
     await setField('#scout-site', 'span-03')
     await waitForText('[data-fence-intervals]', 'Unknown · masked')
