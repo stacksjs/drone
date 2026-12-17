@@ -102,10 +102,11 @@ adds $8 of staff time per job. Prices are USD with up to two decimal places.
 The comparison uses the same ledger calculation as `farming:costs`. Changes
 stay in the page. **Reset prices** keeps the selected workload.
 
-Try **60 ha** with **1016.86** per aircraft, **192.50** shared and **300**
-for service. One aircraft saves $102.64 in first-season cash. Add $110 for
-a new computer by changing the first field to **1126.86**. The same six
-visits now cost $7.36 more than service. Select **70 ha** to see the first
+Try **60 ha** with **944.86** per aircraft, **192.50** shared and **300**
+for service. This uses the upper [S500 parts estimate](hardware.md#farm-trial-equipment-prices)
+with the existing Pi. One aircraft saves $174.64 in first-season cash under these assumptions.
+Switch to the X500 6X by changing the first field to **1123.89**. The same six
+visits now cost $4.39 more than service. Select **70 ha** to see the first
 cash saving. The text below the chart identifies the first workload with
 strict savings among the seven choices. Equal totals do not count as savings.
 

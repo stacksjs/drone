@@ -475,7 +475,8 @@ as an acceptance threshold. This receiver never requests a stream or commands a 
 
 - Battery XT60 feeds the supplied flight-controller power module and airframe power distribution.
 - A separate protected regulator branch supplies the Pi. The Pixhawk telemetry port does not power it.
-- Receiver uses the Pixhawk's documented full UART/CRSF wiring and correct supply voltage; do not plug
+- Check [PX4 receiver compatibility](hardware.md#receiver-compatibility) first. For ArduPilot with CRSF,
+  use the Pixhawk's documented full UART/CRSF wiring and correct supply voltage. Do not plug
   CRSF UART wires into an SBUS-only socket. Configure and verify the matching serial protocol through
   current [ArduPilot CRSF documentation](https://ardupilot.org/copter/docs/common-crsf.html).
 - USB carries Pi/autopilot data. Avoid feeding one supply backwards through the other's USB VBUS.

@@ -133,6 +133,39 @@ quadrotor model differs from the X500. No board was flashed. A real
 installation still needs a board identity check, boot, Pi serial timing,
 power measurements and independent RC checks under [#112](https://github.com/stacksjs/drone/issues/112).
 
+### Compare the 6C and 6X packages
+
+Save `px4_fmu-v6c_default.px4` and `px4_fmu-v6x_default.px4` from the
+[v1.18.0 release](https://github.com/PX4/PX4-Autopilot/releases/tag/v1.18.0)
+together and run `bun scripts/qualify-farm-px4.ts /path/to/packages`.
+The [offline check](../scripts/qualify-farm-px4.ts) verifies pinned SHA-256 hashes before
+unpacking, board IDs, image limits, airframe markers and parameter defaults. Both contain
+4015 (Holybro S500) and 4019 (Holybro X500 V2). Confirm the exact frame revision before use.
+The [6X target](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6x/firmware.prototype)
+is board 53. Its image uses 1,948,136 bytes, leaving 17,944 bytes. Recheck any custom build.
+
+The [X500 6X kit](https://holybro.com/products/px4-development-kit-x500-v2?variant=43018371629245)
+shipping note specifies a digital PM02D-HV and INA228 setup. Its parts list says PM02D.
+Confirm the delivered module. The [6X startup script](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6x/init/rc.board_sensors)
+also has automatic detection. Verify voltage and current against independent measurements
+with propellers removed. The 6C uses an analog PM02 V3.
+
+### Receiver compatibility
+
+The RP1 normally outputs CRSF. In PX4 v1.18.0 the [6X build](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6x/default.px4board)
+includes the dedicated [CRSF driver](https://docs.px4.io/v1.18/en/telemetry/crsf_telemetry).
+Both RC_CRSF_PRT_CFG and RC_CRSF_TEL_EN default to zero. The
+[6C build](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/default.px4board)
+lacks that module and both parameter definitions. A name in a startup script alone
+cannot establish driver support.
+
+For stock 6C, price a confirmed SBUS receiver for the [RC input](https://docs.holybro.com/autopilot/pixhawk-6c/pixhawk-6c-ports).
+[ExpressLRS serial options](https://www.expresslrs.org/software/serial-protocols/)
+vary by hardware and firmware. Verify exact RP1 output mode, polarity, supply and connector
+before counting it as compatible. Do not assume SBUS provides return telemetry.
+For either board, check channel mapping, RC loss behavior and pilot authority with
+propellers removed and the Pi disconnected, then repeat with it connected.
+
 ### Radio and battery selection
 
 Choose a legal telemetry frequency locally. The manufacturer offers 433 and 915 MHz; its regional
@@ -155,7 +188,7 @@ The links identify the product or specification to shop for.
 | 1 | [Official Pi 27 W USB-C supply](https://www.raspberrypi.com/products/27w-power-supply/) | $12-15 | Bench supply, not an airborne AC supply |
 | 1 | [RadioMaster Pocket, ELRS 2.4 GHz, Mode 2](https://radiomasterrc.com/products/pocket-radio-controller-m2) | $71.50 listed | Choose local FCC/LBT variant; avoid the incompatible CC2500 version |
 | 2 | Quality flat-top unprotected 18650 cells for the Pocket | $10-16 total | Match RadioMaster's cell specification; cells are often not included |
-| 1 | [RadioMaster RP1 V2 ELRS receiver](https://www.radiomasterrc.com/products/rp1-expresslrs-2-4ghz-nano-receiver) | $18.99 listed | CRSF UART receiver; requires proper power, signal wiring, antenna mount and compatible firmware |
+| 1 | [RadioMaster RP1 V2 ELRS receiver](https://www.radiomasterrc.com/products/rp1-expresslrs-2-4ghz-nano-receiver) | $18.99 listed | Conditional allowance. [Check protocol compatibility](#receiver-compatibility) before ordering |
 | 1-2 | 4S 4,000-5,000 mAh conventional LiPo, >=20C, XT60, JST-XH balance lead | $45-60 each | Start with one; check dimensions, weight and tray fit. Shop reputable Gens Ace/Tattu or equivalent packs by this specification |
 | 1 | [ISDT 608AC AC/DC balance charger](https://www.isdt.co/hobby/ac-dc-charger?lang=en) | $65-90 | AC supply included, 4S supported; confirm XT60 charging lead, JST-XH balance connection and local mains cord |
 | 1 | [Pololu D24V50F5 5 V/5 A regulator](https://www.pololu.com/product/2851) | $32.95 listed | Dedicated Pi rail from 4S pack; validate temperature, cable drop and actual available current |
@@ -249,7 +282,7 @@ Measure the complete aircraft mass and thrust margin, then obtain endurance from
 ## Farm trial equipment prices
 
 US Black Friday listings checked November 28, 2026. Holybro kit and controller stock
-rechecked December 13, 2026. The X500, S500, X650 and Pixhawk 6C feeds were checked again December 16. The purchase country and exact operating requirements
+rechecked December 13, 2026. The X500, S500, X650 and Pixhawk 6C feeds were checked again December 17. The purchase country and exact operating requirements
 determine the regional kit and delivered cost.
 
 | Equipment | Listed price | Role |
@@ -268,7 +301,11 @@ was listed at $1,289 with only the 915 MHz option (30183) available in the
 [PX4 documents a 6X build target](https://docs.px4.io/main/en/flight_controller/pixhawk6x).
 At $680 more than the X500 6C kit before batteries, it needs a demonstrated
 payload requirement to justify its cost. The [X500 inventory](https://holybro.com/products/px4-development-kit-x500-v2.js)
-showed all four variants unavailable. No current Black Friday discount was
+showed only [X500 6X/M10 915 MHz, SKU 30200](https://holybro.com/products/px4-development-kit-x500-v2?variant=43018371629245)
+available at $769. That is $160 above the 6C kit, or $1,196.39 to $1,316.39
+with the same accessory allowances. Confirm radio eligibility first. Holybro describes
+Pi 4 mounting holes. Check Pi 5 cooler clearance, camera ribbon routing and restraint.
+No current Black Friday discount was
 verified for these bundles. Confirm the exact SKU, radio and delivered price
 before committing funds.
 
@@ -281,12 +318,24 @@ The RGB kit alone cannot provide radiometric canopy temperatures.
 The S500 saves $60 per kit before any extra mounting or qualification cost. Confirm the
 operating country and measure one complete installation before ordering a fleet.
 
-No in-stock X500 development bundle at the manufacturer's price was verified in the US checks.
-[Kilitronic](https://kilitronic.com/products/holybro-drone-development-kit-x500-v2) listed the
-915 MHz X500 with Pixhawk 6C at $1,299. For the first development purchase, wait for the complete
-kit or price the exact ARF components and regional equivalents before ordering.
+Holybro listed these four items in stock for **$589.97** combined on December 17.
+The S500 build totals $1,017.36 to $1,137.36 with the same allowances.
+Its $19.03 advantage over waiting for the X500 6C can disappear with a custom mount,
+cable or extra assembly work.
 
-Holybro listed the equivalent parts at **$649.97 before tax and shipping**. That adds a
+| Component | USD |
+| --- | ---: |
+| [S500 v2 ARF 30062 with propulsion and power distribution](https://holybro.com/products/s500-v2-kit?variant=42675892191421) | $259.00 |
+| [Aluminum 6C with PM02, 11055+15010](https://holybro.com/products/pixhawk-6c?variant=42420293533885) | $227.99 |
+| [M10 Standard 10-pin 12040](https://holybro.com/products/m10-gps?variant=42991226192061) | $43.99 |
+| [One regional SiK set, 17012 or 17013](https://holybro.com/products/sik-telemetry-radio-v3) | $58.99 |
+
+Confirm the PM02 revision, GPS mount and harness fit. Holybro's S500 figure of 18 minutes
+hovering with a 5,000 mAh pack excludes additional payload. Its separate 1,500 g figure
+at 70% throttle excludes the battery. Neither establishes mission endurance with a Pi.
+Keep the watering and pest treatment demos simulated. No liquid system is included.
+
+Holybro listed the separate X500 6C parts at **$649.97 before tax and shipping**. That adds a
 $217.99 Pixhawk 6C with PM02, a $43.99 M10 Standard GPS and a $58.99 SiK radio set to the
 $329 ARF kit. Both the ARF kit and plastic controller with power module were sold out in December.
 [ARF kit](https://holybro.com/products/x500-v2-kits?variant=42541212041405),
