@@ -1,3 +1,4 @@
+import { pairDetails, photoWindow } from '../../resources/functions/drone/agriculture/herd-photo-review-client'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { markHerdPoint, nearbyHerdMarks } from '../../resources/functions/drone/agriculture/herd-client'
@@ -85,4 +86,26 @@ test('a full photo permits replacement but never a 2001st mark', () => {
   const points = Array.from({ length: 2000 }, (_, i) => ({ x: i % 640, y: Math.floor(i / 640) }))
   expect(markHerdPoint(photo, points, tap(219.75, 249.75), 0)[0]).toEqual({ x: 639, y: 479 })
   expect(() => markHerdPoint(photo, points, tap(219.75, 249.75))).toThrow()
+})
+
+test('review exposes an isolated wrong neighbour by original mark numbers without changing the report', () => {
+  const a = { ...saved, marks: [{ x: 10, y: 10 }, { x: 71, y: 14 }] }
+  const b = { ...saved, observerId: 'other', marks: [{ x: 74, y: 10 }, { x: 135, y: 14 }] }
+  const report = comparePhotoCounts(photo, a, b, 5)
+  const original = JSON.stringify(report)
+  const pairs = pairDetails(report)
+  expect(pairs).toHaveLength(1)
+  expect(pairs[0]).toMatchObject({ first: 2, second: 1, distance: 5, x: 71, y: 14, peer: { x: 74, y: 10 } })
+  expect(JSON.stringify(report)).toBe(original)
+  expect(pairDetails(comparePhotoCounts(photo, a, b, 4))).toEqual([])
+  expect(pairDetails(comparePhotoCounts(photo, a, b, 64))).toEqual([])
+})
+
+test('pair zoom retains both endpoints on a wide photo even with no unresolved marks', () => {
+  const a = { ...saved, marks: [{ x: 0, y: 0 }] }
+  const b = { ...saved, observerId: 'other', marks: [{ x: 639, y: 0 }] }
+  const report = comparePhotoCounts(photo, a, b, 639)
+  expect(report.unresolvedMarks).toBe(0)
+  expect(photoWindow(report, pairDetails(report)[0])).toBe('0 0 640 480')
+  expect(photoWindow(report, undefined)).toBe('0 0 640 480')
 })

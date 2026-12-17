@@ -555,7 +555,18 @@ gold rings show B. A pair must be the only possible match on both sides
 within the chosen distance, including the boundary. A mark alone has no
 candidate. Every mark in a competing group stays ambiguous. **Next mark**
 zooms to each unresolved position, first A then B. The white ring shows
-the current mark. Keep the originals for follow-up.
+the current mark. **Next pair** steps through isolated pairs in A’s
+original order, even when every mark has a match. White rings show both
+marks. Compare the one-based mark numbers, pixel distance and agreed
+limit. The display rounds distance to two decimals after matching.
+Switching lists starts at the first item. **Overview** restores the
+full image. Keep the originals for follow-up.
+
+A unique neighbour may still be a different animal. In the crowded
+example below, shift every published centre horizontally by 64 pixels
+toward the middle of the frame. At a 32 pixel limit the resulting 11
+isolated pairs all connect different source rows. This scripted error
+demonstrates why even paired marks need visual review.
 
 **Download comparison** saves `herd-photo-comparison.json` with the three
 file hashes, tolerance, visibility, pixel positions and zero-based pair

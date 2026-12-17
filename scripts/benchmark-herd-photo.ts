@@ -182,6 +182,11 @@ try {
     await click(cdp, { selector: '#compare-next' })
     await check(`document.querySelector("[data-focus]").textContent.includes("${side} · unpaired") && document.querySelector("#compare-photo").viewBox.baseVal.width === 160`)
   }
+  await click(cdp, { selector: '#compare-pair' })
+  await check(`document.querySelector("[data-pair-focus]")?.textContent.includes("A mark 1 · B mark 1 · 0.00 px apart · Limit 0 px")`)
+  await check('document.querySelectorAll("#compare-photo circle[stroke=white]").length === 2')
+  await click(cdp, { selector: '#compare-next' })
+  await check('document.querySelector("[data-focus]")?.textContent.includes("A · unpaired")')
   await click(cdp, { selector: 'a', text: 'Download comparison' })
   const comparison = join(scratch, 'herd-photo-comparison.json')
   await waitFor(() => existsSync(comparison), 5000)

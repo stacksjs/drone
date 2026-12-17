@@ -22,7 +22,7 @@ export async function reviewPhotoCounts(form: HTMLFormElement) {
       observer.marks.map(mark => ({ ...mark, side: i ? 'B' : 'A' })))
     const queue = points.filter(p => p.status !== 'paired')
     const download = URL.createObjectURL(new Blob([JSON.stringify(report) + '\n'], { type: 'application/json' }))
-    return { image, download, report, points, queue }
+    return { image, download, report, points, queue, pairs: pairDetails(report) }
   }
   catch (error) {
     releaseHerdFile(image)
@@ -38,12 +38,25 @@ export function releasePhotoReview(view: PhotoReview | null) {
   releaseHerdFile(view.download)
 }
 
-export function photoWindow(view: PhotoReview | null, index: number) {
-  if (!view) return ''
-  const { width, height } = view.report
-  const point = view.queue[index]
+type Report = ReturnType<typeof comparePhotoCounts>
+type Pixel = { x: number, y: number }
+
+export function pairDetails(report: Report) {
+  return report.observerA.marks.flatMap((mark, index) => {
+    if (mark.pairedIndex === null) return []
+    const peer = report.observerB.marks[mark.pairedIndex]!
+    const distance = Math.hypot(mark.x - peer.x, mark.y - peer.y)
+    return [{ x: mark.x, y: mark.y, peer, first: index + 1, second: mark.pairedIndex + 1, distance }]
+  })
+}
+
+export function photoWindow(report?: Report, point?: Pixel & { peer?: Pixel }) {
+  if (!report) return ''
+  const { width, height } = report
   if (!point) return [0, 0, width, height].join(' ')
-  const size = Math.min(width, height, Math.max(160, 4 * view.report.tolerancePx))
+  const peer = point.peer ?? point
+  const size = Math.max(160, 4 * report.tolerancePx)
   const start = (value: number, limit: number) => Math.max(0, Math.min(value + 0.5 - size / 2, limit - size))
-  return [start(point.x, width), start(point.y, height), size, size].join(' ')
+  return [start((point.x + peer.x) / 2, width), start((point.y + peer.y) / 2, height),
+    Math.min(size, width), Math.min(size, height)].join(' ')
 }

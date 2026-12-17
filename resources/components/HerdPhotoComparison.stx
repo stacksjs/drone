@@ -6,7 +6,13 @@ const comparison = state<PhotoReview | null>(null)
 const comparing = state(false)
 const rejected = state(false)
 const position = state(-1)
-const focusMark = derived(() => comparison()?.queue[position()])
+const pairs = state(false)
+const focusMark = derived(() => pairs() ? undefined : comparison()?.queue[position()])
+const pair = derived(() => pairs() ? comparison()?.pairs[position()] : undefined)
+function advance(paired: boolean) {
+  position.set(pairs() === paired ? position() + 1 : 0)
+  pairs.set(paired)
+}
 const report = derived(() => comparison()?.report)
 const ring = derived(() => position() < 0 ? Math.max(4, (report()?.width ?? 0) / 120) : 4)
 let revision = 0
@@ -15,6 +21,7 @@ function clearComparison() {
   releasePhotoReview(comparison())
   comparison.set(null)
   position.set(-1)
+  pairs.set(false)
   comparing.set(false)
   rejected.set(false)
 }
@@ -53,17 +60,21 @@ async function compare(event: Event) {
       <p class="mt-2 text-emerald-200">A · {{ report()?.observerA.observerId }} · {{ report()?.observerA.total }} marked · {{ report()?.observerA.unpaired }} alone · {{ report()?.observerA.ambiguous }} ambiguous</p>
       <p class="text-amber-200">B · {{ report()?.observerB.observerId }} · {{ report()?.observerB.total }} marked · {{ report()?.observerB.unpaired }} alone · {{ report()?.observerB.ambiguous }} ambiguous</p>
       <p :if="report()?.partial" data-partial class="mt-2 text-amber-200">Partial visibility reported</p>
-      <p class="my-3 text-neutral-300 text-sm">A pair requires exactly one possible match in each direction. Agreement cannot prove independent reviews, a herd size or an empty pasture.</p>
-      <svg id="compare-photo" :viewBox="photoWindow(comparison(), position())" width="100%" role="img" aria-label="Pasture with small green A rings and larger gold B rings. A white ring highlights the selected mark.">
+      <p class="my-3 text-neutral-300 text-sm">A pair requires exactly one possible match in each direction. Nearby marks can belong to different animals. Agreement cannot prove independent reviews, a herd size or an empty pasture.</p>
+      <svg id="compare-photo" :viewBox="photoWindow(report(), pair() ?? focusMark())" width="100%" role="img" aria-label="Pasture with small green A rings and larger gold B rings. White rings highlight the selected mark or pair.">
         <image :href="comparison()?.image" :width="report()?.width" :height="report()?.height" />
         <circle :for="point in comparison()?.points ?? []" :cx="point.x + 0.5" :cy="point.y + 0.5" :r="point.side === 'A' ? ring() : ring() * 1.7" :stroke="point.side === 'A' ? '#34d399' : '#fbbf24'" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="focusMark()" :cx="(focusMark()?.x ?? 0) + 0.5" :cy="(focusMark()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <circle :if="pair()" :cx="(pair()?.x ?? 0) + 0.5" :cy="(pair()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <circle :if="pair()" :cx="(pair()?.peer.x ?? 0) + 0.5" :cy="(pair()?.peer.y ?? 0) + 0.5" :r="ring() * 4" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
       </svg>
-      <p data-focus aria-live="polite" class="mt-3">{{ focusMark() ? (position() + 1) + ' / ' + comparison()?.queue.length + ' · ' + focusMark()?.side + ' · ' + focusMark()?.status + ' · (' + focusMark()?.x + ', ' + focusMark()?.y + ')' : 'Full photo' }}</p>
-      <div :if="report()?.unresolvedMarks" class="flex flex-wrap gap-4">
+      <p :if="pair()" data-pair-focus aria-live="polite" class="mt-3">Pair {{ position() + 1 }} of {{ report()?.paired }} · A mark {{ pair()?.first }} · B mark {{ pair()?.second }} · {{ pair()?.distance.toFixed(2) }} px apart · Limit {{ report()?.tolerancePx }} px</p>
+      <p :if="!pair()" data-focus aria-live="polite" class="mt-3">{{ focusMark() ? (position() + 1) + ' / ' + comparison()?.queue.length + ' · ' + focusMark()?.side + ' · ' + focusMark()?.status + ' · (' + focusMark()?.x + ', ' + focusMark()?.y + ')' : 'Full photo' }}</p>
+      <div :if="report()?.unresolvedMarks || report()?.paired" class="flex flex-wrap gap-4">
         <button @click="position.set(-1)" :disabled="position() < 0" class="py-3 underline disabled:opacity-50">Overview</button>
         <button @click="position.set(position() - 1)" :disabled="position() <= 0" class="py-3 underline disabled:opacity-50">Previous</button>
-        <button id="compare-next" @click="position.set(position() + 1)" :disabled="position() + 1 >= (comparison()?.queue.length ?? 0)" class="py-3 underline disabled:opacity-50">Next mark</button>
+        <button id="compare-next" :if="report()?.unresolvedMarks" @click="advance(false)" :disabled="!pairs() && position() + 1 >= (comparison()?.queue.length ?? 0)" class="py-3 underline disabled:opacity-50">Next mark</button>
+        <button id="compare-pair" :if="report()?.paired" @click="advance(true)" :disabled="pairs() && position() + 1 >= (report()?.paired ?? 0)" class="py-3 underline disabled:opacity-50">Next pair</button>
       </div>
       <a download="herd-photo-comparison.json" :href="comparison()?.download" class="inline-block mt-3 text-emerald-200 underline">Download comparison</a>
     </div>
