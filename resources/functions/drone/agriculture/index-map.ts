@@ -15,19 +15,22 @@ function number(value: unknown) {
   return value
 }
 
-export async function writeIndexMap(metadata: string, destination: string, blocks?: string) {
+async function readIndex(metadata: string) {
   const input = await readBytes(metadata, 8192, 1)
-  const data = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input)),
-    'profile source visit grid bands width height crs westM northM pitchM noData redSha256 nirSha256')
+  const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input))
+  const rectangular = raw?.profile === 'paired-index-f32le-v2'
+  const data = record(raw, 'profile source visit grid bands width height crs westM northM pitchM noData redSha256 nirSha256'
+    + (rectangular ? ' rowPitchM' : ''))
   const { source, crs } = data
   const width = int(data.width, 1, 16384), height = int(data.height, 1, 16384), size = width * height
   const westM = number(data.westM), northM = number(data.northM), pitchM = number(data.pitchM)
+  const rowPitchM = rectangular ? number(data.rowPitchM) : pitchM
   const noData = Math.fround(number(data.noData)), visit = id(data.visit)
-  if (data.profile !== 'paired-index-f32le-v1' || data.grid !== 'declared-registered-north-up' || data.bands !== 'declared-common-linear-scale'
+  if ((!rectangular && data.profile !== 'paired-index-f32le-v1') || data.grid !== 'declared-registered-north-up' || data.bands !== 'declared-common-linear-scale'
     || (source !== 'benchmark' && source !== 'field' && source !== 'synthetic')
     || typeof crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(crs)
     || size > 8000000 || pitchM < 0.001 || pitchM > 100 || westM < 100000 || westM + pitchM * width > 900000
-    || northM > 10000000 || northM - pitchM * height < 0 || !Number.isFinite(noData) || noData >= 0) invalid()
+    || northM > 10000000 || rowPitchM < 0.001 || rowPitchM > 100 || northM - rowPitchM * height < 0 || !Number.isFinite(noData) || noData >= 0) invalid()
   async function band(name: string, digest: unknown) {
     const bytes = await readBytes(join(dirname(metadata), name), size * 4, size * 4)
     if (pestHash(bytes) !== digest) invalid()
@@ -35,7 +38,6 @@ export async function writeIndexMap(metadata: string, destination: string, block
   }
   const red = await band('red.f32', data.redSha256), nir = await band('nir.f32', data.nirSha256)
   const values = Buffer.alloc(size * 4)
-  const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
   let observed = 0, redOnlyMissing = 0, nirOnlyMissing = 0, bothMissing = 0, dark = 0
   let min = Infinity, max = -Infinity, sum = 0
   for (let i = 0; i < values.length; i += 4) {
@@ -57,27 +59,93 @@ export async function writeIndexMap(metadata: string, destination: string, block
       sum += index
     }
     values.writeFloatLE(index ?? NaN, i)
-    preview.data.set(indexColour(index), i)
   }
   if (!observed) invalid()
-  const tif = indexGeoTiff({ width, height, samplesPerSide: 1, westMm: westM * 1000, northMm: northM * 1000, cellMm: pitchM * 1000, crs }, values)
+  const grid = { source, visit, crs, width, height, westM, northM, pitchM, ...(rectangular && { rowPitchM }) }
+  const stats = { observed, unknown: size - observed, redOnlyMissing, nirOnlyMissing, bothMissing, dark,
+    observedM2: observed * (pitchM * rowPitchM), min, max, mean: sum / observed }
+  return { input, grid, values, stats, rowPitchM, red: data.redSha256, nir: data.nirSha256 }
+}
+
+type Visit = Awaited<ReturnType<typeof readIndex>>
+
+function raster(visit: Visit, values: Buffer) {
+  const { width, height, westM, northM, pitchM, crs } = visit.grid
+  return indexGeoTiff({ width, height, samplesPerSide: 1, westMm: westM * 1000, northMm: northM * 1000,
+    cellMm: pitchM * 1000, rowMm: visit.rowPitchM * 1000, crs }, values)
+}
+
+function compare(current: Visit, previous: Visit) {
+  const { grid, rowPitchM, values } = current
+  if (grid.visit === previous.grid.visit || (current.red === previous.red && current.nir === previous.nir)
+    || rowPitchM !== previous.rowPitchM || (['source', 'crs', 'width', 'height', 'pitchM', 'westM', 'northM'] as const)
+      .some(key => grid[key] !== previous.grid[key])) invalid()
+  let observed = 0, baselineOnly = 0, currentOnly = 0, neither = 0
+  let before = 0, after = 0, sum = 0, min = Infinity, max = -Infinity
+  const change = Buffer.alloc(values.length)
+  for (let i = 0; i < values.length; i += 4) {
+    const a = previous.values.readFloatLE(i), b = values.readFloatLE(i)
+    const difference = Math.fround(b - a)
+    change.writeFloatLE(difference, i)
+    if (Number.isNaN(a)) {
+      if (Number.isNaN(b)) neither++
+      else currentOnly++
+    }
+    else if (Number.isNaN(b)) baselineOnly++
+    else {
+      observed++
+      before += a
+      after += b
+      sum += difference
+      min = Math.min(min, difference)
+      max = Math.max(max, difference)
+    }
+  }
+  if (!observed) invalid()
+  return { values: change, stats: {
+    observed, unknown: baselineOnly + currentOnly + neither, baselineOnly, currentOnly, neither,
+    observedM2: observed * (grid.pitchM * rowPitchM), min, max, mean: sum / observed,
+    baselineMean: before / observed, currentMean: after / observed, baselineVisit: previous.grid.visit,
+    baselineSha256: pestHash(previous.input), inputSha256: pestHash(current.input), comparableConditionsVerified: false,
+  } }
+}
+
+export async function writeIndexMap(metadata: string, destination: string, blocks?: string, baseline?: string) {
+  const current = await readIndex(metadata)
+  const previous = baseline === undefined ? undefined : await readIndex(baseline)
+  const delta = previous ? compare(current, previous) : undefined
+  const { input, grid } = current
+  const values = delta?.values ?? current.values
+  const preview = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
+  for (let i = 0; i < values.length; i += 4) {
+    const v = values.readFloatLE(i)
+    preview.data.set(delta ? changeColour(v) : indexColour(v), i)
+  }
   const entries = [
-    { path: 'input.json', contents: input }, { path: 'index.tif', contents: tif },
+    { path: 'input.json', contents: input }, { path: delta ? 'change.tif' : 'index.tif', contents: raster(current, values) },
     { path: 'preview.png', contents: await encode(preview, 'png') },
   ]
-  const grid = blocks === undefined ? undefined : indexBlocks(blocks, values, {
-    source, visit, crs, width, height, westM, northM, pitchM, inputSha256: pestHash(input),
+  if (previous) entries.push({ path: 'baseline.json', contents: previous.input })
+  const partition = blocks === undefined ? undefined : indexBlocks(blocks, values, {
+    ...grid, inputSha256: pestHash(input),
+    change: delta?.stats,
   })
-  if (grid) entries.push({ path: 'blocks.svg', contents: grid.preview }, { path: 'blocks.geojson', contents: grid.contents })
+  if (partition) entries.push({ path: 'blocks.svg', contents: partition.preview }, { path: 'blocks.geojson', contents: partition.contents })
   const report = {
-    profile: 'external-ndvi-v1', source, visit, crs, width, height, westM, northM, pitchM,
-    observed, unknown: size - observed, redOnlyMissing, nirOnlyMissing, bothMissing, dark,
-    observedM2: observed * pitchM ** 2, min, max, mean: sum / observed,
+    profile: delta ? 'external-ndvi-change-v1' : 'external-ndvi-v1', ...grid, ...(delta?.stats ?? current.stats),
     physicalCalibrationVerified: false, registrationVerified: false, agronomicInference: false,
-    ...(grid && { blocks: grid.summary }),
+    ...(partition && { blocks: partition.summary }),
     files: entries.map(entry => ({ path: entry.path, bytes: entry.contents.length, sha256: pestHash(entry.contents) })),
   }
   const manifest = JSON.stringify(report) + '\n'
   await writeCompletedArtifact(destination, entries, manifest)
   return { ...report, manifestSha256: pestHash(manifest) }
+}
+
+// Fixed diverging scale. Saturation begins at +/-0.5. TIFF values remain unclipped.
+function changeColour(value: number) {
+  if (Number.isNaN(value)) return [38, 38, 38, 255]
+  const t = Math.min(1, Math.abs(value) * 2)
+  const end = value < 0 ? [129, 59, 30] : [19, 89, 73]
+  return [...end.map(c => Math.round(245 + t * (c - 245))), 255]
 }

@@ -132,3 +132,60 @@ test('an entirely partial scouting grid has no colour scale and excessive subdiv
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+function visit(root: string, name: string, red: number[], nir: number[]) {
+  const path = fixture(mkdtempSync(join(root, name)), red, nir)
+  const data = { ...JSON.parse(readFileSync(path, 'utf8')), visit: name, profile: 'paired-index-f32le-v2', rowPitchM: 0.75 }
+  writeFileSync(path, JSON.stringify(data))
+  return { data, path }
+}
+
+test('change uses the overlap only and preserves rectangular pixel bounds and clipped edge blocks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'change-')), out = join(root, 'map')
+  try {
+    const a = visit(root, 'before', [0, 1, 1, -9999, 1, 1, 0, -9999], [1, 0, 1, 1, 3, 1, 0, 1])
+    const b = visit(root, 'after', [1, 0, -9999, 1, 1, 1, 0, 0], [0, 1, 1, 3, 1, 1, 0, -9999])
+    const run = spawnSync('./buddy', ['agriculture:index', b.path, out, '--baseline', a.path, '--blocks', '2'], { encoding: 'utf8' })
+    expect(run.status).toBe(2)
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      profile: 'external-ndvi-change-v1', visit: 'after', baselineVisit: 'before', baselineOnly: 1, currentOnly: 1, neither: 2,
+      observed: 4, observedM2: 1.5, unknown: 4, min: -2, max: 2, mean: -0.125, baselineMean: 0.125, currentMean: 0,
+      comparableConditionsVerified: false, agronomicInference: false, blocks: { complete: 1, missing: 1 },
+    })
+    expect(readFileSync(join(out, 'baseline.json'))).toEqual(readFileSync(a.path))
+    expect(existsSync(join(out, 'index.tif'))).toBeFalse()
+    const map = readFileSync(join(out, 'change.tif'))
+    const values = Array.from({ length: 8 }, (_, i) => map.readFloatLE(map.length - 32 + 4 * i))
+    expect(values).toEqual([-2, 2, NaN, NaN, -0.5, 0, NaN, NaN])
+    const blocks = JSON.parse(readFileSync(join(out, 'blocks.geojson'), 'utf8')).features
+    expect(blocks[0].properties).toMatchObject({ mean: -0.125, baselineVisit: 'before', metric: 'current-minus-baseline-ndvi', southM: 4099998.5, eastM: 500001, observedM2: 1.5 })
+    expect(blocks[1].properties).toMatchObject({ mean: null, status: 'missing', unknownM2: 1.5 })
+    expect(readFileSync(join(out, 'blocks.svg'), 'utf8')).toContain('after minus before')
+  }
+  finally { rmSync(root, { force: true, recursive: true }) }
+})
+
+test('repeat visits reject reused evidence, mixed grids and disjoint support before publication', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'change-')), out = join(root, 'map')
+  try {
+    const red = [1, 2, 1, 1, 1, 1, 1, 1], nir = red.map(() => 1)
+    const a = visit(root, 'early', red, nir)
+    const b = visit(root, 'late', nir, red)
+    for (const patch of [{ source: 'field' }, { visit: 'early' }, { rowPitchM: 0.76 }, { pitchM: 0.51 }, { westM: 500000.001 },
+      { northM: 4100000.001 }, { crs: 'EPSG:32612' }, { width: 2, height: 4 }, { rowPitchM: 0 }, { profile: 'paired-index-f32le-v1' }]) {
+      writeFileSync(b.path, JSON.stringify({ ...b.data, ...patch }))
+      await expect(writeIndexMap(b.path, out, '2', a.path)).rejects.toThrow()
+    }
+    await expect(writeIndexMap(visit(root, 'copy', red, nir).path, out, '2', a.path)).rejects.toThrow()
+    const first = visit(root, 'first', nir.map((v, i) => i < 4 ? v : -9999), nir)
+    const last = visit(root, 'last', nir.map((v, i) => i < 4 ? -9999 : v), nir)
+    await expect(writeIndexMap(last.path, out, '2', first.path)).rejects.toThrow()
+    expect(existsSync(out)).toBeFalse()
+    writeFileSync(b.path, JSON.stringify(b.data))
+    const report = await writeIndexMap(b.path, out, '3', a.path)
+    expect(report.blocks).toMatchObject({ complete: 2 })
+    expect(report.unknown).toBe(0)
+    expect(report.mean).toBeCloseTo(1 / 12, 7)
+  }
+  finally { rmSync(root, { force: true, recursive: true }) }
+})

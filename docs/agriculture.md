@@ -159,6 +159,72 @@ bands checks every block count and mean. The south-east block contains
 establish the sensor's reflectance accuracy, crop health, irrigation
 need, harvest timing or agreement with an independent farm survey.
 
+### Compare the same pixels across two visits
+
+Use **current minus baseline** to check how the vegetation index changed
+where both surveys have readings. Keep each visit's metadata and two
+bands in its own directory. Check the dates, registration, crop stage,
+weather, shadows, band definitions and calibration records first.
+The operator supplies the order. The app cannot verify those conditions.
+
+```sh
+./buddy agriculture:index later/input.json "$trial/change" --baseline earlier/input.json --blocks 10
+```
+
+Use distinct visit IDs and matching evidence types. The command checks
+both sets of hashes and requires identical dimensions, CRS, origin and
+pixel spacing. It refuses duplicate pairs of band files, even if renamed.
+It never shifts or resamples an image. For rectangular pixels declare
+`paired-index-f32le-v2`, with `pitchM` for column spacing and an additional
+`rowPitchM` for row spacing, both in metres from 0.001 to 100. The v1
+format continues to use one value for both axes.
+
+* `change.tif` stores signed Float32 differences from -2 to 2. A missing
+  or unusable reading on either date yields NaN. In `preview.png`, brown
+  indicates a fall, green a rise and dark grey a gap. Colours saturate at
+  a magnitude of 0.5. Use the TIFF for numeric values.
+* The `external-ndvi-change-v1` manifest binds both metadata files.
+  `baselineMean`, `currentMean` and `mean` use only paired pixels. The last
+  is the mean of exported changes. Check `baselineOnly`, `currentOnly`
+  and `neither` before interpreting how much of the rectangle was seen.
+  Exit 2 preserves a partial comparison. Zero common pixels gives exit 1
+  with no map. A partial comparison cannot establish a field-wide trend.
+* With `--blocks`, the GeoJSON mean is the change over a complete block.
+  Hover or focus a block in `blocks.svg` to read it. The block scale
+  centres on zero and spans the largest absolute complete-block mean.
+  Revisit gaps and inspect both changed and stable areas on foot.
+  This comparison cannot identify a pest, quantify water demand or
+  determine harvest readiness.
+
+### Reproduce the satellite comparison
+
+The [eo-learn TestEOPatch](https://github.com/sentinel-hub/eo-learn/tree/16dfd957402e0d11de5689fd351322054f955d5a/example_data/TestEOPatch)
+contains Sentinel-2 L1C imagery and reference NDVI. Use a fresh private
+directory. The [benchmark](../scripts/benchmark-index-change.ts) checks
+the five file hashes before reading any array. It uses bands B04 and B08,
+the supplied validity mask and the original UTM rectangle.
+
+```sh
+trial=$(mktemp -d)
+url=https://raw.githubusercontent.com/sentinel-hub/eo-learn/16dfd957402e0d11de5689fd351322054f955d5a/example_data/TestEOPatch
+for file in bbox.geojson timestamps.json mask/IS_VALID.npy data/NDVI.npy data/BANDS-S2-L1C.npy; do
+  curl -fsSL "$url/$file" -o "$trial/${file##*/}" || exit 1
+done
+bun scripts/benchmark-index-change.ts "$trial" "$trial/buddy"
+```
+
+Across 68 acquisitions, 35 adjacent pairs shared valid pixels and 32
+had none. The maximum absolute error against differences of the published
+index was below 0.00000024 across 259,060 paired pixels. These values come
+from the same imagery and test arithmetic and coverage handling only.
+
+Open `pair-58/blocks.svg` for 23 to 28 September 2017. Subtracting the
+two separately observed averages gives +0.05643. On the 1,766 common
+pixels out of 10,100, the mean fell from 0.48894 to 0.46763, a change of
+-0.02132. Only nine of 110 blocks had complete support. This was the one
+sign reversal among the 35 comparable pairs. The source is satellite
+imagery and supplies no independent farmer observations.
+
 ## Route, timing and field support
 
 `createAgriculturePlan` reuses the polygon/hole-aware survey planner, explicit LOCAL_NED origin,

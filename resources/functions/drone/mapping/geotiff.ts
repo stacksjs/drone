@@ -3,6 +3,7 @@ interface Grid {
   height: number
   samplesPerSide: number
   cellMm: number
+  rowMm?: number
   westMm: number
   northMm: number
   crs: string
@@ -35,7 +36,7 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     [279, long, [pixels.length]],
     [284, short, [1]],
     numeric ? [339, short, [3]] : [338, short, [2]], // IEEE float or unassociated alpha
-    [33550, double, [spacing, spacing, 0]],
+    [33550, double, [spacing, numeric && plan.rowMm !== undefined ? plan.rowMm / plan.samplesPerSide / 1000 : spacing, 0]],
     [33922, double, [0, 0, 0, plan.westMm / 1000, plan.northMm / 1000, 0]],
     [34735, short, [
       1, 1, 1, 3, // GeoTIFF 1.1
