@@ -2,12 +2,15 @@
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
 import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
 import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
-import { plantCount } from '../functions/drone/agriculture/scouting-input'
+import type { CountUnit } from '../functions/drone/agriculture/scouting-input'
+import { pestCount } from '../functions/drone/agriculture/scouting-input'
 
-const plants = state('')
+const checked = state('')
 const pests = state('')
-const draft = derived(() => !!plants() || !!pests())
+const draft = derived(() => !!checked() || !!pests())
 const walk = state<GroundWalk | null>(null)
+const choice = state<CountUnit>('plants')
+const unit = derived(() => walk()?.countUnit ?? choice())
 const index = state(0)
 const query = state('')
 const fileUrl = state('')
@@ -62,7 +65,8 @@ function clear() {
   showMap.set(false)
   plot.set([])
   release()
-  plants.set('')
+  checked.set('')
+  choice.set('plants')
   pests.set('')
   walk.set(null)
   index.set(0)
@@ -90,7 +94,7 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
 }
 function discardCount() {
-  plants.set('')
+  checked.set('')
   pests.set('')
   message.set('')
 }
@@ -98,11 +102,11 @@ function saveCount(remove: boolean) {
   const current = walk(), selected = site()
   if (!current || selected?.task !== 'Pest inspection' || query().trim()) return
   try {
-    const count = remove ? null : plantCount(plants(), pests(), selected.finding)
-    show({ ...current, detailed: true, counted: true, sites: current.sites.map((s, i) => i === index() ? { ...s, count } : s) })
+    const count = remove ? null : pestCount(unit(), checked(), pests(), selected.finding)
+    show({ ...current, detailed: true, countUnit: unit(), sites: current.sites.map((s, i) => i === index() ? { ...s, count } : s) })
     discardCount()
   }
-  catch { message.set('Enter 1 to 99999 plants and 0 to 999999 pests as whole numbers. Choose Present for a positive count or Absent for zero.') }
+  catch { message.set('Enter 1 to 99999 ' + unit() + ' and 0 to 999999 pests as whole numbers. Choose Present for a positive count or Absent for zero.') }
 }
 async function loadFiles(event: Event) {
   const input = event.target as HTMLInputElement
@@ -191,11 +195,16 @@ onDestroy(() => { generation++; release() })
           </div>
         </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-5">
-          <p class="font-semibold">Count the agreed pest on whole plants</p>
-          <p data-ground-count role="status" class="text-emerald-200">{{ site()?.count ? site()?.count?.pests + ' pests on ' + site()?.count?.plants + ' plants' : 'No count recorded' }}</p>
-          <p class="mt-1 text-sm">Optional. Mark presence first. Only enter zero if you checked every plant in your sample and found none.</p>
+          <p class="font-semibold">Count the agreed pest</p>
+          <div :if="!walk()?.countUnit" role="group" aria-label="Sampling unit" class="flex flex-wrap gap-2 my-2">
+            <button type="button" :disabled="draft()" :aria-pressed="unit() === 'plants'" @click="choice.set('plants')" class="p-3 aria-pressed:text-neutral-900 aria-pressed:bg-emerald-200 border rounded">Whole plants</button>
+            <button type="button" :disabled="draft()" :aria-pressed="unit() === 'tillers'" @click="choice.set('tillers')" class="p-3 aria-pressed:text-neutral-900 aria-pressed:bg-emerald-200 border rounded">Cereal tillers</button>
+          </div>
+          <p data-ground-unit class="my-1 text-sm">{{ walk()?.countUnit ? 'Worksheet locked to ' + unit() : 'The first count sets the unit for this worksheet.' }}</p>
+          <p data-ground-count role="status" class="text-emerald-200">{{ site()?.count ? site()?.count?.pests + ' pests on ' + site()?.count?.checked + ' ' + site()?.count?.unit : 'No count recorded' }}</p>
+          <p class="mt-1 text-sm">Optional. Mark presence first. Only enter zero if you checked the entire sample and found none.</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
-            <label>Plants checked<input id="ground-plants" x-model="plants" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>{{ unit() === 'tillers' ? 'Tillers checked' : 'Plants checked' }}<input id="ground-plants" x-model="checked" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
             <label>Pests found<input id="ground-pests" x-model="pests" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
           </div>
           <div :if="draft()" class="mt-2">

@@ -218,3 +218,19 @@ test('plant counts pool sampling effort and keep unknown coverage separate', () 
     csv.replace('plants,pests', 'pests,plants'), csv.replace('pest-counts-v3', 'pest-checks-v2')])
     expect(() => compareScouting(source, bad)).toThrow()
 })
+
+test('tiller effort includes zero counts and never becomes a whole-plant estimate', () => {
+  const csv = readFileSync('examples/farming-pest-counts.csv', 'utf8')
+    .replace('pest-counts-v3', 'pest-tillers-v4').replace('plants,pests', 'tillers,pests')
+  const result = compareScouting(source, csv)
+  expect(result).toMatchObject({ version: 4, counts: {
+    uncountedSites: 3,
+    clear: { sites: 2, tillers: 10, pests: 12, pestsPerTiller: 1.2 },
+    flagged: { sites: 0, tillers: 0, pests: 0, pestsPerTiller: null },
+    unknown: { sites: 1, tillers: 4, pests: 3, pestsPerTiller: 0.75 },
+  } })
+  expect(JSON.stringify(result)).not.toMatch(/plant/i)
+  for (const bad of [csv.replace('pest-tillers-v4', 'pest-counts-v3'), csv.replace('tillers,pests', 'plants,pests'),
+    csv.replace(',2,12', ',2,12,plants'), csv.replace(',8,0', ',0,0'), csv.replace(',2,12', ',2,0')])
+    expect(() => compareScouting(source, bad)).toThrow()
+})

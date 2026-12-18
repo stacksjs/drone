@@ -33,25 +33,30 @@ export const pestChecksLimit = 512 * 1024
 export const pestChecksColumns = 'sample,reference,weeds,damage'
 export type Reference = typeof references[number]
 
-export const pestCountColumns = pestChecksColumns + ',plants,pests'
+export const countFormats = {
+  plants: { version: 'pest-counts-v3', columns: pestChecksColumns + ',plants,pests' },
+  tillers: { version: 'pest-tillers-v4', columns: pestChecksColumns + ',tillers,pests' },
+} as const
+export type CountUnit = keyof typeof countFormats
 
-export function plantCount(plants: string, pests: string, finding: Reference) {
-  if (!/^[1-9][0-9]{0,4}$/.test(plants) || !/^(0|[1-9][0-9]{0,5})$/.test(pests)
+export function pestCount(unit: CountUnit, checked: string, pests: string, finding: Reference) {
+  if (!/^[1-9][0-9]{0,4}$/.test(checked) || !/^(0|[1-9][0-9]{0,5})$/.test(pests)
     || finding !== (pests === '0' ? 'absent' : 'present')) invalid()
-  return { plants: Number(plants), pests: Number(pests) }
+  return { unit, checked: Number(checked), pests: Number(pests) }
 }
 
 export function parseChecks(text: string) {
   const rows = lines(text, pestChecksLimit)
-  const header = /^(checks-v1|pest-checks-v2|pest-counts-v3),([0-9a-f]{64})$/.exec(rows[0]!)
+  const header = /^(checks-v1|pest-checks-v2|pest-counts-v3|pest-tillers-v4),([0-9a-f]{64})$/.exec(rows[0]!)
   if (!header) invalid()
   const surveySha256 = header[2]!
   if (header[1] === 'checks-v1') {
     if (text.length > scoutingByteLimit) invalid()
-    return { surveySha256, truth: samples(rows, 'sample,reference', references), context: null, counts: null }
+    return { surveySha256, truth: samples(rows, 'sample,reference', references), context: null, counts: null, countUnit: null }
   }
-  const counts = header[1] === 'pest-counts-v3' ? new Map<string, ReturnType<typeof plantCount>>() : null
-  if (rows[1] !== (counts ? pestCountColumns : pestChecksColumns)) invalid()
+  const countUnit: CountUnit | null = header[1] === countFormats.tillers.version ? 'tillers' : header[1] === countFormats.plants.version ? 'plants' : null
+  const counts = countUnit ? new Map<string, ReturnType<typeof pestCount>>() : null
+  if (rows[1] !== (countUnit ? countFormats[countUnit].columns : pestChecksColumns)) invalid()
   const context = new Map<string, { weeds: Reference, damage: Reference }>()
   const truth = new Map<string, Reference>()
   for (const row of rows.slice(2)) {
@@ -60,10 +65,10 @@ export function parseChecks(text: string) {
     if (parts.length !== (counts ? 6 : 4) || !id || !/^[a-z][a-z0-9-]{0,63}$/.test(id) || truth.has(id)) invalid()
     const finding = label(parts[1], references)
     truth.set(id, finding)
-    if (counts && (parts[4] || parts[5])) counts.set(id, plantCount(parts[4]!, parts[5]!, finding))
+    if (counts && countUnit && (parts[4] || parts[5])) counts.set(id, pestCount(countUnit, parts[4]!, parts[5]!, finding))
     context.set(id, { weeds: label(parts[2], references), damage: label(parts[3], references) })
   }
-  return { surveySha256, truth, context, counts }
+  return { surveySha256, truth, context, counts, countUnit }
 }
 
 export function parseSurvey(survey: string, surveySha256: string) {

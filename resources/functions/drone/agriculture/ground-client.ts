@@ -1,5 +1,6 @@
 import { utmPoint } from '../mapping/utm'
-import { invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, pestCountColumns, plantCount, scoutingByteLimit, sources } from './scouting-input'
+import type { CountUnit } from './scouting-input'
+import { countFormats, invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, pestCount, scoutingByteLimit, sources } from './scouting-input'
 
 export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
@@ -54,7 +55,7 @@ export async function openGroundWalk(files: File[]) {
 }
 
 export function groundWalk(csv: string, locations: string) {
-  const { surveySha256, truth, context, counts } = parseChecks(csv)
+  const { surveySha256, truth, context, counts, countUnit } = parseChecks(csv)
   const collection = fields(JSON.parse(locations), 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
@@ -73,13 +74,14 @@ export function groundWalk(csv: string, locations: string) {
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
   const crop = sites[0]!.task === 'Pest inspection'
   if (!crop && (context || sites.length > 256)) invalid()
-  const walk = { surveySha256, sites, detailed: !!context, counted: !!counts }
+  const walk = { surveySha256, sites, detailed: !!context, countUnit }
   // Even a fully answered resumed worksheet must allow every answer to be withdrawn.
   if (!context && serializeGround(walk, true).length > scoutingByteLimit) invalid()
   if (crop && serializeGround({ ...walk, detailed: true }, true).length > pestChecksLimit) invalid()
   const longest = ',present,unchecked,unchecked,99999,999999\n'.length
-  const header = ['pest-counts-v3,' + surveySha256, pestCountColumns, ''].join('\n')
-  if (crop && header.length + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
+  const formats = countUnit ? [countFormats[countUnit]] : Object.values(countFormats)
+  const headerSize = Math.max(...formats.map(f => [f.version + ',' + surveySha256, f.columns, ''].join('\n').length))
+  if (crop && headerSize + sites.reduce((sum, s) => sum + s.sample.length + longest, 0) > pestChecksLimit) invalid()
   return walk
 }
 
@@ -95,22 +97,23 @@ export function fenceProgress(walk: GroundWalk | null) {
   return { totalM: (answered + pending) / 1000, answeredM: answered / 1000, pendingM: pending / 1000 }
 }
 
-export function serializeGround(walk: { surveySha256: string, detailed: boolean, counted?: boolean, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, count?: ReturnType<typeof plantCount> | null }[] }, blank = false) {
-  const counted = walk.counted || walk.sites.some(s => s.count)
+export function serializeGround(walk: { surveySha256: string, detailed: boolean, countUnit: CountUnit | null, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, count?: ReturnType<typeof pestCount> | null }[] }, blank = false) {
+  const counted = walk.countUnit ? countFormats[walk.countUnit] : null
   const detailed = counted || walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
   const rows = walk.sites.map(site => {
     const values = detailed ? [site.finding, site.weeds, site.damage] : [site.finding]
     const row = [site.sample, ...values.map(v => blank ? 'unchecked' : v)]
+    if (site.count && (!counted || site.count.unit !== walk.countUnit)) invalid()
     if (counted) {
       if (site.count && !blank) {
-        const { plants, pests } = plantCount(String(site.count.plants), String(site.count.pests), site.finding)
-        row.push(String(plants), String(pests))
+        const { checked, pests } = pestCount(site.count.unit, String(site.count.checked), String(site.count.pests), site.finding)
+        row.push(String(checked), String(pests))
       }
       else row.push('', '')
     }
     return row.join(',')
   }).sort()
-  if (counted) return ['pest-counts-v3,' + walk.surveySha256, pestCountColumns, ...rows, ''].join('\n')
+  if (counted) return [counted.version + ',' + walk.surveySha256, counted.columns, ...rows, ''].join('\n')
   const prefix = detailed ? 'pest-checks-v2,' : 'checks-v1,'
   return [prefix + walk.surveySha256, detailed ? pestChecksColumns : 'sample,reference', ...rows, ''].join('\n')
 }

@@ -1,0 +1,8 @@
+pest-tillers-v4,f6d79ab1864c362d2925776764255368d58af607cb8b709f134513452b11922a
+sample,reference,weeds,damage,tillers,pests
+plot-03,absent,present,unchecked,5,0
+plot-04,absent,absent,present,,
+plot-02,present,present,absent,5,3
+plot-01,present,absent,present,,
+plot-05,present,unchecked,present,5,11
+plot-06,unchecked,unchecked,unchecked,,

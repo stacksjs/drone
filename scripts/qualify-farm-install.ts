@@ -520,6 +520,13 @@ try {
   assert.equal(counted.counts.clear.pestsPerPlant, 1.2)
   assert.equal(counted.counts.flagged.pestsPerPlant, null)
   assert.equal(counted.counts.unknown.plants, 4)
+  const tillerArgs = ['farming:compare', survey, example('farming-pest-tillers.csv')]
+  const wheat = run(true, ...tillerArgs)
+  assert.deepEqual(run(false, ...tillerArgs), wheat)
+  assert.equal(wheat.version, 4)
+  assert.deepEqual(wheat.counts.clear, { sites: 2, tillers: 10, pests: 3, pestsPerTiller: 0.3 })
+  assert.equal(wheat.counts.flagged.pestsPerTiller, null)
+  assert.equal(wheat.counts.unknown.tillers, 5)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
     binarySha256: hash(binary), source, compiled, indexReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,

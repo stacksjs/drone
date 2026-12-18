@@ -1324,7 +1324,7 @@ cannot establish the cause of a missed pest or damaged crop.
 ### Count one pest across whole plants
 
 Choose a single pest and a consistent whole-plant inspection method
-before opening `/ground`. At each sampled location, mark **Present** or
+before opening `/ground`. Select **Whole plants**. At each sampled location, mark **Present** or
 **Absent**. Enter the number of plants checked (1 to 99999) and the total
 pests found (0 to 999999) and tap **Record count**. Use whole numbers
 without leading zeros. A zero requires an absent finding. When a count
@@ -1348,6 +1348,48 @@ plants under unknown coverage stay separate. Three sites have no count,
 including two with a presence or absence finding. The CLI reports group
 totals without locations. These sample rates cannot establish a field
 population, identify insects from the air or set a treatment threshold.
+
+### Count one pest on cereal tillers
+
+If the agreed sampling unit is an individual cereal shoot, select **Cereal
+tillers** before typing the first count. Enter the number of tillers inspected
+and the total pests on those tillers. Record an inspected zero as **Absent**
+with a positive number of tillers and zero pests. Leave an unvisited stop
+**Unchecked**. After the first count, the worksheet keeps its unit across
+downloads, withdrawals and reopening. Start from the original blank worksheet
+to change methods. Keep separate returns for different pests or sampling units.
+
+The [synthetic tiller example](../examples/farming-pest-tillers.csv) uses
+`pest-tillers-v4` with final columns `tillers,pests`. Run the comparison
+from the checkout or use `./drone` in the Pi package.
+
+```sh
+./buddy farming:compare examples/farming-scouting.csv examples/farming-pest-tillers.csv
+```
+
+The two clear sites contribute three pests on ten tillers. The flagged
+sites have no counts, so their rate is null. The five tillers under unknown
+coverage stay separate. The operator review shows the unit for each count.
+
+#### Why record the zeroes?
+
+The [epiphy wheat survey](https://rdrr.io/cran/epiphy/man/aphids.html)
+records grain aphids near Wimborne, England, on 28 June 1996. The data come
+from [Perry et al.](https://doi.org/10.1046/j.1461-0248.1999.22057.x).
+To reproduce the comparison, use the 63 rows of
+[aphids.rda](https://github.com/cran/epiphy/blob/master/data/aphids.rda)
+from epiphy 0.5.0, SHA-256
+`9d70cd4c0e1c54b0a0a5f3e3132a9071687619a47608fa09d38d9e73bb81469f`.
+Use one benchmark pest sample per row, five tillers and the recorded
+`i` as pests. Mark positive counts present and zeroes absent. Leave
+weeds and damage unchecked and all aerial predictions unknown.
+
+Buddy and the standalone CLI counted 554 aphids on 315 tillers, or
+1.759 per tiller. Withholding the 18 inspected zeroes as unchecked
+leaves 554 on 225 tillers, or 2.462 per tiller, a 40% increase.
+Both runs exit 2 because there are no aerial predictions to compare.
+This exercise measures the effect of omitted records. It gives no
+evidence of aerial detection accuracy or need for treatment.
 
 ## Verify a retained synthetic collection
 

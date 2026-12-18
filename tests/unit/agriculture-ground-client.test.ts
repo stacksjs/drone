@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
 import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
-import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../../resources/functions/drone/agriculture/ground-client'
+import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture/field-plot'
 
@@ -231,3 +231,25 @@ test('a flagged segment retains its masked stretch even when the scout finds dam
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a tiller worksheet stays blind and keeps its unit after withdrawal and resume', async () => {
+  const { map, sheet, survey } = await fixture(true)
+  const walk = await openGroundWalk(files(map, sheet))
+  expect(walk.countUnit).toBeNull()
+  const first = walk.sites[0]!
+  first.finding = 'present'
+  first.count = { unit: 'tillers', checked: 5, pests: 3 }
+  expect(() => serializeGround(walk)).toThrow()
+  expect(() => serializeGround({ ...walk, countUnit: 'plants' })).toThrow()
+  const saved = serializeGround({ ...walk, countUnit: 'tillers' })
+  expect(saved).not.toMatch(/flagged|clear|unknown|plants/)
+  const resumed = await openGroundWalk(files(map, saved))
+  expect(resumed.countUnit).toBe('tillers')
+  expect(resumed.sites[0]!.count).toEqual(first.count)
+  expect(serializeGround(resumed)).toBe(saved)
+  resumed.sites[0]!.count = null
+  const empty = serializeGround(resumed)
+  expect((await openGroundWalk(files(map, empty))).countUnit).toBe('tillers')
+  const result = compareScouting(survey, empty)
+  expect(result).toMatchObject({ version: 4, counts: { uncountedSites: 96, clear: { tillers: 0, pestsPerTiller: null } } })
+}, 30000)
