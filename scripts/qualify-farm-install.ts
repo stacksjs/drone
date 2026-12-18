@@ -136,6 +136,12 @@ try {
   assert.equal(plan.physicalFlightEnabled, false)
   assert.equal(plan.plan.survey.lanes.length, 5)
   assert.deepEqual(run(true, 'farming:plan', example('farming-plan.json')), plan)
+  const photos = ['mapping:photo-checks', ...['cameras.txt', 'images.txt', 'survey.json'].map(file => example('photo-checks/' + file))]
+  const photoReport = runExpecting(2, false, ...photos)
+  assert.deepEqual(runExpecting(2, true, ...photos), photoReport)
+  assert.equal(photoReport.status, 'exceeds')
+  assert.equal(photoReport.heldOut.residuals[1].exceedsElevation, true)
+  assert.equal(photoReport.physicalAccuracyVerified, false)
   const checkArgs = ['mapping:checkpoints', example('field-map/field.asc'), example('field-map/metadata.json'), example('field-map/checkpoints.json'), '--format', 'asc']
   const elevations = run(false, ...checkArgs)
   assert.deepEqual(run(true, ...checkArgs), elevations)

@@ -45,6 +45,7 @@ const files = [
   'examples/harvest/independent.csv', 'examples/harvest/outcomes.csv',
   ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
     'herd/block', 'herd/reference', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign'].map(name => 'examples/' + name + '.json'),
+  ...['cameras.txt', 'images.txt', 'survey.json'].map(file => 'examples/photo-checks/' + file),
   ...['terrain', 'field-map'].flatMap(name => ['metadata.json', 'checkpoints.json', 'field.asc'].map(file => 'examples/' + name + '/' + file)),
   ...[0, 1, 2].flatMap(i => [0, 4].map(x => 'examples/registration/frame-' + i + '-' + x + '.png')),
 ]

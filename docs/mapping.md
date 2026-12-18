@@ -973,6 +973,54 @@ and volume calculations. This checks sparse reconstruction from synthetic
 pixels and estimated poses. It does not exercise ODM, geographic alignment,
 orthomosaic production, real camera calibration or independent ground control.
 
+## Check one photo alignment with reserved targets
+
+Run the local example with Buddy or replace `./buddy` with the installed `drone` executable.
+
+```sh
+./buddy mapping:photo-checks examples/photo-checks/cameras.txt examples/photo-checks/images.txt examples/photo-checks/survey.json
+```
+
+The example deliberately exits 2. Post 6 misses elevation by 12 cm even
+though the two check points together have an elevation RMSE of 8.49 cm.
+Inspect each residual before using an alignment. A positive residual means
+the prediction is east, north or above the surveyed value on that axis.
+
+1. Before reconstruction, reserve independent check locations. Keep their
+   surveyed positions out of camera optimization and control fitting. Choose
+   limits for the intended measurement before inspecting errors.
+2. Export the [COLMAP text model](https://colmap.github.io/format.html)
+   with one shared SIMPLE_RADIAL camera and 3 to 4096 registered images.
+   Keep both lines per image. Only poses are used. The feature lists and
+   original pixels are not verified. Use unique flat ASCII filenames.
+3. Copy the example JSON, set evidence to `operator-imported`, fill in the
+   horizontal and vertical reference in metres and enter the lowercase
+   SHA-256 hashes of the exact files from `shasum -a 256 cameras.txt images.txt`.
+   Maximum sizes for camera, image and survey files are 64 KiB, 16 MiB and
+   1 MiB respectively. Keep the inputs and reports private.
+4. Supply at least three noncollinear `control` targets and one `check`
+   (128 total maximum). Give each a unique ID, surveyed east, north and up
+   coordinates and marks in 3 to 64 distinct registered photos. Use original
+   pixel coordinates from the top left, x right and y down. Do not reuse marks.
+5. Compare `controlFit` and `heldOut` separately. Only control targets
+   determine the common translation, rotation and scale. Any horizontal
+   distance, absolute elevation error or maximum mark reprojection error
+   above its limit produces `exceeds` and exit 2. Exit 0 means all values
+   were within limits. Exit 1 indicates a failed check without a valid report.
+
+The declaration of independence cannot prove how the inputs were made.
+This tests sparse model alignment. Finished maps, terrain and physical
+accuracy still need separate measurements.
+
+On the two Helenenschacht runs below, using targets 1, 2 and 5 for control
+and reserving 3 and 4 together gave horizontal RMSE of 7.35 and 7.42 cm
+and elevation RMSE of 10.75 and 11.06 cm. Against illustrative limits
+of 10 cm per axis group and 12 pixels per mark, both runs exceeded the
+horizontal limit at target 3 (10.04 and 10.11 cm) and the elevation limit
+at target 4 (13.78 and 14.35 cm). These are repeat reconstructions of
+the same photos with published coordinates treated as local metres.
+The prior leave-one-out results were known when selecting this demonstration.
+
 ## Check real photos against five surveyed targets
 
 The [Helenenschacht survey](https://github.com/OpenDroneMap/odm_data_helenenschacht/tree/eece33e9ece2ff358a7bdc02e1db6f67925e00c4)

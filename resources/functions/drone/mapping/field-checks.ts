@@ -114,14 +114,28 @@ function fit(controls: SurveyTarget[]) {
   return (model: Vec) => add(b.centre, scale(rotateBodyToNed(rotation, sub(model, a.centre)), factor))
 }
 
-export function checkFieldTargets(targets: SurveyTarget[]) {
-  check(targets.length >= 4 && targets.length <= 128 && new Set(targets.map(p => p.id)).size === targets.length)
-  const residuals = targets.map((target, i) => {
-    const predict = fit(targets.filter((_, j) => i !== j))
-    const [eastM, northM, upM] = sub(predict(target.model), target.reference)
+function score(targets: SurveyTarget[], predict: (target: SurveyTarget) => Vec) {
+  const residuals = targets.map((target) => {
+    const [eastM, northM, upM] = sub(predict(target), target.reference)
     check([eastM, northM, upM].every(Number.isFinite))
     return { id: target.id, eastM, northM, upM, horizontalM: Math.hypot(eastM, northM) }
   })
   const rms = (values: number[]) => Math.hypot(...values) / Math.sqrt(values.length)
   return { residuals, horizontalRmseM: rms(residuals.map(r => r.horizontalM)), elevationRmseM: rms(residuals.map(r => r.upM)) }
+}
+
+export function checkFieldTargets(targets: SurveyTarget[]) {
+  check(targets.length >= 4 && targets.length <= 128 && new Set(targets.map(p => p.id)).size === targets.length)
+  return score(targets, target => fit(targets.filter(other => other !== target))(target.model))
+}
+
+/** One common alignment. No check enters the fit, even when scoring a different check. */
+export function checkHeldOutTargets(controls: SurveyTarget[], checks: SurveyTarget[]) {
+  const all = [...controls, ...checks]
+  check(controls.length >= 3 && checks.length > 0 && all.length <= 128)
+  check(new Set(all.map(p => p.id)).size === all.length)
+  check(new Set(all.map(p => p.reference.join(','))).size === all.length)
+  check(new Set(all.map(p => p.model.join(','))).size === all.length)
+  const predict = fit(controls)
+  return { controls: score(controls, t => predict(t.model)), checks: score(checks, t => predict(t.model)) }
 }

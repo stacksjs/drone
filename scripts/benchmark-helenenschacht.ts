@@ -3,9 +3,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { checkFieldTargets, fieldRay, intersectFieldRays } from '../resources/functions/drone/mapping/field-checks'
-import { rotateBodyToNed } from '../resources/functions/drone/estimation/frames'
-import type { Quaternion } from '../resources/functions/drone/estimation/frames'
+import { checkFieldTargets } from '../resources/functions/drone/mapping/field-checks'
+import { measurePhotoMarks, photoModel } from '../resources/functions/drone/mapping/photo-marks'
 import type { SurveyTarget } from '../resources/functions/drone/mapping/field-checks'
 import type { SensorVector } from '../resources/functions/drone/sensors/types'
 
@@ -56,26 +55,11 @@ colmap('mapper', ...images, '--output_path', 'sparse', '--Mapper.num_threads', '
 // Never merge disconnected models or choose a model by its ground residuals.
 assert.deepEqual(readdirSync(join(cwd, 'sparse')), ['0'], 'Expected one connected model')
 colmap('model_converter', '--input_path', 'sparse/0', '--output_path', 'sparse/0', '--output_type', 'TXT')
-const data = (file: string) => readFileSync(join(cwd, 'sparse/0', file), 'utf8').split(/\r?\n/).filter(line => !line.startsWith('#'))
-const cameras = data('cameras.txt').filter(Boolean)
-assert.equal(cameras.length, 1)
-const fields = cameras[0]!.split(/\s+/)
-assert.deepEqual(fields.slice(0, 4), ['1', 'SIMPLE_RADIAL', '5472', '3648'])
-assert.equal(fields.length, 8)
-const camera: [number, number, number, number] = [Number(fields[4]), Number(fields[5]), Number(fields[6]), Number(fields[7])]
-const rays = new Map<string, ReturnType<typeof fieldRay>>()
-const rotations = new Map<string, Quaternion>()
-const rows = data('images.txt')
-for (let i = 0; i < rows.length && rows[i]; i += 2) {
-  const pose = rows[i]!.trim().split(/\s+/)
-  const mark = marks.find(m => m.name === pose[9])
-  assert(mark && pose[8] === '1' && pose.length === 10 && !rays.has(mark.name))
-  const p = pose.map(Number)
-  const rotation: Quaternion = [p[1]!, p[2]!, p[3]!, p[4]!]
-  rays.set(mark.name, fieldRay(camera, rotation, [p[5]!, p[6]!, p[7]!], [mark.x, mark.y]))
-  rotations.set(mark.name, rotation)
-}
-assert.equal(rays.size, names.length, 'Incomplete photo registration')
+const data = (file: string) => readFileSync(join(cwd, 'sparse/0', file), 'utf8')
+const photos = photoModel(data('cameras.txt'), data('images.txt'))
+assert.equal(photos.width, 5472)
+assert.equal(photos.height, 3648)
+assert.equal(photos.poses.size, names.length, 'Incomplete photo registration')
 
 // Fit in the published local projected metres. Each group of seven image
 // marks gives one target and one vote, irrespective of the number of matches.
@@ -87,23 +71,14 @@ for (const row of table('latlon-easting_northing.csv', '6011ccab0b98e719c3cc0bc7
   const group = marks.filter(m => m.id === id)
   assert.equal(group.length, 7)
   assert(group.every(m => m.lon === lon && m.lat === lat && m.height === height))
-  const model = intersectFieldRays(group.map(m => rays.get(m.name)!))
-  const pixels = group.map((m) => {
-    const centre = rays.get(m.name)!.centre
-    const [x, y, z] = rotateBodyToNed(rotations.get(m.name)!, [model[0] - centre[0], model[1] - centre[1], model[2] - centre[2]])
-    assert(z > 0)
-    const [f, cx, cy, k] = camera
-    const factor = f * (1 + k * (x * x + y * y) / (z * z)) / z
-    return Math.hypot(x * factor + cx - m.x, y * factor + cy - m.y)
-  })
-  assert(pixels.every(Number.isFinite))
-  markErrors.push({ id, rmsPx: Math.hypot(...pixels) / Math.sqrt(pixels.length), maxPx: Math.max(...pixels) })
+  const { point: model, rmsPx, maxPx } = measurePhotoMarks(photos, group)
+  markErrors.push({ id, rmsPx, maxPx })
   const reference: SensorVector = [Number(east), Number(north), Number(height)]
   targets.push({ id, model, reference })
 }
 assert.equal(targets.length, 5)
 const report = {
-  evidence: 'published-image-marks', revision, imagesSha256, version, registered: rays.size,
+  evidence: 'published-image-marks', revision, imagesSha256, version, registered: photos.poses.size,
   controlsPerFold: 4, checkLocations: targets.length, independentFarmValidation: false, markErrors,
   ...checkFieldTargets(targets),
 }

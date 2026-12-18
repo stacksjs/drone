@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "evidence": "synthetic",
+  "independence": "declared-held-out",
+  "camerasSha256": "dc2a544e78cb755090d3f3cfbe55c2531e26680b97ea041a7472445e00f06264",
+  "imagesSha256": "f68e1acec1ce0205563b2a65f1f9bf01e751875a73d1137b9df3b4d78a2f9cb2",
+  "reference": {
+    "horizontalCrs": {
+      "kind": "wgs84-utm",
+      "id": "EPSG:32611",
+      "definition": "WGS84 UTM zone11N",
+      "coordinateEpoch": null
+    },
+    "axes": "EAST_NORTH",
+    "horizontalUnit": "metre",
+    "verticalDatum": {
+      "kind": "ellipsoidal",
+      "id": "WGS84",
+      "definition": "WGS84 ellipsoidal height"
+    },
+    "verticalUnit": "metre",
+    "elevationPositive": "up"
+  },
+  "limits": {
+    "horizontalM": 0.05,
+    "elevationM": 0.1,
+    "markPx": 1
+  },
+  "targets": [
+    {
+      "id": "post-1",
+      "role": "control",
+      "eastM": 500000,
+      "northM": 4100000,
+      "upM": 120,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 400,
+          "y": 300
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 300,
+          "y": 300
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 400,
+          "y": 200
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 300,
+          "y": 200
+        }
+      ]
+    },
+    {
+      "id": "post-2",
+      "role": "control",
+      "eastM": 500002,
+      "northM": 4100000,
+      "upM": 120,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 500,
+          "y": 300
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 400,
+          "y": 300
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 500,
+          "y": 200
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 400,
+          "y": 200
+        }
+      ]
+    },
+    {
+      "id": "post-3",
+      "role": "control",
+      "eastM": 500002,
+      "northM": 4099998,
+      "upM": 120,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 500,
+          "y": 400
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 400,
+          "y": 400
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 500,
+          "y": 300
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 400,
+          "y": 300
+        }
+      ]
+    },
+    {
+      "id": "post-4",
+      "role": "control",
+      "eastM": 500000,
+      "northM": 4099998,
+      "upM": 120,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 400,
+          "y": 400
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 300,
+          "y": 400
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 400,
+          "y": 300
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 300,
+          "y": 300
+        }
+      ]
+    },
+    {
+      "id": "post-5",
+      "role": "check",
+      "eastM": 500000.53,
+      "northM": 4099999,
+      "upM": 120,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 425,
+          "y": 350
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 325,
+          "y": 350
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 425,
+          "y": 250
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 325,
+          "y": 250
+        }
+      ]
+    },
+    {
+      "id": "post-6",
+      "role": "check",
+      "eastM": 500001.25,
+      "northM": 4099998.25,
+      "upM": 120.12,
+      "marks": [
+        {
+          "image": "frame-0.jpg",
+          "x": 462.5,
+          "y": 387.5
+        },
+        {
+          "image": "frame-1.jpg",
+          "x": 362.5,
+          "y": 387.5
+        },
+        {
+          "image": "frame-2.jpg",
+          "x": 462.5,
+          "y": 287.5
+        },
+        {
+          "image": "frame-3.jpg",
+          "x": 362.5,
+          "y": 287.5
+        }
+      ]
+    }
+  ]
+}
