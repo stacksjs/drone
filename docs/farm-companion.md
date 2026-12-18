@@ -638,7 +638,9 @@ RAM filesystem on QEMU virt with no network interface. The guest must
 report 16,384 bytes per page and install as UID 1000. The private JSON
 result binds the archive, installer, executable and build revision. It
 requires an exact match with the original synthetic bench receipt,
-including 32 captures and the dataset and map hashes. It also checks
+including 32 captures and the dataset and map hashes. It recomputes the
+repeat-visit map below and checks all seven file hashes against the installed
+package test, including the GeoTIFF, SVG and manifest. It also checks
 zero water discharge and the four irrigation decisions. The missing
 450 mm reading must remain unresolved. The board health probe must refuse
 the virtual machine even though it runs the Pi kernel.
@@ -662,11 +664,38 @@ The two complete synthetic blocks have means of 0.125 and 0.4375. Open
 `blocks.geojson` in a GIS for the corresponding ground bounds. Neither
 number is a watering or harvest recommendation.
 
+### Compare two visits on the installed Pi
+
+Use the two small synthetic surveys from the installed directory.
+This example deliberately has incomplete coverage. Exit 2 means
+the map was saved with gaps. Only open the new output after that result.
+
+```sh
+trial=$(mktemp -d) || exit 1
+status=0
+./drone agriculture:index examples/index-map/later/input.json "$trial/change" \
+  --baseline examples/index-map/earlier/input.json --blocks 2 || status=$?
+if [ "$status" = 2 ]; then
+  printf 'Open %s/change/blocks.svg in a browser\n' "$trial"
+else
+  printf 'Unexpected exit %s. Check the inputs and installation.\n' "$status" >&2
+fi
+```
+
+Separately observed means rise from 0 to 0.4. The four pixels seen
+on both dates cover 1.5 m² and fall from 0.5 to 0.25. The left block
+therefore shows a change of -0.25. The right block has two earlier-only
+pixels, one later-only pixel and one unseen pixel. It has no comparison.
+Use the [repeat survey guide](agriculture.md#compare-the-same-pixels-across-two-visits)
+before working with actual measurements.
+
 ## Issue a blind herd count
 
 The companion creates the worksheet and compares returned marks.
-Open the Stacks app's `/herd` page separately over HTTPS or localhost
-before disconnecting the phone. The installer contains the CLI only.
+Open the participant workspace with `./drone farming:workspace` and choose
+the herd page on the same computer. For a phone, open the Stacks app's
+`/herd` page over HTTPS or on the phone's localhost before going offline.
+The Pi workspace listens only on the Pi's loopback interface.
 
 ```sh
 trial=$(mktemp -d)

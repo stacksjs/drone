@@ -1,3 +1,4 @@
+import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import { qualifyFarmWorkspace } from './qualify-farm-workspace'
 import { qualifySerialScout } from './qualify-serial-scout'
 import { qualifyStillScout } from './qualify-still-scout'
@@ -26,6 +27,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
+  ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
@@ -163,6 +165,12 @@ try {
   assert.equal(indexMap.mean, 0.28125)
   const blocks = JSON.parse(readFileSync(join(root, 'index-map/blocks.geojson'), 'utf8'))
   assert.deepEqual(blocks.features.map((f: { properties: { mean: number } }) => f.properties.mean), [0.125, 0.4375])
+  const change = join(root, 'index-change')
+  const comparison = spawnSync('./drone', indexReplayArgs('examples', change), { cwd: installed, encoding: 'utf8', timeout: 30000 })
+  assert.equal(comparison.status, 2, comparison.stderr)
+  assert.equal(comparison.stderr, '')
+  const indexReplay = checkIndexReplay(change, JSON.parse(comparison.stdout))
+  assert.deepEqual(indexReplay, qualification.indexReplay)
   const field = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/field-survey.json', '--field', 'examples/field.geojson'], installed))
   assert.equal(field.physicalFlightEnabled, false)
   assert.equal(field.field.sha256, sha(join(installed, 'examples/field.geojson')))
@@ -311,6 +319,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

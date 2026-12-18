@@ -1,3 +1,4 @@
+import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import assert from 'node:assert/strict'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
@@ -289,6 +290,12 @@ try {
   assert.equal(indexMap.observed, 8)
   assert.equal(indexMap.mean, 0.28125)
   assert.equal(indexMap.blocks, undefined)
+  function replayIndex(standalone: boolean) {
+    const target = join(root, standalone ? 'change-compiled' : 'change-source')
+    return checkIndexReplay(target, runExpecting(2, standalone, ...indexReplayArgs(resolve('examples'), target)))
+  }
+  const indexReplay = replayIndex(false)
+  assert.deepEqual(replayIndex(true), indexReplay)
   const tiles = run(false, ...indexArgs, join(root, 'block-source'), '--blocks', '2')
   assert.deepEqual(tiles, run(true, ...indexArgs, join(root, 'block-compiled'), '--blocks', '2'))
   assert.deepEqual(tiles.blocks, { pixels: 2, rows: 1, columns: 2, complete: 2, partial: 0, missing: 0 })
@@ -509,7 +516,7 @@ try {
   assert.equal(counted.counts.unknown.plants, 4)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
-    binarySha256: hash(binary), source, compiled, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
+    binarySha256: hash(binary), source, compiled, indexReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
   }))
 }
 finally {

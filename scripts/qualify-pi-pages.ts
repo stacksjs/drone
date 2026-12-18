@@ -1,3 +1,4 @@
+import { replayFiles } from './check-index-replay'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -50,6 +51,10 @@ result=0
 test "$result" = 2
 cat "$HOME/roots/review.json"
 result=0
+./drone agriculture:index examples/index-map/later/input.json "$HOME/change" --baseline examples/index-map/earlier/input.json --blocks 2 > "$HOME/change.json" || result=$?
+test "$result" = 2
+(cd "$HOME/change" && sha256sum ${replayFiles.join(' ')})
+result=0
 ./drone farming:bench examples "$HOME/board" --pi-health > "$HOME/board.out" 2>"$HOME/board.err" || result=$?
 test "$result" = 1
 test ! -s "$HOME/board.out"
@@ -94,6 +99,9 @@ try {
   assert(lines.includes('PI-PAGES-COMPLETE'), log.slice(-1500))
   const platform = lines.find(line => line.startsWith('PI-PAGES '))
   assert.match(platform ?? '', /^PI-PAGES \S+ aarch64 16384 1000$/)
+  const hashes = lines.filter(line => /^[a-f0-9]{64}  /.test(line))
+  assert.equal(original.indexReplay.length, replayFiles.length)
+  assert.deepEqual(hashes, replayFiles.map((name, i) => original.indexReplay[i] + '  ' + name))
   const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
   assert.equal(results.length, 4)
   const [bench, build, walk, review] = results
@@ -114,6 +122,6 @@ try {
   assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
-  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, bench, walk }))
+  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, indexReplay: original.indexReplay, bench, walk }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
