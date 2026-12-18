@@ -101,3 +101,25 @@ b,walk,lane,accepted,60,0,0,0
   expect(compareFarmCosts(ledger.replace('500,100', '500,103')).purchaseLimits[0])
     .toMatchObject({ firstSeasonMaxEachCents: null, seasonalMaxEachCents: 17 })
 })
+
+test('four farms sharing one aircraft lose the forecast advantage with another trip or missing coverage', () => {
+  const forecast = readFileSync('examples/farming-shared-costs.csv', 'utf8')
+  const report = compareFarmCosts(forecast)
+  expect(report).toMatchObject({ evidence: 'forecast', requested: 400000, growerAcceptanceVerified: false, physicalPerformanceVerified: false })
+  expect(report.results.map(row => [row.name, row.firstSeasonCents, row.seasonalCents])).toEqual([
+    ['shared-s500', 177736, 79234],
+    ['shared-x500', 179639, 79710],
+    ['dealer-x500', 203639, 85710],
+    ['independent', 610856, 211139],
+    ['service', 83200, 83200],
+  ])
+  expect(report.purchaseLimits[1]).toMatchObject({ fleet: 'shared-x500', firstSeasonMaxEachCents: 36800, seasonalMaxEachCents: 147200 })
+  const retry = 'shared-x500-repeat,shared-x500,farm-4,accepted'
+  const missed = forecast.replace(retry, retry.replace('accepted', 'rejected'))
+  const partial = compareFarmCosts(missed)
+  expect(partial.results[1]?.rejectedQuantity).toBe(100000)
+  expect(partial.purchaseLimits.some(limit => limit.fleet === 'shared-x500')).toBe(false)
+  const extra = compareFarmCosts(missed + 'last,shared-x500,farm-4,accepted,60,1500,0,300\n')
+  expect(extra.results[1]?.seasonalCents).toBe(83910)
+  expect(extra.purchaseLimits[1]?.seasonalMaxEachCents).toBe(130400)
+})

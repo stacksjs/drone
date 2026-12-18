@@ -35,7 +35,7 @@ const files = [
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
   'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
-  'examples/farming-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-scouting.csv',
+  'examples/farming-costs.csv', 'examples/farming-shared-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
   'examples/canopy/soil-plan.json', 'examples/canopy/soil-checks.json',
   'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',

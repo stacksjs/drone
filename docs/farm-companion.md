@@ -474,6 +474,7 @@ parent each time. Exit 2 indicates a partial report for the fence, fence cost an
 ```sh
 out=$(mktemp -d "$HOME/drone-examples.XXXXXXXX")
 ./drone farming:costs examples/farming-costs.csv > "$out/costs.json"
+./drone farming:costs examples/farming-shared-costs.csv > "$out/shared-costs.json"
 ./drone farming:harvest examples/harvest/plan.csv examples/harvest/samples.csv 2026-09-02T11:00:00Z --review examples/harvest/review.csv --independent examples/harvest/independent.csv --outcomes examples/harvest/outcomes.csv --field "$out/harvest" > "$out/harvest.json" || test "$?" = 2
 ./drone farming:costs examples/farming-fence-costs.csv > "$out/fence-costs.json" || test "$?" = 2
 ./drone farming:herd examples/herd/block.json examples/herd/complete.json 1796631300000 "$out/herd"

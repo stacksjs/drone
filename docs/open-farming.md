@@ -605,6 +605,54 @@ The [fence example](../examples/farming-fence-costs.csv) deliberately exits
 500 m require inspection. Compare completion before comparing rates. A
 cheap visit that omits the hardest segment may leave real work unpaid.
 
+#### Can four farms share one mapping aircraft?
+
+Run `./buddy farming:costs examples/farming-shared-costs.csv` or use
+`./drone` in the installed Pi package. This editable [forecast](../examples/farming-shared-costs.csv)
+assumes four nearby farms each need one 10 ha map per season. Check that
+one operator can cover all four within the required weather and crop windows
+before comparing costs. The partner tour uses a separate synthetic example.
+
+| Option for all 40 ha | First season | Annualized over four seasons | Per ha |
+| --- | ---: | ---: | ---: |
+| One shared S500 assembled from parts | $1,777.36 | $792.34 | $19.81 |
+| One shared X500 at list price | $1,796.39 | $797.10 | $19.93 |
+| One shared X500 at dealer price | $2,036.39 | $857.10 | $21.43 |
+| Four independently equipped X500s at list price | $6,108.56 | $2,111.39 | $52.78 |
+| Local service | $832.00 | $832.00 | $20.80 |
+
+The [December 17 parts comparison](hardware.md#farm-trial-equipment-prices)
+uses $589.97, $609 or $849 as the base. Add $553.39 for the high end of
+the one-battery accessories with the ER6 candidate, $60 for a spare pack
+and $110 for a new 4 GB Pi. Replace each price with a complete delivered
+quote including tax, integration, tools and local compliance costs.
+The $609 bundle was out of stock. No build has demonstrated this workload.
+
+These are planning assumptions. Allow $150 per aircraft per season and
+$24 per crew hour. Shared visits take 120 minutes, $15 travel and $5 supplies.
+The fourth map needs a repeat at 60 minutes, $15 travel and $3 supplies.
+Independent owners save 30 minutes and all travel costs per visit.
+The service charges $200 per accepted map plus 20 minutes of farm staff
+time per map, with any repeat included. Replace these assumptions with
+quotes and measured time, including processing and repeat visits.
+
+The shared fleet spends $464 before equipment. Matching service leaves
+$368 for the initial purchase or $1,472 over four identical seasons.
+That leaves just $139.61 for unpriced extras on the list-price X500.
+To test a delay, change the outcome of `shared-x500-repeat` to `rejected`.
+That option drops out of the purchase comparison until all 40 ha pass.
+Append the following row after another successful visit.
+
+```csv
+last,shared-x500,farm-4,accepted,60,1500,0,300
+```
+
+The extra $42 each season lowers the purchase ceiling to $1,304.
+At $839.10 annualized, sharing the list-price X500 now costs $7.10
+more than service. Keep the file marked `forecast` throughout the exercise.
+
+#### Prepare a seasonal ledger
+
 Use the exact headings and section order shown in the files. Supply plain
 ASCII, comma-separated fields, no quotes, up to 512 KiB and 10,000 lines.
 Use opaque lowercase IDs beginning with a letter and containing only

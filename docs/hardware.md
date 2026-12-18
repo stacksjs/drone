@@ -350,7 +350,15 @@ cable or extra assembly work.
 | [M10 Standard 10-pin 12040](https://holybro.com/products/m10-gps?variant=42991226192061) | $43.99 |
 | [One regional SiK set, 17012 or 17013](https://holybro.com/products/sik-telemetry-radio-v3) | $58.99 |
 
-Confirm the PM02 revision, GPS mount and harness fit. Holybro's S500 figure of 18 minutes
+The controller set lists a PM02 V3 and cables. The M10 includes a fixed carbon
+mount, and the 100 mW SiK option includes two radios with antennas and the
+six-pin flight controller lead. Check fit and the delivered revisions before
+buying duplicates. The [boxed S500](https://holybro.com/products/s500-v2-development-kit)
+uses a lighter plastic controller. Record the actual assembled mass.
+Include [destination charges](https://holybro.com/policies/shipping-policy)
+in the [four-farm comparison](open-farming.md#can-four-farms-share-one-mapping-aircraft).
+
+Holybro's S500 figure of 18 minutes
 hovering with a 5,000 mAh pack excludes additional payload. Its separate 1,500 g figure
 at 70% throttle excludes the battery. Neither establishes mission endurance with a Pi.
 Keep the watering and pest treatment demos simulated. No liquid system is included.
