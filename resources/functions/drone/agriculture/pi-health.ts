@@ -74,17 +74,56 @@ function boardModel() {
   return piBoard(readFileSync('/proc/device-tree/model', 'utf8'))
 }
 
-export function startPiHealth() {
-  const model = boardModel()
-  const snapshots = piSnapshots(observe, () => performance.now())
+type PowerCell = 'max_current' | 'usb_max_current_enable' | 'usb_over_current_detected' | 'power_reset'
+const resetFlags = ['over-voltage', 'under-voltage', 'over-temperature', 'enable-signal', 'watchdog']
+
+// Boot declarations can include overrides. They never measure delivered current.
+export function piBootPower(read: (key: PowerCell) => Uint8Array | null) {
+  function cell(key: PowerCell) {
+    const data = read(key)
+    if (data === null) return null
+    if (data.byteLength !== 4) invalid()
+    return new DataView(data.buffer, data.byteOffset, 4).getUint32(0, false)
+  }
+  const reportedMaxMa = cell('max_current')
+  const limit = cell('usb_max_current_enable')
+  const overCurrent = cell('usb_over_current_detected')
+  const resetMask = cell('power_reset')
+  return {
+    reportedMaxMa, highUsbLimit: limit === null ? null : limit !== 0,
+    usbBootOverCurrent: overCurrent === null ? null : overCurrent !== 0,
+    resetMask, resetReasons: resetMask === null ? null : resetFlags.filter((_, bit) => resetMask & (1 << bit)),
+    unknownResetBits: resetMask === null ? null : (resetMask & ~0x1f) >>> 0,
+  }
+}
+
+export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBootPower>, read: typeof observe, now: () => number) {
+  const snapshots = piSnapshots(read, now)
   snapshots.sample('before')
   return {
     mapped() { snapshots.sample('mapped') },
     finish() {
       snapshots.sample('after')
-      return { kind: 'pi5-bench-snapshots-v1', model, kernel: release(), ...snapshots.finish() }
+      const summary = snapshots.finish()
+      // Compare with the planned 5 A bench supply. Bit 3 alone is the enable signal.
+      const reviewRequired = summary.reviewRequired || bootPower.reportedMaxMa !== 5000
+        || bootPower.highUsbLimit !== true || bootPower.usbBootOverCurrent !== false
+        || (bootPower.resetMask !== 0 && bootPower.resetMask !== 8)
+      return { kind: 'pi5-bench-snapshots-v2', model, kernel: release(), bootPower, ...summary, reviewRequired }
     },
   }
+}
+
+export function startPiHealth() {
+  const model = boardModel()
+  const bootPower = piBootPower((key) => {
+    try { return readFileSync('/proc/device-tree/chosen/power/' + key) }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+      throw error
+    }
+  })
+  return piBenchMonitor(model, bootPower, observe, () => performance.now())
 }
 
 export function piSeriesMonitor(model: string, read: typeof observe, now: () => number) {

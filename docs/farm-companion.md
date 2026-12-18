@@ -851,22 +851,44 @@ run_dir=$(mktemp -d "$HOME/pi-health.XXXXXXXX")
 ./drone farming:bench examples "$run_dir/trial" --pi-health
 ```
 
-The private receipt adds `piHealth` with board model, kernel release and
+The private receipt adds `piHealth` (`pi5-bench-snapshots-v2`) with board
+model, kernel release, boot power declarations and
 three sequential snapshots. They bracket the workload and include one
 after image registration. Each records elapsed milliseconds, SoC temperature
 in Celsius, the external 5 V rail reading in volts and the firmware warning
 mask. Use [Raspberry Pi's diagnostics](https://www.raspberrypi.com/documentation/computers/os.html#vcgencmd)
 to interpret the mask. The synthetic farm inputs remain synthetic.
 
-- Exit 0 means the software checks completed and all three masks were zero.
-- Exit 2 retains the receipt for review. Inspect active warnings, historical
+Read `piHealth.bootPower` separately from the three measurements. The
+[Pi firmware](https://www.raspberrypi.com/documentation/computers/configuration.html)
+publishes these properties under `/proc/device-tree/chosen/power`. Each
+selected property is a single [big-endian 32-bit cell](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html).
+
+| Receipt field | Boot property | Interpretation |
+| --- | --- | --- |
+| `reportedMaxMa` | `max_current` | Reported capacity in milliamps. Configuration can override it. |
+| `highUsbLimit` | `usb_max_current_enable` | High USB peripheral limit selected at boot. This can be forced independently. |
+| `usbBootOverCurrent` | `usb_over_current_detected` | Overcurrent reported during USB boot. Later events are outside this check. |
+| `resetMask` | `power_reset` | Power management reset reasons. Keep `resetReasons` and `unknownResetBits` with the mask. |
+
+- Exit 0 means the software checks completed, all three masks were zero,
+  and boot evidence matched the planned 5 A bench reference. That means
+  5000 mA reported, high USB limit, no USB boot overcurrent and either a
+  zero reset mask or only the enable signal (bit 3).
+- Exit 2 retains the receipt for review. A missing boot property is
+  `null` and requires review, as does any difference from that reference.
+  A lower current declaration can be appropriate for a different load.
+  Inspect active warnings, historical
   warnings and unknown bits at every checkpoint. History can predate the
   test. A warning clearing later does not erase the earlier sample.
 - Exit 1 means the check failed. Verify the board model, account permissions,
+  boot property lengths (four bytes each when present),
   output directory and responses from `vcgencmd measure_temp`,
   `vcgencmd pmic_read_adc EXT5V_V` and `vcgencmd get_throttled`.
   Discard partial evidence and use a new directory for a new test.
 
+Earlier v1 receipts have no boot evidence. Neither the USB limit nor a
+5000 mA declaration proves a negotiated PD contract or measured current.
 These snapshots can miss short events. The recorded extrema cover only
 three readings. Measure supply current and voltage under the actual camera
 and compute load separately. Record cooling, mounting and ambient conditions.

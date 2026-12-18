@@ -260,6 +260,34 @@ and thermal derating. A nominal 5 A rating is not proof of 5 A at the board in f
 For USB-C instead, buy an explicitly Pi 5-compatible vehicle supply with the right PD profile and rerun
 those tests. Never feed raw 4S voltage into the Pi, or draw Pi power from a Pixhawk telemetry port.
 
+### Compare the cost of a Pi 5 supply
+
+Keep the official 27 W supply for the first bench session. The
+[Pi 5 power delivery guide](https://pip-assets.raspberrypi.com/categories/685-app-notes-guides-whitepapers/documents/RP-009856-WP-1-USB%20Power%20delivery%20on%20Raspberry%20Pi%205.pdf)
+explains why the specific 5 V at 5 A profile matters. A higher wattage
+rating alone tells us little about that profile. The default USB peripheral
+budget drops from 1.6 A to 600 mA without a detected 5 A supply.
+Run the [boot and workload checks](farm-companion.md#record-raspberry-pi-5-health-during-the-farm-bench)
+with the bench reference and repeat for each candidate. Keep firmware
+overrides out of the comparison.
+
+US dollar listings checked December 18, 2026. These are component prices
+before delivery and tax. Keep the existing fleet estimate until the complete
+installed cost, mass and performance have been measured.
+
+| Candidate for bench evaluation | Listed price | Difference from the budgeted regulator |
+| --- | ---: | ---: |
+| [Pololu D24V50F5](https://www.pololu.com/product/2851) | $32.95 | Baseline. Fixed output with 4% accuracy and a thermal limit dependent on installation. |
+| [52Pi EP-0225](https://52pi.com/products/52pi-pd-power-extension-adapter-board-for-raspberry-pi-5) | $22.94 | $10.01 less. [52Pi](https://wiki-md.52pi.com/docs/EP-0225) lists a 9 to 24 V DC input and 5.15 V at 5 A PD output. |
+| [Geekworm Pi5-5V5APD, terminal version 100169](https://geekworm.com/products/rpi5-5v5a-pd) | $16.50 | $16.45 less. [Geekworm](https://wiki.geekworm.com/Pi5-5V5APD) lists a 9 to 24 V input, fan and USB-C PD output. |
+
+Before paying for either PD board, confirm the exact hardware revision,
+connector retention, cable rating and loss, input protection, and space
+for cooling. Geekworm documents different voltage adjustment behaviour
+across revisions. Its published load table used a bench supply. Neither
+board has demonstrated tolerance to the aircraft's electrical transients.
+Include the cable, protection, mount and assembly time in any savings claim.
+
 ## Regional items
 
 If flying in the US, budget for a **broadcast Remote ID module with a current FAA-accepted declaration**

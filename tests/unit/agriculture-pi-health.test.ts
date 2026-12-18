@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { piBoard, piReading, piSnapshots } from '../../resources/functions/drone/agriculture/pi-health'
+import { piBenchMonitor, piBoard, piBootPower, piReading, piSnapshots } from '../../resources/functions/drone/agriculture/pi-health'
 
 const temp = "temp=52.8'C\n"
 const rail = '     EXT5V_V volt(24)=5.10942000V\n'
@@ -43,4 +43,57 @@ test('a failed probe or regressing local clock cannot complete a report', () => 
   const missing = piSnapshots(() => reading('broken'), () => 1)
   expect(() => missing.sample('before')).toThrow()
   expect(() => missing.finish()).toThrow()
+})
+
+const powerCells = {
+  max_current: '00001388', usb_max_current_enable: '00000001',
+  usb_over_current_detected: '00000000', power_reset: '00000000',
+}
+
+function bench(overrides: Partial<Record<keyof typeof powerCells, string | null>>, mask = '0') {
+  const cells = { ...powerCells, ...overrides }
+  const boot = piBootPower((key) => {
+    const value = cells[key]
+    return value === null ? null : Buffer.from(value, 'hex')
+  })
+  const monitor = piBenchMonitor(piBoard('Raspberry Pi 5 Model B Rev 1.0'), boot, () => reading(mask), () => 0)
+  monitor.mapped()
+  return monitor.finish()
+}
+
+test('boot current and USB policy stay distinct even when all workload samples are clean', () => {
+  expect(bench({})).toMatchObject({
+    kind: 'pi5-bench-snapshots-v2', reviewRequired: false,
+    bootPower: { reportedMaxMa: 5000, highUsbLimit: true, usbBootOverCurrent: false, resetMask: 0, resetReasons: [], unknownResetBits: 0 },
+  })
+  expect(bench({ max_current: '00000bb8' })).toMatchObject({
+    reviewRequired: true, bootPower: { reportedMaxMa: 3000, highUsbLimit: true },
+  })
+  expect(bench({ usb_max_current_enable: '00000000' }).reviewRequired).toBe(true)
+  expect(bench({ usb_over_current_detected: '00000002' })).toMatchObject({
+    reviewRequired: true, bootPower: { usbBootOverCurrent: true },
+  })
+  expect(bench({}, '10000').reviewRequired).toBe(true)
+})
+
+test('boot reset evidence preserves unknown bits and separates the enable signal from faults', () => {
+  expect(bench({ power_reset: '00000008' })).toMatchObject({
+    reviewRequired: false, bootPower: { resetReasons: ['enable-signal'] },
+  })
+  expect(bench({ power_reset: '80000017' })).toMatchObject({
+    reviewRequired: true, bootPower: {
+      unknownResetBits: 2147483648, resetReasons: ['over-voltage', 'under-voltage', 'over-temperature', 'watchdog'],
+    },
+  })
+  expect(bench({ power_reset: '80000000' }).reviewRequired).toBe(true)
+  expect(bench({ power_reset: '00000002' }).reviewRequired).toBe(true)
+})
+
+test('absent boot cells require review and malformed cells cannot produce a receipt', () => {
+  for (const key of Object.keys(powerCells)) {
+    expect(bench({ [key]: null }).reviewRequired).toBe(true)
+    for (const invalid of ['', '000000', '0000000000']) expect(() => bench({ [key]: invalid })).toThrow()
+  }
+  expect(bench({ power_reset: null }).bootPower).toMatchObject({ resetMask: null, resetReasons: null, unknownResetBits: null })
+  expect(() => piBootPower(() => { throw new Error('permission denied') })).toThrow('permission denied')
 })
