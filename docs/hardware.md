@@ -310,10 +310,20 @@ was listed at $1,289 with only the 915 MHz option (30183) available in the
 [manufacturer feed](https://holybro.com/products/x650-development-kit.js).
 [PX4 documents a 6X build target](https://docs.px4.io/main/en/flight_controller/pixhawk6x).
 At $680 more than the X500 6C kit before batteries, it needs a demonstrated
-payload requirement to justify its cost. The [X500 inventory](https://holybro.com/products/px4-development-kit-x500-v2.js)
-showed only [X500 6X/M10 915 MHz, SKU 30200](https://holybro.com/products/px4-development-kit-x500-v2?variant=43018371629245)
-available at $769. That is $160 above the 6C kit, or $1,196.39 to $1,316.39
-with the same accessory allowances. Confirm radio eligibility first. Holybro describes
+payload requirement to justify its cost. At the December 17 follow-up, both the
+[X500 inventory](https://holybro.com/products/px4-development-kit-x500-v2.js)
+and the [collection feed](https://holybro.com/collections/multicopter-kit/products/px4-development-kit-x500-v2.js)
+showed all four variants unavailable, including 6X SKU 30200.
+
+[HobbyGOAT](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2)
+listed the 6C/M10 with [433 MHz](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2?variant=42933220245557)
+and [915 MHz](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2?variant=42933220278325)
+radios available at $849. With one battery, an existing Pi and the $6 ER6
+receiver adjustment, the same build costs $1,042.39 to $1,162.39 at
+Holybro list or $1,282.39 to $1,402.39 at the dealer before shipping, tax
+and bench costs. Waiting for direct stock saves $240 per kit if prices hold.
+Verify the receiver and regional radio eligibility before buying.
+Holybro describes
 Pi 4 mounting holes. Check Pi 5 cooler clearance, camera ribbon routing and restraint.
 No current Black Friday discount was
 verified for these bundles. Confirm the exact SKU, radio and delivered price
