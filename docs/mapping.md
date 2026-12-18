@@ -973,6 +973,87 @@ and volume calculations. This checks sparse reconstruction from synthetic
 pixels and estimated poses. It does not exercise ODM, geographic alignment,
 orthomosaic production, real camera calibration or independent ground control.
 
+## Check real photos against five surveyed targets
+
+The [Helenenschacht survey](https://github.com/OpenDroneMap/odm_data_helenenschacht/tree/eece33e9ece2ff358a7bdc02e1db6f67925e00c4)
+has 176 Autel Evo II Pro RTK images of a forest roadway. The authors report
+using an Emlid Reach RS2 with NTRIP for ground measurements. The benchmark
+uses all 35 photos with published marks. Keep this [GPL-3.0 dataset](https://github.com/OpenDroneMap/odm_data_helenenschacht/blob/eece33e9ece2ff358a7bdc02e1db6f67925e00c4/LICENSE)
+separate from field returns and partner packages. Photos, logs and model
+files may expose coordinates. Use a private directory with room for two
+copies of the photos (about 474 MiB each), database and reconstruction.
+
+Use Bun 1.4.4 and Debian COLMAP 3.10-2. From the Drone checkout, supply a
+checkout of the pinned dataset or fetch just the inputs as follows.
+
+```sh
+set -eu
+work=$(mktemp -d)
+base=https://raw.githubusercontent.com/OpenDroneMap/odm_data_helenenschacht/eece33e9ece2ff358a7bdc02e1db6f67925e00c4
+mkdir -p "$work/source/GCP" "$work/source/images"
+for file in LICENSE README.md GCP/gcp_list.txt GCP/latlon-easting_northing.csv
+do
+  curl -fsSL "$base/$file" -o "$work/source/$file"
+done
+for id in 006 023 024 028 029 030 038 039 040 042 043 045 046 054 055 056 060 061 \
+          094 097 104 105 106 108 109 117 118 119 120 131 134 142 143 145 146
+do
+  file=images/MAX_0$id.JPG
+  curl -fsSL "$base/$file" -o "$work/source/$file"
+done
+bun scripts/benchmark-helenenschacht.ts "$work/source" "$work/output" 2>"$work/engine.log"
+```
+
+The script checks both table digests and the sorted inventory of image
+SHA-256 hashes. It runs CPU feature extraction with a 2048 pixel limit,
+exhaustive matching and incremental mapping. COLMAP reads photo metadata
+including focal length and GPS. The script supplies no ground coordinates,
+mark positions or external RTK corrections to the mapper. It requires one
+connected model with all 35 photos registered and a shared
+[SIMPLE_RADIAL camera](https://colmap.github.io/cameras.html).
+
+For each target, invert the fitted lens at each of seven original image
+marks. Transform the rays into model coordinates and find their closest
+common point by least squares. Fit a rotation, translation and uniform
+scale to four targets using their published easting, northing and
+elevation in metres. Predict the fifth from its rays alone. Repeat for
+each target. The target's photos still participate in reconstruction.
+Only its surveyed position is withheld from that fold's alignment.
+
+Read `checks.json` after successful exit. Each signed residual is predicted
+minus published, with positive up. The horizontal error combines east and
+north. The separate pixel errors measure consistency of the marked rays
+with their triangulated point. They cannot certify ground accuracy.
+
+### Helenenschacht results
+
+Two network-isolated Linux ARM64 runs on December 18, 2026 registered
+all 35 images. An initial engine run produced 8,192 points with 6.36 cm
+horizontal and 13.37 cm elevation RMSE. The bundled benchmark produced
+8,160 points with 6.42 cm horizontal and 13.72 cm elevation RMSE.
+The following values are from the bundled run. Slight differences in
+matching and reconstruction are possible between runs.
+
+| Withheld target | Horizontal error (cm) | Elevation error (cm) | Mark RMS (px) |
+| --- | ---: | ---: | ---: |
+| 1 | 3.59 | +20.26 | 5.39 |
+| 2 | 5.36 | -5.52 | 6.24 |
+| 3 | 10.88 | -10.40 | 4.53 |
+| 4 | 6.48 | +19.13 | 4.77 |
+| 5 | 2.11 | -5.12 | 5.17 |
+
+There are five checks on a single flight, with overlapping control sets.
+The seven marks on each target are repeated observations. An independent
+SVD calculation on the same triangulated points agreed with the alignment
+residuals within 0.000001 m. That cross-check tests arithmetic only.
+The estimated error includes the effects of image marking, camera modelling,
+network geometry and reference uncertainty. The published elevation datum
+has not been independently verified. These numbers cannot qualify a crop
+survey, a terrain raster, drainage grades or the proposed X500 and Pi camera.
+For a farm trial reserve separate surveyed checkpoints before processing,
+record the datum and measurement uncertainty and check the finished product
+at those locations.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and
