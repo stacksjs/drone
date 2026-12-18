@@ -108,7 +108,7 @@ test('the recorded stop requests separate modeled landing, coverage and closure'
 })
 
 test('partner debrief separates uncertain answers from mistakes and keeps local prices private', () => {
-  expect(prompts.map(p => p.scene)).toEqual(chapters.map(c => c.tab))
+  expect(chapters.map(c => c.tab)).toEqual(prompts.map(p => p.scene))
   expect(partnerReview([1])).toBeNull()
   expect(partnerReview([1, 0, 1, 0, 1, 0, 0, 1])?.summary).toBe('0 topics to revisit')
   const report = partnerReview([1, 0, 1, 1, 1, 0, 2, 0])!
