@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { chapters } from '../resources/functions/drone/agriculture/demo'
 
@@ -17,6 +20,49 @@ async function enterPrice(id: string, amount: string) {
 }
 async function see(selector: string, target: string, timeout = 5000) {
   await waitFor(async () => await label(selector) === target, timeout, { label: selector + ' ' + target })
+}
+async function checkDiscussion() {
+  await press('#debrief')
+  await see('#topic', 'Mapping · 1 of 8')
+  for (const [i, id] of ['option-b', 'option-a', 'option-b', 'option-b', 'option-b', 'option-a', 'unsure', 'option-a'].entries()) {
+    await see('#topic', chapters[i]!.tab + ' · ' + (i + 1) + ' of 8')
+    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    if (i === 3) {
+      await press('#back-discussion')
+      await press('#debrief')
+      await see('#topic', 'Pests · 4 of 8')
+    }
+    assert(await cdp.evaluate('document.querySelector("#next-answer").disabled'))
+    await press('#' + id)
+    await press('#' + id)
+    await see('#topic', chapters[i]!.tab + ' · ' + (i + 1) + ' of 8')
+    await press('#next-answer')
+  }
+  await see('#topics-left', '3 topics to revisit')
+  assert((await label('main')).includes('Dry run · Unsure'))
+  assert((await label('main')).includes('Pests · Discuss'))
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  const scratch = mkdtempSync(join(tmpdir(), 'partner-demo-'))
+  try {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
+    await press('#save-discussion')
+    const href = await cdp.evaluate<string>('document.querySelector("#save-discussion").href')
+    const expected = decodeURIComponent(href.split(',')[1]!)
+    const path = join(scratch, 'partner-debrief.json')
+    await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === expected, 5000, { label: 'complete saved discussion' })
+    const data = await Bun.file(path).json()
+    assert.equal(data.format, 'partner-debrief-v1')
+    assert.equal(data.rows.length, 8)
+    assert.equal(data.rows[7].result, 'Discuss')
+  }
+  finally {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    rmSync(scratch, { recursive: true, force: true })
+  }
+  await press('#reset-discussion')
+  await see('#topic', 'Mapping · 1 of 8')
+  assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
+  await press('#back-discussion')
 }
 async function checkPests() {
   await click(cdp, { selector: 'nav button', text: 'Pests' })
@@ -80,6 +126,7 @@ try {
   assert(await navigate(cdp, site.href))
   await see('#toggle', 'Play tour')
   if (site.protocol !== 'file:') await goOffline()
+  await checkDiscussion()
   await press('#flights')
   await see('#battery', '48%')
   assert((await label('main')).includes('527 of 528 metres'))
@@ -159,6 +206,7 @@ try {
   await checkWater(true)
   await checkPests()
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
+  await checkDiscussion()
   await press('#flights')
   await see('#battery', '48%')
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -181,6 +229,6 @@ try {
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.deepEqual(cdp.errors, [])
-  console.log('Eight offline farm scenes, PX4, pest and water playback, pause, loop and full mobile tour verified.')
+  console.log('Eight offline farm scenes, partner answers and download, PX4, pest and water playback, pause, loop and full mobile tour verified.')
 }
 finally { await close() }

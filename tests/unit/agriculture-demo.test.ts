@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
 import { advanceDemo, chapters, compareQuotes, duration, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
@@ -104,4 +105,18 @@ test('the recorded stop requests separate modeled landing, coverage and closure'
     expect(run.tail.length).toBe(1 + (run.endMs - run.stopMs) / 20)
     expect(run.tail.every(([amount], i) => !i || amount! >= run.tail[i - 1]![0]!)).toBe(true)
   }
+})
+
+test('partner debrief separates uncertain answers from mistakes and keeps local prices private', () => {
+  expect(prompts.map(p => p.scene)).toEqual(chapters.map(c => c.tab))
+  expect(partnerReview([1])).toBeNull()
+  expect(partnerReview([1, 0, 1, 0, 1, 0, 0, 1])?.summary).toBe('0 topics to revisit')
+  const report = partnerReview([1, 0, 1, 1, 1, 0, 2, 0])!
+  expect(report.summary).toBe('3 topics to revisit')
+  const exported = JSON.parse(decodeURIComponent(report.download.split(',')[1]!))
+  expect(Object.keys(exported)).toEqual(['format', 'evidence', 'rows'])
+  expect(exported.rows[3]).toMatchObject({ scene: 'Pests', answer: 'Insects caused the loss', result: 'Discuss' })
+  expect(exported.rows[6]).toMatchObject({ scene: 'Dry run', answer: 'Unsure', result: 'Unsure' })
+  expect(exported.rows[7].result).toBe('Discuss')
+  expect(() => partnerReview(Array(8).fill(-1))).toThrow()
 })

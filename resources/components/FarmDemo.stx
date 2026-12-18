@@ -1,9 +1,29 @@
 <script client>
 import { advanceDemo, chapters, compareQuotes, duration, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
+import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
 
 const player = state(startDemo())
+const discussing = state(false)
+const pendingChoice = state(-1)
+const answers = state<number[]>([])
+const promptItem = derived(() => prompts[answers().length])
+const report = derived(() => partnerReview(answers()))
+function openDiscussion() {
+  player.set({ ...player(), playing: false })
+  discussing.set(true)
+}
+function resetDiscussion() {
+  answers.set([])
+  pendingChoice.set(-1)
+}
+function recordAnswer() {
+  const choice = pendingChoice()
+  if (choice < 0) return
+  pendingChoice.set(-1)
+  if (promptItem()) answers.set([...answers(), choice])
+}
 const workload = state(10)
 const costScene = derived(() => player().index === chapters.length - 1)
 const pestScene = derived(() => chapters[player().index]!.tab === 'Pests')
@@ -104,7 +124,7 @@ useInterval(() => {
     <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
     <span class="font-medium text-sm">Synthetic examples · No physical flight or discharge</span>
   </header>
-  <div :if="!reviewing() && !comparing()">
+  <div :if="!reviewing() && !comparing() && !discussing()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
       <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="player.set(startDemo(item.index, false))" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
@@ -159,8 +179,35 @@ useInterval(() => {
         <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
       </article>
     </section>
+    <a id="debrief" href="#farm-start" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 font-semibold text-white bg-emerald-900 rounded-lg">Partner debrief · {{ answers().length }} of 8 answered</a>
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
+  <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
+    <a href="#farm-start" id="back-discussion" @click="discussing.set(false)" class="inline-block py-4 underline">Back to tour</a>
+    <div :if="promptItem()" class="p-5 bg-white rounded-xl">
+      <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
+      <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
+      <div class="grid gap-3">
+        <button id="option-a" type="button" :aria-pressed="pendingChoice() === 0" @click="pendingChoice.set(0)" class="p-4 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.a }}</button>
+        <button id="option-b" type="button" :aria-pressed="pendingChoice() === 1" @click="pendingChoice.set(1)" class="p-4 font-medium text-left aria-pressed:text-white bg-stone-100 aria-pressed:bg-emerald-900 rounded-lg">{{ promptItem()?.b }}</button>
+        <button id="unsure" type="button" :aria-pressed="pendingChoice() === 2" @click="pendingChoice.set(2)" class="p-4 text-left aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Unsure</button>
+        <button id="next-answer" type="button" :disabled="pendingChoice() < 0" @click="recordAnswer()" class="justify-self-end px-5 py-3 font-semibold bg-lime-300 rounded-lg disabled:opacity-50">{{ answers().length === 7 ? 'Review answers' : 'Next question' }}</button>
+      </div>
+    </div>
+    <div :if="report()">
+      <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
+      <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
+      <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-block px-4 py-3 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
+      <article :for="row in report()?.rows ?? []" class="mt-4 p-5 bg-white rounded-xl">
+        <h3 class="font-bold text-lg">{{ row.scene }} · {{ row.result }}</h3>
+        <p class="mt-2">{{ row.question }}</p>
+        <p class="mt-1 text-emerald-800">You chose “{{ row.answer }}”</p>
+        <p class="mt-3 font-medium">{{ row.explanation }}</p>
+      </article>
+    </div>
+    <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
+    <a href="#farm-start" id="reset-discussion" @click="resetDiscussion()" class="inline-block py-4 font-semibold underline">Clear answers and start over</a>
+  </section>
   <section :if="reviewing()" aria-label="PX4 flight replay">
     <a href="#farm-start" id="back-tour" @click="showFlights(false)" class="inline-block mt-4 py-2 font-semibold underline">Back to farm tour</a>
     <h2 class="mt-6 font-semibold text-3xl tracking-tight sm:text-5xl">One field, two flights</h2>

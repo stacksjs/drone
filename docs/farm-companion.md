@@ -53,6 +53,16 @@ servers exclude this page. Never use the presentation as a trial response.
 For a business partner session, keep a private copy of the
 [observation sheet](partner-walkthrough.md) with the facilitator.
 
+Record unaided answers first. Then open **Partner debrief** below the
+scene to pause playback. Choose an answer or **Unsure** and confirm it
+for each scene. **Back to tour** keeps progress in the same tab.
+After eight questions, compare the answers with the examples and discuss
+any differences. A matching answer can be a guess. With permission,
+save the JSON locally outside the checkout. It contains the questions,
+choices made and explanations. It omits prices, names and field data.
+Clear answers before handing the device to anyone else. Reloading also
+clears the tab. Saved files remain on the device.
+
 Choose **Play tour** for eight 12-second scenes. **Pause** holds the current
 frame. Select a topic for a still view, then **Play scene** to run only that
 example. **Loop** repeats the selected mode. **Speed** cycles through 1×, 2×
