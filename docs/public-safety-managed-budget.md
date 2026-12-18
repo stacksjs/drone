@@ -16,7 +16,21 @@ Let S be the canonical UTF-8 source size, C the accepted capture count and N the
 
 ## Exact installed PNG path and compression bound
 
-`ts-images@0.2.31`'s actual PNG encoder in `dist/chunk-5z5cky6h.js` calls the embedded `dist/chunk-8edz5tfp.js`, not the independently installed @stacksjs/ts-png module. It supplies only width, height, RGBA bytes and deflateLevel 9. The embedded implementation uses 8-bit RGBA, a single filter byte per row, node:zlib deflateSync with strategy 3, no gamma/dictionary/custom metadata, and exactly one IHDR, IDAT and IEND chunk. PNG framing contributes 57 bytes per image.
+`ts-images@0.2.40` converts the eight-bit image to four-channel bytes in
+`dist/chunk-927azahd.js`. Its encoder in `dist/chunk-n4qeg0v6.js` loads the
+installed `@stacksjs/ts-png@0.1.11`. The renderer sets hasAlpha to true,
+so input and output color types are both 6 and compression level defaults
+to 9. The synchronous packer uses 8-bit RGBA, a single filter byte per row,
+node:zlib deflateSync with strategy 3, no gamma, dictionary or custom metadata,
+and exactly one IHDR, IDAT and IEND chunk. PNG framing contributes 57 bytes
+per image. The qualification checks module resolution and hashes and verifies
+the chunk layout and inflated length of every sampled PNG under both models.
+
+With Bun 1.4.4 on macOS ARM64, the SHA-256 values of 206 rendered files and
+four manifests matched a frozen installation of 160884b for 10 and 100
+simulated seconds under both models. This comparison checks the existing
+8-bit writer. The [16-bit reader change](dependency-source-releases.md#png-sample-depth)
+affects a different path.
 
 Qualified Bun 1.4.4, revision `38afee6c84fcf48c0edb2466aa4b27d287a59c30`, reports zlib commit `12731092979c6d07f42da27da673a9f6c7b13586`. Its pinned [build source](https://github.com/oven-sh/bun/blob/38afee6c84fcf48c0edb2466aa4b27d287a59c30/scripts/build/deps/zlib.ts) is byte-identical to the previously qualified 1.4.3 build definition. The [native binding](https://github.com/oven-sh/bun/blob/38afee6c84fcf48c0edb2466aa4b27d287a59c30/src/runtime/node/zlib/NativeZlib.rs) still calls deflate. The [node:zlib synchronous path](https://github.com/oven-sh/bun/blob/38afee6c84fcf48c0edb2466aa4b27d287a59c30/src/js/node/zlib.ts) retains default window/memory settings and Z_FINISH. Comparison with 1.4.3 found changes to asynchronous buffer/flush handling, without changing this synchronous encoder path. No custom flush is supplied here.
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { surveyCaptureLimit } from '../resources/functions/drone/mapping/capture-limits'
 import { publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../resources/functions/drone/public-safety/evidence'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
@@ -14,10 +15,14 @@ assert.equal(Bun.version, '1.4.4', 'Requalify the Bun compression implementation
 assert.equal(Bun.revision, '38afee6c84fcf48c0edb2466aa4b27d287a59c30', 'Requalify the Bun source revision')
 assert(['arm64', 'x64'].includes(process.arch), 'Requalify the compression architecture')
 assert.equal(process.versions.zlib, '12731092979c6d07f42da27da673a9f6c7b13586', 'Requalify the zlib implementation')
-assert.equal(JSON.parse(readFileSync(resolve(project, 'node_modules/ts-images/package.json'), 'utf8')).version, '0.2.31')
+assert.equal(JSON.parse(readFileSync(resolve(project, 'node_modules/ts-images/package.json'), 'utf8')).version, '0.2.40')
+assert.equal(JSON.parse(readFileSync(resolve(project, 'node_modules/@stacksjs/ts-png/package.json'), 'utf8')).version, '0.1.11')
+assert.equal(Bun.resolveSync('@stacksjs/ts-png', resolve(project, 'node_modules/ts-images/dist')), resolve(project, 'node_modules/@stacksjs/ts-png/dist/index.js'))
 const qualifiedSources = {
-  'node_modules/ts-images/dist/chunk-5z5cky6h.js': '0151ff3f2723494f9b0c47073c40972d04cef164c7b1b0538aeea1ab092ee978',
-  'node_modules/ts-images/dist/chunk-8edz5tfp.js': '20c31345f33e3252cd9583881443c82b66a21e371fedbc823c34667a1f334d22',
+  'node_modules/ts-images/dist/src/index.js': 'c8bf0a3b73526213347e5c1d6428c1175f677a0b3e0f8df4961d183a5a2331d3',
+  'node_modules/ts-images/dist/chunk-n4qeg0v6.js': '2d2bcd087a8179345b9918e3e5db5da42d0b0f54f857fedbae624dea439bdd32',
+  'node_modules/ts-images/dist/chunk-927azahd.js': 'ca85fd5321bcdcf22c691ba8c1c9cc9871e851cbe46e34097b2f7781581e0627',
+  'node_modules/@stacksjs/ts-png/dist/index.js': '098e5404d7aeaec5596696195c5ef9c3a29cb8ba4a55fc3207f80773ec7b0407',
   'resources/functions/drone/public-safety/export.ts': '89f9bca35bf92c55cd34325fdacd439b5739c8e3f20c983b028a678fa7fc0a45',
   'resources/functions/drone/public-safety/evidence.ts': 'ace645925e3ac87e400470a7c6bad064d5b7f03f1961eae844c6373c13b1de54',
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
@@ -69,8 +74,24 @@ for (const model of models) {
   assert(run.survey.captures.length <= count)
   assert.equal(run.captures.length, run.survey.captures.length)
   assert.equal(data.files.length, 3 * run.captures.length + 2)
-  for (const [index, frame] of run.survey.captures.entries())
+  for (const [index, frame] of run.survey.captures.entries()) {
     assert.equal(frame.id, `photo-${String(index + 1).padStart(4, '0')}`)
+    const file = data.files.find(item => item.path === `images/${frame.id}.png`)
+    assert(file && typeof file.contents !== 'string')
+    const encoded = Buffer.from(file.contents)
+    assert.equal(encoded.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    assert.equal(encoded.readUInt32BE(8), 13)
+    assert.equal(encoded.toString('ascii', 12, 16), 'IHDR')
+    assert.equal(encoded.readUInt32BE(16), frame.width)
+    assert.equal(encoded.readUInt32BE(20), frame.height)
+    assert.deepEqual([...encoded.subarray(24, 29)], [8, 6, 0, 0, 0])
+    const compressedBytes = encoded.readUInt32BE(33)
+    assert.equal(encoded.toString('ascii', 37, 41), 'IDAT')
+    assert.equal(encoded.length, compressedBytes + 57)
+    assert.equal(encoded.subarray(-12).toString('hex'), '0000000049454e44ae426082')
+    const bytes = frame.height * (1 + 4 * frame.width)
+    assert.equal(inflateSync(encoded.subarray(41, 41 + compressedBytes), { maxOutputLength: bytes }).length, bytes)
+  }
   const { canonical } = replayPublicSafetyRecording(run)
   assert.equal(Buffer.byteLength(canonical) <= publicSafetyEvidenceLimits.recordingBytes, true)
   assert(data.files.find(file => file.path === 'recording.json')?.contents === canonical + '\n', 'Managed recording must contain exactly the replay-matched canonical bytes and one LF')

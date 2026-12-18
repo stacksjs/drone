@@ -4,11 +4,21 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decode } from 'ts-images'
 import { greenSample } from '../../resources/functions/drone/agriculture/green'
 import { analyzePests, pestReviews } from '../../resources/functions/drone/agriculture/pests'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 
 const base = 'examples/pests/'
+// A hand-packed 16-bit truecolour row checks the installed decoder and threshold, not a camera.
+test('16-bit PNG decoding preserves green, below-threshold and clipped samples', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAMAAAABEAIAAADEEl+gAAAAGElEQVR4nGNISamoyMxMSSkvz8xkYACxAUPVBtWiGM3DAAAAAElFTkSuQmCC'
+  const { data } = await decode(Buffer.from(png, 'base64'))
+  // Each source channel is 257 times the corresponding 8-bit value.
+  expect(Array.from(data)).toEqual([100, 120, 105, 255, 100, 119, 105, 255, 0, 120, 105, 255])
+  expect([0, 4, 8].map(i => greenSample(data[i]!, data[i + 1]!, data[i + 2]!, 35))).toEqual([1, 0, -1])
+})
+
 const read = (name: string) => readFileSync(base + name + '.json', 'utf8')
 const plan = read('route'), history = read('history'), review = read('review')
 const hash = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')

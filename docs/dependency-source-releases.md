@@ -5,6 +5,26 @@ edits to installed package files are prohibited. Fix and test the owning source
 repository, run its `bun run release:patch` command, then qualify the released
 package in this application with a native frozen install.
 
+## PNG sample depth
+
+The two PNG parsers previously exposed the underlying bytes of 16-bit
+samples before the conversion to eight bits. A 16-bit image could decode
+with every color and alpha channel at zero or one. The
+[source correction](https://github.com/stacksjs/ts-png/commit/3bcd5ead1726c96b5c6db750f26a27ff948be94c)
+passed [source CI](https://github.com/stacksjs/ts-png/actions/runs/50412512479).
+The owning patch command produced
+[0.1.11](https://github.com/stacksjs/ts-png/releases/tag/v0.1.11).
+Both [release CI](https://github.com/stacksjs/ts-png/actions/runs/50412826869)
+and [publication](https://github.com/stacksjs/ts-png/actions/runs/50412827289) passed.
+
+Drone also needs [ts-images 0.2.40](https://github.com/stacksjs/ts-images/actions/runs/48358091174).
+Version 0.2.31 embeds its PNG reader, so changing the transitive lock alone
+still fails the 16-bit fixture in `tests/unit/agriculture-pests.test.ts`.
+The released 0.2.40 encoder and decoder resolve the installed codec. Keep
+the [managed export budget](public-safety-managed-budget.md) qualified when
+changing either package. Use `bun install --frozen-lockfile` and verify
+the decoded sample values as well as the writer.
+
 ## Native Stacks exports
 
 Drone consumes [Stacks 0.75.301](https://github.com/stacksjs/stacks/releases/tag/v0.75.301),
