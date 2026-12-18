@@ -128,6 +128,22 @@ visits now cost $4.39 more than service. Select **70 ha** to see the first
 cash saving. The text below the chart identifies the first workload with
 strict savings among the seven choices. Equal totals do not count as savings.
 
+For a second discussion, select **Costs**, then **Four farms**. This loads
+the [four-farm forecast](open-farming.md#can-four-farms-share-one-mapping-aircraft)
+with fixed prices. The bars now show annualized totals for all four farms.
+Select **Replay scene** for three four-second steps or choose a step by hand.
+
+1. **Map accepted** includes one repeat. Ask which option requires less
+   cash in the first season, even though the shared list-price X500 saves
+   $34.90 per season over four seasons.
+2. **Map rejected** leaves 10 ha outstanding. Ask why the X500 bar disappears.
+3. **Extra visit** recovers those 10 ha. Ask how a $42 trip each season
+   changes the choice between the list-price X500 and a service.
+
+Only the list-price X500 changes. The other bids assume complete coverage.
+**Try prices** returns to the previous editable comparison. **Restart tour**
+restores the original 10 ha scene and default prices.
+
 For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review the
 numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.
 The presentation does not read participant responses, connect to hardware or store answers.

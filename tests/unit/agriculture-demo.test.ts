@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, duration, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -119,4 +119,19 @@ test('partner debrief separates uncertain answers from mistakes and keeps local 
   expect(exported.rows[6]).toMatchObject({ scene: 'Dry run', answer: 'Unsure', result: 'Unsure' })
   expect(exported.rows[7].result).toBe('Discuss')
   expect(() => partnerReview(Array(8).fill(-1))).toThrow()
+})
+
+test('the sharing forecast changes one bid and withholds its comparison until coverage recovers', () => {
+  const [first, missed, returned] = farmForecasts
+  expect(first!.tiles.map(row => row.label)).toEqual([
+    'Shared S500   $792.34', 'Shared X500, list   $797.10', 'Shared X500, dealer   $857.10',
+    'Four X500s   $2111.39', 'Service   $832.00',
+  ])
+  for (const stage of [missed!, returned!])
+    expect(stage.tiles.filter((_, i) => i !== 1)).toEqual(first!.tiles.filter((_, i) => i !== 1))
+  expect(missed!.tiles[1]).toMatchObject({ w: 0, label: 'Shared X500, list   Incomplete' })
+  expect(missed!.action).not.toContain('$')
+  expect(returned!.tiles[1]!.label).toContain('$839.10')
+  expect(returned!.tiles[1]!.w).toBeGreaterThan(returned!.tiles[4]!.w)
+  expect(first!.tiles[1]!.w).toBeLessThan(first!.tiles[4]!.w)
 })

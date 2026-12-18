@@ -115,6 +115,7 @@ export async function seedFarmDemo() {
       runs: [shutdownRecording('Dry run', dry), shutdownRecording('Metered water', metered), shutdownRecording('Failed shutoff', fault)],
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
     ledger,
+    sharedLedger: read('farming-shared-costs.csv'),
   }
 }
 

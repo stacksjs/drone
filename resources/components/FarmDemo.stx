@@ -1,5 +1,5 @@
 <script client>
-import { advanceDemo, chapters, compareQuotes, duration, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
@@ -35,7 +35,13 @@ const equipment = state(defaultPrices[0]!)
 const common = state(defaultPrices[1]!)
 const contractor = state(defaultPrices[2]!)
 const quotes = derived(() => compareQuotes(equipment(), common(), contractor()))
-const comparison = derived(() => quotes()?.find(s => s.hectares === workload()))
+const sharing = state(false)
+const forecast = derived(() => sharing() ? Math.min(2, Math.floor(player().tick * 3 / duration)) : -1)
+const comparison = derived(() => farmForecasts[forecast()] ?? quotes()?.find(s => s.hectares === workload()))
+function selectForecast(index: number) {
+  sharing.set(index >= 0)
+  player.set({ ...startDemo(chapters.length - 1, false), tick: Math.max(0, index) * duration / 3 })
+}
 const chapter = derived(() => costScene() ? comparison() ?? {
   tab: 'Costs', title: 'Does ownership pay off?', metric: 'Check your prices', tiles: [],
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
@@ -51,6 +57,7 @@ function selectWorkload(hectares: number) {
   workload.set(hectares)
 }
 function restartTour() {
+  sharing.set(false)
   resetPrices()
   workload.set(10)
   player.set(startDemo(0, true, true))
@@ -158,7 +165,19 @@ useInterval(() => {
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">
         <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
-        <div :if="costScene()" class="flex flex-col gap-2">
+        <div :if="costScene()" class="flex flex-wrap gap-2" role="group" aria-label="Cost comparison">
+          <button type="button" id="custom-costs" :aria-pressed="forecast() < 0" @click="selectForecast(-1)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Try prices</button>
+          <button type="button" id="shared-costs" :aria-pressed="forecast() >= 0" @click="selectForecast(0)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Four farms</button>
+        </div>
+        <div :if="costScene() && forecast() >= 0" class="flex flex-col gap-2">
+          <span class="font-medium text-sm">What happens at the fourth farm?</span>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Fourth farm outcome">
+            <button type="button" id="planned-costs" :aria-pressed="forecast() === 0" @click="selectForecast(0)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map accepted</button>
+            <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map rejected</button>
+            <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Extra visit</button>
+          </div>
+        </div>
+        <div :if="costScene() && forecast() < 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">Mapped hectares per season</span>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Mapped hectares per season">
             <button :for="scenario in seasons" type="button" :aria-pressed="workload() === scenario.hectares" @click="selectWorkload(scenario.hectares)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">{{ scenario.hectares }} ha</button>

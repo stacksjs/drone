@@ -50,3 +50,16 @@ export function priceSeasons(equipment: string, common: string, contractor: stri
     }
   })
 }
+
+// Only the shared X500 at list price changes. The other bids stay fixed.
+export function sharingReport(stage: 'planned' | 'missed' | 'returned') {
+  if (stage === 'planned') return calculateFarmCosts(seed.sharedLedger)
+  const lines = seed.sharedLedger.trimEnd().split(/\r?\n/)
+  const index = lines.findIndex(line => line.startsWith('shared-x500-repeat,'))
+  const trip = lines[index]?.split(',')
+  if (!trip || trip[1] !== 'shared-x500' || trip[2] !== 'farm-4' || trip[3] !== 'accepted')
+    throw new Error('Expected a successful fourth-farm repeat')
+  lines[index] = [...trip.slice(0, 3), 'rejected', ...trip.slice(4)].join(',')
+  if (stage === 'returned') lines.push(['last', ...trip.slice(1)].join(','))
+  return calculateFarmCosts(lines.join('\n') + '\n')
+}

@@ -1,4 +1,4 @@
-import { defaultPrices, priceSeasons } from './demo-costs'
+import { defaultPrices, priceSeasons, sharingReport } from './demo-costs'
 import seed from './demo-seed.json'
 
 const green = '#92d5a7', yellow = '#ffd178', grey = '#aec0bf', dark = '#387668', blue = '#8fd6f4'
@@ -148,3 +148,41 @@ export function waterFrames(index: number) {
     }
   })
 }
+
+const bids: Record<string, string> = {
+  'shared-s500': 'Shared S500',
+  'shared-x500': 'Shared X500, list',
+  'dealer-x500': 'Shared X500, dealer',
+  independent: 'Four X500s',
+  service: 'Service',
+}
+
+export const farmForecasts = (['planned', 'missed', 'returned'] as const).map((stage) => {
+  const report = sharingReport(stage)
+  const shared = report.results.find(row => row.name === 'shared-x500')!
+  const service = report.results.find(row => row.name === 'service')!
+  const limit = report.purchaseLimits.find(row => row.fleet === shared.name)
+  const delta = shared.seasonalCents - service.seasonalCents
+  const max = Math.max(...report.results.map(row => row.seasonalCents))
+  return {
+    tab: 'Costs', title: 'Can four farms share one drone?',
+    metric: limit
+      ? 'Shared X500 costs ' + money(Math.abs(delta)) + (delta < 0 ? ' less' : ' more') + ' per season than service'
+      : 'Only ' + shared.accepted / 10000 + ' of ' + report.requested / 10000 + ' ha accepted',
+    detail: stage === 'missed'
+      ? 'The fourth farm rejected the repeat map. Travel and labour still count. Compare prices again when all four farms have usable maps.'
+      : (stage === 'planned' ? 'One repeat visit is included.' : 'Another hour, travel and supplies add $42 each season.')
+        + ' With the list-price X500, the first season costs ' + money(shared.firstSeasonCents) + ' versus ' + money(service.firstSeasonCents) + ' for service.',
+    action: limit
+      ? 'To match service over four seasons, spend at most ' + money(limit.seasonalMaxEachCents!) + ' on the complete shared X500. Check delivery costs and local quotes.'
+      : 'Ask what went wrong on farm four. Can the crew return before the mapping window closes?',
+    legend: 'Forecast in USD per season across 40 ha. Equipment costs spread over four seasons.',
+    savings: 'Each farm needs one 10 ha map. Only the list-price X500 changes. Service includes repeats.',
+    tiles: report.results.map((row, i) => {
+      const complete = row.accepted === report.requested
+      return tile(30, 44 + i * 68, complete ? 540 * row.seasonalCents / max : 0, 29,
+        row === shared ? yellow : row === service ? green : grey,
+        bids[row.name] + '   ' + (complete ? money(row.seasonalCents) : 'Incomplete'))
+    }),
+  }
+})

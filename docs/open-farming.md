@@ -611,7 +611,9 @@ Run `./buddy farming:costs examples/farming-shared-costs.csv` or use
 `./drone` in the installed Pi package. This editable [forecast](../examples/farming-shared-costs.csv)
 assumes four nearby farms each need one 10 ha map per season. Check that
 one operator can cover all four within the required weather and crop windows
-before comparing costs. The partner tour uses a separate synthetic example.
+before comparing costs. In the partner tour, select **Costs**, **Four farms**
+and **Replay scene** for this forecast. **Try prices** uses a separate
+synthetic example.
 
 | Option for all 40 ha | First season | Annualized over four seasons | Per ha |
 | --- | ---: | ---: | ---: |
