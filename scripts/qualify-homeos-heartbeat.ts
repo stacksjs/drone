@@ -4,7 +4,8 @@ import { once } from 'node:events'
 import { closeSync, existsSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
+import { readMissionFile } from '../resources/functions/drone/missions/files'
+import { decodeDatagram, encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSerialStream } from '../resources/functions/drone/drivers/serial-stream'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
@@ -32,7 +33,7 @@ const cases = [
   [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
 ] as const
 
-async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
+async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -52,8 +53,19 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(208)
+  const memory = Buffer.alloc(256)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
+  // Read only after termination. Every tick since first full coverage
+  // belongs to a fresh interval, recovered gap or terminal gap.
+  function coverage() {
+    const first = field(208), fresh = field(216), recovered = field(248)
+    const gaps = field(224), longest = field(232), terminal = field(144) - field(240)
+    assert(first > 0 && fresh > 0 && field(240) >= first && terminal >= 0)
+    assert.equal(fresh + recovered + terminal, field(144) - first)
+    assert(longest <= recovered && recovered <= longest * gaps)
+    const ms = (ticks: number) => 1000 * ticks / hz
+    return { gaps, freshMs: ms(fresh), longestMs: ms(longest), recoveredMs: ms(recovered), terminalMs: ms(terminal) }
+  }
   function checkMonitor() {
     const state = field(0), missing = state === 2 ? 7 ^ field(136) : 7
     const percent = missing === 0 ? field(56) : 255
@@ -142,6 +154,71 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'sih') {
+      // Private simulator recording. Preserve packet order, unknown traffic
+      // and interarrival times. Never open a network or physical serial port.
+      const data = await readMissionFile(process.argv[3]!, { maxBytes: 1048576 })
+      const packets: unknown = JSON.parse(data)
+      assert(Array.isArray(packets) && packets.length > 0 && packets.length <= 12000)
+      let supported = 0
+      const replay = packets.map((row) => {
+        assert(Array.isArray(row) && row.length === 2)
+        const [at, encoded] = row
+        assert(typeof at === 'number' && at >= now && at <= 30000 && typeof encoded === 'string')
+        now = at
+        const packet = Buffer.from(encoded, 'base64')
+        assert.equal(packet.toString('base64'), encoded)
+        assert(packet.length >= 13 && packet[0] === 253 && packet[2] === 0 && packet.length === packet[1]! + 12)
+        if ([0, 1, 32].includes(packet.readUIntLE(7, 3))) {
+          assert.equal(decodeDatagram(packet).length, 1)
+          supported++
+        }
+        assert(stream.push(packet))
+        bytes += packet.length
+        return { at, packet }
+      })
+      const sample = stream.read()!
+      stream.close()
+      const reference = stream.report()
+      const firstComplete = reference.jointFreshness.firstFreshMs, lastHeartbeat = reference.heartbeat.lastMs
+      assert(firstComplete !== null && lastHeartbeat !== null && lastHeartbeat > firstComplete)
+      const counts = stream.counters()
+      assert(counts.positions && counts.heartbeats && counts.batteries)
+      const started = performance.now()
+      let maxLateMs = 0, queued = 0, nextCheck = 0, peakPending = 0
+      for (const { at, packet } of replay) {
+        const delay = started + at - performance.now()
+        if (delay >= 1) await Bun.sleep(Math.floor(delay))
+        maxLateMs = Math.max(maxLateMs, performance.now() - started - at)
+        if (at >= nextCheck) {
+          assert(fd !== undefined && readSync(fd, memory, 0, memory.length, 0x1000000) === memory.length)
+          peakPending = Math.max(peakPending, queued - field(8))
+          assert(field(0) <= 2, JSON.stringify({ at, maxLateMs, peakPending, queued, ...input(), state: field(0) }))
+          nextCheck = at + 50
+        }
+        if (!child.stdin.write(packet)) await once(child.stdin, 'drain', { signal: AbortSignal.timeout(1500) })
+        queued += packet.length
+      }
+      await wait('mixed simulator traffic', () => field(8) === bytes || field(0) > 2)
+      assert.equal(field(0), 2)
+      assert.deepEqual(input(), { ...reference.input, decodedFrames: supported })
+      assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
+      assert.equal(field(80), counts.lastFix)
+      assert.equal(memory.readInt8(56), sample.batteryPercent)
+      const { position: p, velocity: v } = sample
+      assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
+        [p.north, p.east, p.down, v.north, v.east, v.down])
+      await wait('mixed simulator loss', () => field(0) === 3)
+      checkMonitor()
+      assert.equal(field(136), 0)
+      assert.equal(field(128), 0)
+      const recordedSpanMs = lastHeartbeat - firstComplete
+      assert(field(16) > field(208))
+      const guestSpanMs = 1000 * (field(16) - field(208)) / hz
+      console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts,
+        recordedSpanMs, guestSpanMs, ...coverage() })
+      return
+    }
     if (mode === 'recover-v1' || mode === 'recover-v2') {
       const encode = mode === 'recover-v1' ? encodeFrame : encodeFrameV2
       await send(encode(0, payload, 10, 1, 1))
@@ -169,6 +246,7 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
       child.stdin.write(batch)
       assert.equal(stream.push(batch), false)
       await wait('recovered profile change', () => field(0) === 4 && field(8) === bytes)
+      assert(memory.subarray(208).every(byte => byte === 0), 'No full sample before termination')
       assert.deepEqual(input(), stream.report().input)
       assert.equal(field(16), last)
       assert.equal(field(32), 2)
@@ -294,6 +372,7 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
     await send(firstFix.subarray(0, 13))
     await send(firstFix.subarray(13))
     const fixAt = field(88)
+    assert.equal(field(208), fixAt)
     assert(fixAt > field(64))
     await send(position(0xfffffff0, 17, [99]))
     await send(position(0xffffffef, 18, [99]))
@@ -342,7 +421,12 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
       assert.equal(field(136), 7)
       await send(battery(-1, 35))
       assert.equal(field(136), 5)
+      const missingAt = field(240), previousLoss = field(248)
+      assert.equal(missingAt, field(64))
+      assert.equal(field(224), 2)
       await send(battery(0, 36))
+      assert.equal(field(240), 0)
+      assert.equal(field(248) - previousLoss, field(64) - missingAt)
       await send(encodeFrameV2(0, payload, 37, 1, 1))
       await send(position(18, 38, vector))
       await Bun.sleep(500)
@@ -353,7 +437,10 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
       checkMonitor()
       assert.equal(field(136), 0)
       assert.equal(field(128), 0)
-      console.log({ mode, hz, ages })
+      const summary = coverage()
+      assert.equal(summary.gaps, 3)
+      assert(summary.longestMs > 0 && summary.terminalMs > 400)
+      console.log({ mode, hz, ages, ...summary })
       return
     }
     if (mode === 'silence') {
@@ -369,7 +456,11 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
       now += elapsed
       assert.equal(stream.read(), undefined)
       assert.deepEqual(input(), stream.report().input)
-      console.log({ mode, hz, bytes, ...stream.counters(), elapsed })
+      const summary = coverage()
+      assert.equal(summary.gaps, 0)
+      assert.equal(summary.recoveredMs, 0)
+      assert(summary.terminalMs > 400)
+      console.log({ mode, hz, bytes, ...stream.counters(), elapsed, ...summary })
     }
     else {
       const wrong = payload.slice()
@@ -384,6 +475,8 @@ async function probe(elf: string, mode: 'abi' | 'silence' | 'identity' | 'partia
       assert.equal(field(16), last)
       assert.equal(field(32), 3)
       assert.equal(field(128), 0)
+      assert.equal(coverage().terminalMs, 0)
+      assert.equal(field(224), 0)
       console.log({ mode, accepted })
     }
   }
@@ -398,6 +491,9 @@ try {
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app)
+  if (process.argv[3]) {
+    for (const hz of [54000000, 62500000]) await probe(elf, 'sih', hz)
+  }
   await probe(elf, 'recover-v1', 62500000)
   await probe(elf, 'recover-v2', 62500000)
   await probe(elf, 'invalid-clock', 999)

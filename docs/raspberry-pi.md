@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision b4dd368](https://github.com/home-lang/home-os/commit/b4dd368493188338a0fd589223d90897873da3f8)
+[HomeOS revision 7fb35fb](https://github.com/home-lang/home-os/commit/7fb35fb6df17884bd115741d44e7d4f01ba68f06)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -227,6 +227,45 @@ stops, the guest must clear freshness and the oldest receipt on expiry.
 The test checks aggregate counts, final values, input diagnostics and
 loss handling. Host scheduling and QEMU buffering affect arrival times.
 This does not measure sustained capacity or guarantee uninterrupted freshness.
+
+### Replay mixed simulator traffic on HomeOS
+
+Optionally append a private disarmed PX4 simulator capture to the command above.
+Supply a JSON array of pairs containing elapsed milliseconds from capture
+start and one base64 unsigned MAVLink 2 packet. Keep the entire stream
+in receipt order, including unrelated messages. Limits are 1 MiB, 12,000
+packets and 30 seconds. Use an uninterrupted reference session with full
+coverage followed by another heartbeat. Keep files and diagnostics private.
+
+The host checks the recording with Drone's serial reader and separately
+paces both emulated UART runs. The input check counts only the three types
+HomeOS decodes. Accepted counts, final battery, position boot time and all
+six vector components must agree. No guest bytes may be transmitted.
+The peak pending byte count samples the backlog about every 50 ms of
+traffic and can miss shorter bursts.
+
+After termination, offsets 208 through 248 give first full coverage tick,
+closed fresh ticks, recovered gap count, longest recovered gap ticks,
+open gap start and total recovered gap ticks. The three durations (fresh,
+recovered, terminal) must account for every guest tick after startup.
+The terminal interval ends at heartbeat expiry, which may be later than
+the end of the original recording. These are observed mask transitions.
+
+One paired replay of 8,780 packets from disarmed PX4 1.18.0 SIH gave
+20 heartbeats, 100 battery readings, 600 positions and 19 recovered gaps
+at both frequencies. First complete sample to last heartbeat spanned
+22.748 s in the source, 22.748 s at 62.5 MHz and 23.404 s at 54 MHz.
+[QEMU 10.2.2](https://github.com/qemu/qemu/blob/v10.2.2/target/arm/cpu.c#L1252-L1274)
+uses an integer nanosecond tick period. At 54 MHz this is 18 ns,
+so one nominal guest second spans 972 ms of virtual time. Keep the
+declared clock and deadlines unchanged. An earlier run expired after
+12 heartbeats. Its cause remains unresolved. Completed replays do not
+establish reliable delivery.
+
+The source carried 521,577 bytes in 25.502 s. At 8N1 that would require
+about 205 kbit/s on average on a physical UART, beyond 115200 baud.
+The virtual pipe does not enforce that wire budget. Measure the actual
+controller stream and transport independently, including USB behavior.
 
 A separate boot tests the native Home monitor with 15 sets of scalar
 arguments. These include unknown links, invalid clocks, future receipts,
