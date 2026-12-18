@@ -258,7 +258,11 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     }, true)
     await withReceiver(async ({ stop, sample, exit }) => {
       stop()
-      expect(await sample()).toMatchObject({ reason: 'stopped', settingsRestored: true, heartbeat: { count: 0 }, input: { bytes: 0, decodedFrames: 0 } })
+      const report = await sample()
+      expect(report).toMatchObject({
+        reason: 'stopped', settingsRestored: true, heartbeat: { count: 0 }, input: { bytes: 0, decodedFrames: 0 },
+        missingMs: { startup: { all: report.durationMs }, afterFirstFresh: { all: 0 } },
+      })
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
     await withReceiver(async ({ sample, exit }) => {
@@ -269,6 +273,8 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await sample()).toMatchObject({
         reason: 'heartbeat-expired', settingsRestored: true, positionHealthy: false, physicalCommands: false,
         heartbeat: { count: 1 }, skipped: { sameHeartbeatSequence: 1 }, localPositionNed: { count: 2 },
+        jointFreshness: { firstFreshMs: null, freshMs: 0 },
+        missingMs: { startup: { battery: expect.any(Number) }, afterFirstFresh: { battery: 0, all: 0 } },
         sysStatus: { count: 2 }, knownBattery: { count: 0, meanHz: null }, unknownBatteryCount: 2,
       })
       expect(await exit()).toMatchObject({ code: 1, signal: null })
@@ -312,6 +318,10 @@ test('joint receipt coverage measures startup, expiry, recovery, unknown battery
   now += 500
   stream.close()
   now += 1000
+  expect(stream.report().missingMs).toEqual({
+    startup: { heartbeat: 0, battery: 0, heartbeatAndBattery: 0, position: 0, heartbeatAndPosition: 0, batteryAndPosition: 100, all: 0 },
+    afterFirstFresh: { heartbeat: 250, battery: 300, heartbeatAndBattery: 0, position: 350, heartbeatAndPosition: 0, batteryAndPosition: 0, all: 0 },
+  })
   // Fresh from 100 to 1000, 1250 to 1450 and 1750 to position expiry at 1900.
   expect(stream.report().jointFreshness).toEqual({ windowMs: 1000, firstFreshMs: 100, freshMs: 1250, recoveredGaps: 2, longestRecoveredGapMs: 300, terminalGapMs: 350 })
 })
@@ -338,4 +348,61 @@ test('a batch at the freshness boundary extends coverage without a gap', () => {
   expect(stream.report().jointFreshness).toEqual({
     windowMs: 1000, firstFreshMs: 0, freshMs: 3000, recoveredGaps: 0, longestRecoveredGapMs: 0, terminalGapMs: 0,
   })
+})
+
+test('serial summary splits one silent interval at every expiry, with no overlap or mutable counters', () => {
+  let now = 8000
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  now += 20
+  stream.push(heartbeat(12, 1))
+  now += 40
+  stream.push(battery(90, 2))
+  now += 60
+  stream.push(position(1, 1, 3))
+  now += 1150
+  stream.close()
+  const report = stream.report()
+  expect(report.missingMs.startup).toEqual({
+    heartbeat: 0, battery: 0, heartbeatAndBattery: 0, position: 60,
+    heartbeatAndPosition: 0, batteryAndPosition: 40, all: 20,
+  })
+  expect(report.missingMs.afterFirstFresh).toEqual({
+    heartbeat: 40, battery: 0, heartbeatAndBattery: 60, position: 0,
+    heartbeatAndPosition: 0, batteryAndPosition: 0, all: 150,
+  })
+  expect(report.jointFreshness).toMatchObject({ firstFreshMs: 120, freshMs: 900, terminalGapMs: 250 })
+  report.missingMs.afterFirstFresh.all = 0
+  expect(stream.report().missingMs.afterFirstFresh.all).toBe(150)
+})
+
+test('serial startup can last the whole session, including equal expiries and a missing battery', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'ardupilot', now: () => now })
+  stream.push(Buffer.concat([heartbeat(3, 1), position(1, 1, 2), battery(-1, 3)]))
+  now = 1000
+  stream.push(battery(0, 4))
+  now = 1501
+  expect(stream.active()).toBeFalse()
+  const report = stream.report()
+  expect(report.missingMs.startup).toMatchObject({ battery: 1000, heartbeatAndPosition: 501 })
+  expect(Object.values(report.missingMs.afterFirstFresh).every(ms => ms === 0)).toBeTrue()
+  expect(report.jointFreshness.firstFreshMs).toBeNull()
+})
+
+test('unknown battery cancels freshness, invalid replacement and repeated position cannot restore it', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  stream.push(Buffer.concat([heartbeat(12, 1), position(1, 1, 2), battery(90, 3)]))
+  now = 900.25
+  stream.push(Buffer.concat([heartbeat(12, 4), battery(-1, 5), battery(101, 6), position(1, 1, 7)]))
+  now = 1200
+  stream.push(battery(0, 8))
+  now = 1300
+  stream.push(position(2, 1, 9))
+  now = 1400
+  stream.close()
+  const report = stream.report()
+  expect(report.missingMs.afterFirstFresh).toMatchObject({ battery: 99.75, batteryAndPosition: 200, position: 100 })
+  expect(report.jointFreshness).toMatchObject({ freshMs: 1000.25, recoveredGaps: 1, longestRecoveredGapMs: 399.75 })
+  expect(report.skipped).toMatchObject({ repeatedBootTime: 1, invalidBattery: 1 })
 })

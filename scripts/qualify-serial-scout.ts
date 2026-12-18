@@ -102,6 +102,12 @@ export async function qualifySerialScout(installed: string, root: string) {
         assert(stream.meanHz > 0 && stream.maxGapMs > 0 && stream.maxGapMs <= defaultLimits.maxTelemetryAgeMs)
         assert(stream.finalAgeMs <= defaultLimits.maxTelemetryAgeMs)
       }
+      // Every stream remained within the window after the initial batch.
+      const { startup, afterFirstFresh } = telemetry.missingMs
+      assert.deepEqual(Object.values(afterFirstFresh), [0, 0, 0, 0, 0, 0, 0])
+      const startupMs = Object.values<number>(startup).reduce((total, ms) => total + ms, 0)
+      assert(Math.abs(startupMs - telemetry.jointFreshness.firstFreshMs) < 1e-6)
+      assert(Math.abs(startupMs + telemetry.jointFreshness.freshMs - telemetry.durationMs) < 1e-6)
       const review = spawnSync(executable, ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
         '--series', 'examples/survey-series.json', '--sitl-timing', 'docs/arducopter-sitl-crosshatch.json',
         '--bench', series, '--bench-sha256', capture.manifestSha256], { cwd: installed, encoding: 'utf8', timeout: 60000 })

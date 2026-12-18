@@ -476,12 +476,30 @@ local read times and includes silence through termination.
   Without any coverage both this and `firstFreshMs` are null. Skip ratios
   with a missing or zero denominator.
 
+### Which readings were missing?
+
+In the serial summary, `missingMs.startup` counts time before the first
+positive interval with all three readings fresh. If that never happens,
+startup covers the entire session. `missingMs.afterFirstFresh` counts the
+later gaps, including silence before the receiver stops.
+
+Each millisecond of missing coverage belongs to one group per phase.
+For example, `heartbeat` means only the heartbeat was unavailable.
+`heartbeatAndBattery` means position was still fresh. The remaining groups
+are `battery`, `position`, `heartbeatAndPosition`, `batteryAndPosition` and
+`all`. A reading can be unseen, expired or, for battery, explicitly unknown.
+A single gap can move through several groups as readings expire. Sum both
+phases and add `jointFreshness.freshMs` to recover `durationMs` up to
+floating-point rounding. No coordinates or battery percentages are retained.
+
 For example, a disarmed PX4 1.18.0 SIH capture replayed with its original
 loopback receipt times had 20 heartbeats, 100 known battery reports and 600
 positions accepted over 25.502 s. Coverage began at 1.580 s and lasted a
 total of 19.976 s (78.3% overall, 83.5% after startup). There were 19
 recovered gaps up to 239 ms and a final 174 ms gap. The longest heartbeat
-interval was 1,239 ms, below the 1,500 ms session timeout. Check the timing
+interval was 1,239 ms, below the 1,500 ms session timeout. All 3,947 ms
+of missing coverage after startup were in the heartbeat-only group. A
+healthy-looking position rate cannot compensate for that gap. Check the timing
 again on the actual USB link. These figures cannot establish sensor accuracy,
 physical link quality or flight readiness.
 

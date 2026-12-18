@@ -9,6 +9,19 @@ import { defaultLimits } from '../safety'
 
 type End = 'heartbeat-expired' | 'stopped' | 'transport-ended' | 'profile-changed' | 'protocol-fault'
 
+function missingDurations() {
+  return {
+    heartbeat: 0, battery: 0, heartbeatAndBattery: 0, position: 0,
+    heartbeatAndPosition: 0, batteryAndPosition: 0, all: 0,
+  }
+}
+
+// Bits identify missing readings: heartbeat 1, known battery 2, local position 4.
+const missingKeys = [
+  null, 'heartbeat', 'battery', 'heartbeatAndBattery', 'position',
+  'heartbeatAndPosition', 'batteryAndPosition', 'all',
+] as const
+
 function arrivals() {
   let count = 0, firstMs: number | null = null, lastMs: number | null = null, maxGapMs: number | null = null
   return {
@@ -47,20 +60,37 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   let recoveredGaps = 0, longestRecoveredGapMs = 0
   let firstFreshMs: number | null = null, batteryKnown = false
 
-  // Account for the previous state before replacing any receipts from this read.
+  const startup = missingDurations(), afterFirstFresh = missingDurations()
+
+  // A read can straddle up to three expirations. Split at each one before
+  // replacing receipts, including when silence lasts until close.
   function accountUntil(endMs: number) {
-    const expiry = Math.min(heartbeat.last, position.last, battery.last) + windowMs
-    const until = Math.min(endMs, expiry)
-    if (batteryKnown && until > accountedMs) {
-      if (firstFreshMs !== null && accountedMs > lastFreshEndMs) {
-        recoveredGaps++
-        longestRecoveredGapMs = Math.max(longestRecoveredGapMs, accountedMs - lastFreshEndMs)
+    const h = heartbeat.last + windowMs, p = position.last + windowMs
+    const b = batteryKnown ? battery.last + windowMs : -Infinity
+    while (accountedMs < endMs) {
+      let until = endMs, missing = 0
+      if (h > accountedMs) until = Math.min(until, h)
+      else missing |= 1
+      if (b > accountedMs) until = Math.min(until, b)
+      else missing |= 2
+      if (p > accountedMs) until = Math.min(until, p)
+      else missing |= 4
+      const key = missingKeys[missing]
+      if (key) {
+        const durations = firstFreshMs === null ? startup : afterFirstFresh
+        durations[key] += until - accountedMs
       }
-      firstFreshMs ??= accountedMs
-      freshMs += until - accountedMs
-      lastFreshEndMs = until
+      else {
+        if (firstFreshMs !== null && accountedMs > lastFreshEndMs) {
+          recoveredGaps++
+          longestRecoveredGapMs = Math.max(longestRecoveredGapMs, accountedMs - lastFreshEndMs)
+        }
+        firstFreshMs ??= accountedMs
+        freshMs += until - accountedMs
+        lastFreshEndMs = until
+      }
+      accountedMs = until
     }
-    accountedMs = endMs
   }
 
   const input = {
@@ -163,6 +193,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           windowMs, firstFreshMs, freshMs, recoveredGaps, longestRecoveredGapMs,
           terminalGapMs: firstFreshMs === null ? null : durationMs - lastFreshEndMs,
         },
+        missingMs: { startup: { ...startup }, afterFirstFresh: { ...afterFirstFresh } },
         input: { ...input },
         heartbeat: heartbeat.report(durationMs), sysStatus: battery.report(durationMs), localPositionNed: position.report(durationMs),
         knownBattery: knownBattery.report(durationMs), unknownBatteryCount: battery.count - knownBattery.count, skipped: { ...skipped },
