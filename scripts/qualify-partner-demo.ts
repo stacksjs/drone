@@ -137,6 +137,25 @@ async function checkWater(mobile: boolean) {
   await see('#toggle', 'Play scene')
   await see('#metric', chapters[6]!.metric)
 }
+async function checkAlignment() {
+  const before = await label('#toggle')
+  await press('#alignment')
+  await see('#horizontal-error', '7.35 cm')
+  await see('#elevation-error', '10.75 cm')
+  await see('#reveal-errors', 'Reveal individual errors')
+  await press('#reveal-errors')
+  await see('#error-count', '2 errors over 10 cm')
+  await see('[data-error-row] strong', '10.04 cm · Above limit')
+  await see('[data-error-row]:last-of-type strong', '13.78 cm · Above limit')
+  await press('#second-model')
+  await see('#horizontal-error', '7.42 cm')
+  await see('#elevation-error', '11.06 cm')
+  await see('[data-error-row] strong', '10.11 cm · Above limit')
+  await see('[data-error-row]:last-of-type strong', '14.35 cm · Above limit')
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await press('#back-alignment')
+  await see('#toggle', before)
+}
 async function goOffline() {
   await cdp.send('Network.enable', {})
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -147,6 +166,7 @@ try {
   await see('#toggle', 'Play tour')
   if (site.protocol !== 'file:') await goOffline()
   await checkDiscussion()
+  await checkAlignment()
   await press('#flights')
   await see('#battery', '48%')
   assert((await label('main')).includes('527 of 528 metres'))
@@ -229,6 +249,7 @@ try {
   await checkPests()
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
   await checkDiscussion()
+  await checkAlignment()
   await press('#flights')
   await see('#battery', '48%')
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -259,6 +280,6 @@ try {
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.deepEqual(cdp.errors, [])
-  console.log('Eight offline farm scenes, partner answers and download, PX4, pest and water playback, pause, loop and full mobile tour verified.')
+  console.log('Eight offline farm scenes, partner answers and download, survey checks, PX4, pest and water playback, pause, loop and full mobile tour verified.')
 }
 finally { await close() }

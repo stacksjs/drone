@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
 import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
@@ -134,4 +135,16 @@ test('the sharing forecast changes one bid and withholds its comparison until co
   expect(returned!.tiles[1]!.label).toContain('$839.10')
   expect(returned!.tiles[1]!.w).toBeGreaterThan(returned!.tiles[4]!.w)
   expect(first!.tiles[1]!.w).toBeLessThan(first!.tiles[4]!.w)
+})
+
+test('both survey runs reveal a local horizontal miss despite a low horizontal RMSE', () => {
+  for (const index of [0, 1]) {
+    const result = alignmentReview(index)
+    expect(result.horizontal).toBe(index ? '7.42 cm' : '7.35 cm')
+    expect(result.vertical).toBe(index ? '11.06 cm' : '10.75 cm')
+    expect(result.rows.map(row => row.exceeded)).toEqual([true, false, false, true])
+    expect(result.rows.filter(row => row.width > 50).map(row => row.label)).toEqual(['Target 3 · Horizontal', 'Target 4 · Elevation'])
+    expect(result.rows.every(row => row.width >= 0 && row.width <= 100)).toBe(true)
+    expect(result.misses).toBe(2)
+  }
 })

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { checkFieldTargets } from '../resources/functions/drone/mapping/field-checks'
+import { checkFieldTargets, checkHeldOutTargets } from '../resources/functions/drone/mapping/field-checks'
 import { measurePhotoMarks, photoModel } from '../resources/functions/drone/mapping/photo-marks'
 import type { SurveyTarget } from '../resources/functions/drone/mapping/field-checks'
 import type { SensorVector } from '../resources/functions/drone/sensors/types'
@@ -77,6 +77,10 @@ for (const row of table('latlon-easting_northing.csv', '6011ccab0b98e719c3cc0bc7
   targets.push({ id, model, reference })
 }
 assert.equal(targets.length, 5)
+const isReserved = (t: SurveyTarget) => t.id === '3' || t.id === '4'
+const split = checkHeldOutTargets(targets.filter(t => !isReserved(t)), targets.filter(isReserved))
+const offsets = split.checks.residuals.map(({ id, horizontalM, upM }) => ({ id, horizontalM, upM }))
+writeFileSync(join(cwd, 'offsets.json'), JSON.stringify(offsets, null, 2) + '\n', { flag: 'wx' })
 const report = {
   evidence: 'published-image-marks', revision, imagesSha256, version, registered: photos.poses.size,
   controlsPerFold: 4, checkLocations: targets.length, independentFarmValidation: false, markErrors,

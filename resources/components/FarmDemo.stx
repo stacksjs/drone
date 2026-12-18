@@ -1,5 +1,6 @@
 <script client>
 import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
@@ -71,6 +72,16 @@ function toggle() {
 useInterval(() => {
   if (player().playing) player.set(advanceDemo(player(), speed(), loop()))
 }, 100, { whileVisible: true })
+const checking = state(false)
+const runIndex = state(0)
+const expanded = state(false)
+const alignment = derived(() => alignmentReview(runIndex()))
+function showAlignment() {
+  player.set({ ...player(), playing: false })
+  runIndex.set(0)
+  expanded.set(false)
+  checking.set(true)
+}
 const reviewing = state(false)
 const flight = state(0)
 const step = state(500)
@@ -129,9 +140,9 @@ useInterval(() => {
 <template>
   <header id="farm-start" class="flex flex-wrap gap-3 items-center justify-between pb-5 border-b border-stone-300">
     <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
-    <span class="font-medium text-sm">Synthetic examples · No physical flight or discharge</span>
+    <span class="font-medium text-sm">{{ checking() ? 'Recorded results · No live flight' : 'Synthetic examples · No physical flight or discharge' }}</span>
   </header>
-  <div :if="!reviewing() && !comparing() && !discussing()">
+  <div :if="!checking() && !reviewing() && !comparing() && !discussing()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
       <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="player.set(startDemo(item.index, false))" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
@@ -192,6 +203,7 @@ useInterval(() => {
           </fieldset>
         </div>
         <a href="#farm-start" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay two simulated flights</a>
+        <a href="#farm-start" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Check real survey errors</a>
         <a href="#farm-start" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Compare three simulated shutoffs</a>
         <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
         <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
@@ -226,6 +238,42 @@ useInterval(() => {
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
     <a href="#farm-start" id="reset-discussion" @click="resetDiscussion()" class="inline-block py-4 font-semibold underline">Clear answers and start over</a>
+  </section>
+  <section :if="checking()" aria-label="Photo alignment review">
+    <a id="back-alignment" href="#farm-start" @click="checking.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>
+    <p class="font-bold text-emerald-800 text-xs tracking-widest uppercase">Helenenschacht · Real photo benchmark</p>
+    <h2 class="mt-2 font-semibold text-3xl tracking-tight sm:text-5xl">Can we trust every point?</h2>
+    <p class="mt-3 leading-relaxed">We processed the same 35 forest road photos twice. Three surveyed targets aligned each model. We kept two more aside to test it.</p>
+    <div class="flex flex-wrap gap-2 my-5" role="group" aria-label="Choose a reconstruction">
+      <button id="first-model" type="button" :aria-pressed="runIndex() === 0" @click="runIndex.set(0)" class="px-4 py-3 font-semibold aria-pressed:text-white bg-white aria-pressed:bg-emerald-900 rounded-lg">Run 1</button>
+      <button id="second-model" type="button" :aria-pressed="runIndex() === 1" @click="runIndex.set(1)" class="px-4 py-3 font-semibold aria-pressed:text-white bg-white aria-pressed:bg-emerald-900 rounded-lg">Run 2</button>
+    </div>
+    <div class="grid gap-5 lg:grid-cols-2">
+      <article class="p-5 bg-white rounded-xl">
+        <h3 class="font-semibold text-xl">Across both check targets</h3>
+        <p class="mt-2 text-stone-600">Root mean square error</p>
+        <dl class="my-5">
+          <div class="flex flex-wrap gap-2 items-center justify-between py-3 border-b border-stone-200"><dt>Horizontal</dt><dd id="horizontal-error" class="font-semibold text-2xl">{{ alignment().horizontal }}</dd></div>
+          <div class="flex flex-wrap gap-2 items-center justify-between py-3"><dt>Elevation</dt><dd id="elevation-error" class="font-semibold text-2xl">{{ alignment().vertical }}</dd></div>
+        </dl>
+        <p class="leading-relaxed">Suppose each error must stay within 10 cm. Can a horizontal result under 10 cm hide a larger miss?</p>
+        <button id="reveal-errors" type="button" :aria-expanded="expanded()" @click="expanded.set(!expanded())" class="mt-4 px-4 py-3 font-semibold bg-lime-300 rounded-lg">{{ expanded() ? 'Hide individual errors' : 'Reveal individual errors' }}</button>
+      </article>
+      <article :if="expanded()" class="p-5 text-white bg-emerald-950 rounded-xl" aria-live="polite">
+        <h3 id="error-count" class="font-semibold text-xl">{{ alignment().misses }} errors over 10 cm</h3>
+        <p class="mt-1 text-sm">White line · 10 cm example limit</p>
+        <div data-error-row :for="bar in alignment().rows" class="mt-4">
+          <div class="flex flex-wrap gap-1 justify-between text-sm"><span>{{ bar.label }}</span><strong>{{ bar.value }} · {{ bar.exceeded ? 'Above limit' : 'Within limit' }}</strong></div>
+          <svg height="20" width="100%" aria-hidden="true">
+            <rect y="5" width="100%" height="10" rx="5" fill="#315852"/>
+            <rect y="5" :width="bar.width + '%'" height="10" rx="5" :fill="bar.exceeded ? '#ffab62' : '#8fd6f4'"/>
+            <line x1="50%" x2="50%" y1="0" y2="20" stroke="white" stroke-width="2"/>
+          </svg>
+        </div>
+        <p class="mt-4 leading-relaxed">Recheck the horizontal position of target 3 and the height of target 4. A field map needs its own checks before you use it for drainage.</p>
+      </article>
+    </div>
+    <p class="mt-4 text-sm text-stone-600">Source · OpenDroneMap Helenenschacht survey. These two runs share the same photos. Neither tests our drone or a finished farm map.</p>
   </section>
   <section :if="reviewing()" aria-label="PX4 flight replay">
     <a href="#farm-start" id="back-tour" @click="showFlights(false)" class="inline-block mt-4 py-2 font-semibold underline">Back to farm tour</a>

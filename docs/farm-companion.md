@@ -77,6 +77,12 @@ fixtures and do not represent a single field or measured performance.
    flight and reported 83% after landing. Point out the orange gap on lane 5 of
    flight 1. Neither track proves camera coverage. **Back to farm tour** preserves
    the scene and clock. Press **Resume** to continue a paused tour.
+   Choose **Check real survey errors** for a separate [photo benchmark](mapping.md#check-one-photo-alignment-with-reserved-targets).
+   Ask whether a 7.35 cm horizontal root mean square error means both targets
+   are within 10 cm. Reveal the individual errors, then switch to **Run 2**.
+   Both reconstructions miss target 3 horizontally and target 4 vertically.
+   These are repeated measurements on one forest road dataset. The offline
+   tour includes only the offsets, with no photos or surveyed positions.
 2. Compare the **Irrigation** deficit intervals with the trigger. Ask why site 3 needs another check.
 3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
 4. Select **Pests** and press **Play scene**. The first follow-up compares soybean

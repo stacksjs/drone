@@ -16,6 +16,16 @@ Open the exported HTML with networking off. Let the partner drive. Record the
 first answer before offering help. If a control fails, record what the partner
 tried and where they stopped. Leave unanswered items unobserved.
 
+## Mapping
+
+Choose **Check real survey errors**. Ask whether both targets are within
+10 cm horizontally. Record the answer before revealing the individual
+errors. Then switch to Run 2. What would the partner recheck in person?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 ## Pests
 
 Ask the partner to replay both visits and choose a place to walk first.

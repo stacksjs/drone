@@ -1068,6 +1068,13 @@ elevation in metres. Predict the fifth from its rays alone. Repeat for
 each target. The target's photos still participate in reconstruction.
 Only its surveyed position is withheld from that fold's alignment.
 
+Each successful run also writes `offsets.json` with just the two reserved
+IDs, horizontal distances and signed height errors from the fixed split.
+The [partner exercise](farm-companion.md#present-the-offline-tour) uses
+the two original runs in order, stored as an array in
+`resources/functions/drone/agriculture/demo-alignment.json`. Compare new
+measurements separately since reconstruction can vary between runs.
+
 Read `checks.json` after successful exit. Each signed residual is predicted
 minus published, with positive up. The horizontal error combines east and
 north. The separate pixel errors measure consistency of the marked rays
