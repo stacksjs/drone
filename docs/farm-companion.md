@@ -269,6 +269,17 @@ ground and time measurements.
 
 ## Budget a survey offline
 
+To try a camera mounted forward of the aircraft reference, run the small
+synthetic [offset example](mapping.md#plan-with-an-offset-camera).
+
+```sh
+./drone mapping:plan --config examples/survey-offset.json
+```
+
+Expect six lanes, 42 estimated images and a 676 ms planned interval. The
+105.5 mm forward and 60 mm downward offsets are illustrative. Use measured
+camera geometry and independent validation points for the actual mount.
+
 From the installation directory run the included synthetic field example.
 
 ```sh

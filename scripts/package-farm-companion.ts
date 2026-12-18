@@ -33,7 +33,7 @@ const files = [
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/fence/photos/campaign.json',
+  'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-shared-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-pest-tillers.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
@@ -178,6 +178,13 @@ try {
   assert.equal(field.field.lanes.features.length, 8)
   assert.equal(field.config.holes.length, 1)
   assert.equal(field.estimatedPhotos, 74)
+  const offsetReport = run('./drone', ['mapping:plan', '--config', 'examples/survey-offset.json'], installed)
+  const offset = JSON.parse(offsetReport)
+  assert.deepEqual(offset.config.calibration.extrinsics.translationM, [.1055, 0, .06])
+  assert.equal(offset.lanes.length, 6)
+  assert.equal(offset.estimatedPhotos, 42)
+  assert.equal(offset.triggerIntervalMs, 676)
+  const offsetPlanSha256 = createHash('sha256').update(offsetReport).digest('hex')
   const strip = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-survey.json', '--field', 'examples/field-strip.geojson'], installed))
   assert.equal(strip.headings.options[0].missed, 70)
   assert.equal(strip.headings.best.headingDeg, 90)
@@ -320,6 +327,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
