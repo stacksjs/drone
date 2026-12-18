@@ -141,6 +141,7 @@
     "../resources/functions/drone/vision/**/*.ts",
     "./unit/vision-*.test.ts",
     "../resources/functions/drone/mapping/**/*.ts",
+    "../scripts/benchmark-survey-colmap.ts",
     "./unit/mapping-*.test.ts",
     "./unit/survey-observations.test.ts",
     "../resources/functions/drone/volumes/**/*.ts",

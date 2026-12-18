@@ -903,10 +903,80 @@ inspect missing areas and check the actual outlets on the ground. The
 calculation does not propagate measurement uncertainty through the grid.
 Passing sampled checkpoints cannot validate each cell or drainage path.
 
+## Check external reconstruction with COLMAP
+
+The collection report measures capture coverage. Test whether the exported
+pixels can support a map separately. This optional offline experiment uses
+Bun 1.4.4, [Debian COLMAP 3.10-2](https://packages.debian.org/trixie/colmap)
+and the SQLite CLI on Linux ARM64. Use a new private directory. Keep stderr
+for the external engine logs.
+
+```sh
+bun scripts/benchmark-survey-colmap.ts "$HOME/survey-study" 2>colmap.log
+```
+
+With a separate Linux test machine, bundle the same entry point with
+`bun build scripts/benchmark-survey-colmap.ts --target=bun --outfile /tmp/study.js`
+and run `bun study.js "$HOME/survey-study"` there. No external engine
+is needed on the aircraft. Read `summary.json` only after successful exit.
+Success means the experiment ran. It sets no survey acceptance threshold.
+
+Each resolution directory contains a fresh nominal `collection` with 32
+PNGs and the original manifest, the feature database, a `free` model directory,
+the `known` text input and four `fixed-*` outputs. The rendered scene has
+a repeated checker pattern, a sinusoidal colour variation and two coloured
+marks. The second pass triples the output dimensions and validation pixel
+coordinates, keeping the same field of view. Both use instantaneous exposures.
+
+1. **Free reconstruction.** The CPU matcher uses calibrated OPENCV intrinsics
+   and all image pairs. The mapper receives no poses. A free model can have
+   arbitrary origin, rotation and scale. For every ordered pair of registered
+   cameras in each model, compare the direction to the second camera in the
+   first camera's axes against the exported estimate. Even a model with
+   two frames can be checked this way. It cannot establish a field-scale map.
+2. **Fixed poses.** Follow the [known-pose workflow](https://colmap.github.io/faq.html#reconstruct-sparse-dense-model-from-known-camera-poses).
+   Match database IDs by filename. Invert the composed body and optical
+   rotation and use the lever-arm-corrected centre in `t = -R C` per the
+   [COLMAP text format](https://colmap.github.io/format.html). Check that
+   all poses survive triangulation. Use distinct image IDs in the point
+   tracks to measure participation. A point on this synthetic plane has
+   LOCAL_NED down equal to zero. Absolute down error measures vertical
+   displacement only. A point in the wrong row can still have zero error.
+
+### Flat survey results
+
+On December 18, 2026, two isolated ARM64 runs produced identical summaries.
+The exported PNGs also matched the corresponding Buddy outputs on macOS.
+The free mapper registered only two of 32 frames at each size. The maximum
+pair bearing errors were 41.13° and 5.37° respectively. An earlier run
+registered three at the larger size. Expect variation in matching.
+
+All 32 images contributed tracks with supplied poses. Each row below sets
+both minimum triangulation and filter angles. The final column counts
+points that missed the plane by more than 10 cm despite a reported
+reprojection error under one pixel.
+
+| Output | Angle | Points | 95th percentile absolute down error | Maximum | Over 10 cm | Also under 1 px |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 96 × 72 | 1.5° | 448 | 13.923 m | 43.383 m | 108 | 64 |
+| 96 × 72 | 5° | 386 | 0.059 m | 8.425 m | 16 | 14 |
+| 96 × 72 | 10° | 321 | 0.557 m | 4.152 m | 20 | 14 |
+| 96 × 72 | 20° | 206 | 0.557 m | 1.234 m | 12 | 8 |
+| 288 × 216 | 1.5° | 440 | 13.102 m | 41.135 m | 110 | 12 |
+| 288 × 216 | 5° | 373 | 0.032 m | 7.804 m | 13 | 1 |
+| 288 × 216 | 10° | 307 | 0.076 m | 6.156 m | 14 | 2 |
+| 288 × 216 | 20° | 218 | 0.027 m | 1.215 m | 10 | 2 |
+
+The angle sweep changes the set of retained points. No setting here
+qualifies a terrain surface. Keep these results out of drainage, irrigation
+and volume calculations. This checks sparse reconstruction from synthetic
+pixels and estimated poses. It does not exercise ODM, geographic alignment,
+orthomosaic production, real camera calibration or independent ground control.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and
 RTK/PPK/GCP campaigns, real terrain/DEM data, measured battery performance, physical validation of row timing
-and blur, HIL/vehicle survey and an actual external reconstruction interoperability campaign remain
+and blur, HIL/vehicle survey and a measured external reconstruction campaign remain
 open. Stockpile/surface reconstruction and volume measurement belong to issue #19. Physical outputs
 remain inhibited. This slice proves owned simulator collection, not safe autonomous physical flight.
