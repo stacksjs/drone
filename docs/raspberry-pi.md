@@ -244,6 +244,32 @@ six vector components must agree. No guest bytes may be transmitted.
 The peak pending byte count samples the backlog about every 50 ms of
 traffic and can miss shorter bursts.
 
+If a mixed replay fails, the harness still attempts the other clock rate
+and fails the qualification. During delivery it retains up to 12 recent
+observations plus a final read on failure. The JSON diagnostic contains
+timing and counters only. Keep the surrounding test output private.
+
+- Compare `queued` (bytes written to the host pipe, including buffered
+  writes) with `consumed` (guest bytes). A write is no guarantee of delivery.
+- `nextHeartbeat` identifies the next heartbeat accepted by the reference
+  reader after the guest's accepted count. Its `endByte` is the cumulative
+  byte count through that packet. A null `submittedMs` means the host
+  had yet to write it. If the guest and reference diverge, the ordinal
+  comparison alone cannot identify which heartbeat was lost.
+- Compare `scheduledMs`, `submittedMs` and `hostMs` relative to replay start.
+  For state 3, subtract `lastHeartbeatTick` from `expiryTick` and divide
+  by `hz` for the guest interval in seconds. Shared memory reads during
+  reception can straddle updates. The final zero-output assertion runs
+  after the guest exits, independently of the sampled outbound count.
+
+The [serial timing tests](../tests/unit/serial-timing.test.ts) exercise
+a separate four-second synthetic source. They model an unlimited 8N1
+queue with read times rounded up to whole milliseconds, a two-second
+constant delay, and pauses that deliver a buffered heartbeat on either
+side of the expiry deadline. A constant delay shifts startup while leaving
+local freshness intervals unchanged. The receiver keeps physical position
+unhealthy. These rates apply only to this fixture.
+
 After termination, offsets 208 through 248 give first full coverage tick,
 closed fresh ticks, recovered gap count, longest recovered gap ticks,
 open gap start and total recovered gap ticks. The three durations (fresh,

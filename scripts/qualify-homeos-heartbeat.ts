@@ -160,6 +160,7 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
       const data = await readMissionFile(process.argv[3]!, { maxBytes: 1048576 })
       const packets: unknown = JSON.parse(data)
       assert(Array.isArray(packets) && packets.length > 0 && packets.length <= 12000)
+      const heartbeats: { endByte: number, scheduledMs: number, submittedMs: number | null }[] = []
       let supported = 0
       const replay = packets.map((row) => {
         assert(Array.isArray(row) && row.length === 2)
@@ -175,6 +176,9 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
         }
         assert(stream.push(packet))
         bytes += packet.length
+        // Track only heartbeats actually accepted by the reference reader.
+        if (stream.counters().heartbeats > heartbeats.length)
+          heartbeats.push({ endByte: bytes, scheduledMs: at, submittedMs: null })
         return { at, packet }
       })
       const sample = stream.read()!
@@ -186,37 +190,65 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
       assert(counts.positions && counts.heartbeats && counts.batteries)
       const started = performance.now()
       let maxLateMs = 0, queued = 0, nextCheck = 0, peakPending = 0
-      for (const { at, packet } of replay) {
-        const delay = started + at - performance.now()
-        if (delay >= 1) await Bun.sleep(Math.floor(delay))
-        maxLateMs = Math.max(maxLateMs, performance.now() - started - at)
-        if (at >= nextCheck) {
-          assert(fd !== undefined && readSync(fd, memory, 0, memory.length, 0x1000000) === memory.length)
-          peakPending = Math.max(peakPending, queued - field(8))
-          assert(field(0) <= 2, JSON.stringify({ at, maxLateMs, peakPending, queued, ...input(), state: field(0) }))
-          nextCheck = at + 50
+      let submitted = 0
+      function snapshot() {
+        if (fd === undefined || readSync(fd, memory, 0, memory.length, 0x1000000) !== memory.length) return false
+        peakPending = Math.max(peakPending, queued - field(8))
+        return {
+          hostMs: performance.now() - started, queued, consumed: field(8), state: field(0),
+          accepted: field(32), lastHeartbeatTick: field(16), expiryTick: field(40),
         }
-        if (!child.stdin.write(packet)) await once(child.stdin, 'drain', { signal: AbortSignal.timeout(1500) })
-        queued += packet.length
       }
-      await wait('mixed simulator traffic', () => field(8) === bytes || field(0) > 2)
-      assert.equal(field(0), 2)
-      assert.deepEqual(input(), { ...reference.input, decodedFrames: supported })
-      assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
-      assert.equal(field(80), counts.lastFix)
-      assert.equal(memory.readInt8(56), sample.batteryPercent)
-      const { position: p, velocity: v } = sample
-      assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
-        [p.north, p.east, p.down, v.north, v.east, v.down])
-      await wait('mixed simulator loss', () => field(0) === 3)
-      checkMonitor()
-      assert.equal(field(136), 0)
-      assert.equal(field(128), 0)
-      const recordedSpanMs = lastHeartbeat - firstComplete
-      assert(field(16) > field(208))
-      const guestSpanMs = 1000 * (field(16) - field(208)) / hz
-      console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts,
-        recordedSpanMs, guestSpanMs, ...coverage() })
+      const recent: Exclude<ReturnType<typeof snapshot>, false>[] = []
+      try {
+        for (const { at, packet } of replay) {
+          const delay = started + at - performance.now()
+          if (delay >= 1) await Bun.sleep(Math.floor(delay))
+          maxLateMs = Math.max(maxLateMs, performance.now() - started - at)
+          if (at >= nextCheck) {
+            const observation = snapshot()
+            assert(observation)
+            if (recent.length === 12) recent.shift()
+            recent.push(observation)
+            assert(field(0) <= 2, 'Guest stopped before replay completed')
+            nextCheck = at + 50
+          }
+          const writable = child.stdin.write(packet)
+          queued += packet.length
+          const heartbeat = heartbeats[submitted]
+          if (heartbeat?.endByte === queued) {
+            heartbeat.submittedMs = performance.now() - started
+            submitted++
+          }
+          if (!writable) await once(child.stdin, 'drain', { signal: AbortSignal.timeout(1500) })
+        }
+        await wait('mixed simulator traffic', () => field(8) === bytes || field(0) > 2)
+        assert.equal(field(0), 2)
+        assert.deepEqual(input(), { ...reference.input, decodedFrames: supported })
+        assert.deepEqual([field(32), field(72), field(96)], [counts.heartbeats, counts.batteries, counts.positions])
+        assert.equal(field(80), counts.lastFix)
+        assert.equal(memory.readInt8(56), sample.batteryPercent)
+        const { position: p, velocity: v } = sample
+        assert.deepEqual(Array.from({ length: 6 }, (_, i) => memory.readFloatLE(104 + 4 * i)),
+          [p.north, p.east, p.down, v.north, v.east, v.down])
+        await wait('mixed simulator loss', () => field(0) === 3)
+        checkMonitor()
+        assert.equal(field(136), 0)
+        assert.equal(field(128), 0)
+        const recordedSpanMs = lastHeartbeat - firstComplete
+        assert(field(16) > field(208))
+        const guestSpanMs = 1000 * (field(16) - field(208)) / hz
+        console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts,
+          recordedSpanMs, guestSpanMs, ...coverage() })
+      }
+      catch (error) {
+        const last = snapshot()
+        console.error(JSON.stringify({
+          mode, hz, maxLateMs, peakPending, submitted, recent, last, outboundBytes: output,
+          nextHeartbeat: last ? heartbeats[last.accepted] ?? null : null,
+        }))
+        throw error
+      }
       return
     }
     if (mode === 'recover-v1' || mode === 'recover-v2') {
@@ -492,7 +524,12 @@ try {
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app)
   if (process.argv[3]) {
-    for (const hz of [54000000, 62500000]) await probe(elf, 'sih', hz)
+    const failures: unknown[] = []
+    for (const hz of [54000000, 62500000]) {
+      try { await probe(elf, 'sih', hz) }
+      catch (error) { failures.push(error) }
+    }
+    if (failures.length) throw new AggregateError(failures, 'Mixed simulator replay failed')
   }
   await probe(elf, 'recover-v1', 62500000)
   await probe(elf, 'recover-v2', 62500000)

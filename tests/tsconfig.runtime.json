@@ -16,6 +16,7 @@
     "./unit/udp.test.ts",
     "./unit/px4.test.ts",
     "./unit/serial-telemetry.test.ts",
+    "./unit/serial-timing.test.ts",
     "./unit/mavlink-stream.test.ts",
     "../scripts/build-runtime-cli.ts",
     "../scripts/qualify-farm-browser.ts",
