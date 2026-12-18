@@ -91,13 +91,12 @@ function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
   if (!Number.isInteger(c.minTriggerIntervalMs) || !Number.isInteger(c.exposureTimeUs) || c.exposureTimeUs / 1000 >= c.minTriggerIntervalMs) fail('capture timing')
   record(c.power, ['availableWh', 'hoverW', 'reservePercent'], 'power'); bounded(c.power.availableWh, .1, 10000, 'available power'); bounded(c.power.hoverW, 100, 2000, 'hover power'); bounded(c.power.reservePercent, 25, 80, 'reserve')
   const camera = createCalibratedCamera(c.calibration, c.heldOut), calibration = camera.calibration
-  if (Math.hypot(camera.originBodyM[0], camera.originBodyM[1]) > 1e-8) fail('centered nadir lever required')
+  const offset = Math.hypot(camera.originBodyM[0], camera.originBodyM[1])
   if (calibration.evidence !== 'synthetic' && calibration.evidence !== 'declared-bench') fail('calibration evidence')
   const down = camera.bodyRay([calibration.output.width / 2, calibration.output.height / 2])
-  // Plan certificate requires a centered nadir optical axis. Actual capture attitudes are projected separately.
+  // The inscribed disc is invariant under mounting yaw. Reject tilt even if a crop conceals it.
   const q = calibration.extrinsics.quaternionWxyz
-  const nadir = [Math.SQRT1_2, 0, 0, -Math.SQRT1_2]
-  if (Math.min(Math.hypot(...q.map((n, i) => n - nadir[i]!)), Math.hypot(...q.map((n, i) => n + nadir[i]!))) > 1e-6 || Math.hypot(down[0], down[1]) > 1e-8) fail('centered nadir camera required')
+  if (q[1] !== 0 || q[2] !== 0 || Math.abs(Math.hypot(q[0], q[3]) - 1) > 1e-12 || Math.hypot(down[0], down[1]) > 1e-8) fail('centered nadir camera required')
   const depth = c.altitudeAglM - camera.originBodyM[2]
   const [k1, k2, p1, p2, k3] = calibration.intrinsics.distortion
   const derivativeDelta = 12 * Math.abs(k1) + 80 * Math.abs(k2) + 448 * Math.abs(k3) + 16 * (Math.abs(p1) + Math.abs(p2))
@@ -106,9 +105,13 @@ function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
   if (opticalRadius <= 0 || opticalRadius > 2) fail('uncertified nadir field of view')
   const cornerRays = ([[0, 0], [calibration.output.width, 0], [0, calibration.output.height], [calibration.output.width, calibration.output.height]] as SurveyPoint[]).map(pixel => camera.bodyRay(pixel))
   const radius = Math.max(...cornerRays.map(ray => Math.hypot(ray[0], ray[1])))
-  const minimumDepth = depth / (1 + slope * radius), maximumDepth = depth / (1 - slope * radius)
+  // Terrain under the lens can differ from terrain under the body in either direction.
+  const minimumDepth = (depth - slope * offset) / (1 + slope * radius)
+  const maximumDepth = (depth + slope * offset) / (1 - slope * radius)
   if (1 - slope * radius <= .1 || minimumDepth < camera.report.minDepthM || maximumDepth > camera.report.maxDepthM) fail('terrain outside calibrated depth coverage')
-  const width = Math.SQRT2 * depth * opticalRadius / (1 + slope * opticalRadius)
+  // For ground radius r about the body, require r + offset <= (depth - slope*r) * opticalRadius.
+  if (depth * opticalRadius <= offset) fail('camera offset leaves no guaranteed footprint')
+  const width = (Math.SQRT2 * depth * opticalRadius - Math.SQRT2 * offset) / (1 + slope * opticalRadius)
   // An inscribed square fits every transect heading. The distortion derivative bound holds over the full certified lens disc.
   const gsdM = maximumDepth * Math.max(crop[2] / calibration.output.width / i.fx, crop[3] / calibration.output.height / i.fy) / (1 - derivativeDelta) * (1 + radius * slope) / (1 - radius * slope)
   if (gsdM > c.maxGsdM) fail('maximum GSD exceeded')

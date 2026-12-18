@@ -103,3 +103,48 @@ test('inverts WGS84 fixed NED exactly through ECEF at equator, poles and the dat
   }
   expect(() => nedToGeodetic([Infinity, 0, 0], origin)).toThrow()
 })
+
+// Public planning and projection catch frame and overlap errors, independent of hardware accuracy.
+test('a forward camera with its image width along the body trades footprint for guaranteed overlap', async () => {
+  const c: ReturnType<typeof exampleSurveyConfig> = await Bun.file('examples/survey-offset.json').json()
+  const plan = createSurveyPlan(c)
+  const radius = .6 / 1.48
+  expect(plan.footprintM.along).toBeCloseTo(Math.SQRT2 * (1.44 * radius - .1055), 10)
+  expect(plan.lanes.length).toBeGreaterThan(createSurveyPlan(exampleSurveyConfig()).lanes.length)
+  const corners = projectSurveyFootprint(plan, [0, 0, -1.5], [1, 0, 0, 0])
+  expect((corners[0]![0] + corners[2]![0]) / 2).toBeCloseTo(.1055, 10)
+  expect(corners[1]![0]).toBeGreaterThan(corners[0]![0])
+  expect(corners[1]![1]).toBeCloseTo(corners[0]![1], 10)
+  c.terrain.gradient = [.06, -.08]
+  const sloped = createSurveyPlan(c)
+  expect(sloped.footprintM.across).toBeCloseTo(plan.footprintM.along / (1 + .1 * radius), 10)
+  expect(sloped.gsdM).toBeGreaterThan(plan.gsdM)
+})
+
+test('the offset consumes calibrated depth, GSD and trigger margins and cannot hide tilt', () => {
+  const shifted = (right: number) => {
+    const c = exampleSurveyConfig()
+    c.calibration.extrinsics.translationM[1] = right
+    for (const point of c.heldOut) point.bodyPointM[1] += right
+    return c
+  }
+  expect(() => createSurveyPlan(shifted(-.6))).toThrow(/no guaranteed footprint/)
+  expect(() => createSurveyPlan(shifted(.5))).toThrow(/trigger capacity/)
+  const tilted = shifted(.1)
+  tilted.calibration.extrinsics.quaternionWxyz[1] = 1e-9
+  expect(() => createSurveyPlan(tilted)).toThrow(/nadir camera/)
+  const uncorrected = exampleSurveyConfig()
+  uncorrected.calibration.extrinsics.translationM[0] = .1055
+  expect(() => createSurveyPlan(uncorrected)).toThrow(/held-out residual/)
+  const centered = shifted(0), left = shifted(-.12)
+  centered.terrain.gradient = left.terrain.gradient = [0, .1]
+  const original = createSurveyPlan(centered)
+  left.maxGsdM = original.gsdM
+  expect(() => createSurveyPlan(left)).toThrow(/maximum GSD/)
+  centered.maxGsdM = left.maxGsdM = .25
+  // The corner radius solves r + .04 r^3 = 1. At this height the extra
+  // 12 mm terrain change under the lever exceeds the 5 m validation depth.
+  centered.altitudeAglM = left.altitudeAglM = 4.55
+  expect(createSurveyPlan(centered).lanes.length).toBeGreaterThan(0)
+  expect(() => createSurveyPlan(left)).toThrow(/terrain outside calibrated depth/)
+})

@@ -141,6 +141,26 @@ modelled views. The estimate was 46.5 minutes in the air and 185.9 Wh total.
 No aircraft collected imagery here. Neither parcel accuracy nor battery
 performance was measured.
 
+To isolate the effect of the optical center, set `sample` to the directory
+printed above. Keep the image orientation and altitude unchanged. Move
+the synthetic camera and its synthetic reference points 105.5 mm forward.
+Real installations require independent measurements.
+
+```sh
+jq '.calibration.id="brp-offset-brown5" |
+  .calibration.extrinsics.translationM[0]=0.1055 |
+  .heldOut[].bodyPointM[0] += 0.1055' "$sample/config.json" > "$sample/offset.json"
+./buddy mapping:plan --sorties --config "$sample/offset.json" --field "$sample/field.geojson"
+```
+
+| Synthetic mounting on the same outline | Spacing | Lanes | Planned photos | Flights | Time | Energy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Centered | 2.194 m | 34 | 558 | 3 | 46.5 min | 185.9 Wh |
+| Forward 105.5 mm | 2.147 m | 35 | 589 | 3 | 47.3 min | 189.1 Wh |
+
+Both plans cover all 1,873 sampled centers at least twice. The additional
+31 planned images affect storage and processing even with the same flight count.
+
 ## Budget several flights for one field
 
 ```sh
@@ -634,8 +654,9 @@ distance, heading, speed, shutter timing and power/reserve. The planner clips al
 against concave boundaries and holes. Crosshatch adds a second sweep at heading+90 degrees.
 
 The terrain plane is `D=d0+gradientNorth*N+gradientEast*E`, with gradient magnitude at most 0.1.
-Body lane altitude follows this plane at the requested AGL. The camera is a centered nadir optical
-RDF mount rotated into body FRD, with a calibrated lever arm. The default optical center is 4 cm below
+Body lane altitude follows this plane at the requested AGL. The camera looks straight down.
+Its optical right, down and forward axes rotate into body forward, right and down axes.
+The default optical center is 4 cm below
 the body, so body AGL 1.5 m gives camera AGL 1.46 m. Down is positive; ellipsoid height is never AGL or MSL.
 Exact fixed-NED/ECEF/WGS84 conversion is used for exported optical-center positions.
 
@@ -644,6 +665,38 @@ calibrated target vision. The planner uses a conservative central square and ana
 and terrain bounds to constrain GSD and overlap. A crop is applied once. The nadir mounting, image
 mode and calibrated depth envelope must be compatible. Unknown fields, unsupported topology,
 folding lenses, impossible trigger cadence, excessive GSD and insufficient reserve are rejected.
+
+### Plan with an offset camera
+
+Use the calibrated optical center relative to the body reference in metres, in forward,
+right, down order. The image center must point down. Rotation about that axis is allowed.
+For a pure yaw of angle a, use the unit quaternion [cos(a/2), 0, 0, sin(a/2)] at full
+precision. The synthetic example puts the lens 105.5 mm forward and 60 mm down with the
+image width along the body. These are illustrative dimensions. The manufacturer drawing
+does not establish the body reference, actual lens position or unobstructed field of view.
+Measure the assembled mount and acquire independent validation points for the chosen
+focus, crop and mode before relying on any real calibration.
+
+```sh
+trial=$(mktemp -d)
+./buddy mapping:plan --config examples/survey-offset.json
+./buddy mapping:simulate --config examples/survey-offset.json --output "$trial/collection"
+```
+
+The 1.6 m square fixture produces six lanes at 1.5 m body AGL. The estimate of 42
+photos uses the planned spacing. The simulator captured 48 images because it requests
+the next image at 80% of that distance, subject to the minimum shutter interval.
+Inspect the observed gap and coverage report. The raster
+is synthetic and only 96 by 72 pixels. No physical survey precision is implied.
+
+For horizontal lever length L, slope magnitude s and vertical separation h from the
+terrain directly under the body to the lens, terrain under the lens can vary by sL.
+The planner includes both extremes in its depth checks. For certified optical radius R,
+a ground point at radius r from the body is at most r + L horizontally from the lens
+and at least h - sr below it. Requiring r + L ≤ R(h - sr) gives a body-centered disc
+of radius (Rh - L)/(1 + Rs). The square inside that disc determines spacing for any
+mounting yaw. Planning fails if the radius is nonpositive. Actual capture projection
+uses the rotated lever once, including when computing exported camera positions.
 
 AOI holes clip imaging lanes. They are not no-fly regions. Connectors can cross holes and complete
 image footprints can extend outside the AOI. The owned mission validates every endpoint and straight

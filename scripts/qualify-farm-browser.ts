@@ -357,6 +357,21 @@ try {
     const planned = spawnSync('./buddy', ['mapping:plan', '--sorties', '--config', 'examples/field-survey.json', '--field', 'examples/field.geojson'], { encoding: 'utf8', timeout: 30000 })
     assert.equal(planned.status, 0, planned.stderr)
     assert.deepEqual(JSON.parse(readFileSync(download, 'utf8')), JSON.parse(planned.stdout).field.lanes)
+    const offsetPath = join(fieldRoot, 'offset.json')
+    const offset = JSON.parse(readFileSync('examples/field-survey.json', 'utf8'))
+    offset.altitudeAglM = 11.5
+    offset.calibration.id = 'offset-field-brown5'
+    offset.calibration.extrinsics.translationM[0] = .1055
+    for (const point of offset.heldOut) point.bodyPointM[0] += .1055
+    writeFileSync(offsetPath, JSON.stringify(offset))
+    await selectField(offsetPath)
+    // At the same altitude a centered camera needs only 74 photos.
+    await waitForText('[data-field-summary]', '369.3 m² · 8 lanes · 76 planned photos')
+    await waitForText('[data-field-coverage]', '3840 of 3840')
+    const savedOffset = join(fieldRoot, 'survey-settings.json')
+    await saveDownload(savedOffset, 'Save settings')
+    assert.deepEqual(JSON.parse(readFileSync(savedOffset, 'utf8')), offset)
+    renameSync(savedOffset, join(fieldRoot, 'offset-settings.json'))
     const stripConfig = join(fieldRoot, 'strip.json')
     const settings = JSON.parse(readFileSync('examples/field-survey.json', 'utf8'))
     settings.power.availableWh = 74

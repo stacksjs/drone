@@ -140,3 +140,20 @@ test('capture uncertainty retains the declared clock error through optical-cente
   expect(high.pose.positionSigmaM - low.pose.positionSigmaM).toBeGreaterThanOrEqual(0.0056)
   expect(surveyQuality(uncertain).observed.images).toBe(uncertain.captures.length)
 })
+
+test('forward offset collection covers the sampled field and rejects a body position relabelled as the lens', async () => {
+  const config = await Bun.file('examples/survey-offset.json').json()
+  const run = simulateSurvey({ config })
+  expect(run.status).toBe('completed')
+  expect(run.physicalFlightEnabled).toBe(false)
+  expect(run.boardNeutral).toBe(true)
+  const report = surveyQuality(run)
+  expect(report.status).toBe('complete-collection')
+  expect(report.observed.coverage.multiplyCoveredFraction).toBe(1)
+  expect(report.physicalAccuracyVerified).toBe(false)
+  const pose = run.captures[0]!.pose
+  const distance = Math.hypot(...pose.cameraPositionM.map((n, i) => n - pose.positionM[i]!))
+  expect(distance).toBeCloseTo(Math.hypot(.1055, .06), 9)
+  pose.cameraPositionM = [...pose.positionM]
+  expect(() => surveyQuality(run)).toThrow(/camera|optical/)
+})
