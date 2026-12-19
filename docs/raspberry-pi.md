@@ -541,6 +541,35 @@ local read times and includes silence through termination.
   Without any coverage both this and `firstFreshMs` are null. Skip ratios
   with a missing or zero denominator.
 
+### Did position packets arrive in a burst?
+
+Use the optional `positionTiming` section of the Linux serial receipt.
+Only positions accepted by the selected receiver count. The receiver compares
+elapsed local time since the first accepted position with the sum of forward
+controller boot-time advances, including unsigned 32-bit wrap. Subtracting
+the second interval from the first gives an offset for each position.
+
+| Field | What it measures |
+| --- | --- |
+| `maxLagGrowthMs` | Largest rise in offset from any earlier low |
+| `maxCatchUpMs` | Largest drop in offset from any earlier high |
+| `maxBatchSpanMs` | Largest controller time span between accepted positions completed in one read |
+| `sourceAgeUpperBoundMs` | Always null because this link has no independent source-time reference |
+
+The three maxima are null until two positions arrive. Separate reads can
+share a local timestamp. A frame split across reads counts when it completes.
+The maxima cover the whole session, so a rise and a drop can come from
+different events. They cannot locate the delay. Clock drift, timestamp
+generation, buffering and reader scheduling can all affect these values.
+
+In the [timing fixture](../tests/unit/serial-timing.test.ts), holding traffic
+from 1,100 through 2,400 ms produces 1,300 ms on all three measures. Delaying
+every read by two seconds instead leaves all three at zero. A zero result
+cannot establish that data is current. Inspect the transport independently
+and retain the receipt alongside the observed detach time. The diagnostic
+does not extend the heartbeat deadline, enable physical control or establish
+position health. These fields describe the Linux reader, not the HomeOS guest.
+
 ### Which readings were missing?
 
 In the serial summary, `missingMs.startup` counts time before the first

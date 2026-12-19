@@ -100,6 +100,7 @@ test('serial summary counts only accepted arrivals and freezes gaps and age on p
     heartbeat: { count: 2, meanHz: 2, maxGapMs: 500, finalAgeMs: 250 },
     sysStatus: { count: 1, meanHz: null, maxGapMs: null, finalAgeMs: 750 },
     localPositionNed: { count: 3, firstMs: 100, lastMs: 600, meanHz: 4, maxGapMs: 300, finalAgeMs: 250 },
+    positionTiming: { sourceAgeUpperBoundMs: null, maxLagGrowthMs: 480, maxCatchUpMs: 0, maxBatchSpanMs: 0 },
   })
   expect(JSON.stringify(report)).not.toMatch(/batteryPercent|north|east|velocity|device|bootMs/)
 })
@@ -133,6 +134,42 @@ test('known battery timing excludes missing values and skips never refresh accep
   expect(stream.report().skipped.invalidBattery).toBe(2)
 })
 
+test('position timing needs a pair and measures renewed lag from the lowest preceding offset', () => {
+  let clock = 0
+  for (const pair of [false, true]) {
+    const stream = createSerialStream({ driver: 'px4', now: () => clock })
+    stream.push(Buffer.concat([heartbeat(12, 1), position(100, 1, 2)]))
+    if (pair) {
+      stream.push(Buffer.concat([position(200, 1, 3), position(250, 1, 4), position(300, 1, 5)]))
+      clock += 130
+      stream.push(position(310, 1, 6))
+    }
+    stream.close()
+    expect(stream.report().positionTiming).toEqual({
+      sourceAgeUpperBoundMs: null, maxLagGrowthMs: pair ? 120 : null,
+      maxCatchUpMs: pair ? 200 : null, maxBatchSpanMs: pair ? 100 : null,
+    })
+  }
+})
+
+test('position timing follows accepted boot advances across wrap, split frames and separate reads at one tick', () => {
+  let clock = 500
+  const stream = createSerialStream({ driver: 'px4', now: () => clock })
+  const frame = position(4, 1, 3)
+  stream.push(Buffer.concat([heartbeat(12, 1), position(0xfffffff0, 1, 2), frame.subarray(0, 7)]))
+  clock += 80.5
+  stream.push(Buffer.concat([frame.subarray(7), position(4, 1, 4), position(3, 1, 5), position(3000, NaN, 6), position(14, 1, 7)]))
+  stream.push(position(64, 1, 8))
+  clock += 110
+  stream.push(position(74, 1, 9))
+  stream.close('transport-ended')
+  clock += 10000
+  expect(stream.push(position(75, 1, 10))).toBe(false)
+  expect(stream.report().positionTiming).toEqual({
+    sourceAgeUpperBoundMs: null, maxLagGrowthMs: 100.5, maxCatchUpMs: 60, maxBatchSpanMs: 10,
+  })
+})
+
 test('an empty serial observation and batched frames have no measurable frequency', () => {
   let clock = 0
   const stream = createSerialStream({ driver: 'px4', now: () => clock++ })
@@ -140,6 +177,9 @@ test('an empty serial observation and batched frames have no measurable frequenc
   stream.close()
   expect(stream.report().heartbeat).toMatchObject({ count: 2, meanHz: null, maxGapMs: 0 })
   expect(stream.report().localPositionNed).toEqual({ count: 0, firstMs: null, lastMs: null, meanHz: null, maxGapMs: null, finalAgeMs: null })
+  expect(stream.report().positionTiming).toEqual({
+    sourceAgeUpperBoundMs: null, maxLagGrowthMs: null, maxCatchUpMs: null, maxBatchSpanMs: null,
+  })
 })
 
 test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tty bytes with no outbound traffic and ends on detach', async () => {
@@ -238,6 +278,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(report).toMatchObject({
         kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 115200,
         input: { decodedFrames: 7, genericVehicleHeartbeats: 1 },
+        positionTiming: { sourceAgeUpperBoundMs: null, maxCatchUpMs: expect.any(Number), maxLagGrowthMs: expect.any(Number), maxBatchSpanMs: 0 },
         jointFreshness: { windowMs: 1000, firstFreshMs: expect.any(Number), freshMs: expect.any(Number) },
         heartbeat: { count: 2, meanHz: expect.any(Number) }, sysStatus: { count: 2 }, localPositionNed: { count: 2 },
       })

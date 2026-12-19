@@ -40,6 +40,33 @@ function arrivals() {
   }
 }
 
+// Compare elapsed intervals only. The source boot epoch has no known
+// relationship to our clock. Never use this diagnostic as a freshness gate.
+function positionTiming() {
+  let firstReceipt: number | null = null, elapsedBoot = 0
+  let minimum = 0, maximum = 0, growth = 0, catchUp = 0, batchSpan = 0
+  return {
+    accept(receipt: number, advance: number, span: number) {
+      if (firstReceipt === null) firstReceipt = receipt
+      else elapsedBoot += advance
+      const offset = receipt - firstReceipt - elapsedBoot
+      growth = Math.max(growth, offset - minimum)
+      catchUp = Math.max(catchUp, maximum - offset)
+      minimum = Math.min(minimum, offset)
+      maximum = Math.max(maximum, offset)
+      batchSpan = Math.max(batchSpan, span)
+    },
+    report() {
+      return {
+        sourceAgeUpperBoundMs: null,
+        maxLagGrowthMs: elapsedBoot ? growth : null,
+        maxCatchUpMs: elapsedBoot ? catchUp : null,
+        maxBatchSpanMs: elapsedBoot ? batchSpan : null,
+      }
+    },
+  }
+}
+
 /** One receive-only connection. A profile change or heartbeat timeout requires a new reader. */
 export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind' | 'driver'> & { driver: AutopilotDriverId }) {
   const { driver, signing: signingOptions, systemId = 1, componentId = 1, now = () => performance.now() } = options
@@ -55,6 +82,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   const start = now()
   const heartbeat = arrivals(), position = arrivals(), battery = arrivals()
   const knownBattery = arrivals()
+  const timing = positionTiming()
   const windowMs = defaultLimits.maxTelemetryAgeMs
   let accountedMs = 0, freshMs = 0, lastFreshEndMs = 0
   let recoveredGaps = 0, longestRecoveredGapMs = 0
@@ -131,6 +159,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     const frames = decoder.push(chunk)
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
+    let batchSpan = 0, hasPosition = false
     for (const frame of frames) {
       if (frame.systemId !== systemId || frame.componentId !== componentId) {
         if (frame.id === 0) input.otherSourceHeartbeats++
@@ -170,6 +199,9 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           continue
         }
         if (!session.receive(frame)) return close('protocol-fault')
+        if (hasPosition) batchSpan += advance
+        hasPosition = true
+        timing.accept(receivedMs, advance, batchSpan)
         lastFix = bootMs
         position.accept(receivedMs)
       }
@@ -189,6 +221,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       const { durationMs, reason } = terminal
       return {
         kind: 'serial-receipt-v1', driver, systemId, componentId, durationMs, reason,
+        positionTiming: timing.report(),
         jointFreshness: {
           windowMs, firstFreshMs, freshMs, recoveredGaps, longestRecoveredGapMs,
           terminalGapMs: firstFreshMs === null ? null : durationMs - lastFreshEndMs,

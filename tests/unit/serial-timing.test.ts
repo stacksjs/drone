@@ -38,11 +38,14 @@ function replay({ delayMs = 0, resumeMs = 0, baud = 0 } = {}) {
   stream.close()
   const report = stream.report()
   expect(report.physicalCommands).toBe(false)
-  return { reason: report.reason, ...stream.counters(), ...report.jointFreshness }
+  return { reason: report.reason, ...stream.counters(), ...report.jointFreshness, timing: report.positionTiming }
 }
 
 test('a constant transport delay changes startup but cannot be inferred from local receipt gaps', () => {
   const control = replay()
+  expect(control.timing).toEqual({
+    sourceAgeUpperBoundMs: null, maxLagGrowthMs: 0, maxCatchUpMs: 0, maxBatchSpanMs: 0,
+  })
   expect(control).toMatchObject({ firstFreshMs: 0, freshMs: 3990, recoveredGaps: 0, positions: 400 })
   expect(replay({ delayMs: 2000 })).toEqual({ ...control, firstFreshMs: 2000 })
 })
@@ -50,13 +53,16 @@ test('a constant transport delay changes startup but cannot be inferred from loc
 test('a buffered heartbeat can recover a freshness gap but cannot revive an expired reader', () => {
   expect(replay({ resumeMs: 2400 })).toMatchObject({
     reason: 'stopped', positions: 400, recoveredGaps: 1, longestRecoveredGapMs: 400, lastFix: 13990,
+    timing: { sourceAgeUpperBoundMs: null, maxLagGrowthMs: 1300, maxCatchUpMs: 1300, maxBatchSpanMs: 1300 },
   })
   expect(replay({ resumeMs: 2700 })).toMatchObject({
     reason: 'heartbeat-expired', heartbeats: 2, positions: 110, recoveredGaps: 0, lastFix: 11090,
+    timing: { maxLagGrowthMs: 0, maxCatchUpMs: 0, maxBatchSpanMs: 0 },
   })
 })
 
 test('the same packet sequence expires when the modelled wire cannot keep up', () => {
+  expect(replay({ baud: 19200 }).timing.maxLagGrowthMs).toBeGreaterThan(500)
   expect(replay({ baud: 19200 })).toMatchObject({ reason: 'heartbeat-expired', heartbeats: 1, positions: 67 })
   expect(replay({ baud: 57600 })).toMatchObject({
     reason: 'stopped', heartbeats: 4, batteries: 20, positions: 400, recoveredGaps: 0,
