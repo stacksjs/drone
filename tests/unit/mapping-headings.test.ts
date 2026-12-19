@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
 import { compareHeadings, headingSummary, prepareDirections } from '../../resources/functions/drone/mapping/headings'
-import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
+import { campaignDirection, createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 
 const settings = await Bun.file('examples/field-survey.json').json()
@@ -145,4 +145,47 @@ test('a 10 ha comparison retains every failed direction and still checks shared 
   expect(() => prepareDirections(task, { ...disk, maxCycleMs: 60000 })).toThrow('capture cycle')
   expect(() => prepareDirections({ ...task, headingDeg: 181 }, disk)).toThrow('heading')
   expect(() => prepareDirections({ ...task, maxGsdM: .001 }, disk)).toThrow('GSD')
+})
+
+test('campaign lanes at right angles are exactly parallel to the field axes', () => {
+  const campaign = createSurveyCampaign({ ...field, crosshatch: true, headingDeg: 90 })
+  for (const lane of campaign.lanes) {
+    const axis = lane.headingDeg === 90 ? 0 : 1
+    expect(lane.fromM[axis]).toBe(lane.toM[axis])
+  }
+})
+
+test('campaign directions track the unit circle throughout both sweeps', () => {
+  let maxError = 0
+  for (let step = -7200; step <= 10800; step++) {
+    const angle = step / 40
+    const [north, east] = campaignDirection(angle)
+    const radians = angle * Math.PI / 180
+    maxError = Math.max(maxError, Math.abs(north - Math.cos(radians)), Math.abs(east - Math.sin(radians)),
+      Math.abs(north * north + east * east - 1))
+  }
+  expect(maxError).toBeLessThan(2e-15)
+  expect(campaignDirection(120)).toEqual([-.5, Math.sqrt(3) / 2])
+  expect(campaignDirection(-120)).toEqual([-.5, -Math.sqrt(3) / 2])
+  for (const invalid of [NaN, Infinity, -181, 271]) expect(() => campaignDirection(invalid)).toThrow()
+})
+
+test('the 120 degree field preview separates a pack just below the lane 12 cutoff from an exact fit', async () => {
+  const config = await Bun.file('examples/field-camera.json').json()
+  const other = await Promise.all(['field-plot.geojson', 'survey-series.json'].map(async name =>
+    new File([await Bun.file('examples/' + name).text()], name)))
+  async function preview(availableWh: number) {
+    const input = { ...config, headingDeg: 120, power: { ...config.power, availableWh } }
+    return (await planFieldFiles([new File([JSON.stringify(input)], 'camera.json'), ...other])).original!
+  }
+  const lower = await preview(58.444738270638304)
+  expect(lower.flightRows).toEqual([
+    'Flight 1 · lane-1 to lane-9 · 80 photos · 9.52 Wh above reserve',
+    'Flight 2 · lane-10 to lane-20 · 102 photos · 2.85 Wh above reserve',
+  ])
+  const exact = await preview(58.44473827063832)
+  expect(exact.flightRows[0]).toContain('lane-1 to lane-12')
+  expect(exact.flightRows[0]).toContain('No margin above reserve')
+  expect(exact.flightRows[1]).toContain('lane-13 to lane-20')
+  expect(exact.simulatorBlockers).toContain('mission-validation')
 })

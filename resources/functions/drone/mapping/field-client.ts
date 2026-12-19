@@ -39,7 +39,15 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
     : count + (count === 1 ? ' pack' : ' packs') + ' · $' + (totalCents / 100).toFixed(2)
       + (summary.visit ? ' for packs, travel, crew and supervision across ' : ' for packs and crew across ') + visits + (visits === 1 ? ' visit' : ' visits')
   return {
-    ...summary, cost,
+    ...summary, cost, reservePercent: settings.power.reservePercent,
+    flightRows: plan.flights.map((flight, index) => {
+      const { firstLane, lastLane, marginAboveReserveWh: margin, estimatedPhotos } = flight
+      const lanes = firstLane === lastLane ? firstLane : firstLane + ' to ' + lastLane
+      const remaining = margin === 0 ? 'No margin above reserve'
+        : (margin < .01 ? 'Under 0.01' : margin.toFixed(2)) + ' Wh above reserve'
+      return 'Flight ' + (index + 1) + ' · ' + lanes + ' · ' + estimatedPhotos
+        + (estimatedPhotos === 1 ? ' photo' : ' photos') + ' · ' + remaining
+    }),
     visitTime: summary.visit
       ? summary.visit.onSiteSeconds + ' s on site · ' + summary.visit.totalSeconds + ' s including travel and processing · '
         + (summary.windowSeconds! - summary.visit.totalSeconds) + ' s spare'

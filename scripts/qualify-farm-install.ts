@@ -24,7 +24,7 @@ function runExpecting(status: 0 | 2, standalone: boolean, ...args: string[]) {
   assert.equal(result.status, status, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
   assert.equal(result.stderr, '')
   const report = JSON.parse(result.stdout)
-  if (args[0] === 'mapping:simulate') assert.equal(result.stdout, JSON.stringify(report, null, 2) + '\n')
+  if (args[0] === 'mapping:simulate' || args[0] === 'mapping:plan') assert.equal(result.stdout, JSON.stringify(report, null, 2) + '\n')
   else assert.equal(result.stdout.split('\n').length, 2)
   return report
 }
@@ -63,6 +63,19 @@ function collection(standalone: boolean) {
 
 try {
   copyFileSync(resolve('storage/runtime-build/cli/drone'), binary)
+  // This pair straddles the reserve cutoff that used to split differently on macOS and ARM Linux.
+  const camera = JSON.parse(readFileSync(example('field-camera.json'), 'utf8'))
+  for (const [availableWh, end] of [[58.444738270638304, 'lane-9'], [58.44473827063832, 'lane-12']] as const) {
+    const config = join(root, end + '.json')
+    writeFileSync(config, JSON.stringify({ ...camera, headingDeg: 120, power: { ...camera.power, availableWh } }))
+    const args = ['mapping:plan', '--sorties', '--config', config, '--field', example('field-plot.geojson'),
+      '--series', example('survey-series.json')]
+    const plan = run(false, ...args)
+    assert.deepEqual(run(true, ...args), plan)
+    assert.equal(plan.flights[0].lastLane, end)
+    assert.equal(plan.flights[0].marginAboveReserveWh === 0, end === 'lane-12')
+    assert.equal(plan.physicalFlightEnabled, false)
+  }
   const pilotFile = resolve('tests/fixtures/px4-source-export.txt')
   const pilot = runExpecting(2, false, 'telemetry:inspect-px4', pilotFile)
   assert.equal(pilot.source, 'keep-first')

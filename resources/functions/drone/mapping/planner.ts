@@ -56,7 +56,7 @@ function ringsTouch(a: SurveyPoint[], b: SurveyPoint[]): boolean {
 
 /** Strict, bounded transect planning. AOI exclusions are imaging masks, not no-fly regions. */
 export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'): SurveyPlan {
-  const plan = surveyGeometry(input, model)
+  const plan = surveyGeometry(input, model, 'recording')
   const { requiredWh, config: c } = plan
   if (requiredWh > c.power.availableWh * (1 - c.power.reservePercent / 100)) fail('endurance reserve exceeded')
   return plan
@@ -64,10 +64,43 @@ export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'
 
 /** A campaign must check each separate launch and recovery against the declared pack. */
 export function createSurveyCampaign(input: unknown, series?: unknown, timing?: SurveyTiming) {
-  return partitionSurvey(surveyGeometry(input, 'scaled', series), series, timing)
+  return partitionSurvey(surveyGeometry(input, 'scaled', timing ? 'recording' : 'campaign', series), series, timing)
 }
 
-function surveyGeometry(input: unknown, model: DistanceModel, series?: unknown): SurveyPlan {
+// Single-mission v1 recordings and retained timing compare every lane endpoint exactly.
+// Keep their original projection separate from planning new multi-flight campaigns.
+function recordedDirection(degrees: number): SurveyPoint {
+  const angle = degrees * Math.PI / 180
+  return [Math.cos(angle), Math.sin(angle)]
+}
+
+/** Fixed arithmetic for campaign clipping. Native trig can change a reserve decision by one ulp. */
+export function campaignDirection(degrees: number): SurveyPoint {
+  // Includes the optional second sweep at heading + 90 degrees.
+  bounded(degrees, -180, 270, 'campaign direction')
+  const quadrant = Math.round(degrees / 90)
+  const residual = degrees - quadrant * 90
+  const angle = Math.abs(residual) * (Math.PI / 180)
+  // Evaluate on [0, pi/4]. Through degrees 18 and 19 both next terms are below 4e-21.
+  const square = angle * angle
+  let cosine = 1, sine = 1
+  for (let i = 18; i >= 2; i -= 2) {
+    cosine = 1 - square * cosine / (i * (i - 1))
+    sine = 1 - square * sine / (i * (i + 1))
+  }
+  sine *= angle
+  if (Math.abs(residual) === 30) { cosine = Math.sqrt(3) / 2; sine = .5 }
+  if (Math.abs(residual) === 45) cosine = sine = Math.SQRT1_2
+  if (residual < 0) sine = -sine
+  switch ((quadrant + 4) % 4) {
+    case 1: return [-sine, cosine]
+    case 2: return [-cosine, -sine]
+    case 3: return [sine, -cosine]
+    default: return [cosine, sine]
+  }
+}
+
+function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown): SurveyPlan {
   record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
@@ -122,8 +155,7 @@ function surveyGeometry(input: unknown, model: DistanceModel, series?: unknown):
   surveyStorage({ config: c, captureSpacingM }, series)
   const lanes: SurveyLane[] = []
   for (const headingDeg of c.crosshatch ? [c.headingDeg, c.headingDeg + 90] : [c.headingDeg]) {
-    const angle = headingDeg * Math.PI / 180
-    const along: SurveyPoint = [Math.cos(angle), Math.sin(angle)]
+    const along = projection === 'campaign' ? campaignDirection(headingDeg) : recordedDirection(headingDeg)
     const across: SurveyPoint = [-along[1], along[0]]
     const rings = [c.boundary, ...c.holes].map(ring => ring.map(p => [p[0] * along[0] + p[1] * along[1], p[0] * across[0] + p[1] * across[1]] as SurveyPoint))
     const low = Math.min(...rings[0]!.map(p => p[1])), high = Math.max(...rings[0]!.map(p => p[1]))

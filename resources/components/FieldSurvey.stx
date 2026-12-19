@@ -106,6 +106,13 @@ onDestroy(() => clearField())
       <div class="min-w-0">
         <p data-field-summary class="font-semibold text-emerald-200 text-xl">{{ fieldPlan()?.area }} m² · {{ fieldPlan()?.lanes }} lanes · {{ fieldPlan()?.photos }} planned photos</p>
         <p data-field-flights class="mt-2">{{ fieldPlan()?.flights }} planned {{ fieldPlan()?.flights === 1 ? 'flight' : 'flights' }} · {{ fieldPlan()?.minutes }} min · {{ fieldPlan()?.energy }} Wh total</p>
+        <details class="mt-2 text-sm" data-field-split>
+          <summary class="py-2 text-emerald-200 cursor-pointer">Lanes by flight · {{ fieldPlan()?.reservePercent }}% reserve</summary>
+          <p class="text-neutral-300">Estimated with a fresh pack for each flight. Wind and loaded endurance remain unverified.</p>
+          <ol class="mt-2 space-y-2">
+            <li :for="row in fieldPlan()?.flightRows ?? []">{{ row }}</li>
+          </ol>
+        </details>
         <p data-field-direction class="mt-2 font-semibold">Grid at {{ fieldPlan()?.headingDeg }}° · {{ fieldPlan()?.missed }} missed · {{ fieldPlan()?.singleView }} seen once</p>
         <p data-field-edge class="mt-2 font-semibold">Edges · {{ fieldPlan()?.edgeMissed }} missed · {{ fieldPlan()?.edgeSingleView }} seen once</p>
         <p class="mt-1 text-neutral-300 text-sm">{{ fieldPlan()?.edgeSamples }} edge points, at most {{ fieldPlan()?.edgeSpacing }} m apart, including hole boundaries. Gaps may remain between samples.</p>

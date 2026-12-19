@@ -130,6 +130,29 @@ direction would cost $90.59 across ten visits but misses the strip. The
 synthetic estimates and exclude the aircraft, travel, charging equipment,
 wear and electricity.
 
+Open **Lanes by flight** below the total energy in the field planner.
+Read each flight's first and last lane, photo count and estimated energy
+left above the configured reserve. A positive margin below 0.01 Wh has
+its own label. Zero means the model uses every Wh available before the
+reserve. Each flight assumes a fresh pack. A margin does not establish
+loaded endurance, actual battery condition or flight clearance.
+
+The field planner and `mapping:plan --sorties` use the same fixed arithmetic
+to turn each campaign heading into north and east components. The calculation
+reduces angles to within 45 degrees of a cardinal axis before evaluating
+sine and cosine. This avoids platform-specific trigonometry moving a whole
+lane across a pack boundary. Strict energy comparisons use the original
+numbers before display rounding. A regression with the synthetic field plot
+at 120 degrees, the 768 MiB series and 30% reserve places the first split
+after lane 9 for 58.444738270638304 Wh and after lane 12 for
+58.44473827063832 Wh. These artificially close values test a numerical
+boundary. They do not describe battery measurement precision.
+
+Single-mission v1 plans and retained SITL pass replays keep their original
+projection because the recordings bind exact endpoints. Replan existing
+geometric campaigns from the original inputs before comparing results
+across software versions. Do not substitute a replan for a recorded pass.
+
 When the original campaign fits, the command keeps it and its lane export. Read
 `headings.options`, `headings.rejected` and `headings.best` to compare.
 Set `headingDeg` in a copy of the input to replan a different direction.
