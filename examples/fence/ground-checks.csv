@@ -1,0 +1,6 @@
+fence-gaps-v1,7565edd3d62da4a950f17d3559bed5da7b9caf421835289ea91e91a63c8cfdf8
+sample,reference,gapsMm
+span-01,present,40-65|2950-3050|5000-5100
+span-02,absent,
+span-03,unchecked,
+span-04,present,0-8000

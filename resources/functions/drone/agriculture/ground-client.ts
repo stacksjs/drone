@@ -1,6 +1,8 @@
+import type { FenceGap } from './fence-gaps'
+import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
-import { countFormats, invalid, label, parseChecks, pestChecksColumns, pestChecksLimit, pestCount, scoutingByteLimit, sources } from './scouting-input'
+import { countFormats, invalid, label, pestChecksColumns, pestChecksLimit, pestCount, scoutingByteLimit, sources } from './scouting-input'
 
 export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
@@ -55,7 +57,7 @@ export async function openGroundWalk(files: File[]) {
 }
 
 export function groundWalk(csv: string, locations: string) {
-  const { surveySha256, truth, context, counts, countUnit } = parseChecks(csv)
+  const { surveySha256, truth, context, counts, countUnit, ranges } = walkChecks(csv)
   const collection = fields(JSON.parse(locations), 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
@@ -69,7 +71,10 @@ export function groundWalk(csv: string, locations: string) {
     if (!finding || props.sample !== sample || props.surveySha256 !== surveySha256 || typeof props.source !== 'string') invalid()
     truth.delete(sample)
     const { weeds, damage } = context?.get(sample) ?? { weeds: 'unchecked', damage: 'unchecked' } as const
-    return { sample, finding, weeds, damage, count: counts?.get(sample) ?? null, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
+    const description = describe(geometry.type, geometry.coordinates, props)
+    if (ranges && !description.lengthMm) invalid()
+    const gaps = measuredGaps(ranges?.get(sample) ?? '', description.lengthMm ?? 0, finding)
+    return { sample, finding, weeds, damage, gaps, count: counts?.get(sample) ?? null, source: label(props.source, sources), ...description }
   })
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
   const crop = sites[0]!.task === 'Pest inspection'
@@ -97,12 +102,19 @@ export function fenceProgress(walk: GroundWalk | null) {
   return { totalM: (answered + pending) / 1000, answeredM: answered / 1000, pendingM: pending / 1000 }
 }
 
-export function serializeGround(walk: { surveySha256: string, detailed: boolean, countUnit: CountUnit | null, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, count?: ReturnType<typeof pestCount> | null }[] }, blank = false) {
+export function serializeGround(walk: { surveySha256: string, detailed: boolean, countUnit: CountUnit | null, sites: { sample: string, finding: Finding, weeds: Finding, damage: Finding, lengthMm?: number, gaps?: FenceGap[], count?: ReturnType<typeof pestCount> | null }[] }, blank = false) {
   const counted = walk.countUnit ? countFormats[walk.countUnit] : null
   const detailed = counted || walk.detailed || walk.sites.some(s => s.weeds !== 'unchecked' || s.damage !== 'unchecked')
+  const measured = !blank && walk.sites.some(s => s.gaps?.length)
+  if (measured && (detailed || walk.sites.length > 256)) invalid()
   const rows = walk.sites.map(site => {
     const values = detailed ? [site.finding, site.weeds, site.damage] : [site.finding]
     const row = [site.sample, ...values.map(v => blank ? 'unchecked' : v)]
+    if (measured) {
+      const text = gapText(site.gaps ?? [])
+      measuredGaps(text, site.lengthMm ?? invalid(), site.finding)
+      row.push(text)
+    }
     if (site.count && (!counted || site.count.unit !== walk.countUnit)) invalid()
     if (counted) {
       if (site.count && !blank) {
@@ -113,6 +125,7 @@ export function serializeGround(walk: { surveySha256: string, detailed: boolean,
     }
     return row.join(',')
   }).sort()
+  if (measured) return ['fence-gaps-v1,' + walk.surveySha256, gapHeader, ...rows, ''].join('\n')
   if (counted) return [counted.version + ',' + walk.surveySha256, counted.columns, ...rows, ''].join('\n')
   const prefix = detailed ? 'pest-checks-v2,' : 'checks-v1,'
   return [prefix + walk.surveySha256, detailed ? pestChecksColumns : 'sample,reference', ...rows, ''].join('\n')

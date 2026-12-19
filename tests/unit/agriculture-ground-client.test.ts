@@ -253,3 +253,36 @@ test('a tiller worksheet stays blind and keeps its unit after withdrawal and res
   const result = compareScouting(survey, empty)
   expect(result).toMatchObject({ version: 4, counts: { uncountedSites: 96, clear: { tillers: 0, pestsPerTiller: null } } })
 }, 30000)
+
+test('measured fence damage can miss a flag on the same span or cross an image boundary', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'measured-walk-')), dir = join(root, 'inspection')
+  try {
+    const receipt = await writeFenceReview(dir, source('fence/route'), source('fence/prior'), source('fence/today'), 1796631300000)
+    const read = (name: string) => readFileSync(join(dir, name), 'utf8')
+    const map = read('blind/locations.geojson')
+    const checks = ['fence-gaps-v1,' + receipt.surveySha256, 'sample,reference,gapsMm',
+      'span-01,present,40-65|2950-3050|5000-5100', 'span-02,absent,', 'span-03,unchecked,', 'span-04,present,0-8000', ''].join('\n')
+    const walk = await openGroundWalk(files(map, checks))
+    expect(serializeGround(walk)).toBe(checks)
+    expect(serializeGround(walk, true)).toBe(read('blind/checks.csv'))
+    expect(serializeGround(walk)).not.toMatch(/flagged|contrast|stable|unknown/)
+    const input = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'report.json'].map(name => new File([read(name)], name.split('/').at(-1)!))
+    input.push(new File([checks], 'ground-checks.csv'))
+    const reviewed = await reviewGround(input, receipt.manifestSha256)
+    expect(reviewed.totals.flagged.present).toBe(1)
+    expect(reviewed.coverage?.measured).toEqual({ gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
+    expect(reviewed.coverage?.sections.get('span-01')?.measurements).toEqual([
+      { fromMm: 40, toMm: 65, lossMm: 0, stableMm: 25, unknownMm: 0 },
+      { fromMm: 2950, toMm: 3050, lossMm: 50, stableMm: 50, unknownMm: 0 },
+      { fromMm: 5000, toMm: 5100, lossMm: 0, stableMm: 100, unknownMm: 0 },
+    ])
+    await expect(reviewGround(input.filter(f => f.name !== 'report.json'), receipt.manifestSha256)).rejects.toThrow()
+    for (const bad of ['0-0', '2-1', '-1-20', '42-8001', '0-20|19-40', '0-3|0-3', '2-4|0-2', '1-2|', '0.5-2', '05-9',
+      Array.from({ length: 65 }, (_, i) => (2 * i) + '-' + (2 * i + 1)).join('|')])
+      await expect(openGroundWalk(files(map, checks.replace('40-65|2950-3050|5000-5100', bad)))).rejects.toThrow()
+    for (const value of ['absent', 'unchecked'])
+      await expect(openGroundWalk(files(map, checks.replace('present', value)))).rejects.toThrow()
+    expect(() => compareScouting(read('survey.csv'), checks)).toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})

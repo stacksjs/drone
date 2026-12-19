@@ -1,5 +1,6 @@
 <script client>
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
+import { gapText, measuredGaps } from '../functions/drone/agriculture/fence-gaps'
 import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
 import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import type { CountUnit } from '../functions/drone/agriculture/scouting-input'
@@ -7,7 +8,10 @@ import { pestCount } from '../functions/drone/agriculture/scouting-input'
 
 const checked = state('')
 const pests = state('')
-const draft = derived(() => !!checked() || !!pests())
+const gapFrom = state('')
+const gapTo = state('')
+const gapDraft = derived(() => !!gapFrom() || !!gapTo())
+const draft = derived(() => !!checked() || !!pests() || gapDraft())
 const walk = state<GroundWalk | null>(null)
 const choice = state<CountUnit>('plants')
 const unit = derived(() => walk()?.countUnit ?? choice())
@@ -40,7 +44,7 @@ function release() {
   fileUrl.set('')
 }
 function selectSite(position: number) {
-  if (draft()) { message.set('Record or discard the count before changing sites.'); return }
+  if (draft()) { message.set('Record or discard the entry before changing sites.'); return }
   if (!walk()?.sites[position]) return
   index.set(position)
   query.set('')
@@ -64,6 +68,7 @@ function clear() {
   generation++
   showMap.set(false)
   plot.set([])
+  discardGap()
   release()
   checked.set('')
   choice.set('plants')
@@ -87,11 +92,31 @@ function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding')
   const current = walk()
   if (!current || !site() || query().trim()) return
   if (key !== 'finding' && site()?.task !== 'Pest inspection') return
+  if ((site()?.gaps.length || gapDraft()) && finding !== 'present') {
+    message.set('Discard any draft and remove the measured gaps before changing the finding.')
+    return
+  }
   if (key === 'finding' && site()?.count && finding !== site()?.finding) {
     message.set('Remove the count before changing the pest finding.')
     return
   }
   show({ ...current, detailed: current.detailed || key !== 'finding', sites: current.sites.map((s, i) => i === index() ? { ...s, [key]: finding } : s) })
+}
+function discardGap() {
+  gapFrom.set('')
+  gapTo.set('')
+  message.set('')
+}
+function recordGap(remove: boolean) {
+  const current = walk(), selected = site()
+  if (!current || !selected?.lengthMm || selected.finding !== 'present' || query().trim()) return
+  try {
+    const gaps = remove ? selected.gaps.slice(0, -1) : measuredGaps(
+      [gapText(selected.gaps), gapFrom() + '-' + gapTo()].filter(Boolean).join('|'), selected.lengthMm, selected.finding)
+    show({ ...current, sites: current.sites.map((s, i) => i === index() ? { ...s, gaps } : s) })
+    discardGap()
+  }
+  catch { message.set('Enter whole millimetres within this span. Start after the previous gap and end after the start. Limit 64 gaps.') }
 }
 function discardCount() {
   checked.set('')
@@ -178,6 +203,20 @@ onDestroy(() => { generation++; release() })
           <button type="button" :disabled="!!query().trim()" @click="mark('absent')" class="px-3 py-3 border border-neutral-600 rounded">Absent</button>
           <button type="button" :disabled="!!query().trim()" @click="mark('unchecked')" class="px-3 py-3 border border-neutral-600 rounded">Unchecked</button>
         </div>
+        <div :if="site()?.lengthMm && site()?.finding === 'present'" class="mt-4">
+          <h3 class="font-semibold">Measure rail gaps</h3>
+          <p class="mt-1 text-sm">Optional. Measure both ends from the first coordinate, from 0 to {{ site()?.lengthMm }} mm. Work in order and combine touching gaps.</p>
+          <p :for="gap in site()?.gaps ?? []" data-rail-measure class="mt-2 text-emerald-200">{{ gap.fromMm }} to {{ gap.toMm }} mm</p>
+          <div class="grid gap-3 grid-cols-2 mt-3">
+            <label>Start in mm<input id="rail-from" x-model="gapFrom" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+            <label>End in mm<input id="rail-to" x-model="gapTo" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
+          </div>
+          <div :if="gapDraft()" class="mt-2">
+            <button type="button" :disabled="!!query().trim()" @click="recordGap(false)" class="px-3 py-3 border border-neutral-600 rounded">Record gap</button>
+            <button type="button" @click="discardGap()" class="px-3 py-3 underline">Discard gap</button>
+          </div>
+          <button :if="site()?.gaps.length && !gapDraft()" type="button" @click="recordGap(true)" class="py-3 underline">Remove last gap</button>
+        </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-4">
           <p data-ground-weeds role="status" class="font-semibold text-emerald-200">Weeds / {{ site()?.weeds }}</p>
           <div class="flex flex-wrap gap-2 mt-2">
@@ -219,7 +258,7 @@ onDestroy(() => { generation++; release() })
     <p :if="message()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
-      <p :if="draft()" class="mt-2 text-amber-200">Record or discard the count to download.</p>
+      <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>
       <a :if="!draft()" :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download checks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="ml-3 py-3 text-sm underline">Clear walk</button>
       <div :if="confirmClear()" class="mt-3">

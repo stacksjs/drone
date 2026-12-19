@@ -1311,8 +1311,72 @@ local files while disconnected. A reload needs the frontend again.
    with your latest downloaded CSV. Closing or clearing loses unsaved edits.
    Return only the final CSV privately. Keep precise locations private.
 5. Run `./buddy farming:compare survey.csv ground-checks.csv` with the
-   original operator survey. The returned CSV retains all unvisited rows.
+   original operator survey. For a measured fence walk, include the manifest
+   option described below. The returned CSV retains all unvisited rows.
    A pest observation does not prove what caused canopy loss.
+
+### Check the location of measured rail gaps
+
+A scout and camera can both flag a span and disagree on the location.
+Before a blind walk, agree which top rail defects to measure, the minimum
+size of interest, how to handle measurement error and which endpoint is
+first. Inspect apparently intact spans too. Keep the operator results away
+from the scout until the walk is complete.
+
+On **Ground checks**, use the original blind files. After inspecting a full
+span, choose **Present** to record damage. Under **Measure rail gaps** enter
+both distances in whole millimetres from the first coordinate shown, then
+choose **Record gap**. The end is a distance from the same origin, not a
+width. Measure in increasing order. Merge touching gaps. Up to 64 separate
+gaps fit per span. Remove the most recent gap to correct it. Resolve drafts
+before changing sites or downloading. Leave partially inspected spans
+unchecked. An optional gap cannot describe damage elsewhere on the rail.
+
+**Download checks** writes `ground-checks.csv`. When a gap is recorded,
+the format is `fence-gaps-v1` with the original survey digest. In the
+`gapsMm` column, `40-65|2950-3050` means [40,65) and [2950,3050) mm.
+An empty value means no distance recorded. Removing every gap restores
+the original whole-span format. The preset observer exercise asks for
+whole-span responses only. Keep measured trials separate.
+
+For a measured walk, include the original `report.json` with the four
+[operator review files](#locate-missed-findings-after-a-blind-walk).
+Alternatively run the following from the repository. Use a new directory,
+preserve the printed `manifestSha256` independently and supply it as the
+last argument. The synthetic inspection and comparison both return 2.
+
+```sh
+./buddy farming:fence examples/fence/route.json examples/fence/prior.json examples/fence/today.json 1796631300000 inspection
+./buddy farming:compare inspection/survey.csv examples/fence/ground-checks.csv --fence-manifest-sha256 116926154da14a40b18147a0a20a4e61d59005737810e231b40d69da12cb9ace
+```
+
+For a new inspection, use its own receipt, unmodified directory layout and
+returned worksheet. A photo inspection uses its own survey and receipt.
+The command checks the manifest, original map, survey and intervals. It
+does not authenticate the person, their measurements or capture geometry.
+Exit 1 indicates invalid evidence. Exit 2 retains the comparison when
+either prediction group lacks a checked span, any spans are unchecked or
+any imagery is unknown. Exit 0 describes comparison coverage only.
+
+Read `wholeSpans` separately from `measured` and `gaps`. The synthetic
+worksheet marks span-01 present. Its 40 to 65 mm gap falls entirely in
+stable imagery. The 2950 to 3050 mm gap overlaps 50 mm of stable imagery
+and 50 mm of contrast loss. The 5000 to 5100 mm gap starts at the end of
+the flagged interval. The 8000 mm entry on span-04 has no current image.
+Across four gaps the measured lengths are 50 mm under loss, 175 mm under
+stable contrast and 8000 mm unknown. These are scripted measurements.
+Retain unknowns for follow-up. A contrast change does not prove a defect
+and unmeasured stretches cannot establish specificity.
+
+For separate single-file pages, export to new files and open in Chrome.
+
+```sh
+bun scripts/export-farm-demo.ts Walk.html --ground
+bun scripts/export-farm-demo.ts Review.html --scouting
+```
+
+Give the scout only Walk.html and the two blind files. Keep Review.html,
+the receipt and the original evidence on the operator device.
 
 ### Locate missed findings after a blind walk
 

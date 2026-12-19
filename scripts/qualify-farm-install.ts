@@ -420,6 +420,10 @@ try {
   assert.equal(patrol.unknownMm, 9000)
   assert.equal(patrol.flaggedMm, 2000)
   assert.equal(patrol.decisions, 3)
+  const measureArgs = [example('fence/ground-checks.csv'), '--fence-manifest-sha256', patrol.manifestSha256]
+  const measuredRail = runExpecting(2, false, 'farming:compare', join(fenceA, 'survey.csv'), ...measureArgs)
+  assert.deepEqual(measuredRail.measured, { gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
+  assert.deepEqual(runExpecting(2, true, 'farming:compare', join(fenceB, 'survey.csv'), ...measureArgs), measuredRail)
   assert.equal(patrol.damageVerified, false)
   for (const folder of [fenceA, fenceB]) {
     assert.equal(patrol.manifestSha256, hash(join(folder, 'manifest.json')))

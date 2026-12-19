@@ -54,7 +54,7 @@ async function openFiles(event: Event) {
         <label for="scout-files" class="block text-sm">Choose the review files together</label>
         <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest() || busy()" class="block mt-3 w-full text-sm">
         <p class="mt-3 text-neutral-400 text-sm">Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
-        <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to see rail imagery gaps within each span.</p>
+        <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to inspect intervals. Measured gaps require this file.</p>
       </div>
     </div>
     <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear scout review</button>
@@ -73,6 +73,11 @@ async function openFiles(event: Event) {
           <p data-fence-pending>On unchecked spans · Unknown imagery {{ result()?.coverage?.pending.unknownM }} m · Contrast loss {{ result()?.coverage?.pending.flaggedM }} m · Stable {{ result()?.coverage?.pending.stableM }} m</p>
           <button :if="result()?.coverage?.pending.largestGap" type="button" @click="selected.set(result()?.coverage?.pending.largestGap ?? '')" class="py-3 text-emerald-200 underline">Show unchecked span with the most unknown imagery</button>
         </div>
+      </div>
+      <div :if="result()?.coverage?.measured.gaps" data-rail-result class="mt-3 text-sm">
+        <p class="font-semibold">Measured damage {{ result()?.coverage?.measured.measuredMm }} mm · {{ result()?.coverage?.measured.gaps }} recorded gaps</p>
+        <p>Contrast loss {{ result()?.coverage?.measured.lossMm }} mm · Stable {{ result()?.coverage?.measured.stableMm }} mm · Unknown {{ result()?.coverage?.measured.unknownMm }} mm</p>
+        <p class="mt-1 text-amber-200">Found means agreement on the span. Stable imagery over a measured gap can indicate a miss. Unmeasured rail remains unverified.</p>
       </div>
       <p :if="result()?.coverage" data-fence-lengths class="mt-3 text-sm">Fence {{ result()?.coverage?.totalM }} m · Contrast loss {{ result()?.coverage?.flaggedM }} m · Stable {{ result()?.coverage?.stableM }} m · Unknown {{ result()?.coverage?.unknownM }} m</p>
       <p :if="!result()?.crop && !result()?.coverage" class="mt-2 text-amber-200">Image coverage unavailable. Include report.json to check for gaps within spans.</p>
@@ -103,6 +108,7 @@ async function openFiles(event: Event) {
             <h4 class="font-semibold">From the first endpoint</h4>
             <p>Contrast loss {{ focus()?.section?.flaggedM }} m · Unknown {{ focus()?.section?.unknownM }} m</p>
             <p :for="interval in focus()?.section?.intervals ?? []" class="mt-2">{{ interval }}</p>
+            <p :for="gap in focus()?.section?.measurements ?? []" data-rail-detail class="mt-2 text-amber-200">Walk {{ gap.fromMm }} to {{ gap.toMm }} mm · Loss {{ gap.lossMm }} mm · Stable {{ gap.stableMm }} mm · Unknown {{ gap.unknownMm }} mm</p>
             <p data-fence-sampling class="mt-3">Samples about {{ focus()?.section?.pitchMm }} mm apart · Minimum loss run {{ focus()?.section?.minSpanMm }} mm · Consecutive samples needed {{ focus()?.section?.requiredColumns }}</p>
             <p class="mt-2 text-neutral-300">A narrow break can fall between samples. Near the minimum, moving a gap slightly can change the flag. Distances are rounded to whole millimetres.</p>
             <p class="mt-2 text-neutral-300">Inspect contrast changes on foot. Revisit unknown stretches. Stable contrast cannot confirm a safe fence.</p>

@@ -568,6 +568,10 @@ GIS. Filter by `coverage` for flagged or unknown intervals. The 32 m
 example has 2 m of contrast loss and 9 m of unknown coverage. For an
 independent assessment copy only `fence/blind`. Its locations and blank
 worksheet cover all four sections without revealing the predictions.
+For [measured rail gaps](open-farming.md#check-the-location-of-measured-rail-gaps),
+run `./drone farming:compare "$out/fence/survey.csv" examples/fence/ground-checks.csv --fence-manifest-sha256 "$digest"`
+with the original printed fence manifest digest. The bundled synthetic
+worksheet belongs to the strip example. A photo walk needs its own file.
 
 Open copies of `first/sites.geojson` and `repeat/sites.geojson` in an
 offline GIS. Filter by `phase` to see earlier checks at the same position

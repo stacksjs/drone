@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { generateFencePhotos } from '../../examples/fence/photos/generate'
 import { compareFence, fenceDigest } from '../../resources/functions/drone/agriculture/fence'
 import { writeFencePhotos } from '../../resources/functions/drone/agriculture/fence-export'
+import { reviewFenceWalk } from '../../resources/functions/drone/agriculture/fence-walk'
 import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 
 const read = (name: string) => readFileSync(name, 'utf8')
@@ -47,6 +48,16 @@ test('oblique rail photos extract the two-metre loss, independent masked metre a
     expect(operator.coverage?.sections.get('span-03')?.intervals).toEqual(['2 to 3 m · Unknown · masked'])
     expect(operator.coverage?.sections.get('span-04')?.intervals).toEqual(['0 to 8 m · Unknown · missing current'])
     expect(operator.totals.comparable).toBe(0)
+    const measured = join(root, 'ground-checks.csv'), survey = join(output, 'survey.csv')
+    const checks = ['fence-gaps-v1,' + result.surveySha256, 'sample,reference,gapsMm',
+      'span-01,present,3000-5000', 'span-02,present,0-25', 'span-03,present,1950-3050', 'span-04,unchecked,', ''].join('\n')
+    writeFileSync(measured, checks)
+    const walk = await reviewFenceWalk(survey, measured, result.manifestSha256)
+    expect(walk.measured).toEqual({ gaps: 3, measuredMm: 3125, lossMm: 2000, stableMm: 125, unknownMm: 1000 })
+    expect(walk.wholeSpans.misses).toBe(1)
+    expect(walk.gaps.find(g => g.sample === 'span-03')).toMatchObject({ lossMm: 0, stableMm: 100, unknownMm: 1000 })
+    await expect(reviewFenceWalk(survey, measured, '0'.repeat(64))).rejects.toThrow()
+    await expect(reviewFenceWalk(survey, 'examples/fence/ground-checks.csv', result.manifestSha256)).rejects.toThrow()
     const review = JSON.stringify({ surveySha256: result.surveySha256, decisions: [{ segment: 'span-01', decision: 'visit', reviewer: 'scout', reviewedAtMs: time }] })
     expect((await writeFencePhotos(join(root, 'reviewed'), route, campaign, time, review)).decisions).toBe(1)
     await expect(writeFencePhotos(join(root, 'bad'), route, campaign, time, read('examples/fence/review.json'))).rejects.toThrow()

@@ -36,7 +36,7 @@ export async function reviewGround(files: File[], expected: string) {
   if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
     || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
-  if (files.length === 5 && crop) invalid()
+  if ((files.length === 5 && crop) || (files.length !== 5 && walk.sites.some(s => s.gaps.length))) invalid()
   const coverage = files.length === 5
     ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
     : null

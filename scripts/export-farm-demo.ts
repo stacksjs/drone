@@ -4,7 +4,7 @@ import { buildFarmPages } from './build-farm-workspace'
 import { farmAsset, farmIcon } from '../resources/functions/drone/agriculture/workspace'
 
 // Keep the same stx page and runtime on USB media and on the loopback server.
-export function exportFarmDemo(page: 'demo' | 'mapping' | 'irrigation' | 'harvest' = 'demo') {
+export function exportFarmDemo(page: 'demo' | 'mapping' | 'irrigation' | 'harvest' | 'ground' | 'scouting' = 'demo') {
   const files = buildFarmPages([page])
   const inline = new HTMLRewriter().on('link[href],script[src]', {
     element(node) {
@@ -22,9 +22,9 @@ export function exportFarmDemo(page: 'demo' | 'mapping' | 'irrigation' | 'harves
 
 if (import.meta.main) {
   const target = process.argv[2]
-  const options = [['--mapping', 'mapping'], ['--irrigation', 'irrigation'], ['--harvest', 'harvest']] as const
+  const options = [['--mapping', 'mapping'], ['--irrigation', 'irrigation'], ['--harvest', 'harvest'], ['--ground', 'ground'], ['--scouting', 'scouting']] as const
   const page = process.argv.length === 3 ? 'demo' : options.find(([flag]) => flag === process.argv[3])?.[1]
   assert(target && target.endsWith('.html') && process.argv.length <= 4 && page,
-    'Supply a new .html file and optionally --mapping, --irrigation or --harvest')
+    'Supply a new .html file and optionally --mapping, --irrigation, --harvest, --ground or --scouting')
   writeFileSync(target, exportFarmDemo(page), { flag: 'wx', mode: 0o600 })
 }

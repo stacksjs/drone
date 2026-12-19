@@ -34,7 +34,7 @@ const files = [
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/visit/survey-packs.json', 'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
+  'examples/fence/ground-checks.csv', 'examples/visit/survey-packs.json', 'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-shared-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-pest-tillers.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
@@ -116,6 +116,16 @@ try {
     }
   }
   const workspace = await qualifyFarmWorkspace(join(installed, 'drone'))
+  const inspection = join(root, 'measured-rail')
+  const rail = spawnSync('./drone', ['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json',
+    'examples/fence/today.json', '1796631300000', inspection], { cwd: installed, encoding: 'utf8', timeout: 90000 })
+  assert.equal(rail.status, 2, rail.stderr)
+  const receipt = JSON.parse(rail.stdout)
+  assert.equal(receipt.manifestSha256, sha(join(inspection, 'manifest.json')))
+  const comparedRail = spawnSync('./drone', ['farming:compare', join(inspection, 'survey.csv'), 'examples/fence/ground-checks.csv',
+    '--fence-manifest-sha256', receipt.manifestSha256], { cwd: installed, encoding: 'utf8', timeout: 90000 })
+  assert.equal(comparedRail.status, 2, comparedRail.stderr)
+  assert.deepEqual(JSON.parse(comparedRail.stdout).measured, { gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
   const maps = join(root, 'landmark-maps'), scout = join(root, 'landmark-review')
   const mapped = JSON.parse(run('./drone', ['mapping:register', 'examples/registration/local-route.json',
     'examples/registration/local-campaign.json', maps], installed))

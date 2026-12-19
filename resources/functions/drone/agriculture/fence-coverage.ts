@@ -1,3 +1,4 @@
+import { splitGaps } from './fence-gaps'
 import { minimumLossColumns } from './fence-sampling'
 import type { GroundWalk } from './ground-client'
 import { invalid, label } from './scouting-input'
@@ -16,9 +17,10 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   if (!Number.isSafeInteger(minSpanMm) || minSpanMm < 1) invalid()
   const sites = new Map(walk.sites.map(site => [site.sample, site]))
   const sections = new Map<string, {
-    pitchMm: number, minSpanMm: number, requiredColumns: number,
+    measurements: ReturnType<typeof splitGaps>, pitchMm: number, minSpanMm: number, requiredColumns: number,
     flaggedM: number, unknownM: number, intervals: string[],
   }>()
+  const measured = { gaps: 0, measuredMm: 0, lossMm: 0, stableMm: 0, unknownMm: 0 }
   let total = 0, flagged = 0, unknown = 0
   let pendingLength = 0, pendingLoss = 0, pendingGap = 0, largest = 0
   let largestGap: string | null = null
@@ -61,7 +63,16 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     total += length
     flagged += loss
     unknown += gap
+    const measurements = splitGaps(site.gaps, spans)
+    for (const gap of measurements) {
+      measured.gaps++
+      measured.measuredMm += gap.toMm - gap.fromMm
+      measured.lossMm += gap.lossMm
+      measured.stableMm += gap.stableMm
+      measured.unknownMm += gap.unknownMm
+    }
     sections.set(segment, {
+      measurements,
       pitchMm: Number((length / width).toFixed(2)), minSpanMm, requiredColumns,
       flaggedM: loss / 1000, unknownM: gap / 1000, intervals,
     })
@@ -73,5 +84,5 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     stableM: (pendingLength - pendingLoss - pendingGap) / 1000,
     largestGap,
   }
-  return { sections, pending, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
+  return { sections, pending, measured, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
 }
