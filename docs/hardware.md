@@ -68,6 +68,56 @@ for software installation and receive-only telemetry. The [PX4 airframe guide](h
 documents the development kit and companion mounting space. Assembly, loaded endurance, on-device
 camera evidence and field operation still require qualification.
 
+### Check the Pi 5 mounting pattern before buying
+
+The X500 v2 platform has two nominal matches for the
+[Pi 5 drawing](https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf).
+The S500 model has a near match above the landing gear tubes. Ask the seller
+to verify the actual plate revision and price a secure mount before treating
+the S500 as cheaper. Both CAD files describe reference geometry. Neither
+proves that the shipped kit fits a cooled Pi 5 with the camera connected.
+
+Download [S500-C1_ASM.step](https://docs.holybro.com/drone-development-kit/s500-frame-kit)
+and the [X500 v2 frame CAD file](https://holybro.com/products/x500-v2-kits).
+Run the offline comparison with the two local paths in this order.
+
+```sh
+bun scripts/check-pi-mounts.ts S500-C1_ASM.step x500v2-frame.step
+```
+
+The script checks both file digests before using revision-specific STEP
+identifiers. If either model changes, review the assembly and transforms
+again. It searches each shell independently at arbitrary rotation for
+a 58 by 49 mm rectangle of cylinder centres, using a 0.01 mm numerical
+threshold. This includes curved edges and slot ends. The threshold is for
+matching nominal geometry only. It says nothing about manufacturing tolerance.
+
+| Model and local shell | Cylindrical faces | Matching sets | What to verify |
+| --- | ---: | ---: | --- |
+| S500 bottom 178 | 138 | 0 | Inspect the four 5 mm openings and tube clearance |
+| S500 top 20823 | 97 | 0 | Confirm flight controller and GPS positions |
+| S500 battery board 92925 | 24 | 0 | Preserve battery restraint and removal space |
+| X500 platform 69799 | 53 | 2 | Check spacer placement and cable clearance in both orientations |
+
+**S500.** The four bottom openings at local X ±24 and Z ±29.5 mm have
+48 by 59 mm spacing. With the Pi hole pattern centred, each screw axis
+is offset by about 0.71 mm. A 2.5 mm shank could pass through the nominal
+5 mm opening. That calculation cannot establish fastener retention.
+In the assembly, placements 55 and 59 put two 10 mm diameter tubes at
+Y = -15 and Z = ±29.5 mm. They run along X under the openings. The plate
+underside is at Y = -2 mm, leaving 8 mm to each tube crown and 49 mm
+between the tubes. The board is 56 mm wide. An unobstructed location
+between the tubes at their centre height cannot be assumed. Other mounts
+and heights need their own clearance check.
+
+**X500.** Faces 67934 through 67941 give 2.6 mm diameter openings at
+local X ±24.5 mm. Use Z pairs (-40, 18) and (-18, 40) mm for inspection.
+A nominal 2.5 mm shank has only 0.05 mm radial clearance. Check all four
+locations together without forcing the board. Inspect the supplied spacers,
+electrical insulation, underside components, cooler, plug access, camera
+ribbon, vibration and balance. Record the actual fitted mass and loaded
+endurance separately under [#112](https://github.com/stacksjs/drone/issues/112).
+
 ### Select for the complete payload and software target
 
 Use the X500 as the lower-cost development candidate for the Pi and a small fixed sensor. Holybro
@@ -366,7 +416,10 @@ The RGB kit alone cannot provide radiometric canopy temperatures.
 The S500 saves $60 per kit before any extra mounting or qualification cost. Confirm the
 operating country and measure one complete installation before ordering a fleet.
 
-Holybro listed these four items in stock for **$589.97** combined on December 17.
+On December 19, 2026 the Holybro feeds still listed both 6C/M10 kits sold out in both bands.
+The four S500 components below were available at **$589.97** combined. The dealer X500
+6C/M10 listing remained $849 in either band. The [Pi mounting check](#check-the-pi-5-mounting-pattern-before-buying)
+matters most when comparing the S500 parts with the $609 direct X500 price.
 The S500 build totals $1,017.36 to $1,137.36 with the same allowances.
 Its $19.03 advantage over waiting for the X500 6C can disappear with a custom mount,
 cable or extra assembly work.
