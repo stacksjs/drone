@@ -23,7 +23,10 @@ async function see(selector: string, target: string, timeout = 5000) {
 }
 async function checkSharing() {
   const previous = await label('#metric')
+  assert((await label('#mapping-capacity')).includes('6 exceeded the image limit and 18 exceeded the lane limit'))
+  assert((await label('#mapping-capacity')).includes('500 m² · 96 photos · 2 packs · 13 min'))
   await press('#shared-costs')
+  assert((await label('#mapping-capacity')).includes('1000 m² · 190 photos · 4 packs · 30 min'))
   await see('#metric', 'Shared X500 costs $34.90 less per season than service')
   await see('#toggle', 'Play scene')
   assert((await label('#farm-check')).includes('$1472.00'))

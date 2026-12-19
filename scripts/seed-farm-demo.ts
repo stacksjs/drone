@@ -10,6 +10,46 @@ import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
 import { analyzePests } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
 import { replayPx4Survey } from '../resources/functions/drone/drivers/px4-survey-replay'
+import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
+import { headingSummary } from '../resources/functions/drone/mapping/headings'
+import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
+
+// Re-run the planning limits at seed time. Never turn a price scenario into flight evidence.
+function mappingCapacity(camera: string, inventory: string) {
+  const base = JSON.parse(camera)
+  assert.equal(base.calibration.evidence, 'synthetic')
+  assert.deepEqual([base.calibration.output.width, base.calibration.output.height, base.power.availableWh], [640, 480, 74])
+  const packs = { ...JSON.parse(inventory), windowSeconds: 7200, supervisedRecharge: null }
+  function campaign(north: number, east: number, headingDeg: number) {
+    const x = north / 2, y = east / 2
+    return createSurveyCampaign({
+      ...base, crosshatch: false, headingDeg, boundary: [[-x, -y], [x, -y], [x, y], [-x, y]], holes: [],
+    })
+  }
+  let imageLimit = 0, laneLimit = 0
+  for (let angle = -165; angle <= 180; angle += 15) {
+    try {
+      campaign(400, 250, angle)
+      assert.fail('Revisit the 10 ha forecast before presenting a newly supported heading')
+    }
+    catch (error) {
+      if (!(error instanceof RangeError)) throw error
+      if (error.message === 'Campaign exceeds 2048 planned images') imageLimit++
+      else if (error.message === 'Invalid survey: lane resource budget') laneLimit++
+      else throw error
+    }
+  }
+  const plots = [25, 50].map((north, index) => {
+    const headingDeg = index * 90
+    const plan = campaign(north, 20, headingDeg)
+    const summary = headingSummary(plan, packs)
+    assert(summary.eligible)
+    const budget = budgetSurveyPacks(plan, packs).selected
+    assert(budget && !budget.recharges)
+    return { squareMetres: plan.areaM2, headingDeg, photos: plan.estimatedPhotos, packs: budget.packs, seconds: budget.elapsedSeconds }
+  })
+  return { imageLimit, laneLimit, plots }
+}
 
 function surveyReplay() {
   const flights: Parameters<typeof replayPx4Survey>[0] = JSON.parse(readFileSync('docs/px4-sitl-crosshatch.json', 'utf8'))
@@ -115,6 +155,7 @@ export async function seedFarmDemo() {
       runs: [shutdownRecording('Dry run', dry), shutdownRecording('Metered water', metered), shutdownRecording('Failed shutoff', fault)],
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
     ledger,
+    capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json')),
     sharedLedger: read('farming-shared-costs.csv'),
   }
 }

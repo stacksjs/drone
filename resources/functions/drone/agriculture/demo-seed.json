@@ -1221,5 +1221,25 @@
     "grid":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,2,2,1,0,0,0,0,1,2,2,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0]
   },
   "ledger": "farm-costs-v1,synthetic,mapping,USD\noption,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents\none,1,110000,0,4,5000,2400\ntwo,2,110000,0,4,8000,2400\nservice,0,0,0,1,0,2400\nwork,quantity\nwest,60000\neast,40000\nattempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents\nfirst,one,west,accepted,60,1000,0,200\nsecond,one,east,rejected,40,0,0,150\nrepeat,one,east,accepted,40,1000,0,150\npair-west,two,west,accepted,50,1000,0,200\npair-east,two,east,accepted,40,0,0,150\nthird-west,service,west,accepted,10,0,15000,0\nthird-east,service,east,accepted,10,0,15000,0\n",
+  "capacity": {
+    "imageLimit": 6,
+    "laneLimit": 18,
+    "plots": [
+      {
+        "squareMetres": 500,
+        "headingDeg": 0,
+        "photos": 96,
+        "packs": 2,
+        "seconds": 776
+      },
+      {
+        "squareMetres": 1000,
+        "headingDeg": 90,
+        "photos": 190,
+        "packs": 4,
+        "seconds": 1764
+      }
+    ]
+  },
   "sharedLedger": "farm-costs-v1,forecast,mapping,USD\noption,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents\nshared-s500,1,131336,0,4,15000,2400\nshared-x500,1,133239,0,4,15000,2400\ndealer-x500,1,157239,0,4,15000,2400\nindependent,4,133239,0,4,60000,2400\nservice,0,0,0,1,0,2400\nwork,quantity\nfarm-1,100000\nfarm-2,100000\nfarm-3,100000\nfarm-4,100000\nattempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents\nshared-s500-1,shared-s500,farm-1,accepted,120,1500,0,500\nshared-s500-2,shared-s500,farm-2,accepted,120,1500,0,500\nshared-s500-3,shared-s500,farm-3,accepted,120,1500,0,500\nshared-s500-4,shared-s500,farm-4,rejected,120,1500,0,500\nshared-s500-repeat,shared-s500,farm-4,accepted,60,1500,0,300\nshared-x500-1,shared-x500,farm-1,accepted,120,1500,0,500\nshared-x500-2,shared-x500,farm-2,accepted,120,1500,0,500\nshared-x500-3,shared-x500,farm-3,accepted,120,1500,0,500\nshared-x500-4,shared-x500,farm-4,rejected,120,1500,0,500\nshared-x500-repeat,shared-x500,farm-4,accepted,60,1500,0,300\ndealer-x500-1,dealer-x500,farm-1,accepted,120,1500,0,500\ndealer-x500-2,dealer-x500,farm-2,accepted,120,1500,0,500\ndealer-x500-3,dealer-x500,farm-3,accepted,120,1500,0,500\ndealer-x500-4,dealer-x500,farm-4,rejected,120,1500,0,500\ndealer-x500-repeat,dealer-x500,farm-4,accepted,60,1500,0,300\nindependent-1,independent,farm-1,accepted,90,0,0,500\nindependent-2,independent,farm-2,accepted,90,0,0,500\nindependent-3,independent,farm-3,accepted,90,0,0,500\nindependent-4,independent,farm-4,rejected,90,0,0,500\nindependent-repeat,independent,farm-4,accepted,30,0,0,300\nservice-1,service,farm-1,accepted,20,0,20000,0\nservice-2,service,farm-2,accepted,20,0,20000,0\nservice-3,service,farm-3,accepted,20,0,20000,0\nservice-4,service,farm-4,accepted,20,0,20000,0\n"
 }

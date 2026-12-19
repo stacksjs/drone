@@ -653,6 +653,37 @@ The extra $42 each season lowers the purchase ceiling to $1,304.
 At $839.10 annualized, sharing the list-price X500 now costs $7.10
 more than service. Keep the file marked `forecast` throughout the exercise.
 
+#### Check the mapping workload
+
+The Costs scene illustrates a price comparison. Do not use its 10 ha per
+visit assumption as a fleet capacity estimate. During demo generation,
+the planner checks a 400 by 250 m rectangle at 15 degree increments.
+Six headings exceed the 2,048 image campaign limit. The other 18 exceed
+128 lanes. No heading yields an eligible plan under these assumptions.
+
+The check uses [the 640 by 480 synthetic profile](../examples/survey-74wh.json)
+with one sweep instead of a crosshatch, 12 m altitude, flat terrain, 60%
+overlap on both axes, 0.6 m/s, 240 W and 30% reserve. It assumes a fresh
+74 Wh pack for each flight, three minutes per swap and no recharging.
+These are two separate planning examples with the origin at the centre.
+The first dimension runs north and the second runs east.
+
+| Rectangle | Heading | Images | Packs | Elapsed including swaps |
+| --- | ---: | ---: | ---: | ---: |
+| 25 by 20 m | 0° | 96 | 2 | 12 min 56 s |
+| 50 by 20 m | 90° | 190 | 4 | 29 min 24 s |
+
+The display rounds up to minutes. Each plan has two views at sampled
+interior and boundary points. The figures exclude travel, preparation,
+processing and repeat work. Neither plan clears the owned simulator or
+physical flight checks. These are examples, not maximum plot sizes.
+Do not multiply small plots to infer coverage on a larger farm.
+
+Before pricing a real service, verify the required image detail with the
+grower, plan the actual polygon with measured camera and power inputs,
+and check the visit window. Reprice the complete equipment and crew time,
+including any extra packs, only for matched tasks and accepted areas.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain

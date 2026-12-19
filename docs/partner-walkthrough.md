@@ -64,6 +64,11 @@ for first-season cash? What would they need before making a purchase?
 
 First answer ______________________________________________________
 
+Ask how much land the example camera and two packs could cover in the
+two smaller plans. What would change if the field needed a return trip?
+
+Follow-up _________________________________________________________
+
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
 ## Facilitator review after the walkthrough
@@ -75,6 +80,9 @@ First answer ______________________________________________________
 - The first-season comparison charges the full equipment purchase. The
   per-hectare chart spreads it over four seasons. Both depend on assumptions
   and need local quotes, operating costs and realistic capacity.
+- The forecast assumes a 10 ha visit. The synthetic planner rejected every
+  tested direction for that rectangle. The 500 m² example needs two packs
+  and the 1,000 m² example needs four. Neither demonstrates flight readiness.
 
 Control or wording to improve _______________________________________
 

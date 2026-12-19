@@ -187,6 +187,13 @@ useInterval(() => {
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
+        <section :if="costScene()" id="mapping-capacity" class="mt-4 p-4 text-emerald-50 text-sm bg-emerald-900 rounded-xl">
+          <h3 class="font-semibold text-lime-200">Can one visit cover 10 ha?</h3>
+          <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
+          <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
+          <p :for="plot in seed.capacity.plots" class="mt-1">{{ plot.squareMetres }} m² · {{ plot.photos }} photos · {{ plot.packs }} packs · {{ Math.ceil(plot.seconds / 60) }} min</p>
+          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. Verify coverage and crew time before buying.</p>
+        </section>
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">
         <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>

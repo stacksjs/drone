@@ -164,3 +164,13 @@ test('maize review keeps the denominator and zero maize subset distinct on every
     expect(row.groups.reduce((sum, g) => sum + g.width, 0)).toBeCloseTo(100)
   }
 })
+
+test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
+  expect(seed.capacity).toEqual({
+    imageLimit: 6, laneLimit: 18,
+    plots: [
+      { squareMetres: 500, headingDeg: 0, photos: 96, packs: 2, seconds: 776 },
+      { squareMetres: 1000, headingDeg: 90, photos: 190, packs: 4, seconds: 1764 },
+    ],
+  })
+})

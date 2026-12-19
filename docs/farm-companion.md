@@ -154,6 +154,11 @@ Select **Replay scene** for three four-second steps or choose a step by hand.
 3. **Extra visit** recovers those 10 ha. Ask how a $42 trip each season
    changes the choice between the list-price X500 and a service.
 
+Before interpreting the prices, read **Can one visit cover 10 ha?** with
+the partner. The [planning check](open-farming.md#check-the-mapping-workload)
+uses a separate synthetic camera profile. It blocks all 24 tested directions
+for a 10 ha rectangle. Changing a quote cannot change that constraint.
+
 Only the list-price X500 changes. The other bids assume complete coverage.
 **Try prices** returns to the previous editable comparison. **Restart tour**
 restores the original 10 ha scene and default prices.
