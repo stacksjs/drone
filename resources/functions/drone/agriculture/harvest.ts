@@ -48,6 +48,15 @@ interface Zone {
   review: { grower: string, reviewedUtc: string, decision: 'ready' | 'hold' | 'defer' } | null
 }
 
+// Disjoint plan rectangles. Sum in square millimetres before converting to hectares.
+function squareMm(zone: Zone) {
+  return BigInt(zone.eastMm - zone.westMm) * BigInt(zone.northMm - zone.southMm)
+}
+
+function hectares(mm2: bigint) {
+  return Number(mm2) / 1e10
+}
+
 function parsePlan(text: string) {
   const rows = lines(text)
   const [version, source, visit, field, revision, crs] = fields(rows[0], 6)
@@ -175,6 +184,21 @@ export async function validateHarvest(plan: string, report: Review, independent:
       dispositionAgrees: !outcome || original.decision === 'unknown' ? null : (original.decision === 'ready') === (outcome.disposition === 'harvested'),
     }
   })
+  let compared = 0n, unresolved = 0n, falseArea = 0n, missedArea = 0n
+  for (const [index, zone] of zones.entries()) {
+    const area = squareMm(report.zones[index]!)
+    if (zone.decision === 'unknown' || zone.check === 'unchecked') {
+      unresolved += area
+      continue
+    }
+    compared += area
+    if (zone.decision === 'ready' && zone.check === 'absent') falseArea += area
+    if (zone.decision === 'hold' && zone.check === 'present') missedArea += area
+  }
+  const areaHa = {
+    comparable: hectares(compared), unresolved: hectares(unresolved),
+    falseReady: hectares(falseArea), missedReady: hectares(missedArea),
+  }
   const csv = ['checks-v1,' + report.surveySha256, 'sample,reference', ...zones.map(z => z.zone + ',' + z.check), ''].join('\n')
   const comparison = {
     version: 1, kind: 'scouting-sample-comparison', source: report.source, task: 'harvest-ready',
@@ -203,7 +227,7 @@ export async function validateHarvest(plan: string, report: Review, independent:
   }
   return {
     independentSha256: reference.samplesSha256, dispositionSha256: dispositions === undefined ? null : await hash(dispositions),
-    closedUtc, zones, comparison, csv, trial, falseReady, missedReady, coverage,
+    closedUtc, zones, areaHa, comparison, csv, trial, falseReady, missedReady, coverage,
     dispositionCoverage: rate(outcomes.size, zones.length),
     dispositionAgreement: rate(comparable.filter(z => z.dispositionAgrees).length, comparable.length),
     independenceVerified: false, growerAuthenticated: false,
@@ -246,6 +270,14 @@ export async function reviewHarvest(plan: string, measurements: string, asOfUtc:
     }
   }
   const results = [...zones.values()].map(zone => classify(zone, standard, asOf))
+  let ready = 0n, hold = 0n, unknown = 0n
+  for (const zone of results) {
+    const area = squareMm(zone)
+    if (zone.decision === 'ready') ready += area
+    else if (zone.decision === 'hold') hold += area
+    else unknown += area
+  }
+  const areaHa = { total: hectares(ready + hold + unknown), ready: hectares(ready), hold: hectares(hold), unknown: hectares(unknown) }
   const predictions = results.map(z => `${z.zone},${prediction(z.decision)}`)
   const reviewSha256 = reviews === undefined ? null : await hash(reviews)
   // Bind the blind worksheet even when different visits have identical zone labels.
@@ -254,7 +286,7 @@ export async function reviewHarvest(plan: string, measurements: string, asOfUtc:
   const surveySha256 = await hash(survey)
   return {
     version: 1, kind: 'harvest-moisture-review', ...field, standard, asOfUtc: asOf, planSha256, samplesSha256,
-    reviewSha256, zones: results, survey, surveySha256,
+    reviewSha256, areaHa, zones: results, survey, surveySha256,
     status: results.some(z => z.decision === 'unknown') ? 'partial' : 'reviewed', harvestAuthorized: false,
   }
 }

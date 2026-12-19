@@ -1,5 +1,11 @@
 import { harvestAssessment, harvestByteLimit, harvestMoisture } from './harvest'
 
+export function harvestArea(value?: number) {
+  if (value === undefined) return ''
+  if (value > 0 && value < 0.001) return 'Under 0.001 ha'
+  return Number(value.toFixed(3)) + ' ha'
+}
+
 const names = ['plan.csv', 'samples.csv', 'review.csv', 'independent.csv', 'outcomes.csv']
 
 /** Read only the selected CSV sources. Recompute every decision locally. */
@@ -77,6 +83,7 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
   }))
   return {
     plots, visible: plots.filter(p => !zoom || p.selected), focus: plots[index]!,
+    area: harvestArea((selected.eastMm - selected.westMm) * (selected.northMm - selected.southMm) / 1e10),
     bounds: selected.westMm / 1000 + ' to ' + selected.eastMm / 1000 + ' E · ' + selected.southMm / 1000 + ' to ' + selected.northMm / 1000 + ' N',
     widthM: (east - west) / 1000, heightM: (north - south) / 1000,
     original: locations(selected.samples), independent: locations(reference?.samples ?? []),

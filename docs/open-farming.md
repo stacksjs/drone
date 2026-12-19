@@ -1069,6 +1069,39 @@ It does not upload the CSVs or save a copy. The digests check consistency
 between files. They do not authenticate the source. Verify the original
 plan, timing and grower identity separately.
 
+### Read the area behind a harvest comparison
+
+For a standalone partner exercise, build the same Stacks page on a laptop.
+
+```sh
+bun scripts/export-farm-demo.ts Harvest.html --harvest
+```
+
+Open the file in Chrome. Enter `2026-09-02T11:00:00Z`. Select plan, samples,
+review, independent and outcomes CSVs together from [field A](../examples/harvest/).
+Repeat with the same five names from [field B](../examples/harvest/unequal/).
+Ask which field has more land still to check. Keep the example answers
+separate from blind grower exercises.
+
+On the phone or laptop, compare **Planned zones** with **Independent checks**.
+The four plots in field A cover 1 ha. The two southern decisions cover
+0.5 ha. Both disagree with the independent samples, one in each direction.
+The remaining 0.5 ha stays unknown, even though plot 03 was later harvested.
+
+The private report records projected hectares in `areaHa` for each decision
+group and in `validation.areaHa` for the comparison. Comparable area includes
+both agreements and errors. False-ready and missed-ready areas are subsets.
+Unresolved area counts each plot once if either decision or reference is
+missing or inconclusive. No independent file means no comparison.
+
+These figures sum the declared UTM rectangles, excluding gaps. They describe
+where a decision applies. They cannot establish how much of the crop was
+sampled or how much can be cut. The display rounds each value separately to
+0.001 ha and marks smaller positive areas. Trial gates still count zones.
+In field B, plot 04 grows from 50 to 450 m wide. Two of four plots remain
+comparable but now cover just 0.5 of 3 ha. Select plot 04 to inspect the
+2.25 ha without original samples.
+
 ### Compare two harvest visits
 
 Open the four-zone example above and choose **Keep this visit for comparison**.

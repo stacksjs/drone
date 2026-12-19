@@ -1,0 +1,5 @@
+disposition-v1,88e623e6198efacba78771261194fa3d2df618e565fb98ea64ee72e9a7056c84,45d1f0dfb801224dc8a41f7bf8346891c44b2f7f1dd2b516b2356d61464be04e,2026-09-02T18:00:00Z
+zone,grower,recordedUtc,disposition
+plot-01,grower-a,2026-09-02T12:30:00Z,held
+plot-02,grower-a,2026-09-02T14:00:00Z,held
+plot-03,grower-a,2026-09-02T16:00:00Z,harvested

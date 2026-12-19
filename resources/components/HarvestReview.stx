@@ -1,6 +1,6 @@
 <script client>
 import type { HarvestVisit } from '../functions/drone/agriculture/harvest-client'
-import { harvestMap, harvestRows, readHarvestVisit } from '../functions/drone/agriculture/harvest-client'
+import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../functions/drone/agriculture/harvest-client'
 import { compareHarvestVisits } from '../functions/drone/agriculture/harvest'
 
 const cutoff = state('')
@@ -90,10 +90,18 @@ async function openFiles(event: Event) {
       </section>
       <h2 class="mt-2 text-2xl">{{ visit()?.standard.crop }} · {{ visit()?.standard.variety }} · {{ visit()?.standard.use }}</h2>
       <p class="mt-2 text-sm">{{ visit()?.standard.method }} · {{ (visit()?.standard.minBp ?? 0) / 100 }}% to {{ (visit()?.standard.maxBp ?? 0) / 100 }}% · {{ visit()?.asOfUtc }}</p>
+      <section data-harvest-area class="mt-4 text-sm">
+        <h3 class="text-lg">Planned zones · {{ harvestArea(visit()?.areaHa.total) }}</h3>
+        <p>Ready {{ harvestArea(visit()?.areaHa.ready) }} · Hold {{ harvestArea(visit()?.areaHa.hold) }} · Unknown {{ harvestArea(visit()?.areaHa.unknown) }}</p>
+        <p class="text-neutral-400">Rounded areas include only the mapped rectangles. Samples represent individual sites.</p>
+      </section>
       <div :if="checks()" data-harvest-checks class="mt-6 py-5 text-sm border-neutral-700 border-y">
         <h3 class="text-lg">Independent checks</h3>
         <p class="mt-2">False ready {{ checks()?.falseReady.count }} of {{ checks()?.falseReady.total }} · Missed ready {{ checks()?.missedReady.count }} of {{ checks()?.missedReady.total }}</p>
         <p>Comparable zones {{ checks()?.coverage.count }} of {{ checks()?.coverage.total }} · Zero denominators mean no estimate.</p>
+        <p class="mt-2">Comparable {{ harvestArea(checks()?.areaHa.comparable) }} · Unresolved {{ harvestArea(checks()?.areaHa.unresolved) }}</p>
+        <p>False ready {{ harvestArea(checks()?.areaHa.falseReady) }} · Missed ready {{ harvestArea(checks()?.areaHa.missedReady) }}</p>
+        <p class="text-neutral-400">Unresolved zones lack a decision or a usable independent check. Trial limits use zone counts.</p>
         <p :if="trial()" data-harvest-trial class="mt-3 font-semibold">Trial criteria {{ trial()?.status }}</p>
         <p :if="criteria()">Maximum false ready {{ (criteria()?.maxFalseReadyBp ?? 0) / 100 }}%, maximum missed ready {{ (criteria()?.maxMissedReadyBp ?? 0) / 100 }}%, minimum coverage {{ (criteria()?.minCoverageBp ?? 0) / 100 }}%.</p>
         <p :if="trial()?.labour">Labour saved {{ trial()?.labour?.savedSeconds }} person-seconds. Target {{ criteria()?.minSavedSeconds }}.</p>
@@ -127,7 +135,7 @@ async function openFiles(event: Event) {
           </div>
           <div class="min-w-0 text-sm" data-harvest-detail aria-live="polite">
             <h4 class="font-semibold text-lg">{{ map()?.focus.id }} · {{ map()?.focus.status }}</h4>
-            <p class="mt-2 font-mono text-neutral-300 text-xs">{{ map()?.bounds }} (m)</p>
+            <p class="mt-2 font-mono text-neutral-300 text-xs">{{ map()?.area }} · {{ map()?.bounds }} (m)</p>
             <p class="mt-4">Moisture {{ map()?.moisture }} · Range {{ map()?.range }}</p>
             <p class="mt-1">Original decision {{ map()?.decision }} · {{ map()?.reviewed ?? 'No review' }}</p>
             <p class="text-amber-200">{{ map()?.reasons }}</p>

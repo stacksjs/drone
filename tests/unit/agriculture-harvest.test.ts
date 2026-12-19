@@ -157,6 +157,10 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
     const file = (name: string) => readFileSync(join(target, name), 'utf8')
     expect(hash(file('manifest.json'))).toBe(result.manifestSha256)
     expect(result.sites).toBe(12)
+    expect(JSON.parse(file('report.json'))).toMatchObject({
+      areaHa: { total: 1, ready: 0.25, hold: 0.25, unknown: 0.5 },
+      validation: { areaHa: { comparable: 0.5, unresolved: 0.5, falseReady: 0.25, missedReady: 0.25 } },
+    })
     const zones = JSON.parse(file('zones.geojson')).features
     const blind = JSON.parse(file('blind/locations.geojson')).features
     expect(zones).toHaveLength(4)
@@ -170,7 +174,7 @@ test('field maps retain zone bounds, dated sites, independent roles and a predic
     expect(zones[0].geometry.coordinates[0][0]).toEqual([-117, 37.046222476])
     expect(zones[2].properties).toMatchObject({ decision: 'unknown', reasons: 'conflicting-samples', disposition: 'harvested' })
     expect(zones[3].properties.sites).toBe(0)
-    expect(file('blind/locations.geojson')).not.toMatch(/ready|held|harvested|decision|reviewed|grower|sites|reason|valueBp|moisture|minBp|maxBp/)
+    expect(file('blind/locations.geojson')).not.toMatch(/ready|held|harvested|decision|reviewed|grower|sites|reason|areaHa|valueBp|moisture|minBp|maxBp/)
     expect(file('blind/checks.csv')).toBe(scoutingWorksheet(assessment.survey).csv)
     const sites = JSON.parse(file('sites.geojson')).features
     expect(sites[0].properties).toMatchObject({ sample: 's1', role: 'original', valueBp: 6700, collectedUtc: '2026-09-02T09:00:00Z' })
@@ -263,3 +267,22 @@ test('Buddy retains the earlier evidence privately and keeps the blind worksheet
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('measure unequal harvest plots without letting checked hectares fill unknown decisions', async () => {
+  // Extend only the unsampled northeast plot from 50 to 450 metres wide.
+  const expanded = plan.replace('500100000,4100100000', '500500000,4100100000')
+  const primary = samples.replace(hash(plan), hash(expanded))
+  const checks = independent.replace(hash(plan), hash(expanded))
+  const signed = review.replace(hash(samples), hash(primary))
+  const { report } = await harvestAssessment(expanded, primary, asOf, signed, checks)
+  expect(report.areaHa).toEqual({ total: 3, ready: 0.25, hold: 0.25, unknown: 2.5 })
+  expect(report.validation!.coverage.fraction).toBe(0.5)
+  expect(report.validation!.areaHa).toEqual({
+    comparable: 0.5, falseReady: 0.25, missedReady: 0.25, unresolved: 2.5,
+  })
+  const unreviewed = await harvestAssessment(expanded, primary, asOf, undefined, checks)
+  expect(unreviewed.report.areaHa.unknown).toBe(3)
+  expect(unreviewed.report.validation!.areaHa).toEqual({ comparable: 0, falseReady: 0, missedReady: 0, unresolved: 3 })
+  const incomplete = await harvestAssessment(expanded, primary, asOf, signed, checks.replace(/^i2,.*\n/m, ''))
+  expect(incomplete.report.validation!.areaHa).toEqual({ comparable: 0.25, falseReady: 0, missedReady: 0.25, unresolved: 2.75 })
+})

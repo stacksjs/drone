@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { harvestMap, harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
+import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 
 const at = '2026-09-02T11:00:00Z'
@@ -62,4 +62,11 @@ test('no independent sampling leaves calls unconfirmed and equal distances use e
   const map = harvestMap(trial, 'plot-02', false)!
   expect(map.focus).toMatchObject({ width: 144, height: 144, y: 88 })
   expect(map.plots.map(p => p.status)).toEqual(['Ready agreed', 'Hold agreed'])
+})
+
+test('keep a small positive harvest area distinct from zero', () => {
+  expect(harvestArea(0)).toBe('0 ha')
+  expect(harvestArea(1e-10)).toBe('Under 0.001 ha')
+  expect(harvestArea(0.001)).toBe('0.001 ha')
+  expect(harvestArea(1.2358)).toBe('1.236 ha')
 })
