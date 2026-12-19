@@ -93,3 +93,22 @@ test('native planning binds the exact input polygon and returns a planning-only 
   expect(report.physicalFlightEnabled).toBe(false)
   expect((await command(args)).exitCode).toBe(1)
 }, 90000)
+
+test('Buddy carries disk limits through ranking and keeps recorded evidence out of alternative plans', async () => {
+  const args = ['mapping:plan', '--sorties', '--compare-headings', '--field', 'examples/field-plot.geojson',
+    '--config', 'examples/field-camera.json', '--series', 'examples/survey-series.json', '--packs', 'examples/survey-packs.json']
+  const result = await command(args).withTimeout(60000)
+  expect(result.exitCode).toBe(0)
+  const report = JSON.parse(result.stdout)
+  expect(report.headings.best).toMatchObject({ headingDeg: 15, flights: 2, photos: 178, totalCents: 20759,
+    series: { totalBudgetBytes: 714 * 1048576, cadenceVerified: false, physicalStorageVerified: false } })
+  expect(report.series.totalBudgetBytes).toBe(738 * 1048576)
+  expect(report.physicalFlightEnabled).toBe(false)
+  const receipt = await command([...args, '--bench', 'examples', '--bench-sha256', '0'.repeat(64)])
+  expect(receipt.exitCode).toBe(1)
+  expect(receipt.stderr).toContain('without --sitl-timing or --bench')
+  const replay = await command(['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/survey-74wh.json',
+    '--series', 'examples/survey-series.json', '--sitl-timing', 'docs/arducopter-sitl-crosshatch.json'])
+  expect(replay.exitCode).toBe(1)
+  expect(replay.stderr).toContain('without --sitl-timing or --bench')
+}, 90000)

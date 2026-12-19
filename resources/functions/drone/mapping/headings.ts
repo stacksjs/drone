@@ -9,6 +9,7 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
   const missed = areaSamples - coveredSamples
   const singleView = coveredSamples - overlappingSamples
   return {
+    ...(plan.series && { series: plan.series }),
     headingDeg: plan.config.headingDeg, lanes: plan.lanes.length, photos: plan.estimatedPhotos,
     flights: plan.flights.length, estimatedSeconds: plan.estimatedSeconds, requiredWh: plan.requiredWh,
     samples: areaSamples, missed, singleView,
@@ -27,7 +28,10 @@ function compare(a: Option, b: Option) {
 
 /** Compare whole ordered sweeps, including reverse starts. Never change the input campaign. */
 export async function compareHeadings(original: Campaign, packs?: unknown, progress?: (done: number) => Promise<void>) {
-  if (original.replay || original.series) throw new TypeError('Use a geometric campaign without recorded timing or a capture series')
+  if (original.replay) throw new TypeError('Use a geometric campaign without recorded timing')
+  // Only declared constraints transfer. Recompute counts, storage and timing for each geometry.
+  const storage = original.series
+  const series = storage && { profile: storage.profile, perSeriesMiB: storage.perSeriesMiB, maxCycleMs: storage.maxCycleMs }
   const options: Option[] = []
   const rejected: { headingDeg: number, reason: string }[] = []
   let best: Option | null = null
@@ -37,7 +41,7 @@ export async function compareHeadings(original: Campaign, packs?: unknown, progr
     const headingDeg = angle > 180 ? angle - 360 : angle
     let plan = original
     if (i) {
-      try { plan = createSurveyCampaign({ ...original.config, headingDeg }) }
+      try { plan = createSurveyCampaign({ ...original.config, headingDeg }, series) }
       catch (error) {
         if (!(error instanceof RangeError)) throw error
         rejected.push({ headingDeg, reason: error.message })

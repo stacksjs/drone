@@ -377,6 +377,8 @@ before collecting your own data.
 
 ## Compare sequential storage
 
+To price a different direction on a small plot, use the [four-file example](mapping.md#compare-directions-with-a-disk-budget) with `./drone` in place of `./buddy`.
+
 Use the same area and energy inputs with an explicit disk-backed series budget.
 
 ```sh

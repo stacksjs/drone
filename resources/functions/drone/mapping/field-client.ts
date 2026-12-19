@@ -5,17 +5,20 @@ import { createSurveyCampaign } from './planner'
 export async function planFieldFiles(files: File[]) {
   const field = files.find(f => f.name.endsWith('.geojson'))
   const costs = files.find(f => f.name === 'survey-packs.json')
-  const settings = files.find(f => f.name !== 'survey-packs.json' && f.name.endsWith('.json'))
-  if (files.length !== (costs ? 3 : 2) || !field || !settings || field.size > 262144 || settings.size > 8 * 1024 * 1024 || (costs && costs.size > 4096))
-    throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optionally survey-packs.json up to 4 KiB.')
+  const disk = files.find(f => f.name === 'survey-series.json')
+  const settings = files.find(f => f !== costs && f !== disk && f.name.endsWith('.json'))
+  if (files.length !== 2 + Number(!!costs) + Number(!!disk) || !field || !settings || field.size > 262144 || settings.size > 8 * 1024 * 1024
+    || (costs && costs.size > 4096) || (disk && disk.size > 4096))
+    throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optional survey-packs.json and survey-series.json files up to 4 KiB each.')
   const decode = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const config = JSON.parse(decode.decode(await settings.arrayBuffer()))
-  const plan = createSurveyCampaign(importSurveyField(config, decode.decode(await field.arrayBuffer())))
+  const series = disk ? JSON.parse(decode.decode(await disk.arrayBuffer())) : undefined
+  const plan = createSurveyCampaign(importSurveyField(config, decode.decode(await field.arrayBuffer())), series)
   const packs = costs ? JSON.parse(decode.decode(await costs.arrayBuffer())) : undefined
   return {
     original: displayField(plan, packs),
     compare: (progress: (done: number) => Promise<void>) => compareHeadings(plan, packs, progress),
-    preview: (headingDeg: number) => displayField(createSurveyCampaign({ ...plan.config, headingDeg }), packs),
+    preview: (headingDeg: number) => displayField(createSurveyCampaign({ ...plan.config, headingDeg }, series), packs),
   }
 }
 
@@ -36,6 +39,8 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
       + ' for packs and crew across ' + visits + (visits === 1 ? ' visit' : ' visits')
   return {
     ...summary, cost,
+    disk: plan.series ? plan.series.totalBudgetBytes / 1048576 + ' MiB total · ' + plan.series.photoLimit
+      + ' photos per flight at most · ' + plan.series.maxCycleMs + ' ms cycle budget' : '',
     outline: [boundary, ...holes].map(r => 'M' + r.map(point).join(' L') + ' Z').join(' '),
     passes: plan.lanes.map(l => 'M' + point(l.fromM) + ' L' + point(l.toM)).join(' '),
     gaps: dots([...missingCentresM, ...edge.missingM]),

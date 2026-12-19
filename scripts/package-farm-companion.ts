@@ -29,6 +29,7 @@ const files = [
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
+  'examples/field-camera.json', 'examples/field-plot.geojson',
   'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-narrow.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
@@ -185,6 +186,12 @@ try {
   assert.equal(offset.estimatedPhotos, 42)
   assert.equal(offset.triggerIntervalMs, 676)
   const offsetPlanSha256 = createHash('sha256').update(offsetReport).digest('hex')
+  const storedField = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings',
+    '--config', 'examples/field-camera.json', '--field', 'examples/field-plot.geojson',
+    '--series', 'examples/survey-series.json', '--packs', 'examples/survey-packs.json'], installed))
+  assert.equal(storedField.series.totalBudgetBytes, 738 * 1048576)
+  assert.equal(storedField.headings.best.series.totalBudgetBytes, 714 * 1048576)
+  assert.equal(storedField.headings.best.totalCents, 20759)
   const strip = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-survey.json', '--field', 'examples/field-strip.geojson'], installed))
   assert.equal(strip.headings.options[0].missed, 70)
   assert.equal(strip.headings.best.headingDeg, 90)

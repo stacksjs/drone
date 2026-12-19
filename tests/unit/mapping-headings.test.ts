@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
 import { compareHeadings, headingSummary } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
@@ -70,4 +71,39 @@ test('a narrow pack budget reports each rejected alternative without selecting a
   expect(result.rejected.every(row => row.reason.startsWith('Whole lane exceeds'))).toBe(true)
   expect(result.options.map(row => row.headingDeg)).toEqual([0, 180])
   expect(result.best).toBeNull()
+})
+
+test('recompute the disk series and pack cost for each candidate including reversed sweeps', async () => {
+  const config = await Bun.file('examples/survey-74wh.json').json()
+  const storage = await Bun.file('examples/survey-series.json').json()
+  const inventory = await Bun.file('examples/survey-packs.json').json()
+  const original = createSurveyCampaign(config, storage)
+  const result = await compareHeadings(original, inventory)
+  expect(result.options.length).toBe(24)
+  expect(result.best?.eligible).toBe(true)
+  const totals = new Set<number>()
+  for (const row of result.options) {
+    const exact = createSurveyCampaign({ ...config, headingDeg: row.headingDeg }, storage)
+    expect(row.flights).toBe(exact.flights.length)
+    expect(row.totalCents).toBe(budgetSurveyPacks(exact, inventory).selected!.totalCents)
+    expect(row.series).toEqual(exact.series)
+    expect(row.series?.physicalStorageVerified).toBe(false)
+    expect(row.series?.cadenceVerified).toBe(false)
+    totals.add(row.series!.totalBudgetBytes)
+  }
+  expect(totals.size).toBeGreaterThan(1)
+  expect(result.best!.totalCents).toBe(Math.min(...result.options.filter(row => row.eligible).map(row => row.totalCents!)))
+}, 30000)
+
+test('field preview keeps the disk budget without requiring pack prices and rejects ambiguous inputs', async () => {
+  const fieldFiles = await Promise.all(['field-camera.json', 'field-plot.geojson', 'survey-series.json'].map(async name =>
+    new File([await Bun.file('examples/' + name).text()], name)))
+  const source = await planFieldFiles(fieldFiles)
+  expect(source.original.disk).toContain('738 MiB')
+  expect(source.preview(15)).toMatchObject({ totalCents: null, photos: 178, series: { photoLimit: 191 } })
+  expect(source.preview(15).disk).toContain('714 MiB')
+  await expect(planFieldFiles([...fieldFiles, fieldFiles[2]!])).rejects.toThrow()
+  const invalid = (text: string) => planFieldFiles([fieldFiles[0]!, fieldFiles[1]!, new File([text], 'survey-series.json')])
+  await expect(invalid(' '.repeat(4097))).rejects.toThrow('4 KiB')
+  await expect(invalid('{"profile":"imx500-series-v1","perSeriesMiB":768,"maxCycleMs":4000}')).rejects.toThrow('cycle incompatible')
 })

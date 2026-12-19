@@ -338,8 +338,8 @@ try {
     await waitFor(() => cdp.evaluate('!!document.querySelector("#field-files")'), 5000)
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: fieldRoot })
-    async function selectField(config: string, field = 'examples/field.geojson', costs = false) {
-      const files = [field, config, ...(costs ? ['examples/survey-packs.json'] : [])].map(path => [basename(path), readFileSync(path, 'utf8')])
+    async function selectField(config: string, field = 'examples/field.geojson', costs = false, disk = false) {
+      const files = [field, config, ...(costs ? ['examples/survey-packs.json'] : []), ...(disk ? ['examples/survey-series.json'] : [])].map(path => [basename(path), readFileSync(path, 'utf8')])
       await cdp.evaluate(`(() => {
         const input = document.querySelector('#field-files')
         const transfer = new DataTransfer()
@@ -446,6 +446,21 @@ try {
       await waitForText('[data-field-edge]', '0 missed · 0 seen once')
       await checkPage()
     }
+    await selectField('examples/field-camera.json', 'examples/field-plot.geojson', true, true)
+    await waitForText('[data-field-storage]', '738 MiB total')
+    await waitForText('[data-field-cost]', '$209.00')
+    await click(cdp, { selector: '#compare-directions' })
+    await waitForText('#field-best', '15°')
+    await click(cdp, { selector: '#field-best' })
+    await waitForText('[data-field-storage]', '714 MiB total · 191 photos per flight at most · 3000 ms cycle budget')
+    await waitForText('[data-field-cost]', '2 packs · $207.59')
+    await waitForText('[data-field-direction]', '15° · 0 missed · 0 seen once')
+    await checkPage()
+    await selectField('examples/field-camera.json', 'examples/field-plot.geojson', true)
+    await waitForText('[data-field-flights]', '4 planned flights')
+    assert.equal(await visibleText('[data-field-storage]'), null)
+    await click(cdp, { selector: 'button', text: 'Clear field' })
+    console.log('PASS disk-backed survey cost and storage follow the previewed direction and clear on fallback to memory')
   }
   finally {
     rmSync(fieldRoot, { recursive: true, force: true })

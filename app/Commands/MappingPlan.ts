@@ -19,7 +19,7 @@ export default defineCommand({
     '--series <path>': 'Budget a disk-backed IMX500 series with --sorties',
     '--packs <path>': 'Compare battery inventory and crew costs with --sorties',
     '--sorties': 'Budget separate flights with fresh packs and sample planned coverage',
-    '--compare-headings': 'Compare 24 survey directions with --sorties and optional --packs',
+    '--compare-headings': 'Compare 24 survey directions with --sorties and optional --packs and --series',
     '--field <path>': 'Use one WGS84 GeoJSON polygon with a config that omits boundary and holes',
     '--config <path>': 'Bounded survey JSON; omit for the declared synthetic example',
   },
@@ -46,8 +46,8 @@ export default defineCommand({
         const gaps = 'coverage' in plan ? surveyFieldGaps(plan) : undefined
         return { field: { sha256: fieldSha256, lanes: surveyFieldPreview(plan), gaps }, physicalFlightEnabled: false, evidence: 'planned-only' }
       }
-      if (options.compareHeadings && (!options.sorties || options.sitlTiming !== undefined || options.series !== undefined))
-        throw new TypeError('Use --compare-headings with --sorties and without --sitl-timing or --series')
+      if (options.compareHeadings && (!options.sorties || options.sitlTiming !== undefined || checking))
+        throw new TypeError('Use --compare-headings with --sorties and without --sitl-timing or --bench')
       if (options.compareHeadings || options.sitlTiming !== undefined || options.packs !== undefined || options.series !== undefined) {
         if (!options.sorties) throw new TypeError('Storage and pack comparisons require --sorties')
         const timing = options.sitlTiming === undefined ? undefined

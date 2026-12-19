@@ -131,9 +131,31 @@ The command keeps the original campaign and lane export. Read
 `headings.options`, `headings.rejected` and `headings.best` to compare.
 Set `headingDeg` in a copy of the input to replan a different direction.
 Exit 2 retains the report if no candidate qualifies or the original pack
-schedule misses the time window. Recorded SITL timing, bench receipts and
-series limits cannot be transferred to different passes. Compare directions
-separately before testing a chosen configuration against those constraints.
+schedule misses the time window. Recorded SITL timing and bench
+receipts describe specific passes. Compare directions before testing a
+chosen configuration against those measurements.
+
+### Compare directions with a disk budget
+
+On Mapping, select all four files below together. Keep the two survey
+filenames unchanged. Compare directions and choose **Preview best**.
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-plot.geojson --config examples/field-camera.json --series examples/survey-series.json --packs examples/survey-packs.json
+```
+
+Each direction uses the same 768 MiB per flight and 3,000 ms maximum
+camera cycle. Check the recomputed storage under `headings.best.series`.
+The synthetic 0.1 ha plot starts at 0° with 184 photos and 738 MiB.
+At 15° it needs 178 photos and 714 MiB across two flights. The estimate
+for packs and crew over ten visits drops from $209.00 to $207.59.
+Without survey-series.json, the in-memory limit gives a different best
+direction (90°, four flights, $367.00). Without survey-packs.json, the
+comparison ranks by flights and energy.
+
+Keep the budget files and polygon with saved settings for a repeat run.
+Allow extra filesystem space. A plan cannot verify write speed, sustained
+capture timing or usable battery energy. Measure these before field use.
 
 ### Replay a published grassland outline
 
