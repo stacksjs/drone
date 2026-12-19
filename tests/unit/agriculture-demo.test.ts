@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
 import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
@@ -146,5 +147,20 @@ test('both survey runs reveal a local horizontal miss despite a low horizontal R
     expect(result.rows.filter(row => row.width > 50).map(row => row.label)).toEqual(['Target 3 · Horizontal', 'Target 4 · Elevation'])
     expect(result.rows.every(row => row.width >= 0 && row.width <= 100)).toBe(true)
     expect(result.misses).toBe(2)
+  }
+})
+
+test('maize review keeps the denominator and zero maize subset distinct on every date', () => {
+  const rows = maizeDates.map(day => maizeReview(day))
+  expect(rows.map(r => [r.images, r.blocks, r.green, ...r.groups.map(g => g.count), r.absent])).toEqual([
+    [26, 2600, 73, 8, 41, 24, 32],
+    [8, 800, 3, 0, 0, 3, 2],
+    [8, 800, 1, 0, 0, 1, 1],
+    [8, 800, 15, 0, 4, 11, 1],
+    [2, 200, 54, 8, 37, 9, 28],
+  ])
+  for (const row of rows) {
+    expect(row.groups.reduce((sum, g) => sum + g.count, 0)).toBe(row.green)
+    expect(row.groups.reduce((sum, g) => sum + g.width, 0)).toBeCloseTo(100)
   }
 })

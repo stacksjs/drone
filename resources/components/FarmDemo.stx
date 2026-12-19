@@ -1,4 +1,5 @@
 <script client>
+import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
 import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
@@ -72,6 +73,19 @@ function toggle() {
 useInterval(() => {
   if (player().playing) player.set(advanceDemo(player(), speed(), loop()))
 }, 100, { whileVisible: true })
+const maizeOpen = state(false)
+const maizeDay = state(maizeDates[0]!)
+const revealed = state(false)
+const maize = derived(() => maizeReview(maizeDay()))
+function chooseDay(day: string) {
+  revealed.set(false)
+  maizeDay.set(day)
+}
+function showMaize() {
+  player.set({ ...player(), playing: false })
+  chooseDay(maizeDates[0]!)
+  maizeOpen.set(true)
+}
 const checking = state(false)
 const runIndex = state(0)
 const expanded = state(false)
@@ -140,9 +154,9 @@ useInterval(() => {
 <template>
   <header id="farm-start" class="flex flex-wrap gap-3 items-center justify-between pb-5 border-b border-stone-300">
     <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
-    <span class="font-medium text-sm">{{ checking() ? 'Recorded results · No live flight' : 'Synthetic examples · No physical flight or discharge' }}</span>
+    <span class="font-medium text-sm">{{ checking() || maizeOpen() ? 'Recorded results · No live flight' : 'Synthetic examples · No physical flight or discharge' }}</span>
   </header>
-  <div :if="!checking() && !reviewing() && !comparing() && !discussing()">
+  <div :if="!maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
       <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="player.set(startDemo(item.index, false))" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
@@ -204,6 +218,7 @@ useInterval(() => {
         </div>
         <a href="#farm-start" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay two simulated flights</a>
         <a href="#farm-start" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Check real survey errors</a>
+        <a href="#farm-start" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Compare green cover with real maize labels</a>
         <a href="#farm-start" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Compare three simulated shutoffs</a>
         <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
         <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
@@ -238,6 +253,33 @@ useInterval(() => {
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
     <a href="#farm-start" id="reset-discussion" @click="resetDiscussion()" class="inline-block py-4 font-semibold underline">Clear answers and start over</a>
+  </section>
+  <section :if="maizeOpen()" aria-label="Maize image review">
+    <a id="back-maize" href="#farm-start" @click="maizeOpen.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>
+    <p class="font-semibold text-emerald-800 text-sm">Real drone images · Maize · 2023</p>
+    <h2 class="mt-2 font-bold text-3xl">How much of the green is maize?</h2>
+    <div id="maize-dates" class="flex flex-wrap gap-2 my-5">
+      <button :for="day in maizeDates" type="button" :aria-pressed="maizeDay() === day" @click="chooseDay(day)" class="px-3 py-3 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">{{ day }}</button>
+    </div>
+    <div class="p-5 text-white bg-emerald-950 rounded-xl">
+      <p id="maize-count" class="font-semibold text-2xl">{{ maize().green }} of {{ maize().blocks }} blocks looked mostly green</p>
+      <p class="mt-2 text-emerald-100">{{ maize().images }} images · At least five of nine sampled points looked green in each selected block.</p>
+      <button id="maize-reveal" type="button" :aria-expanded="revealed()" @click="revealed.set(!revealed())" class="mt-5 px-4 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">{{ revealed() ? 'Hide labels' : 'Reveal field labels' }}</button>
+      <div :if="revealed()" id="maize-labels" aria-live="polite">
+        <p class="mt-5">We checked all 3,600 pixel labels per selected block. A majority means more than half.</p>
+        <div :for="group in maize().groups" class="mt-4">
+          <div class="flex justify-between font-semibold"><span>{{ group.label }}</span><span data-maize-value>{{ group.count }}</span></div>
+          <svg width="100%" height="16" aria-hidden="true">
+            <rect y="3" width="100%" height="10" rx="5" fill="#315852"/>
+            <rect y="3" :width="group.width + '%'" height="10" rx="5" :fill="group.fill"/>
+          </svg>
+        </div>
+        <p id="maize-absent" class="mt-5 font-semibold">Of those {{ maize().green }} blocks, {{ maize().absent }} had no maize labels.</p>
+        <p class="mt-2 text-emerald-100">Inspect the crop on foot. Green alone cannot identify a pest or tell you where to spray.</p>
+      </div>
+    </div>
+    <p class="mt-4">Two images from June 15 account for 54 of the 73 green blocks. These dates cover different samples. Do not read them as a growth trend.</p>
+    <p class="mt-3 text-sm">Derived counts from WeedsGalore · Celikkan et al. (2025) · CC BY 4.0 · GFZ test split</p>
   </section>
   <section :if="checking()" aria-label="Photo alignment review">
     <a id="back-alignment" href="#farm-start" @click="checking.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>

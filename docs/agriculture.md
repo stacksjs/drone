@@ -402,7 +402,8 @@ SHA-256 before reading the split and reports counts by date and overall.
 ```sh
 trial=$(mktemp -d)
 curl -fL https://doidata.gfz.de/weedsgalore_e_celikkan_2024/weedsgalore-dataset.zip -o "$trial/source.zip"
-bun scripts/benchmark-weedsgalore.ts "$trial/source.zip"
+bun scripts/benchmark-weedsgalore.ts "$trial/source.zip" > "$trial/results.json"
+cmp "$trial/results.json" resources/functions/drone/agriculture/demo-maize.json
 ```
 
 ### Require shared landmarks before scoring canopy loss

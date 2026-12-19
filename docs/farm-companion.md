@@ -92,6 +92,14 @@ fixtures and do not represent a single field or measured performance.
    A grows from 3 to 8 m² and crosses the 6 m² scouting threshold. B grows from 1
    to 2 m². The letters mark sample cells within each patch and can move between
    visits. Ask what else could explain lost cover before considering treatment.
+   After recording the answer, choose **Compare green cover with real maize labels**.
+   This pauses the soybean example for a separate [WeedsGalore comparison](agriculture.md#compare-green-cover-with-maize-and-weeds).
+   Ask how many of the 73 green blocks were mostly maize, then select **Reveal field labels**.
+   Eight were mostly maize and 41 were mostly weeds. The remaining 24 had neither
+   majority. The 32 with no maize labels are already included in those counts.
+   Choose June 15 and reveal again. Just two images supplied 54 green blocks.
+   The page uses offline counts, without photos or farm coordinates. **Back to farm tour**
+   restores the paused visit.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
 7. In **Dry run**, find the exclusion. Choose **Compare three simulated shutoffs**.

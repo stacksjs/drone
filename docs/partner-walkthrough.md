@@ -35,6 +35,19 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+### Real maize comparison
+
+After recording the soybean answer, open **Compare green cover with real maize labels**.
+Ask what the green blocks tell them about the crop. Record the answer before
+revealing the labels. Switch to June 15 and ask why two images matter so much
+to the overall result. What would they check before proposing a treatment?
+
+First answer ______________________________________________________
+
+After reveal ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 ## Dry run
 
 Ask what happened outside the computer in each example. Which run still

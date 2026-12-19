@@ -1,0 +1,157 @@
+{
+  "source": "benchmark",
+  "attribution": "Celikkan et al. (2025), CC BY 4.0",
+  "url": "https://doidata.gfz.de/weedsgalore_e_celikkan_2024/",
+  "method": "RGB green cover versus reference masks, see docs/agriculture.md",
+  "dataset": "WeedsGalore",
+  "split": "test",
+  "digest": "5d8395c274d990cd8fbfa728445f65c398be2b5d777bd5145eb9ae5ca4d9b68c",
+  "excessGreenDn": 35,
+  "dates": {
+    "2023-05-25": {
+      "frames": 8,
+      "background": {
+        "green": 253911,
+        "below": 2598354,
+        "clipped": 0
+      },
+      "maize": {
+        "green": 13059,
+        "below": 4526,
+        "clipped": 0
+      },
+      "weeds": {
+        "green": 2657,
+        "below": 7493,
+        "clipped": 0
+      },
+      "blocks": {
+        "unknown": 0,
+        "belowMajority": 797,
+        "majorityGreen": 3
+      },
+      "amongMajorityGreen": {
+        "mostlyMaize": 0,
+        "mostlyWeeds": 0,
+        "neither": 3,
+        "noMaizeLabel": 2
+      }
+    },
+    "2023-05-30": {
+      "frames": 8,
+      "background": {
+        "green": 212498,
+        "below": 2605601,
+        "clipped": 0
+      },
+      "maize": {
+        "green": 19381,
+        "below": 5984,
+        "clipped": 0
+      },
+      "weeds": {
+        "green": 15978,
+        "below": 20558,
+        "clipped": 0
+      },
+      "blocks": {
+        "unknown": 0,
+        "belowMajority": 799,
+        "majorityGreen": 1
+      },
+      "amongMajorityGreen": {
+        "mostlyMaize": 0,
+        "mostlyWeeds": 0,
+        "neither": 1,
+        "noMaizeLabel": 1
+      }
+    },
+    "2023-06-06": {
+      "frames": 8,
+      "background": {
+        "green": 126272,
+        "below": 2463546,
+        "clipped": 0
+      },
+      "maize": {
+        "green": 83416,
+        "below": 7487,
+        "clipped": 0
+      },
+      "weeds": {
+        "green": 157487,
+        "below": 41792,
+        "clipped": 0
+      },
+      "blocks": {
+        "unknown": 0,
+        "belowMajority": 785,
+        "majorityGreen": 15
+      },
+      "amongMajorityGreen": {
+        "mostlyMaize": 0,
+        "mostlyWeeds": 4,
+        "neither": 11,
+        "noMaizeLabel": 1
+      }
+    },
+    "2023-06-15": {
+      "frames": 2,
+      "background": {
+        "green": 24746,
+        "below": 391251,
+        "clipped": 0
+      },
+      "maize": {
+        "green": 47025,
+        "below": 5707,
+        "clipped": 0
+      },
+      "weeds": {
+        "green": 162228,
+        "below": 89043,
+        "clipped": 0
+      },
+      "blocks": {
+        "unknown": 0,
+        "belowMajority": 146,
+        "majorityGreen": 54
+      },
+      "amongMajorityGreen": {
+        "mostlyMaize": 8,
+        "mostlyWeeds": 37,
+        "neither": 9,
+        "noMaizeLabel": 28
+      }
+    }
+  },
+  "total": {
+    "frames": 26,
+    "background": {
+      "green": 617427,
+      "below": 8058752,
+      "clipped": 0
+    },
+    "maize": {
+      "green": 162881,
+      "below": 23704,
+      "clipped": 0
+    },
+    "weeds": {
+      "green": 338350,
+      "below": 158886,
+      "clipped": 0
+    },
+    "blocks": {
+      "unknown": 0,
+      "belowMajority": 2527,
+      "majorityGreen": 73
+    },
+    "amongMajorityGreen": {
+      "mostlyMaize": 8,
+      "mostlyWeeds": 41,
+      "neither": 24,
+      "noMaizeLabel": 32
+    }
+  }
+}

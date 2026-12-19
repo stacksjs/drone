@@ -65,6 +65,7 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.equal(response.status, 200)
       assert.match(response.headers.get('content-type') ?? '', /^text\/html/)
       const html = await response.text()
+      assert.doesNotMatch(html, /WeedsGalore|maize-reveal|amongMajorityGreen/)
       assert.equal((await fetch(privatePage ? url + page : new URL('/' + page, observerUrl))).status, 404)
       if (!privatePage) assert.doesNotMatch(html, /href="\/(trial|demo)"|North is unseen|grower-ground-v1|Farm tour/)
       const assets = privatePage ? cards : participant
@@ -78,7 +79,9 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       for (const asset of assets) {
         const response: Response = await fetch(new URL(asset, base))
         assert.equal(response.status, 200)
-        assert((await response.arrayBuffer()).byteLength > 0)
+        const content = await response.text()
+        assert(content.length > 0)
+        assert.doesNotMatch(content, /WeedsGalore|maize-reveal|amongMajorityGreen/)
         if (!shared.has(asset)) assert.equal((await fetch(new URL(asset, other))).status, 404)
       }
     }
