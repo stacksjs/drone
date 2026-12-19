@@ -345,6 +345,37 @@ role are observer declarations. This file cannot prove identity,
 consent, ground accuracy or operating suitability. Keep it private.
 Only share agreed aggregates, separating rehearsals from grower sessions.
 
+### Compare private walkthroughs
+
+On the observer page, use **Compare private walkthroughs**. Select 2 to 100
+downloaded reports at once. Check the mode, task set and revision before
+downloading the summary. Clear the comparison when done. This works offline.
+To use Buddy, put only the original reports in a private folder, with a
+distinct filename ending in `.json` for each. Save any output outside it.
+
+```sh
+./buddy farming:trial /private/path/sessions --group
+```
+
+The whole selection must share a mode, task set and full revision. Each
+report must use the exported JSON format and fit in 16 KiB. Checkpoints,
+extra files in the folder, repeated reports (even with reordered fields)
+and invalid declarations stop the review with exit 1. If two genuine
+sessions have identical records, review them individually. Never edit
+timings to force a match. Check ground returns separately for each session
+before comparing reports. Group review cannot verify the work products.
+
+Exit 2 means at least one partial report. Exit 0 means all sessions have
+complete records. Both include failed attempts and negative feedback.
+Each task's median covers only completions without hints, with the sample
+size in `unassisted` and no median for an empty sample. Requests, hints
+and corrections count events across all attempts. Confusion counts one
+response per attempt. Sessions can include repeat participants. No program
+can verify who participated from these files. Small groups and timings can
+still reveal an individual's response. Keep summaries private unless the
+participants agreed to the specific release. If permission changes,
+discard affected summaries and recompute from permitted reports.
+
 ### Resume an observer session
 
 1. After recording a task and before starting the next one, choose

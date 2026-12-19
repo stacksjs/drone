@@ -53,7 +53,11 @@ export function trialExercises(profile: unknown) {
   throw new TypeError('Unknown walkthrough')
 }
 
-function choice(value: unknown, options: string[]) {
+export const trialResponses = ['would-use', 'needs-changes', 'would-decline', 'undecided', 'not-asked'] as const
+
+export const trialConfusions = ['none', 'navigation', 'language', 'evidence', 'interpretation', 'other', 'unsure'] as const
+
+function choice(value: unknown, options: readonly string[]) {
   if (typeof value !== 'string' || !options.includes(value)) throw new TypeError('Invalid trial response')
   return value
 }
@@ -72,7 +76,7 @@ export function trialStep(value: unknown, index: number, profile: unknown) {
     task, durationMs: int(row.durationMs, 1, 86400000),
     result: choice(row.result, ['completed', 'incomplete', 'interrupted']),
     requests: int(row.requests, 0, 999), hints: int(row.hints, 0, 999), corrections: int(row.corrections, 0, 999),
-    confusion: choice(row.confusion, ['none', 'navigation', 'language', 'evidence', 'interpretation', 'other', 'unsure']),
+    confusion: choice(row.confusion, trialConfusions),
   }
 }
 export type TrialStep = ReturnType<typeof trialStep>
@@ -83,7 +87,7 @@ export function reviewTrial(input: unknown) {
   if (!Array.isArray(data.steps)
     || !data.steps.length || data.steps.length > tasks.length) throw new TypeError('Invalid walkthrough')
   const header = trialHeader(data.mode, data.revision, data.consent, data.profile)
-  const disposition = choice(data.disposition, ['would-use', 'needs-changes', 'would-decline', 'undecided', 'not-asked'])
+  const disposition = choice(data.disposition, trialResponses)
   const steps = data.steps.map((value, index) => trialStep(value, index, header.profile))
   const untouched = tasks.slice(steps.length).map(task => task.id)
   const completed = steps.filter(row => row.result === 'completed')

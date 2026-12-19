@@ -586,6 +586,11 @@ commissioning steps are in the [Pi guide](raspberry-pi.md).
 
 ## Review a grower walkthrough
 
+For [group review](open-farming.md#compare-private-walkthroughs), use the
+private observer page or `./drone farming:trial /private/path/sessions --group`.
+Keep rehearsal and observed sessions separate. Use the individual checks
+below for each ground return before comparing sessions.
+
 For the [harvest and ground checks](open-farming.md#rehearse-harvest-and-ground-checks),
 run `./drone farming:practice examples "$HOME/ground-practice"` with a new
 destination. Transfer the generated folder privately to the participant.

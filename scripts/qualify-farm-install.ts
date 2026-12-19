@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -102,6 +102,13 @@ try {
   assert.deepEqual(practice, runExpecting(2, true, 'farming:trial', walkthrough))
   assert.equal(practice.unassisted, 0)
   assert.equal(practice.fieldAcceptanceVerified, false)
+  const sessions = join(root, 'sessions')
+  mkdirSync(sessions)
+  copyFileSync(walkthrough, join(sessions, 'first.json'))
+  writeFileSync(join(sessions, 'second.json'), readFileSync(walkthrough, 'utf8').replace('15000', '17000'))
+  const group = runExpecting(2, false, 'farming:trial', sessions, '--group')
+  assert.deepEqual(group, runExpecting(2, true, 'farming:trial', sessions, '--group'))
+  assert.equal(group.partial, 2)
   const groundReport = join(root, 'ground-observer.json')
   writeFileSync(groundReport, JSON.stringify({
     profile: 'grower-ground-v1', revision: 'b'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'needs-changes',

@@ -4,7 +4,17 @@ import { buildFarmPages } from './build-farm-workspace'
 import { farmAsset, farmIcon } from '../resources/functions/drone/agriculture/workspace'
 
 // Keep the same stx page and runtime on USB media and on the loopback server.
-export function exportFarmDemo(page: 'demo' | 'mapping' | 'irrigation' | 'harvest' | 'ground' | 'scouting' = 'demo') {
+type DemoPage = 'demo' | 'mapping' | 'irrigation' | 'harvest' | 'ground' | 'scouting'
+export function exportFarmDemo(page: DemoPage = 'demo') {
+  return offlinePage(page)
+}
+
+// Keep private answer keys outside the public demo options.
+export function exportObserverPage() {
+  return offlinePage('trial')
+}
+
+function offlinePage(page: DemoPage | 'trial') {
   const files = buildFarmPages([page])
   const inline = new HTMLRewriter().on('link[href],script[src]', {
     element(node) {

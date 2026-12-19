@@ -1,3 +1,4 @@
+import { summarizeTrials } from '../../resources/functions/drone/agriculture/trial-summary'
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -228,4 +229,51 @@ test('ground review requires one tap per visible practice animal even when the c
     await expect(review(reference.marks)).rejects.toThrow('Wrong practice input')
   }
   finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('group reviews retain setbacks, count sessions and time only unassisted completions', () => {
+  const first = example()
+  const second = example()
+  second.disposition = 'would-decline'
+  second.steps[0]!.durationMs++
+  second.steps[1]!.hints = 2
+  second.steps[2]!.result = 'incomplete'
+  second.steps[2]!.confusion = 'language'
+  const pack = (value: unknown) => JSON.stringify(value)
+  const summary = summarizeTrials([pack(first), pack(second)])
+  expect(summary).toMatchObject({ sessions: 2, complete: true, partial: 0, participantVerified: false, fieldAcceptanceVerified: false })
+  expect(summary.responses['would-decline']).toBe(1)
+  expect(summary.tasks[0]).toMatchObject({ medianUnassistedMs: 1000.5, unassisted: 2 })
+  expect(summary.tasks[1]).toMatchObject({ hints: 2, unassisted: 1 })
+  expect(summary.tasks[2]).toMatchObject({ incomplete: 1, confusion: { language: 1 } })
+  expect(pack(summary)).not.toMatch(/"steps"|"consent"|"durationMs"/)
+  expect(summarizeTrials([pack(second), pack(first)])).toEqual(summary)
+  for (const patch of [{}, { mode: 'grower-observed' }, { revision: 'd'.repeat(40) }, { consent: false }])
+    expect(() => summarizeTrials([pack(first), pack({ ...first, ...patch })])).toThrow()
+  const one = pack(first)
+  for (const bad of [[], [one], [one, JSON.stringify(Object.fromEntries(Object.entries(first).reverse()), null, 2)],
+    [one, pack(second).replace('{', '{"consent":false,')], [one, pack(second).replace('1001', '1001.00000000000001')]])
+    expect(() => summarizeTrials(bad)).toThrow()
+})
+
+test('Buddy reports all partial sessions or refuses the entire private directory', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'private-reviews-'))
+  const run = (...args: string[]) => spawnSync('./buddy', ['farming:trial', dir, '--group', ...args], { encoding: 'utf8' })
+  try {
+    for (const result of ['incomplete', 'interrupted'])
+      writeFileSync(join(dir, result + '.json'), JSON.stringify({ ...example(), disposition: 'not-asked', steps: [{ ...example().steps[0], result }] }))
+    const check = run()
+    expect(check.status).toBe(2)
+    const group = JSON.parse(check.stdout)
+    expect(group).toMatchObject({ partial: 2, complete: false, responses: { 'not-asked': 2 } })
+    expect(group.tasks[0]).toMatchObject({ interrupted: 1, incomplete: 1, medianUnassistedMs: null })
+    expect(group.tasks[1].unattempted).toBe(2)
+    expect(run('--kit', dir).status).toBe(1)
+    writeFileSync(join(dir, 'private-note.txt'), 'private-note')
+    const error = run()
+    expect(error.status).toBe(1)
+    expect(error.stdout + error.stderr).not.toContain('private-note')
+    expect(error.stdout).not.toContain('sessions')
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
 })

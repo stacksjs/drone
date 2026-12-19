@@ -1,5 +1,5 @@
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
-import { exportFarmDemo } from './export-farm-demo'
+import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { spawnSync } from 'node:child_process'
@@ -102,6 +102,14 @@ try {
     await waitForText('[data-trial-error]', 'Git revision')
     await setField('#trial-revision', revision ?? 'a'.repeat(40))
     await press('Open task cards')
+    const selectGroup = (first: unknown, other: unknown) => cdp.evaluate(`(() => {
+      const input = document.querySelector('#trial-group')
+      const selection = new DataTransfer()
+      for (const report of ${JSON.stringify([first, other])})
+        selection.items.add(new File([JSON.stringify(report)], 'private.json'))
+      input.files = selection.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
     async function scoreTasks(titles: string[], profile: string) {
       let savedSteps
       for (const [index, title] of titles.entries()) {
@@ -159,6 +167,33 @@ try {
       assert.equal(check.status, 0, check.stderr)
       retain(profile + '.json', readFileSync(path))
       retain('expected/' + profile + '.json', check.stdout)
+      if (profile === 'grower-walkthrough-v1') {
+        const first = JSON.parse(readFileSync(path, 'utf8'))
+        const partial = { ...first, steps: first.steps.slice(0, 2), disposition: 'not-asked' }
+        const folder = join(trialRoot, 'sessions')
+        mkdirSync(folder)
+        copyFileSync(path, join(folder, 'first.json'))
+        writeFileSync(join(folder, 'second.json'), JSON.stringify(partial))
+        const combined = spawnSync('./buddy', ['farming:trial', folder, '--group'], { encoding: 'utf8', timeout: 30000 })
+        assert.equal(combined.status, 2, combined.stderr)
+        await selectGroup(first, partial)
+        await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
+        await waitForText('[data-group-summary]', '2 incomplete')
+        await waitForText('[data-group-summary]', 'interpretation 2')
+        const summary = join(trialRoot, 'grower-summary.json')
+        await saveDownload(summary, 'Download private summary')
+        assert.deepEqual(JSON.parse(readFileSync(summary, 'utf8')), JSON.parse(combined.stdout))
+        for (const invalid of [first, { ...partial, mode: 'grower-observed' }, { ...partial, consent: false }]) {
+          await selectGroup(first, invalid)
+          await waitForText('[data-group-message]', 'Cannot combine')
+          assert.equal(await visibleText('[data-group-summary]'), null)
+          assert.equal(await cdp.evaluate('document.querySelector("#trial-group").files.length'), 0)
+        }
+        await selectGroup(first, partial)
+        await waitForText('[data-group-summary]', '2 sessions')
+        await press('Clear walkthrough summary')
+        await waitFor(() => cdp.evaluate('!document.querySelector("[data-group-summary]")'), 5000)
+      }
       if (profile === 'grower-ground-v1') copyFileSync(path, observer)
       rmSync(path)
       const report = JSON.parse(check.stdout)
@@ -199,6 +234,15 @@ try {
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Dry flight', 'Metered flight', 'Uncovered area', 'Repeat without a grant', 'Landing and shutdown'], 'grower-water-v1')
+    const privatePage = join(trialRoot, 'observer.html')
+    writeFileSync(privatePage, exportObserverPage(), { flag: 'wx' })
+    assert(await navigate(cdp, pathToFileURL(privatePage).href))
+    await waitForText('main', 'Compare private walkthroughs')
+    const session = (name: string) => JSON.parse(readFileSync(join(trialRoot, 'sessions', name + '.json'), 'utf8'))
+    await selectGroup(session('first'), session('second'))
+    await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
+    await checkPage()
+    console.log('PASS private group summary on server and standalone offline observer, Buddy parity, mixed and duplicate refusal')
     console.log('PASS offline aerial water observer cards, exported ratings and native review')
     console.log('PASS separate offline interpretation cards, downloaded report and native review')
     console.log('PASS offline ground task cards, downloaded report, native review and reset')

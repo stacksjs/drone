@@ -1,3 +1,4 @@
+import { groupLimit, reportBytes, summarizeTrials } from './trial-summary'
 import type { TrialHeader, TrialStep } from './grower-trial'
 import { trialExercises, reviewTrial, trialHeader, trialStep } from './grower-trial'
 
@@ -78,4 +79,18 @@ export function checkpointUrl(text: string) {
 
 export function releaseTrial(url: string) {
   if (url) URL.revokeObjectURL(url)
+}
+
+export async function readTrialGroup(input: HTMLInputElement) {
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (files.length < 2 || files.length > groupLimit || files.some(file => file.size > reportBytes || !file.name.endsWith('.json')))
+    throw new Error('Invalid selection')
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  const texts = await Promise.all(files.map(async file => decoder.decode(await file.arrayBuffer())))
+  return summarizeTrials(texts)
+}
+
+export function describeCounts(counts: Record<string, number>) {
+  return Object.entries(counts).filter(([, count]) => count).map(([label, count]) => label.replaceAll('-', ' ') + ' ' + count).join(' · ') || 'No attempts'
 }
