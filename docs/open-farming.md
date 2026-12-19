@@ -690,6 +690,52 @@ grower, plan the actual polygon with measured camera and power inputs,
 and check the visit window. Reprice the complete equipment and crew time,
 including any extra packs, only for matched tasks and accepted areas.
 
+#### Compare camera and storage limits
+
+Keep the 10 ha price example separate from any promise to a grower. No
+tested camera configuration produced a campaign for that field. The small
+plot below shows why choosing a higher pixel count can also increase the
+number of trips or prevent a plan altogether.
+
+```sh
+bun scripts/qualify-farm-optics.ts > optics.json
+```
+
+This synthetic study uses [Raspberry Pi's sensor dimensions, pixel pitches and focal lengths](https://www.raspberrypi.com/documentation/accessories/camera.html)
+for the AI Camera (1.55 µm, 4.74 mm) and Camera Module 3 Wide (1.4 µm,
+2.75 mm). It assumes an ideal pinhole, full field at every output size,
+zero distortion and a centred lens 40 mm below the vehicle. The generated
+projection points only exercise the synthetic model. Real crops, focus,
+distortion and timing need independent measurements. Only the 640 by 480
+AI Camera case has a corresponding disk series profile in this project.
+
+Use the same single sweep, speed, overlap, power and reserve as above.
+Each row tests 24 headings on a flat 50 by 20 m plot at 12 m. The last
+column shows the first northbound lane or the complete northbound plan.
+
+| Synthetic output | Images per flight allowed | Result at 0° |
+| --- | ---: | --- |
+| AI Camera 4056 by 3040, raw | 1 | First lane needs 19 |
+| AI Camera 2028 by 1520, raw | 5 | First lane needs 19 |
+| Camera Module 3 Wide 4608 by 2592, raw | 1 | First lane needs 15 |
+| AI Camera 640 by 480, raw | 54 | 114 images, 3 flights, 965 s airborne |
+| AI Camera 640 by 480, 768 MiB series | 191 | 114 images, 1 flight, 696 s airborne |
+
+At three minutes per swap the raw plan takes about 22 minutes including
+two swaps. The disk plan needs about 12 minutes and reserves 457 MiB for
+files and index. Neither includes travel to the farm or processing. Both
+model about 25 mm per pixel. Agree on the required detail before using that
+resolution. Eligibility checks sampled overlap and a two-hour pack window.
+Read `simulatorBlockersByFlight` separately. Both plans still have blockers.
+
+For the 400 by 250 m rectangle the same five cases at 12, 30 and 60 m
+give 360 rejections. At 12 m the lane or campaign image limit stops every
+check. At 30 and 60 m all 24 series directions exceed usable energy on a
+single lane. At 30 m and 0° the first lane needs 104.37 Wh including
+launch, transit and recovery against 51.80 Wh usable. Carrying spare packs
+for swaps cannot fix that flight. The counts classify only the first
+failure per heading. These heights are model inputs, not flight guidance.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain

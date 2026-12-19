@@ -255,7 +255,14 @@ lanes and connectors, returns over home and descends. The calculation uses
 constant survey speed and hover power, 16 seconds per launch and recovery,
 and the greater of four seconds or one minimum trigger interval per lane.
 It excludes wind, recharge, turnaround and changes to airframe mass.
-A whole lane that cannot fit causes an error. The campaign limit is 2048
+A whole lane that cannot fit stops planning. Buddy and the offline field planner
+identify the first failing lane and report each exceeded limit for a flight
+containing just that lane. Energy includes travel from home and back. The Wh
+limit already excludes reserve. Image counts use the raw memory or disk series
+limit, including the exposure cap. A larger disk cannot resolve an energy
+shortfall. Earlier geometry or campaign errors can prevent this check.
+See the [camera comparison](open-farming.md#compare-camera-and-storage-limits).
+The campaign limit is 2048
 predicted images. The original single-flight command still rejects plans
 that exceed its energy budget.
 

@@ -359,6 +359,16 @@ try {
     assert.deepEqual(JSON.parse(readFileSync(download, 'utf8')), JSON.parse(planned.stdout).field.lanes)
     const offsetPath = join(fieldRoot, 'offset.json')
     const offset = JSON.parse(readFileSync('examples/field-survey.json', 'utf8'))
+    const shortPack = join(fieldRoot, 'short-pack.json')
+    writeFileSync(shortPack, JSON.stringify({ ...offset, power: { ...offset.power, availableWh: 1 } }))
+    const refused = spawnSync('./buddy', ['mapping:plan', '--sorties', '--config', shortPack, '--field', 'examples/field.geojson'], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(refused.status, 1)
+    const reason = refused.stderr.match(/Whole lane exceeds single-flight budget for lane-1, energy [\d.]+ > 0\.70 Wh/)
+    assert(reason, refused.stderr)
+    await selectField(shortPack)
+    await waitForText('[data-field-error]', reason[0])
+    assert(await cdp.evaluate('!document.querySelector("[data-field-summary]")'))
+    await checkPage()
     offset.altitudeAglM = 11.5
     offset.calibration.id = 'offset-field-brown5'
     offset.calibration.extrinsics.translationM[0] = .1055

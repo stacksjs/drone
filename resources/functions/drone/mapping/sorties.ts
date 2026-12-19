@@ -9,6 +9,19 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
 import { surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
 
+export class SurveyLaneBudgetError extends RangeError {
+  constructor(readonly laneId: string, readonly requiredWh: number, readonly usableWh: number,
+    readonly photos: number, readonly photoLimit: number, readonly storage: 'raw' | 'series') {
+    const reasons = []
+    if (requiredWh > usableWh) {
+      const near = requiredWh.toFixed(2) === usableWh.toFixed(2)
+      reasons.push(near ? `energy ${requiredWh} > ${usableWh} Wh` : `energy ${requiredWh.toFixed(2)} > ${usableWh.toFixed(2)} Wh`)
+    }
+    if (photos > photoLimit) reasons.push(`${storage} images ${photos} > ${photoLimit}`)
+    super(`Whole lane exceeds single-flight budget for ${laneId}, ${reasons.join(', ')}`)
+  }
+}
+
 interface Sortie {
   firstLane: string
   lastLane: string
@@ -62,14 +75,16 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
     for (let start = end; start >= 0; start--) {
       const first = lanes[start]!
       photos += counts[start]!
-      if (photos > photoLimit) break
       extraSeconds += recorded?.[start]?.extraSeconds ?? 0
       path += first.lengthM
       if (start < end) path += distance(first.toM, lanes[start + 1]!.fromM)
       const distanceM = altitudeAglM + distance(overhead, first.fromM) + path
       const estimatedSeconds = distanceM / speedMps + 16 + (end - start + 1) * settlingSeconds + extraSeconds
       const requiredWh = estimatedSeconds * power.hoverW / 3600
-      if (requiredWh > usableWh) break
+      if (requiredWh > usableWh || photos > photoLimit) {
+        if (start === end) throw new SurveyLaneBudgetError(last.id, requiredWh, usableWh, photos, photoLimit, storage ? 'series' : 'raw')
+        break
+      }
       const prefix = best[start]!, current = best[end + 1]
       const total = prefix.requiredWh + requiredWh
       if (current && (current.flights.length < prefix.flights.length + 1
@@ -78,7 +93,6 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
         marginAboveReserveWh: usableWh - requiredWh, estimatedPhotos: photos }
       best[end + 1] = { requiredWh: total, flights: [...prefix.flights, flight] }
     }
-    if (!best[end + 1]) throw new RangeError('Whole lane exceeds single-flight energy or image budget: ' + last.id)
   }
   const { flights, requiredWh } = best[lanes.length]!
   const positions: SensorVector[] = []

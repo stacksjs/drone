@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
+import { compareFarmOptics } from '../../scripts/qualify-farm-optics'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { syntheticFarmPlan } from '../../resources/functions/drone/drivers/synthetic-survey'
@@ -167,3 +168,33 @@ test('one supervisor covers overlapping preparation and charging without chargin
   const higher = { ...input.visit, supervisorCentsPerHour: 6000 }
   expect(budgetSurveyPacks(campaign, { ...input, windowSeconds: 14000, visits: 1, visit: higher }).selected?.packs).toBe(8)
 })
+
+test('a rejected lane identifies each binding limit including launch, recovery and reserve', async () => {
+  const base = await Bun.file('examples/survey-74wh.json').json()
+  const disk = await Bun.file('examples/survey-series.json').json()
+  const strip = (x: number) => ({ ...base, crosshatch: false, boundary: [[-x, -1], [x, -1], [x, 1], [-x, 1]] })
+  // 180 m of imaging and the return to centre fit the pack but exceed the raw image budget.
+  expect(() => createSurveyCampaign(strip(90))).toThrow(/lane-1.*raw images .* > 54$/)
+  expect(createSurveyCampaign(strip(90), disk).flights).toHaveLength(1)
+  // 240 m of imaging alone fits, but reaching both ends and returning exceeds usable energy.
+  expect(() => createSurveyCampaign(strip(120), disk)).toThrow(/lane-1.*energy .* > 51.80 Wh$/)
+  expect(() => createSurveyCampaign(strip(120))).toThrow(/lane-1.*energy .* > 51.80 Wh, raw images .* > 54$/)
+  expect(() => createSurveyCampaign(strip(5), { ...disk, perSeriesMiB: 9 })).toThrow(/lane-1.*series images 5 > 2$/)
+  expect(createSurveyCampaign(strip(5), { ...disk, perSeriesMiB: 21 }).estimatedPhotos).toBe(5)
+})
+
+test('nominal optics cannot authorize the 10 ha forecast or erase simulator blockers on the small plot', () => {
+  const report = compareFarmOptics()
+  expect(report.physicalFlightEnabled).toBe(false)
+  const fields = report.scenarios.filter(row => row.north === 400)
+  expect(fields).toHaveLength(15)
+  for (const field of fields) {
+    expect(new Set(field.results.map(row => row.headingDeg)).size).toBe(24)
+    expect(field.counts.planned).toBe(0)
+  }
+  const plot = report.scenarios.filter(row => row.north === 50)
+  expect(plot.map(row => row.counts.images)).toEqual([24, 24, 0, 0, 24])
+  const north = plot.map(row => row.results.find(option => option.headingDeg === 0))
+  expect(north[2]).toMatchObject({ eligible: true, photos: 114, flights: 3 })
+  expect(north[3]).toMatchObject({ eligible: true, photos: 114, flights: 1, simulatorBlockersByFlight: [expect.arrayContaining(['camera'])] })
+}, 30000)
