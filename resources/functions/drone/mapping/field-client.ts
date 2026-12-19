@@ -1,4 +1,4 @@
-import { importSurveyField, surveyFieldPreview } from './field'
+import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from './field'
 import { compareHeadings, headingSummary } from './headings'
 import { createSurveyCampaign } from './planner'
 
@@ -27,6 +27,9 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
   const scale = 288 / Math.max(Math.max(...north) - Math.min(...north), Math.max(...east) - Math.min(...east))
   const point = (p: number[]) => [160 + (p[1]! - e) * scale, 160 - (p[0]! - n) * scale].join(',')
   const summary = headingSummary(plan, packs)
+  const { edge, missingCentresM, singleCentresM } = plan.coverage
+  const dots = (points: number[][]) => points.map(p => 'M' + point(p) + ' h0').join(' ')
+  const gaps = surveyFieldGaps(plan)
   const { totalCents, packs: count, visits } = summary
   const cost = totalCents === null ? 'No pack schedule meets the time window.'
     : count + (count === 1 ? ' pack' : ' packs') + ' · $' + (totalCents / 100).toFixed(2)
@@ -35,7 +38,10 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
     ...summary, cost,
     outline: [boundary, ...holes].map(r => 'M' + r.map(point).join(' L') + ' Z').join(' '),
     passes: plan.lanes.map(l => 'M' + point(l.fromM) + ' L' + point(l.toM)).join(' '),
-    gaps: plan.coverage.missingCentresM.map(p => 'M' + point(p) + ' h0').join(' '),
+    gaps: dots([...missingCentresM, ...edge.missingM]),
+    singles: dots([...singleCentresM, ...edge.singleM]),
+    gapMap: gaps.features.length ? JSON.stringify(gaps) : null,
+    edgeSpacing: Math.ceil(edge.maxSpacingM * 100) / 100,
     area: plan.areaM2.toFixed(1), camera: settings.calibration.evidence, minutes: Math.ceil(plan.estimatedSeconds / 60),
     energy: plan.requiredWh.toFixed(1), covered: plan.coverage.coveredSamples,
     geojson: JSON.stringify(surveyFieldPreview(plan)), settings: JSON.stringify(settings, null, 2),
@@ -63,12 +69,15 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
 
 export function fieldDownloads(plan: ReturnType<typeof displayField>) {
   const map = URL.createObjectURL(new Blob([plan.geojson], { type: 'application/geo+json' }))
+  let gaps: string | null = null
   try {
+    if (plan.gapMap) gaps = URL.createObjectURL(new Blob([plan.gapMap], { type: 'application/geo+json' }))
     const config = URL.createObjectURL(new Blob([plan.settings], { type: 'application/json' }))
-    return { map, config }
+    return { map, config, gaps }
   }
   catch (error) {
     URL.revokeObjectURL(map)
+    if (gaps) URL.revokeObjectURL(gaps)
     throw error
   }
 }
@@ -77,4 +86,5 @@ export function releaseField(urls: ReturnType<typeof fieldDownloads> | null) {
   if (!urls) return
   URL.revokeObjectURL(urls.map)
   URL.revokeObjectURL(urls.config)
+  if (urls.gaps) URL.revokeObjectURL(urls.gaps)
 }

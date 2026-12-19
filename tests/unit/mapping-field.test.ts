@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
-import { importSurveyField, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
+import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { geodeticToNed } from '../../resources/functions/drone/estimation/frames'
 
@@ -40,6 +40,30 @@ test('boundary import refuses conflicting, ambiguous, remote and invalid geometr
   ]) expect(() => createSurveyCampaign(importSurveyField(config, JSON.stringify(bad)))).toThrow()
   for (const extra of [{ boundary: [] }, { holes: [] }, { origin: null }])
     expect(() => importSurveyField({ ...config, ...extra }, field)).toThrow()
+})
+
+test('gap maps preserve grid and edge locations and omit complete groups', async () => {
+  const strip = await Bun.file('examples/field-strip.geojson').text()
+  for (const headingDeg of [0, 15, 90]) {
+    const plan = createSurveyCampaign(importSurveyField({ ...config, headingDeg }, strip))
+    const { edge, missingCentresM, singleCentresM } = plan.coverage
+    const gaps = surveyFieldGaps(plan)
+    expect(gaps.features).toHaveLength(headingDeg === 90 ? 0 : 2)
+    for (const { properties, geometry } of gaps.features) {
+      expect(properties).toMatchObject({ evidence: 'planned-only', headingDeg, views: headingDeg === 0 ? 0 : 1 })
+      const samples = properties.sample === 'edge'
+        ? properties.views ? edge.singleM : edge.missingM
+        : properties.views ? singleCentresM : missingCentresM
+      expect(properties.count).toBe(samples.length)
+      expect(geometry.type).toBe('MultiPoint')
+      expect(geometry.coordinates).toHaveLength(samples.length)
+      for (const [i, [longitudeDeg, latitudeDeg]] of geometry.coordinates.entries()) {
+        const [n, e] = geodeticToNed({ ...config.origin, longitudeDeg, latitudeDeg }, config.origin)
+        const [expectedN, expectedE] = samples[i]!
+        expect(Math.hypot(n - expectedN, e - expectedE)).toBeLessThan(0.001)
+      }
+    }
+  }
 })
 
 test('portable lane preview round trips every endpoint and never joins separate passes', () => {

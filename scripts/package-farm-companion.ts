@@ -29,7 +29,7 @@ const files = [
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
-  'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-survey.json',
+  'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-narrow.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
@@ -190,6 +190,11 @@ try {
   assert.equal(strip.headings.best.headingDeg, 90)
   assert.equal(strip.headings.best.missed, 0)
   assert.equal(strip.config.headingDeg, 0)
+  const narrow = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-survey.json', '--field', 'examples/field-narrow.geojson'], installed))
+  const original = narrow.headings.options[0]
+  assert.deepEqual([original.missed, original.singleView, original.edgeMissed, original.eligible], [0, 0, 85, false])
+  assert.equal(narrow.headings.best.headingDeg, 90)
+  assert.equal(narrow.field.gaps.features[0].geometry.coordinates.length, 85)
   const campaign = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--config', 'examples/survey-farm.json'], installed))
   assert.equal(campaign.evidence, 'planned-only')
   assert.equal(campaign.physicalFlightEnabled, false)

@@ -67,9 +67,12 @@ and transit can cross exclusions. It provides no obstacle or flight clearance.
 
 On **Mapping**, load the [strip outline](../examples/field-strip.geojson)
 and [settings](../examples/field-survey.json). Pink dots mark sampled
-locations with no modelled view. Choose **Compare 24 directions**.
+locations with no modelled view. Blue dots mark a single view.
+Choose **Compare 24 directions**.
 The original plan stays on screen until you select a direction or press
-**Preview best**. The 0° example misses 70 of 1,430 points in the strip.
+**Preview best**. The 0° example misses 70 of 1,430 grid points and
+85 of 256 edge points. At 15° every point has a view, but 36 grid
+points and 61 edge points have only one.
 The 90° preview takes longer and covers every sampled point at least twice.
 Check the map before saving. **Download lane map** exports the current
 preview. **Save settings** writes its configuration, including the local
@@ -84,11 +87,29 @@ The comparison needs a valid starting campaign. It keeps the first direction
 and checks 23 more in clockwise 15° increments, including reverse starts.
 Directions are relative to north. Negative values turn west. A crosshatch
 keeps both sweeps. Every direction repeats lane clipping, station placement,
-whole-lane battery partitioning and the same 64 × 64 coverage check. Only
-directions with at least one in-field sample and two or more modelled views
-at every in-field sample enter the ranking. This rule screens sampled gaps.
+whole-lane battery partitioning and the same 64 × 64 coverage check.
+The planner also samples 32 equally spaced points per segment of the
+outer boundary and each hole. Each segment contributes its start and
+midpoint. The next segment contributes the end. This adds at most 4,096
+points. The screen rounds the largest spacing up to the next centimetre.
+Edge points carry no area weight. Try the [narrow field](../examples/field-narrow.geojson)
+with the same settings. Its 5 cm wide extension falls between every grid
+column. At 0° all 1,344 grid points have two views or more, yet 85 edge
+points have none. Select 90° to see both checks pass in the model.
+
+Only directions with at least one in-field grid point and two or more
+modelled views at every grid and edge sample enter the ranking.
+This rule screens sampled gaps.
 It cannot certify actual overlap, resolve features between samples or
 establish flight feasibility. Review the field edges and camera assumptions.
+
+**Download coverage gaps** appears when the selected direction has missed
+or single-view samples. In Buddy, use `--field` and `--sorties` and extract
+`field.gaps` from the JSON. Each nonempty group is a WGS84 GeoJSON
+`MultiPoint` with `sample` (grid or edge), `views` (0 or 1), `count`
+and `headingDeg`. The download describes the current plan, including
+when the comparison recommends another direction. Keep these coordinates
+private. They identify places to review before collection, not flight paths.
 
 By default fewer flights win, followed by lower total energy rounded to
 0.001 Wh. With a budget, only schedules inside the declared window qualify,
@@ -158,7 +179,8 @@ jq '.calibration.id="brp-offset-brown5" |
 | Centered | 2.194 m | 34 | 558 | 3 | 46.5 min | 185.9 Wh |
 | Forward 105.5 mm | 2.147 m | 35 | 589 | 3 | 47.3 min | 189.1 Wh |
 
-Both plans cover all 1,873 sampled centers at least twice. The additional
+Both plans cover all 1,873 sampled centers and all 1,120 boundary samples
+at least twice. The maximum edge spacing is about 2.155 m. The additional
 31 planned images affect storage and processing even with the same flight count.
 
 ## Budget several flights for one field

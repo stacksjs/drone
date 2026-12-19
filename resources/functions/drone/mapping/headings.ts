@@ -5,15 +5,16 @@ type Campaign = ReturnType<typeof createSurveyCampaign>
 
 export function headingSummary(plan: Campaign, packs?: unknown) {
   const budget = packs === undefined ? null : budgetSurveyPacks(plan, packs)
-  const { areaSamples, coveredSamples, overlappingSamples } = plan.coverage
+  const { areaSamples, coveredSamples, overlappingSamples, edge } = plan.coverage
   const missed = areaSamples - coveredSamples
   const singleView = coveredSamples - overlappingSamples
   return {
     headingDeg: plan.config.headingDeg, lanes: plan.lanes.length, photos: plan.estimatedPhotos,
     flights: plan.flights.length, estimatedSeconds: plan.estimatedSeconds, requiredWh: plan.requiredWh,
     samples: areaSamples, missed, singleView,
+    edgeSamples: edge.samples, edgeMissed: edge.missingM.length, edgeSingleView: edge.singleM.length,
     visits: budget?.inputs.visits ?? null, packs: budget?.selected?.packs ?? null, totalCents: budget?.selected?.totalCents ?? null,
-    eligible: areaSamples > 0 && missed === 0 && singleView === 0 && (!budget || !!budget.selected),
+    eligible: areaSamples > 0 && missed === 0 && singleView === 0 && edge.multiple === edge.samples && (!budget || !!budget.selected),
   }
 }
 

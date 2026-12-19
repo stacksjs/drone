@@ -65,6 +65,7 @@ test('coverage excludes holes, validates input and respects minimum camera inter
   c.minTriggerIntervalMs = 800
   const campaign = createSurveyCampaign(c)
   expect(campaign.coverage.areaSamples).toBe(4096 - 1024)
+  expect(campaign.coverage.edge.samples).toBe(8 * 32)
   expect(campaign.spacingM).toBeCloseTo(0.32, 8)
   expect(() => createSurveyCampaign({ ...c, unknown: true })).toThrow()
   expect(() => createSurveyCampaign({ ...c, minTriggerIntervalMs: 900 })).toThrow('trigger capacity')

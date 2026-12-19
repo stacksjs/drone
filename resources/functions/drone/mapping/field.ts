@@ -1,5 +1,6 @@
 import type { GeodeticOrigin } from '../estimation/frames'
 import type { SurveyPlan, SurveyPoint } from './types'
+import type { createSurveyCampaign } from './planner'
 import { geodeticToEcef, geodeticToNed, nedToGeodetic } from '../estimation/frames'
 
 function object(value: unknown): Record<string, unknown> {
@@ -50,14 +51,15 @@ export function importSurveyField(config: unknown, text: string) {
   return { ...settings, boundary: rings[0]!, holes: rings.slice(1) }
 }
 
+function coordinate(north: number, east: number, origin: GeodeticOrigin) {
+  const point = nedToGeodetic([north, east, 0], origin)
+  return [Number(point.longitudeDeg.toFixed(9)), Number(point.latitudeDeg.toFixed(9))] as const
+}
+
 /** Independent 2D transects on the origin tangent plane. No connectors or commands. */
 export function surveyFieldPreview(plan: Pick<SurveyPlan, 'config' | 'lanes'>) {
   const features = plan.lanes.map(lane => {
-    const coordinates = [lane.fromM, lane.toM].map(([north, east]) => {
-      const point = nedToGeodetic([north, east, 0], plan.config.origin)
-      // Use the same nine decimal places as the other GIS exports.
-      return [Number(point.longitudeDeg.toFixed(9)), Number(point.latitudeDeg.toFixed(9))] as const
-    })
+    const coordinates = [lane.fromM, lane.toM].map(([north, east]) => coordinate(north, east, plan.config.origin))
     if (Math.abs(coordinates[0]![0] - coordinates[1]![0]) >= 180)
       throw new RangeError('Lane crosses the date line')
     return {
@@ -66,4 +68,21 @@ export function surveyFieldPreview(plan: Pick<SurveyPlan, 'config' | 'lanes'>) {
     }
   })
   return { type: 'FeatureCollection', features }
+}
+
+/** Keep samples separate from lane geometry. These are simulated view counts, not waypoints. */
+export function surveyFieldGaps({ coverage, config }: ReturnType<typeof createSurveyCampaign>) {
+  const { missingCentresM, singleCentresM, edge } = coverage
+  const groups = [
+    ['grid', 0, missingCentresM], ['grid', 1, singleCentresM],
+    ['edge', 0, edge.missingM], ['edge', 1, edge.singleM],
+  ] as const
+  return {
+    type: 'FeatureCollection',
+    features: groups.flatMap(([sample, views, points]) => points.length ? [{
+      type: 'Feature',
+      properties: { evidence: 'planned-only', headingDeg: config.headingDeg, sample, views, count: points.length },
+      geometry: { type: 'MultiPoint', coordinates: points.map(([n, e]) => coordinate(n, e, config.origin)) },
+    }] : []),
+  }
 }

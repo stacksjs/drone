@@ -1,11 +1,26 @@
 import { expect, test } from 'bun:test'
-import { compareHeadings } from '../../resources/functions/drone/mapping/headings'
+import { compareHeadings, headingSummary } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 
 const settings = await Bun.file('examples/field-survey.json').json()
 const packs = { ...await Bun.file('examples/survey-packs.json').json(), packWh: settings.power.availableWh }
 const field = { ...settings, boundary: [[-10, -10], [10, -10], [10, 0], [50, 0], [50, 0.5], [10, 0.5], [10, 10], [-10, 10]], holes: [] }
+
+test('a strip between all grid columns still disqualifies an uncovered direction', async () => {
+  const narrow = { ...field, boundary: field.boundary.map(([n, e]: [number, number]) => [n, e === 0.5 ? 0.05 : e]) }
+  const original = createSurveyCampaign(narrow)
+  expect(headingSummary(original)).toMatchObject({ samples: 1344, missed: 0, singleView: 0, eligible: false })
+  const edge = original.coverage.edge
+  expect(edge.missingM).toContainEqual([50, 0])
+  expect(edge.missingM).toContainEqual([50, 0.025])
+  expect(edge.missingM).toContainEqual([50, 0.05])
+  expect(edge.missingM.length + edge.singleM.length + edge.multiple).toBe(edge.samples)
+  const result = await compareHeadings(original)
+  expect(result.options[1]).toMatchObject({ missed: 0, singleView: 0, edgeMissed: 0, edgeSingleView: 61, eligible: false })
+  expect(result.best).toMatchObject({ edgeMissed: 0, edgeSingleView: 0, eligible: true })
+  expect(result.best!.headingDeg).not.toBe(0)
+}, 20000)
 
 test('a cheap heading missing the thin strip cannot win over complete double coverage', async () => {
   const original = createSurveyCampaign(field)

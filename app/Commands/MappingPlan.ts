@@ -2,7 +2,7 @@ import { retainedSurveyTiming } from '../../resources/functions/drone/drivers/su
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
-import { importSurveyField, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
+import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
 import { compareHeadings } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
@@ -42,7 +42,9 @@ export default defineCommand({
         fieldSha256 = new Bun.CryptoHasher('sha256').update(text).digest('hex')
       }
       function output(plan: ReturnType<typeof createSurveyPlan> | ReturnType<typeof createSurveyCampaign>) {
-        return fieldSha256 ? { field: { sha256: fieldSha256, lanes: surveyFieldPreview(plan) }, physicalFlightEnabled: false, evidence: 'planned-only' } : {}
+        if (!fieldSha256) return {}
+        const gaps = 'coverage' in plan ? surveyFieldGaps(plan) : undefined
+        return { field: { sha256: fieldSha256, lanes: surveyFieldPreview(plan), gaps }, physicalFlightEnabled: false, evidence: 'planned-only' }
       }
       if (options.compareHeadings && (!options.sorties || options.sitlTiming !== undefined || options.series !== undefined))
         throw new TypeError('Use --compare-headings with --sorties and without --sitl-timing or --series')

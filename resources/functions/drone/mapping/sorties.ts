@@ -126,13 +126,7 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
   const camera = createCalibratedCamera(calibration, heldOut)
   const [south, west, north, east] = volumeBounds(boundary)
   const size = 64
-  let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
-  const missingCentresM: [number, number][] = []
-  for (let row = 0; row < size; row++) for (let column = 0; column < size; column++) {
-    const n = north - (row + 0.5) * (north - south) / size
-    const e = west + (column + 0.5) * (east - west) / size
-    if (!volumeInsideRing([n, e], boundary) || holes.some(hole => volumeInsideRing([n, e], hole))) continue
-    areaSamples++
+  function viewsAt(n: number, e: number) {
     const down = terrain.downAtOriginM + terrain.gradient[0] * n + terrain.gradient[1] * e
     let views = 0
     for (const position of positions) {
@@ -140,10 +134,42 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
       if (!pixel || pixel[0] >= calibration.output.width || pixel[1] >= calibration.output.height) continue
       if (++views === 2) break
     }
+    return views
+  }
+  let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
+  const missingCentresM: [number, number][] = [], singleCentresM: [number, number][] = []
+  for (let row = 0; row < size; row++) for (let column = 0; column < size; column++) {
+    const n = north - (row + 0.5) * (north - south) / size
+    const e = west + (column + 0.5) * (east - west) / size
+    if (!volumeInsideRing([n, e], boundary) || holes.some(hole => volumeInsideRing([n, e], hole))) continue
+    areaSamples++
+    const views = viewsAt(n, e)
     if (views > 0) coveredSamples++
     else missingCentresM.push([n, e])
     if (views > 1) overlappingSamples++
+    else if (views === 1) singleCentresM.push([n, e])
   }
-  return { gridSize: size, areaSamples, coveredSamples, overlappingSamples, missingCentresM,
+  // Thin extensions can lie between every grid column. Sample each ring
+  // independently without giving perimeter points any weight in the area.
+  const edge = { samples: 0, multiple: 0, maxSpacingM: 0, missingM: [] as [number, number][], singleM: [] as [number, number][] }
+  for (const ring of [boundary, ...holes]) {
+    for (const [i, [n, e]] of ring.entries()) {
+      const [endN, endE] = ring[(i + 1) % ring.length]!
+      const dn = endN - n, de = endE - e
+      // 128 vertices at most. Include each start and midpoint, leaving
+      // each endpoint to the next segment, including on the closing edge.
+      const steps = 32
+      edge.maxSpacingM = Math.max(edge.maxSpacingM, Math.hypot(dn, de) / steps)
+      for (let j = 0; j < steps; j++) {
+        const point: [number, number] = [n + dn * j / steps, e + de * j / steps]
+        const views = viewsAt(...point)
+        edge.samples++
+        if (!views) edge.missingM.push(point)
+        else if (views === 1) edge.singleM.push(point)
+        else edge.multiple++
+      }
+    }
+  }
+  return { gridSize: size, areaSamples, coveredSamples, overlappingSamples, missingCentresM, singleCentresM, edge,
     coveredFraction: areaSamples ? coveredSamples / areaSamples : null }
 }
