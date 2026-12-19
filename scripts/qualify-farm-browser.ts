@@ -338,8 +338,8 @@ try {
     await waitFor(() => cdp.evaluate('!!document.querySelector("#field-files")'), 5000)
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: fieldRoot })
-    async function selectField(config: string, field = 'examples/field.geojson', costs: boolean | string = false, disk = false) {
-      const files = [field, config, ...(costs ? [typeof costs === 'string' ? costs : 'examples/survey-packs.json'] : []), ...(disk ? ['examples/survey-series.json'] : [])].map(path => [basename(path), readFileSync(path, 'utf8')])
+    async function selectField(config: string, field = 'examples/field.geojson', costs: boolean | string = false, disk: boolean | string = false) {
+      const files = [field, config, ...(costs ? [typeof costs === 'string' ? costs : 'examples/survey-packs.json'] : []), ...(disk ? [typeof disk === 'string' ? disk : 'examples/survey-series.json'] : [])].map(path => [basename(path), readFileSync(path, 'utf8')])
       await cdp.evaluate(`(() => {
         const input = document.querySelector('#field-files')
         const transfer = new DataTransfer()
@@ -368,6 +368,30 @@ try {
     await selectField(shortPack)
     await waitForText('[data-field-error]', reason[0])
     assert(await cdp.evaluate('!document.querySelector("[data-field-summary]")'))
+    await click(cdp, { selector: '#compare-directions' })
+    await waitForText('[aria-labelledby="field-title"]', 'Unavailable directions (24)')
+    assert(await cdp.evaluate('!document.querySelector("#field-angle,#field-best,[data-field-map],a[download]")'))
+    const limited = 'examples/limited/survey-series.json'
+    const trial = spawnSync('./buddy', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-camera.json', '--field', 'examples/field-plot.geojson', '--series', limited], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(trial.status, 2, trial.stderr)
+    const report = JSON.parse(trial.stdout)
+    assert.equal(report.headings.best.headingDeg, 90)
+    assert.equal(report.headings.rejected.length, 18)
+    assert(!report.field.lanes && !report.flights && !report.physicalFlightEnabled)
+    await selectField('examples/field-camera.json', 'examples/field-plot.geojson', false, limited)
+    await waitForText('[data-field-error]', report.rejection)
+    await click(cdp, { selector: '#compare-directions' })
+    await waitForText('#field-best', '90°')
+    assert(await cdp.evaluate('document.querySelector("#field-angle").value === "" && !document.querySelector("[data-field-map],a[download]")'))
+    await click(cdp, { selector: '#field-best' })
+    await waitForText('[data-field-direction]', '90°')
+    await waitForText('[data-field-summary]', report.headings.best.photos + ' planned photos')
+    assert(report.headings.best.simulatorBlockers.includes('camera'))
+    await waitForText('[data-field-blockers]', report.headings.best.simulatorBlockers.join(', '))
+    const chosen = join(fieldRoot, 'survey-settings.json')
+    await saveDownload(chosen, 'Save settings')
+    assert.deepEqual(JSON.parse(readFileSync(chosen, 'utf8')), { ...JSON.parse(readFileSync('examples/field-camera.json', 'utf8')), headingDeg: 90 })
+    renameSync(chosen, join(fieldRoot, 'limited-settings.json'))
     await checkPage()
     offset.altitudeAglM = 11.5
     offset.calibration.id = 'offset-field-brown5'

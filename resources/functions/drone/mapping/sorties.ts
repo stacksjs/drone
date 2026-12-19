@@ -7,9 +7,9 @@ import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
-import { surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
+import { surveyCaptureLimit, SurveyDirectionError, surveyRawByteLimit } from './capture-limits'
 
-export class SurveyLaneBudgetError extends RangeError {
+export class SurveyLaneBudgetError extends SurveyDirectionError {
   constructor(readonly laneId: string, readonly requiredWh: number, readonly usableWh: number,
     readonly photos: number, readonly photoLimit: number, readonly storage: 'raw' | 'series') {
     const reasons = []
@@ -36,6 +36,15 @@ function distance(a: SensorVector, b: SensorVector) {
   return missionDistance(a.map((n, i) => n - b[i]!), 'scaled')
 }
 
+export function surveyStorage(plan: Pick<SurveyPlan, 'captureSpacingM' | 'config'>, series: unknown) {
+  if (series === undefined) return
+  const storage = seriesCapacity(series)
+  const { calibration, speedMps } = plan.config
+  if (calibration.output.width !== 640 || calibration.output.height !== 480
+    || storage.maxCycleMs * speedMps > 1000 * stationSpacing(plan)) throw new RangeError('Series dimensions or capture cycle incompatible with survey')
+  return storage
+}
+
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
 export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: SurveyTiming) {
   const { lanes, config } = plan
@@ -43,15 +52,13 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
   const usableWh = power.availableWh * (1 - power.reservePercent / 100)
   const overhead: SensorVector = [0, 0, terrain.downAtOriginM - altitudeAglM]
   const bytesPerPhoto = calibration.output.width * calibration.output.height * 4
-  const storage = series === undefined ? undefined : seriesCapacity(series)
+  const storage = surveyStorage(plan, series)
   const photoLimit = storage?.photoLimit ?? Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
   const spacingM = stationSpacing(plan)
-  if (storage && (calibration.output.width !== 640 || calibration.output.height !== 480
-    || storage.maxCycleMs * speedMps > 1000 * spacingM)) throw new RangeError('Series dimensions or capture cycle incompatible with survey')
   const settlingSeconds = Math.max(4, config.minTriggerIntervalMs / 1000)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
-  if (estimatedPhotos > 2048) throw new RangeError('Campaign exceeds 2048 planned images')
+  if (estimatedPhotos > 2048) throw new SurveyDirectionError('Campaign exceeds 2048 planned images')
   if (timing && (timing.spacingM !== spacingM || timing.passes.length !== lanes.length || calibration.evidence !== 'synthetic'
     || config.origin.latitudeDeg !== 1 || config.origin.longitudeDeg !== 1 || config.origin.ellipsoidHeightM !== 100))
     throw new TypeError('Recorded timing requires the synthetic crosshatch geometry')

@@ -1,5 +1,6 @@
 import type { SurveyTiming } from './stations'
-import { partitionSurvey } from './sorties'
+import { partitionSurvey, surveyStorage } from './sorties'
+import { SurveyDirectionError } from './capture-limits'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
@@ -64,10 +65,10 @@ export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'
 
 /** A campaign must check each separate launch and recovery against the declared pack. */
 export function createSurveyCampaign(input: unknown, series?: unknown, timing?: SurveyTiming) {
-  return partitionSurvey(surveyGeometry(input, 'scaled'), series, timing)
+  return partitionSurvey(surveyGeometry(input, 'scaled', series), series, timing)
 }
 
-function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
+function surveyGeometry(input: unknown, model: DistanceModel, series?: unknown): SurveyPlan {
   record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
@@ -118,6 +119,8 @@ function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
   const captureSpacingM = width * (1 - c.overlap.front), laneSpacing = width * (1 - c.overlap.side)
   const triggerIntervalMs = Math.floor(captureSpacingM / c.speedMps * 1000)
   if (triggerIntervalMs < c.minTriggerIntervalMs) fail('camera trigger capacity exceeded')
+  // A lane cap can stop clipping before partitioning. Still reject an incompatible disk profile.
+  surveyStorage({ config: c, captureSpacingM }, series)
   const lanes: SurveyLane[] = []
   for (const headingDeg of c.crosshatch ? [c.headingDeg, c.headingDeg + 90] : [c.headingDeg]) {
     const angle = headingDeg * Math.PI / 180
@@ -126,7 +129,7 @@ function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
     const rings = [c.boundary, ...c.holes].map(ring => ring.map(p => [p[0] * along[0] + p[1] * along[1], p[0] * across[0] + p[1] * across[1]] as SurveyPoint))
     const low = Math.min(...rings[0]!.map(p => p[1])), high = Math.max(...rings[0]!.map(p => p[1]))
     const count = Math.ceil((high - low) / laneSpacing)
-    if (!Number.isFinite(count) || count > 128) fail('lane resource budget')
+    if (!Number.isFinite(count) || count > 128) throw new SurveyDirectionError('Invalid survey: lane resource budget')
     for (let row = 0; row < count; row++) {
       const y = low + (row + .5) * (high - low) / count
       const events: { x: number, outer: boolean }[] = []
@@ -147,11 +150,11 @@ function surveyGeometry(input: unknown, model: DistanceModel): SurveyPlan {
         const point = (x: number): SensorVector => { const n = x * along[0] + y * across[0], e = x * along[1] + y * across[1]; return [n, e, c.terrain.downAtOriginM + c.terrain.gradient[0] * n + c.terrain.gradient[1] * e - c.altitudeAglM] }
         const fromM = point(start!), toM = point(end!)
         lanes.push({ id: `lane-${lanes.length + 1}`, fromM, toM, lengthM: missionDistance(toM.map((n, d) => n - fromM[d]!), model), headingDeg })
-        if (lanes.length > 128) fail('lane resource budget')
+        if (lanes.length > 128) throw new SurveyDirectionError('Invalid survey: lane resource budget')
       }
     }
   }
-  if (!lanes.length) fail('empty clipped survey')
+  if (!lanes.length) throw new SurveyDirectionError('Invalid survey: empty clipped survey')
   let distanceM = 0, previous: SensorVector = [0, 0, 0]
   for (const lane of lanes) { distanceM += missionDistance(lane.fromM.map((n, d) => n - previous[d]!), model) + lane.lengthM; previous = lane.toM }
   distanceM += missionDistance(previous, model)

@@ -1,5 +1,5 @@
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from './field'
-import { compareHeadings, headingSummary } from './headings'
+import { headingSummary, prepareDirections } from './headings'
 import { createSurveyCampaign } from './planner'
 
 export async function planFieldFiles(files: File[]) {
@@ -13,12 +13,13 @@ export async function planFieldFiles(files: File[]) {
   const decode = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   const config = JSON.parse(decode.decode(await settings.arrayBuffer()))
   const series = disk ? JSON.parse(decode.decode(await disk.arrayBuffer())) : undefined
-  const plan = createSurveyCampaign(importSurveyField(config, decode.decode(await field.arrayBuffer())), series)
   const packs = costs ? JSON.parse(decode.decode(await costs.arrayBuffer())) : undefined
+  const plan = prepareDirections(importSurveyField(config, decode.decode(await field.arrayBuffer())), series, packs)
   return {
-    original: displayField(plan, packs),
-    compare: (progress: (done: number) => Promise<void>) => compareHeadings(plan, packs, progress),
-    preview: (headingDeg: number) => displayField(createSurveyCampaign({ ...plan.config, headingDeg }, series), packs),
+    original: plan.original && displayField(plan.original, packs),
+    rejection: plan.rejection, requested: plan.requested, priced: packs !== undefined,
+    compare: plan.compare,
+    preview: (headingDeg: number) => displayField(plan.preview(headingDeg), packs),
   }
 }
 
@@ -62,10 +63,10 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
     await new Promise(resolve => setTimeout(resolve, 0))
     progress(done)
   })
-  const priced = source.original.visits !== null
-  const choices = options.map((row, i) => {
+  const priced = source.priced
+  const choices = options.map(row => {
     const cost = !priced ? '' : row.totalCents === null ? ' · Outside window' : ' · $' + (row.totalCents / 100).toFixed(2)
-    const caption = i === 0 ? ' · Original' : ''
+    const caption = row.headingDeg === source.requested ? ' · Original' : ''
     const status = row === best ? ' · Best' : row.eligible ? '' : ' · Unranked'
     return {
       angle: String(row.headingDeg),
@@ -73,7 +74,7 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
         + ' · ' + row.requiredWh.toFixed(1) + ' Wh' + cost + caption + status,
     }
   })
-  return { choices, best: best ? String(best.headingDeg) : '', rejected: rejected.map(r => r.headingDeg + '° · ' + r.reason) }
+  return { choices, priced, best: best ? String(best.headingDeg) : '', rejected: rejected.map(r => r.headingDeg + '° · ' + r.reason) }
 }
 
 export function fieldDownloads(plan: ReturnType<typeof displayField>) {

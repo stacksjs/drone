@@ -83,8 +83,11 @@ reopen it with the saved settings to repeat the plan.
 ./buddy mapping:plan --sorties --compare-headings --field examples/field-strip.geojson --config examples/field-survey.json
 ```
 
-The comparison needs a valid starting campaign. It keeps the first direction
-and checks 23 more in clockwise 15° increments, including reverse starts.
+The comparison checks the requested direction and 23 more in clockwise
+15° increments, including reverse starts. A lane count, image budget,
+empty sweep or whole-lane energy failure applies to that direction alone.
+Shared input errors such as invalid calibration, an incompatible camera
+cycle or a mismatched pack still stop the comparison.
 Directions are relative to north. Negative values turn west. A crosshatch
 keeps both sweeps. Every direction repeats lane clipping, station placement,
 whole-lane battery partitioning and the same 64 × 64 coverage check.
@@ -127,13 +130,45 @@ direction would cost $90.59 across ten visits but misses the strip. The
 synthetic estimates and exclude the aircraft, travel, charging equipment,
 wear and electricity.
 
-The command keeps the original campaign and lane export. Read
+When the original campaign fits, the command keeps it and its lane export. Read
 `headings.options`, `headings.rejected` and `headings.best` to compare.
 Set `headingDeg` in a copy of the input to replan a different direction.
 Exit 2 retains the report if no candidate qualifies or the original pack
 schedule misses the time window. Recorded SITL timing and bench
 receipts describe specific passes. Compare directions before testing a
 chosen configuration against those measurements.
+
+### When the first direction fails
+
+Load [the plot](../examples/field-plot.geojson), [camera settings](../examples/field-camera.json)
+and [limited survey-series.json](../examples/limited/survey-series.json)
+together, then choose **Compare 24 directions**. The equivalent Buddy command is
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-plot.geojson --config examples/field-camera.json --series examples/limited/survey-series.json
+```
+
+The synthetic 41 MiB series allows just ten photos per flight. The first
+northbound lane needs 23. Six directions fit and 18 are rejected. Buddy
+returns exit 2, the requested angle, the reason, the field digest and the
+comparison. It exports no lanes or flights for the rejected direction.
+Without `--compare-headings` this request still stops with exit 1.
+
+Choose **Preview best** to inspect 90° and save its settings. No replacement
+map is selected automatically. Keep the original field and series files
+with those settings. This example needs 19 flights for 190 images on just
+0.1 ha. It illustrates a binding limit and would be an impractical service
+offer. Each option lists its `simulatorBlockers`. Ranking checks coverage
+and any supplied budget and does not authorize simulation or flight.
+If all directions fail, review the reasons under **Unavailable directions**.
+
+Add [the 90-minute visit budget](../examples/visit/survey-packs.json) to
+the same three files. Six directions still produce plans, but none fit
+the window. Preview 90° manually to see the 4,885 second overrun. Now
+replace only the 41 MiB series file with [the 768 MiB version](../examples/survey-series.json).
+At 15° the predicted visit has 29 seconds spare. Include only one
+series file at a time. Each limit is a storage allowance per flight.
+Actual camera timing, disk performance and loaded endurance remain unverified.
 
 ### Compare directions with a disk budget
 

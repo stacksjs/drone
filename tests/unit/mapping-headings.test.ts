@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
-import { compareHeadings, headingSummary } from '../../resources/functions/drone/mapping/headings'
+import { compareHeadings, headingSummary, prepareDirections } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 
@@ -99,11 +99,50 @@ test('field preview keeps the disk budget without requiring pack prices and reje
   const fieldFiles = await Promise.all(['field-camera.json', 'field-plot.geojson', 'survey-series.json'].map(async name =>
     new File([await Bun.file('examples/' + name).text()], name)))
   const source = await planFieldFiles(fieldFiles)
-  expect(source.original.disk).toContain('738 MiB')
+  expect(source.original!.disk).toContain('738 MiB')
   expect(source.preview(15)).toMatchObject({ totalCents: null, photos: 178, series: { photoLimit: 191 } })
   expect(source.preview(15).disk).toContain('714 MiB')
   await expect(planFieldFiles([...fieldFiles, fieldFiles[2]!])).rejects.toThrow()
   const invalid = (text: string) => planFieldFiles([fieldFiles[0]!, fieldFiles[1]!, new File([text], 'survey-series.json')])
   await expect(invalid(' '.repeat(4097))).rejects.toThrow('4 KiB')
   await expect(invalid('{"profile":"imx500-series-v1","perSeriesMiB":768,"maxCycleMs":4000}')).rejects.toThrow('cycle incompatible')
+})
+
+test('a rejected first direction preserves the field, disk limit, prices and explicit preview choice', async () => {
+  const survey = await Bun.file('examples/field-camera.json').text()
+  const polygon = await Bun.file('examples/field-plot.geojson').text()
+  const disk = { profile: 'imx500-series-v1', perSeriesMiB: 41, maxCycleMs: 3000 }
+  const files = [new File([survey], 'config.json'), new File([polygon], 'field.geojson'),
+    new File([JSON.stringify(disk)], 'survey-series.json'), new File([JSON.stringify({ ...packs, packWh: 74 })], 'survey-packs.json')]
+  const source = await planFieldFiles(files)
+  expect(source.original).toBeNull()
+  expect(source.rejection).toContain('series images 23 > 10')
+  const result = await source.compare(async () => {})
+  expect(result.options.length + result.rejected.length).toBe(24)
+  expect(result.rejected[0]).toEqual({ headingDeg: 0, reason: source.rejection })
+  expect(result.best).toMatchObject({ eligible: true, series: { photoLimit: 10 } })
+  expect(result.best!.totalCents).toBeGreaterThan(0)
+  expect(source.preview(90)).toMatchObject({ headingDeg: 90, series: { photoLimit: 10 } })
+  expect(() => source.preview(0)).toThrow('series images')
+  expect(source.original).toBeNull()
+  await expect(source.compare(async () => { throw new Error('Cancelled') })).rejects.toThrow('Cancelled')
+}, 30000)
+
+test('a 10 ha comparison retains every failed direction and still checks shared constraints', async () => {
+  const config = await Bun.file('examples/survey-74wh.json').json()
+  const disk = await Bun.file('examples/survey-series.json').json()
+  const task = { ...config, headingDeg: 90, crosshatch: false, boundary: [[-200, -125], [200, -125], [200, 125], [-200, 125]] }
+  const start = prepareDirections(task, disk)
+  expect(start.original).toBeNull()
+  expect(start.rejection).toContain('lane resource budget')
+  const report = await start.compare()
+  expect(report.best).toBeNull()
+  expect(report.options).toEqual([])
+  expect(new Set(report.rejected.map(row => row.headingDeg)).size).toBe(24)
+  expect(report.rejected.filter(row => row.reason.includes('2048'))).toHaveLength(6)
+  expect(report.rejected.filter(row => row.reason.includes('lane resource'))).toHaveLength(18)
+  expect(() => prepareDirections(task, disk, packs)).toThrow('declared energy')
+  expect(() => prepareDirections(task, { ...disk, maxCycleMs: 60000 })).toThrow('capture cycle')
+  expect(() => prepareDirections({ ...task, headingDeg: 181 }, disk)).toThrow('heading')
+  expect(() => prepareDirections({ ...task, maxGsdM: .001 }, disk)).toThrow('GSD')
 })

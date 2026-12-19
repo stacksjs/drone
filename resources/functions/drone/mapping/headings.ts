@@ -1,4 +1,6 @@
-import { budgetSurveyPacks } from './packs'
+import type { SurveyConfig } from './types'
+import { SurveyDirectionError } from './capture-limits'
+import { budgetSurveyPacks, surveyPackInputs } from './packs'
 import { createSurveyCampaign } from './planner'
 
 type Campaign = ReturnType<typeof createSurveyCampaign>
@@ -15,6 +17,7 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
       fastestSeconds: Math.min(...budget.alternatives.map(a => a.visit!.totalSeconds)),
     }),
     headingDeg: plan.config.headingDeg, lanes: plan.lanes.length, photos: plan.estimatedPhotos,
+    simulatorBlockers: [...new Set(plan.flights.flatMap(flight => flight.ownedSimulator.blockers))],
     flights: plan.flights.length, estimatedSeconds: plan.estimatedSeconds, requiredWh: plan.requiredWh,
     samples: areaSamples, missed, singleView,
     edgeSamples: edge.samples, edgeMissed: edge.missingM.length, edgeSingleView: edge.singleM.length,
@@ -36,18 +39,41 @@ export async function compareHeadings(original: Campaign, packs?: unknown, progr
   // Only declared constraints transfer. Recompute counts, storage and timing for each geometry.
   const storage = original.series
   const series = storage && { profile: storage.profile, perSeriesMiB: storage.perSeriesMiB, maxCycleMs: storage.maxCycleMs }
+  return rankDirections(original.config, original, series, packs, progress)
+}
+
+/** A failed sweep leaves the requested direction unselected. Never silently substitute a different map. */
+export function prepareDirections(input: unknown, series?: unknown, packs?: unknown) {
+  let original: Campaign | null = null
+  let rejection = ''
+  try { original = createSurveyCampaign(input, series) }
+  catch (error) {
+    if (!(error instanceof SurveyDirectionError)) throw error
+    rejection = error.message
+  }
+  // Direction errors are raised only after validating the shared survey and storage constraints.
+  const config = original?.config ?? structuredClone(input as SurveyConfig)
+  if (packs !== undefined) surveyPackInputs(config.power.availableWh, packs)
+  return {
+    original, rejection, requested: config.headingDeg,
+    compare: (progress?: (done: number) => Promise<void>) => rankDirections(config, original, series, packs, progress),
+    preview: (headingDeg: number) => createSurveyCampaign({ ...config, headingDeg }, series),
+  }
+}
+
+async function rankDirections(config: SurveyConfig, original: Campaign | null, series?: unknown, packs?: unknown, progress?: (done: number) => Promise<void>) {
   const options: Option[] = []
   const rejected: { headingDeg: number, reason: string }[] = []
   let best: Option | null = null
   for (let i = 0; i < 24; i++) {
     if (i && progress) await progress(i)
-    const angle = original.config.headingDeg + i * 15
+    const angle = config.headingDeg + i * 15
     const headingDeg = angle > 180 ? angle - 360 : angle
     let plan = original
-    if (i) {
-      try { plan = createSurveyCampaign({ ...original.config, headingDeg }, series) }
+    if (i || !plan) {
+      try { plan = createSurveyCampaign({ ...config, headingDeg }, series) }
       catch (error) {
-        if (!(error instanceof RangeError)) throw error
+        if (!(error instanceof SurveyDirectionError)) throw error
         rejected.push({ headingDeg, reason: error.message })
         continue
       }

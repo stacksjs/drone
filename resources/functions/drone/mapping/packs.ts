@@ -13,12 +13,11 @@ function visitInputs(input: unknown) {
   }
 }
 
-/** One aircraft and optionally one independently supervised charging bay. No charger control. */
-export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
+export function surveyPackInputs(availableWh: number, input: unknown) {
   const extended = !!input && typeof input === 'object' && 'profile' in input && input.profile === 'survey-packs-v2'
   const raw = record(input, 'profile packWh windowSeconds swapSeconds supervisedRecharge packCents crewCentsPerHour visits' + (extended ? ' visit' : ''))
   const visit = extended ? visitInputs(raw.visit) : null
-  if ((!extended && raw.profile !== 'survey-packs-v1') || raw.packWh !== campaign.config.power.availableWh)
+  if ((!extended && raw.profile !== 'survey-packs-v1') || raw.packWh !== availableWh)
     throw new TypeError('Pack profile or declared energy does not match the campaign')
   const windowSeconds = int(raw.windowSeconds, 1, 86400), swapSeconds = int(raw.swapSeconds, 1, 3600)
   const packCents = int(raw.packCents, 1, 1000000), crewCentsPerHour = int(raw.crewCentsPerHour, 0, 1000000)
@@ -26,6 +25,13 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
   const bay = raw.supervisedRecharge === null ? null : record(raw.supervisedRecharge, 'preparationSeconds chargerSeconds')
   const preparationSeconds = bay ? int(bay.preparationSeconds, 1, 86400) : 0
   const chargerSeconds = bay ? int(bay.chargerSeconds, 1, 86400) : 0
+  return { raw, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
+}
+
+/** One aircraft and optionally one independently supervised charging bay. No charger control. */
+export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
+  const { raw, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
+    = surveyPackInputs(campaign.config.power.availableWh, input)
   const count = campaign.flights.length
   function schedule(packs: number) {
     // Equal service durations preserve landing order. Use all initially full packs before reusing one.

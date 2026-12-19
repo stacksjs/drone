@@ -3,7 +3,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
-import { compareHeadings } from '../../resources/functions/drone/mapping/headings'
+import { prepareDirections } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
@@ -52,16 +52,26 @@ export default defineCommand({
         if (!options.sorties) throw new TypeError('Storage and pack comparisons require --sorties')
         const timing = options.sitlTiming === undefined ? undefined
           : retainedSurveyTiming(await readMissionFile(options.sitlTiming, { preserveBom: true, maxBytes: 1024 * 1024 }))
-        const campaign = createSurveyCampaign(input, options.series === undefined ? undefined
-          : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 })), timing)
+        const series = options.series === undefined ? undefined : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 }))
+        const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
+        const directions = options.compareHeadings ? prepareDirections(input, series, packs) : undefined
+        if (directions && !directions.original) {
+          const headings = await directions.compare()
+          await printAsync(JSON.stringify({
+            evidence: 'planned-only', physicalFlightEnabled: false, requestedHeadingDeg: directions.requested,
+            rejection: directions.rejection, ...(fieldSha256 && { field: { sha256: fieldSha256 } }), headings,
+          }, null, 2))
+          process.exitCode = 2
+          return
+        }
+        const campaign = directions?.original ?? createSurveyCampaign(input, series, timing)
         let bench
         if (options.bench && options.benchSha256) {
           try { bench = await compareBenchSeries(campaign, options.bench, options.benchSha256) }
           catch { throw new TypeError('Check the original bench receipt, index and frame files') }
         }
-        const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
         const packBudget = packs === undefined ? undefined : budgetSurveyPacks(campaign, packs)
-        const headings = options.compareHeadings ? await compareHeadings(campaign, packs) : undefined
+        const headings = await directions?.compare()
         await printAsync(JSON.stringify({ ...campaign, ...output(campaign), bench, packBudget, headings }, null, 2))
         if (bench?.concerns.length || (packBudget && !packBudget.selected) || (headings && !headings.best)) process.exitCode = 2
         return
