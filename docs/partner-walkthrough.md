@@ -82,7 +82,10 @@ Follow-up _________________________________________________________
   and need local quotes, operating costs and realistic capacity.
 - The forecast assumes a 10 ha visit. The synthetic planner rejected every
   tested direction for that rectangle. The 500 m² example needs two packs
-  and the 1,000 m² example needs four. Neither demonstrates flight readiness.
+  and the 1,000 m² example needs four with the memory limit. Ask what a
+  one minute drive delay would change before expanding the question. The
+  disk example uses two packs and has only 29 seconds spare. With the delay
+  no direction fits. Neither example demonstrates flight readiness.
 
 Control or wording to improve _______________________________________
 

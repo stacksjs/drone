@@ -192,6 +192,12 @@ useInterval(() => {
           <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
           <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
           <p :for="plot in seed.capacity.plots" class="mt-1">{{ plot.squareMetres }} m² · {{ plot.photos }} photos · {{ plot.packs }} packs · {{ Math.ceil(plot.seconds / 60) }} min</p>
+          <p class="mt-3 font-semibold">Can the 0.1 ha visit fit in 90 minutes?</p>
+          <p class="mt-1">With disk storage at {{ seed.visit.headingDeg }}°, {{ seed.visit.photos }} photos need {{ seed.visit.packs }} packs. Allow ${{ (seed.visit.totalCents / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
+          <details class="mt-2">
+            <summary id="visit-delay" class="py-2 underline cursor-pointer">What if the drive home takes one extra minute?</summary>
+            <p id="visit-result">Travel, setup, packing and processing leave just {{ seed.visit.spare }} seconds spare after the survey. With the delay, no direction fits. This excludes the aircraft, charging equipment, electricity and wear.</p>
+          </details>
           <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. Verify coverage and crew time before buying.</p>
         </section>
       </figure>

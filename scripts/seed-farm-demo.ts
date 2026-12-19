@@ -11,7 +11,8 @@ import { analyzePests } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
 import { replayPx4Survey } from '../resources/functions/drone/drivers/px4-survey-replay'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
-import { headingSummary } from '../resources/functions/drone/mapping/headings'
+import { importSurveyField } from '../resources/functions/drone/mapping/field'
+import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
 
 // Re-run the planning limits at seed time. Never turn a price scenario into flight evidence.
@@ -134,6 +135,13 @@ export async function seedFarmDemo() {
   assert(metered.status === 'completed' && fault.status === 'blocked')
   const dry = simulateAerialApplication(config, { testMode: true, authorizeImplement: false })
   const water = processApplication(dry)
+  const field = importSurveyField(JSON.parse(read('field-camera.json')), read('field-plot.geojson'))
+  const disk = JSON.parse(read('survey-series.json'))
+  const visit = JSON.parse(read('visit/survey-packs.json'))
+  const { best } = await compareHeadings(createSurveyCampaign(field, disk), visit)
+  assert(best?.visit && best.totalCents && best.windowSeconds && best.visits && best.packs)
+  const late = { ...visit, visit: { ...visit.visit, returnSeconds: visit.visit.returnSeconds + 60 } }
+  assert.equal((await compareHeadings(createSurveyCampaign(field, disk), late)).best, null)
   const ledger = read('farming-costs.csv')
   const comparison = compareFarmCosts(ledger)
   assert(comparison.status === 'complete' && comparison.currency === 'USD' && comparison.task === 'mapping' && comparison.evidence === 'synthetic')
@@ -155,6 +163,10 @@ export async function seedFarmDemo() {
       runs: [shutdownRecording('Dry run', dry), shutdownRecording('Metered water', metered), shutdownRecording('Failed shutoff', fault)],
       grid: water.cells.map(c => c.excludedAreaM2 ? 2 : c.prescribedAmount ? 1 : 0) },
     ledger,
+    visit: {
+      headingDeg: best.headingDeg, visits: best.visits, packs: best.packs, photos: best.photos,
+      seconds: best.visit.totalSeconds, spare: best.windowSeconds - best.visit.totalSeconds, totalCents: best.totalCents,
+    },
     capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json')),
     sharedLedger: read('farming-shared-costs.csv'),
   }

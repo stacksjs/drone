@@ -157,6 +157,41 @@ Keep the budget files and polygon with saved settings for a repeat run.
 Allow extra filesystem space. A plan cannot verify write speed, sustained
 capture timing or usable battery energy. Measure these before field use.
 
+### Price the whole visit
+
+Select the same polygon, camera and disk profile as above with
+[the visit budget](../examples/visit/survey-packs.json). Keep its filename
+and omit the original pack file. To reproduce it from the command line run
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-plot.geojson --config examples/field-camera.json --series examples/survey-series.json --packs examples/visit/survey-packs.json
+```
+
+The original direction leaves 12 seconds. At 15° the survey takes 1,171 s
+including one swap. Setup and packing bring time on site to 2,071 s.
+Two 20 minute drives and 15 minutes of processing bring the visit to
+5,371 s, just 29 s inside the 90 minute window. Over ten visits the model
+counts two packs once ($110), crew ($447.59) and vehicle expenses ($120).
+No pack is reused within a visit, so no charging supervisor is needed.
+Set `visit.returnSeconds` to 1260 in a copy and repeat. No sampled direction
+fits. The command returns 2 with a report and no best heading.
+
+With `survey-packs-v2`, the window starts at departure. All visit fields
+are required whole numbers, including explicit zeros. Enter each phase in
+seconds, vehicle expense per round trip in cents excluding labour, and
+the independent supervisor rate in cents per hour. The flight timeline
+and `elapsedSeconds` still start after setup. Read `visit.totalSeconds`
+for departure through processing and `visit.onSiteSeconds` for setup through
+packing. One supervisor covers the union of intervals from each pack
+landing through readiness when recharging for reuse. This includes
+preparation and queue time. Labour rounds up separately for crew and
+supervisor across all visits. A visit starts with fully charged packs.
+
+The original `survey-packs-v1` window only covers the survey, waits and
+swaps. Neither profile includes the aircraft, charger, electricity, wear,
+maintenance, downtime or recharging between visits. Check those costs
+and compare accepted work before deciding whether ownership pays.
+
 ### Replay a published grassland outline
 
 The [Dutch BRP crop parcel registry](https://www.pdok.nl/ogc-apis/-/article/basisregistratie-gewaspercelen-brp-)

@@ -10,6 +10,10 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
   const singleView = coveredSamples - overlappingSamples
   return {
     ...(plan.series && { series: plan.series }),
+    ...(budget?.inputs.visit && {
+      visit: budget.selected?.visit ?? null, windowSeconds: budget.inputs.windowSeconds,
+      fastestSeconds: Math.min(...budget.alternatives.map(a => a.visit!.totalSeconds)),
+    }),
     headingDeg: plan.config.headingDeg, lanes: plan.lanes.length, photos: plan.estimatedPhotos,
     flights: plan.flights.length, estimatedSeconds: plan.estimatedSeconds, requiredWh: plan.requiredWh,
     samples: areaSamples, missed, singleView,

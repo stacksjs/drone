@@ -34,7 +34,7 @@ const files = [
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
   'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
+  'examples/visit/survey-packs.json', 'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
   ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
   'examples/farming-costs.csv', 'examples/farming-shared-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-pest-tillers.csv', 'examples/farming-scouting.csv',
   'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
@@ -192,6 +192,11 @@ try {
   assert.equal(storedField.series.totalBudgetBytes, 738 * 1048576)
   assert.equal(storedField.headings.best.series.totalBudgetBytes, 714 * 1048576)
   assert.equal(storedField.headings.best.totalCents, 20759)
+  const visit = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings',
+    '--config', 'examples/field-camera.json', '--field', 'examples/field-plot.geojson',
+    '--series', 'examples/survey-series.json', '--packs', 'examples/visit/survey-packs.json'], installed))
+  assert.equal(visit.headings.best.visit.totalSeconds, 5371)
+  assert.equal(visit.headings.best.totalCents, 67759)
   const strip = JSON.parse(run('./drone', ['mapping:plan', '--sorties', '--compare-headings', '--config', 'examples/field-survey.json', '--field', 'examples/field-strip.geojson'], installed))
   assert.equal(strip.headings.options[0].missed, 70)
   assert.equal(strip.headings.best.headingDeg, 90)

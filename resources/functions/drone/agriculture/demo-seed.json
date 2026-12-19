@@ -1221,6 +1221,15 @@
     "grid":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,2,2,1,0,0,0,0,1,2,2,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,0]
   },
   "ledger": "farm-costs-v1,synthetic,mapping,USD\noption,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents\none,1,110000,0,4,5000,2400\ntwo,2,110000,0,4,8000,2400\nservice,0,0,0,1,0,2400\nwork,quantity\nwest,60000\neast,40000\nattempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents\nfirst,one,west,accepted,60,1000,0,200\nsecond,one,east,rejected,40,0,0,150\nrepeat,one,east,accepted,40,1000,0,150\npair-west,two,west,accepted,50,1000,0,200\npair-east,two,east,accepted,40,0,0,150\nthird-west,service,west,accepted,10,0,15000,0\nthird-east,service,east,accepted,10,0,15000,0\n",
+  "visit": {
+    "headingDeg": 15,
+    "visits": 10,
+    "packs": 2,
+    "photos": 178,
+    "seconds": 5371,
+    "spare": 29,
+    "totalCents": 67759
+  },
   "capacity": {
     "imageLimit": 6,
     "laneLimit": 18,

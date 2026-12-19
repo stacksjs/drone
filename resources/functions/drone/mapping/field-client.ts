@@ -36,9 +36,13 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
   const { totalCents, packs: count, visits } = summary
   const cost = totalCents === null ? 'No pack schedule meets the time window.'
     : count + (count === 1 ? ' pack' : ' packs') + ' · $' + (totalCents / 100).toFixed(2)
-      + ' for packs and crew across ' + visits + (visits === 1 ? ' visit' : ' visits')
+      + (summary.visit ? ' for packs, travel, crew and supervision across ' : ' for packs and crew across ') + visits + (visits === 1 ? ' visit' : ' visits')
   return {
     ...summary, cost,
+    visitTime: summary.visit
+      ? summary.visit.onSiteSeconds + ' s on site · ' + summary.visit.totalSeconds + ' s including travel and processing · '
+        + (summary.windowSeconds! - summary.visit.totalSeconds) + ' s spare'
+      : summary.fastestSeconds ? 'Fastest visit exceeds the window by ' + (summary.fastestSeconds - summary.windowSeconds!) + ' s' : '',
     disk: plan.series ? plan.series.totalBudgetBytes / 1048576 + ' MiB total · ' + plan.series.photoLimit
       + ' photos per flight at most · ' + plan.series.maxCycleMs + ' ms cycle budget' : '',
     outline: [boundary, ...holes].map(r => 'M' + r.map(point).join(' L') + ' Z').join(' '),

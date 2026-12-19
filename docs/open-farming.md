@@ -679,6 +679,12 @@ processing and repeat work. Neither plan clears the owned simulator or
 physical flight checks. These are examples, not maximum plot sizes.
 Do not multiply small plots to infer coverage on a larger farm.
 
+For a separate 0.1 ha [disk-backed visit](mapping.md#price-the-whole-visit),
+the partner demo compares all 24 directions twice. A one minute drive
+delay uses up the 29 second margin and leaves no qualifying plan. This
+example uses a fixed crew rate and stays separate from the adjustable
+10 ha price scenarios.
+
 Before pricing a real service, verify the required image detail with the
 grower, plan the actual polygon with measured camera and power inputs,
 and check the visit window. Reprice the complete equipment and crew time,

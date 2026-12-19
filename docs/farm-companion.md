@@ -351,6 +351,10 @@ The command compares the fixed lane split, choosing fewer packs on a cost tie.
 Exit 2 retains the comparison with no selection when every choice exceeds
 the window. Exit 1 indicates an input or planning error.
 
+To include travel, setup, packing, processing and supervised recharge time,
+run the [whole visit example](mapping.md#price-the-whole-visit) with
+`./drone` in place of `./buddy`. The 90 minute example leaves 29 seconds.
+
 ## Check how far repeat landmarks support a scouting map
 
 Run this synthetic exercise from the installed directory. The two

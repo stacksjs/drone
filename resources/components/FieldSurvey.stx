@@ -91,6 +91,7 @@ onDestroy(() => clearField())
         <p data-field-edge class="mt-2 font-semibold">Edges · {{ fieldPlan()?.edgeMissed }} missed · {{ fieldPlan()?.edgeSingleView }} seen once</p>
         <p class="mt-1 text-neutral-300 text-sm">{{ fieldPlan()?.edgeSamples }} edge points, at most {{ fieldPlan()?.edgeSpacing }} m apart, including hole boundaries. Gaps may remain between samples.</p>
         <p :if="fieldPlan()?.visits" data-field-cost class="mt-2">{{ fieldPlan()?.cost }}</p>
+        <p :if="fieldPlan()?.visitTime" data-field-visit class="mt-2">{{ fieldPlan()?.visitTime }}</p>
         <div :if="fieldPlan()?.disk" data-field-storage class="mt-2">
           <p>{{ fieldPlan()?.disk }}</p>
           <p class="text-neutral-300 text-sm">Allow extra space for the filesystem. Camera timing and storage are unverified. Keep survey-series.json with saved settings.</p>

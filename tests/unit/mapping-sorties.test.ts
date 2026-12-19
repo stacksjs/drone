@@ -141,3 +141,29 @@ test('disk series retains whole lanes, checks throughput and cannot remove simul
   expect(() => createSurveyCampaign(exampleSurveyConfig(), storage)).toThrow('dimensions')
   expect(() => createSurveyCampaign(config, { ...storage, extra: true })).toThrow()
 })
+
+test('visit window includes the return and processing and charges inventory only once', async () => {
+  const campaign = createSurveyCampaign(await Bun.file('examples/survey-74wh.json').json())
+  const input = await Bun.file('examples/visit/survey-packs.json').json()
+  const exact = { ...input, windowSeconds: 7815 }
+  const report = budgetSurveyPacks(campaign, exact)
+  expect(report.selected).toMatchObject({
+    packs: 8, inventoryCents: 44000, elapsedSeconds: 3615, crewCents: 65125, totalCents: 121125,
+    visit: { onSiteSeconds: 4515, totalSeconds: 7815, travelCents: 12000, supervisionSeconds: 0, supervisionCents: 0 },
+  })
+  expect(budgetSurveyPacks(campaign, { ...exact, windowSeconds: 7814 }).selected).toBeNull()
+  for (const visit of [{ ...input.visit, setupSeconds: -1 }, { ...input.visit, returnSeconds: undefined }, { ...input.visit, extra: 1 }])
+    expect(() => budgetSurveyPacks(campaign, { ...exact, visit })).toThrow()
+  expect(() => budgetSurveyPacks(campaign, { ...exact, profile: 'survey-packs-v1' })).toThrow()
+})
+
+test('one supervisor covers overlapping preparation and charging without charging twice', async () => {
+  const campaign = createSurveyCampaign(await Bun.file('examples/survey-74wh.json').json())
+  const input = await Bun.file('examples/visit/survey-packs.json').json()
+  const report = budgetSurveyPacks(campaign, { ...input, windowSeconds: 14000, visits: 1 })
+  // Land at 276 s. Two queued charges finish at 4776 and 8376 s.
+  expect(report.alternatives[5]).toMatchObject({ packs: 6, visit: { supervisionSeconds: 8100, supervisionCents: 5400 } })
+  expect(report.selected).toMatchObject({ packs: 6, totalCents: 50489 })
+  const higher = { ...input.visit, supervisorCentsPerHour: 6000 }
+  expect(budgetSurveyPacks(campaign, { ...input, windowSeconds: 14000, visits: 1, visit: higher }).selected?.packs).toBe(8)
+})

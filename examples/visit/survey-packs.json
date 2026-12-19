@@ -1,0 +1,22 @@
+{
+  "profile": "survey-packs-v2",
+  "packWh": 74,
+  "windowSeconds": 5400,
+  "swapSeconds": 180,
+  "supervisedRecharge": {
+    "preparationSeconds": 900,
+    "chargerSeconds": 3600
+  },
+  "packCents": 5500,
+  "crewCentsPerHour": 3000,
+  "visits": 10,
+  "visit": {
+    "outboundSeconds": 1200,
+    "setupSeconds": 600,
+    "packDownSeconds": 300,
+    "returnSeconds": 1200,
+    "processingSeconds": 900,
+    "roundTripCents": 1200,
+    "supervisorCentsPerHour": 2400
+  }
+}
