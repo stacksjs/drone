@@ -650,6 +650,24 @@ jobs:
           bun scripts/benchmark-herd-photo.ts http://localhost:3000
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/demo.html"
           bun scripts/qualify-partner-demo.ts "file://$RUNNER_TEMP/demo.html"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: farm-browser-frontend-log
+          path: ${{ runner.temp }}/farm-frontend.log
+          retention-days: 7
+
+  farm-workspace-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: cp .env.example .env
+      - run: ./buddy key:generate
       - name: Verify the standalone farm interface without a source server
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
@@ -660,12 +678,6 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           bun run runtime:cli --farm-participant
           bun scripts/qualify-farm-workspace.ts --participant
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: farm-browser-frontend-log
-          path: ${{ runner.temp }}/farm-frontend.log
-          retention-days: 7
   execution-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
