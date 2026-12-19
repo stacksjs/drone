@@ -347,6 +347,64 @@ curl -fL 'https://huggingface.co/datasets/Project-AgML/CoFly-Weed-DB_weed_segmen
 bun scripts/benchmark-cofly.ts "$sample"
 ```
 
+### Compare green cover with maize and weeds
+
+We used all 26 images in the published WeedsGalore test split. Each
+600 by 600 image has separate red, green and blue planes and a semantic
+mask. We rounded each 16-bit channel to the nearest 8-bit value across
+the full range, without adjusting contrast. The example route's existing
+rule requires `2G - R - B >= 35`. A channel at 0 or 255 makes the pixel
+unknown. We grouped the [reference labels](https://github.com/GFZ/weedsgalore/blob/main/src/datasets/weedsgalore/weedsgalore.py)
+as background (0), maize (1) and weeds (2 through 5).
+
+| Reference | Green | Below threshold | Unknown |
+| --- | ---: | ---: | ---: |
+| Background | 617,427 | 8,058,752 | 0 |
+| Maize | 162,881 | 23,704 | 0 |
+| Weeds | 338,350 | 158,886 | 0 |
+
+For a second comparison we divided each image into 100 nonoverlapping
+60 by 60 blocks. We sampled nine points per block at zero-based offsets
+10, 30 and 50 on each axis. A clipped sample makes the whole block
+unknown. Otherwise five or more green samples count as a green majority
+for this comparison only. We then checked all 3,600 labels in each
+such block. A majority requires more than 1,800 labels of one group.
+
+| Date | Images | Green majority | Mostly maize | Mostly weeds | Neither |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2023-05-25 | 8 | 3 | 0 | 0 | 3 |
+| 2023-05-30 | 8 | 1 | 0 | 0 | 1 |
+| 2023-06-06 | 8 | 15 | 0 | 4 | 11 |
+| 2023-06-15 | 2 | 54 | 8 | 37 | 9 |
+| Total | 26 | 73 | 8 | 41 | 24 |
+
+Of 2,600 blocks, 2,527 fell below the majority threshold and none
+were unknown. Of the 73 with a green majority, 32 contained no maize
+labels at all. Those 32 overlap the last two columns. Two June 15
+images account for 54 of the 73 blocks, so the pooled result depends
+heavily on that flight. Use green cover to prompt a field inspection.
+It cannot establish crop identity or justify watering or spraying.
+
+The counts describe image pixels and blocks. We did not register
+locations across dates, infer a change in cover or measure unique
+ground area. This comparison does not validate reflectance calibration,
+insect detection, treatment decisions or the workflow with growers.
+
+The [dataset](https://doidata.gfz.de/weedsgalore_e_celikkan_2024/)
+and [WeedsGalore paper](https://arxiv.org/abs/2502.13103) are by Ekin
+Celikkan, Timo Kunzmann, Yertay Yeskaliyev, Sibylle Itzerott, Nadja
+Klein and Martin Herold (2025). We derived the tables from the images
+and masks under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+To reproduce from the repository root with the locked dependencies
+and `unzip`, run the following commands. The script checks the archive
+SHA-256 before reading the split and reports counts by date and overall.
+
+```sh
+trial=$(mktemp -d)
+curl -fL https://doidata.gfz.de/weedsgalore_e_celikkan_2024/weedsgalore-dataset.zip -o "$trial/source.zip"
+bun scripts/benchmark-weedsgalore.ts "$trial/source.zip"
+```
+
 ### Require shared landmarks before scoring canopy loss
 
 For [registered photographs](mapping.md#register-photographs-of-a-flat-field),
