@@ -628,7 +628,10 @@ uses $589.97, $609 or $849 as the base. Add $553.39 for the high end of
 the one-battery accessories with the ER6 candidate, $60 for a spare pack
 and $110 for a new 4 GB Pi. Replace each price with a complete delivered
 quote including tax, integration, tools and local compliance costs.
-The $609 bundle was out of stock. No build has demonstrated this workload.
+The $609 bundle was out of stock. For equivalent workloads with separate
+parts quotes, run `./buddy farming:costs examples/farming-x500-costs.csv`
+and check the [X500 supplier comparison](hardware.md#assemble-one-x500-from-available-parts).
+No build has demonstrated this workload.
 
 These are planning assumptions. Allow $150 per aircraft per season and
 $24 per crew hour. Shared visits take 120 minutes, $15 travel and $5 supplies.

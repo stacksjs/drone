@@ -123,3 +123,24 @@ test('four farms sharing one aircraft lose the forecast advantage with another t
   expect(extra.results[1]?.seasonalCents).toBe(83910)
   expect(extra.purchaseLimits[1]?.seasonalMaxEachCents).toBe(130400)
 })
+
+test('X500 sourcing changes only capital and retains the same four-farm service comparison', () => {
+  const source = readFileSync('examples/farming-x500-costs.csv', 'utf8')
+  const forecast = compareFarmCosts(source)
+  const original = compareFarmCosts(readFileSync('examples/farming-shared-costs.csv', 'utf8'))
+  expect(forecast).toMatchObject({ evidence: 'forecast', requested: 400000, growerAcceptanceVerified: false, physicalPerformanceVerified: false })
+  const complete = [37999 + 22799 + 4399 + 5899, 37999 + 24099 + 1999 + 4399 + 5899, 37999 + 24099 + 1999 + 5899 + 6999]
+  expect(forecast.results.map(row => row.name)).toEqual(['split-aluminum', 'split-plastic', 'single-plastic', 'dealer-x500', 'service'])
+  expect(forecast.results.slice(3)).toEqual([original.results[2]!, original.results[4]!])
+  for (const [i, price] of complete.entries()) {
+    const row = forecast.results[i]!
+    const capital = price + 55339 + 6000 + 11000
+    expect(row).toMatchObject({ aircraft: 1, seasons: 4, accepted: 400000, crewMinutes: 540, attempts: 5, retries: 1, travelCents: 7500 })
+    expect(row.purchaseCents).toBe(capital)
+    expect(row.firstSeasonCents).toBe(capital + 46400)
+    expect(forecast.purchaseLimits[i]).toMatchObject({ fleet: row.name, reference: 'service', seasonalMaxEachCents: 147200 })
+  }
+  const withDelivery = compareFarmCosts(source.replace('143435,0,4', '143435,3800,4'))
+  expect(forecast.results[0]!.seasonalCents).toBeLessThan(83200)
+  expect(withDelivery.results[0]!.seasonalCents).toBeGreaterThan(83200)
+})

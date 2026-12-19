@@ -49,6 +49,8 @@ from the basic bench subtotal and the existing aircraft estimate.
 ## Recommended base: Holybro X500 v2 development kit
 
 Choose the **Pixhawk 6C + M10 GPS** bundle when available.
+If the direct kit is sold out, [compare the available X500 parts](#assemble-one-x500-from-available-parts)
+before paying a dealer premium.
 The [manufacturer listing](https://holybro.com/products/px4-development-kit-x500-v2) showed **$609**
 for that variant when researched. It includes frame, landing gear, four 2216 KV920 motors, four
 20 A ESCs, power distribution, power module, GPS and telemetry radios. Avoid buying those parts twice.
@@ -413,7 +415,7 @@ aircraft needs its own computer. Include that cost and the appropriate
 sensors when [comparing seasonal farm costs](open-farming.md#compare-seasonal-farm-costs).
 The RGB kit alone cannot provide radiometric canopy temperatures.
 
-The S500 saves $60 per kit before any extra mounting or qualification cost. Confirm the
+The boxed S500 saves $60 at list prices before extra mounting or qualification costs. Confirm the
 operating country and measure one complete installation before ordering a fleet.
 
 On December 19, 2026 the Holybro feeds still listed both 6C/M10 kits sold out in both bands.
@@ -469,6 +471,65 @@ lists $159 per day with a three-day minimum ($477), a refundable deposit and add
 The Mavic 3M bands are optical. The irrigation trial's radiometric temperature has a separate
 sensor and ground-reference requirement. See [grower trial acceptance](open-farming.md#first-grower-trials)
 before pricing a fleet for all tasks.
+
+## Assemble one X500 from available parts
+
+On December 19, 2026 the $609 direct kit was unavailable in either band.
+The following individual variants showed available in the sellers' product
+feeds. Prices are USD before delivery. NewBeeDrone's product barcodes match
+the Holybro part numbers below. Confirm the shipped revisions, cables,
+mounts, destination and total at checkout. No order was placed.
+
+Start with the [NewBeeDrone X500 v2 ARF](https://newbeedrone.com/products/holybro-x500-v2-kits?variant=41459695583315)
+at **$379.99** (06AF03, Holybro 30125). The cheaper 30120 option on the same
+page is frame only. [Holybro's ARF contents](https://holybro.com/products/x500-v2-kits)
+include four motors, four ESCs, six propellers and the distribution board.
+Add one controller with its power module, one standard GPS and one regional
+telemetry pair. The independent RC link is extra.
+
+| Component | Holybro | NewBeeDrone |
+| --- | ---: | ---: |
+| Aluminum Pixhawk 6C and analog PM02 V3, 11055 + 15010 | [$227.99](https://holybro.com/products/pixhawk-6c?variant=42420293533885) | |
+| Plastic Pixhawk 6C, 11054 | | [$240.99](https://newbeedrone.com/products/holybro-pixhawk-6c-flight-controller?variant=52192452444528) |
+| Analog PM02 V3, 15010, for the plastic board above | | [$19.99](https://newbeedrone.com/products/holybro-pm02-v3-power-module-12s?variant=41966384939091) |
+| M10 Standard 10-pin, 12040 | [$43.99](https://holybro.com/products/m10-gps?variant=42991226192061) | [$58.99](https://newbeedrone.com/products/holybro-m10-gps?variant=41205699608659) |
+| SiK V3 100 mW pair, 17012 (433 MHz) or 17013 (915 MHz) | [$58.99](https://holybro.com/products/sik-telemetry-radio-v3) | [$69.99](https://newbeedrone.com/products/holybro-sik-telemetry-radio-v3) |
+
+The [boxed 6C kit](https://holybro.com/products/px4-development-kit-x500-v2)
+uses the plastic board. The aluminum choice adds 24.7 g and includes the
+power module in its price. Do not add the $19.99 module twice. No radio
+band has been selected. Confirm the country of operation before ordering.
+
+| Sourcing choice | Core parts | First aircraft with existing Pi and one pack | Repeat aircraft with new 4 GB Pi and two packs |
+| --- | ---: | ---: | ---: |
+| ARF from NewBeeDrone, aluminum set, GPS and radios from Holybro | $710.96 | $1,264.35 | $1,434.35 |
+| ARF, plastic board and PM02 from NewBeeDrone, GPS and radios from Holybro | $743.95 | $1,297.34 | $1,467.34 |
+| All five plastic build items from NewBeeDrone | $769.95 | $1,323.34 | $1,493.34 |
+| [HobbyGOAT kit](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2) | $849.00 | $1,402.39 | $1,572.39 |
+
+These estimates use the upper $553.39 one-pack accessory allowance with
+the ER6 candidate. A repeat build adds $60 and $110. The separate runtime
+bench, taxes, freight, duties, extra integration and compliance are excluded.
+The two plastic parts options differ by only $26. Compare the extra
+[international delivery costs](https://holybro.com/policies/shipping-policy)
+before splitting that order. No active [Black Friday offer](https://newbeedrone.com/pages/black-friday-sale)
+was confirmed for these variants.
+
+Run the [four-farm forecast](open-farming.md#can-four-farms-share-one-mapping-aircraft)
+with these repeat costs from the repository root.
+
+```sh
+./buddy farming:costs examples/farming-x500-costs.csv
+```
+
+The service assumption is $832 per season. Matching it over four seasons
+allows $1,472 for the purchase. The aluminum build leaves $37.65 and the
+split plastic build leaves $4.66. In a copy of the ledger, set
+`sharedCents` on `split-aluminum` to `3800` for $38 of one-time delivery
+charges. Its seasonal estimate rises from $822.59 to $832.09. Do not count
+these charges again in `eachCents`. No 10 ha plan qualified in the
+[camera comparison](open-farming.md#compare-camera-and-storage-limits).
+Use this example to compare quotes only.
 
 ## Price and battery cross-check
 
