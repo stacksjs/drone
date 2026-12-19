@@ -1,5 +1,5 @@
 import type { SurveyConfig } from './types'
-import { SurveyDirectionError } from './capture-limits'
+import { SurveyDirectionError } from './sorties'
 import { budgetSurveyPacks, surveyPackInputs } from './packs'
 import { createSurveyCampaign } from './planner'
 

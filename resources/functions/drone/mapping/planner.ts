@@ -1,6 +1,5 @@
 import type { SurveyTiming } from './stations'
-import { partitionSurvey, surveyStorage } from './sorties'
-import { SurveyDirectionError } from './capture-limits'
+import { partitionSurvey, SurveyDirectionError, surveyStorage } from './sorties'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'

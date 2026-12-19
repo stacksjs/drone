@@ -7,7 +7,10 @@ import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
-import { surveyCaptureLimit, SurveyDirectionError, surveyRawByteLimit } from './capture-limits'
+import { surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
+
+/** Only these failures can change when the same survey rotates. */
+export class SurveyDirectionError extends RangeError {}
 
 export class SurveyLaneBudgetError extends SurveyDirectionError {
   constructor(readonly laneId: string, readonly requiredWh: number, readonly usableWh: number,
