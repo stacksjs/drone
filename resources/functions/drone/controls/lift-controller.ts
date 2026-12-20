@@ -34,7 +34,7 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2' | 'geometric-so3-v1', /** Body inertia for the geometric variant's gyroscopic feedforward. */ inertiaKgM2?: SensorVector, allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
 /**
  * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
  * with the torque that acted while those rates were captured: allocated torque through a first-order
@@ -48,6 +48,22 @@ function acceptableFixAge(ageMs: number, covariance: readonly { positionM2: numb
   return ageMs <= liftObservationLimits.coastMs && Array.isArray(covariance) && covariance.length === 3
     && covariance.every(block => Number.isFinite(block.positionM2) && block.positionM2 >= 0 && block.positionM2 <= liftObservationLimits.coastSigmaM ** 2)
 }
+/** Small-angle match of `liftControlGains.attitude` for the SO(3) error, which is twice the quaternion vector part. */
+export const geometricAttitudeGain = liftControlGains.attitude / 2
+/** Body-to-NED rotation matrix of a unit quaternion, rows by NED axis. */
+function rotationMatrix([w, x, y, z]: readonly number[]): number[][] {
+  return [
+    [1 - 2 * (y! * y! + z! * z!), 2 * (x! * y! - w! * z!), 2 * (x! * z! + w! * y!)],
+    [2 * (x! * y! + w! * z!), 1 - 2 * (x! * x! + z! * z!), 2 * (y! * z! - w! * x!)],
+    [2 * (x! * z! - w! * y!), 2 * (y! * z! + w! * x!), 1 - 2 * (x! * x! + y! * y!)],
+  ]
+}
+/** Body-frame SO(3) attitude error vee(Rd^T R - R^T Rd) / 2 of the current attitude against the desired one. */
+export function so3AttitudeError(current: readonly number[], desired: readonly number[]): SensorVector {
+  const r = rotationMatrix(normalizeQuaternion(current as [number, number, number, number])), d = rotationMatrix(normalizeQuaternion(desired as [number, number, number, number]))
+  const e = (i: number, j: number) => [0, 1, 2].reduce((sum, k) => sum + d[k]![i]! * r[k]![j]! - r[k]![i]! * d[k]![j]!, 0)
+  return [e(2, 1) / 2, e(0, 2) / 2, e(1, 0) / 2]
+}
 /** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation; no vehicle IO. */
 export function createSimulatedLiftController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
   if (options.headingAlignment !== 'initial-simulation-north') throw new TypeError('An explicit simulation heading alignment is required')
@@ -55,7 +71,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
   if (!Number.isFinite(horizontalSpeedLimitMps) || horizontalSpeedLimitMps <= 0 || horizontalSpeedLimitMps > 3) throw new RangeError('Invalid simulated horizontal speed limit')
   const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl, thrustTracking = profile.thrustTracking === true
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
-  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2'].includes(attitudeControl) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
+  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2', 'geometric-so3-v1'].includes(attitudeControl) || (attitudeControl === 'geometric-so3-v1' && (!validVector(profile.inertiaKgM2 ?? []) || profile.inertiaKgM2!.some(n => n <= 0))) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
   const velocityPid = [0, 1, 2].map(i => createBoundedPid({ ...(i === 2 ? liftControlGains.verticalVelocity : liftControlGains.velocity) }))
   const ratePid = [0, 1, 2].map((i) => {
     const g = liftControlGains.rate[i]!, scale = rateScale[i]!
@@ -122,6 +138,11 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         const error = multiplyQuaternion([q[0], -q[1], -q[2], -q[3]], desired)
         rates = error.slice(1).map((n, i) => clampControl(liftControlGains.attitude * n * (error[0] < 0 ? -1 : 1), i === 2 ? 1.5 : 3)) as SensorVector
       }
+      else if (attitudeControl === 'geometric-so3-v1') {
+        // Lee, Leok and McClamroch (2010): e_R = vee(Rd^T R - R^T Rd) / 2 in the body frame, which is
+        // sin(angle) times the axis, so the gain is half the quaternion law's to match it at small angles.
+        rates = so3AttitudeError(attitude.quaternionWxyz, desired).map((n, i) => clampControl(-geometricAttitudeGain * n, i === 2 ? 1.5 : 3)) as SensorVector
+      }
       else {
         const q = normalizeQuaternion(attitude.quaternionWxyz)
         // First align the thrust direction without twisting about it. An
@@ -152,6 +173,12 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         disturbance = disturbance.map((d, i) => d + gain * (observer.inertiaKgM2[i]! * (input.angularRateRadS[i]! - observedRate![i]!) / interval - acting[i]! - d)) as SensorVector
       }
       if (observer) { observedRate = [...input.angularRateRadS] as SensorVector; observedAtMs = input.rateCapturedAtMs }
+      // The geometric variant cancels the gyroscopic moment of the measured body rate.
+      if (attitudeControl === 'geometric-so3-v1') {
+        const w = input.angularRateRadS, j = profile.inertiaKgM2!
+        const gyroscopic = [w[1]! * j[2]! * w[2]! - w[2]! * j[1]! * w[1]!, w[2]! * j[0]! * w[0]! - w[0]! * j[2]! * w[2]!, w[0]! * j[1]! * w[1]! - w[1]! * j[0]! * w[0]!]
+        for (let i = 0; i < 3; i++) feedback[i] = feedback[i]! + gyroscopic[i]!
+      }
       const trimmed = scheduled?.torqueTrimNm ? feedback.map((n, i) => n + scheduled.torqueTrimNm![i]!) as SensorVector : feedback
       const torque = observer ? trimmed.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : trimmed
       const desiredWrench = { thrustN: massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
