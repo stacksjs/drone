@@ -188,7 +188,14 @@ before sending a trigger; worker mapping plus round-trip uncertainty must fit th
 For a failed sync, record the capture sequence and reported reason. The
 parent distinguishes a wrong reply kind, invalid worker timestamp, invalid
 host interval and excessive round trip. The last includes elapsed milliseconds
-and the limit. A long interval alone cannot identify which process waited.
+and the limit. On Linux the hardware adapter takes a fresh monotonic sample
+only after rejecting that exchange to estimate the delay on either side of
+the worker timestamp. For example, if a 16 ms exchange places that timestamp
+2 to 3 ms after the request began, the remaining 13 to 14 ms include worker
+serialization, transit, parent scheduling and decoding. Neither interval
+isolates the responsible process. Only durations are printed. A failed read,
+wide bracket or inconsistent clocks leave the split unavailable. No estimate
+can reinstate the request or cause another trigger.
 The clock-rate relationship is assumed stable during the two-second transaction; this is not a
 measured sensor timing calibration or a guarantee across suspension.
 

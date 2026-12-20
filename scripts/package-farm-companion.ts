@@ -190,6 +190,19 @@ try {
     assert.equal(lstatSync(target).mode & 0o777, 0o700)
     for (const file of ['capture.jpg', 'capture.json']) assert.equal(lstatSync(join(target, file)).mode & 0o777, 0o600)
   }
+  // A late reply from the real worker must fail before the first shutter request.
+  const late = spawnSync(join(installed, 'drone'), ['payloads:capture', '--driver', 'imx500', '--project', installed, '--output', join(root, 'late-camera')], {
+    cwd: home, encoding: 'utf8', timeout: 30000,
+    env: { HOME: home, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1', FIXTURE_SYNC_DELAY: 'late' },
+  })
+  if (late.error) throw late.error
+  assert.equal(late.status, 1, late.stderr)
+  const split = late.stderr.match(/Camera sync failed before capture 1 \(round trip ([\d.]+) ms exceeds 10 ms, before worker timestamp \[([\d.]+), ([\d.]+)\] ms, after worker timestamp \[([\d.]+), ([\d.]+)\] ms\)/)
+  assert(split, late.stderr)
+  const [elapsed, earliest, latest, minimum, maximum] = split.slice(1).map(Number)
+  assert(elapsed! >= 25 && earliest! >= 0 && latest! >= earliest! && maximum! >= 25 && maximum! >= minimum! && minimum! >= 0, late.stderr)
+  assert(earliest! + minimum! <= elapsed! && latest! + maximum! >= elapsed!, late.stderr)
+  assert(!readdirSync(root).includes('late-camera'))
   await qualifyStillScout(installed, join(root, 'synthetic-scout'))
   const concurrent = await qualifySerialScout(installed, join(root, 'synthetic-scout'))
   const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map'), '--blocks', '2'], installed))

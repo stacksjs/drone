@@ -1,6 +1,7 @@
 import type { CameraPayloadAdapter, CameraPayloadDescriptor, PayloadCaptureAck, PayloadCaptureCommand, PayloadEvidence } from './types'
 import { openCameraMonotonicClock } from '../camera/boot-clock'
 import { PayloadCaptureError, payloadLimits } from './types'
+import { describeRejectedSync } from './sync-delay'
 import { validateCaptureAck, validateCaptureCommand } from './capture'
 
 interface PendingCapture {
@@ -69,8 +70,10 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       if (typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0)
         throw rejectSync('invalid worker timestamp')
       if (!Number.isFinite(roundTrip) || roundTrip < 0) throw rejectSync('invalid host interval')
-      if (roundTrip / 2 > payloadLimits.clockUncertaintyMs)
-        throw rejectSync('round trip ' + roundTrip + ' ms exceeds ' + 2 * payloadLimits.clockUncertaintyMs + ' ms')
+      if (roundTrip / 2 > payloadLimits.clockUncertaintyMs) {
+        const detail = host ? describeRejectedSync(active.syncSentAtMs, received, p.monotonicMs, now, host) : ''
+        throw rejectSync('round trip ' + roundTrip + ' ms exceeds ' + 2 * payloadLimits.clockUncertaintyMs + ' ms' + detail)
+      }
       validateCaptureCommand(active.command, descriptor, received)
       active.offsetMs = (received + active.syncSentAtMs) / 2 - p.monotonicMs
       active.uncertaintyMs = roundTrip / 2

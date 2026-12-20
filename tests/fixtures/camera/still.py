@@ -67,7 +67,7 @@ serialize = json.dumps
 
 def packet(data, **kwargs):
     if data.get("kind") == "sync" and os.environ.get("FIXTURE_SYNC_DELAY"):
-        time.sleep(.004)
+        time.sleep(.025 if os.environ["FIXTURE_SYNC_DELAY"] == "late" else .004)
     return serialize(data, **kwargs)
 
 
