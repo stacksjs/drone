@@ -14,9 +14,10 @@ import { createSurveyCampaign } from '../resources/functions/drone/mapping/plann
 import { importSurveyField } from '../resources/functions/drone/mapping/field'
 import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
+import { farmSiteExample } from './qualify-farm-optics'
 
 // Re-run the planning limits at seed time. Never turn a price scenario into flight evidence.
-function mappingCapacity(camera: string, inventory: string) {
+function mappingCapacity(camera: string, inventory: string, shared: string) {
   const base = JSON.parse(camera)
   assert.equal(base.calibration.evidence, 'synthetic')
   assert.deepEqual([base.calibration.output.width, base.calibration.output.height, base.power.availableWh], [640, 480, 74])
@@ -49,7 +50,31 @@ function mappingCapacity(camera: string, inventory: string) {
     assert(budget && !budget.recharges)
     return { squareMetres: plan.areaM2, headingDeg, photos: plan.estimatedPhotos, packs: budget.packs, seconds: budget.elapsedSeconds }
   })
-  return { imageLimit, laneLimit, plots }
+  const split = farmSiteExample()
+  return { imageLimit, laneLimit, plots, split, pricing: splitCosts(shared, split) }
+}
+
+// Keep the list-price forecast intact. Reprice all five attempts as full visits
+// with one inventory of packs replenished between farms, never during a visit.
+function splitCosts(shared: string, split: ReturnType<typeof farmSiteExample>) {
+  const baseline = compareFarmCosts(shared)
+  const original = baseline.results.find(row => row.name === 'shared-x500')
+  const service = baseline.results.find(row => row.name === 'service')
+  assert(original && service && original.eachCents === 133239 && original.attempts === 5)
+  assert(baseline.requested === 400000 && baseline.workItems === 4 && split.packs >= 2)
+  const extraPacks = split.packs - 2
+  const extraCents = extraPacks * 6000
+  const revised = shared.split('\n').map(line => {
+    const fields = line.split(',')
+    if (fields[0] === 'shared-x500') fields[2] = String(original.eachCents + extraCents)
+    if (fields[1] === 'shared-x500') fields[4] = String(split.minutes)
+    return fields.join(',')
+  }).join('\n')
+  const report = compareFarmCosts(revised)
+  const result = report.results.find(row => row.name === 'shared-x500')
+  assert(result && report.status === 'complete' && result.crewMinutes === original.attempts * split.minutes)
+  assert(result.purchaseCents === original.purchaseCents + extraCents)
+  return { extraPacks, extraCents, attempts: result.attempts, seasonalCents: result.seasonalCents, serviceCents: service.seasonalCents }
 }
 
 function surveyReplay() {
@@ -143,6 +168,7 @@ export async function seedFarmDemo() {
   const late = { ...visit, visit: { ...visit.visit, returnSeconds: visit.visit.returnSeconds + 60 } }
   assert.equal((await compareHeadings(createSurveyCampaign(field, disk), late)).best, null)
   const ledger = read('farming-costs.csv')
+  const sharedLedger = read('farming-shared-costs.csv')
   const comparison = compareFarmCosts(ledger)
   assert(comparison.status === 'complete' && comparison.currency === 'USD' && comparison.task === 'mapping' && comparison.evidence === 'synthetic')
   for (const source of [roots.evidence, harvest.source, pests.summary.source, herd.report.source, fence.report.source])
@@ -167,8 +193,8 @@ export async function seedFarmDemo() {
       headingDeg: best.headingDeg, visits: best.visits, packs: best.packs, photos: best.photos,
       seconds: best.visit.totalSeconds, spare: best.windowSeconds - best.visit.totalSeconds, totalCents: best.totalCents,
     },
-    capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json')),
-    sharedLedger: read('farming-shared-costs.csv'),
+    capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json'), sharedLedger),
+    sharedLedger,
   }
 }
 

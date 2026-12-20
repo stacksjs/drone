@@ -168,6 +168,8 @@ test('maize review keeps the denominator and zero maize subset distinct on every
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
   expect(seed.capacity).toEqual({
     imageLimit: 6, laneLimit: 18,
+    split: { sites: 16, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
+    pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },
     plots: [
       { squareMetres: 500, headingDeg: 0, photos: 96, packs: 2, seconds: 776 },
       { squareMetres: 1000, headingDeg: 90, photos: 190, packs: 4, seconds: 1764 },

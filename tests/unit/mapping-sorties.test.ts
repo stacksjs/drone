@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
-import { compareFarmOptics } from '../../scripts/qualify-farm-optics'
+import { compareFarmOptics, compareFarmSites } from '../../scripts/qualify-farm-optics'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { syntheticFarmPlan } from '../../resources/functions/drone/drivers/synthetic-survey'
@@ -182,6 +182,27 @@ test('a rejected lane identifies each binding limit including launch, recovery a
   expect(() => createSurveyCampaign(strip(5), { ...disk, perSeriesMiB: 9 })).toThrow(/lane-1.*series images 5 > 2$/)
   expect(createSurveyCampaign(strip(5), { ...disk, perSeriesMiB: 21 }).estimatedPhotos).toBe(5)
 })
+
+test('moving home preserves every return and battery swap across the full ten hectares', () => {
+  const { grids, limits, physicalFlightEnabled } = compareFarmSites()
+  expect(physicalFlightEnabled).toBe(false)
+  expect(limits.reachCeilingM).toBeLessThan(limits.fieldRadiusM)
+  expect(limits.twoPacksM2).toBeCloseTo(99887.72, 2)
+  expect(grids).toHaveLength(16)
+  for (const row of grids) {
+    expect(row.blockNorthM * row.blockEastM * row.sites).toBe(100000)
+    expect(row.withinTwoHours).toBe(0)
+    if (row.sites <= 4) expect(row.fastest).toBeNull()
+    if (row.fastest) {
+      expect(row.fastest.simulatorBlockers).toContain('camera')
+      expect(row.fastest.swapsSeconds).toBe((row.fastest.packs - 1) * 180)
+    }
+  }
+  const times = grids.flatMap(row => row.fastest ? [row.fastest.surveySeconds] : [])
+  expect(Math.min(...times)).toBe(29164)
+  expect(grids.find(row => row.sites === 16 && row.altitudeAglM === 60)?.fastest)
+    .toMatchObject({ headingDeg: -90, photos: 480, packs: 32, airborneSeconds: 23584, swapsSeconds: 5580 })
+}, 120000)
 
 test('nominal optics cannot authorize the 10 ha forecast or erase simulator blockers on the small plot', () => {
   const report = compareFarmOptics()

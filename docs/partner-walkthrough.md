@@ -101,6 +101,8 @@ First answer ______________________________________________________
 
 Ask how much land the example camera and two packs could cover in the
 two smaller plans. What would change if the field needed a return trip?
+Open **What if we move the launch point?** Which costs and tasks would
+the partner add before quoting the larger field?
 
 Follow-up _________________________________________________________
 
@@ -131,6 +133,10 @@ Follow-up _________________________________________________________
   one minute drive delay would change before expanding the question. The
   disk example uses two packs and has only 29 seconds spare. With the delay
   no direction fits. Neither example demonstrates flight readiness.
+- The 16-site example uses 32 packs. Paying for 30 additional packs once
+  and budgeting five full visits changes the shared X500 estimate to
+  $2,005.10 per season. Ask whether the farmer would accept 125 mm pixels
+  and how the crew would move between sites and verify the joined map.
 
 Control or wording to improve _______________________________________
 

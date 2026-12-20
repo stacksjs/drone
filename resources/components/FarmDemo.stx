@@ -190,6 +190,17 @@ useInterval(() => {
         <section :if="costScene()" id="mapping-capacity" class="mt-4 p-4 text-emerald-50 text-sm bg-emerald-900 rounded-xl">
           <h3 class="font-semibold text-lime-200">Can one visit cover 10 ha?</h3>
           <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
+          <details class="mt-2">
+            <summary id="split-field" class="py-2 underline cursor-pointer">What if we move the launch point?</summary>
+            <div id="split-result" class="space-y-2">
+              <p>In a separate AI Camera model, the farthest corner is at least {{ seed.capacity.split.cornerM }} m from any single launch point. The model limits the farthest visible ground point to {{ seed.capacity.split.reachCeilingM }} m with a return trip and reserve.</p>
+              <p>With {{ seed.capacity.split.sites }} launch sites and a modeled flight height of {{ seed.capacity.split.altitudeAglM }} m, {{ seed.capacity.split.photos }} photos need {{ seed.capacity.split.packs }} fresh packs and {{ seed.capacity.split.minutes }} minutes rounded up for flying and swaps alone. Each pixel spans about {{ seed.capacity.split.detailMm }} mm on the ground.</p>
+              <p>This exceeds the shared farm budget of two hours before moving between sites or joining maps. These flights do not pass simulator checks.</p>
+              <p class="font-semibold text-lime-200">Four farms with one shared X500</p>
+              <p>Start with the fixed list price. Add {{ seed.capacity.pricing.extraPacks }} packs for ${{ seed.capacity.pricing.extraCents / 100 }} once. Assume a full survey on each of {{ seed.capacity.pricing.attempts }} visits, including one repeat, with all packs recharged between visits.</p>
+              <p>That costs ${{ (seed.capacity.pricing.seasonalCents / 100).toFixed(2) }} per season versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. This comparison stays separate from your quotes.</p>
+            </div>
+          </details>
           <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
           <p :for="plot in seed.capacity.plots" class="mt-1">{{ plot.squareMetres }} m² · {{ plot.photos }} photos · {{ plot.packs }} packs · {{ Math.ceil(plot.seconds / 60) }} min</p>
           <p class="mt-3 font-semibold">Can the 0.1 ha visit fit in 90 minutes?</p>

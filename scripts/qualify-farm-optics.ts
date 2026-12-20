@@ -1,7 +1,7 @@
 // Synthetic sensitivity study only. No calibration files or executable flight plans are exported.
 import assert from 'node:assert/strict'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
-import { SurveyLaneBudgetError } from '../resources/functions/drone/mapping/sorties'
+import { SurveyLaneBudgetError, surveyFlightSeconds } from '../resources/functions/drone/mapping/sorties'
 import { headingSummary } from '../resources/functions/drone/mapping/headings'
 import base from '../examples/survey-74wh.json'
 import series from '../examples/survey-series.json'
@@ -11,15 +11,18 @@ import inventory from '../examples/survey-packs.json'
 // Treat binning and scaling as retaining the full field. Neither lens has been measured here.
 const ai = { width: 4056, height: 3040, pitchUm: 1.55, focalMm: 4.74 }
 const wide = { width: 4608, height: 2592, pitchUm: 1.4, focalMm: 2.75 }
+const diskMode = { sensor: ai, width: 640, height: 480, disk: true }
+const depthScale = 5
+const windowSeconds = 7200
 const modes = [
   { sensor: ai, width: 4056, height: 3040, disk: false },
   { sensor: ai, width: 2028, height: 1520, disk: false },
   { sensor: ai, width: 640, height: 480, disk: false },
-  { sensor: ai, width: 640, height: 480, disk: true },
+  diskMode,
   { sensor: wide, width: 4608, height: 2592, disk: false },
 ]
 
-function scenario({ sensor, width, height, disk }: typeof modes[number], north: number, east: number, altitudeAglM: number) {
+function scenario({ sensor, width, height, disk }: typeof modes[number], north: number, east: number, altitudeAglM: number, direction?: number) {
   const f = sensor.focalMm * 1000 / sensor.pitchUm
   const name = `synthetic-${width}x${height}-${disk ? 'series' : 'raw'}`
   const calibration = {
@@ -30,24 +33,26 @@ function scenario({ sensor, width, height, disk }: typeof modes[number], north: 
   }
   // Ideal pinhole correspondences only exercise the planner's synthetic path.
   const heldOut = base.heldOut.map(({ id, opticalDepthM, pixel }) => {
-    const z = opticalDepthM * 5
+    const z = opticalDepthM * depthScale
     const u = pixel[0]! / 640, v = pixel[1]! / 480
     return { id, opticalDepthM: z, pixel: [u * width, v * height],
       bodyPointM: [(v - .5) * sensor.height * z / f, (.5 - u) * sensor.width * z / f, z + .04] }
   })
   const x = north / 2, y = east / 2
   const boundary = [[-x, -y], [x, -y], [x, y], [-x, y]]
-  const packs = { ...inventory, windowSeconds: 7200, supervisedRecharge: null }
+  const packs = { ...inventory, windowSeconds, supervisedRecharge: null }
   const counts = { lanes: 0, campaignImages: 0, energy: 0, images: 0, both: 0, planned: 0, eligible: 0 }
   const results = []
   for (let headingDeg = -165; headingDeg <= 180; headingDeg += 15) {
+    if (direction !== undefined && direction !== headingDeg) continue
     try {
       const plan = createSurveyCampaign({ ...base, id: name, calibration, heldOut, boundary, headingDeg, altitudeAglM,
         crosshatch: false }, disk ? series : undefined)
       const row = headingSummary(plan, packs)
       counts.planned++
       if (row.eligible) counts.eligible++
-      results.push({ ...row, simulatorBlockersByFlight: plan.flights.map(flight => flight.ownedSimulator.blockers) })
+      results.push({ ...row, airborneSeconds: plan.flights.reduce((sum, flight) => sum + Math.ceil(flight.estimatedSeconds), 0),
+        simulatorBlockersByFlight: plan.flights.map(flight => flight.ownedSimulator.blockers) })
     }
     catch (error) {
       if (error instanceof SurveyLaneBudgetError) {
@@ -65,10 +70,72 @@ function scenario({ sensor, width, height, disk }: typeof modes[number], north: 
   return { name, north, east, altitudeAglM, nominalGsdM, counts, results }
 }
 
+// A nadir image fits in a disc of radius k times depth. Sweep that disc
+// continuously, even during transit, ignoring all duplicate coverage.
+function limits() {
+  const k = Math.sqrt(ai.width ** 2 + ai.height ** 2) * ai.pitchUm / (2000 * ai.focalMm)
+  const z = base.calibration.extrinsics.translationM[2]!
+  const depthM = Math.max(...base.heldOut.map(point => point.opticalDepthM)) * depthScale
+  assert.deepEqual(base.calibration.extrinsics.translationM, [0, 0, .04])
+  assert.deepEqual(base.terrain, { downAtOriginM: 0, gradient: [0, 0] })
+  const { availableWh, reservePercent, hoverW } = base.power
+  const usableSeconds = availableWh * (1 - reservePercent / 100) * 3600 / hoverW
+  const distanceM = (usableSeconds - surveyFlightSeconds(0, 1, base.minTriggerIntervalMs)) * base.speedMps
+  // At any height h, reach <= distance/2 - h + k*(h-z).
+  assert(k < 1 && z >= 0 && distanceM > 0)
+  const fieldRadiusM = Math.sqrt(200 ** 2 + 125 ** 2)
+  const horizontalM = distanceM - 2 * (depthM + z)
+  const radiusM = k * depthM
+  // Area <= pi*r² + 2*r*horizontal. As a function of depth this
+  // quadratic is concave and still increasing at the largest depth.
+  assert(horizontalM > 0 && horizontalM + (Math.PI * k - 2) * depthM > 0)
+  const perFlightM2 = Math.PI * radiusM ** 2 + 2 * radiusM * horizontalM
+  return { usableSeconds, distanceM, fieldRadiusM, reachCeilingM: distanceM / 2,
+    maxDepthM: depthM, perFlightM2, twoPacksM2: 2 * perFlightM2 }
+}
+
+function grid(rows: number, columns: number, altitudeAglM: number, direction?: number) {
+  // Congruent flat blocks with independent local homes at their centres.
+  // Reuse the identical local geometry. Never treat a partial block as covered.
+  const block = scenario(diskMode, 400 / rows, 250 / columns, altitudeAglM, direction)
+  const sites = rows * columns
+  const schedules = block.results.flatMap(row => {
+    if (!('eligible' in row) || !row.eligible) return []
+    const packs = sites * row.flights
+    const airborneSeconds = sites * row.airborneSeconds
+    const swapsSeconds = (packs - 1) * inventory.swapSeconds
+    return [{ headingDeg: row.headingDeg, packs, airborneSeconds, swapsSeconds,
+      surveySeconds: airborneSeconds + swapsSeconds, photos: sites * row.photos,
+      simulatorBlockers: row.simulatorBlockers }]
+  })
+  schedules.sort((a, b) => a.surveySeconds - b.surveySeconds || a.packs - b.packs)
+  return { rows, columns, sites, blockNorthM: block.north, blockEastM: block.east,
+    altitudeAglM, nominalGsdM: block.nominalGsdM, countsPerBlock: block.counts,
+    fastest: schedules[0] ?? null, withinTwoHours: schedules.filter(s => s.surveySeconds <= windowSeconds).length }
+}
+
+export function farmSiteExample() {
+  const { sites, fastest, nominalGsdM, altitudeAglM } = grid(4, 4, 60, -90)
+  assert(fastest && fastest.surveySeconds > windowSeconds && fastest.simulatorBlockers.length)
+  const { reachCeilingM, fieldRadiusM } = limits()
+  assert(reachCeilingM < fieldRadiusM)
+  return { sites, altitudeAglM, detailMm: Math.ceil(nominalGsdM * 1000), packs: fastest.packs,
+    photos: fastest.photos, minutes: Math.ceil(fastest.surveySeconds / 60),
+    reachCeilingM: Math.ceil(reachCeilingM * 10) / 10, cornerM: Math.floor(fieldRadiusM * 10) / 10 }
+}
+
+export function compareFarmSites() {
+  assert.equal(base.calibration.evidence, 'synthetic')
+  const layouts = [[1, 1], [2, 2], [4, 2], [4, 4]] as const
+  return { evidence: 'synthetic', physicalFlightEnabled: false, sensor: 'ideal AI Camera 640x480 series',
+    excluded: ['relocation', 'setup', 'travel', 'processing', 'map stitching', 'recharge'],
+    limits: limits(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
+}
+
 export function compareFarmOptics() {
   assert.equal(base.calibration.evidence, 'synthetic')
   const scenarios = modes.flatMap(mode => [scenario(mode, 50, 20, 12), ...[12, 30, 60].map(h => scenario(mode, 400, 250, h))])
   return { evidence: 'synthetic', physicalFlightEnabled: false, scenarios }
 }
 
-if (import.meta.main) console.log(JSON.stringify(compareFarmOptics(), null, 2))
+if (import.meta.main) console.log(JSON.stringify(Bun.argv.includes('--sites') ? compareFarmSites() : compareFarmOptics(), null, 2))

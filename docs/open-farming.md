@@ -770,6 +770,70 @@ launch, transit and recovery against 51.80 Wh usable. Carrying spare packs
 for swaps cannot fix that flight. The counts classify only the first
 failure per heading. These heights are model inputs, not flight guidance.
 
+#### Can moving the launch point cover 10 ha?
+
+Run `bun scripts/qualify-farm-optics.ts --sites` for a separate flat-field
+study of the ideal AI Camera with the 640 by 480 disk profile. The field
+measures 400 by 250 m. Each block has its own central launch and recovery
+point. Each flight gets a fresh pack, with three minutes between flights.
+No heading or layout tested fits the two-hour shared farm assumption.
+
+**Why one home cannot work in this model.** The usable 51.8 Wh at 240 W
+lasts 777 seconds. After the 16 second allowance and at least four seconds
+of settling, the 0.6 m/s model permits at most 454.2 m of travel. For height
+`h` the round trip leaves at most `227.1 - h` metres of horizontal reach.
+The lens half-diagonal projects less than `h` beyond the camera. Even with
+the best home position one of the opposite corners is at least 235.85 m
+away (rounded). Changing direction or swapping packs at that home cannot
+bring all four corners into view.
+
+**Two full packs, even with independent homes.** At optical depth `d`, an
+ideal frame fits in a disc of radius `r = k d`, with `k` equal to half the
+sensor diagonal divided by focal length. Start with that disc and sweep
+it along every horizontal segment. Each metre can add at most `2r` square
+metres, even with continuous imaging during transit. The resulting upper
+bound is `πr² + 2r(454.2 - 2(d + 0.04))` per flight. This concave quadratic
+is increasing through the fixture's maximum depth of 75 m. Over two flights
+it allows at most 99,888 m², rounded up, before accounting for overlaps.
+The difference from 100,000 m² is small. This bound applies only to the
+stated synthetic geometry, power and timing. A different lens, speed or
+measured load needs its own calculation.
+
+The grid comparison checks 24 headings at each of 12, 30, 60 and 75 m.
+One local plan represents congruent blocks with identical flat terrain,
+camera and centre-relative coordinates. Counts include every block, every
+return and one fewer swap than flights. The table shows the fastest sampled
+schedule at 60 m with two views at the sampled interior and edge points.
+
+| Homes | Block dimensions | Heading | Photos | Fresh packs | Flight and swap time |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 400 × 250 m | None | | | |
+| 4 | 200 × 125 m | None | | | |
+| 8 | 100 × 125 m | −15° | 496 | 40 | 10 h 4 min 12 s |
+| 16 | 100 × 62.5 m | −90° | 480 | 32 | 8 h 6 min 4 s |
+
+The last row has 23,584 s airborne and 5,580 s of swaps. Ground sampling
+is about 125 mm per pixel. At 12 m the same layout needs 112 flights
+and 95,804 s at about 25 mm per pixel. Agree on detail before comparing
+prices. These plans omit moving the crew, access to each home, setup,
+travel, processing and joining the block maps. Simulator checks still
+report blockers. No continuous coverage, field result or flight is verified.
+
+**How the result changes the price.** In a private copy of
+[the four-farm forecast](../examples/farming-shared-costs.csv), change
+`shared-x500` from 133239 to 313239 cents. The price includes two packs
+already, so add 30 at $60 once. Allow a full charge between appointments
+and change `crewMinutes` to 487 for all five shared X500 attempts, including
+the repeat. Leave the other options and charges unchanged. Run
+`./buddy farming:costs` with the path to that copy.
+
+The revised shared X500 uses 2,435 crew minutes. Its first season costs
+$4,354.39 and the four-season average rises from $797.10 to $2,005.10.
+The service assumption stays at $832. This comparison assumes all four maps
+are eventually accepted and that every visit needs a full survey. The
+times still exclude the work listed above. Neither the assumed service
+price nor the time available for charging has been verified with a grower.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain

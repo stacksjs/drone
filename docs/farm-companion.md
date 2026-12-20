@@ -158,6 +158,11 @@ Before interpreting the prices, read **Can one visit cover 10 ha?** with
 the partner. The [planning check](open-farming.md#check-the-mapping-workload)
 uses a separate synthetic camera profile. It blocks all 24 tested directions
 for a 10 ha rectangle. Changing a quote cannot change that constraint.
+Open **What if we move the launch point?** to see a separate
+[16-site example](open-farming.md#can-moving-the-launch-point-cover-10-ha).
+The 487 minutes include flying and battery changes, rounded up to a
+whole minute. Ask where the crew would launch and whether the detail
+would support the intended farm decision.
 
 Only the list-price X500 changes. The other bids assume complete coverage.
 **Try prices** returns to the previous editable comparison. **Restart tour**

@@ -48,6 +48,11 @@ export function surveyStorage(plan: Pick<SurveyPlan, 'captureSpacingM' | 'config
   return storage
 }
 
+/** Preserve the order of additions at the energy boundary. */
+export function surveyFlightSeconds(travelSeconds: number, lanes: number, minTriggerIntervalMs: number) {
+  return travelSeconds + 16 + lanes * Math.max(4, minTriggerIntervalMs / 1000)
+}
+
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
 export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: SurveyTiming) {
   const { lanes, config } = plan
@@ -58,7 +63,6 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
   const storage = surveyStorage(plan, series)
   const photoLimit = storage?.photoLimit ?? Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
   const spacingM = stationSpacing(plan)
-  const settlingSeconds = Math.max(4, config.minTriggerIntervalMs / 1000)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
   if (estimatedPhotos > 2048) throw new SurveyDirectionError('Campaign exceeds 2048 planned images')
@@ -89,7 +93,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
       path += first.lengthM
       if (start < end) path += distance(first.toM, lanes[start + 1]!.fromM)
       const distanceM = altitudeAglM + distance(overhead, first.fromM) + path
-      const estimatedSeconds = distanceM / speedMps + 16 + (end - start + 1) * settlingSeconds + extraSeconds
+      const estimatedSeconds = surveyFlightSeconds(distanceM / speedMps, end - start + 1, config.minTriggerIntervalMs) + extraSeconds
       const requiredWh = estimatedSeconds * power.hoverW / 3600
       if (requiredWh > usableWh || photos > photoLimit) {
         if (start === end) throw new SurveyLaneBudgetError(last.id, requiredWh, usableWh, photos, photoLimit, storage ? 'series' : 'raw')
