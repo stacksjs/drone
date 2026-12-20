@@ -1,0 +1,98 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createImageData, encode } from 'ts-images'
+import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
+import { pestHash } from '../resources/functions/drone/agriculture/pests'
+import { scoutRegisteredMaps } from '../resources/functions/drone/agriculture/pests-export'
+import { registerRgbCampaign } from '../resources/functions/drone/mapping/registered-rgb'
+
+const source = 'tests/fixtures/agriculture/unchanged-stripes'
+const patch = [18, 19, 20, 26, 27, 28]
+const read = (file: string) => readFileSync(file, 'utf8')
+
+// Integrate a continuous patch over each 25 mm square sensor footprint.
+// Coordinates are millimetres east and south of the route's NW corner.
+async function photo(origin: number, pattern: 10 | 20 | 'solid' | 'removed') {
+  const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
+  const overlap = (a: number, b: number, c: number, d: number) => Math.max(0, Math.min(b, d) - Math.max(a, c))
+  for (let row = 0; row < 60; row++) {
+    const y = row * 25 - 148
+    for (let col = 0; col < 60; col++) {
+      const x = col * 25 + origin
+      let width = 0
+      if (pattern === 'solid') width = overlap(x, x + 25, 300, 750)
+      if (typeof pattern === 'number') {
+        for (let start = 300 + pattern; start < 750; start += 50)
+          width += overlap(x, x + 25, start, start + 15)
+      }
+      const area = width * overlap(y, y + 25, 300, 600)
+      image.data.set([100, 100 + Math.round(85 * area / 625), 100, 255], (row * 60 + col) * 4)
+    }
+  }
+  return encode(image, 'png')
+}
+
+export async function samplingReview(samplesPerSide: number, scene: 10 | 20 | 'loss') {
+  const changed = scene === 'loss'
+  const root = mkdtempSync(join(tmpdir(), 'sampling-phase-'))
+  try {
+    const route = JSON.parse(read(join(source, 'route.json')))
+    route.field = changed ? 'removal' : 'unchanged'
+    route.crop = changed ? 'solid' : 'stripes'
+    route.samplesPerSide = samplesPerSide
+    const plan = JSON.stringify(route)
+    const campaign = JSON.parse(read(join(source, 'campaign.json')))
+    campaign.routeSha256 = pestHash(plan)
+    campaign.calibrationId = 'box-25mm'
+    for (const visit of campaign.visits) {
+      const first = visit.sequence === 0
+      const origin = first ? -148 : -127
+      const photoBytes = await photo(origin, changed ? first ? 'solid' : 'removed' : scene)
+      const image = visit.images[0]
+      for (const p of [...image.registration.control, ...image.registration.checks]) {
+        p.x = (p.eastMm - route.westMm - origin) / 25
+        p.y = (route.northMm - p.northMm + 148) / 25
+      }
+      visit.triggers[0].imageSha256 = pestHash(photoBytes)
+      writeFileSync(join(root, image.captureId + '.png'), photoBytes)
+    }
+    const maps = join(root, 'maps'), scout = join(root, 'scout')
+    writeFileSync(join(root, 'route.json'), plan)
+    writeFileSync(join(root, 'campaign.json'), JSON.stringify(campaign))
+    const receipt = await registerRgbCampaign(join(root, 'route.json'), join(root, 'campaign.json'), maps)
+    const screen = await scoutRegisteredMaps(maps, receipt.manifestSha256, 3000, scout)
+    const blank = read(join(scout, 'blind/checks.csv'))
+    const checks = blank.replace(/cell-(\d+),unchecked/g, (_, id) =>
+      'cell-' + id + (changed && patch.includes(Number(id)) ? ',present' : ',absent'))
+    const files = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'registration.json'].map(path =>
+      ({ path: path.replace('blind/', ''), contents: read(join(scout, path)) }))
+    files.push({ path: 'ground-checks.csv', contents: checks })
+    return { files, screen, blank }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}
+
+if (import.meta.main) {
+  if (process.argv.length !== 3) throw new Error('Supply a new private folder for the operator exercise')
+  const { exportFarmDemo } = await import('./export-farm-demo')
+  const entries = [{ path: 'scouting.html', contents: exportFarmDemo('scouting') }]
+  const lines = [
+    'Synthetic operator exercise only. Keep these files away from blind walks.',
+    'Open scouting.html offline. Paste the receipt below for one folder and choose all five files inside it together.',
+    'Compare each scene at both sampling densities. Clear the review before switching folders.',
+    'The two stripe scenes never change. The solid patch loses six cells. No pests were measured.',
+    '',
+  ]
+  for (const scene of [10, 20, 'loss'] as const) {
+    for (const grid of [3, 6]) {
+      const name = (scene === 'loss' ? 'removed' : 'stripes-' + scene) + '-' + grid + 'x' + grid
+      const { files, screen } = await samplingReview(grid, scene)
+      lines.push(name, screen.manifestSha256, '')
+      for (const file of files) entries.push({ path: name + '/' + file.path, contents: file.contents })
+    }
+  }
+  entries.push({ path: 'START.txt', contents: lines.join('\n') })
+  const files = entries.map(({ path, contents }) => ({ path, sha256: pestHash(contents) }))
+  await writeCompletedArtifact(process.argv[2]!, entries, JSON.stringify({ profile: 'sampling-review-v1', synthetic: true, files }) + '\n')
+}

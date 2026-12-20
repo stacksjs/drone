@@ -1630,6 +1630,14 @@ localhost before disconnecting. Keep the tab open.
    ground finding present. A false alarm means the survey was flagged
    and the ground finding absent. Unchecked and unknown counts overlap
    when a location has neither a survey call nor a ground finding.
+   For crops, read **Ground checks by image result**. Check the absent
+   findings among flagged cells and the present findings among clear cells.
+   Zero misses with no ground checks on clear cells tells you nothing about
+   missed damage. A ground visit to an unknown cell still leaves its image
+   result unknown. Leave the original blind answers intact.
+   When the two sources disagree, compare the original visits and inspect
+   the site on foot. Even [distinct pixels](mapping.md#test-a-shift-in-the-photo-grid)
+   can produce an apparent loss in unchanged rows.
 5. Read weeds and crop damage separately. For fences, each comparison
    covers one span. Read the distances from the first endpoint shown
    for the selected span. Inspect every contrast loss and revisit every

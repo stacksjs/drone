@@ -764,6 +764,39 @@ to a separate `ground-checks.csv` without editing the rows. Open
 `Scout.html` with the five files above. Choose `cell-0` and check that
 both images reused pixels. All ground checks remain unchecked.
 
+#### Test a shift in the photo grid
+
+Run `./buddy test tests/unit/mapping-sampling.test.ts` to generate synthetic
+photos, register them, replay the retained inputs, scout and compare the
+blind worksheets against the known scene. All six runs pass the alignment
+check with full image coverage and distinct source pixels within each cell.
+
+For a standalone operator rehearsal, run
+`bun scripts/seed-scouting-review.ts Sampling` with a new directory.
+Open `Sampling/START.txt` and `Sampling/scouting.html` offline. Use the
+receipt for each folder with that folder's five files. Keep this completed
+exercise separate from blind walks.
+
+The [fixture](../scripts/seed-scouting-review.ts) averages a 25 mm
+square per pixel. Across visits the pixel origin moves 21 mm east. Within
+a six-cell rectangle, each green stripe is 15 mm wide with a 50 mm period.
+Only the starting position within that period differs between the first
+two scenes. Each route covers 64 cells of 150 mm per side.
+
+| Scene | 3 × 3 samples per cell | 6 × 6 samples per cell |
+| --- | --- | --- |
+| Unchanged stripes starting at 10 mm | 6 false alarms | 64 unknown |
+| Unchanged stripes starting at 20 mm | 64 unknown | 6 false alarms |
+| Solid green rectangle removed | 6 found, 58 clear | 6 found, 58 clear |
+
+The unknown results have no contrast in cover loss across cells. No
+variance means the relative score is unavailable. Counting these as
+correct negatives would hide the loss of coverage. Neither sample density
+is reliable across these controls. Keep the field check independent and
+compare both clear and flagged cells before interpreting a loss screen.
+This exercise measures a change in synthetic colour, with no pest or
+treatment evidence.
+
 #### Compare the same landmarks across visits
 
 Read `checkpoints` in the output of `mapping:register`. Recompute it

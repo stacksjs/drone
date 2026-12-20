@@ -66,6 +66,14 @@ async function openFiles(event: Event) {
       <h2 :if="!result()?.totals.comparable" data-scout-unavailable class="mt-2 text-2xl">No comparable ground checks</h2>
       <h2 :if="result()?.totals.comparable" data-scout-totals class="mt-2 text-2xl">Misses {{ result()?.totals.misses }} · False alarms {{ result()?.totals.falseAlarms }}</h2>
       <p data-scout-coverage class="mt-2">Comparable {{ result()?.totals.comparable }} of {{ result()?.totals.samples }} · Unchecked {{ result()?.totals.unchecked }} · Unknown survey {{ result()?.totals.unknownCoverage }}</p>
+      <div :if="result()?.crop" data-scout-groups class="mt-3 text-sm">
+        <h3 class="font-semibold">Ground checks by image result</h3>
+        <p>Flagged · {{ result()?.totals.flagged.present }} present · {{ result()?.totals.flagged.absent }} absent · {{ result()?.totals.flagged.unchecked }} unchecked</p>
+        <p>Clear · {{ result()?.totals.clear.present }} present · {{ result()?.totals.clear.absent }} absent · {{ result()?.totals.clear.unchecked }} unchecked</p>
+        <p>Unknown · {{ result()?.totals.unknown.present }} present · {{ result()?.totals.unknown.absent }} absent · {{ result()?.totals.unknown.unchecked }} unchecked</p>
+        <p :if="!result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Ground checks do not cover both flagged and clear cells. Unknown cells cannot confirm either result.</p>
+        <p :if="result()?.totals.falseAlarms" class="mt-2 text-amber-200">Check whether the photo grid shifted between visits. Even distinct pixels can make unchanged rows look damaged. Revisit apparent losses on foot.</p>
+      </div>
       <p :if="result()?.repeatedCells" data-scout-reuse class="mt-2 text-amber-200">Repeated photo pixels in {{ result()?.repeatedCells }} cells across the baseline and latest visit. Each affected cell counts once. Too few comparable cells can leave the whole survey unknown.</p>
       <div :if="result()?.progress" class="mt-4">
         <h3 class="font-semibold">Fence ground checks</h3>
