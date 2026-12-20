@@ -539,6 +539,29 @@ the pitch inertia ratio is 1.05 for 0.25 kg at 0.08 m. An out-of-bounds schedule
 the schedule is refused together with the disturbance observer, which assumes fixed inertia. The
 load, its offset and the acknowledgment delay are declared; none of this is measured on a vehicle.
 
+### Geometric attitude law
+
+`simulateMultirotor({ attitudeControl: 'geometric-so3-v1' })` swaps the recorded quaternion error law
+for the SO(3) law of Lee, Leok and McClamroch (2010), behind the same estimator, freshness,
+inhibition and allocation contract:
+
+- **Attitude error.** `so3AttitudeError` is `vee(Rd^T R - R^T Rd) / 2` in the body frame, which is
+  sin(angle) times the axis. The rate command is `-geometricAttitudeGain` times it. That gain is half
+  the recorded attitude gain, so the two laws agree at small angles, where the quaternion vector part
+  is sin(angle / 2).
+- **Gyroscopic moment.** The torque adds `omega x J omega` for the measured rate and the model inertia.
+
+| Case | Recorded quaternion law | Geometric law |
+| --- | --- | --- |
+| Every recorded scenario | As recorded | Same inhibit time; final error within 0.01 m; same settling time |
+| Step with a 1 rad yaw turn | Tilt 0.338 rad, settled 4.6 s | Tilt 0.330 rad, settled 4.2 s |
+| Step with a 3 rad yaw turn | Tilt 0.764 rad, settled 7.4 s, yaw within 0.05 rad at 5.0 s | Tilt 0.428 rad, settled 6.0 s, yaw at 7.2 s |
+
+The 3 rad turn shows the law's known property: sin(angle) shrinks toward 180 degrees, so a
+near-reversal starts slowly. That keeps the yaw turn from pulling the tilt along with it, at the cost
+of 2.2 s. At exactly 180 degrees the SO(3) error is zero, which is why the law is almost global
+rather than global. The recorded profile stays the quaternion law.
+
 ### Rate disturbance observer
 
 `simulateMultirotor({ disturbanceObserver: 'rate-dob-v1' })` adds a disturbance observer to the rate
