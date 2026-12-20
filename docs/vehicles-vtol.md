@@ -184,6 +184,79 @@ electrical model below supplies fictional propulsion/battery dynamics and delaye
 Neither mode identifies hardware power or measured endurance. Neutral outputs during an airborne fault do not establish a safe
 emergency landing. Physical flight commands remain disabled.
 
+### Declared wind envelope
+
+The named cases above are six points. `resources/functions/drone/vehicles/vtol/wind-envelope.ts`
+declares a bounded grid around them and [`docs/vtol-wind-envelope.json`](https://github.com/stacksjs/drone/blob/main/docs/vtol-wind-envelope.json)
+retains what the actual runtime did in every cell. This table is the expected outcome for each
+cell; it is not interpolated between cells or extended beyond them.
+
+- Speeds 1, 2 and 3 m/s; eight directions every 45 degrees, given as the direction the air moves
+  toward, clockwise from north (0 is a tailwind on the northbound route). Wind is horizontal.
+- Onset at startup (1000 ms) or on the plant step after the observed front, cruise, back or
+  landing task entry, as in the named cases.
+- Two back-hover plans: `north` keeps the route's 0 rad heading; `wind-facing` points the back
+  hover into the wind. The front heading, route, controller, gains, model, reserve and every
+  deadline are unchanged. There are no retries and no plan substitution.
+- Each cell is classified from the recorded run: `completed-route` needs confirmed initial hover,
+  front and back transitions, landing contact and neutral board outputs. `envelope-stop` is the
+  back or front transition envelope guard. `other-stop` keeps its own fault, such as a cruise task
+  timeout or an uncertain transition outcome. `onset-unreached` means the selected phase never
+  began, so no wind was ever applied. Every stop has neutral outputs and no contact claim.
+
+All 240 cells were recorded with the `aerodynamicsModel` named in the JSON: 176 completed the
+route, 42 stopped at an envelope guard, 16 stopped for another declared fault and 6 never reached
+their onset. Every 1 m/s cell with the north plan, and every 2 m/s cell with the wind-facing plan
+except calm-landing onsets at 135 and 225 degrees, completed. Rows not shown completed for every
+onset.
+
+| North back hover | Startup | Front | Cruise | Back | Landing |
+| --- | --- | --- | --- | --- | --- |
+| 2 m/s toward 90° | envelope stop | envelope stop | envelope stop | envelope stop | complete |
+| 2 m/s toward 135° | complete | complete | complete | envelope stop | complete |
+| 2 m/s toward 225° | complete | complete | complete | envelope stop | complete |
+| 2 m/s toward 270° | envelope stop | envelope stop | envelope stop | envelope stop | complete |
+| 3 m/s toward 0° | cruise timeout | cruise timeout | cruise timeout | complete | complete |
+| 3 m/s toward 45° | envelope stop | envelope stop | envelope stop | envelope stop | envelope stop |
+| 3 m/s toward 90° | transition uncertain | transition uncertain | envelope stop | envelope stop | envelope stop |
+| 3 m/s toward 135° | envelope stop | transition uncertain | envelope stop | envelope stop | complete |
+| 3 m/s toward 225° | envelope stop | transition uncertain | envelope stop | envelope stop | complete |
+| 3 m/s toward 270° | transition uncertain | transition uncertain | envelope stop | envelope stop | envelope stop |
+| 3 m/s toward 315° | envelope stop | envelope stop | envelope stop | envelope stop | envelope stop |
+
+| Wind-facing back hover | Startup | Front | Cruise | Back | Landing |
+| --- | --- | --- | --- | --- | --- |
+| 1 m/s toward 135° | envelope stop | envelope stop | envelope stop | envelope stop | not reached (calm stop) |
+| 1 m/s toward 225° | envelope stop | envelope stop | envelope stop | envelope stop | not reached (calm stop) |
+| 2 m/s toward 135° | complete | complete | complete | complete | not reached (calm stop) |
+| 2 m/s toward 225° | complete | complete | complete | complete | not reached (calm stop) |
+| 3 m/s toward 0° | cruise timeout | cruise timeout | cruise timeout | complete | complete |
+| 3 m/s toward 45° | envelope stop | complete | complete | complete | complete |
+| 3 m/s toward 90° | transition uncertain | transition uncertain | complete | complete | complete |
+| 3 m/s toward 135° | complete | complete | complete | complete | not reached (calm stop) |
+| 3 m/s toward 225° | complete | complete | complete | complete | not reached (calm stop) |
+| 3 m/s toward 270° | transition uncertain | transition uncertain | complete | complete | complete |
+| 3 m/s toward 315° | envelope stop | complete | complete | complete | complete |
+
+The six `not reached (calm stop)` cells are a calm-air finding. A wind-facing plan for wind toward
+135 or 225 degrees declares a back-hover heading of -45 or +45 degrees. With landing onset no wind
+is ever applied, and that route stops at the back-transition envelope at 42,880 ms. The same
+headings complete in 2 and 3 m/s wind from the start, and the 0, 90, 180 and 270 degree plans
+complete in calm air. The cause is not yet diagnosed; changing the plan, heading or guard to hide
+it is not acceptable. The original fixed north named cases keep their envelope stops.
+
+```sh
+bun scripts/qualify-vtol-wind-envelope.ts /tmp/vtol-wind-envelope.json --chunk 30
+cmp /tmp/vtol-wind-envelope.json docs/vtol-wind-envelope.json
+```
+
+The script runs one cell at a time and appends each row to a `.partial.jsonl` file, so rerunning
+the same command continues after a host memory kill. `--chunk` bounds the cells per process. The
+unit test checks the declaration, the closed outcome set, agreement with the six named cases for
+every onset, and reruns one cell of each outcome against the retained row. The grid does not
+establish a continuous feasible wind, heading or anchor envelope, gusts, vertical wind,
+turbulence, measured coefficients or physical behavior.
+
 ## Explicit hover observation in library plans
 
 Library plans can declare a VTOL-only `vtol-mode` task with `mode: 'hover'`, an explicit heading
