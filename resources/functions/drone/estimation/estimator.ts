@@ -25,7 +25,9 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
   if (origin) geodeticToEcef(origin)
   let boot: bigint | null = null, evidence: SensorSnapshot['evidence'] | null = null, now = -Infinity
   let q: Quaternion | null = null, lastImuMs: number | null = null, lastImuUs: bigint | null = null, imuExpires = -Infinity
-  let window: { atUs: bigint, force: SensorVector }[] = []
+  let window: { atUs: bigint, force: SensorVector, rate: SensorVector }[] = []
+  // Gyro bias captured during stationary alignment. It survives tilt resets until the next alignment.
+  let gyroBias: SensorVector = [0, 0, 0]
   let axes: AxisState[] | null = null, gpsAtMs: number | null = null, gpsUs: bigint | null = null, gpsExpires = -Infinity, gpsFault = 'missing'
   let pressure0: number | null = null, pressureDown: number | null = null, pressureExpires = -Infinity
   let pressureAtMs: number | null = null
@@ -64,23 +66,32 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
     const value = o.value as ImuMeasurement
     if (value.frame !== 'BODY_FRD' || !vector(value.specificForceMps2) || !vector(value.angularRateRadS) || !variance(value.specificForceVariance) || !variance(value.angularRateVariance) || Math.hypot(...value.angularRateRadS) > 35) { resetTilt('invalid-imu'); return }
     const f = value.specificForceMps2, magnitude = Math.hypot(...f), at = o.estimatedCaptureMs
-    const quiet = Math.abs(magnitude - gravity) < 0.05 * gravity && Math.hypot(...value.angularRateRadS) < 0.1
+    // Stationary tests never tighten below the recorded thresholds, and widen to five declared sigmas.
+    const forceSigma = Math.sqrt(Math.max(...value.specificForceVariance!)), rateSigma = Math.sqrt(Math.max(...value.angularRateVariance!))
+    const quiet = Math.abs(magnitude - gravity) < Math.max(0.05 * gravity, 5 * forceSigma) && Math.hypot(...value.angularRateRadS) < Math.max(0.1, 5 * rateSigma)
     const dt = lastImuUs === null ? 0 : Number(o.capturedUs - lastImuUs) / 1e6
     if (inertial && lastImuMs !== null && lastImuUs !== null && Math.abs(at - lastImuMs - dt * 1000) > 1e-6) resetTilt('inertial-epoch-remapped')
     if (lastImuUs !== null && (dt <= 0 || dt > 0.05)) resetTilt('imu-gap-or-time-reversal')
     lastImuMs = at; lastImuUs = o.capturedUs
     if (!q) {
-      if (!quiet || (window.length && Math.hypot(...f.map((n, i) => n - window[0]!.force[i]!)) > 0.1)) window = []
-      if (quiet) window.push({ atUs: o.capturedUs, force: [...f] })
+      if (!quiet || (window.length && Math.hypot(...f.map((n, i) => n - window[0]!.force[i]!)) > Math.max(0.1, 5 * Math.SQRT2 * forceSigma))) window = []
+      if (quiet) window.push({ atUs: o.capturedUs, force: [...f], rate: [...value.angularRateRadS] })
       if (window.length > 32) window.shift()
       if (window.length >= 20 && o.capturedUs - window[0]!.atUs >= 380000n) {
         const mean = [0, 1, 2].map(i => window.reduce((sum, row) => sum + row.force[i]!, 0) / window.length)
         q = quaternionFromTilt(Math.atan2(-mean[1]!, -mean[2]!), Math.atan2(mean[0]!, Math.hypot(mean[1]!, mean[2]!)))
+        // The vehicle is stationary during alignment, so the mean gyro rate estimates its bias. Only the part
+        // beyond three standard errors of the declared gyro noise is removed: a noise-only mean would add drift.
+        const standardError = rateSigma / Math.sqrt(window.length)
+        gyroBias = [0, 1, 2].map(i => {
+          const mean = window.reduce((sum, row) => sum + row.rate[i]!, 0) / window.length
+          return Math.sign(mean) * Math.max(0, Math.abs(mean) - 3 * standardError)
+        }) as SensorVector
         window = []; imuFault = ''; gravityCorrection = true
       }
     }
     else {
-      let rates = [...value.angularRateRadS] as SensorVector
+      let rates = value.angularRateRadS.map((n, i) => n - gyroBias[i]!) as SensorVector
       gravityCorrection = gravityMode === 'norm-gated' && Math.abs(magnitude - gravity) < 0.15 * gravity
       if (gravityCorrection) {
         const [w, x, y, z] = q
