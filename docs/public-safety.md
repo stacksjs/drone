@@ -77,6 +77,10 @@ accepts.
   the same id with different content, or a time earlier than the last, is refused.
   `replaySectorLedger` rebuilds the state and fails on any event that no longer applies.
 
+`planAdmittedSectorMission(view, teamId, config)` plans the owned collection mission for
+`config.sectorId` only when `sectorCollectionAdmission` admits the team. The team must own the sector
+and be in contact, and no find may be under review. Otherwise planning is refused with the reason.
+
 Actors are declared identifiers here. Binding them to authenticated incident membership and
 persisting the ledger are still to do. Incident coordination and vehicle control stay separate.
 
