@@ -81,7 +81,7 @@ export interface SimulatedInertialRun {
   /** GNSS samples with their true capture epoch, in capture order. */
   gnss: { capturedAtUs: number, sample: InertialGnssSample }[]
   /** Truth after each IMU sample, aligned with `imu`. */
-  truth: { positionM: V3, velocityMps: V3, quaternionWxyz: Q, gyroBiasRadS: V3, accelBiasMps2: V3, angularRateRadS: V3 }[]
+  truth: { positionM: V3, velocityMps: V3, quaternionWxyz: Q, gyroBiasRadS: V3, accelBiasMps2: V3, angularRateRadS: V3, specificForceMps2: V3 }[]
 }
 
 /**
@@ -134,7 +134,7 @@ export function simulateInertialRun(seed: number, seconds: number = campaign.sec
     q = qnorm(qmul(q, qexp(w.map(x => x * dt) as V3)))
     const atUs = Math.round(k * dt * 1e6)
     run.imu.push({ atUs, angularRateRadS: gyro, specificForceMps2: specific })
-    run.truth.push({ positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], angularRateRadS: [...w] })
+    run.truth.push({ positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], angularRateRadS: [...w], specificForceMps2: [...force] })
     if (k % gnssEvery === 0) {
       run.gnss.push({
         capturedAtUs: atUs,
