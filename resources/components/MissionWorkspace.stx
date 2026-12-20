@@ -92,6 +92,7 @@ function vectorLabel(value: number[] | null | undefined) { return value ? value.
         <h2 class="font-semibold text-lg">{{ definition().name }}</h2>
         <p class="mt-2 break-words font-mono text-neutral-400 text-xs">{{ definition().planId }} / mission {{ definition().version }}</p>
         <p class="mt-2 font-mono text-neutral-400 text-xs">LOCAL_NED / declared origin 0, 0, 100 / WGS84 anchor</p>
+        <p :if="profile() === 'helicopter'" class="mt-2 text-neutral-400 text-xs">Collective and cyclic act through modeled rotor speed and blade flapping. A governor holds rotor speed.</p>
         <p :if="profile() === 'airship'" class="mt-2 text-neutral-400 text-xs">Buoyant lift follows the modeled envelope volume. Thrust vectoring and an adaptive heaviness estimate hold height.</p>
         <p :if="profile() === 'subsea'" class="mt-2 text-neutral-400 text-xs">Depth is positive down from the declared local water surface. Bottom-locked DVL supplies local dead reckoning.</p>
         <dl class="grid gap-5 grid-cols-2 mt-5 text-sm">
