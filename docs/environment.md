@@ -27,6 +27,41 @@ The conditional value bound is `0.01 + 0.5/103 + 0.25`, approximately 0.26485436
 
 The initial declared zone and later site closure demonstrate collection constraints only. Wildlife disturbance distances, detected wildlife, anti-poaching authority and real site authorization remain unverified. Every result requires human review. The custody chain consists of unsigned content-linked digital observation records; it supplies no authenticated physical sample identity or transfer.
 
+## Wildlife disturbance and anti-poaching observation
+
+`environment/wildlife.ts` enforces wildlife constraints that a site declares. It does not decide what
+is safe for an animal: every distance, speed and descent rule comes from the site's permit, the
+species guidance that applies there and the responsible ecologist.
+
+For each declared species, `createWildlifeGuard` holds:
+
+- a horizontal exclusion radius that applies below a declared height above the animal,
+- an approach band outside it where closing speed is capped,
+- whether descending over the animal is allowed inside exclusion plus band,
+- a movement speed that grows the exclusion of a sighting nobody has refreshed.
+
+`check(nowMs, position, velocity)` returns `withdraw` with a unit direction away from the deepest
+violated exclusion, `restricted` with the speed cap inside a band, or `clear`.
+`checkRoute` refuses a planned path that crosses any current exclusion before flight. Time must not
+run backwards between checks.
+
+Sightings from an operator or a detector constrain flight as soon as they arrive, and nothing
+expires on its own. A detector sighting stays listed in `pendingReview()` until an identified
+human reviews it. One immutable review per sighting confirms or rejects it, and the reviewer must
+differ from the reporter. A rejection removes the constraint and that sighting identity cannot
+return. An identified operator can also clear a sighting with a reason, for example after seeing
+the animal leave. `record()` keeps the policy revision, sightings, reviews and clearances.
+
+`admitPersonObservation` records an observation of a person only under an
+`AntiPoachingAuthorization`. The authorization must come from an authority other than the operator,
+name the operator, a circular area, a window of at most 24 hours and a retention period. Both
+observer and observed positions must be inside the area. An admitted record is always pending
+human review, never infers identity and triggers no automated action. Without a matching
+authorization the observation is not recorded.
+
+The guard is a policy module with unit tests. It is not yet part of the simulated sampling mission
+above, and no real sightings, detector, species distances or permits have exercised it.
+
 ## Completed dataset
 
 A successful publication contains exactly five private files:
@@ -45,4 +80,4 @@ The unchanged completed-directory publisher uses exclusive files, private modes,
 
 Two fresh nominal exports were byte identical on the same actual Bun version/revision. Cross-version reproduction needs separate evidence. Native mission replay, independent calibration/field/position tests, real source CLI behavior and output-failure handling are covered by the source qualification. Compiled executable and integration CI qualification are separate gates.
 
-Issue #27 remains open with its original criteria unchecked. Measured sensors/calibration/clock/heading, physical sample custody, human-reviewed wildlife/anti-poaching workflows, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
+Issue #27 remains open. Measured sensors/calibration/clock/heading, physical sample custody, wildlife constraints inside the sampling mission, real sightings and permits, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
