@@ -153,8 +153,28 @@ measured motor, ESC or battery limit is modelled.
 rest-to-rest double S profile (Biagiotti and Melchiorri, 2008, section 3.4). It uses seven phases
 with piecewise constant jerk, and drops cruise or constant acceleration when the distance is too
 short to reach those limits. Tests check the closed-form durations, the limits, continuity through
-acceleration and the derivatives. The cinema camera paths use it. The lift controller does not
-consume it as feedforward yet; it still steps position targets.
+acceleration and the derivatives. The cinema camera paths use it.
+
+The lift controller accepts an optional reference velocity and acceleration with its target. The
+velocity adds to the position-error velocity command, and the acceleration adds to the velocity
+loop output before the tilt limit. Either above 5 m/s or 5 m/s² inhibits the controller.
+`simulateMultirotor({ targetProfile: 'jerk-limited-v1' })` replaces the 2 s step with a 1.5 m/s,
+1.5 m/s², 3 m/s³ reference to the same target (3.03 s) and feeds both forward. Acceleration is
+previewed 0.2 s, the reciprocal of the 4.94 rad/s roll crossover above, because the attitude loop
+needs about that long to realize a tilt. This preview is derived, not tuned.
+
+| Step scenario | Recorded step | Moving reference only | Velocity and acceleration | Same, previewed |
+| --- | --- | --- | --- | --- |
+| Peak tilt | 0.349 rad | 0.144 rad | 0.331 rad | 0.219 rad |
+| Peak body rate | 1.02 rad/s | 0.27 rad/s | 0.80 rad/s | 0.59 rad/s |
+| Error from moving target | 2.34 m | 1.40 m | 0.34 m | 0.32 m |
+| Overshoot past the end | 0.014 m | 0.068 m | 0.142 m | 0.076 m |
+| Settled | 3.8 s | 5.6 s | 6.0 s | 5.8 s |
+
+Only the recorded step and the previewed profile are selectable; the middle columns are
+diagnostic variants. Velocity feedforward alone overshot by 0.57 m. The outer loop is lightly
+damped, so a reference fast enough to follow closely leaves a small overshoot that the
+speed-limited step avoids. The recorded evidence keeps the step.
 
 ## Inhibition and estimator resets
 
