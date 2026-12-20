@@ -128,7 +128,7 @@ test('helicopter missions take off and land, never stop in the air, and keep the
   const stop = structuredClone(profile.mission)
   stop.tasks[4] = { id: 'land', kind: 'stop', positionM: [0, 0, 0], acceptanceM: 1, maxArrivalSpeedMps: 0.4, settleMs: 0, timeoutMs: 10000 }
   expect(() => validateVehicleMission(stop)).toThrow()
-  expect(() => createHelicopterProfile('autorotation' as never)).toThrow()
+  expect(() => createHelicopterProfile('tail-rotor-failure' as never)).toThrow()
   expect(profile.faults('crosswind', 1000).windMps).toEqual([0, 3, 0])
 })
 
@@ -140,6 +140,9 @@ test('the modeled runtime flies, droops and lands, and stops every fault scenari
     'host-loss': { status: 'host-lost', fault: 'output-lease-expired' },
     'rc-override': { status: 'blocked', fault: 'authority-revoked' },
     'kill': { status: 'blocked', fault: 'authority-revoked' },
+    'power-loss': { status: 'blocked', fault: 'helicopter-rotor-speed' },
+    // Touchdown is covered in helicopter-autorotation.test.ts; the impact step ends the run here.
+    'autorotation': { status: 'blocked', fault: 'estimator-loss' },
   }
   for (const scenario of helicopterScenarios) {
     const run = runVehicleSimulation(createHelicopterProfile(scenario), { scenario, seconds: 120 })
@@ -169,5 +172,5 @@ test('the mission workspace offers the helicopter with declared assumptions', ()
   const definition = getMissionWorkspaceDefinition('helicopter', 'crosswind')
   expect(definition.scenarios).toEqual([...helicopterScenarios])
   expect(definition.tasks.some(t => t.kind === 'takeoff')).toBe(true)
-  expect(() => getMissionWorkspaceDefinition('helicopter', 'autorotation')).toThrow()
+  expect(() => getMissionWorkspaceDefinition('helicopter', 'tail-rotor-failure')).toThrow()
 })
