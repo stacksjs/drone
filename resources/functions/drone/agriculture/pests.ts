@@ -104,14 +104,19 @@ function segment(plan: Plan, baseline: Frame, frame: Frame, alignment: ReturnTyp
   const samples = plan.samplesPerSide ** 2
   const variance = count * squares - sum ** 2
   const reason = issue ?? (count < plan.minComparable ? 'coverage' : variance === 0 ? 'no-contrast' : null)
-  const grid = losses.map(v => {
+  const belowRelativeThreshold: number[] = []
+  const grid = losses.map((v, cell) => {
     if (reason || v === null) return -1
+    if (v * 10000 < plan.minLossBp * samples) return 0
     // Compare squared, positive, population z scores exactly at the configured threshold.
     const delta = count * v - sum
-    if (v * 10000 < plan.minLossBp * samples || delta <= 0) return 0
-    return BigInt(delta) ** 2n * 10000n >= BigInt(variance) * BigInt(plan.minZ100) ** 2n ? 1 : 0
+    if (delta > 0 && BigInt(delta) ** 2n * 10000n >= BigInt(variance) * BigInt(plan.minZ100) ** 2n) return 1
+    // As a loss spreads, the field average can catch up without any recovery.
+    belowRelativeThreshold.push(cell)
+    return -1
   })
-  return { grid, reason, comparable: count, losses, samplesPerCell: samples, unknown: grid.filter(n => n < 0).length }
+  return { grid, reason, comparable: count, losses, samplesPerCell: samples, unknown: grid.filter(n => n < 0).length,
+    ...(belowRelativeThreshold.length ? { belowRelativeThreshold } : {}) }
 }
 
 function patches(plan: Plan, grid: number[]) {

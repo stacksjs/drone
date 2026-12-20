@@ -524,6 +524,16 @@ population z score over comparable cells (`minZ100` in hundredths) must
 be met. Too few comparable cells or zero variance makes the visit unknown.
 Uniform field-wide declines therefore need a separate assessment.
 
+An expanding loss can also stop standing out before it covers the
+whole field. With the example threshold of 1.5 and 96 usable cells,
+29 cells losing all green cover stand out against 67 unchanged cells.
+If one more cell loses cover, all 30 fall below the relative threshold.
+The map shows them in grey and the visit becomes partial. The report
+lists their zero-based cell numbers in `belowRelativeThreshold` on that
+visit. These cells meet the absolute loss threshold and remain unknown
+in the blind comparison. Keep them in the field walk even if the area
+alert disappears. A missing alert cannot establish recovery.
+
 Each patch is a four-connected group of flagged cells. Its closed UTM
 rectangle rings exactly tile the patch, including around holes. One-to-one
 overlap must meet the declared intersection-over-union minimum in basis

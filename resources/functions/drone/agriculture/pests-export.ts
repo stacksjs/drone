@@ -42,6 +42,7 @@ function map(report: Report) {
     const area = view.patches.reduce((total, patch) => total + patch.areaM2, 0)
     if (view.alignment?.passed === false) parts.push(text(x + 258, 161, 'Check landmark alignment', 15, '#9d3924'))
     else parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
+    if (view.belowRelativeThreshold) parts.push(text(x, 505, 'Check grey cells for loss below the relative threshold (' + view.belowRelativeThreshold.length + ')', 14, '#9d3924'))
     parts.push(`<g transform="translate(${left} ${top}) scale(${scale})">`)
     for (const [i, v] of view.grid.entries()) {
       const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'

@@ -104,6 +104,26 @@ test('changing support, uniform loss, clipped registration and stale assessments
   expect(result.survey.match(/,unknown/g)).toHaveLength(96)
 })
 
+test('an expanding loss that stops standing out stays unknown through blind review', () => {
+  const block = (size: number) => Array.from({ length: size }, (_, i) => i)
+  // With 96 cells and a 1.5 z threshold, 29 equal losses stand out but 30 do not.
+  const { report, survey } = series([block(5), block(10), block(18), block(29), block(30)])
+  expect(report.timeline.at(-2)!.grid.filter(n => n === 1)).toHaveLength(29)
+  expect(report.historicalCrossings).toBe(1)
+  expect(report.currentAlerts).toBe(0)
+  expect(report.status).toBe('partial')
+  expect(report.timeline.at(-1)!.belowRelativeThreshold).toEqual(block(30))
+  expect(report.unknownCells).toBe(30)
+  expect(survey.match(/,clear/g)).toHaveLength(66)
+  const worksheet = scoutingWorksheet(survey).csv
+  expect(worksheet).not.toMatch(/flagged|clear|unknown/)
+  const comparison = compareScouting(survey, worksheet.replace('cell-0,unchecked', 'cell-0,present'))
+  expect(comparison.unknownCoverage).toBe(30)
+  expect(comparison.unknown.present).toBe(1)
+  expect(comparison.misses).toBe(0)
+  expect(report.treatmentAuthorized).toBe(false)
+})
+
 test('duplicate deliveries are idempotent and changed sources, late order or wrong review cannot carry forward', () => {
   const input = JSON.parse(history)
   input.visits.push(input.visits[1], input.visits[2])
