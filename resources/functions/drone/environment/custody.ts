@@ -16,6 +16,7 @@
  */
 import type { KeyObject } from 'node:crypto'
 import type { CustodyLink, Observation } from './runtime'
+import type { VehiclePayloadAck } from '../vehicles/types'
 import { createHash, createPublicKey, sign, verify } from 'node:crypto'
 
 export const custodyRoles = ['vehicle', 'field-operator', 'courier', 'laboratory'] as const
@@ -106,6 +107,36 @@ function validDetails(d: unknown): d is CustodyDetails {
   if (v.kind === 'transferred') return id(v.toKeyId)
   if (v.kind === 'received' || v.kind === 'opened') return v.observedSealId === null || id(v.observedSealId)
   return false
+}
+
+export type SampleCustodyDecision =
+  | { action: 'open-custody', containerId: string, atMs: number, collection: CustodyCollection }
+  | { action: 'quarantine-container', containerId: string, reason: 'no-acknowledgement' | 'uncertain-outcome' | 'not-sealed' | 'ack-mismatch' }
+  | { action: 'container-unused', containerId: string, reason: 'rejected' }
+
+/**
+ * What a sampling payload's outcome means for custody. Only a confirmed, sealed acknowledgement for
+ * the commanded container opens a custody log. A missing or uncertain acknowledgement quarantines
+ * the container: it may hold water from an unknown place, so it is neither a sample nor reusable
+ * until someone inspects it. An explicit rejection leaves the container unused.
+ *
+ * `traceSha256` is the hash of the recorded mission trace up to the acknowledgement, which stands in
+ * for the digital custody link when the vehicle run has no observation chain of its own.
+ */
+export function decideSampleCustody(input: { containerId: string, ack: VehiclePayloadAck | null, traceSha256: string, calibrationSha256: string, positionSigmaM: number }): SampleCustodyDecision {
+  const { containerId, ack } = input
+  if (!id(containerId) || !hex64(input.traceSha256) || !hex64(input.calibrationSha256) || !Number.isFinite(input.positionSigmaM) || input.positionSigmaM < 0) throw new TypeError('Invalid sample custody input')
+  if (ack === null) return { action: 'quarantine-container', containerId, reason: 'no-acknowledgement' }
+  if (ack.containerId !== containerId || ack.operation !== 'water-sample') return { action: 'quarantine-container', containerId, reason: 'ack-mismatch' }
+  if (ack.outcome === 'rejected') return { action: 'container-unused', containerId, reason: 'rejected' }
+  if (ack.outcome !== 'confirmed') return { action: 'quarantine-container', containerId, reason: 'uncertain-outcome' }
+  if (ack.metadata?.containerSealed !== true) return { action: 'quarantine-container', containerId, reason: 'not-sealed' }
+  return {
+    action: 'open-custody',
+    containerId,
+    atMs: ack.capturedAtMs,
+    collection: { observationSha256: createHash('sha256').update(JSON.stringify(ack)).digest('hex'), observationCustodySha256: input.traceSha256, calibrationSha256: input.calibrationSha256, positionM: [...ack.positionM], positionSigmaM: input.positionSigmaM },
+  }
 }
 
 /** Appends signed events. The writer checks shape only; `verifyCustody` decides what is allowed. */
