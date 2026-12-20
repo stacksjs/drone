@@ -416,6 +416,36 @@ failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
 That limit belongs to the bench estimator. The ranges were narrowed to realistic MEMS values rather
 than hiding it, and the aiding below then removed most of it.
 
+### Gyro notch filters
+
+`controls/notch.ts` designs second-order notch filters with the bilinear-transform coefficients of
+the Audio EQ Cookbook. Gain is exactly zero at the center and one at DC and Nyquist, and the
+half-power width is within 10% of center over Q.
+
+- **Response:** `notchResponse()` gives gain and phase at any frequency. A notch's phase lag below
+  its center comes out of the rate loop's margin.
+- **Dynamic notch:** `createDynamicNotch()` moves the center with mean motor speed, at a declared
+  multiple of rotation frequency. It holds a floor so a slowing rotor cannot pull it into the
+  control band, and keeps its filter state while it moves.
+
+A 120 Hz notch at 1 kHz:
+
+- **Rejection:** it removes a 0.5 rad/s, 120 Hz vibration from a 5 Hz rate signal to under 0.001 rad/s.
+- **Tracking:** a dynamic notch keeps a tone at twice rotation under 0.05 rad/s while the motors ramp
+  from 50 to 90 revolutions per second.
+- **Cost in phase:**
+
+| Frequency | Q 3 | Q 8 |
+| --- | --- | --- |
+| 10 Hz | 1.53 degrees | 0.57 degrees |
+| 20 Hz | 3.11 degrees | 1.17 degrees |
+| 40 Hz | 6.75 degrees | 2.54 degrees |
+| 80 Hz | 20.46 degrees | 7.96 degrees |
+
+The simulated sensors do not yet produce vibration that scales with motor speed, and the
+controlled path does not filter its gyro. Both are needed before the notch is part of a margin
+result.
+
 ### GNSS-acceleration aiding
 
 `simulateMultirotor({ estimatorAiding: 'gnss-acceleration' })` and `./buddy controls:sweep
