@@ -84,8 +84,21 @@ export interface SimulatedInertialRun {
   truth: { positionM: V3, velocityMps: V3, quaternionWxyz: Q, gyroBiasRadS: V3, accelBiasMps2: V3, angularRateRadS: V3 }[]
 }
 
+/**
+ * Optional calibration manoeuvre: extra body rate amplitude * sin(2 pi f t + phase_i) on each axis
+ * between `fromS` and `untilS`, faded in and out over one period. It changes truth only, never the
+ * noise draws, so runs without it are unchanged.
+ */
+export interface InertialExcitation { amplitudeRadS: number, frequencyHz: number, fromS: number, untilS: number }
+
+const excitationRate = (t: number, e: InertialExcitation | undefined): V3 => {
+  if (!e || t < e.fromS || t > e.untilS) return [0, 0, 0]
+  const period = 1 / e.frequencyHz, fade = Math.min(1, (t - e.fromS) / period, (e.untilS - t) / period)
+  return [0, 2.1, 4.2].map(phase => fade * e.amplitudeRadS * Math.sin(2 * Math.PI * e.frequencyHz * t + phase)) as V3
+}
+
 /** One seeded run. Draw order is fixed so recorded reports stay reproducible. */
-export function simulateInertialRun(seed: number, seconds: number = campaign.seconds): SimulatedInertialRun {
+export function simulateInertialRun(seed: number, seconds: number = campaign.seconds, excitation?: InertialExcitation): SimulatedInertialRun {
   const { imuHz, gnssHz, noise, gnss, initialSigma: s } = campaign
   const dt = 1 / imuHz, steps = seconds * imuHz, gnssEvery = imuHz / gnssHz
   const normal = seededNormal(seed)
@@ -106,7 +119,8 @@ export function simulateInertialRun(seed: number, seconds: number = campaign.sec
   const run: SimulatedInertialRun = { initial, imu: [], gnss: [], truth: [] }
   for (let k = 1; k <= steps; k++) {
     const t0 = (k - 1) * dt
-    const w = rate(t0), a = accel(t0)
+    const extra = excitationRate(t0, excitation)
+    const w = rate(t0).map((x, i) => x + extra[i]!) as V3, a = accel(t0)
     // IMU measures the interval it integrates (zero-order hold, same as the filter's convention).
     const force = toBody(q, [a[0], a[1], a[2] - 9.80665])
     const gyro = w.map((x, i) => x + bg[i]! + noise.gyroDensity / Math.sqrt(dt) * normal()) as V3
