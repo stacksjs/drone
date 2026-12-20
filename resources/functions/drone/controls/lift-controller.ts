@@ -18,6 +18,11 @@ export interface SimulatedControlInput {
 /** Declared lift cascade gains. Rate gains are per unit rate scale; index 2 is yaw. */
 export const liftControlGains = Object.freeze({
   velocity: Object.freeze({ kp: 1.6, ki: 0.25, kd: 0, integralLimit: 1.5, outputLimit: 3, derivativeTauS: 0.03, trackingGain: 1 }),
+  /**
+   * The down axis carries the hover-thrust error of a mass or thrust mismatch in its integral, so its
+   * integral may use the whole recorded 3 m/s² output, about 31% of gravity. Horizontal axes keep 1.5.
+   */
+  verticalVelocity: Object.freeze({ kp: 1.6, ki: 0.25, kd: 0, integralLimit: 3, outputLimit: 3, derivativeTauS: 0.03, trackingGain: 1 }),
   rate: Object.freeze([0, 1, 2].map(i => Object.freeze({ kp: i === 2 ? 0.08 : 0.12, ki: i === 2 ? 0.04 : 0.08, kd: i === 2 ? 0.001 : 0.002, integralLimit: 0.12, outputLimit: i === 2 ? 0.25 : 0.6, derivativeTauS: 0.03, trackingGain: 4 }))),
   /** Desired body rate per unit quaternion error vector component, rad/s. */
   attitude: 8,
@@ -43,7 +48,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
   const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl, thrustTracking = profile.thrustTracking === true
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
   if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2'].includes(attitudeControl) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
-  const velocityPid = [0, 1, 2].map(() => createBoundedPid({ ...liftControlGains.velocity }))
+  const velocityPid = [0, 1, 2].map(i => createBoundedPid({ ...(i === 2 ? liftControlGains.verticalVelocity : liftControlGains.velocity) }))
   const ratePid = [0, 1, 2].map((i) => {
     const g = liftControlGains.rate[i]!, scale = rateScale[i]!
     return createBoundedPid({ kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, integralLimit: g.integralLimit * scale, outputLimit: g.outputLimit * scale, derivativeTauS: g.derivativeTauS, trackingGain: g.trackingGain })

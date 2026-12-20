@@ -109,8 +109,8 @@ test('collective tracking bleeds velocity integral that pushes into a thrust sho
     for (let k = 1; k <= 600; k++) output = controller.step(input(1000 + 20 * k, true))
     return output.integrals.velocity[2]!
   }
-  // Without tracking the climb integral winds to its limit while nothing happens.
-  expect(run(false)).toBeCloseTo(-1.5, 9)
+  // Without tracking the climb integral winds until the vertical output saturates while nothing happens.
+  expect(run(false)).toBeLessThan(-1.4)
   expect(Math.abs(run(true))).toBeLessThan(0.01)
 })
 
