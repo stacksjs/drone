@@ -88,12 +88,13 @@
       "docs/estimation.md",
       "docs/estimator-evidence.json",
       "tests/fixtures/estimation/",
-      "tests/unit/estimation.test.ts"
+      "tests/unit/estimation.test.ts",
+      "tests/unit/inertial-ekf.test.ts"
     ],
     "remaining": [
       "Issue #3 physical capture/calibration/timing prerequisites and independent estimator reference campaign",
       "Absolute-heading sensor and disturbance/failure validation",
-      "Full-covariance inertial EKF, biases, height-datum fusion and delay compensation",
+      "Qualified-sensor wiring, GNSS lever arm, measured noise models, height-datum fusion and delay compensation for the simulated full-covariance inertial EKF",
       "VIO, optical flow, RTK, redundancy and measured native-board estimator port"
     ]
   },

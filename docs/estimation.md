@@ -93,6 +93,55 @@ fresh-looking constant-velocity result. A new GNSS fix after unavailable inertia
 initialize a new position reference. The reset counter changes, so a controller bound to the
 previous reference cannot silently resume.
 
+## Full-covariance inertial EKF
+
+`createInertialEkf(noise, initial)` in `resources/functions/drone/estimation/inertial-ekf.ts`
+is a separate error-state Kalman filter for fixture and simulation evidence. It is not wired to
+the physical receive-only path, the vehicle controllers or any actuator, and every snapshot
+reports `physicalFlightEnabled: false` with `evidence: 'fixture-simulation'`.
+
+The nominal state is LOCAL_NED position and velocity, the BODY_FRD to NED quaternion, gyro bias
+and accelerometer bias. The 15-element error state `[dp, dv, dtheta, dbg, dba]` uses a local
+attitude perturbation, `q_true = q * exp(dtheta)`. Gravity is +9.80665 m/s² on NED down.
+
+- `predict({ atUs, angularRateRadS, specificForceMps2 })` integrates bias-corrected rates and
+  force over the interval since the previous sample and propagates the full 15 by 15 covariance
+  with the discrete error-state transition and noise densities (white noise plus bias random walk).
+- `correctGnss()` fuses position and velocity at the current filter epoch with the antenna lever
+  arm declared as zero. `correctHeading()` fuses yaw from a declared calibrated source.
+- Each update gates the normalized innovation squared against the full innovation covariance
+  (chi-square 99.9%: 22.458 for six GNSS terms, 10.828 for heading). A gated or non positive
+  definite innovation leaves the state untouched and is counted as rejected.
+- Updates use Cholesky solves, the Joseph covariance form, symmetrization and the attitude reset
+  Jacobian `I - [dtheta/2]x` after injection. Lost positive definiteness invalidates the filter.
+- An IMU gap above 50 ms, time reversal or malformed sample invalidates the filter. It stays
+  invalid until the caller restores a saved state; it never resumes on its own.
+
+Without a heading source, yaw is only as observable as the motion makes it. The stationary test
+shows the yaw standard deviation growing at every checkpoint while tilt stays below 0.01 rad;
+`headingObserved` stays false. This filter does not change the existing estimator's
+`absoluteHeading` health, which still has no compass input.
+
+### Monte Carlo consistency
+
+```sh
+bun tests/fixtures/estimation/inertial-monte-carlo.ts 30
+```
+
+The campaign draws initial errors, true biases, bias random walks and IMU/GNSS noise from the
+declared model, then flies an excited 40 second trajectory at 100 Hz IMU and 5 Hz GNSS. The truth
+generator owns its quaternion arithmetic and reads no filter internals. For seed 20261219 and
+30 runs, the average NEES (15 degrees of freedom) stayed inside the 99% chi-square band
+[12.55, 17.70] at all 40 one-second checkpoints, with a time average of 15.71. Average GNSS NIS
+was 6.03 for six terms and 7 of 6,000 honest updates were gated. Final RMS yaw error was
+0.017 rad from a 0.3 rad initial sigma.
+
+Consistency shows that the reported covariance matches the error of this simulated model. It
+does not show that the noise model, timing or biases describe a physical IMU or GNSS receiver.
+The zero-order hold integration is shared with the truth generator, so discretization error is
+not measured. Measured noise, lever arms, delays and an independent reference remain open in #3
+and #4.
+
 ## Local position, height and covariance
 
 WGS84 latitude/longitude and **ellipsoid** height convert through ECEF to a fixed local NED tangent
@@ -158,8 +207,9 @@ Remaining acceptance and progression within #4:
    orientation/position captures and quantify normal/failure error against independent instruments.
 2. Add calibrated compass or dual-antenna GNSS/vision heading with frame, declination, disturbance,
    innovation and yaw-reset tests. A compass failure must invalidate heading without fabricated yaw.
-3. Introduce a full-covariance error-state EKF: attitude, position, velocity, gyro/accelerometer
-   biases, process models, observability, stable covariance updates and reproducible Monte Carlo tests.
+3. The full-covariance error-state EKF above covers attitude, position, velocity and both biases
+   with stable updates and a reproducible Monte Carlo campaign in simulation. Connecting it to
+   qualified sensor snapshots, GNSS lever arms and measured noise models remains open.
 4. Add PPS-aligned GNSS epochs, delay history and out-of-sequence updates; tie barometric reference
    to a declared ellipsoid/geoid datum before vertical fusion. Validate resets and discontinuities.
 5. Add optical flow with range/scale quality, calibrated camera-to-body VIO transforms and delay,
