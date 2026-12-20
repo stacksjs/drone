@@ -20,8 +20,10 @@ companion application and simulator, not a native board autopilot.
   Native board, physical kill/RC and HIL evidence remain open in [#6](https://github.com/stacksjs/drone/issues/6).
 - Versioned owned mission graphs with frame/fence/rally/endurance validation, physics execution,
   pause/resume, recorded checkpoint recovery, conditional branches, native CLI and stx viewer.
-  Whole-runtime checkpoint correlation, payload ACK reconciliation, driver translation and hardware
-  evidence remain open in [#10](https://github.com/stacksjs/drone/issues/10).
+  [#10](https://github.com/stacksjs/drone/issues/10) is complete in simulation. Whole-runtime
+  checkpoint correlation, payload ACK reconciliation, driver translation and hardware evidence
+  continue in [#9](https://github.com/stacksjs/drone/issues/9), [#8](https://github.com/stacksjs/drone/issues/8),
+  [#7](https://github.com/stacksjs/drone/issues/7) and [#2](https://github.com/stacksjs/drone/issues/2).
 - Configured modeled cargo delivery uses captured release/receiver custody, finite alternate landing,
   declared reserves, scoped redundant links and post-release failures on the shared runtime.
   The [two-carrier model](../cargo-fleet.md) connects finite station transport, actual intake,
@@ -50,8 +52,9 @@ companion application and simulator, not a native board autopilot.
 
 - Shared v2 vehicle missions on the raw sensor/estimator/authority runtime, with typed actuator leases,
   isolated execution sessions, scoped modeled payload ACKs and one stx mission workspace.
-- Fixed-wing runway/survey/landing aerodynamic simulation. Other air families and physical evidence
-  remain in [#12](https://github.com/stacksjs/drone/issues/12).
+- Fixed-wing runway/survey/landing aerodynamic simulation, with optional TECS, coordinated loiters,
+  approach re-entry after a pause and opt-in thermal soaring. Other air families and physical
+  evidence remain in [#12](https://github.com/stacksjs/drone/issues/12).
 - Differential ground traction, braking, mowing coverage and material-drop simulation. Physical
   chassis/implement qualification remains in [#13](https://github.com/stacksjs/drone/issues/13).
 - Surface vessel current/wind simulation, corrected single-beam survey, sample ACK and energy return.

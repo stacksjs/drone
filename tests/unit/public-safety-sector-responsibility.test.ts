@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import type { SearchResource, SearchSector } from '../../resources/functions/drone/public-safety/search-allocation'
 import type { SectorLedgerConfig, SectorLedgerEvent } from '../../resources/functions/drone/public-safety/sector-responsibility'
 import { planSearchSortie, updateSearchPoa } from '../../resources/functions/drone/public-safety/search-allocation'
-import { createSectorLedger, replaySectorLedger } from '../../resources/functions/drone/public-safety/sector-responsibility'
+import { examplePublicSafetyConfig } from '../../resources/functions/drone/public-safety/fixtures'
+import { createSectorLedger, planAdmittedSectorMission, replaySectorLedger, sectorCollectionAdmission } from '../../resources/functions/drone/public-safety/sector-responsibility'
 
 const square = (n: number, e: number, size: number): [number, number][] => [[n, e], [n + size, e], [n + size, e + size], [n, e + size]]
 const open = { visible: 1, thermal: 1 }
@@ -138,5 +139,23 @@ describe('sector responsibility', () => {
     expect(() => createSectorLedger({ ...config, sectors: [{ id: 'a', poa: 0.7 }, { id: 'b', poa: 0.6 }] })).toThrow('POA above one')
     expect(() => createSectorLedger({ ...config, teams: [{ id: 'coordinator' }] })).toThrow('team')
     expect(() => replaySectorLedger(config, [{ eventId: 'x', atMs: 1, kind: 'accept', actor: 'ground-team', sectorId: 'meadow' }])).toThrow('replay rejected x: no-live-offer')
+  })
+
+  test('collection over a sector is planned only for its owner, in contact and with no find under review', () => {
+    const board = { ...config, sectors: [{ id: 'sector-1', poa: 0.6 }, { id: 'sector-2', poa: 0.3 }] }
+    const ledger = createSectorLedger(board)
+    const input = examplePublicSafetyConfig()
+    expect(sectorCollectionAdmission(ledger.view(0), 'quad-visible', 'sector-1')).toEqual({ admitted: false, reason: 'not-owner' })
+    expect(() => planAdmittedSectorMission(ledger.view(0), 'quad-visible', input)).toThrow('Sector collection not admitted: not-owner')
+    run(ledger, [
+      { eventId: 'a', atMs: 1000, kind: 'offer', actor: 'coordinator', sectorId: 'sector-1', teamId: 'quad-visible' },
+      { eventId: 'b', atMs: 2000, kind: 'accept', actor: 'quad-visible', sectorId: 'sector-1' },
+    ])
+    expect(planAdmittedSectorMission(ledger.view(2000), 'quad-visible', input).sectorId).toBe('sector-1')
+    expect(sectorCollectionAdmission(ledger.view(2000), 'quad-thermal', 'sector-1')).toEqual({ admitted: false, reason: 'not-owner' })
+    expect(sectorCollectionAdmission(ledger.view(2000), 'quad-visible', 'sector-9')).toEqual({ admitted: false, reason: 'unknown-sector' })
+    expect(sectorCollectionAdmission(ledger.view(62001), 'quad-visible', 'sector-1')).toEqual({ admitted: false, reason: 'out-of-contact' })
+    run(ledger, [{ eventId: 'c', atMs: 3000, kind: 'find', actor: 'quad-visible', sectorId: 'sector-1' }])
+    expect(sectorCollectionAdmission(ledger.view(3000), 'quad-visible', 'sector-1')).toEqual({ admitted: false, reason: 'find-under-review' })
   })
 })
