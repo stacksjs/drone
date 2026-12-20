@@ -1,0 +1,70 @@
+import type { InertialEkfInitial, InertialEkfNoise, InertialGnssSample, InertialImuSample, InertialUpdateResult } from './inertial-ekf'
+import { createInertialEkf } from './inertial-ekf'
+
+/**
+ * Redundant IMUs as estimator lanes: one inertial EKF per IMU, each fed the same GNSS.
+ *
+ * A failing IMU drives its own lane's innovations up while healthy lanes stay consistent, so each
+ * lane keeps an exponentially weighted mean of its GNSS normalized innovation squared, divided by
+ * the measurement's degrees of freedom (a consistent lane averages about 1). A gated innovation
+ * counts at the gate value. The primary lane switches only to a lane whose score is lower by
+ * `switchMargin` and stays there for `switchHoldUpdates` updates; a lane whose prediction fails is
+ * out for good.
+ *
+ * With two lanes a common GNSS fault raises both scores together, so the margin keeps the primary;
+ * lanes separate IMU faults, not GNSS faults.
+ */
+export const estimatorLanePolicy = Object.freeze({
+  /** Weight of the newest update in the score's moving average. */
+  scoreWeight: 0.1,
+  switchMargin: 2,
+  switchHoldUpdates: 5,
+})
+export type EstimatorLanePolicy = typeof estimatorLanePolicy
+
+export interface EstimatorLaneStatus { laneId: string, score: number, valid: boolean, gated: number }
+
+export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialEkfInitial, laneIds: readonly string[], policy: EstimatorLanePolicy = estimatorLanePolicy) {
+  if (laneIds.length < 2 || new Set(laneIds).size !== laneIds.length) throw new RangeError('Estimator lanes need at least two distinct IMUs')
+  const lanes = laneIds.map(laneId => ({ laneId, ekf: createInertialEkf(noise, initial), score: 1, valid: true, gated: 0, betterFor: 0 }))
+  let primary = lanes[0]!
+  const switches: { atUs: number, from: string, to: string }[] = []
+
+  function score(lane: typeof lanes[number], result: InertialUpdateResult) {
+    const ratio = result.nis === null ? null : result.nis / result.dof
+    if (ratio === null) return
+    if (!result.accepted) lane.gated++
+    lane.score = (1 - policy.scoreWeight) * lane.score + policy.scoreWeight * ratio
+  }
+
+  function choose(atUs: number) {
+    const best = lanes.filter(l => l.valid).sort((a, b) => a.score - b.score)[0]
+    if (!best) return
+    for (const lane of lanes) lane.betterFor = lane === best && lane !== primary && lane.score + policy.switchMargin < primary.score ? lane.betterFor + 1 : 0
+    if (!primary.valid || best.betterFor >= policy.switchHoldUpdates) {
+      if (best !== primary) switches.push({ atUs, from: primary.laneId, to: best.laneId })
+      primary = best
+      best.betterFor = 0
+    }
+  }
+
+  return {
+    /** One sample per lane, keyed by lane id, at the same epoch. */
+    imu(samples: Readonly<Record<string, InertialImuSample>>) {
+      for (const lane of lanes) {
+        const sample = samples[lane.laneId]
+        if (!lane.valid || !sample) continue
+        if (!lane.ekf.predict(sample).accepted) lane.valid = false
+      }
+      if (!primary.valid) choose(Object.values(samples)[0]?.atUs ?? 0)
+    },
+    gnss(sample: InertialGnssSample, atUs: number) {
+      for (const lane of lanes) if (lane.valid) score(lane, lane.ekf.correctGnss(sample))
+      choose(atUs)
+    },
+    primary: () => primary.laneId,
+    state: () => primary.ekf.state(),
+    lanes: (): EstimatorLaneStatus[] => lanes.map(({ laneId, score, valid, gated }) => ({ laneId, score, valid, gated })),
+    switches: () => switches.map(s => ({ ...s })),
+  }
+}
