@@ -249,6 +249,9 @@ and retained actual logs. These are pending engineering/operations deliverables 
 Two modeled links, selected-person camera tracking and a range obstacle simulation do not
 establish an airspace detect-and-avoid system.
 
+[BVLOS operations evidence](bvlos-evidence.md) maps each evidence subject against what this
+software does and does not provide, with the rule status as of December 20, 2026.
+
 ## Remaining issue scope
 
 [#25](https://github.com/stacksjs/drone/issues/25) remains open for general fleet
