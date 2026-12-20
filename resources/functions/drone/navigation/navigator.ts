@@ -4,6 +4,15 @@ import { validVector } from '../controls/model'
 import type { NavigationMap } from './perception'
 import { terrainDownAt, validateNavigationMap } from './perception'
 import { navigationEnvelope, navigationPolicy, navigationSegmentClear, planNavigationPath } from './planner'
+import type { TerrainGrid } from './terrain'
+import { planTerrainFollowing, validateTerrainGrid } from './terrain'
+/**
+ * Declared gridded terrain for route altitude. When set, every replanned route is resampled every
+ * `sampleM` and given the grade-limited terrain-following profile: it keeps the intent clearance above
+ * the highest ground within `footprintM` of the path. Landing keeps the planar map terrain checks.
+ */
+export interface NavigatorTerrain { grid: TerrainGrid, footprintM: number, maximumGrade: number }
+export const navigatorTerrainSampleM = 0.5
 export type NavigationIntent =
   | { mode: 'route', goalM: SensorVector, clearanceM: number }
   | { mode: 'rtl', goalM: SensorVector, clearanceM: number }
@@ -56,9 +65,23 @@ export function navigationGoal(intent: NavigationIntent, o: MissionObservation, 
   goal[2] = terrainDownAt(map, goal) - intent.clearanceM
   return goal
 }
-export function createNavigator(options: { fenceRadiusM: number, minDownM: number }) {
-  if (!Number.isFinite(options.fenceRadiusM) || options.fenceRadiusM < 1 || options.fenceRadiusM > 19 || !Number.isFinite(options.minDownM) || options.minDownM < -9.5 || options.minDownM > -0.5) throw new RangeError('Invalid navigation fence')
-  options = { ...options }
+export function createNavigator(input: { fenceRadiusM: number, minDownM: number, terrain?: NavigatorTerrain }) {
+  if (!Number.isFinite(input.fenceRadiusM) || input.fenceRadiusM < 1 || input.fenceRadiusM > 19 || !Number.isFinite(input.minDownM) || input.minDownM < -9.5 || input.minDownM > -0.5) throw new RangeError('Invalid navigation fence')
+  const options = { fenceRadiusM: input.fenceRadiusM, minDownM: input.minDownM }
+  const terrain = input.terrain === undefined ? null : structuredClone(input.terrain)
+  if (terrain) {
+    validateTerrainGrid(terrain.grid)
+    if (!Number.isFinite(terrain.footprintM) || terrain.footprintM < navigatorTerrainSampleM / 2 || terrain.footprintM > 5 || !Number.isFinite(terrain.maximumGrade) || terrain.maximumGrade < 0.05 || terrain.maximumGrade > 1) throw new RangeError('Invalid navigation terrain: 0.25..5 m footprint and 0.05..1 grade')
+  }
+  /** Terrain-following altitudes along a planned route, kept inside the fence's height band. */
+  function followTerrain(points: SensorVector[], clearanceM: number): SensorVector[] | 'unmapped' | 'ceiling' {
+    let profile
+    try { profile = planTerrainFollowing(terrain!.grid, points.map(p => [p[0], p[1]] as [number, number]), { clearanceM, footprintM: terrain!.footprintM, sampleM: navigatorTerrainSampleM, maximumGrade: terrain!.maximumGrade }) }
+    catch { return 'unmapped' }
+    // Ground below the origin plane cannot pull a route under it; the minimum of two grade-limited profiles stays grade-limited.
+    const route = profile.samples.map(sample => [sample.positionM[0], sample.positionM[1], Math.min(0, sample.positionM[2])] as SensorVector)
+    return route.some(p => p[2] < options.minDownM) ? 'ceiling' : route
+  }
   let lastCapturedAt = -1
   let frameSignature: string | null = null
   let lastNow: number | null = null
@@ -107,6 +130,12 @@ export function createNavigator(options: { fenceRadiusM: number, minDownM: numbe
         const planned = planNavigationPath({ map, startM: o.positionM, goalM: goal, marginM: planMarginM, ...options })
         if (!planned) return blocked('navigation-no-observed-route')
         route = planned.slice(1); plannedAt = o.nowMs; previousGoal = [...goal]; replans++
+        if (terrain && intent.mode !== 'land') {
+          const followed = followTerrain([o.positionM, ...route], intent.clearanceM)
+          if (followed === 'unmapped') return blocked('navigation-terrain-unmapped')
+          if (followed === 'ceiling') return blocked('navigation-terrain-ceiling')
+          route = followed
+        }
       }
       while (route.length > 1 && Math.hypot(...o.positionM.map((n, i) => n - route[0]![i]!)) < 0.18) route.shift()
       const waypoint = route[0] ?? goal
