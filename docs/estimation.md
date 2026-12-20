@@ -357,6 +357,50 @@ No single treatment wins:
 All the numbers are simulated. Real ambiguity-resolution behaviour, wrong-fix rates and floors
 depend on the receiver and site, and need recorded receiver logs against a surveyed reference.
 
+### Multi-receiver GNSS fault isolation
+
+`createGnssFaultIsolator(receiverIds, policy?)` in `gnss-isolation.ts` decides each epoch for two
+or more receivers. `ekf.testGnss(sample)` gives the innovation test against the prior without
+fusing, counting or changing state. Each receiver is tested against the filter and, by the
+chi-square of their position difference, against every other receiver.
+
+- **Outvoted receiver:** a receiver fails the filter gate and disagrees with one that passes. After
+  3 such epochs in a row it is isolated. It rejoins after 25 clean epochs (5 s at 5 Hz).
+- **Unattributable disagreement:** receivers pass the filter but disagree with each other. All are
+  withheld for that epoch.
+- **Common mode:** every receiver fails the filter but they agree with each other. The filter is
+  suspect, for example from an IMU fault. After 5 such epochs the isolator returns `reinitialize`
+  with the receivers' consensus position and velocity.
+
+```sh
+bun tests/fixtures/estimation/gnss-isolation-campaign.ts
+```
+
+The seeded campaign injects one fault at 15 s. The plain filter fuses every receiver through its
+own gate; the isolated one follows the decisions and reinitializes with a widened 1 m/s2
+accelerometer bias sigma. Worst horizontal error after the fault, seed 20261221:
+
+| Fault | Plain filter | With isolation |
+| --- | --- | --- |
+| 5 m jump on one of two receivers | 0.24 m | 0.24 m, isolated after 0.6 s |
+| 0.3 m/s drift on one of two | 0.59 m | 0.60 m |
+| 0.3 m/s drift on one of three | 0.35 m | 0.26 m, isolated after 7.2 s |
+| 1.5 m/s2 accelerometer step | 280 m, every fix gated out | 0.97 m, one reinitialization |
+
+Across 8 more seeds the accelerometer step reached 318 m without isolation and at most 1.06 m with
+it. Over 20 fault-free seeds, 4 of 4,000 epochs were withheld, with no isolation and no
+reinitialization.
+
+- **Jump:** the EKF gate already rejects it. Isolation only keeps the receiver out.
+- **Slow drift:** this is the hard case. It stays inside one epoch's noise until it is metres off,
+  so it pulls the filter before any test sees it. Two receivers cannot attribute it at all, and a
+  third only after several seconds.
+- **Averaging across epochs:** this would detect drift sooner on this simulator's white noise. Real
+  GNSS errors are correlated over minutes, so it would also raise false faults. It is left out
+  until recorded receiver errors can size it.
+
+Multi-IMU redundancy is not implemented.
+
 ### Delayed and out-of-sequence measurements
 
 `createDelayedInertialFusion(ekf, { historySamples?, epochToleranceUs? })` in
@@ -458,8 +502,8 @@ Remaining acceptance and progression within #4:
 5. Optical flow and rangefinder fusion over declared flat ground exist for the simulated inertial
    EKF, and RTK fix, correction age, baseline and re-acquisition quality is qualified before
    GNSS fusion. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body
-   VIO transforms and delay, receiver-recorded RTK evidence, then multi-IMU/GNSS redundancy with
-   fault isolation.
+   VIO transforms and delay, receiver-recorded RTK evidence and multi-IMU redundancy. Multi-receiver
+   GNSS fault isolation with common-mode reinitialization exists in simulation.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
    Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
    implementation into the native scheduler and measure stack and deadlines. Only then consider
