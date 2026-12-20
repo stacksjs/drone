@@ -108,14 +108,55 @@ pitch with the rotor still governed.
 | `position-loss` | Position dropped at 18 s | `estimator-loss` |
 | `host-loss` | Host stops at 18 s | Independent board expiry, `output-lease-expired` |
 | `rc-override`, `kill` | Operator action at 18 s | `authority-revoked` |
+| `power-loss` | Motor power 0 W from 18 s of plant time | Rotor falls below 85 percent, `helicopter-rotor-speed` in the air |
+| `autorotation` | As `power-loss`, from a 20 m cruise, with `autorotation-v1` | Unpowered descent and flare, touchdown at 1.3 m/s, then `estimator-loss` at the impact |
 
-A latched fault gives neutral outputs, which cut the throttle. The model has no
-autorotation entry, so a blocked helicopter is not a claim of a safe landing.
+A latched fault gives neutral outputs, which cut the throttle. Outside the
+`autorotation` scenario a blocked helicopter is not a claim of a safe landing.
+
+## Autorotation
+
+The retained controller treats a power loss like any rotor speed fault. The
+opt-in `createHelicopterController({ powerLossResponse: 'autorotation-v1' })`
+flies the unpowered descent instead. Its declared values are
+`helicopterAutorotation`.
+
+- **Inflow.** Momentum theory has no solution between hover and the windmill
+  brake state, which is where a rotor in autorotation runs. The plant option
+  `inflow: 'empirical-descent-v1'` uses Leishman's empirical quartic for the
+  induced velocity there, below an advance ratio of 0.05. Hover and climb are
+  momentum theory exactly, and the quartic meets the windmill brake branch at a
+  descent of twice the hover inflow within 4 percent. With this model the rotor
+  at flat pitch needs about 1 N m in hover and is driven by the air at 8 m/s
+  descent. Both power loss scenarios use it; the retained scenarios do not.
+- **Detection.** ESC motor torque below 0.05 N m while throttle above 0.2 is
+  commanded, for 100 ms. Throttle then stays at zero.
+- **Descent.** Collective governs rotor speed with PI on its error, cyclic
+  brings horizontal speed to zero, and the tail answers only the yaw demand
+  because there is no motor reaction to cancel. Rotor speed below 60 percent in
+  the air latches `helicopter-rotor-speed`.
+- **Flare.** Once height falls below the stopping distance at 7 m/s squared
+  plus 1 m, collective follows a constant deceleration profile down to a
+  0.5 m/s touchdown, spending rotor energy for thrust.
+
+From a 20 m cruise the rotor dips to 133 rad/s at entry, recovers to 146 rad/s
+in a 7.5 m/s descent, and is still at 105 rad/s at touchdown at 1.3 m/s, with
+collective at its 0.22 rad limit. From the retained 8 m cruise the rotor has
+not recovered before the flare and falls below 60 percent at about 1 m, so the
+scenario cruises at 20 m.
+
+The touchdown step is not yet a landing state. The estimator rejects the impact
+one sample before skid contact reaches the controller, so the run ends on
+`estimator-loss` with neutral outputs on the ground. The scenario also needs
+`positionPrediction: 'fixture-imu'`: the GNSS-only prediction rejects fixes
+during the hard vertical acceleration of entry. None of this is a measured
+autorotation; rotor inertia, blade stall in the flare and skid loads are all
+declared model values.
 
 ## Remaining work
 
-- Autorotation entry and flare.
-- Ground effect, vortex ring state and retreating-blade stall.
+- Autorotation touchdown as a landed state, with forward speed entries and a height-velocity diagram.
+- Ground effect, retreating-blade stall, and vortex ring state with forward speed.
 - Blade twist, non-uniform inflow and coupled lead-lag dynamics.
 - Identified rotor and fuselage coefficients.
 - Swashplate geometry and mixing for a specific head.
