@@ -1,7 +1,13 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { qualifySurfaceMeasurement } from './sensors'
-import { surfaceHull } from './plant'
+import { surfaceHull, surfaceHullMotion } from './plant'
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
+/**
+ * Declared abort envelope. Roll and pitch limits sit well inside the modeled 0.9 rad capsize angle.
+ * Under-keel clearance comes from the downward single beam only, so it sees the bed beneath the hull,
+ * not ahead of it: this is an abort on shoaling water, not grounding avoidance.
+ */
+export const surfaceControlEnvelope = Object.freeze({ maxRollRad: 0.35, maxPitchRad: 0.3, minUnderKeelM: 0.4 })
 export function createSurfaceController(): VehicleController {
   let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'surface', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
@@ -25,6 +31,11 @@ export function createSurfaceController(): VehicleController {
       // Conservative stop envelope, modeled acceleration guarantee 0.5 m/s², receipt + command reaction.
       if (clearance <= Math.max(speed, sensedSpeed) ** 2 + Math.max(speed, sensedSpeed) * 0.24 + 0.3) throw new Error('surface-collision-envelope')
       if (!m.values.onSurface || Math.abs(p.positionM[2]!) > 0.3 || speed > 2 || Math.abs(p.positionM[0]!) > 50 || Math.abs(p.positionM[1]!) > 50) throw new Error('surface-operating-envelope')
+      const roll = a.eulerRad[0], pitch = a.eulerRad[1]
+      if (Math.abs(roll) > surfaceControlEnvelope.maxRollRad || Math.abs(pitch) > surfaceControlEnvelope.maxPitchRad) throw new Error('surface-attitude-envelope')
+      // Slant range projected by estimated tilt, less the keel that sits below the transducer.
+      const underKeel = Number(m.values.travelTimeS) * Number(m.values.soundSpeedMps) / 2 * Math.cos(roll) * Math.cos(pitch) - (surfaceHullMotion.keelDraftM - Number(m.values.draftM))
+      if (underKeel < surfaceControlEnvelope.minUnderKeelM) throw new Error('surface-under-keel-clearance')
       const dn = c.mission.targetM[0] - p.positionM[0]!, de = c.mission.targetM[1] - p.positionM[1]!, distance = Math.hypot(dn, de)
       const desiredSpeed = Math.min(0.7, distance * 0.8)
       const vn = distance > 1e-6 ? desiredSpeed * dn / distance : 0, ve = distance > 1e-6 ? desiredSpeed * de / distance : 0
