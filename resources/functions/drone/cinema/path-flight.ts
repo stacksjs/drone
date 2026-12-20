@@ -23,7 +23,26 @@ export const cameraPathFlightModel = Object.freeze({
   settleAfterMs: 4000,
   gimbalRateRadS: 1.5,
   gimbalAccelerationRadS2: 6,
+  /** Duration of the quintic ramp that slows the plan clock to a pause or speeds it back up. */
+  interruptionRampS: 4,
 })
+
+/** Quintic smoothstep: zero first and second derivatives at both ends. */
+const smoother = (u: number) => { const x = Math.max(0, Math.min(1, u)); return x * x * x * (10 - 15 * x + 6 * x * x) }
+
+/**
+ * Rate of the plan clock during an operator interruption: 1 until `pauseAtS` of shot time, a ramp
+ * down to 0, a hold, and a ramp back to 1. Scaling time keeps the path geometry and POI pointing,
+ * and with the quintic ramp the extra acceleration and jerk stay bounded by speed over ramp time.
+ */
+export function cameraPathClockRate(shotS: number, interruption: { pauseAtS: number, holdS: number } | null) {
+  if (!interruption) return 1
+  const { pauseAtS: a, holdS: h } = interruption, r = cameraPathFlightModel.interruptionRampS
+  if (shotS < a) return 1
+  if (shotS < a + r) return 1 - smoother((shotS - a) / r)
+  if (shotS < a + r + h) return 0
+  return smoother((shotS - a - r - h) / r)
+}
 
 export const cameraPathFlightCases = ['dolly', 'orbit', 'steep-dolly'] as const
 export type CameraPathFlightCase = typeof cameraPathFlightCases[number]
@@ -40,20 +59,24 @@ export const cameraPathFlightShapes: Readonly<Record<CameraPathFlightCase, { sha
   'steep-dolly': { shape: { kind: 'dolly', fromM: [-4, 0, -3], toM: [4, 0, -3] }, poiM: [0, 2, 0] },
 })
 
-export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: CameraPathShape, poiM?: SensorVector, limits?: CameraPathLimits } = {}) {
+export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: CameraPathShape, poiM?: SensorVector, limits?: CameraPathLimits, interruption?: { pauseAtS: number, holdS: number } } = {}) {
   const chosen = options.case ?? 'dolly'
   if (!cameraPathFlightCases.includes(chosen)) throw new RangeError('Invalid camera path flight case')
   const shape = options.shape ?? cameraPathFlightShapes[chosen].shape, poiM = options.poiM ?? cameraPathFlightShapes[chosen].poiM, limits = options.limits ?? cameraPathFlightLimits
   const plan = planCameraPath(shape, poiM, limits)
   if (!plan.feasible) return { evidence: 'owned-camera-path-flight-simulation' as const, physicalFlightEnabled: false as const, feasible: false as const, reason: plan.reason }
+  const interruption = options.interruption ?? null
+  if (interruption && !(Number.isFinite(interruption.pauseAtS) && interruption.pauseAtS > 0 && interruption.pauseAtS < plan.durationS && Number.isFinite(interruption.holdS) && interruption.holdS >= 0 && interruption.holdS <= 60)) throw new RangeError('Invalid camera path interruption')
   const k = cameraPathFlightModel, flight = createNavigationFlight()
-  const startMs = k.takeoffHoldMs, endMs = startMs + Math.ceil(plan.durationS * 1000 / 20) * 20, stopMs = endMs + k.settleAfterMs
-  const planAt = (nowMs: number) => plan.sample(Math.min(plan.durationS, Math.max(0, (nowMs - startMs) / 1000)))
+  const startMs = k.takeoffHoldMs, limitMs = startMs + Math.ceil((plan.durationS + (interruption ? interruption.holdS + 2 * k.interruptionRampS : 0)) * 1000 / 20) * 20 + 20000
+  // Plan time advances at the clock rate; without an interruption it is shot time exactly.
+  let tau = 0, endMs: number | null = null, stopMs = limitMs + k.settleAfterMs
+  const holdRows: { driftM: number, pointingErrorRad: number }[] = []
   const joints: SensorVector = [0, 0, 0], jointRates: SensorVector = [0, 0, 0]
   let goal: SensorVector | null = null
   let goalUnavailableMs = 0, travelLimitedMs = 0
   const rows: { atMs: number, positionErrorM: number, pointingErrorRad: number, accelerationMps2: SensorVector, jointsRad: SensorVector }[] = []
-  for (let nowMs = 0; nowMs <= stopMs; nowMs += 4) {
+  for (let nowMs = 0; nowMs <= limitMs + k.settleAfterMs; nowMs += 4) {
     flight.advance(nowMs, { obstacles: [], groundNorthSlope: 0, landingM: [40, 40, 0] })
     // Gimbal servo at the physics step, toward the latest goal under rate, acceleration and travel limits.
     if (goal) {
@@ -68,11 +91,15 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
       }
     }
     if (nowMs % 20 !== 0) continue
-    const sample = planAt(nowMs)
+    const shotS = (nowMs - startMs) / 1000
+    if (nowMs > startMs) tau = interruption ? tau + cameraPathClockRate(shotS - 0.01, interruption) * 0.02 : shotS
+    if (endMs === null && tau >= plan.durationS) { endMs = nowMs; stopMs = endMs + k.settleAfterMs }
+    const sample = plan.sample(Math.min(plan.durationS, tau))
+    const holding = interruption !== null && cameraPathClockRate(shotS, interruption) === 0 && shotS > interruption.pauseAtS
     const estimate = flight.estimate
     if (estimate.localPosition && estimate.attitude) {
       const next = cinemaGoal(estimate.localPosition.positionM as SensorVector, estimate.attitude.quaternionWxyz as Quaternion, poiM, 0)
-      const shot = nowMs >= startMs && nowMs <= endMs
+      const shot = nowMs >= startMs && (endMs === null || nowMs <= endMs)
       if (!next) { if (shot) goalUnavailableMs += 20; goal = null }
       else if (!withinCinemaTravel(next)) {
         if (shot) travelLimitedMs += 20
@@ -88,9 +115,13 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
       const axis = rotateBodyToNed(camera, [0, 0, 1]), toPoi = poiM.map((n, i) => n - truth.positionM[i]!) as SensorVector
       const cos = (axis[0] * toPoi[0] + axis[1] * toPoi[1] + axis[2] * toPoi[2]) / Math.hypot(...axis) / Math.hypot(...toPoi)
       rows.push({ atMs: nowMs, positionErrorM: Math.hypot(...truth.positionM.map((n, i) => n - sample.positionM[i]!)), pointingErrorRad: Math.acos(Math.max(-1, Math.min(1, cos))), accelerationMps2: [...truth.accelerationMps2] as SensorVector, jointsRad: [...joints] as SensorVector })
+      if (holding) holdRows.push({ driftM: rows.at(-1)!.positionErrorM, pointingErrorRad: rows.at(-1)!.pointingErrorRad })
     }
+    if (nowMs >= stopMs) break
   }
-  const moving = rows.filter(r => r.atMs <= endMs), max = (f: (r: typeof rows[number]) => number, from = rows) => Math.max(...from.map(f))
+  if (endMs === null) throw new RangeError('Camera path flight did not finish')
+  const finishedMs = endMs
+  const moving = rows.filter(r => r.atMs <= finishedMs), max = (f: (r: typeof rows[number]) => number, from = rows) => Math.max(...from.map(f))
   // Realized horizontal acceleration and its 20 ms difference stand in for jerk; vertical includes thrust noise.
   const accelerations = moving.map(r => Math.hypot(r.accelerationMps2[0], r.accelerationMps2[1]))
   const jerks = moving.slice(1).map((r, i) => Math.hypot(r.accelerationMps2[0] - moving[i]!.accelerationMps2[0], r.accelerationMps2[1] - moving[i]!.accelerationMps2[1]) / 0.02)
@@ -108,6 +139,8 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
       maxJointRad: [0, 1, 2].map(i => max(r => Math.abs(r.jointsRad[i]!), moving)),
       /** Seconds of the shot with no gimbal goal, or with a goal clamped to joint travel. */
       goalUnavailableS: goalUnavailableMs / 1000, travelLimitedS: travelLimitedMs / 1000,
+      shotS: (finishedMs - startMs) / 1000,
     },
+    interruption: interruption && { ...interruption, rampS: k.interruptionRampS, holdSamples: holdRows.length, maxHoldDriftM: Math.max(...holdRows.map(r => r.driftM)), maxHoldPointingErrorRad: Math.max(...holdRows.map(r => r.pointingErrorRad)) },
   }
 }
