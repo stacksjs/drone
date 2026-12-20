@@ -1,8 +1,10 @@
 import type { VehicleMeasurement, VehiclePlantState, VehicleProfile } from '../types'
+import type { AirEnergyControl } from './controller'
 import { createAirController } from './controller'
 import { airModel, createAirPlant } from './plant'
 export const airScenarios = ['nominal', 'crosswind', 'airspeed-loss', 'position-loss', 'host-loss', 'rc-override', 'kill'] as const
-export function createAirProfile(scenario = 'nominal'): VehicleProfile {
+export function createAirProfile(scenario = 'nominal', options: { energyControl?: AirEnergyControl } = {}): VehicleProfile {
+  const energyControl = options.energyControl
   if (!(airScenarios as readonly string[]).includes(scenario)) throw new RangeError('Unknown fixed-wing scenario')
   return {
     scenario, vehicle: 'fixed-wing', name: 'Owned aerodynamic trainer', evidence: 'modeled-vehicle-profile', physicalFlightEnabled: false,
@@ -26,7 +28,7 @@ export function createAirProfile(scenario = 'nominal'): VehicleProfile {
       ],
     },
     scenarios: airScenarios,
-    createSession() { return { createPlant: createAirPlant, createController: createAirController,
+    createSession() { return { createPlant: createAirPlant, createController: () => createAirController(energyControl === undefined ? {} : { energyControl }),
     renderMeasurement(state: VehiclePlantState, atMs: number, reference: string): VehicleMeasurement {
       const quantize = (v: number, scale: number) => Math.round(v * scale) / scale
       const differentialPressurePa = quantize(0.5 * airModel.densityKgM3 * (state.details.airspeedMps as number) ** 2, 100)
@@ -48,3 +50,4 @@ export function createAirProfile(scenario = 'nominal'): VehicleProfile {
 }
 export * from './plant'
 export * from './controller'
+export * from './tecs'

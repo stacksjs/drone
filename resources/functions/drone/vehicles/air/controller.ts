@@ -1,10 +1,21 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
 import { airModel } from './plant'
 import { vehicleReference } from '../measurements'
+import { createTecs } from './tecs'
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const vector = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
-export function createAirController(): VehicleController {
+/**
+ * `bounded-energy-v1` is the recorded proportional energy feedback. `tecs-v1` is the declared total
+ * energy controller in `tecs.ts`; it changes only airborne throttle and pitch targets.
+ */
+export const airEnergyControls = ['bounded-energy-v1', 'tecs-v1'] as const
+export type AirEnergyControl = typeof airEnergyControls[number]
+export function createAirController(options: { energyControl?: AirEnergyControl } = {}): VehicleController {
+  const energyControl = options.energyControl ?? 'bounded-energy-v1'
+  if (!(airEnergyControls as readonly string[]).includes(energyControl)) throw new TypeError('Unknown fixed-wing energy control')
+  const tecs = energyControl === 'tecs-v1' ? createTecs() : null
+  let lastControlMs: number | null = null
   let lastNow = -Infinity, lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
   let loiterCenter: number[] | null = null, landingHeading: number | null = null
@@ -67,10 +78,20 @@ export function createAirController(): VehicleController {
       const trimAlpha = clamp((targetLiftCoefficient - 0.25) / 4.8, -0.04, 0.12)
       let pitchTarget = clamp(climbTarget / Math.max(8, speed) + trimAlpha, -0.14, 0.22)
       if (contact) pitchTarget = speed >= airModel.rotationMps ? 0.13 : 0
-      // Energy allocation: throttle supplies total specific-energy deficit; pitch allocates potential energy while protecting airspeed.
-      const energyError = airModel.gravityMps2 * (position[2]! - desiredDown) + (targetSpeed ** 2 - speed ** 2) / 2
-      const throttle = contact ? 1 : clamp(0.25 + energyError * 0.012, 0, 1)
-      if (!contact) pitchTarget -= clamp((targetSpeed - speed) * 0.025, 0, 0.08)
+      let throttle: number
+      if (tecs && !contact) {
+        const dtS = lastControlMs === null ? 0.02 : clamp((c.nowMs - lastControlMs) / 1000, 0.001, 0.06)
+        const energy = tecs.step({ dtS, heightM: -position[2]!, climbRateMps: -velocity[2]!, airspeedMps: speed, climbDemandMps: climbTarget, airspeedDemandMps: targetSpeed, minimumAirspeedMps: airModel.minimumMps, gravityMps2: airModel.gravityMps2, trimPitchRad: trimAlpha })
+        throttle = energy.throttle; pitchTarget = energy.pitchRad
+      }
+      else {
+        if (tecs) tecs.reset()
+        // Energy allocation: throttle supplies total specific-energy deficit; pitch allocates potential energy while protecting airspeed.
+        const energyError = airModel.gravityMps2 * (position[2]! - desiredDown) + (targetSpeed ** 2 - speed ** 2) / 2
+        throttle = contact ? 1 : clamp(0.25 + energyError * 0.012, 0, 1)
+        if (!contact) pitchTarget -= clamp((targetSpeed - speed) * 0.025, 0, 0.08)
+      }
+      lastControlMs = c.nowMs
       const pressureArea = Math.max(1, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2)
       const rollRateTarget = clamp((bankTarget - roll!) * 2, -0.5, 0.5), pitchRateTarget = clamp((pitchTarget - pitch!) * 2, -0.35, 0.35)
       const aileron = clamp(airModel.inertiaKgM2[0] * (rollRateTarget - rates[0]!) * 4 / (pressureArea * airModel.spanM * 0.12), -0.4, 0.4)
