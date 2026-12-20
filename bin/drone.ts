@@ -12,6 +12,7 @@ import TelemetryReceive from '../app/Commands/TelemetryReceive'
 import TelemetryInspectPx4 from '../app/Commands/TelemetryInspectPx4'
 import AuthoritySimulate from '../app/Commands/AuthoritySimulate'
 import ControlsSimulate from '../app/Commands/ControlsSimulate'
+import ControlsSweep from '../app/Commands/ControlsSweep'
 import CargoLoadBench from '../app/Commands/CargoLoadBench'
 import CargoDeliver from '../app/Commands/CargoDeliver'
 import CargoMission from '../app/Commands/CargoMission'
@@ -120,6 +121,7 @@ SensorsReplay(app)
 SensorsInspect(app)
 EstimatorReplay(app)
 ControlsSimulate(app)
+ControlsSweep(app)
 CargoLoadBench(app)
 CargoDeliver(app)
 CargoMission(app)
