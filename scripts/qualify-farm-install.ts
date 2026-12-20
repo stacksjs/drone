@@ -1,3 +1,5 @@
+import { samplingInputs } from './seed-scouting-review'
+import { checkColourReplay } from './check-colour-replay'
 import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
@@ -347,6 +349,16 @@ try {
     const file = tiles.files.find((entry: { path: string }) => entry.path === name)
     assert.equal(file.sha256, hash(join(root, 'block-compiled', name)))
   }
+  const mixed = join(root, 'mixed')
+  mkdirSync(mixed)
+  await samplingInputs(mixed, 3, 'mixed')
+  const replayColour = (standalone: boolean) => {
+    const destination = join(root, standalone ? 'colour-compiled' : 'colour-source')
+    mkdirSync(destination)
+    return checkColourReplay(mixed, destination, (...args) => runExpecting(2, standalone, ...args))
+  }
+  const colourReplay = replayColour(false)
+  assert.deepEqual(replayColour(true), colourReplay)
   const registrationArgs = ['mapping:register', example('pests/route.json'), example('registration/campaign.json')]
   const registeredA = join(root, 'registered-source'), registeredB = join(root, 'registered-compiled')
   const maps = run(false, ...registrationArgs, registeredA)
@@ -572,7 +584,7 @@ try {
   assert.equal(wheat.counts.unknown.tillers, 5)
   console.log(JSON.stringify({
     kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
-    binarySha256: hash(binary), source, compiled, indexReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
+    binarySha256: hash(binary), source, compiled, indexReplay, colourReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
   }))
 }
 finally {

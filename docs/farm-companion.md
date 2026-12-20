@@ -408,6 +408,28 @@ is specific to the synthetic example. Follow the
 [distance check procedure](agriculture.md#limit-scoring-to-cells-near-shared-landmarks)
 before collecting your own data.
 
+## Rehearse an uncertain loss on the installed companion
+
+Use the synthetic mixed field from the installed directory. Expect exit 2
+for each command. Stop if registration fails to issue a receipt. Paste
+its `manifestSha256` when prompted.
+
+```sh
+trial=$(mktemp -d "$HOME/colour.XXXXXXXX")
+./drone mapping:register examples/mixed-colour/route.json examples/mixed-colour/campaign.json "$trial/maps"
+printf 'Map manifest SHA-256\n'
+read -r digest
+./drone farming:scout "$trial/maps" "$digest" 3000 "$trial/scout"
+```
+
+The same six stripe cells lose support on two visits, so the map reports
+12 withheld cell visits. The final `survey.csv` has six unknown cells
+including cell-18, six flagged cells including cell-42, and 52 clear cells.
+Only the southern solid patch was removed. All 64 rows of
+`blind/checks.csv` must remain unchecked. Keep the answers off the blind
+device. The [colour check](mapping.md#check-the-colour-behind-an-apparent-loss)
+cannot establish crop damage or authorize treatment.
+
 ## Compare sequential storage
 
 To price a different direction on a small plot, use the [four-file example](mapping.md#compare-directions-with-a-disk-budget) with `./drone` in place of `./buddy`.

@@ -57,6 +57,17 @@ test "$result" = 2
 ./drone mapping:plan --config examples/survey-offset.json > "$HOME/offset-plan.json"
 (cd "$HOME" && sha256sum offset-plan.json)
 result=0
+./drone mapping:register examples/mixed-colour/route.json examples/mixed-colour/campaign.json "$HOME/maps" > "$HOME/mixed.json" || result=$?
+test "$result" = 2
+cd "$HOME/maps"
+sha256sum manifest.json
+set -- $(sha256sum manifest.json)
+cd "$HOME"/drone-bench.*/drone-farm-linux-arm64-*
+result=0
+./drone farming:scout "$HOME/maps" "$1" 3000 "$HOME/scout" > "$HOME/scout.json" || result=$?
+test "$result" = 2
+(cd "$HOME/scout" && sha256sum survey.csv blind/checks.csv)
+result=0
 ./drone farming:bench examples "$HOME/board" --pi-health > "$HOME/board.out" 2>"$HOME/board.err" || result=$?
 test "$result" = 1
 test ! -s "$HOME/board.out"
@@ -104,7 +115,9 @@ try {
   const hashes = lines.filter(line => /^[a-f0-9]{64}  /.test(line))
   assert.equal(original.indexReplay.length, replayFiles.length)
   assert.match(original.offsetPlanSha256, /^[a-f0-9]{64}$/)
-  assert.deepEqual(hashes, [...replayFiles.map((name, i) => original.indexReplay[i] + '  ' + name), original.offsetPlanSha256 + '  offset-plan.json'])
+  const { map, survey, blank } = original.colourReplay
+  assert.deepEqual(hashes, [...replayFiles.map((name, i) => original.indexReplay[i] + '  ' + name),
+    original.offsetPlanSha256 + '  offset-plan.json', map + '  manifest.json', survey + '  survey.csv', blank + '  blind/checks.csv'])
   const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
   assert.equal(results.length, 4)
   const [bench, build, walk, review] = results
@@ -125,6 +138,6 @@ try {
   assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
-  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
+  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

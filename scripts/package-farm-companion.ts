@@ -1,3 +1,6 @@
+import { farmCommandResult } from './farm-command-result'
+import { samplingInputs } from './seed-scouting-review'
+import { checkColourReplay } from './check-colour-replay'
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import { qualifyFarmWorkspace } from './qualify-farm-workspace'
 import { qualifySerialScout } from './qualify-serial-scout'
@@ -79,6 +82,14 @@ try {
     chmodSync(join(folder, target), 0o600)
     files.push(target)
   }
+  const mixed = 'examples/mixed-colour'
+  mkdirSync(join(folder, mixed), { mode: 0o700 })
+  await samplingInputs(join(folder, mixed), 3, 'mixed')
+  for (const name of readdirSync(join(folder, mixed))) {
+    const path = mixed + '/' + name
+    chmodSync(join(folder, path), 0o600)
+    files.push(path)
+  }
   const build = { kind: 'farm-companion-bench-v1', revision, bun: Bun.version, arch: process.arch, platform: process.platform,
     executableSha256: qualification.binarySha256, lockSha256: sha('bun.lock'), hardwareVerified: false, physicalFlightEnabled: false }
   writeFileSync(join(folder, 'build.json'), JSON.stringify(build, null, 2) + '\n', { mode: 0o600 })
@@ -139,6 +150,14 @@ try {
   assert.equal(local.unknownCells, 9)
   assert.equal(local.surveySha256, sha(join(scout, 'survey.csv')))
   assert(readFileSync(join(scout, 'survey.csv'), 'utf8').includes('cell-95,unknown\n'))
+  const colourFolder = join(root, 'colour')
+  mkdirSync(colourFolder)
+  const colourReplay = checkColourReplay(mixed, colourFolder, (...args) => {
+    const start = performance.now()
+    const result = spawnSync('./drone', args, { cwd: installed, encoding: 'utf8', timeout: 90000 })
+    return farmCommandResult('drone', args[0]!, 2, result, performance.now() - start)
+  })
+  assert.deepEqual(colourReplay, qualification.colourReplay)
   const landmarkReview = { map: mapped.manifestSha256, survey: local.surveySha256, outsideReach: local.alignment.outsideReach }
   // Only vendor calls are simulated. Never put test modules or captures in the transfer.
   const worker = 'resources/functions/drone/camera/imx500_worker.py'
@@ -359,6 +378,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, workspace }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, colourReplay, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
