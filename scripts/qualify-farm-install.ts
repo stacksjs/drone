@@ -108,6 +108,22 @@ try {
     return hash(join(output, 'manifest.json'))
   }
   assert.equal(rollingSurvey(true), rollingSurvey(false))
+  function splitSurvey(standalone: boolean) {
+    const output = join(root, standalone ? 'campaign-compiled' : 'campaign-source')
+    const result = run(standalone, 'mapping:simulate', '--sorties', '--config', example('survey-two-packs.json'), '--output', output)
+    assert.equal(result.flightsCompleted, true)
+    assert.equal(result.physicalFlightEnabled, false)
+    assert.equal(result.captures, 32)
+    assert.equal(result.coverage.overlappingSamples, 4096)
+    assert.equal(result.flights.length, 2)
+    for (const flight of result.flights) {
+      assert.equal(flight.boardNeutral, true)
+      assert.equal(hash(join(output, flight.evidence.path)), flight.evidence.sha256)
+    }
+    assert.equal(hash(join(output, 'manifest.json')), result.dataset.manifestSha256)
+    return result.dataset.manifestSha256
+  }
+  assert.equal(splitSurvey(true), splitSurvey(false))
   const issued = run(false, 'farming:practice', resolve('examples'), join(root, 'practice-source'))
   assert.equal(issued.files, 14)
   assert.deepEqual(issued, run(true, 'farming:practice', resolve('examples'), join(root, 'practice-compiled')))

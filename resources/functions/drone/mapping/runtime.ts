@@ -1,7 +1,7 @@
 import { exposureModel } from './exposure'
 import { surveyCaptureLimit } from './capture-limits'
 import type { SurveyModel } from './planner'
-import { createSurveyPlan, routeDistance } from './planner'
+import { createSurveyPlan, createSurveySortie, routeDistance } from './planner'
 import type { MissionPlan } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyCapture, SurveyPlan, SurveyPose, SurveyRun } from './types'
@@ -22,6 +22,7 @@ export type SurveyScenario = typeof surveyScenarios[number]
 
 export interface SurveySimulationOptions {
   config?: unknown
+  sortie?: number
   readoutUs?: number
   scenario?: SurveyScenario
   seconds?: number
@@ -47,7 +48,8 @@ function synchronousHook<T>(value: T): T {
 
 /** Compile only what the existing owned quad mission can execute within its retained bounds. */
 export function compileSurveyMission(input: SurveyPlan, model: SurveyModel = 'scaled'): MissionPlan {
-  const plan = createSurveyPlan(input.config, model)
+  const plan = input.routeModel === 'campaign' && input.sortie && model === 'scaled'
+    ? createSurveySortie(input.config, input.sortie.number) : createSurveyPlan(input.config, model)
   if (JSON.stringify(plan) !== JSON.stringify(input)) throw new TypeError('Survey plan differs from validated configuration')
   return validatedSurveyMission(plan, routeDistance(model))
 }
@@ -57,13 +59,19 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   const scenario = options.scenario ?? 'nominal', seconds = options.seconds ?? 100
   const sensorLossAfterMs = options.sensorLossAfterMs === undefined ? 7000 : options.sensorLossAfterMs
   if (!Number.isSafeInteger(sensorLossAfterMs) || sensorLossAfterMs < 600 || sensorLossAfterMs > 120000 || sensorLossAfterMs % 20 !== 0) throw new RangeError('Invalid survey sensor loss onset (600..120000 ms on a 20 ms epoch)')
-  const sessionId = options.sessionId === undefined ? 'mapping-session-1' : options.sessionId
+  const sortie = options.sortie
+  if (sortie !== undefined && (model !== 'scaled' || !Number.isSafeInteger(sortie) || sortie < 1 || sortie > 128))
+    throw new RangeError('Invalid campaign sortie')
+  if (sortie && (options.config === undefined || scenario === 'terrain' || scenario === 'crosshatch'))
+    throw new RangeError('Set campaign terrain and crosshatch in the survey configuration')
+  const sessionId = options.sessionId === undefined ? (sortie ? `mapping-sortie-${sortie}` : 'mapping-session-1') : options.sessionId
   if (typeof sessionId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(sessionId)) throw new TypeError('Invalid survey session identity')
   if (!surveyScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120) throw new RangeError('Invalid survey scenario or duration (8..120 seconds)')
   const config = options.config === undefined ? exampleSurveyConfig() : structuredClone(options.config)
   if (options.config === undefined && scenario === 'crosshatch') (config as ReturnType<typeof exampleSurveyConfig>).crosshatch = true
   if (options.config === undefined && scenario === 'terrain') (config as ReturnType<typeof exampleSurveyConfig>).terrain.gradient = [0.04, -0.03]
-  const plan = createSurveyPlan(config, model), mission = compileSurveyMission(plan, model)
+  const plan = sortie === undefined ? createSurveyPlan(config, model) : createSurveySortie(config, sortie)
+  const mission = compileSurveyMission(plan, model)
   if (plan.config.calibration.evidence !== 'synthetic' || plan.config.calibration.output.width * plan.config.calibration.output.height > 65536) throw new RangeError('Owned mapping fixture requires synthetic calibration and at most 65536 pixels')
   if (plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) throw new RangeError('Owned mapping fixture clock uncertainty exceeds 5 ms')
   const { readoutUs } = options
@@ -122,7 +130,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
         const attitudeSigmaRad = 0.003 + nowMs / 1000000 + 35 * clockSeconds
         const positionSigmaM = Math.sqrt(Math.max(...p.covarianceBlocks.map(block => block.positionM2))) + plan.config.calibration.uncertainty.translationSigmaM + Math.hypot(...p.velocityMps) * clockSeconds + Math.hypot(...plan.config.calibration.extrinsics.translationM) * attitudeSigmaRad
         const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
-        const id = `photo-${String(++sequence).padStart(4, '0')}`
+        const id = `${sortie ? 'sortie-' + sortie + '-' : ''}photo-${String(++sequence).padStart(4, '0')}`
         pending = { id, filename: `${id}.png`, laneId: lane.id, sessionId, sequence, issuedAtMs: nowMs, capturedAtMs: nowMs, exposureTimeUs: plan.config.exposureTimeUs, timestampReference: 'synthetic-exposure-midpoint', clockDomain: 'fixture-monotonic-ms', clockUncertaintyMs: plan.config.calibration.timing.clockUncertaintyMs, calibrationId: plan.config.calibration.id, pose: surveyPose, width, height, footprintM: projectSurveyFootprint(plan, pose.positionM, pose.quaternionWxyz), rtk: { status: 'unavailable', reason: 'Synthetic GNSS has no RTK correction solution' }, ppk: { status: 'unavailable', reason: 'No raw carrier-phase observations or base station' }, gcps: { status: 'unavailable', reason: 'No independently surveyed ground control observations' } }
         if (readoutUs !== undefined) pending.readoutUs = readoutUs
         camera.request({ sessionId: pending.sessionId, sequence, issuedAtMs: nowMs, reference: pose.reference })

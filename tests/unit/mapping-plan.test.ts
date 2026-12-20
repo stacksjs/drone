@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { simulateMission } from '../../resources/functions/drone/missions/simulation'
-import { validatedSurveyMission } from '../../resources/functions/drone/mapping/mission-budget'
-import { compileSurveyMission } from '../../resources/functions/drone/mapping/runtime'
+import { compileSurveyMission, simulateSurvey } from '../../resources/functions/drone/mapping/runtime'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { projectSurveyFootprint, intersectSurveyRay } from '../../resources/functions/drone/mapping/geometry'
@@ -161,13 +159,12 @@ test('single-flight reserve includes both vertical legs before the pack is admit
   expect(() => createSurveyPlan(c)).toThrow('reserve')
   const campaign = createSurveyCampaign(c)
   expect(campaign.flights.map(f => [f.firstLane, f.lastLane])).toEqual([['lane-1', 'lane-3'], ['lane-4', 'lane-5']])
-  for (const flight of campaign.flights) {
+  for (const [i, flight] of campaign.flights.entries()) {
     expect(flight.ownedSimulator.blockers).toEqual([])
-    const lanes = campaign.lanes.slice(campaign.lanes.findIndex(l => l.id === flight.firstLane),
-      campaign.lanes.findIndex(l => l.id === flight.lastLane) + 1)
-    const mission = validatedSurveyMission({ ...plan, config: campaign.config, lanes }, 'scaled')
-    const run = simulateMission({ plan: mission, seconds: 120 })
-    expect(run.mission.state).toBe('completed')
+    const run = simulateSurvey({ config: c, sortie: i + 1, seconds: 120 })
+    expect(run.boardNeutral).toBe(true)
+    expect(run.captures.length).toBeGreaterThan(0)
+    expect(run.status).toBe('completed')
     expect(run.trace.rows.at(-1)!.observation.batteryPercent).toBeGreaterThan(c.power.reservePercent)
   }
 })

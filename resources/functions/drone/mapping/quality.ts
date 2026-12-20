@@ -5,7 +5,8 @@ import type { SensorVector } from '../sensors/types'
 import { geodeticToNed } from '../estimation/frames'
 import { rotateBodyToNed } from '../controls/physics'
 import type { SurveyModel } from './planner'
-import { createSurveyPlan, routeDistance, routeModels } from './planner'
+import { validatedSurveyMission } from './mission-budget'
+import { createSurveyPlan, createSurveySortie, routeDistance, routeModels } from './planner'
 import { missionLimits, replayMission } from '../missions/engine'
 import { projectSurveyFootprint } from './geometry'
 
@@ -74,7 +75,13 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
   const run = input as SurveyRun
   if ((run.version !== 1 && run.version !== 2) || run.evidence !== 'owned-mapping-physics-simulation' || run.physicalFlightEnabled !== false || run.collectionOnly !== true || run.reconstructionPerformed !== false || !['completed', 'aborted', 'blocked', 'incomplete'].includes(run.status) || !text(run.reason) || typeof run.boardNeutral !== 'boolean') fail('unsupported collection evidence')
   if (!record(run.plan)) fail('invalid plan')
-  const models = routeModels(run.plan).filter(model => (!candidates || candidates.includes(model)) && same(createSurveyPlan(run.plan.config, model), run.plan))
+  const models = routeModels(run.plan).filter((model) => {
+    if (candidates && !candidates.includes(model)) return false
+    if (run.plan.routeModel !== 'campaign') return same(createSurveyPlan(run.plan.config, model), run.plan)
+    if (!run.plan.sortie) return false
+    const plan = createSurveySortie(run.plan.config, run.plan.sortie.number)
+    return same(plan, run.plan) && same(validatedSurveyMission(plan, 'scaled'), run.mission)
+  })
   if (!models.length) fail('plan differs from its validated configuration')
   if (run.version === 2) exposureModel(run.plan, run.readoutUs)
   if (run.plan.config.calibration.evidence !== 'synthetic') fail('owned simulation collection requires synthetic calibration')
@@ -143,19 +150,9 @@ function inside(point: SurveyPoint, polygon: SurveyPoint[]) {
 /** Estimated footprint sampling on the declared plane, never reconstructed or measured coverage. */
 export function surveyQuality(input: SurveyRun) {
   validateSurveyDataset(input)
-  const { plan, captures } = input, { boundary, holes } = plan.config
-  const minN = Math.min(...boundary.map(p => p[0])), maxN = Math.max(...boundary.map(p => p[0])), minE = Math.min(...boundary.map(p => p[1])), maxE = Math.max(...boundary.map(p => p[1]))
-  const grid = surveyDatasetLimits.coverageGrid, stepN = (maxN - minN) / grid, stepE = (maxE - minE) / grid
-  let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
-  for (let n = 0; n < grid; n++) for (let e = 0; e < grid; e++) {
-    const point: SurveyPoint = [minN + (n + 0.5) * stepN, minE + (e + 0.5) * stepE]
-    if (!inside(point, boundary) || holes.some(h => inside(point, h))) continue
-    areaSamples++
-    let count = 0
-    for (const capture of captures) { if (inside(point, capture.footprintM)) count++; if (count >= 2) break }
-    if (count > 0) coveredSamples++
-    if (count > 1) overlappingSamples++
-  }
+  const { plan, captures } = input
+  const coverage = footprintCoverage(plan.config, captures)
+  const { coveredFraction } = coverage
   const lanes = plan.lanes.map(lane => {
     const selected = captures.filter(c => c.laneId === lane.id), delta = lane.toM.map((n, i) => n - lane.fromM[i]!) as SensorVector
     const distances = selected.map(c => c.pose.cameraPositionM.reduce((sum, n, i) => sum + (n - lane.fromM[i]!) * delta[i]!, 0) / lane.lengthM).map(n => Math.max(0, Math.min(lane.lengthM, n))).sort((a, b) => a - b)
@@ -165,8 +162,8 @@ export function surveyQuality(input: SurveyRun) {
   })
   const rows = new Map(input.trace.rows.map(row => [row.observation.nowMs, row.observation]))
   const translationMotionPx = captures.map(c => Math.hypot(...rows.get(c.capturedAtMs)!.velocityMps) * c.exposureTimeUs / 1000000 / plan.gsdM)
-  const coveredFraction = areaSamples ? coveredSamples / areaSamples : null
   const issues: string[] = []
+  if (plan.sortie && plan.sortie.total > 1) issues.push('One sortie only. Other campaign flights are excluded.')
   if (input.status !== 'completed') issues.push(`Mission collection ended ${input.status}: ${input.reason}`)
   if (!input.boardNeutral) issues.push('Final modeled output board is not neutral')
   if (captures.length < plan.estimatedPhotos) issues.push('Fewer captures than the planning estimate')
@@ -181,7 +178,7 @@ export function surveyQuality(input: SurveyRun) {
     planned: { areaM2: plan.areaM2, images: plan.estimatedPhotos, gsdM: plan.gsdM, overlap: structuredClone(plan.config.overlap), spacingM: plan.captureSpacingM, triggerIntervalMs: plan.triggerIntervalMs, seconds: plan.estimatedSeconds, requiredWh: plan.requiredWh },
     observed: {
       images: captures.length, missingFromEstimate: Math.max(0, plan.estimatedPhotos - captures.length), lanes,
-      coverage: { method: 'estimated-footprint-cell-centers-on-declared-plane' as const, grid: [grid, grid], cellSizeM: [stepN, stepE], areaSamples, coveredSamples, overlappingSamples, coveredFraction, multiplyCoveredFraction: areaSamples ? overlappingSamples / areaSamples : null, sampledAreaM2: areaSamples * stepN * stepE, sampledCoveredAreaM2: coveredSamples * stepN * stepE },
+      coverage,
       maximumTranslationMotionAtPlannedGsdPx: translationMotionPx.length ? Math.max(...translationMotionPx) : null,
       positionSigmaRangeM: captures.length ? [Math.min(...captures.map(c => c.pose.positionSigmaM)), Math.max(...captures.map(c => c.pose.positionSigmaM))] : null,
       attitudeSigmaRangeRad: captures.length ? [Math.min(...captures.map(c => c.pose.attitudeSigmaRad)), Math.max(...captures.map(c => c.pose.attitudeSigmaRad))] : null,
@@ -203,4 +200,22 @@ export function surveyQuality(input: SurveyRun) {
       'PNG and geo.txt are ODM-style inputs. No external photogrammetry processor has been executed and no native camera override is supplied.',
     ],
   }
+}
+
+export function footprintCoverage(config: SurveyRun['plan']['config'], captures: Pick<SurveyCapture, 'footprintM'>[]) {
+  const { boundary, holes } = config
+  const minN = Math.min(...boundary.map(p => p[0])), maxN = Math.max(...boundary.map(p => p[0])), minE = Math.min(...boundary.map(p => p[1])), maxE = Math.max(...boundary.map(p => p[1]))
+  const grid = surveyDatasetLimits.coverageGrid, stepN = (maxN - minN) / grid, stepE = (maxE - minE) / grid
+  let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
+  for (let n = 0; n < grid; n++) for (let e = 0; e < grid; e++) {
+    const point: SurveyPoint = [minN + (n + 0.5) * stepN, minE + (e + 0.5) * stepE]
+    if (!inside(point, boundary) || holes.some(h => inside(point, h))) continue
+    areaSamples++
+    let count = 0
+    for (const capture of captures) { if (inside(point, capture.footprintM)) count++; if (count >= 2) break }
+    if (count > 0) coveredSamples++
+    if (count > 1) overlappingSamples++
+  }
+  const coveredFraction = areaSamples ? coveredSamples / areaSamples : null
+  return { method: 'estimated-footprint-cell-centers-on-declared-plane' as const, grid: [grid, grid], cellSizeM: [stepN, stepE], areaSamples, coveredSamples, overlappingSamples, coveredFraction, multiplyCoveredFraction: areaSamples ? overlappingSamples / areaSamples : null, sampledAreaM2: areaSamples * stepN * stepE, sampledCoveredAreaM2: coveredSamples * stepN * stepE }
 }

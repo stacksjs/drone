@@ -38,6 +38,48 @@ Replay checks their original plan and arithmetic against the recorded
 trace. Replan from the configuration before comparing a historical run
 with a new pack.
 
+### Collect a field across two batteries
+
+The [two-pack example](../examples/survey-two-packs.json) changes only the
+available energy of the five-lane fixture. Use new output directories.
+In the installed Linux companion substitute `./drone` for `./buddy`.
+
+```sh
+./buddy mapping:plan --sorties --config examples/survey-two-packs.json
+./buddy mapping:simulate --sorties --config examples/survey-two-packs.json --output two-packs
+./buddy mapping:simulate --sortie 2 --config examples/survey-two-packs.json --scenario camera-loss --output failed-second
+```
+
+The nominal sequence runs lanes 1 to 3 and then lanes 4 to 5. The owned
+simulator starts with fresh power, a new shutter session and a separate
+clock each time. It lands before restarting. The default fixture collects
+19 and 13 images. All 4096 sampled centres have at least two estimated
+views across the flights. This cannot establish continuous coverage, real
+geolocation accuracy or successful reconstruction.
+
+Open `manifest.json` for the combined report. `flightsCompleted` means
+every motion plan completed and ended with neutral modeled motors.
+Check captures, lane gaps and sampled coverage separately. The numbered
+records under `flights/` retain the plans, traces and exposure metadata.
+Each quality report considers one flight against the full field. The
+shared `images/` and `geo.txt` use distinct names per sortie. Monotonic
+timestamps are local to each flight. Content hashes are unsigned.
+
+The sequence accepts only the nominal scenario and recomputes the raw
+campaign from the supplied configuration. Each flight must pass all
+simulator checks before the sequence starts. A terrain offset at home
+conflicts with the simulated ground at local down zero. The rally point
+over home uses the requested AGL, including on a slope. Disk series and
+recorded timing partitions are separate planning studies. The sequence
+stops on a failed flight or non-neutral board and returns failure with
+the attempted flights. The time limit applies per flight. Aggregate limits
+are 512 captures, 64 MiB each for raw and encoded images and 16 MiB of
+flight records and quality JSON. A resource rejection publishes no dataset.
+
+Use `--sortie N` to inspect a single numbered flight or inject a camera
+failure. The failed second flight above retains three confirmed photos
+from lane 4. It cannot substitute for a complete second flight.
+
 ## Plan from a field boundary
 
 On **Mapping**, under **Plan a field survey**, select the

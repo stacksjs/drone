@@ -17,6 +17,17 @@ function sha256(bytes: string | Uint8Array) { return createHash('sha256').update
  */
 export async function writeSurveyDataset(directory: string, input: SurveyRun) {
   if (typeof directory !== 'string' || directory.length === 0 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid survey export directory')
+  const { encoded, geo, qualityJson, readme, manifestJson } = await encodeSurveyDataset(input)
+  const output = await writeCompletedArtifact(directory, [
+    ...encoded.map(image => ({ path: `images/${image.filename}`, contents: image.bytes })),
+    { path: 'geo.txt', contents: geo },
+    { path: 'quality.json', contents: qualityJson },
+    { path: 'README.txt', contents: readme },
+  ], manifestJson, { directories: ['images'] })
+  return { ...output, quality: join(output.directory, 'quality.json'), images: encoded.length, manifestSha256: sha256(manifestJson) }
+}
+
+export async function encodeSurveyDataset(input: SurveyRun) {
   validateSurveyDataset(input)
   const run = structuredClone(input)
   const quality = surveyQuality(run)
@@ -75,11 +86,5 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
     'ODM input source: https://github.com/OpenDroneMap/ODM/blob/77439b1f45ceb4775b826f900916c64f03736331/opendm/geo.py',
     '',
   ].join('\n')
-  const output = await writeCompletedArtifact(directory, [
-    ...encoded.map(image => ({ path: `images/${image.filename}`, contents: image.bytes })),
-    { path: 'geo.txt', contents: geo },
-    { path: 'quality.json', contents: qualityJson },
-    { path: 'README.txt', contents: readme },
-  ], manifestJson, { directories: ['images'] })
-  return { ...output, quality: join(output.directory, 'quality.json'), images: images.length, manifestSha256: sha256(manifestJson) }
+  return { encoded, geo, quality, qualityJson, readme, manifestJson }
 }

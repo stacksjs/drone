@@ -126,7 +126,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
     flights: flights.map(flight => {
       const start = lanes.findIndex(l => l.id === flight.firstLane)
       const end = lanes.findIndex(l => l.id === flight.lastLane)
-      const ownedSimulator = surveyMissionBudget({ ...plan, lanes: lanes.slice(start, end + 1) })
+      const ownedSimulator = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) })
       return { ...flight, ownedSimulator }
     }),
     ...(timing && recorded && { replay: {

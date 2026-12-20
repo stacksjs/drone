@@ -80,6 +80,25 @@ export function createSurveyCampaign(input: unknown, series?: unknown, timing?: 
   return partitionSurvey(surveyGeometry(input, 'scaled', timing ? 'recording' : 'campaign', series), series, timing)
 }
 
+// Recompute the complete raw campaign at every admission and replay. A
+// caller cannot supply a lane slice, a pack estimate or a blocker override.
+export function createSurveySortie(input: unknown, number: number): SurveyPlan {
+  if (!Number.isSafeInteger(number) || number < 1 || number > 128) fail('invalid sortie number')
+  const plan = surveyGeometry(input, 'scaled', 'campaign')
+  const campaign = partitionSurvey(plan)
+  const flight = campaign.flights[number - 1]
+  if (!flight) fail('sortie outside planned campaign')
+  const { firstLane, lastLane, distanceM, estimatedPhotos, estimatedSeconds, requiredWh, ownedSimulator } = flight
+  if (ownedSimulator.blockers.length) fail('sortie simulator blockers: ' + ownedSimulator.blockers.join(', '))
+  const start = plan.lanes.findIndex(lane => lane.id === firstLane)
+  const end = plan.lanes.findIndex(lane => lane.id === lastLane)
+  return {
+    ...plan, routeModel: 'campaign', sortie: { number, total: campaign.flights.length, firstLane, lastLane },
+    lanes: plan.lanes.slice(start, end + 1), distanceM, estimatedPhotos, estimatedSeconds, requiredWh,
+    assumptions: [...plan.assumptions, 'One flight with a fresh pack. Coverage uses the full field and excludes images from other flights.'],
+  }
+}
+
 // Single-mission v1 recordings and retained timing compare every lane endpoint exactly.
 // Keep their original projection separate from planning new multi-flight campaigns.
 function recordedDirection(degrees: number): SurveyPoint {
