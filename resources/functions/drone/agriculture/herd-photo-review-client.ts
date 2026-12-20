@@ -1,4 +1,5 @@
 import { digestPhoto, openHerdJpeg, releaseHerdFile } from './herd-client'
+import { checkHerdJpegSize } from './herd-jpeg'
 import { comparePhotoCounts } from './herd-photo-comparison'
 
 async function readCount(file: File) {
@@ -13,6 +14,7 @@ export async function reviewPhotoCounts(form: HTMLFormElement) {
   const photo = data.get('jpeg'), first = data.get('first'), second = data.get('second'), radius = data.get('radius')
   if (!(photo instanceof File && first instanceof File && second instanceof File)
     || typeof radius !== 'string' || !/^(0|[1-9]\d{0,4})$/.test(radius)) throw new TypeError('Invalid comparison')
+  checkHerdJpegSize(photo.size)
   const a = await readCount(first), b = await readCount(second)
   const { sheet, image } = await openHerdJpeg([photo])
   try {

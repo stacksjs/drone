@@ -657,6 +657,10 @@ Reconfirm the review details. The marks use the SHA-256 of the entire
 file, including camera padding. Re-encoding or editing metadata changes
 that hash. Use a browser-decodable 8-bit baseline or progressive JPEG
 up to 16 MiB, 32 million pixels and 16,384 pixels per side.
+Both screens report the exact byte count above 16,777,216 bytes.
+Keep the original and record the photo as unassessed. A rejected image
+cannot support a count of zero. Check file sizes from the intended camera
+before scheduling a review.
 
 `herd-photo-pixels-v1` records up to 2,000 distinct pixel positions in
 the displayed orientation after EXIF rotation. The top left pixel is

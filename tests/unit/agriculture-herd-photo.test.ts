@@ -1,7 +1,7 @@
 import { pairDetails, photoWindow } from '../../resources/functions/drone/agriculture/herd-photo-review-client'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { markHerdPoint, nearbyHerdMarks } from '../../resources/functions/drone/agriculture/herd-client'
+import { markHerdPoint, nearbyHerdMarks, openHerdJpeg } from '../../resources/functions/drone/agriculture/herd-client'
 import { jpegFrame } from '../../resources/functions/drone/agriculture/herd-jpeg'
 import { herdMarks, herdSheet, photoMarks } from '../../resources/functions/drone/agriculture/herd-marks'
 import { comparePhotoCounts } from '../../resources/functions/drone/agriculture/herd-photo-comparison'
@@ -23,6 +23,17 @@ test('JPEG dimensions ignore EXIF thumbnails and retain a bounded primary image'
   const repeated = Buffer.concat([jpeg.subarray(0, sof), jpeg.subarray(sof, sof + 2 + jpeg.readUInt16BE(sof + 2)), jpeg.subarray(sof)])
   for (const bad of [oversized, repeated, withThumbnail.subarray(0, -2), Buffer.from([255, 216, 255, 225, 255, 255]), Buffer.alloc(0)])
     expect(() => jpegFrame(bad)).toThrow()
+})
+
+test('pasture JPEGs accept exactly 16 MiB and report larger originals before reading them', async () => {
+  const bytes = Buffer.alloc(16777217)
+  jpeg.copy(bytes)
+  expect(jpegFrame(bytes.subarray(0, 16777216))).toEqual({ width: 640, height: 480 })
+  const message = 'This JPEG is 16,777,217 bytes. The limit is 16,777,216 bytes (16 MiB). Leave this photo unassessed.'
+  expect(() => jpegFrame(bytes)).toThrow(message)
+  const file = new File([bytes], 'pasture.jpg')
+  file.arrayBuffer = async () => { throw new Error('Unexpected read') }
+  await expect(openHerdJpeg([file])).rejects.toThrow(message)
 })
 
 test('single-photo marks stay in displayed pixels and cannot claim block coverage or independence', () => {

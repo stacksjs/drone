@@ -1,10 +1,11 @@
 <script client>
+import { HerdJpegSizeError } from '../functions/drone/agriculture/herd-jpeg'
 import type { PhotoReview } from '../functions/drone/agriculture/herd-photo-review-client'
 import { photoWindow, releasePhotoReview, reviewPhotoCounts } from '../functions/drone/agriculture/herd-photo-review-client'
 
 const comparison = state<PhotoReview | null>(null)
 const comparing = state(false)
-const rejected = state(false)
+const rejected = state('')
 const position = state(-1)
 const pairs = state(false)
 const focusMark = derived(() => pairs() ? undefined : comparison()?.queue[position()])
@@ -23,7 +24,7 @@ function clearComparison() {
   position.set(-1)
   pairs.set(false)
   comparing.set(false)
-  rejected.set(false)
+  rejected.set('')
 }
 onDestroy(() => { revision++; releasePhotoReview(comparison()) })
 async function compare(event: Event) {
@@ -35,7 +36,11 @@ async function compare(event: Event) {
     if (token === revision) comparison.set(view)
     else releasePhotoReview(view)
   }
-  catch { if (token === revision) rejected.set(true) }
+  catch (cause) {
+    if (token === revision) rejected.set(cause instanceof HerdJpegSizeError
+      ? cause.message
+      : 'Use different observer IDs, two counts from this exact JPEG and a whole pixel distance up to its longest side.')
+  }
   finally { if (token === revision) comparing.set(false) }
 }
 </script>
@@ -54,7 +59,7 @@ async function compare(event: Event) {
         <button type="reset" class="underline">Clear comparison</button>
       </div>
     </form>
-    <p :if="rejected()" data-compare-error role="alert" class="mt-4 text-amber-200">Use different observer IDs, two counts from this exact JPEG and a whole pixel distance up to its longest side.</p>
+    <p :if="rejected()" data-compare-error role="alert" class="mt-4 text-amber-200">{{ rejected() }}</p>
     <div :if="comparison()" class="mt-6">
       <h2 data-pairs class="font-semibold text-emerald-200 text-xl">{{ report()?.paired }} pairs · {{ report()?.unresolvedMarks }} marks to review</h2>
       <p class="mt-2 text-emerald-200">A · {{ report()?.observerA.observerId }} · {{ report()?.observerA.total }} marked · {{ report()?.observerA.unpaired }} alone · {{ report()?.observerA.ambiguous }} ambiguous</p>

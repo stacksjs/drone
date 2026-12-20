@@ -1,4 +1,5 @@
 <script client>
+import { HerdJpegSizeError } from '../functions/drone/agriculture/herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from '../functions/drone/agriculture/herd-marks'
 import { herdDownload, markHerdPoint, nearbyHerdMarks, openHerdJpeg, openHerdView, releaseHerdFile } from '../functions/drone/agriculture/herd-client'
 
@@ -74,7 +75,11 @@ async function load(event: Event, jpeg = false) {
     marks.set(view.marks)
     sheet.set(view.sheet)
   }
-  catch { error.set(jpeg ? 'Choose a supported JPEG and only marks from this exact photo.' : 'Open the matching worksheet and PNG together on HTTPS or localhost. Include only marks saved from this view.') }
+  catch (cause) {
+    if (token !== generation) return
+    if (cause instanceof HerdJpegSizeError) error.set(cause.message)
+    else error.set(jpeg ? 'Choose a supported JPEG and only marks from this exact photo.' : 'Open the matching worksheet and PNG together on HTTPS or localhost. Include only marks saved from this view.')
+  }
   finally { if (token === generation) busy.set(false) }
 }
 function mark(event: MouseEvent) {

@@ -684,6 +684,7 @@ jobs:
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/Participant" --participant
           (cd "$RUNNER_TEMP" && zip -qr Grower.zip Participant && unzip -q Grower.zip -d 'Trial copy')
           bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html"
+          bun scripts/benchmark-herd-photo.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/herd.html"
   execution-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

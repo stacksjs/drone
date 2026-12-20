@@ -1,4 +1,4 @@
-import { jpegFrame } from './herd-jpeg'
+import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
 
@@ -10,8 +10,9 @@ export async function digestPhoto(bytes: ArrayBuffer) {
 export async function openHerdJpeg(files: File[]) {
   const photo = files.find(f => /\.jpe?g$/i.test(f.name))
   const saved = files.find(f => f !== photo)
-  if (!photo || files.length > 2 || photo.size > 16777216 || (saved && (!/\.json$/i.test(saved.name) || saved.size > 131072)))
+  if (!photo || files.length > 2 || (saved && (!/\.json$/i.test(saved.name) || saved.size > 131072)))
     throw new Error('Invalid photo selection')
+  checkHerdJpegSize(photo.size)
   const bytes = await photo.arrayBuffer()
   const raw = jpegFrame(new Uint8Array(bytes))
   const blob = new Blob([bytes], { type: 'image/jpeg' })

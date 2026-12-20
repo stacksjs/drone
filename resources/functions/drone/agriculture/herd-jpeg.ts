@@ -1,8 +1,18 @@
+const maxJpegBytes = 16 * 1024 * 1024
+
+export class HerdJpegSizeError extends RangeError {}
+
+export function checkHerdJpegSize(bytes: number) {
+  if (bytes > maxJpegBytes)
+    throw new HerdJpegSizeError(`This JPEG is ${bytes.toLocaleString('en-US')} bytes. The limit is ${maxJpegBytes.toLocaleString('en-US')} bytes (16 MiB). Leave this photo unassessed.`)
+}
+
 // Check the primary frame before allocating decoded pixels. EXIF thumbnails
 // may have their own EOI. Camera padding after the primary EOI stays hashed.
 export function jpegFrame(bytes: Uint8Array) {
   function invalid(): never { throw new Error('Unsupported herd JPEG') }
-  if (bytes.length > 16777216 || bytes[0] !== 255 || bytes[1] !== 216) invalid()
+  checkHerdJpegSize(bytes.length)
+  if (bytes[0] !== 255 || bytes[1] !== 216) invalid()
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let offset = 2, scanning = false, hasScan = false
   let frame: { width: number, height: number } | undefined

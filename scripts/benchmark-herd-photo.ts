@@ -3,13 +3,16 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { exportObserverPage } from './export-farm-demo'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { jpegFrame } from '../resources/functions/drone/agriculture/herd-jpeg'
 import { photoMarks } from '../resources/functions/drone/agriculture/herd-marks'
 
 // Test transfer of known image positions. No detector or human count is scored.
 const base = new URL(process.argv[2]!)
-assert(['localhost', '127.0.0.1'].includes(base.hostname))
+const offline = base.protocol === 'file:' && !base.host && base.pathname.endsWith('/herd.html')
+assert(offline || ['localhost', '127.0.0.1'].includes(base.hostname))
 const directory = process.argv[3]
 const crowded = process.argv[4] === '--crowded'
 assert(process.argv.length <= 4 || (process.argv.length === 5 && directory && crowded))
@@ -56,6 +59,9 @@ const points = directory ? targets(directory) : [{ x: 101, y: 105 }, { x: 514, y
 const scratch = mkdtempSync(join(tmpdir(), 'herd-jpeg-'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
 const press = (text: string) => click(cdp, { selector: 'button', text })
+const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
+const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+const sizeMessage = 'This JPEG is 16,777,217 bytes. The limit is 16,777,216 bytes (16 MiB). Leave this photo unassessed.'
 async function open(files: string[], selector = '#herd-jpeg') {
   const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
   const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
@@ -65,10 +71,11 @@ async function count(n: number) {
   await waitFor(() => cdp.evaluate(`document.querySelector('[data-herd-total]')?.textContent.trim() === '${n} marked'`), 8000, { label: 'Herd count ' + n })
 }
 try {
-  assert(await navigate(cdp, new URL('/herd', base).href))
-  await waitFor(() => cdp.evaluate('!!document.querySelector("#herd-jpeg")'), 5000)
   await cdp.send('Network.enable', {})
-  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  if (offline) await network(true)
+  assert(await navigate(cdp, offline ? base.href : new URL('/herd', base).href))
+  await waitFor(() => cdp.evaluate('!!document.querySelector("#herd-jpeg")'), 5000)
+  await network(true)
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
   await open([file])
   await count(0)
@@ -142,6 +149,13 @@ try {
   assert(Math.max(...errors) < 2)
   await press('Clear review')
   await press('Discard this count')
+  const oversized = join(scratch, 'oversized.jpg')
+  const padded = Buffer.alloc(16777217)
+  bytes.copy(padded)
+  writeFileSync(oversized, padded)
+  await open([oversized])
+  await check(`document.querySelector('[data-herd-error]')?.textContent.trim() === '${sizeMessage}'`)
+  await check('!document.querySelector("#herd-photo, [data-herd-total], [data-herd-download]")')
   const changed = join(scratch, 'changed.jpg')
   writeFileSync(changed, Buffer.concat([bytes, Buffer.from([0])]))
   await open([changed, saved])
@@ -149,12 +163,13 @@ try {
   await open([file, saved])
   await count(points.length)
   assert(await cdp.evaluate('!document.querySelector("#photo-comparison")'))
-  const observer = new URL(process.env.DRONE_TEST_OBSERVER_URL ?? '/trial', base)
-  assert(['localhost', '127.0.0.1'].includes(observer.hostname))
-  const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-  await network(false)
+  const observer = offline ? pathToFileURL(join(scratch, 'observer.html')) : new URL(process.env.DRONE_TEST_OBSERVER_URL ?? '/trial', base)
+  if (offline) writeFileSync(observer, exportObserverPage(), { flag: 'wx' })
+  else {
+    assert(['localhost', '127.0.0.1'].includes(observer.hostname))
+    await network(false)
+  }
   assert(await navigate(cdp, observer.href))
-  const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
   await check('!!document.querySelector("#photo-comparison")')
   await network(true)
   await click(cdp, { selector: '#photo-comparison summary' })
@@ -196,6 +211,16 @@ try {
   assert.equal(report.observerB.marks.at(-1).x, 0)
   assert.equal(report.paired, points.length - 1)
   assert.equal(report.physicalCountVerified, false)
+  const cleared = `!document.querySelector('#compare-photo, [data-pairs], #photo-comparison a[download]')`
+  await open([oversized], '#compare-jpeg')
+  await check(cleared)
+  await submit()
+  await check(`document.querySelector('[data-compare-error]')?.textContent.trim() === '${sizeMessage}'`)
+  await check(cleared)
+  await open([file], '#compare-jpeg')
+  await check('!document.querySelector("[data-compare-error]")')
+  await submit()
+  await check('!!document.querySelector("#compare-photo")')
   await cdp.evaluate('document.querySelector("#compare-radius").dispatchEvent(new Event("input", { bubbles: true }))')
   await check('!document.querySelector("#compare-photo")')
   await press('Clear comparison')
