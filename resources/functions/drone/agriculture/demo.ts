@@ -14,6 +14,26 @@ function raster(grid: number[], width: number, colors: string[]) {
 }
 
 const { survey, roots, harvest, pests, herd, fence, water } = seed
+export const fenceWalk = fence.gaps.map(({ section, fromMm, toMm, lossMm, stableMm, unknownMm }, index) => {
+  const length = toMm - fromMm
+  const aerial = fence.sections[section - 1]!.flatMap(span => {
+    const start = Math.max(fromMm, Math.round(span.start * 1000))
+    const end = Math.min(toMm, Math.round(span.end * 1000))
+    if (end <= start) return []
+    const state = span.state === 'loss' ? 'change' : span.state === 'stable' ? 'stable' : 'unknown'
+    return [tile(36 + 528 * (start - fromMm) / length, 192, 528 * (end - start) / length, 108,
+      state === 'change' ? yellow : state === 'stable' ? green : grey, (end - start) + ' mm ' + state)]
+  })
+  return {
+    index, tab: 'Fences', title: 'What did the camera miss?', metric: 'Gap ' + (index + 1) + ' of ' + fence.gaps.length,
+    detail: 'On section ' + section + ', the simulated walk found a gap from ' + fromMm + ' to ' + toMm
+      + ' mm from the start. The camera showed change over ' + lossMm + ' mm, stable contrast over ' + stableMm + ' mm and no usable view over ' + unknownMm + ' mm.',
+    action: unknownMm ? 'Walk the unseen stretch before relying on this fence.' : 'Check beyond the yellow marks. Stable contrast can hide a real gap.',
+    legend: 'Each view fits one gap / blue measured on foot, camera result below',
+    tiles: [tile(36, 60, 528, 108, blue, length + ' mm measured'), ...aerial],
+  }
+})
+
 const names: Record<string, string> = { one: 'One drone', two: 'Two drones', service: 'Service' }
 const money = (value: number) => '$' + (value / 100).toFixed(2)
 

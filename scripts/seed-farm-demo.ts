@@ -5,6 +5,7 @@ import { simulateAerialApplication } from '../resources/functions/drone/applicat
 import { compareFarmCosts } from '../resources/functions/drone/agriculture/costs'
 import { planFarmingObservation } from '../resources/functions/drone/agriculture/farming-plan'
 import { compareFence } from '../resources/functions/drone/agriculture/fence'
+import { measuredGaps, splitGaps, walkChecks } from '../resources/functions/drone/agriculture/fence-gaps'
 import { reviewHarvest } from '../resources/functions/drone/agriculture/harvest'
 import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
 import { analyzePests, pestHash, pestRoute } from '../resources/functions/drone/agriculture/pests'
@@ -187,6 +188,14 @@ export async function seedFarmDemo() {
   })
   const herd = analyzeHerd(read('herd/block.json'), read('herd/occluded.json'), 1796631300000)
   const fence = compareFence(read('fence/route.json'), read('fence/prior.json'), read('fence/today.json'), 1796631300000)
+  const { ranges, truth, surveySha256 } = walkChecks(read('fence/ground-checks.csv'))
+  assert.equal(surveySha256, fence.summary.surveySha256)
+  assert(ranges && truth.size === fence.report.segments.length)
+  const gaps = fence.report.segments.flatMap(({ segment, lengthMm, spans }, index) => {
+    const raw = ranges.get(segment) ?? '', finding = truth.get(segment)
+    assert(finding)
+    return splitGaps(measuredGaps(raw, lengthMm, finding), spans).map(gap => ({ section: index + 1, ...gap }))
+  })
   const config = JSON.parse(read('application-aerial-water.json'))
   const grant = { testMode: false, authorizeImplement: true }
   const metered = simulateAerialApplication(config, grant)
@@ -217,7 +226,7 @@ export async function seedFarmDemo() {
     pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route) },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,
       unseen: herd.summary.unseenCells, width: herd.report.width, grid: herd.report.grid },
-    fence: { length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,
+    fence: { gaps, length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,
       sections: fence.report.segments.map(s => s.spans.map(p => ({ state: p.state, start: p.fromMm / 1000, end: p.toMm / 1000 }))) },
     water: { emitted: water.emittedAmount, unit: water.unit,
       runs: [shutdownRecording('Dry run', dry), shutdownRecording('Metered water', metered), shutdownRecording('Failed shutoff', fault)],

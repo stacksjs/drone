@@ -108,6 +108,10 @@ fixtures and do not represent a single field or measured performance.
    restores the paused visit.
 5. On **Livestock**, distinguish a heat source from an animal and unseen ground from empty ground.
 6. On **Fences**, compare a changed span with a section the camera missed.
+   Predict where to walk before selecting **Reveal measured gaps**. Play
+   the four simulated observations or choose a gap to pause there. Each
+   pair of bars uses a separate scale. Compare the blue measurement with
+   the camera result below it. **Back to route** restores the full view.
 7. In **Dry run**, find the exclusion. Choose **Compare three simulated shutoffs**.
    Press **Replay**, pause or drag the slider. The stop requests occurred at
    different times. The chart aligns them at zero and holds the last reading

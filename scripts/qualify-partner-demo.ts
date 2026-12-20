@@ -105,6 +105,30 @@ async function checkDiscussion() {
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')
 }
+async function checkFenceWalk() {
+  const route = () => click(cdp, { selector: 'nav button', text: 'Fences' })
+  await route()
+  await see('#fence-walk', 'Reveal measured gaps')
+  await press('#fence-walk')
+  await see('#metric', 'Gap 1 of 4')
+  await press('#single')
+  await see('#metric', 'Gap 2 of 4', 8000)
+  await click(cdp, { selector: '[data-gap]', text: 'Gap 2' })
+  await see('#clock', '3 / 12 s')
+  await see('#toggle', 'Resume')
+  assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile]"), t => [t.getAttribute("width"), t.getAttribute("fill")])'),
+    [['528', '#8fd6f4'], ['264', '#92d5a7'], ['264', '#ffd178']])
+  await click(cdp, { selector: '[data-gap]', text: 'Gap 4' })
+  await see('#metric', 'Gap 4 of 4')
+  assert((await label('#farm-check')).includes('unseen stretch'))
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await press('#fence-walk')
+  await see('#metric', '2 m of possible loss')
+  await press('#fence-walk')
+  await route()
+  await see('#fence-walk', 'Reveal measured gaps')
+  await see('#metric', '2 m of possible loss')
+}
 async function checkPests() {
   await click(cdp, { selector: 'nav button', text: 'Pests' })
   const cells = () => cdp.evaluate<number[]>('Array.from(document.querySelectorAll("[data-tile]")).flatMap((t, i) => t.getAttribute("fill") === "#ffd178" ? [i] : [])')
@@ -254,6 +278,7 @@ try {
   await see('#toggle', 'Pause')
   await checkWater(false)
   await checkPests()
+  await checkFenceWalk()
   for (const chapter of chapters) {
     await click(cdp, { selector: 'nav button', text: chapter.tab })
     await see('#metric', chapter.metric)
@@ -307,6 +332,7 @@ try {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
   await checkWater(true)
   await checkPests()
+  await checkFenceWalk()
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
   await checkDiscussion()
   await checkAlignment()

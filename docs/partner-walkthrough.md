@@ -96,6 +96,13 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+After recording the first answer, select **Reveal measured gaps** and
+**Play scene**. Pause on **Gap 2**. How much of this opening would the
+yellow mark have led you to? Compare **Gap 3** and **Gap 4**. Where would
+you walk next? Choose **Back to route** to see all four sections again.
+
+Second answer _____________________________________________________
+
 ## Dry run
 
 Ask what happened outside the computer in each example. Which run still
@@ -136,6 +143,11 @@ Follow-up _________________________________________________________
 - Two possible sightings leave the herd count unknown. Check the warm
   areas and walk the 18 unseen cells. Heat sources can overlap.
 - Inspect metres 3 to 5 of the first fence section for possible damage.
+  Each blue bar fits one simulated opening. The strip below shows the
+  camera result at those same distances. Only 50 mm of the second 100 mm
+  gap overlaps the flag. Gap 3 starts exactly where the flag ends. Gaps 1
+  and 3 look stable, and the camera cannot assess Gap 4. Inspect beyond
+  the flag. These examples cannot estimate field accuracy.
   Revisit the nine unseen metres before drawing conclusions about them.
 - No physical water was released. Only the failed shutoff simulation has
   positive flow at its last sample. A simulated landing cannot prove closure.

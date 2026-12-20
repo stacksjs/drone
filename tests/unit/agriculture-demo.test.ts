@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, fenceWalk, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -185,4 +185,15 @@ test('keep the ten hectare cost assumption separate from modeled mapping capacit
       { squareMetres: 1000, headingDeg: 90, photos: 190, packs: 4, seconds: 1764 },
     ],
   })
+})
+
+test('fence replay clips the aerial view to each measured gap in walking order', () => {
+  expect(fenceWalk.map(s => s.tiles.map(t => [t.x, t.w, t.label]))).toEqual([
+    [[36, 528, '25 mm measured'], [36, 528, '25 mm stable']],
+    [[36, 528, '100 mm measured'], [36, 264, '50 mm stable'], [300, 264, '50 mm change']],
+    [[36, 528, '100 mm measured'], [36, 528, '100 mm stable']],
+    [[36, 528, '8000 mm measured'], [36, 528, '8000 mm unknown']],
+  ])
+  expect(fenceWalk[2]!.detail).toContain('5000 to 5100 mm')
+  expect(fenceWalk[3]!.detail).toContain('section 4')
 })
