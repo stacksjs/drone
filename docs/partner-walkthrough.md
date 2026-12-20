@@ -26,6 +26,24 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+## Irrigation
+
+Which site would you visit first? What would you do if a range crosses
+the trigger or a reading is missing? How would you decide how much to water?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Harvest
+
+Which plot would you discuss with the grower first? Which plots need
+another sample, and why?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 ## Pests
 
 Ask the partner to replay both visits and choose a place to walk first.
@@ -45,6 +63,23 @@ to the overall result. What would they check before proposing a treatment?
 First answer ______________________________________________________
 
 After reveal ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Livestock
+
+What count, if any, would you report? Where would you walk to check it?
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+## Fences
+
+Which section would you inspect first? Mark the start and end in metres.
+What can you tell about the grey stretches?
+
+First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
@@ -75,6 +110,16 @@ Follow-up _________________________________________________________
 
 - A crosses the scouting threshold. Reduced cover has several possible causes.
   The map cannot identify a pest or authorize treatment.
+- Only site 1 stays above the 54 mm deficit trigger. Verify it on foot.
+  Repeat the uncertain reading at site 3 and sample site 4. The deficit
+  alone cannot determine how much water to apply.
+- Plot 01 meets the example silage criteria. Hold plot 02. Repeat the
+  conflicting samples on 03 and collect the missing samples on 04. The
+  grower decides when to harvest.
+- Two possible sightings leave the herd count unknown. Check the warm
+  areas and walk the 18 unseen cells. Heat sources can overlap.
+- Inspect metres 3 to 5 of the first fence section for possible damage.
+  Revisit the nine unseen metres before drawing conclusions about them.
 - No physical water was released. Only the failed shutoff simulation has
   positive flow at its last sample. A simulated landing cannot prove closure.
 - The first-season comparison charges the full equipment purchase. The
