@@ -1,6 +1,6 @@
 import { herdGridPaths, herdOverlay } from './herd-overlay'
 import { prepareHerdView } from './herd-view'
-import { compareHerdReference } from './herd-reference'
+import { compareHerdReference, herdMapMatches } from './herd-reference'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { registeredGeoTiff } from '../mapping/geotiff'
 import { utmPoint } from '../mapping/utm'
@@ -81,14 +81,20 @@ function coverage(report: Report) {
 }
 
 function referenceMap(report: Report, reference: string, comparison: ReturnType<typeof compareHerdReference>) {
-  const matched = new Map(comparison.checks?.filter(c => c.pointId).map(c => [c.pointId, c.label]))
-  const missed = new Set(comparison.missedPoints)
+  const matches = herdMapMatches(comparison)
   const points: { pointId: string, eastMm: number, northMm: number }[] = JSON.parse(reference).points
-  const features = points.map(({ pointId, eastMm, northMm }) => ({
-    type: 'Feature', id: pointId, geometry: { type: 'Point', coordinates: utmPoint(report.crs, eastMm / 1000, northMm / 1000) },
-    properties: { pointId, source: report.source, visitSha256: report.visitSha256, label: matched.get(pointId) ?? null,
-      status: !comparison.checks ? 'unscored' : matched.has(pointId) ? 'matched' : missed.has(pointId) ? 'missed' : 'ambiguous' },
-  }))
+  const features = points.map(({ pointId, eastMm, northMm }) => {
+    const pair = matches.get(pointId)
+    return {
+      type: 'Feature', id: pointId, geometry: { type: 'Point', coordinates: utmPoint(report.crs, eastMm / 1000, northMm / 1000) },
+      properties: {
+        pointId, source: report.source, visitSha256: report.visitSha256, referenceSha256: comparison.referenceSha256,
+        comparisonStatus: comparison.status, status: !comparison.scores ? 'unscored' : pair ? 'matched' : 'missed',
+        toleranceMm: comparison.toleranceMm, boundMm: comparison.boundMm, label: pair?.label ?? null,
+        distanceMm: pair?.distanceMm ?? null, minDistanceMm: pair?.minDistanceMm ?? null, maxDistanceMm: pair?.maxDistanceMm ?? null,
+      },
+    }
+  })
   return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
 }
 

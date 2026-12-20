@@ -628,6 +628,17 @@ performance on a real herd.
    centroids, which can differ from the inspection markers. Preserve
    the complete private bundle and a separate manifest digest.
 
+Each reference point includes the reference digest, comparison status,
+combined position and motion bound, and agreed tolerance. A scored match
+includes its heat label and centroid separation in `distanceMm`.
+`minDistanceMm` and `maxDistanceMm` expand that distance by `boundMm`,
+clamp the lower end at zero and round outwards to whole millimetres.
+The original unrounded distances decide matches. The interval describes
+separation under the declared bounds, not the animal’s location accuracy.
+When scores are withheld, every reference point is `unscored` with null
+label and distances. Look at `comparisonStatus` and the private report
+to investigate. A missed mark also has null distances.
+
 The report adds the observer and maximum thermal registration bounds
 to the motion allowance for the combined observation interval. A match
 requires exactly one possible counterpart on **both** sides and the
@@ -808,7 +819,11 @@ cell in `locations.geojson`. A centroid can fall outside the warm region.
 In the synthetic exercise, both counts are five but only four locations
 match. The pink ring in the southeast has no corresponding mark and the
 yellow cross in the southwest has no corresponding thermal group. These
-are discrepancies to investigate. No animal is declared missing. If
+are discrepancies to investigate. No animal is declared missing.
+The footer gives the combined bound and tolerance. Hover over a matched
+ring or cross to read its separation interval, or open the corresponding
+point in `reference.geojson`. For the supplied marks, the first pair
+spans 0 to 208 mm against a 750 mm tolerance. If
 the comparison cannot be scored, all rings are dashed and no match
 colours appear. Grey shows absent thermal support, amber shows uncertain
 or conflicting readings. Consult `report.json` for individual reasons,

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { analyzeHerd, herdDigest } from '../../resources/functions/drone/agriculture/herd'
-import { compareHerdReference } from '../../resources/functions/drone/agriculture/herd-reference'
+import { compareHerdReference, herdMapMatches } from '../../resources/functions/drone/agriculture/herd-reference'
 
 const read = (name: string) => readFileSync('examples/herd/' + name + '.json', 'utf8')
 const block = read('block'), patrol = read('complete'), now = 1796631300000
@@ -23,6 +23,21 @@ test('equal counts conceal a missed reference point and a false alarm', () => {
   expect(audit.independenceAuthenticated).toBe(false)
   expect(audit.followUpSeconds).toBe(420)
   expect(check({ headCount: 0, points: [] }).scores).toMatchObject({ falsePositives: 5, recall: null, precision: 0 })
+})
+
+test('map intervals include the exact tolerance boundary and never publish a doubtful pair', () => {
+  const points = structuredClone(ref.points)
+  const first = report.groups[0]!
+  points[0] = { ...points[0], eastMm: first.eastMm + 582, northMm: first.northMm }
+  const exact = herdMapMatches(check({ points }))
+  expect(exact.get(points[0].pointId)).toEqual({ label: 1, distanceMm: 582, minDistanceMm: 414, maxDistanceMm: 750 })
+  points[0].northMm++
+  const outside = check({ points })
+  expect(outside.status).toBe('ambiguous')
+  expect(herdMapMatches(outside).size).toBe(0)
+  points[0].eastMm--
+  const inside = herdMapMatches(check({ points }))
+  expect(inside.get(points[0].pointId)).toMatchObject({ minDistanceMm: 413, maxDistanceMm: 750 })
 })
 
 test('obscured ground, stale comparisons, and uncertainty do not yield scores', () => {

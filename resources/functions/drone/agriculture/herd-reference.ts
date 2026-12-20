@@ -68,3 +68,18 @@ export function compareHerdReference(report: Report, text: string) {
     precision: checks.length ? matched / checks.length : null, recall: headCount ? matched / headCount : null }
   return { ...evidence, status: 'compared', scores, checks, missedPoints }
 }
+
+/** Only scored pairs belong on either operator map. Round their separation bounds outwards. */
+export function herdMapMatches(comparison: ReturnType<typeof compareHerdReference>) {
+  const matches = new Map<string, { label: number, distanceMm: number, minDistanceMm: number, maxDistanceMm: number }>()
+  if (!comparison.scores) return matches
+  for (const { label, pointId, distanceMm } of comparison.checks) {
+    if (pointId === null || distanceMm === null) continue
+    matches.set(pointId, {
+      label, distanceMm,
+      minDistanceMm: Math.max(0, Math.floor(distanceMm - comparison.boundMm)),
+      maxDistanceMm: Math.ceil(distanceMm + comparison.boundMm),
+    })
+  }
+  return matches
+}

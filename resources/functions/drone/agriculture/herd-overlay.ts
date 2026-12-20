@@ -1,5 +1,5 @@
 import type { analyzeHerd } from './herd'
-import type { compareHerdReference } from './herd-reference'
+import { type compareHerdReference, herdMapMatches } from './herd-reference'
 import type { prepareHerdView } from './herd-view'
 
 type Report = ReturnType<typeof analyzeHerd>['report']
@@ -30,8 +30,10 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
     `<text x="${left}" y="${top}" font-size="${size}" fill="${color}">${value}</text>`
   const paths = herdGridPaths(report)
   const { scores } = comparison
-  const matches = new Map(comparison.checks?.map(c => [c.label, c]))
-  const missed = new Set(comparison.missedPoints)
+  const matches = herdMapMatches(comparison)
+  const byLabel = new Map(Array.from(matches.values(), pair => [pair.label, pair] as const))
+  const separation = (pair?: { minDistanceMm: number, maxDistanceMm: number }) =>
+    pair ? ' / ' + pair.minDistanceMm + ' to ' + pair.maxDistanceMm + ' mm' : ''
   const count = (n: number, unit: string) => n + ' ' + unit + (n === 1 ? '' : 's')
   const summary = scores ? scores.matched + ' matched   /   ' + count(scores.missed, 'mark') + ' only   /   ' + scores.falsePositives + ' heat only'
     : 'Scores withheld   /   ' + comparison.status.replaceAll('-', ' ')
@@ -52,18 +54,20 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
   for (const group of report.groups) {
     const cx = x + (group.eastMm - westMm) * scale / cellMm
     const cy = y + (northMm - group.northMm) * scale / cellMm
-    const result = scores ? matches.get(group.label)!.result : 'unscored'
+    const pair = byLabel.get(group.label)
+    const result = !scores ? 'unscored' : pair ? 'matched' : 'false-positive'
     const color = result === 'matched' ? '#6fffe0' : result === 'false-positive' ? '#ff6374' : '#ffffff'
     const ring = `cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke-dasharray="${scores ? 'none' : '5 4'}"`
-    parts.push(`<g data-thermal="${group.label}" data-result="${result}"><title>Thermal group ${group.label} / ${group.reason ?? result}</title>`,
+    parts.push(`<g data-thermal="${group.label}" data-result="${result}"><title>Thermal group ${group.label} / ${group.reason ?? result}${separation(pair)}</title>`,
       `<circle ${ring} stroke="#102324" stroke-width="6"/><circle ${ring} stroke="${color}" stroke-width="3"/></g>`)
   }
   for (const [i, mark] of view.marks.entries()) {
     const cx = x + (mark.x + 0.5) * w / view.width, cy = y + (mark.y + 0.5) * h / view.height
     const id = 'mark-' + (i + 1)
-    const result = !scores ? 'unscored' : missed.has(id) ? 'missed' : 'matched'
+    const pair = matches.get(id)
+    const result = !scores ? 'unscored' : pair ? 'matched' : 'missed'
     const cross = `M${cx - 7} ${cy}h14M${cx} ${cy - 7}v14`
-    parts.push(`<g data-mark="${id}" data-result="${result}"><title>${id} / ${result}</title>`,
+    parts.push(`<g data-mark="${id}" data-result="${result}"><title>${id} / ${result}${separation(pair)}</title>`,
       `<path d="${cross}" stroke="#102324" stroke-width="6"/><path d="${cross}" stroke="${result === 'missed' ? '#ffe566' : '#ffffff'}" stroke-width="3"/></g>`)
   }
   parts.push(text(40, 728, scores ? 'Teal ring with cross   /   Match' : 'Dashed ring   /   Thermal group'),
@@ -72,6 +76,7 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
     text(40, 763, count(report.unseenCells, 'unseen cell') + ' in grey   /   ' + count(report.uncertainCells, 'uncertain cell') + ' in amber   /   ' + cellMm / 1000 + ' m cells'),
     text(40, 803, 'Rings show heat centroids. Check the original images and inspection cells before a field visit.', 17),
     text(40, 835, 'Markers may overlap. Counts cannot establish animal identity, absence or health.', 17),
+    text(40, 862, 'Bound ' + comparison.boundMm + ' mm   /   Tolerance ' + comparison.toleranceMm + ' mm   /   Centroid to observer mark', 16),
     '</svg>')
   return parts.join('\n') + '\n'
 }

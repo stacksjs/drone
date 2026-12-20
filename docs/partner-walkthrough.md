@@ -93,6 +93,14 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+Optional registered photo review, after recording the first answer.
+Use the separate complete patrol. Show the five-mark comparison and
+ask whether equal totals mean the same locations agree. Show the
+six-mark comparison. Why have the colours disappeared? What would
+you check before relying on either map?
+
+Second answer _____________________________________________________
+
 ## Fences
 
 Which section would you inspect first? Mark the start and end in metres.
@@ -152,6 +160,10 @@ Follow-up _________________________________________________________
   grower decides when to harvest.
 - Two possible sightings leave the herd count unknown. Check the warm
   areas and walk the 18 unseen cells. Heat sources can overlap.
+  In the separate complete patrol, four of five locations agree. Inspect
+  the southwest mark and southeast heat source. A sixth mark near the
+  first creates a competing pair. Both maps withhold the location
+  verdicts. Review the original observation before drawing conclusions.
 - Inspect metres 3 to 5 of the first fence section for possible damage.
   Each blue bar fits one simulated opening. The strip below shows the
   camera result at those same distances. Only 50 mm of the second 100 mm

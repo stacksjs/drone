@@ -348,6 +348,30 @@ try {
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout).comparison.scores, { matched: 4, missed: 1, falsePositives: 1, precision: 0.8, recall: 0.8 })
     const saved = JSON.parse(readFileSync(path, 'utf8')).marks as { x: number, y: number }[]
+    const locations = JSON.parse(readFileSync(join(herdRoot, 'checked/reference.geojson'), 'utf8')).features
+    for (const { properties } of locations.slice(0, 4)) {
+      assert.equal(properties.status, 'matched')
+      assert(properties.minDistanceMm <= properties.distanceMm && properties.distanceMm <= properties.maxDistanceMm)
+      assert(properties.maxDistanceMm <= properties.toleranceMm)
+    }
+    assert.equal(locations[4].properties.status, 'missed')
+    assert.equal(locations[4].properties.distanceMm, null)
+    const contested = join(herdRoot, 'contested.json')
+    const returned = JSON.parse(readFileSync(path, 'utf8'))
+    returned.marks.push({ x: saved[0]!.x + 3, y: saved[0]!.y })
+    writeFileSync(contested, JSON.stringify(returned))
+    const disputed = join(herdRoot, 'disputed')
+    const attempt = spawnSync('./buddy', [...args, disputed, ...view, '--reference', contested], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(attempt.status, 2, attempt.stderr)
+    assert.equal(JSON.parse(attempt.stdout).comparison.status, 'ambiguous')
+    const withheld = JSON.parse(readFileSync(join(disputed, 'reference.geojson'), 'utf8')).features
+    assert.equal(withheld.length, 6)
+    for (const { properties } of withheld) {
+      assert.equal(properties.status, 'unscored')
+      assert.equal(properties.label, null)
+      assert.equal(properties.distanceMm, null)
+    }
+    assert.doesNotMatch(readFileSync(join(disputed, 'comparison.svg'), 'utf8'), /data-result="(matched|missed|false-positive)"/)
     const missed = saved[4]!
     assert(Math.hypot(missed.x - 80, missed.y - 320) <= 3)
     for (const file of ['comparison.svg', 'occluded.svg']) {

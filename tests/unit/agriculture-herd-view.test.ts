@@ -29,6 +29,16 @@ test('blind view binds exactly one north-up image and exports reference pixel ce
     expect(herdDigest(manifest)).toBe(audit.manifestSha256)
     for (const entry of JSON.parse(manifest.toString()).files) expect(herdDigest(await get(entry.path))).toBe(entry.sha256)
     const svg = (await get('comparison.svg')).toString()
+    const map = JSON.parse((await get('reference.geojson')).toString())
+    expect(map.features[0].properties).toMatchObject({
+      comparisonStatus: 'compared', status: 'matched', label: 1, boundMm: 168, toleranceMm: 750,
+      distanceMm: Math.hypot(38, 12), minDistanceMm: 0, maxDistanceMm: 208,
+      referenceSha256: herdDigest(await get('reference.json')),
+    })
+    expect(map.features[4].properties).toMatchObject({ status: 'missed', label: null, distanceMm: null, minDistanceMm: null, maxDistanceMm: null })
+    expect(svg).toContain('mark-1 / matched / 0 to 208 mm')
+    expect(svg).toContain('Thermal group 3 / matched / 0 to 232 mm')
+    expect(svg).toContain('Bound 168 mm')
     expect(svg).toContain('4 matched   /   1 mark only   /   1 heat only')
     expect(svg).toContain('data-thermal="5" data-result="false-positive"')
     expect(svg).toContain('data-mark="mark-5" data-result="missed"')
@@ -91,6 +101,30 @@ test('masked thermal support stays visible and unscored on the synthetic registe
     const blind = join(root, 'issued')
     await writeHerdReview(blind, block, patrol, now, undefined, undefined, path)
     expect(await readdir(blind)).not.toContain('comparison.svg')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('competing marks withhold all location verdicts from both maps while preserving the private checks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'herd-competition-'))
+  try {
+    const input = JSON.parse(marked)
+    input.marks.push({ x: 151, y: 120 })
+    const folder = join(root, 'review')
+    const audit = await writeHerdReview(folder, block, patrol, now, undefined, JSON.stringify(input), path)
+    expect(audit.comparison).toMatchObject({ status: 'ambiguous', scores: null })
+    const read = (name: string) => readFile(join(folder, name), 'utf8')
+    const { comparison } = JSON.parse(await read('report.json'))
+    expect(comparison.checks[0].result).toBe('ambiguous')
+    expect(comparison.checks[1].result).toBe('matched')
+    expect(comparison.missedPoints).toEqual(['mark-5'])
+    const { features } = JSON.parse(await read('reference.geojson'))
+    expect(features).toHaveLength(6)
+    for (const { properties } of features)
+      expect(properties).toMatchObject({ comparisonStatus: 'ambiguous', status: 'unscored', label: null, distanceMm: null, minDistanceMm: null, maxDistanceMm: null })
+    const svg = await read('comparison.svg')
+    expect(svg).toContain('Scores withheld   /   ambiguous')
+    expect(svg).not.toMatch(/data-result="(missed|matched|false-positive)"| to \d+ mm/)
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

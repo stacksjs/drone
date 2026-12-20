@@ -16,7 +16,7 @@ import { rootWalk } from './root-export'
 export const practiceDigest = '51b9b3202e20b9ccaf4c7c8cea9d25c1677669fbb7243165c17dd5e05c2b91db'
 const hash = (input: string | Uint8Array) => createHash('sha256').update(input).digest('hex')
 
-const reviewDigest = 'f85a58f04c60da849db6094816bce524df192ec6e78941dad32925a2bd49c226'
+const reviewDigest = '3817f24c356f68f9beb41c97f8633ee52aa400c217cdbd3cb691871375a8c9e7'
 
 async function reviewInputs(scratch: string, input: (file: string) => Promise<string>) {
   const entries: CompletedArtifactEntry[] = []
