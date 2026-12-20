@@ -1,4 +1,4 @@
-import type { InertialEkf, InertialEkfState, InertialGnssSample, InertialHeadingSample, InertialImuSample, InertialUpdateResult } from './inertial-ekf'
+import type { InertialEkf, InertialEkfState, InertialGnssSample, InertialHeadingSample, InertialImuSample, InertialUpdateResult, InertialVisualVelocitySample } from './inertial-ekf'
 
 /**
  * Delayed and out-of-sequence measurement fusion for the inertial EKF by bounded reprocessing.
@@ -18,6 +18,7 @@ export const delayedFusionModel = {
 type Measurement =
   | { kind: 'gnss', sample: InertialGnssSample, capturedAtUs: number, sequence: number }
   | { kind: 'heading', sample: InertialHeadingSample, capturedAtUs: number, sequence: number }
+  | { kind: 'visual-velocity', sample: InertialVisualVelocitySample, capturedAtUs: number, sequence: number }
 
 interface Entry {
   atUs: number
@@ -41,7 +42,8 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
   let sequence = 0, replayedTotal = 0, invalid = false
 
   function apply(measurement: Measurement): InertialUpdateResult {
-    return measurement.kind === 'gnss' ? ekf.correctGnss(measurement.sample) : ekf.correctHeading(measurement.sample)
+    if (measurement.kind === 'gnss') return ekf.correctGnss(measurement.sample)
+    return measurement.kind === 'heading' ? ekf.correctHeading(measurement.sample) : ekf.correctVisualVelocity(measurement.sample)
   }
 
   function imu(sample: InertialImuSample) {
@@ -97,6 +99,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     imu,
     gnss: (sample: InertialGnssSample, capturedAtUs: number) => fuse({ kind: 'gnss', sample: structuredClone(sample), capturedAtUs, sequence: ++sequence }, 6),
     heading: (sample: InertialHeadingSample, capturedAtUs: number) => fuse({ kind: 'heading', sample: { ...sample }, capturedAtUs, sequence: ++sequence }, 1),
+    visualVelocity: (sample: InertialVisualVelocitySample, capturedAtUs: number) => fuse({ kind: 'visual-velocity', sample: structuredClone(sample), capturedAtUs, sequence: ++sequence }, 3),
     status: () => ({
       model: delayedFusionModel.version,
       valid: !invalid && ekf.snapshot().valid,
