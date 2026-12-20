@@ -14,6 +14,11 @@ import { buildVirt } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
+// Keep the one-tick differences exact even beyond Number.MAX_SAFE_INTEGER.
+const highBit = 1n << 63n
+const lastTick = (1n << 64n) - 1n
+const maxHz = (1n << 32n) - 1n
+
 // Link, state, current tick, frequency, three receipt ticks, percent, expected word.
 const cases = [
   [1, 2, 2000, 1000, 1000, 1000, 1000, 0, 0x01020000],
@@ -31,12 +36,24 @@ const cases = [
   [1, 0, 10, 1000, 1, 2, 3, 54, 0],
   [1, 7, 10, 1000, 1, 2, 3, 54, 0],
   [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
+  // Cross the signed boundary at exactly one second and one tick past.
+  [1, 2, highBit, 1000, highBit - 1000n, highBit, highBit, 54, 0x01020036],
+  [1, 2, highBit, 1000, highBit - 1001n, highBit, highBit, 54, 0x010201FF],
+  [1, 2, highBit - 1n, 1000, highBit - 1n, highBit, highBit - 1n, 54, 0x010202FF],
+  // A future receipt across wrap and a very old receipt must both fail.
+  [1, 2, 1, 1000, 1, 1, lastTick, 54, 0x010204FF],
+  [1, 2, lastTick, maxHz, 1, 1, 1, 54, 0x010207FF],
+  [1, 2, lastTick, maxHz, lastTick, lastTick, lastTick - maxHz, 54, 0x01020036],
+  [1, 2, lastTick, maxHz, lastTick, lastTick, lastTick - maxHz - 1n, 54, 0x010204FF],
+  [1, 2, 10, 1000, 1, 2, 3, highBit + 54n, 0x010202FF],
+  [highBit + 1n, 2, 10, 1000, 1, 2, 3, 54, 0],
 ] as const
 
 async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps', hz: number) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
+    assert(cases.length <= 24, 'Native monitor fixture capacity')
     const input = join(work, 'arguments')
     const data = Buffer.alloc(8 + cases.length * 64)
     data.writeBigUInt64LE(BigInt(cases.length))
@@ -180,7 +197,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   try {
     if (mode === 'abi') {
       await wait('observer ABI', () => field(0) === cases.length)
-      cases.forEach((row, i) => assert.equal(field(8 + i * 8), row[8], 'Observer case ' + i))
+      cases.forEach((row, i) => assert.equal(memory.readBigUInt64LE(8 + i * 8), BigInt(row[8]), 'Observer case ' + i))
       console.log('PASS native observer ABI', cases.length)
       return
     }

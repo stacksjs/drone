@@ -339,15 +339,25 @@ about 205 kbit/s on average on a physical UART, beyond 115200 baud.
 The virtual pipe does not enforce that wire budget. Measure the actual
 controller stream and transport independently, including USB behavior.
 
-A separate boot tests the native Home monitor with 15 sets of scalar
+A separate boot tests the native Home monitor with 24 sets of scalar
 arguments. These include unknown links, invalid clocks, future receipts,
-the exact one-second limit and a valid empty battery. During receiver tests
+the exact one-second limit and a valid empty battery. The host writes
+full unsigned 64-bit arguments and compares all 64 result bits. With
+the current tick at 2^63 and a 1 kHz clock, the monitor must accept a
+heartbeat 1,000 ticks old and reject one 1,001 ticks old. At the final
+unsigned tick it repeats that boundary for position at 4,294,967,295 Hz.
+A receipt from the previous counter cycle that appears to be in the
+future stays unavailable. High bits cannot alias a supported link or
+valid battery percentage. These are injected inputs to the monitor.
+They do not measure counter rollover or upstream delay on a real Pi.
+
+During receiver tests
 the harness compares the monitor word at offset 200 with the receiver state,
 freshness mask and battery percentage. See the [v1 interface](https://github.com/home-lang/home-os/blob/b4dd368493188338a0fd589223d90897873da3f8/docs/RASPBERRY_PI_5.md#separate-receive-only-emulator-test).
 This linked code runs at kernel privilege. It cannot verify GPS quality or
 establish flight readiness.
 
-The default check requires twelve receiver boots and one observer boot
+The default check requires fourteen receiver boots and one observer boot
 with zero bytes transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and integration with a native Pi application.
