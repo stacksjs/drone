@@ -1250,14 +1250,28 @@ bun scripts/export-farm-demo.ts Moisture.html --moisture
 3. Download `independent.csv` after recording samples and before closing
    the tab. To resume, select the matching plan and the latest download
    together. Restore the original filename if a browser added a suffix.
-   The measurements file binds the plan, not the cutoff. Re-enter the
+   The measurements file binds the plan alone. Re-enter the
    agreed time. A removed sample stays in any earlier download.
 4. Keep the download sealed until the original grower review is frozen.
    The operator supplies it to `farming:harvest --independent` with the
    original inputs. Only this comparison can check for reused original
    IDs and sites. Never relabel the original samples as independent.
 
-For a synthetic rehearsal use [the plan](../examples/harvest/plan.csv)
+For a separate synthetic rehearsal, prepare only the sampler materials.
+The ordinary five-task kit already contains operator answers and must
+stay on a different device during this exercise.
+
+```sh
+./buddy farming:practice examples Sampler --moisture
+```
+
+Give the sampler the new `Sampler` directory and the `Moisture.html` page exported above. The
+directory contains only a plan, a fictional practice card and a manifest.
+Confirm the command receipt reads `grower-moisture-v1` with two files.
+The installed staff executable accepts the same command with `./drone`
+in place of `./buddy`. Keep the operator's review on a different screen.
+
+The exercise uses [the plan](../examples/harvest/plan.csv)
 with cutoff `2026-09-02T11:00:00Z`. In plot-01 record `i1` at
 `2026-09-02T09:30:00Z`, easting 500030 m, northing 4100010 m, position
 error 0.5 m, moisture 72% and error 0.5 percentage points. Save and
@@ -1268,8 +1282,9 @@ Plot 04 stays unchecked. Counts alone cannot establish harvest readiness.
 ### Review a visit on a phone
 
 Open **Harvest review** from **Field observations** on the Stacks
-frontend over HTTPS or localhost. Use a trusted device and browser.
-The standalone companion package does not serve this page.
+frontend or open `/harvest` in the [packaged farm workspace](farm-companion.md#open-the-farm-workspace).
+Use a trusted device and browser over HTTPS or localhost. Keep the
+original files on the operator device.
 
 1. Enter the original assessment time in UTC, including seconds and
    the final `Z`. For either synthetic example use `2026-09-02T11:00:00Z`.

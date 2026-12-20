@@ -115,8 +115,15 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: moistureRoot })
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     const cutoff = '2026-09-02T11:00:00Z'
-    const plan = readFileSync('examples/harvest/plan.csv', 'utf8')
-    const expected = readFileSync('examples/harvest/independent.csv', 'utf8')
+    const kit = join(practiceRoot, 'sampler')
+    const issued = spawnSync('./buddy', ['farming:practice', 'examples', kit, '--moisture'], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(issued.status, 0, issued.stderr)
+    assert.equal(JSON.parse(issued.stdout).profile, 'grower-moisture-v1')
+    const plan = readFileSync(join(kit, 'plan.csv'), 'utf8')
+    const card = readFileSync(join(kit, 'practice-card.txt'), 'utf8')
+    assert(card.includes(cutoff))
+    const readings = card.split('\n').filter(line => /^i[0-9]+ /.test(line))
+    assert.equal(readings.length, 6)
     const file = join(moistureRoot, 'independent.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
     async function openWalk(saved = '') {
@@ -133,12 +140,10 @@ try {
     }
     await openWalk()
     await waitForText('[data-moisture-progress]', '0 recorded')
-    for (const [i, line] of expected.trimEnd().split('\n').slice(2).entries()) {
-      const [sample, zone, east, north, radius, utc, , moisture, error] = line.split(',')
-      for (const [name, value] of Object.entries({
-        sample, zone, east: Number(east) / 1000, north: Number(north) / 1000, radius: Number(radius) / 1000,
-        utc, moisture: Number(moisture) / 100, error: Number(error) / 100,
-      })) await setField('#moisture-' + name, String(value))
+    for (const [i, line] of readings.entries()) {
+      const [sample, zone, east, north, radius, utc, moisture, error] = line.split(' | ')
+      for (const [name, value] of Object.entries({ sample, zone, east, north, radius, utc, moisture, error }))
+        await setField('#moisture-' + name, String(value))
       if (!i) {
         await waitForText('[data-moisture-bounds]', '500000 to 500050')
         await setField('#moisture-east', '500000.5')
@@ -161,7 +166,7 @@ try {
     await waitForText('[data-moisture-progress]', '3 of 4 zones')
     await checkPage()
     await saveDownload(file, 'Download independent samples')
-    assert.equal(readFileSync(file, 'utf8'), expected)
+    assert.equal(readFileSync(file, 'utf8'), readFileSync('examples/harvest/independent.csv', 'utf8'))
     const result = spawnSync('./buddy', ['farming:harvest', 'examples/harvest/plan.csv', 'examples/harvest/samples.csv', cutoff,
       '--review', 'examples/harvest/review.csv', '--independent', file], { encoding: 'utf8', timeout: 30000 })
     assert.equal(result.status, 2, result.stderr)

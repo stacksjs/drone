@@ -113,6 +113,10 @@ try {
   assert.equal(readyKit.files, 20)
   assert.equal(readyKit.profile, 'grower-review-v2')
   assert.deepEqual(readyKit, run(true, 'farming:practice', resolve('examples'), join(root, 'ready-compiled'), '--review'))
+  const sampler = run(false, 'farming:practice', resolve('examples'), join(root, 'sampler-source'), '--moisture')
+  assert.equal(sampler.profile, 'grower-moisture-v1')
+  assert.equal(sampler.files, 2)
+  assert.deepEqual(sampler, run(true, 'farming:practice', resolve('examples'), join(root, 'sampler-compiled'), '--moisture'))
   const walkthrough = join(root, 'walkthrough.json')
   writeFileSync(walkthrough, JSON.stringify({
     profile: 'grower-walkthrough-v1', revision: 'a'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'not-asked',

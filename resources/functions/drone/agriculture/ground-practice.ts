@@ -9,6 +9,7 @@ import { readMissionFile } from '../missions/files'
 import { writeFenceReview } from './fence-export'
 import { groundWalk, serializeGround } from './ground-client'
 import { groundProfile, reviewProfile } from './grower-trial'
+import { harvestReadings } from './harvest'
 import { writeHerdReview } from './herd-export'
 import { scoutRegisteredMaps } from './pests-export'
 import { rootWalk } from './root-export'
@@ -93,14 +94,48 @@ Water content 18.5%
       }
     }
     const profile = review ? reviewProfile : groundProfile
-    const files = entries.map(({ path, contents }) => ({ path, sha256: hash(contents) }))
-    const manifest = JSON.stringify({ profile, synthetic: true, files }) + '\n'
-    const manifestSha256 = hash(manifest)
-    // Any change to participant material requires reviewing the matching observer checks.
-    if (manifestSha256 !== (review ? reviewDigest : practiceDigest))
-      throw new Error('Unknown ground practice material')
-    await writeCompletedArtifact(directory, entries, manifest)
-    return { profile, synthetic: true, manifestSha256, files: entries.length }
+    return await publishPractice(directory, profile, entries, review ? reviewDigest : practiceDigest)
   }
   finally { await rm(scratch, { recursive: true, force: true }) }
+}
+
+async function publishPractice(directory: string, profile: string, entries: CompletedArtifactEntry[], expected: string) {
+  const files = entries.map(({ path, contents }) => ({ path, sha256: hash(contents) }))
+  const manifest = JSON.stringify({ profile, synthetic: true, files }) + '\n'
+  const manifestSha256 = hash(manifest)
+  // Any change to participant material requires reviewing the matching observer checks.
+  if (manifestSha256 !== expected)
+    throw new Error('Unknown ground practice material')
+  await writeCompletedArtifact(directory, entries, manifest)
+  return { profile, synthetic: true, manifestSha256, files: entries.length }
+}
+
+// Build from two allowlisted inputs only. The ordinary walkthrough includes
+// operator files, so never copy that directory to an independent sampler.
+export async function moisturePractice(examples: string, directory: string) {
+  const read = (name: string) => readMissionFile(join(examples, 'harvest', name), { maxBytes: 4096, preserveBom: true })
+  const plan = await read('plan.csv'), independent = await read('independent.csv')
+  const cutoff = '2026-09-02T11:00:00Z'
+  const { field, standard, samples } = await harvestReadings(plan, cutoff, independent)
+  if (field.source !== 'synthetic') throw new Error('Synthetic moisture practice required')
+  const card = [
+    'Independent harvest moisture walk / Fictional practice only',
+    'Open Moisture walk with plan.csv and cutoff ' + cutoff + '.',
+    'Check ' + field.crs + ' and method ' + standard.method + '. Enter the following samples in order.',
+    '',
+    'ID | Zone | East (m) | North (m) | Position error (m) | UTC | Moisture (%) | Error (percentage points)',
+    ...samples.slice(2).map(row => {
+      const [id, zone, east, north, radius, utc, , value, error] = row.split(',')
+      return [id, zone, Number(east) / 1000, Number(north) / 1000, Number(radius) / 1000, utc,
+        Number(value) / 100, Number(error) / 100].join(' | ')
+    }),
+    '',
+    'After the first sample, download independent.csv. Clear the walk and enter the same cutoff.',
+    'Select plan.csv and your download together to resume. Save after the last sample.',
+    'Return only the latest independent.csv. Which zones still need a visit?',
+    '',
+  ].join('\n')
+  return publishPractice(directory, 'grower-moisture-v1', [
+    { path: 'plan.csv', contents: plan }, { path: 'practice-card.txt', contents: card },
+  ], '3dcbdd939c9a8d121cf34335ed574636f5ed12d437049c840a85cd6a533a0ecd')
 }
