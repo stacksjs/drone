@@ -86,6 +86,20 @@ detector, species distances or permits have exercised the guard.
   opening past the declared holding time leaves the log valid but the sample ineligible for
   analysis.
 
+**Sampler outcomes.** `decideSampleCustody` turns a sampling payload's acknowledgement into one of
+three outcomes:
+
+- **Custody opens** only for a confirmed acknowledgement for the commanded container that reports
+  the container sealed. The collection is bound to the acknowledgement and the recorded mission
+  trace up to it.
+- **Container quarantined** for a missing acknowledgement, an uncertain outcome, an unsealed
+  container or an acknowledgement for another container. It may hold water from an unknown place,
+  so it is neither a sample nor reusable until someone inspects it.
+- **Container unused** for an explicit rejection.
+
+Run through the surface vessel's sampler, the `nominal` scenario opens custody, `sample-uncertain`
+quarantines on its uncertain outcome and `sample-loss` quarantines on the missing acknowledgement.
+
 The keys and signatures are software only. They show the chain can be checked, not that a real
 person held a real key or that a real container was sealed.
 
