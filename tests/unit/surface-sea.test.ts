@@ -89,3 +89,16 @@ test('the mission workspace runs sea scenarios and reports skipped tilted pings'
   expect(runMissionWorkspace('surface', 'nominal').survey).not.toHaveProperty('skippedTiltedPings')
   expect(runMissionWorkspace('surface', 'beam-sea').fault).toBe('surface-attitude-envelope')
 }, 240000)
+
+test('declared estimated heave removes most of the chop depth error and widens vertical uncertainty', () => {
+  const run = runVehicleSimulation(createSurfaceProfile('waves'), { scenario: 'waves', seconds: 120 })
+  const budget = { positionSigmaM: 0.05, timeSigmaMs: 2, attitudeSigmaRad: 0.001 }
+  const error = (survey: ReturnType<typeof reduceSurfaceSurvey>) => Math.max(...survey.soundings.map(s => Math.abs(s.depthBelowDatumM - (5 + 0.02 * s.positionM[0] + 0.01 * s.positionM[1]))))
+  const raw = reduceSurfaceSurvey(run.path, budget, { tiltedPings: 'skip' })
+  const compensated = reduceSurfaceSurvey(run.path, budget, { tiltedPings: 'skip', heave: { source: 'estimated-position', sigmaM: 0.02 } })
+  expect(error(raw)).toBeGreaterThan(0.05)
+  expect(error(compensated)).toBeLessThan(0.2 * error(raw))
+  expect(compensated.soundings[0]!.pose.heave).toEqual({ downM: compensated.soundings[0]!.pose.positionM[2], sigmaM: 0.02, source: 'estimated-position' })
+  expect(Math.min(...compensated.soundings.map(s => s.verticalSigmaM))).toBeGreaterThanOrEqual(0.02)
+  expect(() => reduceSurfaceSurvey(run.path, budget, { tiltedPings: 'skip', heave: { source: 'estimated-position', sigmaM: -1 } })).toThrow('Invalid heave compensation')
+}, 120000)
