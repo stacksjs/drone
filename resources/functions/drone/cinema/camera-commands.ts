@@ -1,0 +1,139 @@
+/**
+ * Camera command acknowledgements, clock mapping and SMPTE timecode for a payload camera.
+ *
+ * Commands carry a sequence number. A command not acknowledged within `ackDeadlineMs` is resent
+ * with the same sequence, so the camera can execute it once and answer every copy with that one
+ * result. After `maxAttempts` the command is `unconfirmed`, not failed: an earlier copy may have
+ * run with only its acknowledgement lost, so the shot must not assume either outcome. Every
+ * acknowledgement carries the camera's own clock. Each round trip bounds the camera clock offset to
+ * within half its duration, so the clock map is fitted on the fastest round trips (offset, plus
+ * drift by least squares once they span `minimumDriftSpanMs`) and reports a mapped time with the
+ * half round trip of its best sample as uncertainty. Vehicle times are the owned monotonic clock in milliseconds.
+ */
+export const cameraCommandPolicy = Object.freeze({
+  ackDeadlineMs: 150,
+  maxAttempts: 4,
+  /** Round trips kept for the clock map. */
+  clockSamples: 256,
+  /** Fraction of the fastest kept round trips used for the fit. */
+  clockFastFraction: 0.25,
+  /**
+   * Fit drift only when the fast samples span this long. Over a shorter span round-trip jitter
+   * swamps the drift, and an offset alone maps better.
+   */
+  minimumDriftSpanMs: 60000,
+})
+export type CameraCommandPolicy = typeof cameraCommandPolicy
+
+/** `time-sync` does nothing at the camera; its acknowledgement only feeds the clock map. */
+export type CameraCommandKind = 'start-recording' | 'stop-recording' | 'trigger-still' | 'time-sync'
+
+export interface CameraCommandRecord {
+  sequence: number
+  kind: CameraCommandKind
+  issuedAtMs: number
+  attempts: number[]
+  state: 'pending' | 'acknowledged' | 'unconfirmed'
+  acknowledgedAtMs: number | null
+  /** The camera clock and, for captures, the capture timecode the acknowledgement reported. */
+  cameraClockUs: number | null
+  captureTimecode: string | null
+  roundTripMs: number | null
+}
+
+export interface CameraAcknowledgement { sequence: number, cameraClockUs: number, captureTimecode?: string }
+
+export function createCameraCommandLink(policy: CameraCommandPolicy = cameraCommandPolicy) {
+  const records = new Map<number, CameraCommandRecord>()
+  const clock: { sentAtMs: number, receivedAtMs: number, cameraClockUs: number }[] = []
+  let sequence = 0, lastAtMs = -Infinity
+  const rejected = { unknown: 0, duplicate: 0, late: 0 }
+  const advance = (nowMs: number) => {
+    if (!Number.isFinite(nowMs) || nowMs < lastAtMs) throw new RangeError('Camera link time must not go backwards')
+    lastAtMs = nowMs
+  }
+
+  /** Least-squares camera = a + b * vehicle over the fastest round trips, with their midpoints. */
+  function clockMap() {
+    if (clock.length < 2) return null
+    const fast = [...clock].sort((x, y) => (x.receivedAtMs - x.sentAtMs) - (y.receivedAtMs - y.sentAtMs)).slice(0, Math.max(2, Math.ceil(clock.length * policy.clockFastFraction)))
+    const points = fast.map(s => ({ vehicleMs: (s.sentAtMs + s.receivedAtMs) / 2, cameraMs: s.cameraClockUs / 1000 }))
+    const mx = points.reduce((t, p) => t + p.vehicleMs, 0) / points.length, my = points.reduce((t, p) => t + p.cameraMs, 0) / points.length
+    const sxx = points.reduce((t, p) => t + (p.vehicleMs - mx) ** 2, 0)
+    const spanMs = Math.max(...points.map(p => p.vehicleMs)) - Math.min(...points.map(p => p.vehicleMs))
+    const rate = spanMs >= policy.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
+    return { offsetMs: my - rate * mx, rate, uncertaintyMs: Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2)), samples: fast.length }
+  }
+
+  return {
+    send(kind: CameraCommandKind, nowMs: number): CameraCommandRecord {
+      advance(nowMs)
+      const record: CameraCommandRecord = { sequence: ++sequence, kind, issuedAtMs: nowMs, attempts: [nowMs], state: 'pending', acknowledgedAtMs: null, cameraClockUs: null, captureTimecode: null, roundTripMs: null }
+      records.set(record.sequence, record)
+      return { ...record, attempts: [...record.attempts] }
+    },
+    /** Commands to resend now, each with its original sequence. Commands out of attempts fail. */
+    tick(nowMs: number): CameraCommandRecord[] {
+      advance(nowMs)
+      const resend: CameraCommandRecord[] = []
+      for (const record of records.values()) {
+        if (record.state !== 'pending' || nowMs - record.attempts.at(-1)! < policy.ackDeadlineMs) continue
+        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; continue }
+        record.attempts.push(nowMs)
+        resend.push({ ...record, attempts: [...record.attempts] })
+      }
+      return resend
+    },
+    acknowledge(ack: CameraAcknowledgement, nowMs: number): 'accepted' | 'duplicate' | 'late' | 'unknown' {
+      advance(nowMs)
+      const record = records.get(ack?.sequence)
+      if (!record || !Number.isFinite(ack.cameraClockUs)) { rejected.unknown++; return 'unknown' }
+      if (record.state === 'acknowledged') { rejected.duplicate++; return 'duplicate' }
+      if (record.state === 'unconfirmed') { rejected.late++; return 'late' }
+      // The acknowledgement answers the latest attempt; earlier attempts cannot be told apart.
+      const sentAtMs = record.attempts.at(-1)!
+      Object.assign(record, { state: 'acknowledged', acknowledgedAtMs: nowMs, cameraClockUs: ack.cameraClockUs, captureTimecode: ack.captureTimecode ?? null, roundTripMs: nowMs - sentAtMs })
+      // Only an unambiguous first-attempt round trip bounds the clock offset.
+      if (record.attempts.length === 1) {
+        clock.push({ sentAtMs, receivedAtMs: nowMs, cameraClockUs: ack.cameraClockUs })
+        if (clock.length > policy.clockSamples) clock.shift()
+      }
+      return 'accepted'
+    },
+    /** Vehicle monotonic time of a camera clock reading, with its uncertainty. */
+    vehicleTimeOf(cameraClockUs: number): { vehicleMs: number, uncertaintyMs: number } | null {
+      const map = clockMap()
+      return map ? { vehicleMs: (cameraClockUs / 1000 - map.offsetMs) / map.rate, uncertaintyMs: map.uncertaintyMs } : null
+    },
+    clockMap,
+    records: () => [...records.values()].map(r => ({ ...r, attempts: [...r.attempts] })),
+    rejected: () => ({ ...rejected }),
+  }
+}
+
+export type TimecodeRate = 24 | 25 | 30 | 50 | 60 | '29.97df'
+
+/** SMPTE timecode for a frame count; 29.97 drop-frame skips frames 0 and 1 of each minute but every tenth. */
+export function frameToTimecode(frame: number, rate: TimecodeRate): string {
+  if (!Number.isSafeInteger(frame) || frame < 0) throw new RangeError('Invalid frame count')
+  const pad = (n: number) => String(n).padStart(2, '0')
+  if (rate === '29.97df') {
+    const tens = Math.floor(frame / 17982), rest = frame % 17982
+    const nominal = frame + 18 * tens + (rest < 2 ? 0 : 2 * Math.floor((rest - 2) / 1798))
+    return `${pad(Math.floor(nominal / 108000) % 24)}:${pad(Math.floor(nominal / 1800) % 60)}:${pad(Math.floor(nominal / 30) % 60)};${pad(nominal % 30)}`
+  }
+  return `${pad(Math.floor(frame / (rate * 3600)) % 24)}:${pad(Math.floor(frame / (rate * 60)) % 60)}:${pad(Math.floor(frame / rate) % 60)}:${pad(frame % rate)}`
+}
+
+export function timecodeToFrame(timecode: string, rate: TimecodeRate): number {
+  const match = /^(\d{2}):(\d{2}):(\d{2})([:;])(\d{2})$/.exec(timecode)
+  if (!match || (match[4] === ';') !== (rate === '29.97df')) throw new RangeError('Invalid timecode')
+  const [h, m, s, f] = [match[1], match[2], match[3], match[5]].map(Number) as [number, number, number, number]
+  const nominal = rate === '29.97df' ? 30 : rate
+  if (m > 59 || s > 59 || f >= nominal || (rate === '29.97df' && s === 0 && f < 2 && m % 10 !== 0)) throw new RangeError('Invalid timecode')
+  const minutes = 60 * h + m
+  return (3600 * h + 60 * m + s) * nominal + f - (rate === '29.97df' ? 2 * (minutes - Math.floor(minutes / 10)) : 0)
+}
+
+/** Frames per second as a real number. */
+export const timecodeFps = (rate: TimecodeRate) => (rate === '29.97df' ? 30000 / 1001 : rate)
