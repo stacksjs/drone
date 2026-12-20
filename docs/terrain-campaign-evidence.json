@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "kind": "owned-terrain-campaign-simulation",
+  "terrainContact": "not-modeled-clearance-evaluated-from-truth",
+  "physicalFlightEnabled": false,
+  "runs": [
+    {
+      "scenario": "ridge",
+      "description": "over a 2.5 m ridge and back",
+      "seconds": 120,
+      "completed": true,
+      "legs": [
+        {
+          "waypoint": [
+            5,
+            0
+          ],
+          "arrivedAtMs": 21660,
+          "durationS": 15.66
+        },
+        {
+          "waypoint": [
+            10,
+            0
+          ],
+          "arrivedAtMs": 40920,
+          "durationS": 19.26
+        },
+        {
+          "waypoint": [
+            5,
+            0
+          ],
+          "arrivedAtMs": 56600,
+          "durationS": 15.68
+        },
+        {
+          "waypoint": [
+            0,
+            0
+          ],
+          "arrivedAtMs": 75880,
+          "durationS": 19.28
+        }
+      ],
+      "final": {
+        "state": "navigating",
+        "reason": "observed-braking-constrained-route"
+      },
+      "minClearanceM": 1.5240106287123443,
+      "maxClearanceM": 3.589364715206676,
+      "meanClearanceM": 1.987796881504988,
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "rolling",
+      "description": "a 5 m leg loop over 1.6 m rolling hills",
+      "seconds": 120,
+      "completed": true,
+      "legs": [
+        {
+          "waypoint": [
+            4,
+            3
+          ],
+          "arrivedAtMs": 21340,
+          "durationS": 15.34
+        },
+        {
+          "waypoint": [
+            8,
+            0
+          ],
+          "arrivedAtMs": 34980,
+          "durationS": 13.64
+        },
+        {
+          "waypoint": [
+            4,
+            -3
+          ],
+          "arrivedAtMs": 48840,
+          "durationS": 13.86
+        },
+        {
+          "waypoint": [
+            0,
+            0
+          ],
+          "arrivedAtMs": 62540,
+          "durationS": 13.7
+        }
+      ],
+      "final": {
+        "state": "navigating",
+        "reason": "observed-braking-constrained-route"
+      },
+      "minClearanceM": 1.4933201382572305,
+      "maxClearanceM": 2.019883701501434,
+      "meanClearanceM": 1.7527952321759988,
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "unmapped",
+      "description": "a route leaving the mapped grid",
+      "seconds": 120,
+      "completed": false,
+      "legs": [
+        {
+          "waypoint": [
+            5,
+            0
+          ],
+          "arrivedAtMs": 21660,
+          "durationS": 15.66
+        }
+      ],
+      "final": {
+        "state": "blocked",
+        "reason": "navigation-terrain-unmapped"
+      },
+      "minClearanceM": 1.5240106287123443,
+      "maxClearanceM": 3.589364715206676,
+      "meanClearanceM": 1.7497654429802632,
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        },
+        {
+          "atMs": 21680,
+          "reason": "navigation-terrain-unmapped"
+        }
+      ]
+    },
+    {
+      "scenario": "ceiling",
+      "description": "a hill taller than the fence ceiling allows",
+      "seconds": 120,
+      "completed": false,
+      "legs": [
+        {
+          "waypoint": [
+            5,
+            0
+          ],
+          "arrivedAtMs": 19620,
+          "durationS": 13.62
+        }
+      ],
+      "final": {
+        "state": "blocked",
+        "reason": "navigation-terrain-ceiling"
+      },
+      "minClearanceM": 1.5236419159897643,
+      "maxClearanceM": 1.6695438953576014,
+      "meanClearanceM": 1.6494732896899826,
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        },
+        {
+          "atMs": 19640,
+          "reason": "navigation-terrain-ceiling"
+        }
+      ]
+    }
+  ]
+}
