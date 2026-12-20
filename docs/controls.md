@@ -15,6 +15,7 @@ owned estimator. No ArduPilot/PX4 process, hardware command or external control 
 bun run runtime:cli
 ./storage/runtime-build/cli/drone controls:simulate --scenario step --seconds 20
 bun tests/fixtures/controls/evaluate.ts
+./buddy controls:tune tuning.json --verify
 ```
 
 The command uses `defineCommand()` and shares its implementation between Buddy and the standalone
@@ -469,6 +470,42 @@ reports `excitation-guard-tripped` and makes no recommendation.
 The identification and the plant share the same rigid-body model, so this shows the method and its
 guard, not identification of a real airframe. A physical autotune also needs measured motor
 response, a pilot ready to take over, and the #6 authority gates.
+
+### Recorded manual tuning
+
+```sh
+./buddy controls:tune tuning.json --init --axis roll --to 1.5 --reason "Sharper roll" --operator bench
+./buddy controls:tune tuning.json --verify
+```
+
+`controls/tuning.ts` keeps manual rate gain changes in a SHA-256 chained record. Each proposal
+changes one axis scale and carries a reason and an operator. It is checked before anything is
+recorded:
+
+- **Bounds.** The scale must stay in 0.5..2.5 and change by at most 1.5 times either way.
+- **Margins.** The linear margin model of the changed axis must meet `manualTuningGuard.margins`.
+  At 0 ms of added delay that is 15 degrees of phase, 40 ms of delay margin and a gain margin of 2.5;
+  at 40 ms it is 10 degrees, 20 ms and 1.5. The recorded tuning clears both.
+- **Simulated step.** The whole candidate flies the 12 s step and must settle, end within 0.1 m, stay
+  under 0.36 rad of tilt and never inhibit.
+
+An accepted proposal returns a new record with the entry and its check appended. A refused one returns
+the reasons and the record unchanged; the command then leaves the file alone and exits 1. Accepted
+records are written beside the file and renamed over it. `verifyTuningRecord` replays the chain to its
+scales, and editing a value, reason or check, or dropping an entry, fails the replay. The multirotor
+controller and `simulateMultirotor` take the replayed scales as a per-axis `rateGainScale`.
+
+| Proposal | Result |
+| --- | --- |
+| Recorded tuning, roll 1 | Accepted, final error 0.041 m |
+| Roll 1.5, then roll 2.25 | Accepted |
+| Roll 2.5 | Refused: gain margin 1.40 at 40 ms |
+| Yaw 0.67 | Refused: phase margin 13.0 degrees at 0 ms |
+| Roll 0.5 | Margins pass; refused on the step, 0.68 rad tilt and unsettled |
+
+The roll 0.5 case is why both checks are needed: the rate loop alone has margin, but the outer loops
+lean on a rate loop that soft. The record is model and simulation evidence only; it does not show the
+gains fly an airframe.
 
 ### Rate disturbance observer
 
