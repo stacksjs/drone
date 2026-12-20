@@ -11,6 +11,7 @@ import { createEstimator } from '../estimation/estimator'
 import { quaternionEuler } from '../estimation/frames'
 import { createRigidBody, rotateBodyToNed } from './physics'
 import { createPhysicsSensorFeed } from './sensors'
+import type { PhysicsSensorErrors } from './sensors'
 import type { MultirotorAllocationProfile } from './controller'
 import { createSimulatedMultirotorController } from './controller'
 import { multirotorModel } from './model'
@@ -32,7 +33,8 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     if (!controlScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 2 || seconds > 60 || ![2, 4].includes(stepMs)) throw new RangeError('Invalid control scenario, duration (2..60 s) or physics step')
     const authority = options.authorityScenario === undefined ? null : createAuthorityHarness(options.authorityScenario)
     const loadedBody = cargo ? createRigidBody({ carriedPointLoad: { id: 'cargo-point-100g', massKg: 0.1, forwardM: cargo === 'centered-carried' ? 0 : 0.08 } }) : null
-    const body = loadedBody ?? createRigidBody(), feed = createPhysicsSensorFeed(delay)
+    const sensorErrors = cargo ? undefined : (options as MultirotorSimulationOptions).sensorErrors
+    const body = loadedBody ?? createRigidBody(), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
@@ -132,7 +134,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -166,6 +168,8 @@ interface MultirotorSimulationOptions {
   targetYawRad?: number
   /** Declared position reference. Omitted or `step` means the recorded step target at 2 s. */
   targetProfile?: 'step' | 'jerk-limited-v1'
+  /** Declared seeded sensor bias, noise and jitter. Omitted means the recorded error-free feed. */
+  sensorErrors?: PhysicsSensorErrors
 }
 
 /** Only an actual own data member opts into the fixed cargo fixture. */
