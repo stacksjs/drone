@@ -20,7 +20,7 @@ transport mode are captured at construction and cannot be promoted by mutating c
 They reject the other firmware's heartbeat and currently support only the quadcopter vehicle type.
 
 On Linux, `./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER` opens a
-stable tty for receive-only telemetry. It uses the same firmware selection and telemetry
+[verified tty](raspberry-pi.md#check-the-controller-before-opening-the-port) for receive-only telemetry. It uses the same firmware selection and telemetry
 projection as loopback UDP. Before an accepted matching heartbeat, it ignores battery and
 position packets. It rejects repeated or backwards upstream position epochs, allows 32-bit boot
 time wrap, and keeps physical position health unqualified. The receiver supports both profiles

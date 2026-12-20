@@ -11,7 +11,7 @@ export default defineCommand({
   description: 'Watch receive-only MAVLink telemetry over Linux serial or loopback UDP',
   options: {
     '--port <port>': 'Loopback UDP port, defaults to 14551 (0 asks the OS to select a port)',
-    '--serial <device>': 'Linux serial device under /dev, preferably a stable /dev/serial/by-id path',
+    '--serial <device>': 'Verified Linux device under /dev. Identical controllers can share a by-id name',
     '--summary': 'Output serial session markers and accepted rates without positions or device identity',
     '--baud <rate>': 'Serial baud rate, defaults to 115200',
   },

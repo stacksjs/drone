@@ -436,8 +436,9 @@ physical flight commands.
 
 5. Keep the X500 kit's supplied PX4 firmware for the initial telemetry check, or use the
    matching ArduCopter profile if the Pixhawk already runs ArduCopter. Connect the autopilot
-   to the Pi over USB using the exact connector on your board, then identify its
-   stable `/dev/serial/by-id/...` device. Grant the service account the OS's serial-device permissions.
+   to the Pi over USB using the exact connector on your board, then
+   [verify the controller and port](#check-the-controller-before-opening-the-port).
+   Grant the service account the OS's serial-device permissions.
 6. Open the controller directly with the Pi's Linux serial receiver. Close other programs using
    that tty first. The receiver uses the OS's `/usr/bin/stty` to configure the port.
 
@@ -445,7 +446,7 @@ physical flight commands.
    ./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER
    ```
 
-   Replace the device path with the actual USB identity. The default serial settings are
+   Replace the example with the verified device path. The default serial settings are
    115200 baud, 8 data bits, no parity, one stop bit and no flow control. Select `--baud`
    to match a rate required by the endpoint. The receiver uses a read-only descriptor and sends no
    MAVLink bytes. It prints JSON once per second and reports the oldest component receipt time, or
@@ -463,6 +464,39 @@ physical flight commands.
 8. After bench operation works, design and inspect the fused regulated Pi power harness and mechanical
    mounting. Measure loaded voltage, current, thermal behavior and centre of gravity. Check the Pi's
    undervoltage/throttling diagnostics under CPU and camera load before considering flight.
+
+### Check the controller before opening the port
+
+Keep propellers removed. On the two [checked PX4 releases](hardware.md#compare-the-6c-and-6x-packages)
+the application USB serial string is `0`. Two boards of the same model can
+produce the same [Linux by-id name](https://github.com/systemd/systemd/blob/v257/rules.d/60-serial.rules#L10-L24).
+The usual MAVLink IDs 1/1 can also match. A by-path link identifies a port
+and can follow a different aircraft plugged into it.
+
+1. Label the aircraft and trace its cable to the Pi. With the controller
+   disconnected, record the existing tty devices privately. Repeat after
+   attaching just that controller and waiting for application startup.
+
+   ```sh
+   udevadm settle
+   ls -l /sys/class/tty/ttyACM* /sys/class/tty/ttyUSB*
+   ```
+
+   Unmatched patterns can report no such file. Inspect the one new tty,
+   replacing `ttyACM0` below with its actual name.
+
+   ```sh
+   udevadm info --query=property --name=/dev/ttyACM0
+   ```
+
+2. Compare the model, serial, location and device links with the labeled
+   installation. Verify the selected link resolves to that tty. Unplug it
+   and confirm the tty and link disappear. Reconnect and repeat the check.
+   A bootloader can enumerate differently from the running application.
+3. If the link changes targets, another controller shares the name, or the
+   physical association is unclear, stop. Keep one verified controller per
+   bench session. Repeat the identification after any disconnect or swap.
+   Never automatically resume a prior aircraft session from a matching path.
 
 ## Measure the receive-only serial link
 

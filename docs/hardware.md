@@ -194,6 +194,16 @@ together and run `bun scripts/qualify-farm-px4.ts /path/to/packages`.
 The [offline check](../scripts/qualify-farm-px4.ts) verifies pinned SHA-256 hashes before
 unpacking, board IDs, image limits, airframe markers and parameter defaults. Both contain
 4015 (Holybro S500) and 4019 (Holybro X500 V2). Confirm the exact frame revision before use.
+
+The verifier follows the USB string descriptor branches in both pinned
+application images. The 6C reports `3185:0038` and the 6X `3185:0035`.
+Both select the same literal serial string `0`. The NuttX
+[descriptor code](https://github.com/PX4/NuttX/blob/3cc0c49601597d4a0c4df43b134b0dbc633dd04c/drivers/usbdev/cdcacm_desc.c#L150-L156)
+can use a board callback or the [fixed value](https://github.com/PX4/NuttX/blob/3cc0c49601597d4a0c4df43b134b0dbc633dd04c/include/nuttx/usb/cdcacm.h#L223-L224).
+These package results cover neither bootloaders nor the firmware delivered
+on a particular board. [Verify the physical association](raspberry-pi.md#check-the-controller-before-opening-the-port)
+before attributing telemetry to an aircraft.
+
 The [6X target](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6x/firmware.prototype)
 is board 53. Its image uses 1,948,136 bytes, leaving 17,944 bytes. Recheck any custom build.
 

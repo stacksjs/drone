@@ -12,6 +12,34 @@ const targets = [
   ['v6x', 53, '5ceed73f42ec423e9b178e9518a0aa0b5553e7538b52cd6a217ce2bced788ea8'],
 ] as const
 
+// Only for these digest-pinned Thumb images. Follow the CDC ACM string
+// descriptor switch so an unrelated "0" in the image cannot pass this check.
+function applicationUsb(image: Buffer, board: number, target: string) {
+  const descriptor = Buffer.from([18, 1, 0, 2, 2, 0, 0, 64, 0x85, 0x31, board, 0, 1, 1, 1, 2, 3, 1])
+  assert(image.includes(descriptor))
+  const dispatch = Buffer.from('04282bd8dfe800f01503211d1f00', 'hex')
+  const start = image.indexOf(dispatch)
+  assert(start >= 0 && start === image.lastIndexOf(dispatch))
+  const table = start + 8 // TBB [pc, r0] for string indices 0 through 4
+  function readString(index: number) {
+    const instruction = table + 2 * image[table + index]!
+    assert.equal(image[instruction + 1], 0x4D) // LDR r5, [pc, #imm8 * 4]
+    const literal = ((instruction + 4) & ~3) + 4 * image[instruction]!
+    const offset = image.readUInt32LE(literal) - 0x08020000
+    assert(offset >= 0 && offset < image.length)
+    const end = image.indexOf(0, offset)
+    assert(end > offset)
+    return image.toString('utf8', offset, end)
+  }
+  const vendor = readString(descriptor[14]!)
+  const product = readString(descriptor[15]!)
+  const serial = readString(descriptor[16]!)
+  assert.equal(vendor, 'Auterion')
+  assert.equal(product, target === 'v6c' ? 'PX4 FMU v6C.x' : 'PX4 FMU v6X.x')
+  assert.equal(serial, '0')
+  return { vendor, product, serial, uniquePerBoard: false }
+}
+
 const reports = []
 for (const [target, board, digest] of targets) {
   const filename = `px4_fmu-${target}_default.px4`
@@ -52,7 +80,7 @@ for (const [target, board, digest] of targets) {
   for (const name of ['RC_CRSF_PRT_CFG', 'RC_CRSF_TEL_EN'])
     assert.equal(parameters.get(name), dedicatedCrsf ? '0' : undefined, name)
 
-  reports.push({ filename, digest, board, imageBytes: image.length, remainingBytes, profiles, defaults, dedicatedCrsf })
+  reports.push({ filename, digest, board, imageBytes: image.length, remainingBytes, profiles, defaults, dedicatedCrsf, applicationUsb: applicationUsb(image, board, target) })
 }
 
 console.log(JSON.stringify({ scope: 'release packages only', reports }, null, 2))
