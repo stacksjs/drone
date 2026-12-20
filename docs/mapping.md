@@ -995,6 +995,47 @@ near a crop boundary. This diagnostic leaves the per-photo acceptance
 rule intact. It measures agreement at marked points, excludes raster
 sampling effects and cannot detect a common error in the survey.
 
+### Inspect a scouting cell across two visits
+
+Use the cell ID from the operator's scouting report. This command
+replays the registered campaign against the original receipt, including
+the intermediate visits. It displays the baseline and the latest visit.
+The first and last must both exist. Keep this material off the blind
+scout's device.
+
+```sh
+./buddy mapping:trace-cell "$trial/maps" "$digest" cell-42 "$trial/inspection"
+```
+
+Open `inspection/cell.svg` in a browser. Select an observed color to see
+the complete source photo. Keep the `images/` folder beside the SVG.
+For the registration fixture, nine samples on each visit come from two
+photos per visit. The first and last visits each have nine green samples.
+A green sample can represent crop, weeds or other vegetation.
+
+The preview shows unmodified center colors even when the screen withholds
+the cell. Gold outlines mark repeated or clipped source pixels. Missing
+samples have no photo link. **Nearby excess green** is the mean of
+`2G - R - B` at four quarter-pitch offsets per center in the winning
+photo. It is unavailable when those readings or the centers lack usable
+support. A decline of at most four units cannot corroborate an apparent
+loss. A withheld visit has a null green count. These are sample checks
+only. They do not establish a pest, a cause of change or a treatment.
+
+Use `samples.csv` for the winning capture ID, zero-based map and source
+pixel addresses, observed RGB, view count and sample status. The
+`lossWithheld` column reports the separate color gate. See
+`manifest.json` for the registration receipt, source photo hashes,
+threshold, cell center in UTM metres and file hashes. For a marked source
+pixel use the command below with the visit, column and row from the CSV.
+
+Exit 2 keeps the result when either displayed visit has unknown cover or
+the registered survey has gaps, repeated samples or withheld losses,
+including elsewhere in the survey. Exit 1 means the operation failed.
+An exit of zero cannot establish crop health, verified photo provenance
+or agreement with the grower. This check does not replace the age,
+alignment and coverage gates in `farming:scout`.
+
 ### Trace a map pixel to the original photograph
 
 Use the original receipt and the visit ID from the survey. Count columns

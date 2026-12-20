@@ -67,6 +67,7 @@ import VisionSimulate from '../app/Commands/VisionSimulate'
 import MappingCheckpoints from '../app/Commands/MappingCheckpoints'
 import MappingPhotoChecks from '../app/Commands/MappingPhotoChecks'
 import MappingRegister from '../app/Commands/MappingRegister'
+import MappingTraceCell from '../app/Commands/MappingTraceCell'
 import MappingTrace from '../app/Commands/MappingTrace'
 import MappingVerify from '../app/Commands/MappingVerify'
 import MappingDepressions from '../app/Commands/MappingDepressions'
@@ -176,6 +177,7 @@ MappingCheckpoints(app)
 MappingPhotoChecks(app)
 MappingRegister(app)
 MappingTrace(app)
+MappingTraceCell(app)
 MappingVerify(app)
 MappingDepressions(app)
 MappingPlan(app)

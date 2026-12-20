@@ -93,7 +93,31 @@ function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, baselin
   return { cover, colour, withheld }
 }
 
-async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection) {
+// Collect after winner selection and repeated-pixel checks, before the
+// colour support gate marks the whole cell unavailable for scouting.
+function cellSources(plan: Plan, cell: number, visitId: string, evidence: FrameEvidence[],
+  sources: Buffer, positions: Uint32Array, counts: Buffer, pixels: Buffer) {
+  const side = plan.samplesPerSide
+  const used = new Set<FrameEvidence>()
+  const points = Array.from({ length: side * side }, (_, index) => {
+    const column = cell % plan.width * side + index % side
+    const row = Math.floor(cell / plan.width) * side + Math.floor(index / side)
+    const i = row * plan.width * side + column
+    const frame = evidence[sources[i]! - 1]
+    const views = counts[i]!
+    if (!frame) return { column, row, views, photo: null, rgb: null, state: 'missing' as const }
+    used.add(frame)
+    const position = positions[i]!
+    const photo = { captureId: frame.captureId, x: position % frame.width, y: Math.floor(position / frame.width) }
+    const rgb: [number, number, number] = [pixels[4 * i]!, pixels[4 * i + 1]!, pixels[4 * i + 2]!]
+    const green = greenSample(...rgb, plan.excessGreenDn)
+    const state = !pixels[4 * i + 3] ? 'repeated' : green < 0 ? 'clipped' : green ? 'green' : 'other'
+    return { column, row, views, photo, rgb, state }
+  })
+  return { visitId, points, frames: [...used] }
+}
+
+async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection, cell?: number) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
   let winner: PixelSource | null = null
@@ -111,6 +135,11 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   const calibrationId = id(input.calibrationId), toleranceMm = int(input.toleranceMm, 1, 1000000)
   if (toleranceMm * 4 >= plan.cellMm) invalid()
   const maxSpan = int(input.maxVisitSpanMs, 0, 86400000)
+  if (cell !== undefined) {
+    int(cell, 0, plan.width * plan.height - 1)
+    if (input.visits.length < 2) invalid()
+  }
+  const inspections = []
   const seenVisits = new Set<string>(), frames = new Set<string>(), triggers = new Set<string>()
   const entries: CompletedArtifactEntry[] = [{ path: 'route.json', contents: routeText }, { path: 'images/campaign.json', contents: text }]
   const visits = [], results = []
@@ -200,7 +229,16 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     // Keep the observed map and original photo available for inspection.
     // The scouting history uses validity bits to withhold unsupported cells.
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
+    const inspect = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
+      ? cellSources(plan, cell, visitId, evidence, sources, positions, counts, pixels) : undefined
     const support = colourSupport(plan, pixels, quarters, baseline)
+    if (inspect && cell !== undefined) {
+      const withheld = support.withheld.includes(cell)
+      const votes = support.cover[cell]!
+      const sum = support.colour[cell]!
+      const surroundingMeanDn = votes < 0 || !Number.isFinite(sum) ? null : sum / (4 * plan.samplesPerSide ** 2)
+      inspections.push({ ...inspect, withheld, surroundingMeanDn, green: withheld || votes < 0 ? null : votes })
+    }
     baseline ??= support
     const unsupportedCells = support.withheld
     if (target >= 0) {
@@ -231,7 +269,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   if (selection && !trace) invalid()
   const radiusMm = plan.repeatChecks?.maxDistanceMm
   const coverage = radiusMm === undefined ? undefined : { ...plan, radiusMm }
-  return { entries, manifest, summary, results, routeText, history, files, trace, checkpoints: checkpoints.report(coverage) }
+  return { entries, manifest, summary, results, routeText, history, files, trace, inspections, checkpoints: checkpoints.report(coverage) }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
@@ -242,13 +280,14 @@ export async function registerRgbCampaign(routePath: string, campaignPath: strin
 
 // Work on a private, stationary copy. Generate paths from the validated
 // campaign, never from the supplied manifest. Reject extra GIS sidecars.
-async function verifiedCampaign(directory: string, digest: string, selection?: Selection) {
+async function verifiedCampaign(directory: string, digest: string, selection?: Selection, cell?: number) {
   if (!directory || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) invalid()
   const root = resolve(directory), images = join(root, 'images')
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { manifest, files, summary, results, routeText, history, trace, checkpoints } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
+  const { manifest, files, summary, results, routeText, history, trace, checkpoints, entries, inspections } = await renderCampaign(
+    join(root, 'route.json'), join(images, 'campaign.json'), selection, cell)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -265,7 +304,7 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
   const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}
   const receipt = { ...summary, ...support, ...losses, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
-  return { receipt, routeText, history, trace, checkpoints }
+  return { receipt, routeText, history, trace, checkpoints, entries, inspections }
 }
 
 export async function verifyRgbCampaign(directory: string, digest: string) {
@@ -288,4 +327,17 @@ export async function traceRgbPixel(directory: string, digest: string, visitId: 
     photo: winner ? { ...winner.frame, column: winner.x, row: winner.y } : null,
   }
   return { receipt, point, png, original: winner?.bytes }
+}
+
+export async function traceRgbCell(directory: string, digest: string, sample: string) {
+  if (typeof sample !== 'string' || !/^cell-(0|[1-9][0-9]{0,3})$/.test(sample)) invalid()
+  const cell = Number(sample.slice(5))
+  const { receipt, routeText, entries, inspections } = await verifiedCampaign(directory, digest, undefined, cell)
+  const plan = pestRoute(routeText)
+  const paths = new Set(inspections.flatMap(v => v.frames.map(f => 'images/' + f.captureId + '.png')))
+  const images = entries.filter(e => paths.has(e.path))
+  if (images.length !== paths.size || inspections.length !== 2) invalid()
+  const eastM = (plan.westMm + (cell % plan.width + .5) * plan.cellMm) / 1000
+  const northM = (plan.northMm - (Math.floor(cell / plan.width) + .5) * plan.cellMm) / 1000
+  return { receipt, sample, eastM, northM, side: plan.samplesPerSide, threshold: plan.excessGreenDn, inspections, images }
 }
