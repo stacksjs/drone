@@ -202,7 +202,7 @@
       "minSeparationM": 3.221395401970734,
       "followTravelM": 3.701946322243878,
       "maxTrackingGapMs": 120,
-      "maxHeadingDriftRad": 0.0021425807493796484,
+      "maxHeadingDriftRad": 0.0029073779451857253,
       "boardNeutral": true
     },
     {
