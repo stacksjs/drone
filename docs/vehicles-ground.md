@@ -147,5 +147,11 @@ Measured in simulation:
 | 24 by 20 m with a 4 by 6 m keep-out, 1.2 m swath | 12 missions of 12 to 17 tasks, 144 to 179 s worst case | The first completes in 72.2 s, stopping within 0.25 m of its end waypoint, never closer than 6 m to the keep-out |
 
 The time limit, not the task limit, bounds every mission here: at 0.25 m/s, a mission covers about
-40 m of lane. Nothing checks that the vehicle is at the previous stop before the next mission starts,
-and the chain has not been run end to end, since every run starts at the origin.
+40 m of lane. `createGroundProfile('nominal', { mission, startM })` starts the hull at a north-east point, so a
+chain can run end to end. A 10 by 12 m field becomes three missions. Each started from the previous
+run's final true position, and all three completed with outputs neutral and stops within 0.11 m.
+
+- **Heading:** every run starts facing simulation north, because the estimator aligns heading at
+  start. A physical chain would keep its heading, or re-align at each stop.
+- **No position check:** nothing checks that the vehicle is at the previous stop before the next
+  mission starts.
