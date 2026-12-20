@@ -1,0 +1,400 @@
+import type { SensorVector } from '../sensors/types'
+import type { Quaternion } from './frames'
+import { multiplyQuaternion, normalizeQuaternion, quaternionEuler, rotateBodyToNed } from './frames'
+
+/**
+ * Full-covariance error-state inertial EKF for fixture and simulation evidence.
+ *
+ * Nominal state: LOCAL_NED position and velocity, body FRD to NED quaternion, gyro bias and
+ * accelerometer bias. Error state (15): [dp, dv, dtheta, dbg, dba] with a local (body) attitude
+ * perturbation, q_true = q * exp(dtheta). Down is positive and gravity is +9.80665 m/s^2 on NED z.
+ *
+ * Not connected to the physical receive-only path, any controller or any actuator.
+ */
+export const inertialEkfModel = {
+  version: 'inertial-ekf-v1',
+  states: 15,
+  gravityMps2: 9.80665,
+  maximumImuIntervalS: 0.05,
+  /** chi-square 99.9% quantiles for the full-innovation gates. */
+  gnssGate: 22.458,
+  headingGate: 10.828,
+} as const
+
+export interface InertialEkfNoise {
+  /** Gyro white-noise density, rad/s/sqrt(Hz). */
+  gyroDensity: number
+  /** Accelerometer white-noise density, m/s^2/sqrt(Hz). */
+  accelDensity: number
+  /** Gyro bias random walk, rad/s^2/sqrt(Hz). */
+  gyroBiasWalk: number
+  /** Accelerometer bias random walk, m/s^3/sqrt(Hz). */
+  accelBiasWalk: number
+}
+
+export interface InertialEkfInitial {
+  atUs: number
+  positionM: SensorVector
+  velocityMps: SensorVector
+  quaternionWxyz: Quaternion
+  gyroBiasRadS?: SensorVector
+  accelBiasMps2?: SensorVector
+  /** One-sigma initial uncertainty per block, applied to all three axes. */
+  sigma: { positionM: number, velocityMps: number, attitudeRad: SensorVector, gyroBiasRadS: number, accelBiasMps2: number }
+}
+
+export interface InertialImuSample { atUs: number, angularRateRadS: SensorVector, specificForceMps2: SensorVector }
+export interface InertialGnssSample { positionM: SensorVector, velocityMps: SensorVector, positionVariance: SensorVector, velocityVariance: SensorVector }
+/** Absolute heading from a declared calibrated source; yaw of the ZYX body-to-NED rotation. */
+export interface InertialHeadingSample { yawRad: number, variance: number }
+
+export interface InertialEkfState {
+  atUs: number
+  positionM: SensorVector
+  velocityMps: SensorVector
+  quaternionWxyz: Quaternion
+  gyroBiasRadS: SensorVector
+  accelBiasMps2: SensorVector
+  /** Row-major 15 x 15 error-state covariance. */
+  covariance: number[]
+}
+
+export type InertialUpdateResult =
+  | { accepted: true, nis: number, dof: number }
+  | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite', nis: number | null, dof: number }
+
+const n = inertialEkfModel.states
+const P = 0, V = 3, TH = 6, BG = 9, BA = 12
+
+const finite = (v: unknown, limit = 1e6): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < limit
+const vec3 = (v: unknown, limit = 1e6): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(x => finite(x, limit))
+const positive3 = (v: unknown): v is SensorVector => vec3(v) && v.every(x => x > 0)
+const sub = (a: SensorVector, b: SensorVector): SensorVector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+/** Rotation matrix (body to NED) for a unit quaternion, row-major 3 x 3. */
+export function quaternionMatrix(q: Quaternion): number[] {
+  const [w, x, y, z] = q
+  return [
+    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
+    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
+    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y),
+  ]
+}
+
+/** Exponential map of a rotation vector to a unit quaternion. */
+export function rotationQuaternion(theta: SensorVector): Quaternion {
+  const angle = Math.hypot(...theta)
+  if (angle < 1e-9) return normalizeQuaternion([1, theta[0] / 2, theta[1] / 2, theta[2] / 2])
+  const s = Math.sin(angle / 2) / angle
+  return [Math.cos(angle / 2), theta[0] * s, theta[1] * s, theta[2] * s]
+}
+
+/** Logarithm map: rotation vector of a unit quaternion, shortest path. */
+export function quaternionRotationVector(q: Quaternion): SensorVector {
+  const sign = q[0] < 0 ? -1 : 1
+  const w = q[0] * sign, v: SensorVector = [q[1] * sign, q[2] * sign, q[3] * sign]
+  const s = Math.hypot(...v)
+  if (s < 1e-12) return [2 * v[0], 2 * v[1], 2 * v[2]]
+  const angle = 2 * Math.atan2(s, w)
+  return [v[0] * angle / s, v[1] * angle / s, v[2] * angle / s]
+}
+
+/** Local attitude error such that truth = estimate * exp(error). */
+export function attitudeError(estimate: Quaternion, truth: Quaternion): SensorVector {
+  return quaternionRotationVector(multiplyQuaternion([estimate[0], -estimate[1], -estimate[2], -estimate[3]], truth))
+}
+
+function identity(size: number): number[] {
+  const out = Array.from({ length: size * size }, () => 0)
+  for (let i = 0; i < size; i++) out[i * size + i] = 1
+  return out
+}
+
+function multiply(a: number[], b: number[], rows: number, inner: number, columns: number): number[] {
+  const out = Array.from({ length: rows * columns }, () => 0)
+  for (let i = 0; i < rows; i++) {
+    for (let k = 0; k < inner; k++) {
+      const value = a[i * inner + k]!
+      if (value === 0) continue
+      for (let j = 0; j < columns; j++) out[i * columns + j]! += value * b[k * columns + j]!
+    }
+  }
+  return out
+}
+
+function transpose(a: number[], rows: number, columns: number): number[] {
+  const out = Array.from({ length: rows * columns }, () => 0)
+  for (let i = 0; i < rows; i++) for (let j = 0; j < columns; j++) out[j * rows + i] = a[i * columns + j]!
+  return out
+}
+
+function symmetrize(a: number[], size: number) {
+  for (let i = 0; i < size; i++) {
+    for (let j = i + 1; j < size; j++) {
+      const mean = (a[i * size + j]! + a[j * size + i]!) / 2
+      a[i * size + j] = mean
+      a[j * size + i] = mean
+    }
+  }
+}
+
+/** Lower Cholesky factor, or null when the matrix is not numerically positive definite. */
+export function cholesky(a: number[], size: number): number[] | null {
+  const l = Array.from({ length: size * size }, () => 0)
+  for (let i = 0; i < size; i++) {
+    for (let j = 0; j <= i; j++) {
+      let sum = a[i * size + j]!
+      for (let k = 0; k < j; k++) sum -= l[i * size + k]! * l[j * size + k]!
+      if (i === j) {
+        if (!(sum > 0) || !Number.isFinite(sum)) return null
+        l[i * size + i] = Math.sqrt(sum)
+      }
+      else {
+        l[i * size + j] = sum / l[j * size + j]!
+      }
+    }
+  }
+  return l
+}
+
+/** Solve A X = B for symmetric positive definite A using its Cholesky factor. B is size x columns. */
+function choleskySolve(l: number[], b: number[], size: number, columns: number): number[] {
+  const y = [...b]
+  for (let c = 0; c < columns; c++) {
+    for (let i = 0; i < size; i++) {
+      let sum = y[i * columns + c]!
+      for (let k = 0; k < i; k++) sum -= l[i * size + k]! * y[k * columns + c]!
+      y[i * columns + c] = sum / l[i * size + i]!
+    }
+    for (let i = size - 1; i >= 0; i--) {
+      let sum = y[i * columns + c]!
+      for (let k = i + 1; k < size; k++) sum -= l[k * size + i]! * y[k * columns + c]!
+      y[i * columns + c] = sum / l[i * size + i]!
+    }
+  }
+  return y
+}
+
+/** Quadratic form x^T A^-1 x for a symmetric positive definite A, or null if it is not. */
+export function mahalanobis(a: number[], x: number[]): number | null {
+  const l = cholesky(a, x.length)
+  if (!l) return null
+  const solved = choleskySolve(l, x, x.length, 1)
+  return x.reduce((sum, value, i) => sum + value * solved[i]!, 0)
+}
+
+function skew(v: SensorVector): number[] {
+  return [0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0]
+}
+
+function setBlock(target: number[], row: number, column: number, block: number[], scale = 1) {
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) target[(row + i) * n + column + j] = block[i * 3 + j]! * scale
+}
+
+function validNoise(noise: InertialEkfNoise): boolean {
+  return !!noise && [noise.gyroDensity, noise.accelDensity, noise.gyroBiasWalk, noise.accelBiasWalk].every(v => finite(v, 1e3) && v >= 0)
+}
+
+export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfInitial) {
+  if (!validNoise(noise)) throw new TypeError('Invalid inertial EKF noise model')
+  const s = initial?.sigma
+  if (!initial || !Number.isSafeInteger(initial.atUs) || initial.atUs < 0 || !vec3(initial.positionM) || !vec3(initial.velocityMps, 1e3)
+    || !Array.isArray(initial.quaternionWxyz) || initial.quaternionWxyz.length !== 4 || !initial.quaternionWxyz.every(x => finite(x, 2))
+    || (initial.gyroBiasRadS !== undefined && !vec3(initial.gyroBiasRadS, 1)) || (initial.accelBiasMps2 !== undefined && !vec3(initial.accelBiasMps2, 10))
+    || !s || !finite(s.positionM) || s.positionM <= 0 || !finite(s.velocityMps) || s.velocityMps <= 0 || !positive3(s.attitudeRad)
+    || !finite(s.gyroBiasRadS) || s.gyroBiasRadS <= 0 || !finite(s.accelBiasMps2) || s.accelBiasMps2 <= 0) {
+    throw new TypeError('Invalid inertial EKF initial state')
+  }
+  let atUs = initial.atUs
+  let p: SensorVector = [...initial.positionM], v: SensorVector = [...initial.velocityMps]
+  let q = normalizeQuaternion([...initial.quaternionWxyz] as Quaternion)
+  let bg: SensorVector = initial.gyroBiasRadS ? [...initial.gyroBiasRadS] : [0, 0, 0]
+  let ba: SensorVector = initial.accelBiasMps2 ? [...initial.accelBiasMps2] : [0, 0, 0]
+  let cov = Array.from({ length: n * n }, () => 0)
+  const diagonal = [s.positionM, s.positionM, s.positionM, s.velocityMps, s.velocityMps, s.velocityMps, ...s.attitudeRad, s.gyroBiasRadS, s.gyroBiasRadS, s.gyroBiasRadS, s.accelBiasMps2, s.accelBiasMps2, s.accelBiasMps2]
+  diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
+  let fault: string | null = null
+  let predictions = 0
+  const updates = { gnss: 0, heading: 0, rejected: 0 }
+
+  function fail(reason: string) {
+    fault = reason
+  }
+
+  /** Inject the error state, then apply the reset Jacobian to keep covariance in the new tangent space. */
+  function inject(dx: number[]) {
+    for (let i = 0; i < 3; i++) {
+      p[i]! += dx[P + i]!
+      v[i]! += dx[V + i]!
+      bg[i]! += dx[BG + i]!
+      ba[i]! += dx[BA + i]!
+    }
+    const dtheta: SensorVector = [dx[TH]!, dx[TH + 1]!, dx[TH + 2]!]
+    q = normalizeQuaternion(multiplyQuaternion(q, rotationQuaternion(dtheta)))
+    const g = identity(n)
+    setBlock(g, TH, TH, skew(dtheta).map((value, i) => (i % 4 === 0 ? 1 : 0) - value / 2))
+    cov = multiply(multiply(g, cov, n, n, n), transpose(g, n, n), n, n, n)
+    symmetrize(cov, n)
+  }
+
+  function correct(h: number[], residual: number[], r: number[], gate: number): InertialUpdateResult {
+    const m = residual.length
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: m }
+    const ht = transpose(h, m, n)
+    const pht = multiply(cov, ht, n, n, m)
+    const innovation = multiply(h, pht, m, n, m).map((value, i) => value + r[i]!)
+    symmetrize(innovation, m)
+    const l = cholesky(innovation, m)
+    if (!l) { updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
+    const solved = choleskySolve(l, residual, m, 1)
+    const nis = residual.reduce((sum, value, i) => sum + value * solved[i]!, 0)
+    if (!(nis <= gate)) { updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
+    // K = P H^T S^-1, solved as S K^T = H P.
+    const gain = transpose(choleskySolve(l, transpose(pht, n, m), m, n), m, n)
+    const dx = multiply(gain, residual, n, m, 1)
+    // Joseph form keeps the covariance symmetric and positive semidefinite under rounding.
+    const ikh = identity(n)
+    const kh = multiply(gain, h, n, m, n)
+    for (let i = 0; i < n * n; i++) ikh[i]! -= kh[i]!
+    const krk = multiply(multiply(gain, r, n, m, m), transpose(gain, n, m), n, m, n)
+    cov = multiply(multiply(ikh, cov, n, n, n), transpose(ikh, n, n), n, n, n).map((value, i) => value + krk[i]!)
+    symmetrize(cov, n)
+    inject(dx)
+    if (!cholesky(cov, n)) fail('covariance-not-positive-definite')
+    return { accepted: true, nis, dof: m }
+  }
+
+  function predict(sample: InertialImuSample): { accepted: boolean, reason?: string } {
+    if (fault) return { accepted: false, reason: 'filter-invalid' }
+    if (!sample || !Number.isSafeInteger(sample.atUs) || !vec3(sample.angularRateRadS, 35) || !vec3(sample.specificForceMps2, 1e3)) {
+      fail('invalid-imu')
+      return { accepted: false, reason: 'invalid-imu' }
+    }
+    const dt = (sample.atUs - atUs) / 1e6
+    if (!(dt > 0) || dt > inertialEkfModel.maximumImuIntervalS) {
+      fail(dt <= 0 ? 'imu-time-reversal' : 'imu-gap')
+      return { accepted: false, reason: fault! }
+    }
+    const omega = sub(sample.angularRateRadS, bg), force = sub(sample.specificForceMps2, ba)
+    const r = quaternionMatrix(q)
+    const world = rotateBodyToNed(q, force)
+    const acceleration: SensorVector = [world[0], world[1], world[2] + inertialEkfModel.gravityMps2]
+    for (let i = 0; i < 3; i++) {
+      p[i]! += v[i]! * dt + 0.5 * acceleration[i]! * dt * dt
+      v[i]! += acceleration[i]! * dt
+    }
+    const deltaQ = rotationQuaternion([omega[0] * dt, omega[1] * dt, omega[2] * dt])
+    q = normalizeQuaternion(multiplyQuaternion(q, deltaQ))
+    // Discrete error-state transition (Sola 2017, eq. 269), local attitude error.
+    const f = identity(n)
+    setBlock(f, P, V, identity(3), dt)
+    setBlock(f, V, TH, multiply(r, skew(force), 3, 3, 3), -dt)
+    setBlock(f, V, BA, r, -dt)
+    setBlock(f, TH, TH, transpose(quaternionMatrix(deltaQ), 3, 3))
+    setBlock(f, TH, BG, identity(3), -dt)
+    // P is symmetric, so F (F P)^T = F P F^T; both products skip the zeros of the sparse F.
+    cov = multiply(f, transpose(multiply(f, cov, n, n, n), n, n), n, n, n)
+    const qv = noise.accelDensity ** 2 * dt, qt = noise.gyroDensity ** 2 * dt
+    const qbg = noise.gyroBiasWalk ** 2 * dt, qba = noise.accelBiasWalk ** 2 * dt
+    for (let i = 0; i < 3; i++) {
+      cov[(V + i) * n + V + i]! += qv
+      cov[(TH + i) * n + TH + i]! += qt
+      cov[(BG + i) * n + BG + i]! += qbg
+      cov[(BA + i) * n + BA + i]! += qba
+    }
+    symmetrize(cov, n)
+    if (!cov.every(Number.isFinite)) fail('covariance-not-finite')
+    atUs = sample.atUs
+    predictions++
+    return fault ? { accepted: false, reason: fault } : { accepted: true }
+  }
+
+  /** Position and velocity at the current filter epoch; the antenna lever arm is zero. */
+  function correctGnss(sample: InertialGnssSample): InertialUpdateResult {
+    if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 6 }
+    }
+    const h = Array.from({ length: 6 * n }, () => 0)
+    for (let i = 0; i < 6; i++) h[i * n + i] = 1
+    const residual = [...sub(sample.positionM, p), ...sub(sample.velocityMps, v)]
+    const r = Array.from({ length: 36 }, () => 0)
+    const variances = [...sample.positionVariance, ...sample.velocityVariance]
+    variances.forEach((value, i) => { r[i * 6 + i] = value })
+    const result = correct(h, residual, r, inertialEkfModel.gnssGate)
+    if (result.accepted) updates.gnss++
+    return result
+  }
+
+  /** Absolute yaw from a declared calibrated source. Without it yaw stays as observable as motion allows. */
+  function correctHeading(sample: InertialHeadingSample): InertialUpdateResult {
+    if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 10) || sample.variance <= 0) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    const r = quaternionMatrix(q)
+    const r00 = r[0]!, r10 = r[3]!, d = r00 * r00 + r10 * r10
+    if (d < 1e-6) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    // yaw = atan2(R10, R00); for R' = R (I + [dtheta]x): dR10 = R11 dz - R12 dy, dR00 = R01 dz - R02 dy.
+    const h = Array.from({ length: n }, () => 0)
+    h[TH + 1] = (-r00 * r[5]! + r10 * r[2]!) / d
+    h[TH + 2] = (r00 * r[4]! - r10 * r[1]!) / d
+    const yaw = Math.atan2(r10, r00)
+    const residual = Math.atan2(Math.sin(sample.yawRad - yaw), Math.cos(sample.yawRad - yaw))
+    const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate)
+    if (result.accepted) updates.heading++
+    return result
+  }
+
+  function state(): InertialEkfState {
+    return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov] }
+  }
+
+  /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
+  function restore(saved: InertialEkfState) {
+    if (!saved || !Number.isSafeInteger(saved.atUs) || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
+      || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x)) || !cholesky(saved.covariance, n)) {
+      throw new TypeError('Invalid inertial EKF state')
+    }
+    atUs = saved.atUs
+    p = [...saved.positionM]; v = [...saved.velocityMps]; q = normalizeQuaternion([...saved.quaternionWxyz] as Quaternion)
+    bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov = [...saved.covariance]
+    fault = null
+  }
+
+  function snapshot() {
+    const sigma = (i: number) => Math.sqrt(cov[i * n + i]!)
+    return {
+      model: inertialEkfModel.version,
+      atUs,
+      valid: fault === null,
+      fault,
+      positionM: [...p] as SensorVector,
+      velocityMps: [...v] as SensorVector,
+      quaternionWxyz: [...q] as Quaternion,
+      eulerRad: quaternionEuler(q),
+      gyroBiasRadS: [...bg] as SensorVector,
+      accelBiasMps2: [...ba] as SensorVector,
+      sigma: {
+        positionM: [sigma(P), sigma(P + 1), sigma(P + 2)] as SensorVector,
+        velocityMps: [sigma(V), sigma(V + 1), sigma(V + 2)] as SensorVector,
+        attitudeRad: [sigma(TH), sigma(TH + 1), sigma(TH + 2)] as SensorVector,
+        gyroBiasRadS: [sigma(BG), sigma(BG + 1), sigma(BG + 2)] as SensorVector,
+        accelBiasMps2: [sigma(BA), sigma(BA + 1), sigma(BA + 2)] as SensorVector,
+      },
+      predictions,
+      updates: { ...updates },
+      /** A declared heading source was fused. GNSS-only yaw remains motion-dependent. */
+      headingObserved: updates.heading > 0,
+      evidence: 'fixture-simulation' as const,
+      physicalFlightEnabled: false as const,
+    }
+  }
+
+  return { predict, correctGnss, correctHeading, state, restore, snapshot }
+}
+
+export type InertialEkf = ReturnType<typeof createInertialEkf>
