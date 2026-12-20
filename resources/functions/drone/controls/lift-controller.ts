@@ -14,6 +14,14 @@ export interface SimulatedControlInput {
   rateCapturedAtMs: number
   target: { positionM: SensorVector, yawRad: number, issuedAtMs: number }
 }
+/** Declared lift cascade gains. Rate gains are per unit rate scale; index 2 is yaw. */
+export const liftControlGains = Object.freeze({
+  velocity: Object.freeze({ kp: 1.6, ki: 0.25, kd: 0, integralLimit: 1.5, outputLimit: 3, derivativeTauS: 0.03, trackingGain: 1 }),
+  rate: Object.freeze([0, 1, 2].map(i => Object.freeze({ kp: i === 2 ? 0.08 : 0.12, ki: i === 2 ? 0.04 : 0.08, kd: i === 2 ? 0.001 : 0.002, integralLimit: 0.12, outputLimit: i === 2 ? 0.25 : 0.6, derivativeTauS: 0.03, trackingGain: 4 }))),
+  /** Desired body rate per unit quaternion error vector component, rad/s. */
+  attitude: 8,
+  controlPeriodS: 0.02,
+})
 interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean } }
 /** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation; no vehicle IO. */
 export function createSimulatedLiftController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
@@ -23,8 +31,11 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
   const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
   if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2'].includes(attitudeControl) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
-  const velocityPid = [0, 1, 2].map(() => createBoundedPid({ kp: 1.6, ki: 0.25, kd: 0, integralLimit: 1.5, outputLimit: 3, derivativeTauS: 0.03, trackingGain: 1 }))
-  const ratePid = [0, 1, 2].map(i => createBoundedPid({ kp: (i === 2 ? 0.08 : 0.12) * rateScale[i]!, ki: (i === 2 ? 0.04 : 0.08) * rateScale[i]!, kd: (i === 2 ? 0.001 : 0.002) * rateScale[i]!, integralLimit: 0.12 * rateScale[i]!, outputLimit: (i === 2 ? 0.25 : 0.6) * rateScale[i]!, derivativeTauS: 0.03, trackingGain: 4 }))
+  const velocityPid = [0, 1, 2].map(() => createBoundedPid({ ...liftControlGains.velocity }))
+  const ratePid = [0, 1, 2].map((i) => {
+    const g = liftControlGains.rate[i]!, scale = rateScale[i]!
+    return createBoundedPid({ kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, integralLimit: g.integralLimit * scale, outputLimit: g.outputLimit * scale, derivativeTauS: g.derivativeTauS, trackingGain: g.trackingGain })
+  })
   let previous: Motors = [0, 0, 0, 0], lastNow: number | null = null, reference: string | null = null, fault: string | null = null
   function clear() { for (const pid of [...velocityPid, ...ratePid]) pid.reset(); previous = [0, 0, 0, 0] }
   function inhibit(reason: string, latch = reference !== null) {
@@ -74,7 +85,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         // Preserve the original quad model's deterministic recording profile.
         const q = attitude.quaternionWxyz
         const error = multiplyQuaternion([q[0], -q[1], -q[2], -q[3]], desired)
-        rates = error.slice(1).map((n, i) => clampControl(8 * n * (error[0] < 0 ? -1 : 1), i === 2 ? 1.5 : 3)) as SensorVector
+        rates = error.slice(1).map((n, i) => clampControl(liftControlGains.attitude * n * (error[0] < 0 ? -1 : 1), i === 2 ? 1.5 : 3)) as SensorVector
       }
       else {
         const q = normalizeQuaternion(attitude.quaternionWxyz)
@@ -88,7 +99,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         const tiltError = multiplyQuaternion([q[0], -q[1], -q[2], -q[3]], reduced)
         const yawError = multiplyQuaternion([reduced[0], -reduced[1], -reduced[2], -reduced[3]], desired)
         const correction = [tiltError[1] * (tiltError[0] < 0 ? -1 : 1), tiltError[2] * (tiltError[0] < 0 ? -1 : 1), yawError[3] * (yawError[0] < 0 ? -1 : 1)]
-        rates = correction.map((n, i) => clampControl(8 * n, i === 2 ? 1.5 : 3)) as SensorVector
+        rates = correction.map((n, i) => clampControl(liftControlGains.attitude * n, i === 2 ? 1.5 : 3)) as SensorVector
       }
       const torque = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt)) as SensorVector
       const desiredWrench = { thrustN: model.massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
