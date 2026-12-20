@@ -26,7 +26,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   let lastControlMs: number | null = null
   let lastNow = -Infinity, lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
-  let loiterCenter: number[] | null = null, landingHeading: number | null = null
+  let loiterCenter: number[] | null = null, landingHeading: number | null = null, approach: 'established' | { holdDownM: number, outbound: boolean } | null = null
   function output(c: VehicleControllerContext, a: number[], reason: string, inhibited = false): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'fixed-wing', atMs: c.nowMs, actuators: [...a], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   function qualify(c: VehicleControllerContext, m: VehicleMeasurement | null) {
     if (!m || m.version !== 1 || m.evidence !== 'modeled-vehicle-sensors' || m.vehicle !== 'fixed-wing' || !Number.isSafeInteger(m.sequence) || m.sequence < 1 || !Number.isFinite(m.capturedAtMs) || !Number.isFinite(m.receivedAtMs) || m.capturedAtMs > m.receivedAtMs || m.receivedAtMs > c.nowMs || c.nowMs - m.capturedAtMs > 160 || m.receivedAtMs - m.capturedAtMs !== 60) return false
@@ -56,7 +56,8 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       if (fault) return output(c, [0, 0, 0, 0, 1], fault, true)
       const paused = c.mission.state === 'paused'
       const landing = !paused && (c.mission.taskKind === 'land' || c.mission.taskKind === 'stop')
-      if (c.mission.taskId !== lastTask) { landingContact = false; landingHeading = null; lastTask = c.mission.taskId }
+      if (c.mission.taskId !== lastTask) { landingContact = false; landingHeading = null; approach = null; lastTask = c.mission.taskId }
+      if (paused) approach = null
       if (paused && contact) return output(c, [0, 0, 0, 0, 1], 'runway-paused')
       if (landing && contact && hasFlown) landingContact = true
       if (landing && landingContact) return output(c, [0, clamp(-roll! * 1.4 - rates[0]! * 0.25, -0.4, 0.4), clamp(-pitch! * 1.4 - rates[1]! * 0.25, -0.4, 0.4), 0, 1], 'landing-rollout')
@@ -66,11 +67,38 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       if (!goal || !vector(goal)) return output(c, [0, 0, 0, 0, 1], 'air-mission-target-missing', true)
       const dx = goal[0]! - position[0]!, dy = goal[1]! - position[1]!, distance = Math.hypot(dx, dy)
       let desiredHeading = Math.atan2(dy, dx), approachRemaining = distance
+      let reentryDownM: number | null = null
       if (landing) {
         landingHeading ??= desiredHeading
-        approachRemaining = Math.max(0, dx * Math.cos(landingHeading) + dy * Math.sin(landingHeading))
+        const along = dx * Math.cos(landingHeading) + dy * Math.sin(landingHeading)
+        approachRemaining = Math.max(0, along)
         const crossTrack = -dx * Math.sin(landingHeading) + dy * Math.cos(landingHeading)
-        desiredHeading = landingHeading + clamp(Math.atan2(crossTrack, Math.max(30, approachRemaining)), -0.3, 0.3)
+        // Approach re-entry. A landing resumed from a loiter can be far off final. Until the aircraft is
+        // on final (within 15 m of the centreline, tracking along it, more than 70 m out), it holds its
+        // height, flies out to a point 250 m before the touchdown goal and turns back to intercept.
+        const course = Math.hypot(velocity[0]!, velocity[1]!) > 3 ? Math.atan2(velocity[1]!, velocity[0]!) : yaw!
+        const onFinal = Math.abs(crossTrack) < 15 && Math.abs(wrap(course - landingHeading)) < 0.5 && along > 40
+        if (approach === null) approach = onFinal ? 'established' : { holdDownM: Math.min(position[2]!, -8), outbound: along < 160 }
+        if (approach !== 'established') {
+          if (onFinal && along > 70) approach = 'established'
+          else {
+            reentryDownM = approach.holdDownM
+            // Outbound until 220 m out, then intercept final until it is established or the aircraft is
+            // back within 70 m of the threshold, which sends it out again.
+            if (approach.outbound && along > 220) approach.outbound = false
+            else if (!approach.outbound && along < 70) approach.outbound = true
+            if (!approach.outbound) desiredHeading = landingHeading + clamp(Math.atan2(crossTrack, 60), -0.6, 0.6)
+            else {
+              // Fly out past the entry, 60 m to the side the aircraft is already on, so there is room to
+              // turn back onto final.
+              const side = crossTrack > 0 ? -1 : 1
+              const ex = goal[0]! - 250 * Math.cos(landingHeading) - side * 60 * Math.sin(landingHeading) - position[0]!
+              const ey = goal[1]! - 250 * Math.sin(landingHeading) + side * 60 * Math.cos(landingHeading) - position[1]!
+              desiredHeading = Math.atan2(ey, ex)
+            }
+          }
+        }
+        if (approach === 'established') desiredHeading = landingHeading + clamp(Math.atan2(crossTrack, Math.max(30, approachRemaining)), -0.3, 0.3)
       }
       if (paused || c.mission.taskKind === 'loiter') {
         const radial = Math.atan2(position[1]! - goal[1]!, position[0]! - goal[0]!)
@@ -105,7 +133,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       const bankTarget = contact ? 0 : clamp(orbitRadiusM !== null ? Math.atan(speed ** 2 / (airModel.gravityMps2 * orbitRadiusM)) + headingBank : headingBank, -bankLimit, bankLimit)
       const targetSpeed = thermal ? soaring!.speedMps : landing ? 10.5 : airModel.cruiseMps
       let desiredDown = goal[2]!
-      if (landing) desiredDown = 0.25 - Math.min(20, approachRemaining * 0.055)
+      if (landing) desiredDown = reentryDownM ?? 0.25 - Math.min(20, approachRemaining * 0.055)
       const climbTarget = clamp((position[2]! - desiredDown) * (landing ? 0.35 : 0.12) - (landing ? targetSpeed * 0.055 : 0), -1.5, 1.8)
       const targetLiftCoefficient = airModel.massKg * airModel.gravityMps2 / Math.max(10, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2 * Math.cos(bankTarget))
       const trimAlpha = clamp((targetLiftCoefficient - 0.25) / 4.8, -0.04, 0.12)
