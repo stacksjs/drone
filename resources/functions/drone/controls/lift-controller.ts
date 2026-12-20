@@ -34,7 +34,7 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2' | 'geometric-so3-v1' | 'lqr-v1', /** Per-axis LQR gains on [torque model, rate, angle, angle integral] and the torque model's per-step blend, for `lqr-v1`. */ lqr?: { gains: readonly (readonly number[])[], torqueBlend: number }, /** Body inertia for the geometric variant's gyroscopic feedforward. */ inertiaKgM2?: SensorVector, allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2' | 'geometric-so3-v1' | 'lqr-v1' | 'mpc-v1', /** Per-axis state feedback on [torque model, rate, angle, angle integral] with the torque model's per-step blend, for `lqr-v1` and `mpc-v1`. `integralGain` bounds the integral by the rate loop's integral limit. */ stateFeedback?: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: readonly number[], torqueBlend: number }, /** Body inertia for the geometric variant's gyroscopic feedforward. */ inertiaKgM2?: SensorVector, allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
 /**
  * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
  * with the torque that acted while those rates were captured: allocated torque through a first-order
@@ -71,7 +71,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
   if (!Number.isFinite(horizontalSpeedLimitMps) || horizontalSpeedLimitMps <= 0 || horizontalSpeedLimitMps > 3) throw new RangeError('Invalid simulated horizontal speed limit')
   const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl, thrustTracking = profile.thrustTracking === true
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
-  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2', 'geometric-so3-v1', 'lqr-v1'].includes(attitudeControl) || (attitudeControl === 'lqr-v1' && (!profile.lqr || profile.lqr.gains.length !== 3 || profile.lqr.gains.some(k => k.length !== 4 || !k.every(Number.isFinite)) || !(profile.lqr.torqueBlend > 0 && profile.lqr.torqueBlend <= 1) || profile.rateExcitation !== undefined || profile.disturbanceObserver !== undefined)) || (attitudeControl === 'geometric-so3-v1' && (!validVector(profile.inertiaKgM2 ?? []) || profile.inertiaKgM2!.some(n => n <= 0))) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
+  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2', 'geometric-so3-v1', 'lqr-v1', 'mpc-v1'].includes(attitudeControl) || ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && (!profile.stateFeedback || typeof profile.stateFeedback.command !== 'function' || profile.stateFeedback.integralGain.length !== 3 || !profile.stateFeedback.integralGain.every(n => Number.isFinite(n) && n >= 0) || !(profile.stateFeedback.torqueBlend > 0 && profile.stateFeedback.torqueBlend <= 1) || profile.rateExcitation !== undefined || profile.disturbanceObserver !== undefined)) || (attitudeControl === 'geometric-so3-v1' && (!validVector(profile.inertiaKgM2 ?? []) || profile.inertiaKgM2!.some(n => n <= 0))) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
   const velocityPid = [0, 1, 2].map(i => createBoundedPid({ ...(i === 2 ? liftControlGains.verticalVelocity : liftControlGains.velocity) }))
   const ratePid = [0, 1, 2].map((i) => {
     const g = liftControlGains.rate[i]!, scale = rateScale[i]!
@@ -134,7 +134,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       const desired = multiplyQuaternion([Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], quaternionFromTilt(Math.atan2(ay, Math.hypot(ax, vertical)), Math.atan2(-ax, vertical)))
       let rates: SensorVector
       let lqrAngle: SensorVector | null = null
-      if (attitudeControl === 'lqr-v1') {
+      if (attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') {
         // Angle of the body from the goal per axis: twice the quaternion error vector, sign-normalized.
         const q = attitude.quaternionWxyz, error = multiplyQuaternion([q[0], -q[1], -q[2], -q[3]], desired)
         lqrAngle = error.slice(1).map(n => -2 * n * (error[0] < 0 ? -1 : 1)) as SensorVector
@@ -174,10 +174,12 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       if (scheduled && (!Number.isFinite(scheduled.massKg) || scheduled.massKg < 0.5 * model.massKg || scheduled.massKg > 2 * model.massKg || !validVector(scheduled.rateScale) || scheduled.rateScale.some(n => n < 0.5 || n > 2) || (scheduled.torqueTrimNm !== undefined && (!validVector(scheduled.torqueTrimNm) || scheduled.torqueTrimNm.some(n => Math.abs(n) > 0.5))))) return inhibit('invalid-gain-schedule')
       // A scaled rate output is the rate PID with every gain and limit scaled; tracking stays in PID units.
       const outputScale = scheduled?.rateScale ?? [1, 1, 1], massKg = scheduled?.massKg ?? model.massKg
-      const feedback = lqrAngle && profile.lqr
+      const law = profile.stateFeedback
+      const feedback = lqrAngle && law
         ? lqrAngle.map((angle, i) => {
-            const k = profile.lqr!.gains[i]!, limit = liftControlGains.rate[i]!.outputLimit
-            return clampControl(-(k[0]! * lqrTorque[i]! + k[1]! * input.angularRateRadS[i]! + k[2]! * angle + k[3]! * lqrIntegral[i]!), limit) * outputScale[i]!
+            const command = law.command(i, [lqrTorque[i]!, input.angularRateRadS[i]!, angle, lqrIntegral[i]!])
+            if (!Number.isFinite(command)) return Number.NaN
+            return clampControl(command, liftControlGains.rate[i]!.outputLimit) * outputScale[i]!
           }) as SensorVector
         : rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt) * outputScale[i]!) as SensorVector
       if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {
@@ -186,6 +188,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         disturbance = disturbance.map((d, i) => d + gain * (observer.inertiaKgM2[i]! * (input.angularRateRadS[i]! - observedRate![i]!) / interval - acting[i]! - d)) as SensorVector
       }
       if (observer) { observedRate = [...input.angularRateRadS] as SensorVector; observedAtMs = input.rateCapturedAtMs }
+      if (feedback.some(n => !Number.isFinite(n))) return inhibit('invalid-state-feedback')
       // The geometric variant cancels the gyroscopic moment of the measured body rate.
       if (attitudeControl === 'geometric-so3-v1') {
         const w = input.angularRateRadS, j = profile.inertiaKgM2!
@@ -196,12 +199,12 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       const torque = observer ? trimmed.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : trimmed
       const desiredWrench = { thrustN: massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
-      if (lqrAngle && profile.lqr) {
+      if (lqrAngle && law) {
         // The torque model follows the achieved torque; the integral holds while the allocation clips,
         // and its contribution is bounded by the rate loop's integral limit.
         for (let i = 0; i < 3; i++) {
-          lqrTorque[i] = lqrTorque[i]! + profile.lqr.torqueBlend * (allocation.achieved.torqueNm[i]! - lqrTorque[i]!)
-          const k3 = profile.lqr.gains[i]![3]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
+          lqrTorque[i] = lqrTorque[i]! + law.torqueBlend * (allocation.achieved.torqueNm[i]! - lqrTorque[i]!)
+          const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
           if (!allocation.limited) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }
       }
