@@ -34,7 +34,7 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector }
 /**
  * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
  * with the torque that acted while those rates were captured: allocated torque through a first-order
@@ -135,6 +135,11 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         const yawError = multiplyQuaternion([reduced[0], -reduced[1], -reduced[2], -reduced[3]], desired)
         const correction = [tiltError[1] * (tiltError[0] < 0 ? -1 : 1), tiltError[2] * (tiltError[0] < 0 ? -1 : 1), yawError[3] * (yawError[0] < 0 ? -1 : 1)]
         rates = correction.map((n, i) => clampControl(liftControlGains.attitude * n, i === 2 ? 1.5 : 3)) as SensorVector
+      }
+      if (profile.rateExcitation) {
+        const excitation = profile.rateExcitation(now)
+        if (!validVector(excitation) || excitation.some(n => Math.abs(n) > 1)) return inhibit('invalid-rate-excitation')
+        rates = rates.map((n, i) => n + excitation[i]!) as SensorVector
       }
       const feedback = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt)) as SensorVector
       if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {

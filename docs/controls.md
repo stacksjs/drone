@@ -416,6 +416,60 @@ failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
 That limit belongs to the bench estimator. The ranges were narrowed to realistic MEMS values rather
 than hiding it, and the aiding below then removed most of it.
 
+### Rate identification and guarded autotune
+
+`simulateMultirotor({ identification: 'rate-doublet-v1' })` identifies body inertia in flight and
+recommends a rate gain scale. It is opt-in, and the retained evidence is byte-identical.
+
+**The excitation**
+
+- From 6 s, each axis in turn gets a rate doublet added to its rate setpoint: +0.6 rad/s for 250 ms,
+  then -0.6 rad/s for 250 ms, then 1.5 s of rest. Yaw uses 0.4 rad/s.
+- **Guard:** if estimated roll or pitch passes 0.3 rad while a doublet is active, excitation stops
+  for the rest of the run and no recommendation is made.
+
+**The fit**
+
+- Per axis, a least-squares fit of torque = inertia x rate change + damping x rate + bias, over that
+  axis's doublet and rest.
+- The torque over each gyro interval is the allocated torque through the 40 ms motor model, looked
+  up at the interval's midpoint in capture time, as the disturbance observer does. Sensor delay
+  therefore does not bias it.
+
+**The recommendation**
+
+The recommended rate gain scale is the mean of identified roll and pitch inertia over nominal. It is
+refused, not clamped, in three cases:
+
+- either fit has R² below 0.8;
+- the roll and pitch ratios differ by more than a third;
+- the scale falls outside 0.5 to 2.5.
+
+**Results**
+
+Identification in hover recovers roll and pitch inertia within about 1% at 0.7x, 1.3x, 1.6x and 2x
+mismatch, with 0 to 40 ms of added delay. Every fit has R² of at least 0.98.
+
+With 0.005 rad/s of gyro noise, the estimates come out about 7% low and yaw R² drops to 0.31. A
+noisy finite difference biases the fit, so only roll and pitch drive the recommendation.
+
+Late roll swing in the step scenario, with fixed gains and then with the identified scale:
+
+| Inertia, delay | Fixed gains | Identified scale | With that scale |
+| --- | --- | --- | --- |
+| 1.3x, 0 ms | 0.065 rad | 1.306 | 0.0006 rad |
+| 1.3x, 40 ms | 0.348 rad | 1.308 | 0.003 rad |
+| 1.6x, 20 ms | 0.569 rad | 1.609 | 0.0008 rad |
+| 2x, 0 ms | 0.647 rad | 2.017 | 0.0007 rad |
+| 0.7x, 40 ms | 0.001 rad | 0.703 | 0.001 rad |
+
+With 2x inertia, 20 ms of delay and gyro noise, the doublet tilts past the guard at 8.2 s. The run
+reports `excitation-guard-tripped` and makes no recommendation.
+
+The identification and the plant share the same rigid-body model, so this shows the method and its
+guard, not identification of a real airframe. A physical autotune also needs measured motor
+response, a pilot ready to take over, and the #6 authority gates.
+
 ### Rate disturbance observer
 
 `simulateMultirotor({ disturbanceObserver: 'rate-dob-v1' })` adds a disturbance observer to the rate
