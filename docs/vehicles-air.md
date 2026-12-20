@@ -16,6 +16,17 @@ The controller receives owned estimator attitude and LOCAL_NED position and velo
 
 Original bounded specific-energy feedback adjusts throttle using altitude and airspeed deficits. Pitch allocates climb rate while reducing nose-up demand as airspeed falls. Heading error sets a bank target bounded to 0.5 rad. Attitude errors request bounded roll and pitch rates; surface allocation scales requested angular acceleration by inertia and measured dynamic pressure. This keeps takeoff acceleration within the owned estimator's existing innovation gates without weakening them. The nominal target airspeed is 13 m/s; runway rotation begins at 10 m/s. The airborne envelope rejects speed below 8 m/s or above 25 m/s, excessive angle of attack, bank and pitch. This is a simulation envelope, not an aerodynamic certification or complete stall-recovery law. [FAA's flight-controls and aerodynamics reference](https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/phak) explains why stall depends on critical angle of attack, not a single airspeed threshold.
 
+**Turns.** A steady banked turn needs a constant nose-up body pitch rate, the yaw rate times the
+sine of the bank. The pitch-rate target carries that as a feedforward. Without it the attitude loop
+settled about 0.035 rad nose-low in any sustained turn. A paused loiter then spiralled down and
+reached the ground 23 s into a pause, where the mission blocked on estimator loss. With the
+feedforward, a 60 s pause holds within 3.5 m of the pause height.
+
+The paused orbit is still a drifting loop that reaches up to about 150 m from its loiter centre,
+not a 45 m circle. The roll loop reaches only about 0.05 rad/s, because its aileron gain ignores
+roll damping. After a long pause the mission's moving target also restarts from the hold point, so
+the remaining waypoint time can run out. Both are tracked as follow-up work.
+
 Landing captures a runway heading, follows a 5.5% along-track descent with vertical-rate feedforward, reduces speed to 10.5 m/s, then closes throttle and brakes after fresh contact. The modeled intercept aims 0.25 m below the contact plane to guarantee a finite crossing instead of asymptotic altitude holding. Overshooting the touchdown goal retains runway heading instead of commanding a turnback. Mission completion additionally requires estimator arrival and qualified contact/stopped evidence in the common runtime. The land goal is 650 m north of startup, so the nominal route has room for departure and approach without an impossible zero-radius turn. A paused airborne mission requests a bounded 45 m orbit. A paused airframe still on the runway closes throttle and holds brakes. Physical and crosswind approach acceptance still require measured aircraft and runway evidence.
 
 ## Total energy control
