@@ -562,6 +562,35 @@ near-reversal starts slowly. That keeps the yaw turn from pulling the tilt along
 of 2.2 s. At exactly 180 degrees the SO(3) error is zero, which is why the law is almost global
 rather than global. The recorded profile stays the quaternion law.
 
+### LQR attitude law
+
+`simulateMultirotor({ attitudeControl: 'lqr-v1' })` replaces both the attitude P loop and the rate
+PID with per-axis state feedback from `controls/lqr.ts`, behind the same estimator, freshness,
+inhibition and allocation contract:
+
+- **Design.** The model is the exact zero-order-hold axis plant the margin model uses, [motor torque,
+  rate, angle], plus the integral of the angle. `discreteLqrGain` iterates the discrete Riccati
+  recursion to convergence with the declared `lqrWeights`: state weights 0, 0.02, 1 and 2, input
+  weight 4. Roll and pitch get gains 0.27, 0.23, 0.74 and 0.66.
+- **Law.** Torque is `-K [torque model, rate, angle, integral]`. The torque model follows the
+  achieved torque through the motor time constant. The integral holds while the allocation clips and is
+  bounded by the rate loop's integral limit, and each axis is clamped to the rate loop's output limit.
+- **Delay.** The design ignores measurement delay, so `lqrDelayStability` checks the closed loop with
+  it. It is stable at every age the controller accepts, up to 60 ms, and `lqrStableDelayPeriods`
+  finds it stable up to 7 control periods (140 ms) of measurement age on roll and pitch, 8 on yaw.
+
+| Case | Recorded cascade | LQR |
+| --- | --- | --- |
+| Every recorded scenario | As recorded | Same inhibit time; final error under 0.1 m; peak rate no higher |
+| Step | Settled 3.8 s, peak rate 1.02 rad/s | Settled 5.6 s, peak rate 0.89 rad/s |
+| Step, 1.3x inertia, 40 ms added delay | Late roll swing 0.348 rad, never settles | Late roll 0.073 rad, settled 13.8 s |
+| Step, 1.6x or 2x inertia | Swings | Swings, somewhat less |
+
+The LQR law is gentler and slower on the nominal airframe, and more tolerant of the inertia and delay
+mismatch the [plant parameter mismatch](#plant-parameter-mismatch) sweep found. It takes no rate
+excitation or disturbance observer, because it has no rate PID to excite or correct. MPC is not
+implemented. The weights are declared, not identified; the recorded profile stays the cascade.
+
 ### Rate disturbance observer
 
 `simulateMultirotor({ disturbanceObserver: 'rate-dob-v1' })` adds a disturbance observer to the rate
