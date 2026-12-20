@@ -118,8 +118,9 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
       sightings.delete(sightingId)
       cleared.push({ sightingId, operatorId, atMs, reason })
     },
-    check(nowMs: number, positionM: V3, velocityMps: V3): WildlifeDecision {
-      if (!Number.isSafeInteger(nowMs) || nowMs < lastNowMs || !vector(positionM) || !vector(velocityMps)) return { state: 'withdraw', reasons: ['wildlife-check-invalid-input'], nearest: null, withdrawNorthEast: null, maxApproachMps: 0 }
+    /** `positionUncertaintyM` inflates every exclusion by the vehicle's own position bound. */
+    check(nowMs: number, positionM: V3, velocityMps: V3, positionUncertaintyM = 0): WildlifeDecision {
+      if (!Number.isSafeInteger(nowMs) || nowMs < lastNowMs || !vector(positionM) || !vector(velocityMps) || !finite(positionUncertaintyM, 0, 1000)) return { state: 'withdraw', reasons: ['wildlife-check-invalid-input'], nearest: null, withdrawNorthEast: null, maxApproachMps: 0 }
       lastNowMs = nowMs
       const reasons = new Set<string>()
       let nearest: WildlifeDecision['nearest'] = null, withdraw: [number, number] | null = null, worst = Infinity, maxApproach: number | null = null
@@ -128,7 +129,7 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
         const species = policy.species[s.speciesId]!
         const north = positionM[0] - s.positionM[0], east = positionM[1] - s.positionM[1]
         const horizontal = Math.hypot(north, east), above = s.positionM[2] - positionM[2]
-        const radius = radiusAt(s, nowMs), margin = horizontal - radius
+        const radius = radiusAt(s, nowMs) + positionUncertaintyM, margin = horizontal - radius
         if (above < species.aboveM && margin < worst) { worst = margin; nearest = { sightingId: s.id, marginM: margin } }
         if (above >= species.aboveM + species.approachBandM) continue
         if (horizontal < radius && above < species.aboveM) {
