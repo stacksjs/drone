@@ -819,10 +819,13 @@ p=examples/harvest/repeat
 
 Exit 2 means the current example is partial. Inspect `repeat.zones` in
 `result.json` and the change property in `field/zones.geojson`. Plot 01
-needs another sample. Plot 02 moved from hold to ready. Plots 03 and 04
-remain unresolved. Check actual crop and cutting records separately.
+needs another sample. Plot 02 moved from hold to ready. Plot 03 has a
+`verify-harvest` flag because the earlier visit recorded a harvest. Plot 04
+has no readings. Check actual crop and cutting records with the grower.
 Only `field/blind/` is for independent scouts. The private `field/previous/`
-folder contains the earlier plan, measurements and grower decisions.
+folder contains the earlier plan, measurements and grower decisions, including
+independent samples and outcomes when supplied. Any `verify-harvest` flag
+also causes exit 2, even if the current visit is fully reviewed.
 
 The package test checks the same export manifest against both Buddy and
 the standalone executable, then hashes each installed output file. This

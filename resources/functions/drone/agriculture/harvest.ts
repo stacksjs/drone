@@ -299,7 +299,7 @@ export async function harvestAssessment(plan: string, samples: string, asOf: str
 }
 
 // Compare decisions from two recomputed visits. No same-plant or continuous crop assumption.
-export function compareHarvestVisits(before: Omit<Review, 'survey'>, after: Omit<Review, 'survey'>) {
+export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validation?: Awaited<ReturnType<typeof validateHarvest>> }, after: Omit<Review, 'survey'>) {
   const { approvedUtc: firstApproval, ...first } = before.standard
   const { approvedUtc: nextApproval, ...next } = after.standard
   if (before.visit === after.visit || before.asOfUtc >= after.asOfUtc || firstApproval > nextApproval
@@ -309,24 +309,29 @@ export function compareHarvestVisits(before: Omit<Review, 'survey'>, after: Omit
     || !before.reviewSha256 || !after.reviewSha256) invalid()
 
   const previous = new Map(before.zones.map(zone => [zone.zone, zone]))
+  const records = new Map(before.validation?.zones.map(zone => [zone.zone, zone.outcome]))
   const zones = after.zones.map(zone => {
     const prior = previous.get(zone.zone)
     if (!prior || prior.eastMm !== zone.eastMm || prior.westMm !== zone.westMm
       || prior.northMm !== zone.northMm || prior.southMm !== zone.southMm
       || zone.samples.some(sample => sample.collectedUtc <= before.asOfUtc)
       || (zone.review && zone.review.reviewedUtc <= before.asOfUtc)) invalid()
-    const change = zone.decision === 'unknown' ? 'recheck'
+    // Use the recording time as a cutoff, never as an assumed time of cutting.
+    const record = records.get(zone.zone)
+    const priorOutcome = record && record.recordedUtc <= after.asOfUtc ? record : null
+    const change = priorOutcome?.disposition === 'harvested' ? 'verify-harvest'
+      : zone.decision === 'unknown' ? 'recheck'
       : prior.decision === 'unknown' ? 'no-prior-decision'
         : prior.decision === zone.decision ? 'unchanged'
           : zone.decision === 'ready' ? 'hold-to-ready' : 'ready-to-hold'
     return {
-      zone: zone.zone, previous: prior.decision, current: zone.decision, change,
+      zone: zone.zone, previous: prior.decision, current: zone.decision, change, priorOutcome,
       previousReasons: prior.reasons, currentReasons: zone.reasons,
     }
   })
   return {
     previousVisit: before.visit, previousAsOfUtc: before.asOfUtc, previousSurveySha256: before.surveySha256,
     currentVisit: after.visit, currentAsOfUtc: after.asOfUtc, currentSurveySha256: after.surveySha256,
-    zones, harvestAuthorized: false,
+    zones, requiresHarvestCheck: zones.some(zone => zone.change === 'verify-harvest'), harvestAuthorized: false,
   }
 }

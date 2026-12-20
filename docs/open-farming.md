@@ -1221,13 +1221,15 @@ comparable but now cover just 0.5 of 3 ha. Select plot 04 to inspect the
 
 ### Compare two harvest visits
 
-Open the four-zone example above and choose **Keep this visit for comparison**.
+Open all five field A files above and choose **Keep this visit for comparison**.
 Enter `2026-09-03T11:00:00Z` and select the three CSVs from
 [the repeat visit](../examples/harvest/repeat/). Compare the earlier and
 current decisions, then inspect the latest map and samples. Plot 02 moves
 from hold to ready. Plot 01 loses its earlier ready status because only one
-site was sampled. Recheck that zone. Plot 03 has conflicting measurements
-and plot 04 remains unsampled. A prior decision never fills a current gap.
+site was sampled. Recheck that zone. Plot 03 has conflicting measurements,
+and the grower recorded a harvest on September 2 at 16:00 UTC. Ask which
+part was cut and whether the later samples cover the same crop. Plot 04
+remains unsampled. A prior decision never fills a current gap.
 
 To retain a private copy of the comparison, run the same exercise locally.
 
@@ -1240,10 +1242,18 @@ second=examples/harvest/repeat
 ```
 
 Expect exit 2 for the partial current visit. The earlier directory must contain
-`plan.csv`, `samples.csv` and `review.csv`. Use the original earlier cutoff.
+`plan.csv`, `samples.csv` and `review.csv`. Buddy also reads `independent.csv`
+and `outcomes.csv` when present. Outcomes require the matched independent
+samples. Use the original earlier cutoff.
 The private export includes these files under `previous/`, both survey digests
 and the reasons in `report.json`, and the change per zone in `zones.geojson`.
 Only share the `blind/` directory with an independent scout.
+
+An earlier harvest recorded by the later cutoff replaces the transition
+label with `verify-harvest` and sets `repeat.requiresHarvestCheck`. The
+recording time does not establish the time of cutting. Both visit decisions
+remain available for audit. Records dated after the later cutoff are excluded
+from the comparison. Missing records cannot establish that the crop remains.
 
 Use distinct visit IDs and the same source, field revision, zone names and
 bounds, coordinate system, grower, crop, moisture standard and trial rules.

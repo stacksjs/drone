@@ -8,7 +8,7 @@ import { scoutingWorksheet } from './scouting'
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 
 export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>, history?: {
-  previous: { plan: string, samples: string, review: string }
+  previous: { plan: string, samples: string, review: string, independent?: string, outcomes?: string }
   repeat: ReturnType<typeof compareHarvestVisits>
 }) {
   const { report, plan, samples, review, independent, outcomes, survey } = assessment
@@ -30,6 +30,8 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
       sites: zone.samples.length, reviewedUtc: zone.review?.reviewedUtc ?? null, harvestAuthorized: false,
       check: actual?.check ?? null, disposition: actual?.outcome?.disposition ?? null,
       change: history?.repeat.zones[i]?.change,
+      previousDisposition: history?.repeat.zones[i]?.priorOutcome?.disposition,
+      previousRecordedUtc: history?.repeat.zones[i]?.priorOutcome?.recordedUtc,
     } })
     for (const [role, readings] of [['original', zone.samples], ['independent', actual?.samples ?? []]] as const) {
       for (const reading of readings) sites.push({

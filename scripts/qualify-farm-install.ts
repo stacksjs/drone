@@ -502,7 +502,8 @@ try {
   assert.equal(repeated.repeat.currentSurveySha256, repeated.surveySha256)
   assert.equal(repeated.repeat.harvestAuthorized, false)
   assert.deepEqual(repeated.repeat.zones.map((z: { change: string }) => z.change),
-    ['recheck', 'hold-to-ready', 'recheck', 'recheck'])
+    ['recheck', 'hold-to-ready', 'verify-harvest', 'recheck'])
+  assert.equal(repeated.repeat.requiresHarvestCheck, true)
   const trialArgs = [...harvestArgs.slice(0, -1), '--independent', example('harvest/independent.csv'), '--outcomes', example('harvest/outcomes.csv'), '--field']
   const fieldA = join(root, 'field-a'), fieldB = join(root, 'field-b')
   const trial = runExpecting(2, false, ...trialArgs, fieldA)

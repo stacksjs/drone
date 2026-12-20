@@ -1,8 +1,8 @@
-import { open } from 'node:fs/promises'
+import { open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
-import { compareHarvestVisits, harvestAssessment, harvestByteLimit, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
+import { compareHarvestVisits, harvestAssessment, harvestByteLimit } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -11,7 +11,7 @@ export default defineCommand({
   description: 'Review dated wet-basis moisture measurements by harvest zone offline',
   options: {
     '--review <path>': 'Grower decisions bound to these measurements',
-    '--previous <directory>': 'Earlier plan.csv, samples.csv and review.csv for decision comparison',
+    '--previous <directory>': 'Earlier plan.csv, samples.csv and review.csv plus independent.csv and outcomes.csv when present',
     '--since <utc>': 'Original assessment cutoff of the earlier visit',
     '--survey <path>': 'Unused private destination for independent scouting comparison',
     '--field <directory>': 'New private directory for zone and sample maps, evidence and a blind worksheet',
@@ -30,8 +30,13 @@ export default defineCommand({
       if (directory !== undefined || since !== undefined) {
         if (!directory || !since) throw new TypeError('Incomplete previous visit')
         const earlier = (name: string) => read(join(directory, name + '.csv'))
-        const previous = { plan: await earlier('plan'), samples: await earlier('samples'), review: await earlier('review') }
-        const baseline = await reviewHarvest(previous.plan, previous.samples, since, previous.review)
+        const files = await readdir(directory)
+        const previous = {
+          plan: await earlier('plan'), samples: await earlier('samples'), review: await earlier('review'),
+          ...(files.includes('independent.csv') ? { independent: await earlier('independent') } : {}),
+          ...(files.includes('outcomes.csv') ? { outcomes: await earlier('outcomes') } : {}),
+        }
+        const { report: baseline } = await harvestAssessment(previous.plan, previous.samples, since, previous.review, previous.independent, previous.outcomes)
         history = { previous, repeat: compareHarvestVisits(baseline, report) }
       }
       const bundle = options.field === undefined ? undefined : await writeHarvestField(options.field, assessment, history)
@@ -43,7 +48,7 @@ export default defineCommand({
       await printAsync(JSON.stringify({ ...report, repeat: history?.repeat, bundle }))
       const validation = report.validation
       const incomplete = validation && (validation.comparison.unchecked || (options.outcomes !== undefined && validation.dispositionCoverage.fraction !== 1))
-      process.exitCode = report.status === 'reviewed' && !incomplete && (!report.criteria || validation?.trial?.status === 'met') ? 0 : 2
+      process.exitCode = report.status === 'reviewed' && !incomplete && !history?.repeat.requiresHarvestCheck && (!report.criteria || validation?.trial?.status === 'met') ? 0 : 2
     }
     catch {
       process.exitCode = 1

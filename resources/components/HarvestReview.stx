@@ -85,8 +85,9 @@ async function openFiles(event: Event) {
       <button :if="visit()?.reviewSha256" type="button" @click="keepVisit()" class="py-3 text-sm underline underline-offset-4">Keep this visit for comparison</button>
       <section :if="repeat()" data-harvest-repeat class="my-4 p-4 border border-neutral-700 rounded">
         <h2 class="text-lg">Earlier and current decisions</h2>
-        <p class="my-2 text-neutral-300 text-sm">Check actual harvest records separately. A decision change alone cannot establish crop development.</p>
-        <p :for="item in repeat()?.zones ?? []" class="py-1 text-sm">{{ item.zone }} · {{ item.previous }} to {{ item.current }}{{ item.change === 'recheck' ? ' · Recheck' : '' }}</p>
+        <p :if="repeat()?.requiresHarvestCheck" role="alert" class="my-2 text-amber-300">Earlier records show a harvest. Verify the cut area and crop with the grower before using the new readings.</p>
+        <p class="my-2 text-neutral-300 text-sm">A missing record cannot confirm the crop is still standing. Check changes with the grower.</p>
+        <p :for="item in repeat()?.zones ?? []" class="py-1 text-sm">{{ item.zone }} · {{ item.change === 'verify-harvest' ? 'Verify harvest recorded ' + item.priorOutcome?.recordedUtc : item.previous + ' to ' + item.current }}{{ item.change === 'recheck' ? ' · Recheck' : '' }}{{ item.priorOutcome ? '' : ' · No earlier outcome on file' }}</p>
       </section>
       <h2 class="mt-2 text-2xl">{{ visit()?.standard.crop }} · {{ visit()?.standard.variety }} · {{ visit()?.standard.use }}</h2>
       <p class="mt-2 text-sm">{{ visit()?.standard.method }} · {{ (visit()?.standard.minBp ?? 0) / 100 }}% to {{ (visit()?.standard.maxBp ?? 0) / 100 }}% · {{ visit()?.asOfUtc }}</p>

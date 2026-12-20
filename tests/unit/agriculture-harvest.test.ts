@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareHarvestVisits, harvestAssessment, harvestMoisture, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
@@ -219,6 +219,22 @@ test('reject post-hoc criteria, mismatched methods, missing time and downgrade a
 
 const nextTime = '2026-09-03T11:00:00Z'
 
+test('a recorded cut supersedes an apparent transition without rewriting the latest measurements', async () => {
+  const next = await reviewHarvest(read('repeat/plan'), read('repeat/samples'), nextTime, read('repeat/review'))
+  const compare = async (data: string) => {
+    const first = await harvestAssessment(plan, samples, asOf, review, independent, data)
+    return compareHarvestVisits(first.report, next)
+  }
+  const cut = outcomes.replace('14:00:00Z,held', '14:00:00Z,harvested')
+  const result = await compare(cut)
+  expect(result.requiresHarvestCheck).toBe(true)
+  expect(result.zones[1]).toMatchObject({ previous: 'hold', current: 'ready', change: 'verify-harvest' })
+  expect(result.zones[3]!.priorOutcome).toBeNull()
+  const later = cut.replace('2026-09-02T18', '2026-09-03T18').replace('2026-09-02T14', '2026-09-03T14')
+  expect((await compare(later)).zones[1]).toMatchObject({ priorOutcome: null, change: 'hold-to-ready' })
+  expect((await compare(later.replace('2026-09-03T14', '2026-09-03T11'))).zones[1]!.change).toBe('verify-harvest')
+})
+
 test('repeat decisions require the same field, rules and boundaries with new measurements after the previous cutoff', async () => {
   const first = await reviewHarvest(plan, samples, asOf, review)
   const original = read('repeat/plan')
@@ -248,6 +264,32 @@ test('repeat decisions require the same field, rules and boundaries with new mea
   expect(compareHarvestVisits(first, reordered).zones[0]!.change).toBe('hold-to-ready')
 })
 
+test('a complete return visit still needs grower checks after a recorded cut', () => {
+  const root = mkdtempSync(join(tmpdir(), 'harvest-cut-'))
+  try {
+    const measurements = read('repeat/samples').replace('6800,50', '7300,50').trimEnd() + '\n'
+      + 'r2,plot-01,500030000,4100030000,500,2026-09-03T09:05:00Z,whole-plant-wet-basis,6700,50\n'
+      + 'r7,plot-04,500060000,4100060000,500,2026-09-03T09:30:00Z,whole-plant-wet-basis,6700,50\n'
+      + 'r8,plot-04,500080000,4100080000,500,2026-09-03T09:35:00Z,whole-plant-wet-basis,6700,50\n'
+    const decisions = read('repeat/review').replace(hash(read('repeat/samples')), hash(measurements)).trimEnd()
+      + '\nplot-04,grower-a,2026-09-03T10:00:00Z,ready\n'
+    const input = join(root, 'readings.csv'), reviewed = join(root, 'decisions.csv')
+    writeFileSync(input, measurements)
+    writeFileSync(reviewed, decisions)
+    const run = () => spawnSync('./buddy', ['farming:harvest', path('repeat/plan'), input, nextTime,
+      '--review', reviewed, '--previous', root, '--since', asOf], { encoding: 'utf8' })
+    for (const name of ['plan', 'samples', 'review']) writeFileSync(join(root, name + '.csv'), read(name))
+    expect(run().status).toBe(0)
+    writeFileSync(join(root, 'outcomes.csv'), outcomes)
+    expect(run().status).toBe(1)
+    writeFileSync(join(root, 'independent.csv'), independent)
+    const flagged = run()
+    expect(flagged.status).toBe(2)
+    expect(JSON.parse(flagged.stdout)).toMatchObject({ status: 'reviewed', repeat: { requiresHarvestCheck: true } })
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)
+
 test('Buddy retains the earlier evidence privately and keeps the blind worksheet free of decision history', () => {
   const root = mkdtempSync(join(tmpdir(), 'harvest-repeat-'))
   try {
@@ -261,6 +303,12 @@ test('Buddy retains the earlier evidence privately and keeps the blind worksheet
     const file = (name: string) => readFileSync(join(target, name), 'utf8')
     expect(JSON.parse(file('report.json')).repeat).toEqual(JSON.parse(accepted.stdout).repeat)
     expect(file('previous/review.csv')).toBe(review)
+    expect(file('previous/outcomes.csv')).toBe(outcomes)
+    expect(file('previous/independent.csv')).toBe(independent)
+    expect(JSON.parse(file('zones.geojson')).features[2].properties).toMatchObject({
+      previousDisposition: 'harvested', previousRecordedUtc: '2026-09-02T16:00:00Z', change: 'verify-harvest',
+    })
+    expect(file('blind/locations.geojson')).not.toContain('harvested')
     expect(JSON.parse(file('zones.geojson')).features[1].properties.change).toBe('hold-to-ready')
     expect(file('blind/locations.geojson')).not.toContain('change')
     expect(file('blind/checks.csv')).not.toContain('hold-to-ready')
