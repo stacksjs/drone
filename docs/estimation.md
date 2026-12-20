@@ -215,6 +215,42 @@ position still drifts slowly, because flow observes velocity, not position. Text
 reflective ground, low light, sensor focus, integration timing, sloped or moving terrain and
 measured sensor noise are not modelled.
 
+### High-rate IMU deltas with coning and sculling
+
+`createImuDeltaAccumulator(startUs)` in `resources/functions/drone/estimation/imu-delta.ts`
+combines the integrated increments many IMUs report at high rate (for example 1 kHz) into one
+navigation update. `predictDelta(delta)` propagates the inertial EKF from that result. Summing
+device increments is anti-aliased: vibration above the navigation rate integrates to zero instead of
+folding into an apparent low-frequency rate as point samples do. Body axes still move inside the
+interval, so the accumulator applies Savage's recursive coning and sculling corrections (AIAA
+JGCD 21(1) and 21(2), 1998) and adds the second-order rotation of each increment's force, which
+Savage's first-order velocity form leaves as a vertical bias when gravity dominates.
+
+- The delta angle is the rotation vector from the start body frame to the end body frame. The
+  delta velocity is the specific-force change resolved in the start body frame.
+- An increment that is malformed, reversed, more than 10 ms after the previous one or beyond 64
+  increments or 50 ms per update is refused and changes nothing. After a gap `restart` discards
+  the partial interval and slope history. A delta that does not start at the filter time
+  invalidates the filter (`imu-delta-discontinuity`), so skipped motion is never bridged.
+- Bias, scale factor and misalignment are not removed by the accumulator. The EKF subtracts its
+  bias estimates over the interval and uses the same noise densities as `predict`.
+
+`tests/unit/imu-delta.test.ts` checks against analytic coning and sculling motions whose
+increments and true deltas come from Gauss-Legendre quadrature in
+`tests/fixtures/estimation/imu-motion.ts`:
+
+| Case, 1 kHz increments, 100 Hz updates | Summed | Compensated |
+| --- | --- | --- |
+| Coning, 0.02 rad at 10 Hz, attitude drift after 1 s | 8.1e-4 rad | 1.5e-8 rad |
+| Sculling, 0.02 rad and 5 m/s² at 10 Hz, worst interval velocity | 1.8e-4 m/s | 3.2e-8 m/s |
+| Coning under gravity, 0.01 rad at 20 Hz, vertical velocity over 0.2 s | 4.8e-5 m/s | under 5e-7 m/s |
+
+In 10 s of unaided EKF prediction for a hovering vehicle with 0.01 rad coning at 20 Hz and 45 Hz,
+100 Hz point samples of rate and force alias to more than 1 m of position error. Summed increments
+drift more than 0.01 rad in yaw. Compensated deltas stay below 1e-4 rad and 1 mm. The motions are
+analytic and noise free. They do not establish a sensor's own integration, filtering, clipping or
+timestamp behaviour, which #3 must measure.
+
 ### Monte Carlo consistency
 
 ```sh
@@ -331,9 +367,10 @@ Remaining acceptance and progression within #4:
    EKF. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body VIO
    transforms and delay, RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with
    fault isolation.
-6. Propagate full-rate anti-aliased IMU delta angles/velocities with coning/sculling handling. Port
-   a validated bounded implementation into the native scheduler and measure stack and deadlines.
-   Only then consider estimator-backed controls in #5 and authority in #6.
+6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
+   Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
+   implementation into the native scheduler and measure stack and deadlines. Only then consider
+   estimator-backed controls in #5 and authority in #6.
 
 References: [IOGP/EPSG Guidance Note 7-2](https://www.iogp.org/bookstore/product-tag/373-07-2/),
 [GeographicLib LocalCartesian](https://geographiclib.sourceforge.io/html/CartConvert.1.html),

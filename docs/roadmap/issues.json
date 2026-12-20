@@ -93,7 +93,8 @@
       "tests/unit/inertial-delayed.test.ts",
       "tests/unit/inertial-barometer.test.ts",
       "tests/unit/magnetometer-calibration.test.ts",
-      "tests/unit/inertial-optical-flow.test.ts"
+      "tests/unit/inertial-optical-flow.test.ts",
+      "tests/unit/imu-delta.test.ts"
     ],
     "remaining": [
       "Issue #3 physical capture/calibration/timing prerequisites and independent estimator reference campaign",
