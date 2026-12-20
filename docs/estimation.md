@@ -308,6 +308,57 @@ roughly velocity error over speed. A slower or noisier reference calibrates wors
 Quality thresholds, the variance law and the zero-flow failure are declared, not measured from a
 sensor. Terrain slope, moving ground and calibrated camera-to-body transforms remain open.
 
+### Visual velocity, camera extrinsics and latency
+
+`ekf.correctVisualVelocity({ velocityCameraMps, variance, extrinsics })` fuses a camera-centre
+velocity in the camera frame, as a visual-inertial odometry front end reports it:
+v_c = C^T (R^T v + w x l).
+- **Mount:** C is the declared camera-to-body rotation and l the camera position in BODY_FRD.
+- **Jacobian:** `predictVisualVelocity` gives the analytic Jacobian, and a unit test checks every
+  column against central differences.
+- **Late samples:** the delayed wrapper's `visualVelocity(sample, capturedAtUs)` fuses a late sample
+  at its capture epoch.
+
+`vio-calibration.ts` fits the mount rotation and the latency.
+
+- **Rotation:** `estimateCameraRotation` solves Wahba's problem with Horn's quaternion method. It
+  refuses when the vectors do not span two directions.
+- **Latency:** `estimateCameraLatency` searches candidate latencies, fitting the rotation at each
+  and keeping the smallest residual.
+
+```sh
+bun tests/fixtures/estimation/vio-campaign.ts
+```
+
+The campaign has a forward camera pitched 30 degrees down, 12 cm ahead of the IMU. Its velocity
+arrives 60 ms after capture. The declared mount is 3 degrees off in yaw and 2 in roll, and visual
+velocity is fused only after GNSS is lost at 15 s. Over 8 seeds:
+
+| Fusion | RMS final horizontal error | Worst error over own sigma, mean |
+| --- | --- | --- |
+| Declared mount, fused at arrival | 2.44 m | 3.04 |
+| Calibrated mount and latency | 1.78 m | 1.82 |
+| True mount and latency | 1.77 m | 1.83 |
+
+Three attempts led to that calibration:
+
+1. **From velocity:** fitting the mount from camera velocity against the filter's body velocity
+   failed, with 0.3 to 5 degrees of error and latency anywhere from 50 to 110 ms. A filter heading
+   error rotates the body velocity exactly as a mount yaw error would, so velocity alone cannot
+   separate them.
+2. **From angular rate:** the camera's angular rate against the gyro, omega_body = C omega_camera,
+   does not involve heading. The fit centres both sets so a residual gyro bias is not read as
+   rotation, and averages the gyro over a window centred on each epoch. Over the trajectory's
+   gentle 0.2 rad/s rates it still erred by 0.3 to 1.1 degrees, because a 60 ms shift changes
+   those rates by less than the noise.
+3. **With a manoeuvre:** a 10 s rotation manoeuvre under GNSS, 0.8 rad/s at 0.7 Hz on all axes,
+   makes both observable. Every seed recovered the 60 ms latency, and the mount to within 0.08 to
+   0.37 degrees.
+
+The manoeuvre is part of the calibration procedure, as camera-IMU calibration tools require. The
+lever arm stays declared. Real VIO scale drift, feature loss and the front end's own covariance
+are not modelled.
+
 ### High-rate IMU deltas with coning and sculling
 
 `createImuDeltaAccumulator(startUs)` in `resources/functions/drone/estimation/imu-delta.ts`
@@ -549,10 +600,11 @@ Remaining acceptance and progression within #4:
    epochs, a qualified geoid model and measured barometer error behaviour.
 5. Optical flow and rangefinder fusion over declared flat ground exist for the simulated inertial
    EKF. RTK fix, correction age, baseline and re-acquisition quality is qualified before GNSS
-   fusion, and flow quality and scale are qualified and calibrated in simulation. Add measured
-   flow sensor quality behaviour, terrain estimation, calibrated camera-to-body
-   VIO transforms and delay, receiver-recorded RTK evidence and multi-IMU redundancy. Multi-receiver
-   GNSS fault isolation with common-mode reinitialization exists in simulation.
+   fusion, and flow quality and scale are qualified and calibrated in simulation. Visual velocity
+   fusion with camera mount and latency calibration from angular rate exists in simulation, as
+   does multi-receiver GNSS fault isolation with common-mode reinitialization. Add measured flow
+   sensor quality behaviour, terrain estimation, a real VIO front end and its covariance,
+   receiver-recorded RTK evidence and multi-IMU redundancy.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
    Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
    implementation into the native scheduler and measure stack and deadlines. Only then consider
