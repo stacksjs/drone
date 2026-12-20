@@ -61,7 +61,7 @@ See [public-safety collection and remaining scope](docs/public-safety.md). Physi
 
 ## Owned vehicle missions
 
-Open `/missions` to select quadcopter, fixed-wing, VTOL, ground, surface or subsea simulation. One workspace shows
+Open `/missions` to select quadcopter, fixed-wing, VTOL, airship, ground, surface or subsea simulation. One workspace shows
 plans, energy budgets, estimated routes, decision playback, payload requests and correlated modeled
 acknowledgements. Host loss shows the last host snapshot separately from independent board expiry.
 
@@ -74,7 +74,7 @@ acknowledgements. Host loss shows the last host snapshot separately from indepen
 
 These profiles use owned raw sensors, estimation, mission policy, controls and authority. Physical
 outputs remain inhibited. Read the [shared contract](docs/vehicles.md), [air model](docs/vehicles-air.md),
-[ground model](docs/vehicles-ground.md) and [surface corrections](docs/vehicles-surface.md) and [subsea pressure/DVL inspection](docs/vehicles-subsea.md).
+[ground model](docs/vehicles-ground.md), [surface corrections](docs/vehicles-surface.md), [subsea pressure/DVL inspection](docs/vehicles-subsea.md) and [airship buoyancy](docs/vehicles-airship.md).
 
 `./buddy vtol:hover` separately exercises [VTOL development](docs/vehicles-vtol.md):
 vertical takeoff, a nearby hover waypoint and contact-gated landing. The TypeScript library also
