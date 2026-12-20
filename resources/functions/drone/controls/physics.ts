@@ -5,7 +5,13 @@ import { multiplyQuaternion, normalizeQuaternion, rotateBodyToNed, rotateNedToBo
 import { multirotorModel as model, validVector } from './model'
 import { quadXWrench } from './allocation'
 export { rotateBodyToNed, rotateNedToBody } from '../estimation/frames'
-interface RigidBodyInput { positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number] }
+/**
+ * Declared difference between the simulated airframe and the nominal `multirotorModel` the controller
+ * assumes. Each scale multiplies the nominal value; thrust scales every motor's force and reaction torque.
+ */
+export interface PlantMismatch { massScale?: number, inertiaScale?: number, motorTimeConstantScale?: number, thrustScale?: number }
+export const plantMismatchLimits = Object.freeze({ massScale: [0.5, 2], inertiaScale: [0.5, 2], motorTimeConstantScale: [0.25, 4], thrustScale: [0.5, 1.5] } as const)
+interface RigidBodyInput { positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number], plantMismatch?: PlantMismatch }
 interface CarriedPointLoad { id: string, massKg: number, forwardM: number }
 interface BodySnapshot { positionM: SensorVector, velocityMps: SensorVector, angularRateRadS: SensorVector, accelerationMps2: SensorVector, quaternionWxyz: Quaternion, motorsN: Motors, groundContact: boolean }
 type PointLoadPhase = 'awaiting' | 'attached' | 'separated'
@@ -104,12 +110,23 @@ export function createReceivingRigidBody(input: RigidBodyInput & { expectedPoint
   return createBody(configured.input, configured, true) as ReceivingRigidBody
 }
 
+function capturePlantMismatch(input: PlantMismatch | undefined, carried: boolean) {
+  const nominal = { massKg: model.massKg, inertiaKgM2: [...model.inertiaKgM2] as SensorVector, motorTimeConstantS: model.motorTimeConstantS, thrustScale: 1 }
+  if (input === undefined) return nominal
+  const keys = Object.keys(plantMismatchLimits) as (keyof PlantMismatch)[]
+  if (carried || !input || typeof input !== 'object' || Object.keys(input).some(key => !keys.includes(key as keyof PlantMismatch))
+    || keys.some(key => input[key] !== undefined && !(typeof input[key] === 'number' && input[key]! >= plantMismatchLimits[key][0] && input[key]! <= plantMismatchLimits[key][1]))) throw new RangeError('Invalid declared plant mismatch')
+  const inertiaScale = input.inertiaScale ?? 1
+  return { massKg: model.massKg * (input.massScale ?? 1), inertiaKgM2: nominal.inertiaKgM2.map(n => n * inertiaScale) as SensorVector, motorTimeConstantS: model.motorTimeConstantS * (input.motorTimeConstantScale ?? 1), thrustScale: input.thrustScale ?? 1 }
+}
+
 function createBody(input: RigidBodyInput, configured: ReturnType<typeof captureCarriedPointLoad>, receiving: boolean): RigidBody | LoadedRigidBody | ReceivingRigidBody {
 
   const groundDownM = input.groundDownM ?? 0
   const groundGradient = [...(input.groundGradient ?? [0, 0])]
   if (!Array.isArray(groundGradient) || groundGradient.length !== 2 || !groundGradient.every(Number.isFinite) || Math.hypot(...groundGradient) > 0.1) throw new RangeError('Invalid modeled ground gradient')
   if (!Number.isFinite(groundDownM) || groundDownM < -1 || groundDownM > 0) throw new RangeError('Invalid modeled ground contact plane')
+  const plant = capturePlantMismatch(input.plantMismatch, configured !== null)
   let positionM = [...(input.positionM ?? [0, 0, -1])] as SensorVector
   let motorsN = [...(input.motorsN ?? [0, 0, 0, 0])] as Motors
   if (!validVector(positionM)) throw new RangeError('Invalid physics initial position')
@@ -134,8 +151,9 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
       if (!Number.isFinite(dtS) || dtS <= 0 || dtS > 0.01 || ![wind, force, torque].every(validVector)) throw new RangeError('Invalid physics step or disturbance')
       const centeredLoadKg = disturbance.centeredLoadKg ?? 0
       if (!Number.isFinite(centeredLoadKg) || centeredLoadKg < 0 || centeredLoadKg > 4 * model.maxMotorThrustN / model.gravityMps2 - model.massKg || configured && centeredLoadKg !== 0) throw new RangeError('Invalid centered load for quad-X physics')
-      motorsN = motorsN.map((n, i) => n + (command[i]! - n) * (1 - Math.exp(-dtS / model.motorTimeConstantS))) as Motors
-      const wrench = quadXWrench(motorsN)
+      motorsN = motorsN.map((n, i) => n + (command[i]! - n) * (1 - Math.exp(-dtS / plant.motorTimeConstantS))) as Motors
+      const nominalWrench = quadXWrench(motorsN)
+      const wrench = plant.thrustScale === 1 ? nominalWrench : { ...nominalWrench, thrustN: nominalWrench.thrustN * plant.thrustScale, torqueNm: nominalWrench.torqueNm.map(n => n * plant.thrustScale) as SensorVector }
       let alpha: SensorVector | null = null
       if (configured) {
         const load = properties(), inertia = load.inertiaDiagonalKgM2
@@ -145,9 +163,9 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
         angularRateRadS = angularRateRadS.map((n, i) => n + dtS * alpha![i]!) as SensorVector
       }
       else {
-        const momentum = angularRateRadS.map((n, i) => n * model.inertiaKgM2[i]!)
+        const momentum = angularRateRadS.map((n, i) => n * plant.inertiaKgM2[i]!)
         const cross = [angularRateRadS[1] * momentum[2]! - angularRateRadS[2] * momentum[1]!, angularRateRadS[2] * momentum[0]! - angularRateRadS[0] * momentum[2]!, angularRateRadS[0] * momentum[1]! - angularRateRadS[1] * momentum[0]!]
-        angularRateRadS = angularRateRadS.map((n, i) => n + dtS * (wrench.torqueNm[i]! + torque[i]! - cross[i]! - model.angularDragNms * n) / model.inertiaKgM2[i]!) as SensorVector
+        angularRateRadS = angularRateRadS.map((n, i) => n + dtS * (wrench.torqueNm[i]! + torque[i]! - cross[i]! - model.angularDragNms * n) / plant.inertiaKgM2[i]!) as SensorVector
       }
       const angle = Math.hypot(...angularRateRadS) * dtS, scale = angle < 1e-10 ? dtS / 2 : Math.sin(angle / 2) * dtS / angle
       quaternionWxyz = normalizeQuaternion(multiplyQuaternion(quaternionWxyz, [Math.cos(angle / 2), angularRateRadS[0] * scale, angularRateRadS[1] * scale, angularRateRadS[2] * scale]))
@@ -166,7 +184,7 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
       }
       else {
         // A point mass centered on the body origin moves with the body and contributes no inertia.
-        accelerationMps2 = thrust.map((n, i) => (n + force[i]! - model.linearDragKgPerS * (velocityMps[i]! - wind[i]!)) / (model.massKg + centeredLoadKg) + (i === 2 ? model.gravityMps2 : 0)) as SensorVector
+        accelerationMps2 = thrust.map((n, i) => (n + force[i]! - model.linearDragKgPerS * (velocityMps[i]! - wind[i]!)) / (plant.massKg + centeredLoadKg) + (i === 2 ? model.gravityMps2 : 0)) as SensorVector
         velocityMps = velocityMps.map((n, i) => n + accelerationMps2[i]! * dtS) as SensorVector
         positionM = positionM.map((n, i) => n + velocityMps[i]! * dtS) as SensorVector
       }

@@ -2,7 +2,7 @@ import type { GnssMeasurement, ImuMeasurement, SensorObservation, SensorVector }
 import type { SensorSnapshot } from '../sensors/pipeline'
 import type { Quaternion } from '../estimation/frames'
 import type { EstimatorSnapshot } from '../estimation/estimator'
-import type { RigidBodyState } from './physics'
+import type { PlantMismatch, RigidBodyState } from './physics'
 import type { CargoBoard, CargoBodyRecord, CargoConservation, CargoEstimate, CargoEvaluationReason, CargoEventSide, CargoGnss, CargoImu, CargoLoadCase, CargoLoadEvidence, CargoLoadSnapshot, CargoPhysicalRow, CargoPolicyRow, CargoRawStamp, CargoReadiness, CargoScheduledSeparation, CargoSupervisor } from '../cargo/types'
 import type { AuthorityScenario } from '../authority/harness'
 import { createAuthorityHarness } from '../authority/harness'
@@ -35,7 +35,8 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const loadedBody = cargo ? createRigidBody({ carriedPointLoad: { id: 'cargo-point-100g', massKg: 0.1, forwardM: cargo === 'centered-carried' ? 0 : 0.08 } }) : null
     const sensorErrors = cargo ? undefined : (options as MultirotorSimulationOptions).sensorErrors
     const gnssOutage = cargo ? undefined : captureGnssOutage((options as MultirotorSimulationOptions).gnssOutage, seconds)
-    const body = loadedBody ?? createRigidBody(), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
+    const plantMismatch = cargo ? undefined : (options as MultirotorSimulationOptions).plantMismatch
+    const body = loadedBody ?? createRigidBody(plantMismatch === undefined ? undefined : { plantMismatch }), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
@@ -135,7 +136,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -171,6 +172,8 @@ interface MultirotorSimulationOptions {
   targetProfile?: 'step' | 'jerk-limited-v1'
   /** Declared seeded sensor bias, noise and jitter. Omitted means the recorded error-free feed. */
   sensorErrors?: PhysicsSensorErrors
+  /** Declared airframe difference from the nominal model the controller assumes. Omitted means none. */
+  plantMismatch?: PlantMismatch
   /** Declared GNSS outage window in simulation milliseconds. Omitted means GNSS throughout. */
   gnssOutage?: { fromMs: number, toMs: number }
 }
