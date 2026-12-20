@@ -93,7 +93,10 @@ export function createAirController(options: { energyControl?: AirEnergyControl 
       }
       lastControlMs = c.nowMs
       const pressureArea = Math.max(1, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2)
-      const rollRateTarget = clamp((bankTarget - roll!) * 2, -0.5, 0.5), pitchRateTarget = clamp((pitchTarget - pitch!) * 2, -0.35, 0.35)
+      // A steady banked turn needs a constant nose-up body pitch rate, q = yaw rate * sin(roll) * cos(pitch).
+      // Without it the attitude loop settles nose-low in every sustained turn and the aircraft spirals down.
+      const turnPitchRate = contact ? 0 : airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.sin(roll!) * Math.cos(pitch!)
+      const rollRateTarget = clamp((bankTarget - roll!) * 2, -0.5, 0.5), pitchRateTarget = clamp((pitchTarget - pitch!) * 2 + turnPitchRate, -0.35, 0.35)
       const aileron = clamp(airModel.inertiaKgM2[0] * (rollRateTarget - rates[0]!) * 4 / (pressureArea * airModel.spanM * 0.12), -0.4, 0.4)
       const elevator = clamp(airModel.inertiaKgM2[1] * (pitchRateTarget - rates[1]!) * 4 / (pressureArea * airModel.chordM * 0.8) + 0.1875 * alpha, -0.4, 0.4)
       const rudder = clamp(-(values.betaRad as number) * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
