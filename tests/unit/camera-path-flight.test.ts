@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { planCameraPath } from '../../resources/functions/drone/cinema/path'
-import { cameraPathFlightLimits, cameraPathFlightShapes, flyCameraPath } from '../../resources/functions/drone/cinema/path-flight'
+import { cameraPathClockRate, cameraPathFlightLimits, cameraPathFlightShapes, flyCameraPath } from '../../resources/functions/drone/cinema/path-flight'
 
 const travel: [number, number] = [-Math.PI / 4, Math.PI / 9]
 
@@ -38,5 +38,26 @@ describe('flying planned camera paths', () => {
     // About 56 degrees needed against 45 available.
     expect(run.metrics.pointingErrorRad.max).toBeGreaterThan(0.15)
     expect(run.metrics.pointingErrorRad.final).toBeLessThan(0.01)
+  })
+
+  test('an operator pause slows the plan clock to a hold and resumes the same path', () => {
+    const pause = { pauseAtS: 5, holdS: 6 }
+    expect(cameraPathClockRate(4.99, pause)).toBe(1)
+    expect(cameraPathClockRate(7, pause)).toBeCloseTo(0.5, 12)
+    expect(cameraPathClockRate(10, pause)).toBe(0)
+    expect(cameraPathClockRate(17, pause)).toBeCloseTo(0.5, 12)
+    expect(cameraPathClockRate(30, pause)).toBe(1)
+    expect(() => flyCameraPath({ interruption: { pauseAtS: 50, holdS: 6 } })).toThrow('Invalid camera path interruption')
+    const plain = flyCameraPath({ case: 'dolly' }), paused = flyCameraPath({ case: 'dolly', interruption: pause })
+    if (!plain.feasible || !paused.feasible) throw new Error('infeasible')
+    // Two 4 s ramps each cover about 2 s of plan time, so the shot takes the hold plus 4 s longer.
+    expect(paused.metrics.shotS - plain.metrics.shotS).toBeCloseTo(pause.holdS + 4, 1)
+    expect(paused.interruption!.holdSamples).toBe(301)
+    expect(paused.interruption!.maxHoldDriftM).toBeLessThan(0.1)
+    expect(paused.interruption!.maxHoldPointingErrorRad).toBeLessThan(0.1 * Math.PI / 180)
+    expect(paused.metrics.pointingErrorRad.max).toBeLessThan(0.3 * Math.PI / 180)
+    expect(paused.metrics.horizontalAccelerationMps2.max).toBeLessThan(cameraPathFlightLimits.accelerationMps2 * 1.1)
+    expect(paused.metrics.horizontalJerkMps3.max).toBeLessThan(cameraPathFlightLimits.jerkMps3)
+    expect(paused.metrics.positionErrorM.final).toBeLessThan(0.05)
   })
 })
