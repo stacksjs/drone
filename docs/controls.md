@@ -416,6 +416,53 @@ failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
 That limit belongs to the bench estimator. The ranges were narrowed to realistic MEMS values rather
 than hiding it, and the aiding below then removed most of it.
 
+### Rate disturbance observer
+
+`simulateMultirotor({ disturbanceObserver: 'rate-dob-v1' })` adds a disturbance observer to the rate
+loop. `torqueStep: { fromMs, torqueNm }` declares a sustained external body torque of at most
+0.1 N m per axis to test it. Both are opt-in, and the retained evidence is byte-identical.
+
+**How it estimates**
+
+- Each step it compares nominal inertia times the measured change in body rate with the torque that
+  acted while those rates were captured.
+- That torque is the allocated torque passed through a first-order model of the 40 ms motor lag,
+  looked up at the rate capture time. Sensor delay therefore does not read as disturbance.
+- The difference passes through a 2 Hz low-pass, and the result is cancelled within 0.15 N m per axis.
+
+**Disturbance rejection**
+
+| Case | Rate PID | With observer |
+| --- | --- | --- |
+| 0.05 N m roll step, peak tilt / peak position error | 0.117 rad / 0.39 m | 0.052 rad / 0.071 m |
+| 0.08, -0.06, 0.02 N m step | 0.179 rad / 0.80 m | 0.084 rad / 0.14 m |
+| 0.05 N m roll step with 20 ms delay | 0.125 rad / 0.39 m | 0.067 rad / 0.084 m |
+| 0.4 s torque pulse in the wind scenario | 0.170 rad / 0.56 m | 0.152 rad / 0.55 m |
+
+The estimate settles within 0.2 mN m of the applied step on each axis.
+
+**Margin cost**
+
+The observer costs inertia margin under delay. The table gives the largest swept inertia scale,
+from 0.5x up in 0.1 steps, whose last 5 s stay within 0.01 rad of roll:
+
+| Sensor delay | Rate PID | With observer |
+| --- | --- | --- |
+| 0 ms | 1.1 | 1.1 |
+| 20 ms | 1.1 | 1.0 |
+| 40 ms | 1.0 | 0.9 |
+
+- With 40 ms delay the observer does not settle even at nominal inertia: it keeps a 0.02 rad roll
+  swing.
+- At 40 ms and 1.1x inertia the observer still swings 0.11 rad, where the PID swings 0.03.
+- A 0.5 or 1 Hz cutoff rejects less and is no more robust.
+- An earlier draft compared delayed rates with the current command. It widened the upper inertia
+  range, but by accident: it oscillated at nominal inertia with 40 ms delay and at low inertia. The
+  timing-consistent form is the one kept.
+
+The observer should be reconsidered once there is a full-rate gyro path with less delay. Until
+then the plain rate PID stays the default.
+
 ### Gyro notch filters
 
 `controls/notch.ts` designs second-order notch filters with the bilinear-transform coefficients of
