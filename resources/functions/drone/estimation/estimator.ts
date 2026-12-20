@@ -2,7 +2,7 @@ import type { SensorSnapshot } from '../sensors/pipeline'
 import type { GnssMeasurement, ImuMeasurement, PressureMeasurement, SensorKind, SensorObservation, SensorVector } from '../sensors/types'
 import type { GeodeticOrigin, Quaternion } from './frames'
 import type { AxisState } from './position'
-import { geodeticToEcef, geodeticToNed, nedRotation, multiplyQuaternion, normalizeQuaternion, quaternionEuler, quaternionFromTilt, rotateBodyToNed } from './frames'
+import { geodeticToEcef, geodeticToNed, nedRotation, multiplyQuaternion, normalizeQuaternion, quaternionEuler, quaternionFromTilt, rotateBodyToNed, rotateNedToBody } from './frames'
 import { correctAxis, predictAxis } from './position'
 import { createFixtureInertialPrediction, fixtureInertialModel } from './fixture-inertial'
 
@@ -15,9 +15,16 @@ const vector = (v: unknown): v is SensorVector => Array.isArray(v) && v.length =
 const variance = (v: unknown): v is SensorVector => vector(v) && v.every(n => n > 0)
 interface Source { sequence: number, capturedUs: bigint, deviceId: string, calibrationId: string | null }
 /** Bench estimator, consuming qualified sensor snapshots. Never produces control Telemetry. */
-export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorrection?: 'norm-gated' | 'initialization-only', positionPrediction?: 'constant-velocity' | 'fixture-imu' } = {}) {
+/**
+ * Declared GNSS-acceleration attitude aiding. The baseline spans several 10 Hz fixes so velocity noise
+ * differences to a usable acceleration. The proportional fraction applies per GNSS fix, the integral
+ * moves gyro bias by this many rad/s per radian of body-frame error.
+ */
+export const gnssAccelerationAiding = Object.freeze({ minimumBaselineS: 0.45, maximumBaselineS: 0.55, minimumSampleFraction: 0.8, historySamples: 64, proportional: 0.05, integral: 0.05, rejectRad: 0.2, maximumBiasRadS: 0.2 })
+
+export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorrection?: 'norm-gated' | 'initialization-only' | 'gnss-acceleration', positionPrediction?: 'constant-velocity' | 'fixture-imu' } = {}) {
   const gravityMode = options.gravityCorrection ?? 'norm-gated'
-  if (!['norm-gated', 'initialization-only'].includes(gravityMode)) throw new TypeError('Invalid gravity correction mode')
+  if (!['norm-gated', 'initialization-only', 'gnss-acceleration'].includes(gravityMode)) throw new TypeError('Invalid gravity correction mode')
   const predictionMode = options.positionPrediction === undefined ? 'constant-velocity' : options.positionPrediction
   if (!['constant-velocity', 'fixture-imu'].includes(predictionMode) || predictionMode === 'fixture-imu' && gravityMode !== 'initialization-only') throw new TypeError('Invalid position prediction mode')
   const inertial = predictionMode === 'fixture-imu' ? createFixtureInertialPrediction() : null
@@ -28,6 +35,10 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
   let window: { atUs: bigint, force: SensorVector, rate: SensorVector }[] = []
   // Gyro bias captured during stationary alignment. It survives tilt resets until the next alignment.
   let gyroBias: SensorVector = [0, 0, 0]
+  // GNSS-acceleration aiding: NED specific force by IMU capture time, and accepted GNSS velocities.
+  const aiding = gravityMode === 'gnss-acceleration'
+  let forceHistory: { atUs: bigint, forceNed: SensorVector }[] = [], velocityHistory: { atUs: bigint, velocityNed: SensorVector }[] = []
+  const aidingStats = { corrections: 0, rejected: 0 }
   let axes: AxisState[] | null = null, gpsAtMs: number | null = null, gpsUs: bigint | null = null, gpsExpires = -Infinity, gpsFault = 'missing'
   let pressure0: number | null = null, pressureDown: number | null = null, pressureExpires = -Infinity
   let pressureAtMs: number | null = null
@@ -40,11 +51,13 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
     inertial?.reset()
     if (q || window.length) { resets.attitude++; event(reason) }
     q = null; window = []; lastImuMs = null; lastImuUs = null; imuExpires = -Infinity; imuFault = reason
+    forceHistory = []
   }
   function clear(reason: string) {
     resetTilt(reason)
     if (axes) { resets.position++; event(reason) }
     axes = null; gpsAtMs = null; gpsUs = null; gpsExpires = -Infinity; gpsFault = reason
+    velocityHistory = []
     pressure0 = null; pressureDown = null; pressureAtMs = null; pressureExpires = -Infinity
     for (const key of Object.keys(seen) as SensorKind[]) delete seen[key]
   }
@@ -103,6 +116,10 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
       const angle = Math.hypot(...rates) * dt, scale = angle < 1e-10 ? dt / 2 : Math.sin(angle / 2) * dt / angle
       q = normalizeQuaternion(multiplyQuaternion(q, [Math.cos(angle / 2), rates[0] * scale, rates[1] * scale, rates[2] * scale]))
       imuFault = ''
+      if (aiding) {
+        forceHistory.push({ atUs: o.capturedUs, forceNed: rotateBodyToNed(q, f) })
+        if (forceHistory.length > gnssAccelerationAiding.historySamples) forceHistory.shift()
+      }
     }
     if (inertial && q) {
       const acceleration = rotateBodyToNed(q, f); acceleration[2] += gravity
@@ -147,6 +164,34 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
       }
     }
     gpsAtMs = at; gpsUs = o.capturedUs; gpsExpires = now + limits.gnss - o.measurementAgeUpperMs!; gpsFault = ''
+    if (aiding) aidTilt(o.capturedUs, velocity as SensorVector)
+  }
+  /**
+   * Compares the mean NED specific force the attitude predicts over a GNSS velocity baseline with
+   * the one GNSS velocity implies, then rotates the attitude a fraction of the way and integrates the
+   * body-frame remainder into the gyro bias. Both sides cover the same capture-time interval.
+   */
+  function aidTilt(atUs: bigint, velocityNed: SensorVector) {
+    const c = gnssAccelerationAiding
+    velocityHistory.push({ atUs, velocityNed: [...velocityNed] as SensorVector })
+    while (velocityHistory.length && Number(atUs - velocityHistory[0]!.atUs) / 1e6 > c.maximumBaselineS) velocityHistory.shift()
+    const first = velocityHistory[0]
+    if (!q || !first) return
+    const baselineS = Number(atUs - first.atUs) / 1e6
+    if (baselineS < c.minimumBaselineS) return
+    const samples = forceHistory.filter(row => row.atUs > first.atUs && row.atUs <= atUs)
+    if (samples.length < c.minimumSampleFraction * baselineS / 0.02) return
+    const measured = [0, 1, 2].map(i => samples.reduce((sum, row) => sum + row.forceNed[i]!, 0) / samples.length) as SensorVector
+    const expected = velocityNed.map((n, i) => (n - first.velocityNed[i]!) / baselineS - (i === 2 ? gravity : 0)) as SensorVector
+    const m = measured.map(n => n / Math.hypot(...measured)), r = expected.map(n => n / Math.hypot(...expected))
+    const error: SensorVector = [m[1]! * r[2]! - m[2]! * r[1]!, m[2]! * r[0]! - m[0]! * r[2]!, m[0]! * r[1]! - m[1]! * r[0]!]
+    const magnitude = Math.hypot(...error)
+    if (!Number.isFinite(magnitude) || magnitude > c.rejectRad) { aidingStats.rejected++; return }
+    const step = error.map(n => n * c.proportional) as SensorVector, angle = Math.hypot(...step)
+    if (angle > 0) q = normalizeQuaternion(multiplyQuaternion([Math.cos(angle / 2), ...step.map(n => n / angle * Math.sin(angle / 2))] as Quaternion, q))
+    const body = rotateNedToBody(q, error)
+    gyroBias = gyroBias.map((n, i) => Math.max(-c.maximumBiasRadS, Math.min(c.maximumBiasRadS, n - c.integral * body[i]!))) as SensorVector
+    aidingStats.corrections++
   }
   function pressure(o: SensorObservation) {
     const value = o.value as PressureMeasurement
@@ -168,6 +213,7 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
       localPosition: predicted ? { frame: 'LOCAL_NED' as const, origin, altitudeDatum: 'WGS84_ELLIPSOID' as const, positionM: predicted.map(s => s.p), velocityMps: predicted.map(s => s.v), covarianceBlocks: predicted.map(s => ({ positionM2: s.pp, positionVelocityM2S: s.pv, velocityM2S2: s.vv })), capturedAtMs: gpsAtMs, predictedToMs: Math.min(atMs, gpsAtMs! + 1500) } : null,
       pressureHeight: pressureDown !== null ? { frame: 'PRESSURE_RELATIVE_INITIAL' as const, downM: pressureDown, referencePa: pressure0, capturedAtMs: pressureAtMs, varianceM2: null } : null,
       resets, events,
+      ...(aiding ? { attitudeAiding: { mode: 'gnss-acceleration' as const, gyroBiasRadS: [...gyroBias] as SensorVector, ...aidingStats } } : {}),
     })
   }
   return {
