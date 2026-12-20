@@ -183,8 +183,8 @@ interface MultirotorSimulationOptions {
   physicsStepMs?: 2 | 4
   authorityScenario?: AuthorityScenario
   cargoLoadCase?: CargoLoadCase
-  /** Declared rate PID gain scale for margin sweeps, 0.25..10. Omitted means the recorded tuning. */
-  rateGainScale?: number
+  /** Declared rate PID gain scale for margin sweeps, 0.25..10, or one per roll, pitch and yaw axis. Omitted means the recorded tuning. */
+  rateGainScale?: number | readonly [number, number, number]
   /** Declared rate doublet identification during the run, reported with a guarded gain recommendation. */
   identification?: 'rate-doublet-v1'
   /** Declared allocation profile. Omitted means the recorded per-motor clipping. */

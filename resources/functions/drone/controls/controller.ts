@@ -14,14 +14,16 @@ export type MultirotorAllocationProfile = typeof multirotorAllocationProfiles[nu
 export const rateDisturbanceObserver = Object.freeze({ cutoffHz: 2, limitNm: 0.15 })
 
 /** Original quad-X model and tuning, on the shared simulation-only lift cascade. */
-export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number, allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number] }, nominalMassKg: number = model.massKg) {
-  // A rate gain scale exists for declared margin sweeps; the recorded profile is 1.
-  const scale = options.rateGainScale ?? 1
-  if (!Number.isFinite(scale) || scale < 0.25 || scale > 10) throw new RangeError('Invalid simulated rate gain scale')
+export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number] }, nominalMassKg: number = model.massKg) {
+  // A rate gain scale exists for declared margin sweeps and recorded tuning; the recorded profile is 1.
+  // A vector scales roll, pitch and yaw separately.
+  const requested = options.rateGainScale ?? 1
+  const scales = (typeof requested === 'number' ? [requested, requested, requested] : Array.isArray(requested) && requested.length === 3 ? [...requested] : []) as number[]
+  if (scales.length !== 3 || scales.some(scale => !Number.isFinite(scale) || scale < 0.25 || scale > 10)) throw new RangeError('Invalid simulated rate gain scale')
   const allocation = options.allocation ?? 'per-motor-clip-v1'
   if (!multirotorAllocationProfiles.includes(allocation)) throw new RangeError('Invalid simulated allocation profile')
   const priority = allocation === 'priority-v1'
   if (options.disturbanceObserver !== undefined && options.disturbanceObserver !== 'rate-dob-v1') throw new RangeError('Invalid simulated disturbance observer')
   const observer = options.disturbanceObserver ? { disturbanceObserver: { inertiaKgM2: [...model.inertiaKgM2] as [number, number, number], motorTimeConstantS: model.motorTimeConstantS, ...rateDisturbanceObserver } } : {}
-  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: [scale, scale, scale], attitudeControl: 'quaternion-error-v1', allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}) })
+  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: scales as [number, number, number], attitudeControl: 'quaternion-error-v1', allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}) })
 }
