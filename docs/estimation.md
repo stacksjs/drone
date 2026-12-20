@@ -140,14 +140,27 @@ tangent of the inclination. A sample is refused as `magnetic-disturbance` when i
 from the reference by more than 15% or its inclination by more than 0.17 rad. A reference with
 less than 0.05 G horizontal field is refused as invalid.
 
+`calibrateMagnetometer(samples, { fieldGauss, maximumResidualGauss? })` in
+`magnetometer-calibration.ts` fits hard and soft iron from raw samples taken while the sensor is
+tumbled in a uniform field. It solves the nine-term ellipsoid by least squares and returns the
+hard-iron offset and a symmetric soft-iron correction scaled to the declared field strength, so
+`applyMagnetometerCalibration()` output can feed `correctMagnetometer()`. The fit only recovers
+soft iron up to a rotation, so a residual misalignment between magnetometer and IMU axes must be
+measured separately. It refuses fewer than 50 samples, samples that do not span all three axes
+(smallest normalized direction-scatter eigenvalue below 0.05, as with rotation about one axis), a
+quadric that is not an ellipsoid, a condition ratio above 25 or an RMS residual above the
+tolerance (default 0.02 G). With 400 tumbled samples and 2 mG noise the synthetic test recovers
+hard iron within 4 mG and soft iron within 1% of the identity, and the calibrated readings give
+the filter the true heading within 0.02 rad, while the same raw readings are refused as disturbed.
+
 `headingObserved` is true only while the newest fused heading is at most one second old at the
 filter epoch, and `headingAgeUs` reports that age. When the compass stops, heading expires and
 yaw uncertainty grows again. Gated heading updates increment `consecutiveHeadingRejections`. The
 filter never resets yaw by itself. A supervisor may call `resetYaw({ yawRad, variance })`, which
 rotates the estimate about NED down, keeps tilt and position, replaces the yaw variance, drops
-yaw cross-covariance and increments `yawResets` so consumers can see the discontinuity. Hard and
-soft iron calibration, a magnetic model, motor current interference and physical disturbance
-campaigns remain open.
+yaw cross-covariance and increments `yawResets` so consumers can see the discontinuity. A
+qualified magnetic model, magnetometer-to-IMU alignment, motor current interference and physical
+calibration and disturbance campaigns remain open.
 
 ### Barometric height and vertical datum
 
