@@ -185,6 +185,10 @@ without assuming equal Bun and Python clock origins. Disjoint intervals fail
 before capture. The original half-round-trip uncertainty is retained.
 There is one synchronization attempt and no shutter retry. A round trip over 10 ms is rejected
 before sending a trigger; worker mapping plus round-trip uncertainty must fit the 5 ms budget.
+For a failed sync, record the capture sequence and reported reason. The
+parent distinguishes a wrong reply kind, invalid worker timestamp, invalid
+host interval and excessive round trip. The last includes elapsed milliseconds
+and the limit. A long interval alone cannot identify which process waited.
 The clock-rate relationship is assumed stable during the two-second transaction; this is not a
 measured sensor timing calibration or a guarantee across suspension.
 

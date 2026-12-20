@@ -64,7 +64,13 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     if (p.kind === 'error') throw new PayloadCaptureError('device', 'Camera acquisition failed; inspect local worker diagnostics')
     if (active.phase === 'sync') {
       const roundTrip = received - active.syncSentAtMs
-      if (p.kind !== 'sync' || typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0 || !Number.isFinite(roundTrip) || roundTrip < 0 || roundTrip / 2 > payloadLimits.clockUncertaintyMs) throw new PayloadCaptureError('invalid', 'Camera clock synchronization exceeded uncertainty budget')
+      const rejectSync = (reason: string) => new PayloadCaptureError('invalid', 'Camera sync failed before capture ' + active.command.sequence + ' (' + reason + ')')
+      if (p.kind !== 'sync') throw rejectSync('unexpected packet kind')
+      if (typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0)
+        throw rejectSync('invalid worker timestamp')
+      if (!Number.isFinite(roundTrip) || roundTrip < 0) throw rejectSync('invalid host interval')
+      if (roundTrip / 2 > payloadLimits.clockUncertaintyMs)
+        throw rejectSync('round trip ' + roundTrip + ' ms exceeds ' + 2 * payloadLimits.clockUncertaintyMs + ' ms')
       validateCaptureCommand(active.command, descriptor, received)
       active.offsetMs = (received + active.syncSentAtMs) / 2 - p.monotonicMs
       active.uncertaintyMs = roundTrip / 2

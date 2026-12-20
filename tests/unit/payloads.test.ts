@@ -147,7 +147,7 @@ const worker = resolve(import.meta.dir, '../fixtures/payloads/worker.ts')
 const workerConfig = resolve(import.meta.dir, '../fixtures/process/bunfig.toml')
 const peerCommand = (fault: string, ...args: string[]) => [process.execPath, '--no-env-file', `--config=${workerConfig}`, worker, fault, ...args]
 const openPeer = (fault = 'none') => openCameraPayloadProcess({ command: peerCommand(fault), evidence: 'fixture' })
-type ClockScenario = 'positive' | 'sync-rtt' | 'future-ack' | 'combined-boundary' | 'combined-over'
+type ClockScenario = 'positive' | 'sync-kind' | 'sync-stamp' | 'sync-rtt' | 'future-ack' | 'combined-boundary' | 'combined-over'
 // Real fragmented IPC, with authored samples at the existing public clock seam.
 async function clockPeer(scenario: ClockScenario, samples: readonly number[]) {
   const directory = await mkdtemp(join(tmpdir(), 'drone-payload-clock-')), trace = join(directory, 'commands.jsonl')
@@ -188,18 +188,25 @@ test('bounded child IPC handles fragmented records and maps the child monotonic 
   finally { await peer.close() }
 }, 60000)
 
-test('controlled child IPC rejects excessive sync RTT before emitting a capture request', async () => {
-  const peer = await clockPeer('sync-rtt', [1000, 1000, 1000, 1012])
-  try {
-    const error = await peer.session.capture().then(() => null, error => error as unknown)
-    expect(error).toBeInstanceOf(PayloadCaptureError)
-    expect(error).toMatchObject({ code: 'invalid', message: 'Camera clock synchronization exceeded uncertainty budget' })
-    await expect(peer.session.capture()).rejects.toThrow('closed')
-    expect(await peer.trace()).toEqual([{ kind: 'sync', sequence: 1 }])
-    expect(peer.consumed()).toBe(4)
-  }
-  finally { await peer.close() }
-}, 60000)
+for (const [scenario, received, reason] of [
+  ['sync-kind', 1002, 'unexpected packet kind'],
+  ['sync-stamp', 1002, 'invalid worker timestamp'],
+  ['sync-rtt', 999, 'invalid host interval'],
+  ['sync-rtt', 1012, 'round trip 12 ms exceeds 10 ms'],
+] as const) {
+  test('controlled child IPC stops before capture on ' + reason, async () => {
+    const peer = await clockPeer(scenario, [1000, 1000, 1000, received])
+    try {
+      const error = await peer.session.capture().then(() => null, error => error as unknown)
+      expect(error).toBeInstanceOf(PayloadCaptureError)
+      expect(error).toMatchObject({ code: 'invalid', message: 'Camera sync failed before capture 1 (' + reason + ')' })
+      await expect(peer.session.capture()).rejects.toThrow('closed')
+      expect(await peer.trace()).toEqual([{ kind: 'sync', sequence: 1 }])
+      expect(peer.consumed()).toBe(4)
+    }
+    finally { await peer.close() }
+  }, 60000)
+}
 
 test('controlled child IPC rejects a mapped future ACK and retires after one capture request', async () => {
   const peer = await clockPeer('future-ack', [1000, 1000, 1000, 1004, 1010])
