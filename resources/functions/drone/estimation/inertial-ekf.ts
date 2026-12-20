@@ -385,7 +385,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     symmetrize(cov, n)
   }
 
-  function correct(h: number[], residual: number[], r: number[], gate: number): InertialUpdateResult {
+  function correct(h: number[], residual: number[], r: number[], gate: number, apply = true): InertialUpdateResult {
     const m = residual.length
     if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: m }
     const ht = transpose(h, m, n)
@@ -393,10 +393,11 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const innovation = multiply(h, pht, m, n, m).map((value, i) => value + r[i]!)
     symmetrize(innovation, m)
     const l = cholesky(innovation, m)
-    if (!l) { updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
+    if (!l) { if (apply) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
     const solved = choleskySolve(l, residual, m, 1)
     const nis = residual.reduce((sum, value, i) => sum + value * solved[i]!, 0)
-    if (!(nis <= gate)) { updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
+    if (!(nis <= gate)) { if (apply) updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
+    if (!apply) return { accepted: true, nis, dof: m }
     // K = P H^T S^-1, solved as S K^T = H P.
     const gain = transpose(choleskySolve(l, transpose(pht, n, m), m, n), m, n)
     const dx = multiply(gain, residual, n, m, 1)
@@ -495,9 +496,21 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Antenna position and velocity at the current filter epoch, including the declared lever arm. */
   function correctGnss(sample: InertialGnssSample): InertialUpdateResult {
+    return gnssUpdate(sample, true)
+  }
+
+  /**
+   * The GNSS innovation test against the current prior without fusing, counting or changing state.
+   * Fault isolation compares receivers with it before deciding which to fuse.
+   */
+  function testGnss(sample: InertialGnssSample): InertialUpdateResult {
+    return gnssUpdate(sample, false)
+  }
+
+  function gnssUpdate(sample: InertialGnssSample, apply: boolean): InertialUpdateResult {
     if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)
       || (sample.antennaBodyM !== undefined && !vec3(sample.antennaBodyM, 10))) {
-      updates.rejected++
+      if (apply) updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 6 }
     }
     const lever: SensorVector = sample.antennaBodyM ? [...sample.antennaBodyM] : [0, 0, 0]
@@ -521,8 +534,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const noise = Array.from({ length: 36 }, () => 0)
     const variances = [...sample.positionVariance, ...sample.velocityVariance]
     variances.forEach((value, i) => { noise[i * 6 + i] = value })
-    const result = correct(h, residual, noise, inertialEkfModel.gnssGate)
-    if (result.accepted) updates.gnss++
+    const result = correct(h, residual, noise, inertialEkfModel.gnssGate, apply)
+    if (apply && result.accepted) updates.gnss++
     return result
   }
 
@@ -763,7 +776,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     }
   }
 
-  return { predict, predictDelta, correctGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
+  return { predict, predictDelta, correctGnss, testGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>
