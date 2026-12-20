@@ -42,6 +42,23 @@ test('a large field splits into a chain of valid missions that visits every wayp
   expect(Math.hypot(first.finalTruthPositionM[0]! - stop.positionM[0]!, first.finalTruthPositionM[1]! - stop.positionM[1]!)).toBeLessThan(0.25)
 }, 120000)
 
+test('a chain of site missions runs end to end, each starting where the previous one stopped', () => {
+  const site = planSiteCoverage({ boundaryM: [[2, -6], [12, -6], [12, 6], [2, 6]], swathM: 1.2, headlandM: 1, clearanceM: 0.3 })
+  const missions = siteCoverageMissions(site, { idPrefix: 'site-chain' })
+  expect(missions.length).toBeGreaterThan(1)
+  let startM: [number, number] | undefined
+  for (const mission of missions) {
+    const run = runVehicleSimulation(createGroundProfile('nominal', { mission, ...(startM ? { startM } : {}) }), { scenario: 'nominal', seconds: 180 })
+    expect(run.status).toBe('completed')
+    expect(run.board.actuators).toEqual([0, 0, 0, 1])
+    const stop = mission.tasks.at(-1) as { positionM: number[] }
+    expect(Math.hypot(run.finalTruthPositionM[0]! - stop.positionM[0]!, run.finalTruthPositionM[1]! - stop.positionM[1]!)).toBeLessThan(0.25)
+    startM = [run.finalTruthPositionM[0]!, run.finalTruthPositionM[1]!]
+  }
+  expect(() => createGroundProfile('nominal', { startM: [1, 1] })).toThrow('needs a replacement mission')
+  expect(() => createGroundProfile('nominal', { mission: missions[0]!, startM: [500, 0] })).toThrow('inside its fence')
+}, 240000)
+
 test('straight legs through a keep-out, unbounded returns and invalid options are refused', () => {
   const behind: SitePoint[][] = [[[-1, -0.5], [0.5, -0.5], [0.5, 0.5], [-1, 0.5]].map(([n, e]) => [n! + 0.9, e! - 1.6] as SitePoint)]
   expect(() => siteCoverageMissions(lShape, { idPrefix: 'site-l', keepOutM: behind, clearanceM: 0.2 })).toThrow('crosses a keep-out')
