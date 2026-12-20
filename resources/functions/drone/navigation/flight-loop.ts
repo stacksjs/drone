@@ -27,6 +27,7 @@ export function createNavigationFlight() {
   const reference = () => `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`
   return {
     get truth() { return truth },
+    get estimate() { return estimate },
     get map() { return map },
     reference,
     /** Advances plant, estimator and range perception to `nowMs`, a multiple of 4 ms. */
@@ -47,10 +48,10 @@ export function createNavigationFlight() {
       }
     },
     observe(): MissionObservation { return observeMission({ estimate, authority: 'autonomous', batteryPercent: 100, onGround: truth.groundContact }) },
-    /** Runs the position controller toward `holdM`; call every 20 ms after `advance`. */
-    control(nowMs: number, holdM: SensorVector) {
+    /** Runs the position controller toward `holdM` and `yawRad`; call every 20 ms after `advance`. */
+    control(nowMs: number, holdM: SensorVector, yawRad = 0) {
       const imu = sensors.sensors.find(s => s.kind === 'imu')?.observation
-      command = controller.step({ kind: 'simulation', enabled: true, nowMs, estimate, angularRateRadS: (imu?.value as ImuMeasurement | undefined)?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: imu?.estimatedCaptureMs ?? -Infinity, target: { positionM: holdM, yawRad: 0, issuedAtMs: nowMs } }).motorsN
+      command = controller.step({ kind: 'simulation', enabled: true, nowMs, estimate, angularRateRadS: (imu?.value as ImuMeasurement | undefined)?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: imu?.estimatedCaptureMs ?? -Infinity, target: { positionM: holdM, yawRad, issuedAtMs: nowMs } }).motorsN
     },
   }
 }
