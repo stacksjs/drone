@@ -6,11 +6,13 @@ export interface SurfacePing {
 }
 export interface SurfaceSurveyPose { reference: string, atMs: number, positionM: SensorVector, rollRad: number, pitchRad: number, yawRad: number, attitudeSigmaRad: number, positionSigmaM: number, timeSigmaMs: number, speedMps: number, provenance?: Pick<VehicleMeasurementPose, 'capturedAtMs' | 'reference' | 'positionCapturedAtMs' | 'positionPredictedToMs' | 'attitudeCapturedAtMs' | 'attitudePredictedToMs' | 'gyroCapturedAtMs' | 'attitudePrediction'> }
 export interface SurfaceSounding { id: string, reference: string, capturedAtMs: number, receivedAtMs: number, positionM: SensorVector, depthBelowDatumM: number, verticalSigmaM: number, horizontalSigmaM: number, raw: SurfacePing, pose: SurfaceSurveyPose }
+/** Roll or pitch beyond which the single beam correction refuses a ping. */
+export const surfaceBeamTiltEnvelopeRad = 0.05
 /** Flat, homogeneous water column; vertical single beam. No refraction or multibeam model. */
 export function correctSurfaceSounding(pingInput: SurfacePing, poseInput: SurfaceSurveyPose): SurfaceSounding {
   const ping = structuredClone(pingInput), pose = structuredClone(poseInput)
   const numeric = [ping.clockSigmaMs, ping.capturedAtMs, ping.receivedAtMs, ping.twoWayTravelS, ping.soundSpeedMps, ping.draftM, ping.waterLevelAboveDatumM, ping.timeSigmaS, ping.soundSpeedSigmaMps, ping.draftSigmaM, ping.waterLevelSigmaM, ping.motionSigmaM, pose.atMs, pose.rollRad, pose.pitchRad, pose.yawRad, pose.attitudeSigmaRad, pose.positionSigmaM, pose.timeSigmaMs, pose.speedMps, ...pose.positionM]
-  if (!Array.isArray(pose.positionM) || pose.positionM.length !== 3 || !numeric.every(Number.isFinite) || ping.clockSigmaMs < 1 || ping.clockSigmaMs > 5 || pose.timeSigmaMs < ping.clockSigmaMs || typeof ping.id !== 'string' || typeof ping.datum !== 'string' || typeof ping.reference !== 'string' || !ping.id || !ping.datum || !ping.reference || ping.reference !== pose.reference || ping.capturedAtMs !== pose.atMs || ping.receivedAtMs < ping.capturedAtMs || ping.receivedAtMs - ping.capturedAtMs > 120 || ping.twoWayTravelS <= 0 || ping.twoWayTravelS > 0.2 || ping.soundSpeedMps < 1300 || ping.soundSpeedMps > 1700 || ping.draftM < 0 || ping.draftM > 3 || Math.abs(pose.rollRad) > 0.05 || Math.abs(pose.pitchRad) > 0.05 || [pose.attitudeSigmaRad, ping.timeSigmaS, ping.soundSpeedSigmaMps, ping.draftSigmaM, ping.waterLevelSigmaM, ping.motionSigmaM, pose.positionSigmaM, pose.timeSigmaMs, pose.speedMps].some(n => n < 0)) throw new RangeError('Unqualified surface sounding or capture-time pose')
+  if (!Array.isArray(pose.positionM) || pose.positionM.length !== 3 || !numeric.every(Number.isFinite) || ping.clockSigmaMs < 1 || ping.clockSigmaMs > 5 || pose.timeSigmaMs < ping.clockSigmaMs || typeof ping.id !== 'string' || typeof ping.datum !== 'string' || typeof ping.reference !== 'string' || !ping.id || !ping.datum || !ping.reference || ping.reference !== pose.reference || ping.capturedAtMs !== pose.atMs || ping.receivedAtMs < ping.capturedAtMs || ping.receivedAtMs - ping.capturedAtMs > 120 || ping.twoWayTravelS <= 0 || ping.twoWayTravelS > 0.2 || ping.soundSpeedMps < 1300 || ping.soundSpeedMps > 1700 || ping.draftM < 0 || ping.draftM > 3 || Math.abs(pose.rollRad) > surfaceBeamTiltEnvelopeRad || Math.abs(pose.pitchRad) > surfaceBeamTiltEnvelopeRad || [pose.attitudeSigmaRad, ping.timeSigmaS, ping.soundSpeedSigmaMps, ping.draftSigmaM, ping.waterLevelSigmaM, ping.motionSigmaM, pose.positionSigmaM, pose.timeSigmaMs, pose.speedMps].some(n => n < 0)) throw new RangeError('Unqualified surface sounding or capture-time pose')
   const provenance = pose.provenance
   if (provenance && (provenance.reference !== pose.reference || provenance.capturedAtMs !== pose.atMs || provenance.positionPredictedToMs !== pose.atMs || provenance.attitudePredictedToMs !== pose.atMs || provenance.attitudePrediction !== 'qualified-gyro-hold' || provenance.gyroCapturedAtMs !== provenance.attitudeCapturedAtMs || ![provenance.positionCapturedAtMs, provenance.attitudeCapturedAtMs].every(at => Number.isSafeInteger(at) && at >= 0 && at <= pose.atMs) || pose.atMs - provenance.positionCapturedAtMs > 200 || pose.atMs - provenance.attitudeCapturedAtMs > 60)) throw new RangeError('Invalid sounding capture pose provenance')
   const range = ping.twoWayTravelS * ping.soundSpeedMps / 2
@@ -38,7 +40,14 @@ import type { VehicleMeasurement, VehicleMeasurementPose } from '../types'
 import { quaternionEuler } from '../../estimation/frames'
 import { surfacePingFromMeasurement } from './sensors'
 /** Reduce only distinct capture-aligned packets. Caller supplies justified horizontal/clock sigmas. */
-export function reduceSurfaceSurvey(rows: { atMs: number, measurement: VehicleMeasurement | null, measurementPose: VehicleMeasurementPose | null }[], uncertainty: { positionSigmaM: number, timeSigmaMs: number, attitudeSigmaRad: number }) {
+/**
+ * `tiltedPings: 'skip'` drops pings captured beyond the beam tilt envelope and counts them, for runs in
+ * waves; the default refuses the whole reduction, as a calm-water survey should never see one.
+ */
+export function reduceSurfaceSurvey(rows: { atMs: number, measurement: VehicleMeasurement | null, measurementPose: VehicleMeasurementPose | null }[], uncertainty: { positionSigmaM: number, timeSigmaMs: number, attitudeSigmaRad: number }, options: { tiltedPings?: 'reject' | 'skip' } = {}): ReturnType<typeof exportSurfaceSurvey> & { skippedPings?: { beyondTiltEnvelope: number, envelopeRad: number } } {
+  const tiltedPings = options.tiltedPings ?? 'reject'
+  if (tiltedPings !== 'reject' && tiltedPings !== 'skip') throw new RangeError('Invalid tilted ping policy')
+  let skippedTilted = 0
   if (!Number.isFinite(uncertainty.timeSigmaMs) || uncertainty.timeSigmaMs < 1) throw new RangeError('Survey requires a finite clock uncertainty of at least 1 ms')
   const seen = new Set<number>(), soundings: SurfaceSounding[] = []
   for (const row of rows) {
@@ -46,10 +55,12 @@ export function reduceSurfaceSurvey(rows: { atMs: number, measurement: VehicleMe
     if (!m || !pose || seen.has(m.sequence)) continue
     if (pose.positionPredictedToMs !== pose.capturedAtMs || pose.attitudePredictedToMs !== pose.capturedAtMs || pose.attitudePrediction !== 'qualified-gyro-hold' || pose.gyroCapturedAtMs !== pose.attitudeCapturedAtMs || ![pose.positionCapturedAtMs, pose.attitudeCapturedAtMs, pose.gyroCapturedAtMs].every(at => Number.isSafeInteger(at) && at >= 0 && at <= pose.capturedAtMs) || pose.capturedAtMs - pose.positionCapturedAtMs > 200 || pose.capturedAtMs - pose.attitudeCapturedAtMs > 60) throw new RangeError('Unqualified capture pose provenance')
     const euler = quaternionEuler(pose.quaternionWxyz)
+    if (tiltedPings === 'skip' && (Math.abs(euler[0]) > surfaceBeamTiltEnvelopeRad || Math.abs(euler[1]) > surfaceBeamTiltEnvelopeRad)) { skippedTilted++; seen.add(m.sequence); continue }
     const raw = surfacePingFromMeasurement(m, row.atMs)
     if (uncertainty.timeSigmaMs < Number(m.values.clockSigmaMs)) throw new RangeError('Survey clock uncertainty understates the modeled sensor declaration')
     const sounding = correctSurfaceSounding(raw, { reference: pose.reference, atMs: pose.capturedAtMs, positionM: pose.positionM, rollRad: euler[0], pitchRad: euler[1], yawRad: euler[2], attitudeSigmaRad: uncertainty.attitudeSigmaRad, positionSigmaM: uncertainty.positionSigmaM, timeSigmaMs: uncertainty.timeSigmaMs, speedMps: Number(m.values.speedMps), provenance: { capturedAtMs: pose.capturedAtMs, reference: pose.reference, positionCapturedAtMs: pose.positionCapturedAtMs, positionPredictedToMs: pose.positionPredictedToMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePredictedToMs: pose.attitudePredictedToMs, gyroCapturedAtMs: pose.gyroCapturedAtMs, attitudePrediction: pose.attitudePrediction } })
     soundings.push(sounding); seen.add(m.sequence)
   }
-  return exportSurfaceSurvey(soundings)
+  const exported = exportSurfaceSurvey(soundings)
+  return tiltedPings === 'skip' ? { ...exported, skippedPings: { beyondTiltEnvelope: skippedTilted, envelopeRad: surfaceBeamTiltEnvelopeRad } } : exported
 }
