@@ -118,6 +118,34 @@ The result reports lane and transit length and a modeled coverage fraction: lane
 over site area minus keep-outs. Ends, overlaps and turns are not credited.
 
 Turns are not planned. A chassis that cannot pivot needs headland room of about one turning radius,
-as with the omega turn above. A site plan larger than one mission's 32 tasks also has to be split
-into several missions. Sites, headlands and keep-outs must be surveyed, and actual coverage needs a
-measured cut width.
+as with the omega turn above. Sites, headlands and keep-outs must be surveyed, and actual coverage
+needs a measured cut width.
+
+### Site missions
+
+`siteCoverageMissions(coverage, { idPrefix, keepOutM, clearanceM })` turns a site plan into a chain
+of ground missions. Each one passes the vehicle mission validator: at most 32 tasks and 180 s
+worst case.
+
+- **Waypoints:** every lane and transit point in order, with legs longer than 4 m split evenly.
+  Waypoint timeouts assume 0.25 m/s plus 4 s for turning and settling.
+- **Each mission:** enables the implement, drives its waypoints, and disables it. The implement stays
+  on for transits between lanes inside a mission, as in the retained mowing mission.
+- **Chaining:** intermediate missions stop on their last waypoint, and the next one starts from
+  there. Only the final mission returns to the rally point at the origin, and it is filled backwards
+  from the end so the return always fits.
+- **Straight legs:** the approach from the origin and the final return are straight lines. Either
+  one crossing a keep-out within the clearance is refused, as is a return too long for one mission.
+- **Running one:** `createGroundProfile('nominal', { mission })` runs a replacement mission on the
+  differential chassis, with its fence as the authority fence.
+
+Measured in simulation:
+
+| Site | Missions | Result |
+| --- | --- | --- |
+| L-shaped, 5 by 5 m, 0.8 m swath | 1 mission of 16 tasks, 151 s worst case | Completes and returns home in 78.7 s |
+| 24 by 20 m with a 4 by 6 m keep-out, 1.2 m swath | 12 missions of 12 to 17 tasks, 144 to 179 s worst case | The first completes in 72.2 s, stopping within 0.25 m of its end waypoint, never closer than 6 m to the keep-out |
+
+The time limit, not the task limit, bounds every mission here: at 0.25 m/s, a mission covers about
+40 m of lane. Nothing checks that the vehicle is at the previous stop before the next mission starts,
+and the chain has not been run end to end, since every run starts at the origin.
