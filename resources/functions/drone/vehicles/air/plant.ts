@@ -45,7 +45,18 @@ export function airAerodynamics(relativeBodyMps: SensorVector, rateRadS: SensorV
   ]
   return { forceN, torqueNm, speedMps, alphaRad, betaRad, liftCoefficient, dragCoefficient, dynamicPressurePa, stalled: Math.abs(alphaRad) > airModel.stallAlphaRad }
 }
-export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?: SensorVector, quaternionWxyz?: Quaternion } = {}): VehiclePlant {
+/**
+ * A stationary thermal: a Gaussian updraft w = coreMps * exp(-(r / radiusM)^2) at every height.
+ * Declared for simulation only. Real thermals drift with the wind, lean, pulse and have sinking air
+ * around them; none of that is modeled.
+ */
+export interface AirThermal { centerM: [number, number], coreMps: number, radiusM: number }
+export function airThermalUpdraftMps(thermals: readonly AirThermal[], positionM: SensorVector): number {
+  return thermals.reduce((total, t) => total + t.coreMps * Math.exp(-((positionM[0] - t.centerM[0]) ** 2 + (positionM[1] - t.centerM[1]) ** 2) / t.radiusM ** 2), 0)
+}
+export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?: SensorVector, quaternionWxyz?: Quaternion } = {}, options: { thermals?: readonly AirThermal[] } = {}): VehiclePlant {
+  const thermals = structuredClone(options.thermals ?? [])
+  if (thermals.length > 8 || thermals.some(t => !Array.isArray(t.centerM) || t.centerM.length !== 2 || !t.centerM.every(Number.isFinite) || !Number.isFinite(t.coreMps) || t.coreMps < 0 || t.coreMps > 10 || !Number.isFinite(t.radiusM) || t.radiusM < 5 || t.radiusM > 500)) throw new RangeError('Invalid air thermal')
   let positionM = [...(initial.positionM ?? [0, 0, 0])] as SensorVector, velocityMps = [...(initial.velocityMps ?? [0, 0, 0])] as SensorVector
   let quaternionWxyz = normalizeQuaternion([...(initial.quaternionWxyz ?? [1, 0, 0, 0])]), angularRateRadS: SensorVector = [0, 0, 0], accelerationMps2: SensorVector = [0, 0, 0]
   if (!validVector(positionM) || !validVector(velocityMps) || positionM[2] > 0) throw new RangeError('Invalid initial fixed-wing state')
@@ -56,7 +67,10 @@ export function createAirPlant(initial: { positionM?: SensorVector, velocityMps?
     step(actuators: number[], dtS: number, environment: VehicleEnvironment) {
       validateAirActuators(actuators)
       if (!Number.isFinite(dtS) || dtS <= 0 || dtS > 0.01 || !validVector(environment.windMps) || !validVector(environment.currentMps)) throw new RangeError('Invalid air plant step')
-      const relative = rotateNedToBody(quaternionWxyz, velocityMps.map((n, i) => n - environment.windMps[i]!) as SensorVector)
+      // An updraft is wind with a negative (upward) down component.
+      const air = velocityMps.map((n, i) => n - environment.windMps[i]!) as SensorVector
+      if (thermals.length) air[2] += airThermalUpdraftMps(thermals, positionM)
+      const relative = rotateNedToBody(quaternionWxyz, air)
       const aero = airAerodynamics(relative, angularRateRadS, actuators)
       const momentum = angularRateRadS.map((n, i) => n * airModel.inertiaKgM2[i]!)
       const cross = [angularRateRadS[1] * momentum[2]! - angularRateRadS[2] * momentum[1]!, angularRateRadS[2] * momentum[0]! - angularRateRadS[0] * momentum[2]!, angularRateRadS[0] * momentum[1]! - angularRateRadS[1] * momentum[0]!]
