@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test'
 import type { PhysicsSensorErrors } from '../../resources/functions/drone/controls/sensors'
 import { capturePhysicsSensorErrors, createPhysicsSensorFeed } from '../../resources/functions/drone/controls/sensors'
+import { liftControlGains, liftObservationLimits } from '../../resources/functions/drone/controls/lift-controller'
+import { axisMargins } from '../../resources/functions/drone/controls/margins'
+import { createRigidBody } from '../../resources/functions/drone/controls/physics'
 import { simulateMultirotor } from '../../resources/functions/drone/controls/simulation'
 import { createEstimator } from '../../resources/functions/drone/estimation/estimator'
 
@@ -66,3 +69,48 @@ test('the recorded step holds its envelope under declared noise, bias, jitter an
   expect(stale.metrics.maxCommandSlewNPerS).toBe(0)
   expect(stale.estimate.health.tilt).toBe(false)
 }, 120000)
+
+test('a short GNSS outage coasts on the prediction and a long one fails closed at the covariance bound', () => {
+  expect(liftObservationLimits).toEqual({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
+  expect(() => simulateMultirotor({ scenario: 'hover', seconds: 4, gnssOutage: { fromMs: 300, toMs: 900 } })).toThrow()
+  expect(() => simulateMultirotor({ scenario: 'hover', seconds: 4, gnssOutage: { fromMs: 2000, toMs: 5000 } })).toThrow()
+  // Recorded behavior before the coast: one missed fix (120 ms) latched inhibition and the vehicle fell.
+  const short = simulateMultirotor({ scenario: 'step', seconds: 12, gnssOutage: { fromMs: 8000, toMs: 8500 } })
+  expect(short.metrics.firstInhibitMs).toBeNull()
+  expect(short.metrics.groundContacts).toBe(0)
+  expect(short.metrics.tailPositionRmsM).toBeLessThan(0.1)
+  expect(short.gnssOutage).toEqual({ fromMs: 8000, toMs: 8500 })
+  // Constant-velocity prediction reaches 1 m position sigma before 1 s, so the coast ends there.
+  const long = simulateMultirotor({ scenario: 'step', seconds: 12, gnssOutage: { fromMs: 8000, toMs: 10000 } })
+  expect(long.metrics.firstInhibitMs).toBeGreaterThan(8500)
+  expect(long.metrics.firstInhibitMs).toBeLessThanOrEqual(9000)
+  expect(long.control?.reason).toBe('stale-control-observation')
+}, 120000)
+
+test('declared plant mismatch is bounded and the recorded cascade holds mass, thrust and motor-lag errors', () => {
+  expect(() => createRigidBody({ plantMismatch: { massScale: 3 } })).toThrow()
+  expect(() => createRigidBody({ plantMismatch: { dragScale: 1 } as never })).toThrow()
+  expect(() => createRigidBody({ plantMismatch: { massScale: 1.1 }, carriedPointLoad: { id: 'parcel', massKg: 0.2, forwardM: 0.05 } })).toThrow()
+  // Each case settles within 0.15 m tail RMS with no inhibition and stays level once settled.
+  for (const plantMismatch of [{ massScale: 0.8 }, { massScale: 1.2 }, { thrustScale: 0.8 }, { thrustScale: 1.2 }, { motorTimeConstantScale: 2 }, { inertiaScale: 0.5 }]) {
+    const r = simulateMultirotor({ scenario: 'step', seconds: 20, plantMismatch })
+    expect({ plantMismatch, inhibit: r.metrics.firstInhibitMs, ok: r.metrics.tailPositionRmsM < 0.15 }).toEqual({ plantMismatch, inhibit: null, ok: true })
+    expect(r.plantMismatch).toEqual(plantMismatch)
+  }
+  // The down-axis integral, not the horizontal one, carries a hover-thrust error.
+  expect(liftControlGains.verticalVelocity.integralLimit).toBeGreaterThan(0.2 * 9.80665)
+  expect(liftControlGains.verticalVelocity.outputLimit).toBe(liftControlGains.velocity.outputLimit)
+  expect(liftControlGains.velocity.integralLimit).toBe(1.5)
+}, 240000)
+
+test('inertia above nominal sustains an attitude oscillation that the axis-only reference does not predict', () => {
+  const lateTilt = (inertiaScale: number) => {
+    const r = simulateMultirotor({ scenario: 'step', seconds: 20, plantMismatch: { inertiaScale } })
+    return Math.max(...r.trace.filter(row => row.atMs >= 15000).map(row => Math.hypot(row.eulerRad[0], row.eulerRad[1])))
+  }
+  expect(lateTilt(1)).toBeLessThan(0.01)
+  expect(lateTilt(1.25)).toBeGreaterThan(0.03)
+  expect(lateTilt(1.5)).toBeGreaterThan(0.3)
+  // Scaling inertia by k scales the rate loop gain by 1/k. The attitude-axis reference calls 1/1.5 stable.
+  expect(axisMargins('roll', { sensorDelayMs: 0, rateGainScale: 1 / 1.5 }).stable).toBe(true)
+}, 240000)
