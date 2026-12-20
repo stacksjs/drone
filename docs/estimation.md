@@ -260,6 +260,54 @@ position still drifts slowly, because flow observes velocity, not position. Text
 reflective ground, low light, sensor focus, integration timing, sloped or moving terrain and
 measured sensor noise are not modelled.
 
+### Flow quality and scale
+
+`flow-quality.ts` sits in front of `correctOpticalFlow`.
+
+- **Quality:** `createFlowQualityQualifier(baseVariance, policy?)` reads the sensor's reported image
+  quality (0 to 255).
+  - Refuses quality below 60, or image flow above 7 rad/s, where the sensor saturates.
+  - Scales variance by (255 / quality) squared.
+  - After a refusal, waits for 5 good samples in a row.
+- **Scale:** `estimateFlowScale(pairs)` fits measured = scale x R(rotation) x predicted by least
+  squares, against the flow the filter predicts while GNSS holds velocity. `applyFlowScale`
+  divides the scale out. The rotation is reported but not applied, because it absorbs the
+  filter's heading error as well as any sensor mounting yaw.
+
+```sh
+bun tests/fixtures/estimation/flow-quality-campaign.ts
+```
+
+The campaign reuses the flow fixture with an 8% lens scale error. From 22 s to 30 s of the GNSS
+outage it crosses low-texture ground: reported quality falls to 25 to 55, flow noise grows by
+0.08 rad/s and one sample in ten reads zero. The qualified filter calibrates during the GNSS
+segment without fusing flow there, then fuses only what the qualifier admits. Seed 11, horizontal
+error and its worst ratio to the filter's own sigma during the outage:
+
+| Sensor faults | Declared variance only | Calibrated and qualified |
+| --- | --- | --- |
+| None | 1.61 m, 1.06 | 1.09 m, 0.75 |
+| 8% scale error | 4.80 m, 3.41 | 1.09 m, 0.75, scale fitted as 1.068 |
+| Low texture | 2.54 m, 2.13, 63 samples gated | 2.24 m, 1.38, 165 samples refused before fusion |
+| Both | 4.13 m, 3.49 | 2.24 m, 1.38 |
+
+Three findings shaped the calibration:
+
+1. **Gyro averaging:** the prediction must use the gyro averaged over the sensor's 50 ms
+   integration interval. One 10 ms gyro sample carries 0.03 rad/s of noise against about
+   0.19 rad/s of flow, which pulled the fitted scale toward zero.
+2. **No fusion during calibration:** fusing uncalibrated flow while calibrating lets the filter's
+   velocity lean toward the scaled flow, hiding part of the error.
+3. **Fitting rotation with scale:** a plain dot-product fit reads scale times the cosine of the
+   filter's heading error. That was 2% low across seeds.
+
+With all three, the fitted scale averaged 1.071 against 1.08 over 8 seeds, and 0.989 against 1.0.
+That is still about 1% low, which is the expected pull of the reference velocity's own noise,
+roughly velocity error over speed. A slower or noisier reference calibrates worse.
+
+Quality thresholds, the variance law and the zero-flow failure are declared, not measured from a
+sensor. Terrain slope, moving ground and calibrated camera-to-body transforms remain open.
+
 ### High-rate IMU deltas with coning and sculling
 
 `createImuDeltaAccumulator(startUs)` in `resources/functions/drone/estimation/imu-delta.ts`
@@ -500,8 +548,9 @@ Remaining acceptance and progression within #4:
    reference step/reset handling exist for the simulated inertial EKF. Add PPS-aligned GNSS
    epochs, a qualified geoid model and measured barometer error behaviour.
 5. Optical flow and rangefinder fusion over declared flat ground exist for the simulated inertial
-   EKF, and RTK fix, correction age, baseline and re-acquisition quality is qualified before
-   GNSS fusion. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body
+   EKF. RTK fix, correction age, baseline and re-acquisition quality is qualified before GNSS
+   fusion, and flow quality and scale are qualified and calibrated in simulation. Add measured
+   flow sensor quality behaviour, terrain estimation, calibrated camera-to-body
    VIO transforms and delay, receiver-recorded RTK evidence and multi-IMU redundancy. Multi-receiver
    GNSS fault isolation with common-mode reinitialization exists in simulation.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
