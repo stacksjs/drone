@@ -235,12 +235,16 @@ export async function validateHarvest(plan: string, report: Review, independent:
 }
 
 /** Historical, operator-declared whole-sample wet-basis measurements. No live harvest authorization. */
-export async function reviewHarvest(plan: string, measurements: string, asOfUtc: string, reviews?: string) {
+const moistureHeader = 'sample,zone,eastMm,northMm,errorMm,collectedUtc,method,valueBp,errorBp'
+
+// The independent sampler stops here, before classification or grower review.
+export async function harvestReadings(plan: string, asOfUtc: string, measurements?: string) {
   const { zones, standard, ...field } = parsePlan(plan)
   const asOf = utc(asOfUtc)
   if (asOf < standard.approvedUtc) invalid()
-  const planSha256 = await hash(plan), samples = lines(measurements), samplesSha256 = await hash(measurements)
-  if (samples[0] !== `moisture-v1,${planSha256}` || samples[1] !== 'sample,zone,eastMm,northMm,errorMm,collectedUtc,method,valueBp,errorBp') invalid()
+  const planSha256 = await hash(plan)
+  const samples = measurements === undefined ? ['moisture-v1,' + planSha256, moistureHeader] : lines(measurements)
+  if (samples[0] !== `moisture-v1,${planSha256}` || samples[1] !== moistureHeader) invalid()
   let latest = standard.approvedUtc
   const seen = new Set<string>()
   for (const row of samples.slice(2)) {
@@ -258,6 +262,13 @@ export async function reviewHarvest(plan: string, measurements: string, asOfUtc:
     seen.add(sample)
     zone.samples.push({ sample, eastMm, northMm, errorMm, collectedUtc, valueBp, errorBp })
   }
+  return { zones, standard, field, planSha256, asOf, latest, samples }
+}
+
+export async function reviewHarvest(plan: string, measurements: string, asOfUtc: string, reviews?: string) {
+  if (typeof measurements !== 'string') invalid()
+  const { zones, standard, field, planSha256, asOf, latest } = await harvestReadings(plan, asOfUtc, measurements)
+  const samplesSha256 = await hash(measurements)
   if (reviews !== undefined) {
     const rows = lines(reviews)
     if (rows[0] !== `review-v1,${samplesSha256}` || rows[1] !== 'zone,grower,reviewedUtc,decision') invalid()

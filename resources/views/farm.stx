@@ -27,6 +27,7 @@
         <p class="mt-2 text-neutral-300 text-sm">Use the matching files from the blind survey folder.</p>
         <div class="flex flex-col mt-4 text-emerald-200">
           <a href="/ground" class="py-3 underline">Check pests or fence damage</a>
+          <a href="/moisture" class="py-3 underline">Record independent crop moisture</a>
           <a href="/soil" class="py-3 underline">Record soil moisture</a>
           <a href="/herd" class="py-3 underline">Count animals in a photo</a>
         </div>

@@ -1,6 +1,6 @@
 import { gunzipSync } from 'node:zlib'
 
-export const participantPages = ['mapping', 'agriculture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application'] as const
+export const participantPages = ['mapping', 'agriculture', 'moisture', 'harvest', 'irrigation', 'soil', 'ground', 'scouting', 'herd', 'application'] as const
 export const farmPages = [...participantPages, 'trial', 'demo'] as const
 export const farmIcon = '/images/logos/favicon.svg'
 export const farmAsset = /^\/_stx\/(?:css\.[a-f0-9]+\.css|(?:router|runtime)\.[a-f0-9]+\.js)$/

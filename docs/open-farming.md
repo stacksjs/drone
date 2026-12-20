@@ -1220,6 +1220,51 @@ For a phone replay select only `plan.csv` and `samples.csv` from
 (within), cell-128 (above) and cell-1 (unknown) with the missing review.
 Keep this historical exercise separate from a blind grower trial.
 
+### Record independent harvest moisture on a phone
+
+Agree on the plan, method, distinct sites and assessment time with the
+grower first. Send the independent sampler only the agreed `plan.csv`,
+the blind location map if needed, and the cutoff. The plan includes the
+method and acceptance criteria. Keep the original readings, review and
+outcomes separate. The plan digest binds the bytes but cannot establish
+who took a sample.
+
+Use **Moisture walk** at `/moisture` on the Stacks frontend or the
+participant workspace. For a standalone page with no links to the review,
+export it from the repository root.
+
+```sh
+bun scripts/export-farm-demo.ts Moisture.html --moisture
+```
+
+1. Open the page on the sampling device. Use a trusted browser with Web
+   Crypto over HTTPS, localhost or a supported local file. Enter the
+   assessment cutoff in UTC and select `plan.csv`. Compare field, visit,
+   revision, CRS, method and SHA-256 with the archived plan.
+2. Select a zone and check the displayed bounds. Enter the unique sample
+   ID, actual collection time and observed UTM coordinates and position
+   error in metres. Enter the measured percentage and absolute error in
+   percentage points. Use a decimal point. The form rejects excess
+   precision and sites whose uncertainty boxes touch a boundary or one
+   another. Entries older than the sampling window remain visible.
+3. Download `independent.csv` after recording samples and before closing
+   the tab. To resume, select the matching plan and the latest download
+   together. Restore the original filename if a browser added a suffix.
+   The measurements file binds the plan, not the cutoff. Re-enter the
+   agreed time. A removed sample stays in any earlier download.
+4. Keep the download sealed until the original grower review is frozen.
+   The operator supplies it to `farming:harvest --independent` with the
+   original inputs. Only this comparison can check for reused original
+   IDs and sites. Never relabel the original samples as independent.
+
+For a synthetic rehearsal use [the plan](../examples/harvest/plan.csv)
+with cutoff `2026-09-02T11:00:00Z`. In plot-01 record `i1` at
+`2026-09-02T09:30:00Z`, easting 500030 m, northing 4100010 m, position
+error 0.5 m, moisture 72% and error 0.5 percentage points. Save and
+resume before recording the other five [fictional measurements](../examples/harvest/independent.csv).
+The walk should show six samples and three zones at the site minimum.
+Plot 04 stays unchecked. Counts alone cannot establish harvest readiness.
+
 ### Review a visit on a phone
 
 Open **Harvest review** from **Field observations** on the Stacks

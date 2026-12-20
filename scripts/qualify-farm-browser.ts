@@ -107,6 +107,77 @@ try {
     await checkPage()
     console.log('PASS packaged farm home and navigation to blind ground checks')
   }
+  assert(await navigate(cdp, participantUrl('moisture')), 'Moisture walk must load')
+  await waitFor(() => cdp.evaluate('!!document.querySelector("#moisture-files")'), 5000)
+  const moistureRoot = join(practiceRoot, 'moisture')
+  mkdirSync(moistureRoot)
+  try {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: moistureRoot })
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    const cutoff = '2026-09-02T11:00:00Z'
+    const plan = readFileSync('examples/harvest/plan.csv', 'utf8')
+    const expected = readFileSync('examples/harvest/independent.csv', 'utf8')
+    const file = join(moistureRoot, 'independent.csv')
+    const press = (text: string) => click(cdp, { selector: 'button', text })
+    async function openWalk(saved = '') {
+      await setField('#moisture-cutoff', cutoff)
+      await cdp.evaluate(`(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File([${JSON.stringify(plan)}], 'plan.csv'))
+        const saved = ${JSON.stringify(saved)}
+        if (saved) transfer.items.add(new File([saved], 'independent.csv'))
+        const input = document.querySelector('#moisture-files')
+        input.files = transfer.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })()`)
+    }
+    await openWalk()
+    await waitForText('[data-moisture-progress]', '0 recorded')
+    for (const [i, line] of expected.trimEnd().split('\n').slice(2).entries()) {
+      const [sample, zone, east, north, radius, utc, , moisture, error] = line.split(',')
+      for (const [name, value] of Object.entries({
+        sample, zone, east: Number(east) / 1000, north: Number(north) / 1000, radius: Number(radius) / 1000,
+        utc, moisture: Number(moisture) / 100, error: Number(error) / 100,
+      })) await setField('#moisture-' + name, String(value))
+      if (!i) {
+        await waitForText('[data-moisture-bounds]', '500000 to 500050')
+        await setField('#moisture-east', '500000.5')
+        await press('Record sample')
+        await waitForText('[data-moisture-error]', 'Sample not saved')
+        assert.equal(await visibleText('[data-moisture-download]'), null)
+        await setField('#moisture-east', '500030')
+      }
+      await press('Record sample')
+      await waitForText('[data-moisture-progress]', (i + 1) + ' recorded')
+      if (!i) {
+        await saveDownload(file, 'Download independent samples')
+        const saved = readFileSync(file, 'utf8')
+        renameSync(file, join(moistureRoot, 'first.csv'))
+        await press('Clear moisture walk')
+        await openWalk(saved)
+        await waitForText('[data-moisture-progress]', '1 recorded')
+      }
+    }
+    await waitForText('[data-moisture-progress]', '3 of 4 zones')
+    await checkPage()
+    await saveDownload(file, 'Download independent samples')
+    assert.equal(readFileSync(file, 'utf8'), expected)
+    const result = spawnSync('./buddy', ['farming:harvest', 'examples/harvest/plan.csv', 'examples/harvest/samples.csv', cutoff,
+      '--review', 'examples/harvest/review.csv', '--independent', file], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(result.status, 2, result.stderr)
+    const report = JSON.parse(result.stdout)
+    assert.equal(report.harvestAuthorized, false)
+    assert.deepEqual(report.validation.zones.map((z: { check: string }) => z.check), ['absent', 'present', 'present', 'unchecked'])
+    await press('Remove i6')
+    await waitForText('[data-moisture-progress]', '5 recorded · 2 of 4 zones')
+    await press('Clear moisture walk')
+    assert.equal(await visibleText('[data-moisture-download]'), null)
+    console.log('PASS offline independent harvest samples through Buddy, edge rejection, resume, removal and uncovered zone')
+  }
+  finally {
+    await restoreNetwork()
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+  }
   const returns = join(practiceRoot, 'returns')
   const observer = join(practiceRoot, 'observer.json')
   mkdirSync(join(returns, 'soil'), { recursive: true })

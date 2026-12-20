@@ -4,7 +4,7 @@ This personal bench package contains the standalone Drone CLI, its embedded Bun 
 the project licence, build metadata and synthetic farm examples. It targets a 64-bit
 Linux ARM64 system with glibc. It requires no Git, Bun install, root privileges, browser,
 network, flight controller, camera or service startup for the synthetic checks. It includes
-the optional IMX500 still worker, nine participant tools, a private observer page and a separate presentation. Board firmware is separate.
+the optional IMX500 still worker, ten participant tools, a private observer page and a separate presentation. Board firmware is separate.
 
 ## Install under your account
 
@@ -213,7 +213,7 @@ back the completed review kit until that session ends.
 ```
 
 Open the printed address on that computer. The program serves the home page,
-nine task pages and their assets on loopback. It has no observer or demo
+ten task pages and their assets on loopback. It has no observer or demo
 templates, trial reviewer or practice generator. It refuses extra arguments.
 It does not establish prior knowledge, participant identity or independence.
 Keep the devices separate, obtain consent and follow the
@@ -610,7 +610,7 @@ commissioning steps are in the [Pi guide](raspberry-pi.md).
 
 ## Take the grower workspace offline
 
-For a laptop with Chrome, export the nine participant tools from the Stacks
+For a laptop with Chrome, export the ten participant tools from the Stacks
 checkout before leaving for a visit. Choose a new directory each time.
 
 ```sh
@@ -622,7 +622,7 @@ Transfer only the new participant folder or its freshly created archive.
 Extract the whole archive before opening **Participant/index.html** in Chrome.
 Keep the filenames together. No local server, Bun installation or internet
 connection is needed on the grower's laptop. The manifest lists SHA-256
-digests for the ten pages. A manifest in the same folder cannot authenticate
+digests for the eleven pages. A manifest in the same folder cannot authenticate
 its source. Open only a trusted build.
 
 Use a separate observer device. Keep the partner tour, trial answers and
@@ -643,6 +643,10 @@ For [group review](open-farming.md#compare-private-walkthroughs), use the
 private observer page or `./drone farming:trial /private/path/sessions --group`.
 Keep rehearsal and observed sessions separate. Use the individual checks
 below for each ground return before comparing sessions.
+
+For a separate [independent harvest walk](open-farming.md#record-independent-harvest-moisture-on-a-phone),
+give the sampler `moisture.html` and the agreed blank plan. Keep original
+samples and operator reviews separate.
 
 For the [harvest and ground checks](open-farming.md#rehearse-harvest-and-ground-checks),
 run `./drone farming:practice examples "$HOME/ground-practice"` with a new
