@@ -51,8 +51,8 @@ This manager provides no authenticated identity, source transfer/resume, rate co
 ## Planned dolly and orbit paths
 
 `planCameraPath(shape, poiM, limits)` in `resources/functions/drone/cinema/path.ts` plans a
-translational camera path as pure geometry. It is not connected to the runtime above, a
-controller, a gimbal or a vehicle.
+translational camera path as pure geometry. It is not connected to the runtime above;
+`flyCameraPath` below flies its plans through the owned loop.
 
 - A dolly is a straight LOCAL_NED segment. An orbit is a horizontal arc of declared radius and
   signed sweep about a centre at fixed down.
@@ -65,19 +65,47 @@ controller, a gimbal or a vehicle.
   until total speed, acceleration, jerk, gimbal rate and gimbal acceleration meet the declared
   limits, for at most 40 attempts or 600 s. A POI closer than the declared minimum range is refused
   as `poi-too-close`, and unmet limits as `limits-not-met`. Nothing is clipped or approximated.
+- An optional `pitchRangeRad` declares the camera pitch travel. Pitch depends only on geometry, so
+  the path is checked every centimetre before any timing, and a path needing pitch outside it is
+  refused as `gimbal-travel`.
 
 `tests/unit/camera-path.test.ts` checks the closed-form double S durations and limits, continuity,
 and every reported derivative against finite differences. It also checks that the optical axis
 passes through the POI. A 40 m dolly at 3 m/s peaks at 0.25 rad/s of gimbal yaw, which is v over
 the 12 m horizontal range at closest approach. A 6 m orbit needs more limit reductions than a 15 m
-one. These are kinematic plans; tracking by the owned controllers, camera timing and image quality
-along them are not established.
+one.
+
+### Flying the planned paths
+
+`flyCameraPath` in `cinema/path-flight.ts` flies a plan through the same owned rigid body,
+estimator and position controller as the navigation campaigns. The vehicle holds the path start
+for 12 s, then every 20 ms the controller receives the plan's position with a yaw facing the POI.
+The gimbal receives joint angles from `cinemaGoal`, computed from the **estimated** position and
+attitude, so vehicle and gimbal frames meet only through the estimate. The gimbal is a kinematic
+servo at 1.5 rad/s and 6 rad/s2 per joint inside the cinema joint travel (20, 45 and 45 degrees).
+Pointing error and realized motion are evaluated from truth.
+
+With limits of 1 m/s, 0.5 m/s2, 1 m/s3 and 0.5 rad/s of gimbal rate:
+
+| Case | Pointing error p95 / max | Position lag max | Horizontal acceleration / jerk max | Travel-limited |
+|---|---|---|---|---|
+| dolly, 8 m past a POI 5 m aside | 0.17 / 0.18 degrees | 1.07 m | 0.52 m/s2 / 0.52 m/s3 | 0 s |
+| orbit, quarter at 5 m radius | 0.21 / 0.25 degrees | 0.97 m | 0.47 m/s2 / 0.48 m/s3 | 0 s |
+| steep dolly, POI 2 m aside | 11.0 / 11.3 degrees | 1.07 m | 0.52 m/s2 / 0.52 m/s3 | 4.4 s at 45 degrees |
+
+Pointing stays tight because the gimbal aims from where the estimate says the vehicle is, not
+from the plan. The controller takes positions only, so the vehicle lags a moving plan by up to
+about 1 m. The dolly's realized acceleration peak is 5% over the planned 0.5 m/s2 as the controller
+catches up. The steep dolly needs about 56 degrees of down pitch, so the joint sits on its 45 degree
+stop and the shot loses the POI by about 11 degrees. With `pitchRangeRad` the planner refuses that
+path before flight. These results come from simulated truth with a kinematic gimbal; camera
+timing, image quality, velocity feedforward and a physical gimbal are not established.
 
 ## Bounds and remaining work
 
 The native trace is limited to 6,001 rows and 8 MiB. Cinema-specific records/images have a 12 MiB bound; the full JSON run plus LF has a 20 MiB bound and the CLI summary plus LF a 16 KiB bound. Data is neither rounded nor truncated to pass. These representation limits establish no hard CPU or peak-memory bound. Source, compiled-executable and CI qualification are tracked separately.
 
-`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. All original issue #26 acceptance criteria remain unchecked. Broader smooth translational paths, physical integration, broader interruption/recovery, handoff and synchronized video/lens controls need further implementation and evidence.
+`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. Broader smooth translational paths, physical integration, broader interruption/recovery, handoff and synchronized video/lens controls need further implementation and evidence.
 
 ## Counted encoder prerequisite
 
