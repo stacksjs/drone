@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { buildFarmPages } from './build-farm-workspace'
-import { farmAsset, farmIcon } from '../resources/functions/drone/agriculture/workspace'
+import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
+import { farmAsset, farmIcon, participantPages } from '../resources/functions/drone/agriculture/workspace'
 
 // Keep the same stx page and runtime on USB media and on the loopback server.
 type DemoPage = 'demo' | 'mapping' | 'irrigation' | 'harvest' | 'ground' | 'scouting'
@@ -16,7 +18,14 @@ export function exportObserverPage() {
 
 function offlinePage(page: DemoPage | 'trial') {
   const files = buildFarmPages([page])
-  const inline = new HTMLRewriter().on('link[href],script[src]', {
+  const inline = inlineAssets(files)
+  // A single offline page has no sibling workspace routes.
+  if (page !== 'demo') inline.on('nav[aria-label="Farm workspace"]', { element(node) { node.remove() } })
+  return inline.transform(files['/' + page]!)
+}
+
+function inlineAssets(files: Record<string, string>) {
+  return new HTMLRewriter().on('link[href],script[src]', {
     element(node) {
       const attribute = node.tagName === 'script' ? 'src' : 'href'
       const path = node.getAttribute(attribute)!
@@ -25,12 +34,32 @@ function offlinePage(page: DemoPage | 'trial') {
       node.setAttribute(attribute, 'data:' + mime + ';base64,' + Buffer.from(files[path]!).toString('base64'))
     },
   })
-  // A single offline page has no sibling workspace routes.
-  if (page !== 'demo') inline.on('nav[aria-label="Farm workspace"]', { element(node) { node.remove() } })
-  return inline.transform(files['/' + page]!)
 }
 
-if (import.meta.main) {
+export async function exportParticipantWorkspace(directory: string) {
+  const pages = buildFarmPages(['farm', ...participantPages])
+  const routes = new Map<string, string>([['/', 'index.html']])
+  for (const page of participantPages) routes.set('/' + page, page + '.html')
+  const entries = Array.from(routes, ([route, path]) => {
+    const contents = inlineAssets(pages).on('a[href]', {
+      element(node) {
+        const href = node.getAttribute('href')!
+        if (href.startsWith('#')) return
+        const target = routes.get(href)
+        if (target) node.setAttribute('href', target)
+        else node.remove()
+      },
+    }).transform(pages[route]!)
+    return { path, contents }
+  })
+  const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
+  await writeCompletedArtifact(directory, entries, JSON.stringify({ profile: 'farm-participant-v1', files }) + '\n')
+}
+
+if (import.meta.main && process.argv.length === 4 && process.argv[3] === '--participant') {
+  await exportParticipantWorkspace(process.argv[2]!)
+}
+else if (import.meta.main) {
   const target = process.argv[2]
   const options = [['--mapping', 'mapping'], ['--irrigation', 'irrigation'], ['--harvest', 'harvest'], ['--ground', 'ground'], ['--scouting', 'scouting']] as const
   const page = process.argv.length === 3 ? 'demo' : options.find(([flag]) => flag === process.argv[3])?.[1]

@@ -20,8 +20,17 @@ function retain(path: string, contents: string | Buffer) {
   rehearsal.set(path, Buffer.from(contents))
 }
 const base = new URL(siteUrl)
-assert(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && ['http:', 'https:'].includes(base.protocol), 'Use a local Drone frontend')
+const portable = base.protocol === 'file:' && !base.host && base.pathname.endsWith('/index.html')
+assert(portable || (['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && ['http:', 'https:'].includes(base.protocol)), 'Use a local Drone frontend')
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
+
+function participantUrl(page: string) {
+  return new URL(portable ? page + '.html' : '/' + page, base).href
+}
+
+async function restoreNetwork() {
+  if (!portable) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+}
 
 const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
 
@@ -62,18 +71,27 @@ const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
 const practice = join(practiceRoot, 'participant')
 try {
   let observerUrl = new URL('/trial', base).href
-  if (process.env.DRONE_TEST_PACKAGED_UI === '1') {
+  if (portable) {
+    const observerPage = join(practiceRoot, 'Observer.html')
+    writeFileSync(observerPage, exportObserverPage(), { flag: 'wx' })
+    observerUrl = pathToFileURL(observerPage).href
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  }
+  else if (process.env.DRONE_TEST_PACKAGED_UI === '1') {
     observerUrl = process.env.DRONE_TEST_OBSERVER_URL ?? ''
     assert.match(observerUrl, /^http:\/\/127\.0\.0\.1:\d+\/trial$/)
     assert.notEqual(new URL(observerUrl).origin, base.origin)
     assert.equal((await fetch(new URL('/trial', base))).status, 404)
+  }
+  if (portable || process.env.DRONE_TEST_PACKAGED_UI === '1') {
     assert(await navigate(cdp, base.href))
     await waitForText('h1', 'Farm workspace')
-    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href$=trial]").length'), 0)
+    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href*=trial], a[href*=demo]").length'), 0)
     await checkPage()
     await click(cdp, { selector: 'a', text: 'Check pests or fence damage' })
     await waitForText('h1', 'Check crops or fences')
-    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href$=trial]").length'), 0)
+    assert.equal(await cdp.evaluate('document.querySelectorAll("a[href*=trial], a[href*=demo]").length'), 0)
     await waitFor(() => cdp.evaluate('!!document.querySelector("#ground-files")'), 5000)
     await checkPage()
     console.log('PASS packaged farm home and navigation to blind ground checks')
@@ -137,7 +155,7 @@ try {
           assert.equal(savedSteps[1].result, 'incomplete')
           assert.equal(spawnSync('./buddy', ['farming:trial', checkpoint], { encoding: 'utf8', timeout: 30000 }).status, 1)
           // Reopen the local page in a new document, then disconnect again before import.
-          await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+          await restoreNetwork()
           assert(await navigate(cdp, observerUrl))
           await waitForText('main', 'Open task cards')
           await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -242,7 +260,7 @@ try {
     await selectGroup(session('first'), session('second'))
     await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
     await checkPage()
-    console.log('PASS private group summary on server and standalone offline observer, Buddy parity, mixed and duplicate refusal')
+    console.log('PASS private group summary in both observer sessions, Buddy parity, mixed and duplicate refusal')
     console.log('PASS offline aerial water observer cards, exported ratings and native review')
     console.log('PASS separate offline interpretation cards, downloaded report and native review')
     console.log('PASS offline ground task cards, downloaded report, native review and reset')
@@ -250,10 +268,10 @@ try {
   }
   finally {
     rmSync(trialRoot, { recursive: true, force: true })
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await restoreNetwork()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
-  assert(await navigate(cdp, new URL('/herd', base).href), 'Herd count must load')
+  assert(await navigate(cdp, participantUrl('herd')), 'Herd count must load')
   const herdRoot = mkdtempSync(join(tmpdir(), 'blind-herd-'))
   try {
     const args = ['farming:herd', 'examples/herd/block.json', 'examples/herd/complete.json', '1796631300000']
@@ -372,11 +390,11 @@ try {
   }
   finally {
     rmSync(herdRoot, { recursive: true, force: true })
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await restoreNetwork()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
 
-  assert(await navigate(cdp, new URL('/mapping', base).href), 'Mapping page must load')
+  assert(await navigate(cdp, participantUrl('mapping')), 'Mapping page must load')
   const fieldRoot = mkdtempSync(join(tmpdir(), 'survey-lanes-'))
   try {
     await waitFor(() => cdp.evaluate('!!document.querySelector("#field-files")'), 5000)
@@ -568,10 +586,10 @@ try {
   }
   finally {
     rmSync(fieldRoot, { recursive: true, force: true })
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await restoreNetwork()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
-  if (process.env.DRONE_TEST_PACKAGED_UI !== '1') assert(await navigate(cdp, new URL('/mapping', base).href))
+  if (process.env.DRONE_TEST_PACKAGED_UI !== '1') assert(await navigate(cdp, participantUrl('mapping')))
   await click(cdp, { selector: 'button', text: 'Run survey scenario' })
   await click(cdp, { selector: 'button', text: 'End of recording' })
   await waitForText('[data-mapping-outcome]', 'Recording outcome: completed')
@@ -594,7 +612,7 @@ try {
   await checkPage()
   console.log('PASS mapping receipt and distinct acknowledged midpoint and rolling exposures')
 
-  assert(await navigate(cdp, new URL('/agriculture', base).href), 'Agriculture page must load')
+  assert(await navigate(cdp, participantUrl('agriculture')), 'Agriculture page must load')
   await click(cdp, { selector: 'button', text: 'Run scouting route' })
   await waitForText('[data-agriculture-status]', 'completed')
   await waitForText('[data-agriculture-captures]', '32')
@@ -657,7 +675,7 @@ try {
   console.log('PASS parcel comparison, gap inspection, source photo, independent animal draft and reset')
   console.log('PASS band synchronization abort and missing parcel support on the rendered page')
 
-  assert(await navigate(cdp, new URL('/harvest', base).href), 'Harvest review must load')
+  assert(await navigate(cdp, participantUrl('harvest')), 'Harvest review must load')
   const selectVisit = async (directory: string, wrong = false) => {
     const names = directory === 'repeat/' ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
     const files = await Promise.all(names.map(async name => {
@@ -767,11 +785,11 @@ try {
   assert.equal(await visibleText('[data-harvest-area]'), null)
   console.log('PASS offline harvest hectares for unequal plots and an unsampled extension')
   console.log('PASS offline harvest repeat, lost coverage, same visit refusal and reset')
-  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await restoreNetwork()
   console.log('PASS offline harvest map, independent sites, zoom and conflicting evidence')
   console.log('PASS harvest decisions, unknowns, evidence mismatch, paired labour and cutoff reset')
 
-  assert(await navigate(cdp, new URL('/soil', base).href), 'Soil walk must load')
+  assert(await navigate(cdp, participantUrl('soil')), 'Soil walk must load')
   const soilRoot = mkdtempSync(join(tmpdir(), 'blind-soil-'))
   try {
     const command = ['farming:canopy', 'examples/canopy/before.json', '--soil-plan', 'examples/canopy/soil-plan.json']
@@ -859,11 +877,11 @@ try {
   }
   finally {
     rmSync(soilRoot, { recursive: true, force: true })
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await restoreNetwork()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
 
-  assert(await navigate(cdp, new URL('/irrigation', base).href), 'Irrigation review must load')
+  assert(await navigate(cdp, participantUrl('irrigation')), 'Irrigation review must load')
   await waitForText('main', 'Review irrigation needs')
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
   async function openRoots(folder: string, swapped = false) {
@@ -944,10 +962,10 @@ try {
     await waitForText('[data-irrigation-detail] details[open]', '150 mm thick')
     await checkPage()
   }
-  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  await restoreNetwork()
   console.log('PASS offline irrigation review with mobile downloads, four decisions, stale readings, wrong depth and reset')
 
-  assert(await navigate(cdp, new URL('/ground', base).href), 'Ground checks must load')
+  assert(await navigate(cdp, participantUrl('ground')), 'Ground checks must load')
   const groundRoot = mkdtempSync(join(tmpdir(), 'ground-walk-'))
   try {
     const pest = join(groundRoot, 'pest'), fence = join(groundRoot, 'fence')
@@ -1205,8 +1223,8 @@ try {
     assert.equal(swapped.status, 2)
     assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
     retain('expected/swapped.json', swapped.stdout)
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-    assert(await navigate(cdp, new URL('/scouting', base).href), 'Scout review must load')
+    await restoreNetwork()
+    assert(await navigate(cdp, participantUrl('scouting')), 'Scout review must load')
     await waitForText('main', 'Compare ground checks')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     async function compareFiles(dir: string, changed = false, intervals = false) {
@@ -1360,11 +1378,11 @@ try {
   }
   finally {
     rmSync(groundRoot, { recursive: true, force: true })
-    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    await restoreNetwork()
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
   }
 
-  assert(await navigate(cdp, new URL('/application', base).href), 'Application page must load')
+  assert(await navigate(cdp, participantUrl('application')), 'Application page must load')
   const modeledEmission = '[aria-labelledby=application-result] dd:first-of-type'
   const closure = '[aria-labelledby=application-closure] > p'
   await click(cdp, { selector: 'button', text: 'Run modeled route' })

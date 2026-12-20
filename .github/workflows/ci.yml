@@ -678,6 +678,12 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           bun run runtime:cli --farm-participant
           bun scripts/qualify-farm-workspace.ts --participant
+      - name: Exercise all nine grower tools from an extracted folder offline
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          bun scripts/export-farm-demo.ts "$RUNNER_TEMP/Participant" --participant
+          (cd "$RUNNER_TEMP" && zip -qr Grower.zip Participant && unzip -q Grower.zip -d 'Trial copy')
+          bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html"
   execution-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

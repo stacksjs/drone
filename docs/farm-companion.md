@@ -584,6 +584,35 @@ for a new survey.
 Keep physical telemetry disconnected for this rehearsal. The independent Pi and camera
 commissioning steps are in the [Pi guide](raspberry-pi.md).
 
+## Take the grower workspace offline
+
+For a laptop with Chrome, export the nine participant tools from the Stacks
+checkout before leaving for a visit. Choose a new directory each time.
+
+```sh
+test ! -e Grower.zip && bun scripts/export-farm-demo.ts Participant --participant &&
+zip -r Grower.zip Participant
+```
+
+Transfer only the new participant folder or its freshly created archive.
+Extract the whole archive before opening **Participant/index.html** in Chrome.
+Keep the filenames together. No local server, Bun installation or internet
+connection is needed on the grower's laptop. The manifest lists SHA-256
+digests for the ten pages. A manifest in the same folder cannot authenticate
+its source. Open only a trusted build.
+
+Use a separate observer device. Keep the partner tour, trial answers and
+review examples off the blind participant device. Provide the ground kit
+separately when needed. Save downloads before switching tools and return
+them privately. There is no automatic upload. The water page is a simulation.
+Do not assume a phone's file viewer can run local HTML or save downloads.
+
+To rehearse the extracted copy from the checkout, run
+`bun scripts/qualify-farm-browser.ts "file://$PWD/Participant/index.html"`.
+The browser runs offline with a mobile viewport. The script creates its
+own temporary observer file outside the participant folder and uses Buddy
+to compare synthetic downloads. This checks the software only.
+
 ## Review a grower walkthrough
 
 For [group review](open-farming.md#compare-private-walkthroughs), use the
