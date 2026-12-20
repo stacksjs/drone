@@ -1,6 +1,6 @@
 # Owned public-safety collection
 
-Issue [#23](https://github.com/stacksjs/drone/issues/23) requires coordinated search, fire and disaster observation, incident annotations, operator review, team handover, enforced access/privacy/retention and runtime handling of communications, incident boundaries and resources. The collection and runtime foundation connects to authenticated source, observation, review and managed retention APIs. Separately accepted local purge is disabled by default. Recipient-confirmed incident coordination handover and the [authorized read and command workspace](public-safety-workspace.md) connect persisted records to [live synthetic execution and deliberate source admission](public-safety-execution.md). Sector/team assignments and operational qualification remain required work.
+Issue [#23](https://github.com/stacksjs/drone/issues/23) requires coordinated search, fire and disaster observation, incident annotations, operator review, team handover, enforced access/privacy/retention and runtime handling of communications, incident boundaries and resources. The collection and runtime foundation connects to authenticated source, observation, review and managed retention APIs. Separately accepted local purge is disabled by default. Recipient-confirmed incident coordination handover and the [authorized read and command workspace](public-safety-workspace.md) connect persisted records to [live synthetic execution and deliberate source admission](public-safety-execution.md). A [sector responsibility ledger](#sector-responsibility) decides team ownership of sectors but is not yet wired to authenticated membership. Operational qualification remains required work.
 
 The four explicit observation purposes are search and rescue, fire observation, disaster assessment and lawful police observation. There is no identity recognition, automatic person pursuit, detention or enforcement action. Purpose authority and retention are explicit declarations, not established legal authority. All fixtures are synthetic and physical outputs remain inhibited.
 
@@ -51,7 +51,34 @@ re-covering its own lanes: 0.915 against 0.950. So the law can be optimistic for
 spread tracks, and conservative for planned parallel sweeps.
 
 Sweep widths and conditions are declarations, not measured detection performance, and allocation
-does not yet feed the collection mission or assign teams.
+does not yet feed the collection mission.
+
+## Sector responsibility
+
+`public-safety/sector-responsibility.ts` keeps an append-only ledger of which team is responsible
+for which sector. A sortie plan becomes coordinator offers, and nothing is assigned until a team
+accepts.
+
+- **One owner:** a sector has at most one owning team, and a team owns at most a declared number of
+  sectors. A handover is an offer to another team while the current owner keeps the sector and can
+  still report on it. Ownership moves in the same step as the recipient's acceptance, so there is no
+  gap and no overlap. An offer that is declined, withdrawn or expires (default 2 min) changes nothing.
+- **Contact loss:** any message from a team counts as contact. After the contact timeout, default
+  60 s, its sectors show `out-of-contact` but stay its own. Only the coordinator can revoke them.
+  Nothing is reassigned automatically. A revoked team's later reports are refused, and the coverage
+  it already reported stays.
+- **Coverage and POA:** only the owner can report coverage, which accumulates per sector. The view
+  computes POD = 1 - exp(-coverage) and the cumulative probability of success. POA follows by Bayes'
+  rule in closed form, which equals applying `updateSearchPoa` after every sortie. Sectors never
+  covered are listed as unsearched.
+- **Finds:** a reported find marks the sector and suspends new offers and acceptances until the
+  coordinator resumes the search. A find changes no probabilities; that is the reviewers' call.
+- **Events:** each event carries an id and a time. A repeated id with the same content is a no-op;
+  the same id with different content, or a time earlier than the last, is refused.
+  `replaySectorLedger` rebuilds the state and fails on any event that no longer applies.
+
+Actors are declared identifiers here. Binding them to authenticated incident membership and
+persisting the ledger are still to do. Incident coordination and vehicle control stay separate.
 
 ## Native Stacks commands
 
@@ -82,7 +109,7 @@ depend on the host's other floating-point operations.
 
 - Extend native authenticated incident membership/roles to managed exports and future team event paths. Declared offline actor strings are insufficient.
 - Extend explicit enrollment and hold review to managed files, redacted views and removal of controlled evidence copies. Current API access denies expiry and revocation; offline files do not enforce deletion.
-- [Recipient-confirmed incident coordination](public-safety-handover.md) binds assignment, source and expiry to atomic acceptance and audit. Sector/team assignments remain later work. Incident responsibility and vehicle control remain separate.
+- [Recipient-confirmed incident coordination](public-safety-handover.md) binds assignment, source and expiry to atomic acceptance and audit. The sector ledger applies the same accept-to-own rule per sector but still uses declared actor identifiers. Incident responsibility and vehicle control remain separate.
 - Qualify shared team collection and partial searched/unsearched support beyond the current single-owner synthetic execution.
 - Measured visible/thermal calibration, timing/heading/georeferencing, communications, legal/jurisdiction/operator qualification, real team operations, external firmware integration and bench/HIL/vehicle campaigns.
 
@@ -102,4 +129,4 @@ and registered private namespace entries, with a minimized custody receipt. It e
 copies, historical diagnostics, backups and media residuals. The incident handover tracer
 preserves source-bound uncertainty. The [authorized workspace](public-safety-workspace.md)
 combines persisted records, human commands and live synthetic execution.
-Sector/team responsibility and full operational qualification remain in issue #23.
+Authenticated sector responsibility and full operational qualification remain in issue #23.
