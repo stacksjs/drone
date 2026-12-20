@@ -136,6 +136,26 @@ generator owns its quaternion arithmetic and reads no filter internals. For seed
 was 6.03 for six terms and 7 of 6,000 honest updates were gated. Final RMS yaw error was
 0.017 rad from a 0.3 rad initial sigma.
 
+### Delayed and out-of-sequence measurements
+
+`createDelayedInertialFusion(ekf, { historySamples?, epochToleranceUs? })` in
+`inertial-delayed.ts` wraps the filter. Feed every IMU sample through `imu()` and give each fix
+its capture epoch: `gnss(sample, capturedAtUs)` or `heading(sample, capturedAtUs)`. It keeps the
+predicted state for up to 256 IMU samples (at most 2,048) with the measurements fused at each.
+A late measurement rewinds to the nearest retained sample within 5 ms of its capture time,
+fuses everything at that epoch in capture order and replays every newer IMU sample and earlier
+fused measurement. The result equals the state of a filter that received the fix on time.
+
+- A capture time older than the history, more than the tolerance in the future or between
+  retained samples is refused with a distinct reason and leaves the state untouched.
+- A gated late fix is removed from history, so later replays cannot resurrect it.
+- An IMU gap, reversal or malformed sample invalidates the wrapper as it does the filter.
+
+Tests reproduce the on-time filter to nine decimal places for 300 ms delivery delay and for pairs
+delivered newest first. Fusing the same 400 ms late fixes at arrival time gives more than twice
+the position error of the compensated filter over four seeded runs. The capture epochs here come
+from the simulator. Physical PPS or TIM-TP alignment of GNSS epochs remains open in #3.
+
 Consistency shows that the reported covariance matches the error of this simulated model. It
 does not show that the noise model, timing or biases describe a physical IMU or GNSS receiver.
 The zero-order hold integration is shared with the truth generator, so discretization error is
@@ -210,8 +230,9 @@ Remaining acceptance and progression within #4:
 3. The full-covariance error-state EKF above covers attitude, position, velocity and both biases
    with stable updates and a reproducible Monte Carlo campaign in simulation. Connecting it to
    qualified sensor snapshots, GNSS lever arms and measured noise models remains open.
-4. Add PPS-aligned GNSS epochs, delay history and out-of-sequence updates; tie barometric reference
-   to a declared ellipsoid/geoid datum before vertical fusion. Validate resets and discontinuities.
+4. Delay history and out-of-sequence updates exist for the simulated inertial EKF. Add PPS-aligned
+   GNSS epochs and tie the barometric reference to a declared ellipsoid/geoid datum before
+   vertical fusion. Validate resets and discontinuities.
 5. Add optical flow with range/scale quality, calibrated camera-to-body VIO transforms and delay,
    RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with fault isolation.
 6. Propagate full-rate anti-aliased IMU delta angles/velocities with coning/sculling handling. Port
