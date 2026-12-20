@@ -1,15 +1,7 @@
-import type { ImuMeasurement, SensorVector } from '../sensors/types'
-import type { Motors } from '../controls/model'
+import type { SensorVector } from '../sensors/types'
 import type { NavigationDecision, NavigationIntent, NavigationTarget } from './navigator'
-import type { NavigationMap, NavigationPose } from './perception'
-import { createSimulatedMultirotorController } from '../controls/controller'
-import { createRigidBody } from '../controls/physics'
-import { createPhysicsSensorFeed } from '../controls/sensors'
-import { createEstimator } from '../estimation/estimator'
-import { observeMission } from '../missions/engine'
+import { createNavigationFlight } from './flight-loop'
 import { createNavigator } from './navigator'
-import { detectNavigationMap } from './perception'
-import { createNavigationSensorFeed } from './sensors'
 
 /**
  * Long selected-person follow and orbit campaigns on the owned physics, estimator, controller, range
@@ -118,10 +110,7 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
   const present = (tS: number) => scenario === 'crossing' && Math.abs(tS - crossingS) <= 12
   const people = (tS: number) => present(tS) ? [{ id: 'person-a', positionM: personA(tS) }, { id: 'person-b', positionM: personB(tS) }] : [{ id: 'person-a', positionM: personA(tS) }]
 
-  const body = createRigidBody({ positionM: [0, 0, 0] })
-  const feed = createPhysicsSensorFeed(0), rangeFeed = createNavigationSensorFeed(60)
-  const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: 'initialization-only' })
-  const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north' })
+  const flight = createNavigationFlight()
   let navigator = createNavigator({ fenceRadiusM: 15, minDownM: -6 }), reengagements = 0
   const reengage = () => { navigator = createNavigator({ fenceRadiusM: 15, minDownM: -6 }); reengagements++ }
   const guard = createSelectedTargetGuard()
@@ -131,8 +120,7 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
   let intent: SelectedIntent = orbit
     ? { mode: 'orbit', targetId: 'person-a', radiusM: k.orbit.radiusM, radiansPerSecond: k.orbit.radiansPerSecond, phaseRad: Math.PI, startedAtMs: k.takeoffMs, clearanceM: k.clearanceM }
     : { mode: 'follow', targetId: 'person-a', offsetM: [...k.followOffsetM] as SensorVector, clearanceM: k.clearanceM }
-  let truth = body.snapshot(), estimate = estimator.snapshot(0), sensors = feed.advanceTo(0), command: Motors = [0, 0, 0, 0]
-  let map: NavigationMap | null = null, lastRangeSequence = 0, swapped = false
+  let swapped = false
   let holdM: SensorVector = [0, 0, -k.clearanceM], decision: NavigationDecision | null = null
   const reports: { capturedAtMs: number, tracks: { id: string, positionM: SensorVector, capturedAtMs: number }[] }[] = []
   let delivered: { id: string, positionM: SensorVector, capturedAtMs: number }[] = []
@@ -142,23 +130,11 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
   let resumeAtMs = k.takeoffMs + 10000
   for (let nowMs = 0; nowMs <= seconds * 1000; nowMs += 4) {
     const tS = nowMs / 1000
-    if (nowMs > 0) truth = body.step(command, 0.004)
-    feed.capture(truth, nowMs)
-    sensors = feed.advanceTo(nowMs)
-    estimate = estimator.update(sensors)
     const now = people(tS)
+    flight.advance(nowMs, { obstacles: now.map(p => ({ id: p.id, northM: p.positionM[0], eastM: p.positionM[1], radiusM: k.personRadiusM })), groundNorthSlope: 0, landingM: [40, 40, 0] })
+    const truth = flight.truth
     // Separation from a person is horizontal outside their radius, or vertical above their head.
     if (nowMs > k.takeoffMs) for (const p of now) minPersonClearanceM = Math.min(minPersonClearanceM, Math.max(Math.hypot(truth.positionM[0] - p.positionM[0], truth.positionM[1] - p.positionM[1]) - k.personRadiusM, -truth.positionM[2] - k.personHeightM))
-    if (estimate.localPosition && estimate.attitude && estimate.health.tilt && estimate.health.localPosition) {
-      const pose: NavigationPose = { reference: `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`, atMs: nowMs, positionM: [...estimate.localPosition.positionM] as SensorVector, quaternionWxyz: [...estimate.attitude.quaternionWxyz], positionSigmaM: 0.02 }
-      rangeFeed.capture(nowMs, truth, pose, { obstacles: now.map(p => ({ id: p.id, northM: p.positionM[0], eastM: p.positionM[1], radiusM: k.personRadiusM })), groundNorthSlope: 0, landingM: [40, 40, 0] })
-    }
-    const packet = rangeFeed.advanceTo(nowMs)
-    if (packet && packet.packet.sequence !== lastRangeSequence) {
-      lastRangeSequence = packet.packet.sequence
-      try { map = detectNavigationMap(packet.packet, packet.pose) }
-      catch { map = null }
-    }
     // Tracker: capture every period, deliver one latency later.
     if (nowMs % k.trackerPeriodMs === 0) {
       const occluded = scenario === 'occlusion' && nowMs >= k.occlusion.fromMs && nowMs < k.occlusion.toMs
@@ -182,10 +158,9 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
     }
     let target: NavigationTarget | undefined
     const selected = guarded ? guard.admit(delivered) : { track: delivered.find(t => t.id === intent.targetId) ?? null, reason: 'unguarded' }
-    if (selected.track) target = { id: selected.track.id, reference: `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`, positionM: [...selected.track.positionM] as SensorVector, capturedAtMs: selected.track.capturedAtMs, validUntilMs: selected.track.capturedAtMs + 200 }
+    if (selected.track) target = { id: selected.track.id, reference: flight.reference(), positionM: [...selected.track.positionM] as SensorVector, capturedAtMs: selected.track.capturedAtMs, validUntilMs: selected.track.capturedAtMs + 200 }
     if (nowMs >= k.takeoffMs) {
-      const o = observeMission({ estimate, authority: 'autonomous', batteryPercent: 100, onGround: truth.groundContact })
-      decision = navigator.step(o, map, intent, target)
+      decision = navigator.step(flight.observe(), flight.map, intent, target)
       const reason = decision.state === 'navigating' ? 'navigating' : `${decision.reason}${selected.track ? '' : `:${selected.reason}`}`
       reasons.set(reason, (reasons.get(reason) ?? 0) + 20)
       if (reason !== lastReason) { blocks.push({ atMs: nowMs, reason }); lastReason = reason }
@@ -204,9 +179,7 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
       else if (decision.state !== 'navigating' && nowMs >= resumeAtMs) resumeAtMs = Number.POSITIVE_INFINITY
       if (decision.state === 'navigating' && resumeAtMs === Number.POSITIVE_INFINITY) resumeAtMs = nowMs + 10000
     }
-    const imu = sensors.sensors.find(s => s.kind === 'imu')?.observation
-    const output = controller.step({ kind: 'simulation', enabled: true, nowMs, estimate, angularRateRadS: (imu?.value as ImuMeasurement | undefined)?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: imu?.estimatedCaptureMs ?? -Infinity, target: { positionM: holdM, yawRad: 0, issuedAtMs: nowMs } })
-    command = output.motorsN
+    flight.control(nowMs, holdM)
   }
   const sorted = [...errors].sort((x, y) => x - y), at = (q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]! : null
   return {
@@ -219,6 +192,6 @@ export function runFollowCampaign(options: { scenario?: FollowCampaignScenario, 
       decisionSeconds: Object.fromEntries([...reasons].map(([reason, ms]) => [reason, ms / 1000])),
     },
     transitions: blocks,
-    finalTruthPositionM: [...truth.positionM],
+    finalTruthPositionM: [...flight.truth.positionM],
   }
 }
