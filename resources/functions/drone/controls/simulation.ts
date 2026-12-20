@@ -34,6 +34,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const authority = options.authorityScenario === undefined ? null : createAuthorityHarness(options.authorityScenario)
     const loadedBody = cargo ? createRigidBody({ carriedPointLoad: { id: 'cargo-point-100g', massKg: 0.1, forwardM: cargo === 'centered-carried' ? 0 : 0.08 } }) : null
     const sensorErrors = cargo ? undefined : (options as MultirotorSimulationOptions).sensorErrors
+    const gnssOutage = cargo ? undefined : captureGnssOutage((options as MultirotorSimulationOptions).gnssOutage, seconds)
     const body = loadedBody ?? createRigidBody(), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
@@ -71,7 +72,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
       let cargoBeforeSequence = 0
       if (nowMs > 600) state = body.step(command, stepMs / 1000, { windMps: scenario === 'wind' && nowMs >= 5000 ? [4, -2, 0] : [0, 0, 0], torqueNm: scenario === 'wind' && nowMs >= 7000 && nowMs < 7400 ? [0.03, -0.02, 0.01] : [0, 0, 0] })
       if (!authority || authority.alive(nowMs)) {
-        feed.capture(state, nowMs, (scenario === 'imu-loss' || options.authorityScenario === 'estimator-loss') && nowMs >= 3000 && nowMs < 3400)
+        feed.capture(state, nowMs, (scenario === 'imu-loss' || options.authorityScenario === 'estimator-loss') && nowMs >= 3000 && nowMs < 3400, gnssOutage !== undefined && nowMs >= gnssOutage.fromMs && nowMs < gnssOutage.toMs)
         sensors = feed.advanceTo(nowMs)
         estimate = estimator.update(sensors)
       }
@@ -134,7 +135,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -170,6 +171,14 @@ interface MultirotorSimulationOptions {
   targetProfile?: 'step' | 'jerk-limited-v1'
   /** Declared seeded sensor bias, noise and jitter. Omitted means the recorded error-free feed. */
   sensorErrors?: PhysicsSensorErrors
+  /** Declared GNSS outage window in simulation milliseconds. Omitted means GNSS throughout. */
+  gnssOutage?: { fromMs: number, toMs: number }
+}
+
+function captureGnssOutage(input: { fromMs: number, toMs: number } | undefined, seconds: number) {
+  if (input === undefined) return undefined
+  if (!input || typeof input !== 'object' || !Number.isSafeInteger(input.fromMs) || !Number.isSafeInteger(input.toMs) || input.fromMs < 600 || input.toMs <= input.fromMs || input.toMs > seconds * 1000) throw new RangeError('Invalid declared GNSS outage')
+  return { fromMs: input.fromMs, toMs: input.toMs }
 }
 
 /** Only an actual own data member opts into the fixed cargo fixture. */

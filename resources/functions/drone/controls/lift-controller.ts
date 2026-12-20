@@ -23,7 +23,18 @@ export const liftControlGains = Object.freeze({
   attitude: 8,
   controlPeriodS: 0.02,
 })
+/**
+ * Observation freshness. A position fix older than `fixAgeMs` is accepted only as a bounded coast on the
+ * estimator's prediction: no longer than `coastMs`, and only while every axis' position standard deviation
+ * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
+ */
+export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
 interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean }
+function acceptableFixAge(ageMs: number, covariance: readonly { positionM2: number }[] | undefined) {
+  if (ageMs <= liftObservationLimits.fixAgeMs) return true
+  return ageMs <= liftObservationLimits.coastMs && Array.isArray(covariance) && covariance.length === 3
+    && covariance.every(block => Number.isFinite(block.positionM2) && block.positionM2 >= 0 && block.positionM2 <= liftObservationLimits.coastSigmaM ** 2)
+}
 /** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation; no vehicle IO. */
 export function createSimulatedLiftController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
   if (options.headingAlignment !== 'initial-simulation-north') throw new TypeError('An explicit simulation heading alignment is required')
@@ -57,8 +68,8 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       if (dt < 0.005 || dt > 0.04) return inhibit('control-schedule-gap', true)
       const e = input.estimate, attitude = e?.attitude, position = e?.localPosition, target = input.target
       if (!e || typeof e.bootId !== 'bigint' || e.bootId <= 0n || !Object.values(e.resets).every(n => Number.isInteger(n) && n >= 0) || e.evidence !== 'fixture' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !attitude || !position) return inhibit('estimator-unhealthy')
-      if (!Number.isFinite(e.nowMs) || Math.abs(e.nowMs - now) > 1e-6 || attitude.capturedAtMs === null || !Number.isFinite(attitude.capturedAtMs) || attitude.capturedAtMs > now || now - attitude.capturedAtMs > 60
-        || position.capturedAtMs === null || !Number.isFinite(position.capturedAtMs) || !Number.isFinite(position.predictedToMs) || position.predictedToMs > now || now - position.predictedToMs > 40 || position.capturedAtMs > now || now - position.capturedAtMs > 200 || !Number.isFinite(input.rateCapturedAtMs) || input.rateCapturedAtMs > now || now - input.rateCapturedAtMs > 60) return inhibit('stale-control-observation')
+      if (!Number.isFinite(e.nowMs) || Math.abs(e.nowMs - now) > 1e-6 || attitude.capturedAtMs === null || !Number.isFinite(attitude.capturedAtMs) || attitude.capturedAtMs > now || now - attitude.capturedAtMs > liftObservationLimits.attitudeAgeMs
+        || position.capturedAtMs === null || !Number.isFinite(position.capturedAtMs) || !Number.isFinite(position.predictedToMs) || position.predictedToMs > now || now - position.predictedToMs > liftObservationLimits.predictionAgeMs || position.capturedAtMs > now || !acceptableFixAge(now - position.capturedAtMs, position.covarianceBlocks) || !Number.isFinite(input.rateCapturedAtMs) || input.rateCapturedAtMs > now || now - input.rateCapturedAtMs > liftObservationLimits.attitudeAgeMs) return inhibit('stale-control-observation')
       if (attitude.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || position.frame !== 'LOCAL_NED' || position.altitudeDatum !== 'WGS84_ELLIPSOID' || !validVector(position.positionM) || !validVector(position.velocityMps) || !validVector(input.angularRateRadS)
         || !position.origin || ![position.origin.latitudeDeg, position.origin.longitudeDeg, position.origin.ellipsoidHeightM].every(Number.isFinite) || Math.hypot(...input.angularRateRadS) > 35 || attitude.quaternionWxyz.length !== 4 || !attitude.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...attitude.quaternionWxyz) - 1) > 1e-6) return inhibit('invalid-control-frame-or-values')
       if (Math.abs(input.rateCapturedAtMs - attitude.capturedAtMs) > 1e-6) return inhibit('unmatched-rate-epoch')
@@ -123,7 +134,8 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         }
       }
       previous = allocation.motorsN
-      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: 'simulation-feedback', physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
+      const coasting = now - position.capturedAtMs > liftObservationLimits.fixAgeMs
+      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: coasting ? 'position-coast' as const : 'simulation-feedback' as const, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
     },
   }
 }
