@@ -33,7 +33,7 @@ const cases = [
   [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
 ] as const
 
-async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break', hz: number) {
+async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps', hz: number) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -57,7 +57,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(296)
+  const memory = Buffer.alloc(408)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
   // belongs to a fresh interval, recovered gap or terminal gap.
@@ -68,7 +68,17 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     assert.equal(fresh + recovered + terminal, field(144) - first)
     assert(longest <= recovered && recovered <= longest * gaps)
     const ms = (ticks: number) => 1000 * ticks / hz
-    return { gaps, freshMs: ms(fresh), longestMs: ms(longest), recoveredMs: ms(recovered), terminalMs: ms(terminal) }
+    function missing(base: number, expected: number) {
+      const ticks = {
+        heartbeat: field(base), battery: field(base + 8), heartbeatAndBattery: field(base + 16),
+        position: field(base + 24), heartbeatAndPosition: field(base + 32),
+        batteryAndPosition: field(base + 40), all: field(base + 48),
+      }
+      assert.equal(Object.values(ticks).reduce((a, b) => a + b, 0), expected, 'Missing ticks must partition the gap')
+      return Object.fromEntries(Object.entries(ticks).map(([key, value]) => [key, ms(value)]))
+    }
+    const missingMs = { recovered: missing(296, recovered), terminal: missing(352, terminal) }
+    return { gaps, freshMs: ms(fresh), longestMs: ms(longest), recoveredMs: ms(recovered), terminalMs: ms(terminal), missingMs }
   }
   function checkMonitor() {
     const state = field(0), missing = state === 2 ? 7 ^ field(136) : 7
@@ -191,6 +201,43 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'gaps') {
+      // Each transition must close exactly one interval, even when the
+      // last missing reading causes the open counters to move to recovered.
+      const ticks = () => Array.from({ length: 7 }, (_, i) => field(296 + 8 * i) + field(352 + 8 * i))
+      async function transition(missing: number, packet: Uint8Array, next: number) {
+        assert.equal(field(136), 7 ^ missing)
+        const before = ticks(), start = field(144)
+        await send(packet)
+        assert.equal(field(136), 7 ^ next)
+        const elapsed = field(144) - start
+        assert(elapsed > 0)
+        assert.deepEqual(ticks(), before.map((value, i) => i + 1 === missing ? value + elapsed : value))
+      }
+      await send(encodeFrame(0, payload, 1, 1, 1))
+      await send(battery(86, 2))
+      await send(position(100, 3, [12]))
+      assert.equal(field(136), 7)
+      await wait('all readings stale', () => field(136) === 0)
+      await transition(7, battery(85, 4), 5)
+      await transition(5, battery(-1, 5), 7)
+      await transition(7, position(1100, 6, [13]), 3)
+      await transition(3, battery(84, 7), 1)
+      await transition(1, encodeFrame(0, payload, 8, 1, 1), 0)
+      assert.equal(field(224), 1)
+      await wait('all readings stale again', () => field(136) === 0)
+      await transition(7, encodeFrame(0, payload, 9, 1, 1), 6)
+      await transition(6, battery(83, 10), 4)
+      await transition(4, position(2100, 11, [14]), 0)
+      await send(battery(-1, 12))
+      await transition(2, battery(82, 13), 0)
+      await wait('end after recovery', () => field(0) === 3)
+      const summary = coverage()
+      assert.equal(summary.gaps, 3)
+      assert(Object.values(summary.missingMs.recovered).every(value => value > 0))
+      console.log({ mode, hz, ...summary })
+      return
+    }
     if (mode === 'break') {
       await send(encodeFrame(0, payload, 1, 1, 1))
       await send(battery(86, 2))
@@ -206,6 +253,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       assert.equal(field(136), 0)
       assert.equal(field(32), 1)
       checkMonitor()
+      assert.equal(coverage().terminalMs, 0)
       console.log({ mode, bytes, accepted })
       return
     }
@@ -525,16 +573,22 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       await send(encodeFrameV2(0, payload, 29, 1, 1))
       await send(battery(72, 30))
       await stale(3, 88)
+      const positionLost = field(144)
       await send(position(16, 31, [999]))
       assert.equal(field(136), 3)
       await send(position(17, 32, vector))
       assert.equal(field(136), 7)
+      const positionGap = field(88) - positionLost
+      assert.equal(field(320), positionGap)
       await send(encodeFrameV2(0, payload, 33, 1, 1))
       await stale(5, 64)
+      const batteryLost = field(144)
       await send(battery(90, 30))
       assert.equal(field(136), 5)
       await send(battery(71, 34))
       assert.equal(field(136), 7)
+      const batteryGap = field(64) - batteryLost
+      assert.equal(field(304), batteryGap)
       await send(battery(-1, 35))
       assert.equal(field(136), 5)
       const missingAt = field(240), previousLoss = field(248)
@@ -543,6 +597,9 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       await send(battery(0, 36))
       assert.equal(field(240), 0)
       assert.equal(field(248) - previousLoss, field(64) - missingAt)
+      assert.equal(field(304), batteryGap + (field(64) - missingAt))
+      assert.equal(field(248), positionGap + field(304))
+      assert(memory.subarray(352).every(byte => byte === 0))
       await send(encodeFrameV2(0, payload, 37, 1, 1))
       await send(position(18, 38, vector))
       await Bun.sleep(500)
@@ -555,6 +612,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       assert.equal(field(128), 0)
       const summary = coverage()
       assert.equal(summary.gaps, 3)
+      assert.equal(summary.missingMs.terminal.heartbeat, summary.terminalMs)
       assert(summary.longestMs > 0 && summary.terminalMs > 400)
       console.log({ mode, hz, ages, ...summary })
       return
@@ -575,6 +633,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       const summary = coverage()
       assert.equal(summary.gaps, 0)
       assert.equal(summary.recoveredMs, 0)
+      assert(field(400) > 0, 'All three readings became stale during silence')
       assert(summary.terminalMs > 400)
       console.log({ mode, hz, bytes, ...stream.counters(), elapsed, ...summary })
     }
@@ -608,6 +667,7 @@ try {
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app, 'drivers/serial/pl011_rx.home')
   await probe(elf, 'break', 54000000)
+  await probe(elf, 'gaps', 62500000)
   // Nonintegral ticks per millisecond expose per-fix rounding.
   await probe(elf, 'timing', 1000000001)
   if (process.argv[3]) {

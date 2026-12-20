@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 0d0d4d2](https://github.com/home-lang/home-os/commit/0d0d4d2e99bb96ab9d2b3bf590a991e6f4f01733)
+[HomeOS revision 20f9b8b](https://github.com/home-lang/home-os/commit/20f9b8bd5ed0baf2a976d097110d30ffb97ed5b3)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -167,7 +167,7 @@ The guest must enter state 5, clear freshness and invalidate the monitor
 sample without counting another byte or heartbeat. The harness escapes
 literal Ctrl-A bytes on that boot only. This test uses no physical port.
 
-The [guest position timing report](https://github.com/home-lang/home-os/blob/0d0d4d2e99bb96ab9d2b3bf590a991e6f4f01733/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
+The [guest position timing report](https://github.com/home-lang/home-os/blob/20f9b8bd5ed0baf2a976d097110d30ffb97ed5b3/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
 uses offsets 256 through 295. Earlier kernels stored frame bytes there
 and cannot run this check. The small stepwise probes compare the guest's
 running offsets and peaks against all earlier accepted positions using
@@ -302,6 +302,17 @@ recovered, terminal) must account for every guest tick after startup.
 The terminal interval ends at heartbeat expiry, which may be later than
 the end of the original recording. These are observed mask transitions.
 
+Read `missingMs.recovered` for gaps that ended in a complete sample
+and `missingMs.terminal` for the final incomplete interval. The
+[HomeOS counters](https://github.com/home-lang/home-os/blob/20f9b8bd5ed0baf2a976d097110d30ffb97ed5b3/docs/RASPBERRY_PI_5.md#which-readings-were-missing)
+at offsets 296 through 407 use the same seven combinations as the Linux
+reader. Startup is excluded. If position is missing and then battery
+expires too, the first interval belongs to `position` and the next to
+`batteryAndPosition`. They are part of one gap. The test exercises all
+seven combinations and checks both totals in ticks before conversion
+to milliseconds. Use the pinned guest above. Earlier guests stored raw
+frame bytes at offset 296.
+
 One paired replay of 8,780 packets from disarmed PX4 1.18.0 SIH gave
 20 heartbeats, 100 battery readings, 600 positions and 19 recovered gaps
 at both frequencies. First complete sample to last heartbeat spanned
@@ -312,6 +323,16 @@ so one nominal guest second spans 972 ms of virtual time. Keep the
 declared clock and deadlines unchanged. An earlier run expired after
 12 heartbeats. Its cause remains unresolved. Completed replays do not
 establish reliable delivery.
+
+In the [same recording](https://github.com/stacksjs/drone/issues/123)
+the 19 intervals between accepted heartbeats ranged from 1,175 to
+1,239 ms. All exceeded the one-second freshness limit. Battery intervals
+stayed under 285 ms and position intervals under 84 ms. A later paired
+replay attributed all recovered gap time to heartbeat alone. It counted
+18 gaps at 54 MHz and 19 at 62.5 MHz. Queueing and replay timing can
+change observed intervals even with identical bytes. A lower gap count
+does not establish better delivery. The counters cannot rule out stale
+source data or identify where delay occurred.
 
 The source carried 521,577 bytes in 25.502 s. At 8N1 that would require
 about 205 kbit/s on average on a physical UART, beyond 115200 baud.
