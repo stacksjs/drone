@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import type { PhysicsSensorErrors } from '../../resources/functions/drone/controls/sensors'
 import { capturePhysicsSensorErrors, createPhysicsSensorFeed } from '../../resources/functions/drone/controls/sensors'
 import { liftControlGains, liftObservationLimits } from '../../resources/functions/drone/controls/lift-controller'
-import { axisMargins } from '../../resources/functions/drone/controls/margins'
+import { axisMargins, cascadeClosedLoopMatrix, inertiaStabilityRange } from '../../resources/functions/drone/controls/margins'
 import { createRigidBody } from '../../resources/functions/drone/controls/physics'
 import { simulateMultirotor } from '../../resources/functions/drone/controls/simulation'
 import { createEstimator } from '../../resources/functions/drone/estimation/estimator'
@@ -103,14 +103,23 @@ test('declared plant mismatch is bounded and the recorded cascade holds mass, th
   expect(liftControlGains.velocity.integralLimit).toBe(1.5)
 }, 240000)
 
-test('inertia above nominal sustains an attitude oscillation that the axis-only reference does not predict', () => {
-  const lateTilt = (inertiaScale: number) => {
-    const r = simulateMultirotor({ scenario: 'step', seconds: 20, plantMismatch: { inertiaScale } })
-    return Math.max(...r.trace.filter(row => row.atMs >= 15000).map(row => Math.hypot(row.eulerRad[0], row.eulerRad[1])))
+test('the full-cascade linear reference brackets the nonlinear inertia limit within 10% at every delay', () => {
+  const tilt = (r: ReturnType<typeof simulateMultirotor>, fromMs: number, toMs: number) => Math.max(...r.trace.filter(row => row.atMs >= fromMs && row.atMs < toMs).map(row => Math.hypot(row.eulerRad[0], row.eulerRad[1])))
+  for (const sensorDelayMs of [0, 20, 40]) {
+    const range = inertiaStabilityRange('roll', { sensorDelayMs })
+    expect(inertiaStabilityRange('pitch', { sensorDelayMs })).toEqual(range)
+    expect(range.upper).toBeGreaterThan(1.1)
+    expect(range.upper).toBeLessThan(1.4)
+    // The single-axis reference alone calls the upper limit stable: the outer loops cause it.
+    expect(axisMargins('roll', { sensorDelayMs, rateGainScale: 1 / range.upper }).stable).toBe(true)
+    // Below the limit the excited oscillation decays; above it a bounded limit cycle persists.
+    const below = simulateMultirotor({ scenario: 'step', seconds: 30, sensorDelayMs, plantMismatch: { inertiaScale: Math.round(range.upper * 900) / 1000 } })
+    const above = simulateMultirotor({ scenario: 'step', seconds: 30, sensorDelayMs, plantMismatch: { inertiaScale: Math.round(range.upper * 1100) / 1000 } })
+    expect(tilt(below, 25000, 30000)).toBeLessThan(0.03)
+    expect(tilt(below, 25000, 30000)).toBeLessThan(tilt(below, 15000, 20000))
+    expect(tilt(above, 25000, 30000)).toBeGreaterThan(0.3)
   }
-  expect(lateTilt(1)).toBeLessThan(0.01)
-  expect(lateTilt(1.25)).toBeGreaterThan(0.03)
-  expect(lateTilt(1.5)).toBeGreaterThan(0.3)
-  // Scaling inertia by k scales the rate loop gain by 1/k. The attitude-axis reference calls 1/1.5 stable.
-  expect(axisMargins('roll', { sensorDelayMs: 0, rateGainScale: 1 / 1.5 }).stable).toBe(true)
-}, 240000)
+  // Less inertia meets the rate loop's own gain margin, which the axis-only reference already finds.
+  expect(inertiaStabilityRange('roll', { sensorDelayMs: 40 }).lower).toBeCloseTo(0.267, 2)
+  expect(() => cascadeClosedLoopMatrix('roll', { sensorDelayMs: 0, inertiaScale: 5 })).toThrow()
+}, 600000)
