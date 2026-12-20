@@ -34,7 +34,7 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
 /**
  * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
  * with the torque that acted while those rates were captured: allocated torque through a first-order
@@ -141,17 +141,22 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         if (!validVector(excitation) || excitation.some(n => Math.abs(n) > 1)) return inhibit('invalid-rate-excitation')
         rates = rates.map((n, i) => n + excitation[i]!) as SensorVector
       }
-      const feedback = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt)) as SensorVector
+      const scheduled = profile.gainSchedule ? profile.gainSchedule(now) : null
+      if (scheduled && (!Number.isFinite(scheduled.massKg) || scheduled.massKg < 0.5 * model.massKg || scheduled.massKg > 2 * model.massKg || !validVector(scheduled.rateScale) || scheduled.rateScale.some(n => n < 0.5 || n > 2) || (scheduled.torqueTrimNm !== undefined && (!validVector(scheduled.torqueTrimNm) || scheduled.torqueTrimNm.some(n => Math.abs(n) > 0.5))))) return inhibit('invalid-gain-schedule')
+      // A scaled rate output is the rate PID with every gain and limit scaled; tracking stays in PID units.
+      const outputScale = scheduled?.rateScale ?? [1, 1, 1], massKg = scheduled?.massKg ?? model.massKg
+      const feedback = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt) * outputScale[i]!) as SensorVector
       if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {
         const interval = (input.rateCapturedAtMs - observedAtMs) / 1000, gain = interval / (interval + 1 / (2 * Math.PI * observer.cutoffHz))
         const acting = torqueAt((input.rateCapturedAtMs + observedAtMs) / 2)
         disturbance = disturbance.map((d, i) => d + gain * (observer.inertiaKgM2[i]! * (input.angularRateRadS[i]! - observedRate![i]!) / interval - acting[i]! - d)) as SensorVector
       }
       if (observer) { observedRate = [...input.angularRateRadS] as SensorVector; observedAtMs = input.rateCapturedAtMs }
-      const torque = observer ? feedback.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : feedback
-      const desiredWrench = { thrustN: model.massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
+      const trimmed = scheduled?.torqueTrimNm ? feedback.map((n, i) => n + scheduled.torqueTrimNm![i]!) as SensorVector : feedback
+      const torque = observer ? trimmed.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : trimmed
+      const desiredWrench = { thrustN: massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
-      for (let i = 0; i < 3; i++) ratePid[i]!.track(allocation.achieved.torqueNm[i]! - torque[i]!, dt)
+      for (let i = 0; i < 3; i++) ratePid[i]!.track((allocation.achieved.torqueNm[i]! - torque[i]!) / outputScale[i]!, dt)
       if (observer) {
         const blend = 1 - Math.exp(-dt / observer.motorTimeConstantS)
         motorTorque = motorTorque.map((n, i) => n + (allocation.achieved.torqueNm[i]! - n) * blend) as SensorVector
