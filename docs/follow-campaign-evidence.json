@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "kind": "owned-follow-campaign-simulation",
+  "trackerModel": "declared-latency-noise-occlusion-and-identity-swap",
+  "physicalFlightEnabled": false,
+  "runs": [
+    {
+      "scenario": "follow-walk",
+      "identityGuard": true,
+      "seconds": 240,
+      "seed": 1,
+      "tracker": {
+        "reengagements": 0,
+        "swapped": false,
+        "finalSelection": "person-a",
+        "latched": null
+      },
+      "navigatingS": 234.02,
+      "wrongPersonS": 0,
+      "minPersonClearanceM": 2.1032086640747796,
+      "followErrorM": {
+        "median": 0.5261300421451394,
+        "p95": 0.5709053290861663,
+        "max": 0.6110073200619841
+      },
+      "decisionSeconds": {
+        "navigating": 234.02
+      },
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "orbit-walk",
+      "identityGuard": true,
+      "seconds": 240,
+      "seed": 1,
+      "tracker": {
+        "reengagements": 0,
+        "swapped": false,
+        "finalSelection": "person-a",
+        "latched": null
+      },
+      "navigatingS": 234.02,
+      "wrongPersonS": 0,
+      "minPersonClearanceM": 1.9636969176928758,
+      "followErrorM": {
+        "median": 0.12175863181640478,
+        "p95": 0.213797484974374,
+        "max": 0.2535912336486632
+      },
+      "decisionSeconds": {
+        "navigating": 234.02
+      },
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "occlusion",
+      "identityGuard": true,
+      "seconds": 240,
+      "seed": 1,
+      "tracker": {
+        "reengagements": 1,
+        "swapped": false,
+        "finalSelection": "person-a",
+        "latched": null
+      },
+      "navigatingS": 229.12,
+      "wrongPersonS": 0,
+      "minPersonClearanceM": 2.090486153807603,
+      "followErrorM": {
+        "median": 0.5257555470420555,
+        "p95": 0.5731874392915014,
+        "max": 0.6170179891108254
+      },
+      "decisionSeconds": {
+        "navigating": 229.12,
+        "navigation-intent-or-selected-target:selected-track-missing": 3,
+        "navigation-intent-or-selected-target": 1.9
+      },
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        },
+        {
+          "atMs": 60100,
+          "reason": "navigation-intent-or-selected-target:selected-track-missing"
+        },
+        {
+          "atMs": 63100,
+          "reason": "navigation-intent-or-selected-target"
+        },
+        {
+          "atMs": 65000,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "crossing",
+      "identityGuard": true,
+      "seconds": 240,
+      "seed": 1,
+      "tracker": {
+        "reengagements": 1,
+        "swapped": true,
+        "finalSelection": "person-b",
+        "latched": null
+      },
+      "navigatingS": 224.12,
+      "wrongPersonS": 0,
+      "minPersonClearanceM": 2.1075038666530648,
+      "followErrorM": {
+        "median": 0.5282752207176126,
+        "p95": 0.5755021492904204,
+        "max": 0.6548001599768928
+      },
+      "decisionSeconds": {
+        "navigating": 224.12,
+        "navigation-intent-or-selected-target:selected-track-ambiguous": 9.9
+      },
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        },
+        {
+          "atMs": 67600,
+          "reason": "navigation-intent-or-selected-target:selected-track-ambiguous"
+        },
+        {
+          "atMs": 77500,
+          "reason": "navigating"
+        }
+      ]
+    },
+    {
+      "scenario": "crossing",
+      "identityGuard": false,
+      "seconds": 240,
+      "seed": 1,
+      "tracker": {
+        "reengagements": 0,
+        "swapped": true,
+        "finalSelection": "person-a",
+        "latched": null
+      },
+      "navigatingS": 75.7,
+      "wrongPersonS": 8.62,
+      "minPersonClearanceM": 1.1998848674507594,
+      "followErrorM": {
+        "median": 0.5386826770867886,
+        "p95": 4.27787086426999,
+        "max": 4.75721843935264
+      },
+      "decisionSeconds": {
+        "navigating": 75.7,
+        "navigation-intent-or-selected-target:unguarded": 158.32
+      },
+      "transitions": [
+        {
+          "atMs": 6000,
+          "reason": "navigating"
+        },
+        {
+          "atMs": 81700,
+          "reason": "navigation-intent-or-selected-target:unguarded"
+        }
+      ]
+    }
+  ]
+}
