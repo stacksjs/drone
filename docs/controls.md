@@ -507,6 +507,38 @@ The roll 0.5 case is why both checks are needed: the rate loop alone has margin,
 lean on a rate loop that soft. The record is model and simulation evidence only; it does not show the
 gains fly an airframe.
 
+### Payload-state gain schedule
+
+`simulateMultirotor({ payloadRelease: { massKg, forwardM, releaseAtMs } })` carries a point load of up
+to 0.25 kg within 0.1 m of the thrust center along the forward axis and releases it at a physics step.
+Add `schedule: 'payload-state-v1'` to schedule the controller on the payload state with
+`payloadStateSchedule`:
+
+- **Thrust** uses the loaded mass while the load is attached.
+- **Rate outputs** for pitch and yaw scale by loaded over nominal inertia, with the load's reduced mass
+  times its squared offset added about the shared center of gravity. Scaling the PID output is the same
+  as scaling every rate gain and limit; anti-windup tracking stays in PID units.
+- **Torque trim** feeds the load's weight moment, `massKg g forwardM`, forward on pitch instead of
+  leaving it in the rate integral.
+- **Switching** happens on the release acknowledgment, 40 ms after the release, not on the release.
+
+Without a schedule the integrators carry the load, so after release the airframe climbs and pitches
+until they unwind. Forward load at 0.08 m, hover, release at 12 s:
+
+| Load | Schedule | Peak error in 5 s after release | Peak climb |
+| --- | --- | --- | --- |
+| 0.1 kg | none | 0.73 m | 0.30 m |
+| 0.1 kg | `payload-state-v1` | 0.08 m | 0.03 m |
+| 0.25 kg | none | 1.83 m | 0.65 m |
+| 0.25 kg | `payload-state-v1` | 0.22 m | 0.06 m |
+| 0.25 kg | schedule, acknowledgment never arrives | 1.82 m | 0.82 m |
+
+The last row is why the schedule keys on an explicit acknowledgment: a stale loaded schedule on an
+empty airframe is worse than no schedule. Most of the gain comes from the mass and trim feedforward;
+the pitch inertia ratio is 1.05 for 0.25 kg at 0.08 m. An out-of-bounds schedule value inhibits the controller, and
+the schedule is refused together with the disturbance observer, which assumes fixed inertia. The
+load, its offset and the acknowledgment delay are declared; none of this is measured on a vehicle.
+
 ### Rate disturbance observer
 
 `simulateMultirotor({ disturbanceObserver: 'rate-dob-v1' })` adds a disturbance observer to the rate
