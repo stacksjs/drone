@@ -157,7 +157,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
     supervisor.update(observation)
     if (nowMs === 600) { send('arm'); send('engage', [0, 0, 0]) }
     const context: VehicleControllerContext = { nowMs, enabled: supervisor.snapshot().state === 'autonomous', estimate, measurement, measurementPose, mission,
-      ...(vehicle === 'vtol' || vehicle === 'quadcopter' ? { controlRate: capturePose ? { evidence: 'modeled-qualified-imu' as const, reference: capturePose.reference, capturedAtMs: capturePose.gyroCapturedAtMs, angularRateRadS: [...(imuObservation!.value as ImuMeasurement).angularRateRadS] as SensorVector } : null } : {}),
+      ...(vehicle === 'vtol' || vehicle === 'quadcopter' || vehicle === 'helicopter' ? { controlRate: capturePose ? { evidence: 'modeled-qualified-imu' as const, reference: capturePose.reference, capturedAtMs: capturePose.gyroCapturedAtMs, angularRateRadS: [...(imuObservation!.value as ImuMeasurement).angularRateRadS] as SensorVector } : null } : {}),
     }
     owned(() => observePayload?.(structuredClone(context)))
     const ack = captured(() => pollPayload?.(nowMs)) ?? null

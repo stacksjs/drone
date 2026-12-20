@@ -55,8 +55,8 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
       fields = [...fields, 'acceptanceM', 'maxArrivalSpeedMps', 'settleMs', 'timeoutMs', 'next']
       if (t.kind !== 'return') { fields.push('positionM'); if (!vehicleMissionContains(p, (t as { positionM?: unknown }).positionM)) invalid() }
       if (!('acceptanceM' in t) || !number(t.acceptanceM, 0.05, 150) || !number(t.maxArrivalSpeedMps, 0.05, 50) || !number(t.settleMs, 0, 10000) || !number(t.timeoutMs, 1000, 60000) || t.settleMs >= t.timeoutMs) invalid()
-      if ((t.kind === 'takeoff' || t.kind === 'land') && !['quadcopter', 'fixed-wing', 'vtol', 'airship'].includes(p.vehicle)) invalid()
-      if (t.kind === 'stop' && (['quadcopter', 'fixed-wing', 'vtol', 'airship'].includes(p.vehicle) || t.maxArrivalSpeedMps > 0.5)) invalid()
+      if ((t.kind === 'takeoff' || t.kind === 'land') && !['quadcopter', 'fixed-wing', 'vtol', 'airship', 'helicopter'].includes(p.vehicle)) invalid()
+      if (t.kind === 'stop' && (['quadcopter', 'fixed-wing', 'vtol', 'airship', 'helicopter'].includes(p.vehicle) || t.maxArrivalSpeedMps > 0.5)) invalid()
       if (t.kind === 'land' && t.maxArrivalSpeedMps > 2) invalid()
       const terminal = t.kind === 'land' || t.kind === 'stop'
       if (!terminal && !id(t.next)) invalid()
