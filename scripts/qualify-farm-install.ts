@@ -1,3 +1,4 @@
+import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import assert from 'node:assert/strict'
@@ -18,16 +19,11 @@ function run(standalone: boolean, ...args: string[]) {
 }
 
 function runExpecting(status: 0 | 2, standalone: boolean, ...args: string[]) {
+  const start = performance.now()
   const result = spawnSync(standalone ? binary : './buddy', args, {
     cwd: standalone ? root : process.cwd(), encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024,
   })
-  if (result.error) throw result.error
-  assert.equal(result.status, status, `${standalone ? 'drone' : 'buddy'} ${args[0]} failed: ${result.stderr}`)
-  assert.equal(result.stderr, '')
-  const report = JSON.parse(result.stdout)
-  if (args[0] === 'mapping:simulate' || args[0] === 'mapping:plan') assert.equal(result.stdout, JSON.stringify(report, null, 2) + '\n')
-  else assert.equal(result.stdout.split('\n').length, 2)
-  return report
+  return farmCommandResult(standalone ? 'drone' : 'buddy', args[0]!, status, result, performance.now() - start)
 }
 
 function collection(standalone: boolean) {
@@ -155,8 +151,9 @@ try {
   if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {
     for (const command of ['./buddy', binary]) {
       const target = join(root, 'unsupported-pi')
+      const start = performance.now()
       const probe = spawnSync(command, ['farming:bench', resolve('examples'), target, '--pi-health'], { encoding: 'utf8', timeout: 30000 })
-      assert.equal(probe.status, 1)
+      checkFarmExit(command === binary ? 'drone' : 'buddy', 'farming:bench', 1, probe, performance.now() - start)
       assert.equal(probe.stdout, '')
       assert.match(probe.stderr, /Pi bench failed/)
       assert.equal(existsSync(target), false)

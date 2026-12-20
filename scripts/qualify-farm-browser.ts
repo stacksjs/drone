@@ -1,3 +1,4 @@
+import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
@@ -10,6 +11,15 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
+
+function trialResult(expected: 0 | 1 | 2, args: string[], timeout?: number) {
+  const start = performance.now()
+  const result = spawnSync('./buddy', ['farming:trial', ...args], { encoding: 'utf8', timeout })
+  const elapsed = performance.now() - start
+  if (expected === 1) checkFarmExit('buddy', 'farming:trial', expected, result, elapsed)
+  else farmCommandResult('buddy', 'farming:trial', expected, result, elapsed)
+  return result
+}
 
 const [siteUrl, exportDirectory, revision] = process.argv.slice(2)
 assert(siteUrl && (process.argv.length === 3 || (process.argv.length === 5 && exportDirectory && revision && /^[a-f0-9]{40}$/.test(revision))),
@@ -154,7 +164,7 @@ try {
           savedSteps = JSON.parse(text).steps
           assert.equal(savedSteps.length, 2)
           assert.equal(savedSteps[1].result, 'incomplete')
-          assert.equal(spawnSync('./buddy', ['farming:trial', checkpoint], { encoding: 'utf8', timeout: 30000 }).status, 1)
+          trialResult(1, [checkpoint], 30000)
           // Reopen the local page in a new document, then disconnect again before import.
           await restoreNetwork()
           assert(await navigate(cdp, observerUrl))
@@ -182,8 +192,7 @@ try {
       await waitForText('[data-trial-summary]', '4 completed · 3 without hints · 0 unattempted')
       const path = join(trialRoot, 'grower-walkthrough.json')
       await saveDownload(path, 'Download walkthrough')
-      const check = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8', timeout: 30000 })
-      assert.equal(check.status, 0, check.stderr)
+      const check = trialResult(0, [path], 30000)
       retain(profile + '.json', readFileSync(path))
       retain('expected/' + profile + '.json', check.stdout)
       if (profile === 'grower-walkthrough-v1') {
@@ -193,8 +202,7 @@ try {
         mkdirSync(folder)
         copyFileSync(path, join(folder, 'first.json'))
         writeFileSync(join(folder, 'second.json'), JSON.stringify(partial))
-        const combined = spawnSync('./buddy', ['farming:trial', folder, '--group'], { encoding: 'utf8', timeout: 30000 })
-        assert.equal(combined.status, 2, combined.stderr)
+        const combined = trialResult(2, [folder, '--group'], 30000)
         await selectGroup(first, partial)
         await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
         await waitForText('[data-group-summary]', '2 incomplete')
@@ -1233,9 +1241,8 @@ try {
       if (!crop) await waitForText('[data-ground-length]', '24 m unchecked · 8 of 32 m with a response')
       await clearWalk()
     }
-    const review = () => spawnSync('./buddy', ['farming:trial', observer, '--kit', practice, '--returns', returns], { encoding: 'utf8' })
-    const matched = review()
-    assert.equal(matched.status, 0, matched.stderr + matched.stdout)
+    const review = (expected: 0 | 2) => trialResult(expected, [observer, '--kit', practice, '--returns', returns])
+    const matched = review(0)
     const summary = JSON.parse(matched.stdout)
     assert.equal(summary.returns.allFilesMatch, true)
     assert.equal(summary.completed, 4)
@@ -1246,8 +1253,7 @@ try {
     const misplaced = JSON.parse(correct.toString())
     misplaced.marks[4] = { x: 0, y: 0 }
     writeFileSync(herdFile, JSON.stringify(misplaced))
-    const incorrect = review()
-    assert.equal(incorrect.status, 2)
+    const incorrect = review(2)
     const checked = JSON.parse(incorrect.stdout).returns
     assert.equal(checked.allFilesMatch, false)
     assert.deepEqual(checked.results[2].differences, ['missing-southwest', 'off-animal'])
@@ -1256,8 +1262,7 @@ try {
     for (const item of ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json'])
       retain('returns/' + item, readFileSync(join(returns, item)))
     copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))
-    const swapped = review()
-    assert.equal(swapped.status, 2)
+    const swapped = review(2)
     assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
     retain('expected/swapped.json', swapped.stdout)
     await restoreNetwork()

@@ -1,3 +1,4 @@
+import { checkFarmExit, farmCommandResult } from '../../scripts/farm-command-result'
 import { summarizeTrials } from '../../resources/functions/drone/agriculture/trial-summary'
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
@@ -8,6 +9,17 @@ import { groundPractice } from '../../resources/functions/drone/agriculture/grou
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
 import { exercises, groundExercises, reviewExercises, reviewTrial, waterExercises } from '../../resources/functions/drone/agriculture/grower-trial'
 import { checkpointText, restoreCheckpoint } from '../../resources/functions/drone/agriculture/trial-client'
+
+function runTrial(expected: 1 | 2, ...args: string[]) {
+  const start = performance.now()
+  const result = spawnSync('./buddy', ['farming:trial', ...args], { encoding: 'utf8' })
+  const elapsed = performance.now() - start
+  if (expected === 2) return farmCommandResult('buddy', 'farming:trial', expected, result, elapsed)
+  checkFarmExit('buddy', 'farming:trial', expected, result, elapsed)
+  expect(result.stdout.length).toBe(0)
+  expect(result.stderr.length).toBeGreaterThan(0)
+  return result
+}
 
 function example() {
   return {
@@ -73,13 +85,10 @@ test('early finish reports unattempted tasks and stays incomplete through Buddy'
     const record = example(), path = join(root, 'report.json')
     record.steps.splice(2)
     writeFileSync(path, JSON.stringify(record))
-    const run = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8' })
-    expect(run.status).toBe(2)
-    expect(JSON.parse(run.stdout)).toMatchObject({ untouched: ['photo', 'animal', 'water'], elapsedMs: 3000, complete: false })
+    expect(runTrial(2, path)).toMatchObject({ untouched: ['photo', 'animal', 'water'], elapsedMs: 3000, complete: false })
     writeFileSync(path, JSON.stringify({ ...record, name: 'private-name' }))
-    const bad = spawnSync('./buddy', ['farming:trial', path], { encoding: 'utf8' })
-    expect(bad.status).toBe(1)
-    expect(bad.stdout + bad.stderr).not.toContain('private-name')
+    const bad = runTrial(1, path)
+    expect(bad.stderr.includes('private-name')).toBe(false)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 15000)
@@ -256,24 +265,37 @@ test('group reviews retain setbacks, count sessions and time only unassisted com
     expect(() => summarizeTrials(bad)).toThrow()
 })
 
-test('Buddy reports all partial sessions or refuses the entire private directory', () => {
+function withPartialSessions(check: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'private-reviews-'))
-  const run = (...args: string[]) => spawnSync('./buddy', ['farming:trial', dir, '--group', ...args], { encoding: 'utf8' })
   try {
     for (const result of ['incomplete', 'interrupted'])
       writeFileSync(join(dir, result + '.json'), JSON.stringify({ ...example(), disposition: 'not-asked', steps: [{ ...example().steps[0], result }] }))
-    const check = run()
-    expect(check.status).toBe(2)
-    const group = JSON.parse(check.stdout)
+    check(dir)
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('Buddy reports every partial session without scoring unattempted tasks', () => {
+  withPartialSessions((dir) => {
+    const group = runTrial(2, dir, '--group')
     expect(group).toMatchObject({ partial: 2, complete: false, responses: { 'not-asked': 2 } })
     expect(group.tasks[0]).toMatchObject({ interrupted: 1, incomplete: 1, medianUnassistedMs: null })
     expect(group.tasks[1].unattempted).toBe(2)
-    expect(run('--kit', dir).status).toBe(1)
+  })
+})
+
+test('Buddy refuses an individual kit in group review', () => {
+  withPartialSessions((dir) => {
+    const error = runTrial(1, dir, '--group', '--kit', dir)
+    expect(error.stderr.includes(dir)).toBe(false)
+  })
+})
+
+test('Buddy refuses the entire group when a private note is present', () => {
+  withPartialSessions((dir) => {
     writeFileSync(join(dir, 'private-note.txt'), 'private-note')
-    const error = run()
-    expect(error.status).toBe(1)
-    expect(error.stdout + error.stderr).not.toContain('private-note')
-    expect(error.stdout).not.toContain('sessions')
-  }
-  finally { rmSync(dir, { recursive: true, force: true }) }
+    const error = runTrial(1, dir, '--group')
+    expect(error.stderr.includes('private-note')).toBe(false)
+    expect(error.stderr.includes(dir)).toBe(false)
+  })
 })
