@@ -24,6 +24,8 @@ export const inertialEkfModel = {
   /** Two-axis optical flow and one-axis range, 99.9% quantiles. */
   opticalFlowGate: 13.816,
   rangeGate: 10.828,
+  /** Three-axis visual velocity, 99.9% quantile. */
+  visualVelocityGate: 16.266,
   /** A heading source older than this no longer counts as observed heading. */
   headingMaximumAgeUs: 1_000_000,
   /** Reject a magnetometer sample whose field norm or inclination departs from the reference. */
@@ -110,6 +112,15 @@ export interface InertialOpticalFlowModel {
 export interface InertialOpticalFlowSample { flowRadS: [number, number], variance: number }
 /** Distance from the sensor to the declared ground along BODY_FRD +z. */
 export interface InertialRangeSample { rangeM: number, variance: number }
+/** Declared camera mounting: camera-to-body rotation and camera centre in BODY_FRD metres from the IMU. */
+export interface InertialCameraExtrinsics { cameraToBodyWxyz: Quaternion, cameraBodyM: SensorVector }
+/**
+ * Camera-centre velocity in the camera frame, as a visual-inertial odometry front end reports it:
+ * v_c = C^T (R^T v + w x l), with C the camera-to-body rotation, R body to NED, l the camera position
+ * in BODY_FRD and w the bias-corrected body rate. The sample is taken to be at the filter epoch; use
+ * the delayed fusion wrapper for a late one.
+ */
+export interface InertialVisualVelocitySample { velocityCameraMps: SensorVector, variance: SensorVector, extrinsics: InertialCameraExtrinsics }
 export interface InertialMagnetometerSample { fieldBodyGauss: SensorVector, sigmaGauss: number, referenceNedGauss: SensorVector }
 
 export interface InertialEkfState {
@@ -318,6 +329,28 @@ export function predictOpticalFlow(
   flowJacobian[BG] = flowJacobian[BG]! + 1
   flowJacobian[15 + BG + 1] = flowJacobian[15 + BG + 1]! + 1
   return { valid, heightM: height, rangeM: range, flowRadS: flow, rangeJacobian, flowJacobian }
+}
+
+/** Predicted camera-frame velocity and its 3 x 15 Jacobian over the error state. */
+export function predictVisualVelocity(
+  nominal: { velocityMps: SensorVector, quaternionWxyz: Quaternion, gyroBiasRadS: SensorVector },
+  rateRadS: SensorVector,
+  extrinsics: InertialCameraExtrinsics,
+): { velocityCameraMps: SensorVector, jacobian: number[] } {
+  const r = quaternionMatrix(nominal.quaternionWxyz), ct = transpose(quaternionMatrix(extrinsics.cameraToBodyWxyz), 3, 3), l = extrinsics.cameraBodyM
+  const omega = sub(rateRadS, nominal.gyroBiasRadS)
+  const rotated = multiply(transpose(r, 3, 3), nominal.velocityMps, 3, 3, 1) as SensorVector
+  const swept: SensorVector = [omega[1] * l[2] - omega[2] * l[1], omega[2] * l[0] - omega[0] * l[2], omega[0] * l[1] - omega[1] * l[0]]
+  const body = [rotated[0] + swept[0], rotated[1] + swept[1], rotated[2] + swept[2]]
+  // Body velocity rows: R^T on velocity, [R^T v]x on the local attitude error, [l]x on gyro bias.
+  const dvb = Array.from({ length: 45 }, () => 0)
+  const vx = skew(rotated), lx = skew(l)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    dvb[i * 15 + V + j] = r[j * 3 + i]!
+    dvb[i * 15 + TH + j] = vx[i * 3 + j]!
+    dvb[i * 15 + BG + j] = lx[i * 3 + j]!
+  }
+  return { velocityCameraMps: multiply(ct, body, 3, 3, 1) as SensorVector, jacobian: multiply(ct, dvb, 3, 3, 15) }
 }
 
 function validNoise(noise: InertialEkfNoise): boolean {
@@ -703,6 +736,21 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     return result
   }
 
+  /** Camera-frame velocity from visual-inertial odometry through declared extrinsics. */
+  function correctVisualVelocity(sample: InertialVisualVelocitySample): InertialUpdateResult {
+    const extrinsics = sample?.extrinsics, mount = extrinsics?.cameraToBodyWxyz
+    if (!sample || !vec3(sample.velocityCameraMps, 1e3) || !positive3(sample.variance) || !extrinsics || !vec3(extrinsics.cameraBodyM, 10)
+      || !Array.isArray(mount) || mount.length !== 4 || !mount.every(x => finite(x, 2)) || Math.abs(Math.hypot(...mount) - 1) > 1e-6) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 3 }
+    }
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 3 }
+    const prediction = predictVisualVelocity({ velocityMps: v, quaternionWxyz: q, gyroBiasRadS: bg }, rate, extrinsics)
+    const residual = sub(sample.velocityCameraMps, prediction.velocityCameraMps)
+    const noise = [sample.variance[0], 0, 0, 0, sample.variance[1], 0, 0, 0, sample.variance[2]]
+    return correct(widen(prediction.jacobian, 3), residual, noise, inertialEkfModel.visualVelocityGate)
+  }
+
   /** Rangefinder distance along body +z to the declared ground. */
   function correctRange(sample: InertialRangeSample): InertialUpdateResult {
     if (!flowModel || !sample || !finite(sample.rangeM, 1e3) || !finite(sample.variance, 100) || sample.variance <= 0) {
@@ -776,7 +824,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     }
   }
 
-  return { predict, predictDelta, correctGnss, testGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
+  return { predict, predictDelta, correctGnss, testGnss, correctVisualVelocity, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>
