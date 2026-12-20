@@ -47,6 +47,36 @@ export const helicopterModel = Object.freeze({
 export interface RotorState { thrustN: number, torqueNm: number, inflowRatio: number, advanceRatio: number }
 
 /**
+ * Axial inflow ratio with the empirical induced velocity: lambda = climb + lambda_h f(climb / lambda_h),
+ * lambda_h = sqrt(|C_T| / 2). The residual is scanned for its first sign change from below, then
+ * bisected, so the result is deterministic where the curve is not monotonic.
+ */
+function solveEmpiricalInflow(thrustCoefficient: (lambda: number) => number, climb: number) {
+  const residual = (lambda: number) => {
+    const ct = thrustCoefficient(lambda), hover = Math.sqrt(Math.abs(ct) / 2)
+    if (hover < 1e-9) return lambda - climb
+    return lambda - climb - Math.sign(ct) * hover * empiricalInducedRatio(Math.sign(ct) * climb / hover)
+  }
+  const low = climb - 0.5, high = climb + 0.5, steps = 200
+  let lo = low, previous = residual(low)
+  for (let i = 1; i <= steps; i++) {
+    const at = low + (high - low) * i / steps, value = residual(at)
+    if (previous <= 0 && value >= 0) {
+      let a = lo, b = at
+      for (let k = 0; k < 40; k++) {
+        const mid = (a + b) / 2
+        if (residual(mid) > 0) b = mid
+        else a = mid
+      }
+      return (a + b) / 2
+    }
+    lo = at
+    previous = value
+  }
+  return climb
+}
+
+/**
  * Inflow ratio balancing momentum theory, lambda = climb + C_T(lambda) / (2 sqrt(mu^2 + lambda^2)), by
  * bisection on a bracket around the climb ratio. A relaxed fixed point diverges when a rotor descends into
  * its own wake, which a yawing tail rotor does; the bracket keeps every step finite and deterministic.
@@ -65,17 +95,32 @@ function solveInflow(thrustCoefficient: (lambda: number) => number, climb: numbe
 }
 
 /**
+ * Induced inflow over hover inflow in axial flight, against climb over hover inflow `x`. Above zero it
+ * is momentum theory. Below -2 it is the windmill brake state. Between them, where momentum theory has
+ * no solution (vortex ring and turbulent wake, including autorotation), it is Leishman's empirical
+ * quartic with its constant taken as 1 so the curve joins momentum theory at hover.
+ */
+export function empiricalInducedRatio(x: number) {
+  if (x >= 0) return -x / 2 + Math.sqrt(x * x / 4 + 1)
+  if (x <= -2) return -x / 2 - Math.sqrt(x * x / 4 - 1)
+  return 1 - 1.125 * x - 1.372 * x * x - 1.718 * x ** 3 - 0.655 * x ** 4
+}
+export type RotorInflowModel = 'momentum' | 'empirical-descent-v1'
+/** Below this advance ratio the empirical model treats the rotor as in axial flight. */
+export const empiricalInflowMaximumAdvance = 0.05
+
+/**
  * Uniform inflow BEM rotor with untwisted blades. `axialMps` is the rotor's velocity along its thrust
  * axis relative to the air, positive in climb, and `inPlaneMps` the edgewise airspeed.
  */
-export function bladeElementRotor(pitchRad: number, speedRadS: number, radiusM: number, solidity: number, axialMps: number, inPlaneMps: number): RotorState {
+export function bladeElementRotor(pitchRad: number, speedRadS: number, radiusM: number, solidity: number, axialMps: number, inPlaneMps: number, inflow: RotorInflowModel = 'momentum'): RotorState {
   const m = helicopterModel
   if (![pitchRad, speedRadS, radiusM, solidity, axialMps, inPlaneMps].every(Number.isFinite) || speedRadS < 0 || radiusM <= 0) throw new RangeError('Invalid rotor operating point')
   const tip = speedRadS * radiusM
   if (tip < 1) return { thrustN: 0, torqueNm: 0, inflowRatio: 0, advanceRatio: 0 }
   const mu = Math.min(0.5, Math.abs(inPlaneMps) / tip), k = solidity * m.liftSlopePerRad / 2
   const thrustCoefficient = (lambda: number) => k * (pitchRad * (1 / 3 + mu * mu / 2) - lambda / 2)
-  const lambda = solveInflow(thrustCoefficient, axialMps / tip, mu)
+  const lambda = inflow === 'empirical-descent-v1' && mu < empiricalInflowMaximumAdvance ? solveEmpiricalInflow(thrustCoefficient, axialMps / tip) : solveInflow(thrustCoefficient, axialMps / tip, mu)
   const ct = thrustCoefficient(lambda), area = Math.PI * radiusM * radiusM, dynamic = m.airDensityKgM3 * area * tip * tip
   const cq = lambda * ct + solidity * m.profileDragCoefficient / 8 * (1 + 4.6 * mu * mu)
   return { thrustN: ct * dynamic, torqueNm: cq * dynamic * radiusM, inflowRatio: lambda, advanceRatio: mu }
@@ -105,10 +150,13 @@ export interface HelicopterPlantOptions {
   rotorSpeedRadS?: number
   /** Declared motor power limit as a function of plant time, W. */
   motorPowerW?: (atS: number) => number
+  /** Main rotor induced inflow. Omitted keeps momentum theory, which has no solution in steep descent. */
+  inflow?: RotorInflowModel
 }
 
 export function createHelicopterPlant(options: HelicopterPlantOptions = {}): VehiclePlant {
-  const m = helicopterModel, powerLimit = options.motorPowerW ?? (() => m.maximumMotorPowerW)
+  const m = helicopterModel, powerLimit = options.motorPowerW ?? (() => m.maximumMotorPowerW), inflow = options.inflow ?? 'momentum'
+  if (inflow !== 'momentum' && inflow !== 'empirical-descent-v1') throw new RangeError('Invalid helicopter inflow model')
   let positionM = [...(options.positionM ?? [0, 0, 0])] as SensorVector, velocityMps: SensorVector = [0, 0, 0], accelerationMps2: SensorVector = [0, 0, 0]
   if (!vector(positionM) || positionM[2] > 0) throw new RangeError('Invalid initial helicopter state')
   let quaternionWxyz: Quaternion = [1, 0, 0, 0], angularRateRadS: SensorVector = [0, 0, 0], timeS = 0
@@ -132,7 +180,7 @@ export function createHelicopterPlant(options: HelicopterPlantOptions = {}): Veh
       const [collective, cyclicForward, cyclicRight, tailPitch] = servos as [number, number, number, number]
       const relative = rotateNedToBody(quaternionWxyz, velocityMps.map((n, i) => n - environment.windMps[i]!) as SensorVector)
       const [u, v, w] = relative, [p, q, r] = angularRateRadS
-      const main = bladeElementRotor(collective, rotorSpeedRadS, m.rotorRadiusM, m.rotorSolidity, -w, Math.hypot(u, v))
+      const main = bladeElementRotor(collective, rotorSpeedRadS, m.rotorRadiusM, m.rotorSolidity, -w, Math.hypot(u, v), inflow)
       const tailSpeed = rotorSpeedRadS * m.tailGearRatio, tailAxial = v - r * m.tailArmM
       const tail = bladeElementRotor(tailPitch, tailSpeed, m.tailRadiusM, m.tailSolidity, tailAxial, Math.hypot(u, w))
       // Motor: throttle scales a current-limited torque, then the declared power limit caps it.
