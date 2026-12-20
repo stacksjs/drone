@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { generateKeyPairSync } from 'node:crypto'
 import type { CustodyEvent, CustodyKey, CustodyRole } from '../../resources/functions/drone/environment/custody'
-import { createCustodyLog, custodyCollection, verifyCustody } from '../../resources/functions/drone/environment/custody'
+import { createHash } from 'node:crypto'
+import { createCustodyLog, custodyCollection, decideSampleCustody, verifyCustody } from '../../resources/functions/drone/environment/custody'
 import { simulateEnvironment } from '../../resources/functions/drone/environment/runtime'
+import { createSurfaceProfile } from '../../resources/functions/drone/vehicles/surface'
+import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
 
 const HOUR = 3_600_000
 function party(keyId: string, role: CustodyRole) {
@@ -84,5 +87,28 @@ describe('signed sample custody', () => {
     const log = createCustodyLog('sample-0002', 'vial-18')
     log.append({ kind: 'collected', collection: bound }, observation.capturedAtMs, vehicle.signer)
     expect(verifyCustody(log.events(), registry, policy)).toMatchObject({ valid: true, state: 'collected', collection: bound })
+  })
+
+  test('only a confirmed, sealed water sample opens custody; failed sampling quarantines the container', () => {
+    const decide = (scenario: 'nominal' | 'sample-uncertain' | 'sample-loss') => {
+      const run = runVehicleSimulation(createSurfaceProfile(scenario), { scenario })
+      const index = run.trace.rows.findIndex(row => row.observation.payloadAck !== null)
+      const traceSha256 = createHash('sha256').update(JSON.stringify(run.trace.rows.slice(0, index + 1))).digest('hex')
+      return decideSampleCustody({ containerId: 'harbour-bottle-001', ack: index < 0 ? null : run.trace.rows[index]!.observation.payloadAck, traceSha256, calibrationSha256: 'c'.repeat(64), positionSigmaM: 0.4 })
+    }
+    const nominal = decide('nominal')
+    expect(nominal.action).toBe('open-custody')
+    if (nominal.action === 'open-custody') {
+      const log = createCustodyLog('harbour-sample-1', 'harbour-bottle-001')
+      log.append({ kind: 'collected', collection: nominal.collection }, nominal.atMs, vehicle.signer)
+      expect(verifyCustody(log.events(), registry, policy)).toMatchObject({ valid: true, state: 'collected' })
+    }
+    expect(decide('sample-uncertain')).toEqual({ action: 'quarantine-container', containerId: 'harbour-bottle-001', reason: 'uncertain-outcome' })
+    expect(decide('sample-loss')).toEqual({ action: 'quarantine-container', containerId: 'harbour-bottle-001', reason: 'no-acknowledgement' })
+    const ack = { eventId: 'e', taskId: 'sample', operation: 'water-sample' as const, containerId: 'harbour-bottle-001', capturedAtMs: 1, reference: 'r', positionM: [0, 0, 0] as [number, number, number], outcome: 'confirmed' as const, metadata: { containerSealed: false } }
+    const base = { containerId: 'harbour-bottle-001', traceSha256: 'd'.repeat(64), calibrationSha256: 'c'.repeat(64), positionSigmaM: 0.4 }
+    expect(decideSampleCustody({ ...base, ack }).action).toBe('quarantine-container')
+    expect(decideSampleCustody({ ...base, ack: { ...ack, containerId: 'harbour-bottle-002', metadata: { containerSealed: true } } })).toMatchObject({ reason: 'ack-mismatch' })
+    expect(decideSampleCustody({ ...base, ack: { ...ack, outcome: 'rejected' } })).toEqual({ action: 'container-unused', containerId: 'harbour-bottle-001', reason: 'rejected' })
   })
 })
