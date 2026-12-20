@@ -588,8 +588,35 @@ inhibition and allocation contract:
 
 The LQR law is gentler and slower on the nominal airframe, and more tolerant of the inertia and delay
 mismatch the [plant parameter mismatch](#plant-parameter-mismatch) sweep found. It takes no rate
-excitation or disturbance observer, because it has no rate PID to excite or correct. MPC is not
-implemented. The weights are declared, not identified; the recorded profile stays the cascade.
+excitation or disturbance observer, because it has no rate PID to excite or correct. The weights are
+declared, not identified; the recorded profile stays the cascade.
+
+### Constrained MPC attitude law
+
+`simulateMultirotor({ attitudeControl: 'mpc-v1' })` uses the same state and contract as the LQR law,
+but each step `controls/mpc.ts` plans 10 moves ahead:
+
+- **Cost.** The LQR stage cost, with the discrete Riccati solution as terminal cost.
+- **Constraint.** Every planned torque is within the rate loop's output limit for the axis.
+- **Solver.** Accelerated projected gradient (FISTA) on the condensed box-constrained quadratic
+  program, 80 iterations, warm started from the previous plan shifted by a step. The step size comes
+  from the largest eigenvalue of the Hessian. Each solve is deterministic and bounded in time.
+
+With the limit inactive the first move equals the LQR law, to 4 decimals at 80 iterations and 8 at
+400, because the terminal cost is the infinite-horizon cost to go. The recorded scenarios never reach
+the torque limit, so `mpc-v1` flies them exactly as `lqr-v1` does.
+
+On the roll design model from 1 rad, where the limit binds:
+
+| Torque limit | Clipped LQR realized cost | MPC realized cost |
+| --- | --- | --- |
+| 0.6 N m | 35.3 | 35.3 |
+| 0.1 N m | 74.4 | 73.4 |
+| 0.05 N m | 314 | 237 |
+| 0.02 N m | 1278 | 1152 |
+
+The MPC plans for the limit instead of clipping one step at a time, which pays off only when the limit
+binds for long. That is model evidence on the linear axis; no recorded flight case binds the limit.
 
 ### Rate disturbance observer
 
