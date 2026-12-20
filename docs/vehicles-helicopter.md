@@ -153,13 +153,45 @@ during the hard vertical acceleration of entry. None of this is a measured
 autorotation; rotor inertia, blade stall in the flare and skid loads are all
 declared model values.
 
+## Swashplate
+
+The controller commands blade pitch: collective, forward cyclic and right
+cyclic. `createHelicopterProfile(scenario, { swashplate })` passes those through
+a head's servo allocation in `swashplate.ts` before the plant sees them. Without
+the option they pass straight through, as in every retained result.
+
+- **Mixing.** Servo outputs are in blade pitch equivalent radians, with azimuth
+  measured from the nose toward the right side. The plate height at azimuth psi
+  is `collective - forward cos(psi - phase) - right sin(psi - phase)`. The 3x3
+  mixing matrix is inverted exactly, and a head whose servos lie on one
+  diameter is refused.
+- **Declared head.** `ccpm120Swashplate` puts servos at -60, 60 and 180
+  degrees, with no phase advance. The throw is -0.2 to 0.37 rad, the blade
+  pitch ranges plus full cyclic, and the slew limit is 2 rad/s.
+- **Limits.** Collective has priority. When the full command does not fit,
+  the cyclic shrinks along its own direction until every servo is inside its
+  throw. A collective outside the throw on its own is clamped and the cyclic is
+  dropped. The plant receives the pitch the servos actually produce.
+
+Results, against the retained nominal flight:
+
+| Head | Outcome |
+| --- | --- |
+| Mixing only, no slew limit | Path within 1e-6 m |
+| `ccpm120Swashplate` | Completes, path within 6 cm |
+| Slew limit 0.3 rad/s | Completes, path within 1.3 m, lands 0.3 s later |
+| Throw capped at 0.16 rad | Nominal completes; `autorotation` flare is short of collective and touches down at 2.1 m/s |
+
+The head geometry, phase and servo rates are declared values, not measurements
+of a specific head.
+
 ## Remaining work
 
 - Autorotation touchdown as a landed state, with forward speed entries and a height-velocity diagram.
 - Ground effect, retreating-blade stall, and vortex ring state with forward speed.
 - Blade twist, non-uniform inflow and coupled lead-lag dynamics.
 - Identified rotor and fuselage coefficients.
-- Swashplate geometry and mixing for a specific head.
+- Swashplate link geometry, servo arm nonlinearity and measured phase for a specific head.
 - External firmware SITL and HIL comparisons.
 
 ArduPilot TradHeli and PX4 helicopter support remain unsupported as firmware
