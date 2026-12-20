@@ -142,6 +142,42 @@ occlusion models, independently measured uncertainty and braking bounds, dynamic
 full terrain-aware mission semantics, long follow/orbit campaigns, HIL and hardware trials. Nothing
 in this release enables physical flight. See [ADR 11](adr/0011-owned-navigation.md).
 
+## Gridded terrain following
+
+`navigation/terrain.ts` adds a terrain model beyond the single tilted plane. The navigator does not
+use it yet.
+
+**The grid**
+
+- `TerrainGrid` holds surface down values on a regular north-east grid: 0.5 to 100m cells and up to
+  512 samples a side. As elsewhere in LOCAL_NED, down is positive, so higher ground is more negative.
+- `terrainGridDownAt()` interpolates bilinearly inside the grid and returns null outside it.
+- `terrainGridHighestDown()` bounds the highest ground under a horizontal footprint. A bilinear
+  cell never rises above its highest corner, so the least down value of every cell the footprint
+  touches is a safe bound.
+
+**The profile**
+
+`planTerrainFollowing()` samples a horizontal path and returns the lowest altitude profile that:
+
+- keeps the declared clearance above the highest ground under the footprint at every sample, and
+- never climbs or descends faster than the declared grade per horizontal metre.
+
+In down coordinates the profile is `z(s) = min over s' of (r(s') + grade * |s - s'|)`, computed
+exactly by one forward and one backward pass. It therefore starts climbing before rising ground at
+the grade limit, instead of reaching it late.
+
+Each requirement is tightened by half a sample at the grade limit. As a result, the straight profile
+between samples also keeps the clearance above all ground within the footprint minus half a sample
+of the path. A dense check against the true surface over a 10m ridge confirms this.
+
+**Limitations**
+
+- The grid is declared, not surveyed.
+- Vegetation and obstacles are not represented.
+- The footprint is a tracking allowance, not a measured error bound.
+- The grade is a planning limit, not a vehicle climb model.
+
 ## Synthetic environmental collection
 
 The [environment sampling prerequisite](environment.md) runs a two-height mission through this
