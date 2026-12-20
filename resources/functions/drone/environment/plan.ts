@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { MissionPlan } from '../missions/plan'
 import { validateMission } from '../missions/plan'
 
-export const environmentProfiles = Object.freeze(['nominal', 'sensor-loss', 'site-closure'] as const)
+export const environmentProfiles = Object.freeze(['nominal', 'sensor-loss', 'site-closure', 'wildlife-sighting'] as const)
 export type EnvironmentProfile = typeof environmentProfiles[number]
 export type V3 = [number, number, number]
 export const environmentLimits = Object.freeze({ renders: 5001, captures: 1001, traceRows: 6001, diagnosticRow: 512, packetRow: 512, observationRow: 2048, diagnosticsBytes: 3 * 1024 * 1024, packetsBytes: 512 * 1024, observationsBytes: 2 * 1024 * 1024, traceBytes: 8 * 1024 * 1024, metadataBytes: 16384, totalBytes: 16 * 1024 * 1024 })
@@ -64,10 +64,23 @@ export function environmentModel() {
   }
 }
 export interface Zone { revision: 1 | 2, effectiveAtMs: 600 | 8000, centerM: [number, number], radiusM: 1 | 12 }
+/**
+ * The `wildlife-sighting` profile's declared fixture: one operator-reported nest at 8,000 ms ahead of
+ * the low dwell. The 1 m exclusion is a scaled fixture value for the small synthetic site, not a
+ * disturbance distance for any species.
+ */
+export function environmentWildlife() {
+  return {
+    policy: { revision: 1, clockUncertaintyMs: 1, species: { 'fixture-nest': { horizontalM: 1, aboveM: 5, approachBandM: 1, maxApproachMps: 0.5, descentOverAnimal: 'forbidden' as const, movementMps: 0 } } },
+    sightings: [{ id: 'fixture-nest-one', speciesId: 'fixture-nest', positionM: [1.6, 0, 0] as V3, capturedAtMs: 8000, uncertaintyM: 0.1, source: 'operator' as const, reporterId: 'fixture-observer' }],
+  }
+}
 export function environmentPolicy(profile: EnvironmentProfile) {
   const declaredRevisions: Zone[] = [{ revision: 1, effectiveAtMs: 600, centerM: [6, 6], radiusM: 1 }]
   if (profile === 'site-closure') declaredRevisions.push({ revision: 2, effectiveAtMs: 8000, centerM: [0, 0], radiusM: 12 })
-  return { version: 1, kind: 'declared-synthetic-site-policy', declaredRevisions, appliedRevisions: [] as Zone[], guard: { fixedMarginM: 0.2, sigmaMultiplier: 3, speedBoundMps: 3, clockUncertaintyMs: 1, varianceKind: 'native-position-diagonal', physicalDisturbanceDistanceQualified: false }, nativeFenceChanged: false, declaredWildlifeDetected: false, antiPoachingAuthorityEstablished: false }
+  const policy = { version: 1, kind: 'declared-synthetic-site-policy', declaredRevisions, appliedRevisions: [] as Zone[], guard: { fixedMarginM: 0.2, sigmaMultiplier: 3, speedBoundMps: 3, clockUncertaintyMs: 1, varianceKind: 'native-position-diagonal', physicalDisturbanceDistanceQualified: false }, nativeFenceChanged: false, declaredWildlifeDetected: false, antiPoachingAuthorityEstablished: false }
+  // Only this profile carries wildlife, so every other profile's policy and outputs stay unchanged.
+  return profile === 'wildlife-sighting' ? { ...policy, wildlife: environmentWildlife() } : policy
 }
 export function environmentMission(): MissionPlan {
   return validateMission({

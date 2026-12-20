@@ -9,8 +9,9 @@ import { createPayloadPoseTimeline } from '../payloads/pose'
 import { nedToGeodetic } from '../estimation/frames'
 import { compact, dataRecord, denseArray, environmentLimits, environmentMission, environmentModel, environmentPolicy, finite, integer, normalizeEnvironmentInput, sha256, unavailable, vector } from './plan'
 import { createEnvironmentDetector, fitEnvironmentCalibration, reduceEnvironmentCount, validateRawEnvironmentPacket } from './sensor'
+import { createWildlifeGuard } from './wildlife'
 
-export const environmentFailureReasons = ['instrument-clock', 'model-envelope', 'model-render-failure', 'observe-failure', 'resource-limit', 'mission-not-running', 'navigation-unqualified', 'position-covariance-invalid', 'reference-changed', 'collection-authority-lost', 'collection-fence', 'declared-exclusion', 'declared-site-closed', 'capture-pose-unqualified', 'detector-packet-identity', 'detector-packet-timing', 'detector-calibration-domain', 'detector-packet-deadline'] as const
+export const environmentFailureReasons = ['instrument-clock', 'model-envelope', 'model-render-failure', 'observe-failure', 'resource-limit', 'mission-not-running', 'navigation-unqualified', 'position-covariance-invalid', 'reference-changed', 'collection-authority-lost', 'collection-fence', 'declared-exclusion', 'declared-site-closed', 'capture-pose-unqualified', 'detector-packet-identity', 'detector-packet-timing', 'detector-calibration-domain', 'detector-packet-deadline', 'wildlife-exclusion', 'wildlife-approach'] as const
 export type EnvironmentFailure = typeof environmentFailureReasons[number]
 export interface Observation {
   id: string, sequence: number, capturedAtMs: number, receivedAtMs: number, sourceId: 'environment-detector-1', calibrationId: 'environment-adc-synthetic-v1', rawSha256: string, reference: string, positionM: V3,
@@ -96,7 +97,8 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
   const observations: Observation[] = [], custody: CustodyLink[] = [], contexts = new Map<number, Capture>()
   let failure: EnvironmentFailure | null = null, failedAtMs: number | null = null, lastObserveAttemptAtMs: number | null = null
   let observeAttempts = 0, contextsCreated = 0, contextsRemoved = 0, reference: string | null = null, observedFault: { atMs: number, mission: MissionSnapshot, priorAtMs: number } | null = null
-  const selectedFailure = profile === 'sensor-loss' ? 'detector-packet-deadline' : profile === 'site-closure' ? 'declared-site-closed' : null
+  const selectedFailure = profile === 'sensor-loss' ? 'detector-packet-deadline' : profile === 'site-closure' ? 'declared-site-closed' : profile === 'wildlife-sighting' ? 'wildlife-exclusion' : null
+  const wildlife = 'wildlife' in policy ? { guard: createWildlifeGuard(policy.wildlife.policy), sightings: policy.wildlife.sightings, reported: new Set<string>() } : null
   function latch(reason: EnvironmentFailure, atMs: number, context?: MissionSimulationContext, priorAtMs?: number | null) {
     if (failure !== null) return
     failure = reason; failedAtMs = atMs
@@ -119,9 +121,16 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
       if (context.mission.state !== 'running') { latch('mission-not-running', now); return 'abort' }
       const navigation = qualifyEnvironmentNavigation(context, reference)
       reference ??= navigation.reference
+      const inflation = 0.2 + 3 * Math.sqrt(Math.max(navigation.positionVarianceNedM2[0], navigation.positionVarianceNedM2[1])) + 3 * (now - navigation.positionMeasurementAtMs + 1) / 1000
       for (const zone of policy.appliedRevisions) {
-        const inflation = 0.2 + 3 * Math.sqrt(Math.max(navigation.positionVarianceNedM2[0], navigation.positionVarianceNedM2[1])) + 3 * (now - navigation.positionMeasurementAtMs + 1) / 1000
         if (Math.hypot(navigation.positionM[0] - zone.centerM[0], navigation.positionM[1] - zone.centerM[1]) <= zone.radiusM + inflation) { latch(zone.revision === 2 ? 'declared-site-closed' : 'declared-exclusion', now, context, priorAtMs); return 'abort' }
+      }
+      if (wildlife) {
+        // Sightings constrain from the first observe at or after their capture, with the same position inflation as zones.
+        for (const sighting of wildlife.sightings) if (sighting.capturedAtMs <= now && !wildlife.reported.has(sighting.id)) { wildlife.guard.observe(sighting); wildlife.reported.add(sighting.id) }
+        const decision = wildlife.guard.check(now, navigation.positionM, navigation.velocityMps, inflation)
+        if (decision.state === 'withdraw') { latch('wildlife-exclusion', now, context, priorAtMs); return 'abort' }
+        if (decision.reasons.length) { latch('wildlife-approach', now, context, priorAtMs); return 'abort' }
       }
       if (!timeline.record(context.estimate, now)) { latch('capture-pose-unqualified', now); return 'abort' }
       if (now % 100 === 0) store(now, { kind: navigation.positionM[2] > -0.7 ? 'not-airborne' : 'airborne', revision: timeline.snapshot().revision, reference: navigation.reference, positionVarianceNedM2: [...navigation.positionVarianceNedM2], priorMissionObservedAtMs: priorAtMs, priorMissionTaskId: context.mission.taskId })
@@ -182,9 +191,9 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
   }
   const selected = observedFault as { atMs: number, mission: MissionSnapshot, priorAtMs: number } | null
   const faultRow = selected ? trace.rows.find(row => row.observation.nowMs === selected.atMs) : null
-  const fault: EnvironmentFault = { kind: profile === 'nominal' ? 'none' : profile, scheduledCaptureAtMs: profile === 'sensor-loss' ? 5000 : null, scheduledDecisionAtMs: profile === 'sensor-loss' ? 5060 : profile === 'site-closure' ? 8000 : null, observedAtMs: selected?.atMs ?? null, priorMissionState: selected?.mission.state ?? null, priorMissionObservedAtMs: selected?.priorAtMs ?? null, priorMissionTaskId: selected?.mission.taskId ?? null, nativeDecisionAtMs: faultRow?.observation.nowMs ?? null, nativeState: faultRow?.result.state ?? null, earlierAirborneObservations: selected ? observations.filter(row => row.receivedAtMs < selected.atMs).length : 0, demonstrated: false }
+  const fault: EnvironmentFault = { kind: profile === 'nominal' ? 'none' : profile, scheduledCaptureAtMs: profile === 'sensor-loss' ? 5000 : null, scheduledDecisionAtMs: profile === 'sensor-loss' ? 5060 : profile === 'site-closure' || profile === 'wildlife-sighting' ? 8000 : null, observedAtMs: selected?.atMs ?? null, priorMissionState: selected?.mission.state ?? null, priorMissionObservedAtMs: selected?.priorAtMs ?? null, priorMissionTaskId: selected?.mission.taskId ?? null, nativeDecisionAtMs: faultRow?.observation.nowMs ?? null, nativeState: faultRow?.result.state ?? null, earlierAirborneObservations: selected ? observations.filter(row => row.receivedAtMs < selected.atMs).length : 0, demonstrated: false }
   const boardCommandNeutral = mission.boardCommandMotorsN.every(n => n === 0)
-  fault.demonstrated = profile !== 'nominal' && failure === selectedFailure && selected !== null && selected.atMs === fault.scheduledDecisionAtMs && selected.mission.state === 'running' && selected.priorAtMs === selected.atMs - 20 && faultRow?.action === 'abort' && faultRow.result.state === 'aborted' && faultRow.result.reason === 'operator-abort' && fault.earlierAirborneObservations >= 1 && observations.every(row => row.receivedAtMs < selected.atMs) && atMs === selected.atMs && boardCommandNeutral && (profile === 'sensor-loss' ? detector.packets.some(row => row.capturedAtMs === 5000 && row.disposition === 'suppressed' && row.packet === null) : policy.appliedRevisions.some(zone => zone.revision === 2))
+  fault.demonstrated = profile !== 'nominal' && failure === selectedFailure && selected !== null && selected.atMs === fault.scheduledDecisionAtMs && selected.mission.state === 'running' && selected.priorAtMs === selected.atMs - 20 && faultRow?.action === 'abort' && faultRow.result.state === 'aborted' && faultRow.result.reason === 'operator-abort' && fault.earlierAirborneObservations >= 1 && observations.every(row => row.receivedAtMs < selected.atMs) && atMs === selected.atMs && boardCommandNeutral && (profile === 'sensor-loss' ? detector.packets.some(row => row.capturedAtMs === 5000 && row.disposition === 'suppressed' && row.packet === null) : profile === 'wildlife-sighting' ? wildlife?.reported.size === 1 : policy.appliedRevisions.some(zone => zone.revision === 2))
   const retirement: EnvironmentRetirement = { atMs, reason: failure ?? (native.mission.state === 'completed' ? 'native-completed' : native.mission.state === 'aborted' ? 'native-aborted' : native.mission.state === 'blocked' ? 'native-blocked' : 'horizon-ended'), failedAtMs, lastRenderAttemptAtMs: ds.lastRenderAttemptAtMs, lastRenderedAtMs: ds.lastRenderedAtMs, lastObserveAttemptAtMs, closeCount: 1 as const, pendingCapturesRetired, captureContextsCleared, acquisitionRetired: true as const, plantPropagationAfterRetirement: false as const, lastPlantMotorsN: detector.diagnostics.at(-1)?.plantMotorsN ?? null, boardCommandMotorsN: [...mission.boardCommandMotorsN] }
   const expectedOutcome = profile === 'nominal' ? native.mission.state === 'completed' && native.mission.reason === 'landed' : fault.demonstrated
   const reason = failure ?? (!expectedOutcome ? 'native-outcome' : profile === 'nominal' && (counts.lowObservations < 5 || counts.highObservations < 5) ? 'collection-bands' : !boardCommandNeutral ? 'board-command-not-neutral' : null)
@@ -246,7 +255,7 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   plain(value)
   normalizeEnvironmentInput({ profile: run.profile })
   if (run.version !== 1 || run.evidence !== 'owned-environment-physics-simulation' || run.physicalFlightEnabled !== false || compact(run.model) !== compact(environmentModel()) || compact(run.calibration) !== compact(fitEnvironmentCalibration())) return unavailable()
-  wireKeys(run.policy, 'version,kind,declaredRevisions,appliedRevisions,guard,nativeFenceChanged,declaredWildlifeDetected,antiPoachingAuthorityEstablished')
+  wireKeys(run.policy, `version,kind,declaredRevisions,appliedRevisions,guard,nativeFenceChanged,declaredWildlifeDetected,antiPoachingAuthorityEstablished${run.profile === 'wildlife-sighting' ? ',wildlife' : ''}`)
   const basePolicy = environmentPolicy(run.profile)
   if (compact({ ...run.policy, appliedRevisions: [] }) !== compact(basePolicy)) return unavailable()
   denseArray(run.policy.appliedRevisions, 2)
@@ -324,14 +333,14 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   const observedPolicy = r.lastObserveAttemptAtMs === null ? [] : basePolicy.declaredRevisions.filter(zone => zone.effectiveAtMs <= r.lastObserveAttemptAtMs!)
   if (compact(run.policy.appliedRevisions) !== compact(observedPolicy)) return unavailable()
   wireKeys(run.fault, 'kind,scheduledCaptureAtMs,scheduledDecisionAtMs,observedAtMs,priorMissionState,priorMissionObservedAtMs,priorMissionTaskId,nativeDecisionAtMs,nativeState,earlierAirborneObservations,demonstrated')
-  const f = run.fault, expectedAt = run.profile === 'sensor-loss' ? 5060 : run.profile === 'site-closure' ? 8000 : null
+  const f = run.fault, expectedAt = run.profile === 'sensor-loss' ? 5060 : run.profile === 'site-closure' || run.profile === 'wildlife-sighting' ? 8000 : null
   if (f.kind !== (run.profile === 'nominal' ? 'none' : run.profile) || f.scheduledCaptureAtMs !== (run.profile === 'sensor-loss' ? 5000 : null) || f.scheduledDecisionAtMs !== expectedAt) return unavailable()
   if (f.observedAtMs === null && [f.priorMissionState, f.priorMissionObservedAtMs, f.priorMissionTaskId, f.nativeDecisionAtMs, f.nativeState].some(v => v !== null)) return unavailable()
   const faultRow = run.trace.rows.find(row => row.observation.nowMs === f.observedAtMs), priorFault = run.trace.rows.find(row => row.observation.nowMs === f.priorMissionObservedAtMs)
   if (f.observedAtMs !== null && (!faultRow || !priorFault || f.priorMissionState !== priorFault.result.state || f.priorMissionTaskId !== priorFault.result.taskId || f.priorMissionObservedAtMs !== f.observedAtMs - 20 || f.nativeDecisionAtMs !== faultRow.observation.nowMs || f.nativeState !== faultRow.result.state)) return unavailable()
   const earlier = f.observedAtMs === null ? 0 : run.observations.filter(row => row.receivedAtMs < f.observedAtMs!).length
   const neutral = run.mission.boardCommandMotorsN.every(n => n === 0)
-  const demonstrated = expectedAt !== null && r.reason === (run.profile === 'sensor-loss' ? 'detector-packet-deadline' : 'declared-site-closed') && f.observedAtMs === expectedAt && f.priorMissionState === 'running' && f.priorMissionObservedAtMs === expectedAt - 20 && faultRow?.action === 'abort' && faultRow.result.state === 'aborted' && faultRow.result.reason === 'operator-abort' && earlier >= 1 && run.observations.every(row => row.receivedAtMs < expectedAt) && r.atMs === expectedAt && neutral && (run.profile === 'sensor-loss' ? run.packets.some(row => row.capturedAtMs === 5000 && row.disposition === 'suppressed' && row.packet === null) : run.policy.appliedRevisions.some(zone => zone.revision === 2))
+  const demonstrated = expectedAt !== null && r.reason === (run.profile === 'sensor-loss' ? 'detector-packet-deadline' : run.profile === 'wildlife-sighting' ? 'wildlife-exclusion' : 'declared-site-closed') && f.observedAtMs === expectedAt && f.priorMissionState === 'running' && f.priorMissionObservedAtMs === expectedAt - 20 && faultRow?.action === 'abort' && faultRow.result.state === 'aborted' && faultRow.result.reason === 'operator-abort' && earlier >= 1 && run.observations.every(row => row.receivedAtMs < expectedAt) && r.atMs === expectedAt && neutral && (run.profile === 'sensor-loss' ? run.packets.some(row => row.capturedAtMs === 5000 && row.disposition === 'suppressed' && row.packet === null) : run.profile === 'wildlife-sighting' || run.policy.appliedRevisions.some(zone => zone.revision === 2))
   if (f.earlierAirborneObservations !== earlier || f.demonstrated !== demonstrated) return unavailable()
   const s = run.summary, native = run.mission.result
   wireKeys(s, 'version,profile,evidence,physicalFlightEnabled,status,reason,qualified,nativeMissionState,nativeMissionReason,observations,lowObservations,highObservations,deliveredPackets,discardedPackets,lastObservationAtMs,faultDemonstrated,boardCommandNeutral,acquisitionRetired,plantPropagationAfterRetirement,reviewStatus,dataset')
