@@ -89,8 +89,8 @@ With limits of 1 m/s, 0.5 m/s2, 1 m/s3 and 0.5 rad/s of gimbal rate:
 
 | Case | Pointing error p95 / max | Position lag max | Horizontal acceleration / jerk max | Travel-limited |
 |---|---|---|---|---|
-| dolly, 8 m past a POI 5 m aside | 0.17 / 0.18 degrees | 1.07 m | 0.52 m/s2 / 0.52 m/s3 | 0 s |
-| orbit, quarter at 5 m radius | 0.21 / 0.25 degrees | 0.97 m | 0.47 m/s2 / 0.48 m/s3 | 0 s |
+| dolly, 8 m past a POI 5 m aside | 0.15 / 0.18 degrees | 1.07 m | 0.52 m/s2 / 0.52 m/s3 | 0 s |
+| orbit, quarter at 5 m radius | 0.20 / 0.22 degrees | 0.97 m | 0.47 m/s2 / 0.48 m/s3 | 0 s |
 | steep dolly, POI 2 m aside | 11.0 / 11.3 degrees | 1.07 m | 0.52 m/s2 / 0.52 m/s3 | 4.4 s at 45 degrees |
 
 Pointing stays tight because the gimbal aims from where the estimate says the vehicle is, not
