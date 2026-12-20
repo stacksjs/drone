@@ -12,7 +12,8 @@ export interface SimulatedControlInput {
   estimate: EstimatorSnapshot
   angularRateRadS: SensorVector
   rateCapturedAtMs: number
-  target: { positionM: SensorVector, yawRad: number, issuedAtMs: number }
+  /** Optional reference velocity and acceleration, NED, fed forward around the position and velocity loops. */
+  target: { positionM: SensorVector, yawRad: number, issuedAtMs: number, velocityMps?: SensorVector, accelerationMps2?: SensorVector }
 }
 /** Declared lift cascade gains. Rate gains are per unit rate scale; index 2 is yaw. */
 export const liftControlGains = Object.freeze({
@@ -61,15 +62,19 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       if (attitude.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || position.frame !== 'LOCAL_NED' || position.altitudeDatum !== 'WGS84_ELLIPSOID' || !validVector(position.positionM) || !validVector(position.velocityMps) || !validVector(input.angularRateRadS)
         || !position.origin || ![position.origin.latitudeDeg, position.origin.longitudeDeg, position.origin.ellipsoidHeightM].every(Number.isFinite) || Math.hypot(...input.angularRateRadS) > 35 || attitude.quaternionWxyz.length !== 4 || !attitude.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...attitude.quaternionWxyz) - 1) > 1e-6) return inhibit('invalid-control-frame-or-values')
       if (Math.abs(input.rateCapturedAtMs - attitude.capturedAtMs) > 1e-6) return inhibit('unmatched-rate-epoch')
-      if (!target || !validVector(target.positionM) || Math.hypot(...target.positionM) > 100 || !Number.isFinite(target.yawRad) || Math.abs(target.yawRad) > Math.PI || !Number.isFinite(target.issuedAtMs) || target.issuedAtMs > now || now - target.issuedAtMs > 200) return inhibit('invalid-or-stale-target')
+      if (!target || !validVector(target.positionM) || Math.hypot(...target.positionM) > 100 || !Number.isFinite(target.yawRad) || Math.abs(target.yawRad) > Math.PI || !Number.isFinite(target.issuedAtMs) || target.issuedAtMs > now || now - target.issuedAtMs > 200
+        || (target.velocityMps !== undefined && (!validVector(target.velocityMps) || Math.hypot(...target.velocityMps) > 5))
+        || (target.accelerationMps2 !== undefined && (!validVector(target.accelerationMps2) || Math.hypot(...target.accelerationMps2) > 5))) return inhibit('invalid-or-stale-target')
       const identity = JSON.stringify([String(e.bootId), e.resets, position.origin])
       if (reference !== null && identity !== reference) return inhibit('estimator-reference-reset', true)
       reference = identity
       const velocity = target.positionM.map((n, i) => n - position.positionM[i]!) as SensorVector
+      if (target.velocityMps) for (let i = 0; i < 3; i++) velocity[i]! += target.velocityMps[i]!
       const horizontal = Math.hypot(velocity[0], velocity[1])
       if (horizontal > horizontalSpeedLimitMps) { velocity[0] *= horizontalSpeedLimitMps / horizontal; velocity[1] *= horizontalSpeedLimitMps / horizontal }
       velocity[2] = clampControl(velocity[2], 2)
       const acceleration = velocity.map((n, i) => velocityPid[i]!.step(n - position.velocityMps[i]!, position.velocityMps[i]!, dt)) as SensorVector
+      if (target.accelerationMps2) for (let i = 0; i < 3; i++) acceleration[i]! += target.accelerationMps2[i]!
       const beforeLimit = [...acceleration]
       const horizontalAcceleration = Math.hypot(acceleration[0], acceleration[1]), tiltBound = Math.tan(25 * Math.PI / 180) * (model.gravityMps2 - acceleration[2])
       if (horizontalAcceleration > Math.min(3, tiltBound)) {
