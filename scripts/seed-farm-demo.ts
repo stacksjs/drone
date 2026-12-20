@@ -6,7 +6,7 @@ import { compareFarmCosts } from '../resources/functions/drone/agriculture/costs
 import { planFarmingObservation } from '../resources/functions/drone/agriculture/farming-plan'
 import { compareFence } from '../resources/functions/drone/agriculture/fence'
 import { measuredGaps, splitGaps, walkChecks } from '../resources/functions/drone/agriculture/fence-gaps'
-import { reviewHarvest } from '../resources/functions/drone/agriculture/harvest'
+import { reviewHarvest, validateHarvest } from '../resources/functions/drone/agriculture/harvest'
 import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
 import { analyzePests, pestHash, pestRoute } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
@@ -179,6 +179,12 @@ export async function seedFarmDemo() {
   }
   const moisture = compareRoots(roots, new Map([200, 450].map(depth => [depth, read('roots/checks/' + depth + '.json')])), 1796641500000)
   const harvest = await reviewHarvest(read('harvest/plan.csv'), read('harvest/samples.csv'), '2026-09-02T11:00:00Z', read('harvest/review.csv'))
+  const harvestChecks = await validateHarvest(read('harvest/plan.csv'), harvest, read('harvest/independent.csv'))
+  assert.equal(harvestChecks.coverage.count, 2)
+  assert.equal(harvestChecks.falseReady.count, 1)
+  assert.equal(harvestChecks.missedReady.count, 1)
+  assert.deepEqual([harvest.standard.minBp, harvest.standard.maxBp], [6500, 6900])
+  assert.deepEqual(harvestChecks.zones.flatMap(zone => zone.samples.map(sample => sample.errorBp)), [50, 50, 50, 50, 50, 50])
   const route = read('pests/route.json')
   const history = JSON.parse(read('pests/history.json'))
   const pests = analyzePests(route, JSON.stringify(history), 1796518500000)
@@ -238,7 +244,10 @@ export async function seedFarmDemo() {
     flights: surveyReplay(),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { profile, trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
-    harvest: harvest.zones.map(s => ({ name: s.zone, decision: s.decision, reasons: s.reasons })),
+    harvest: harvest.zones.map((s, i) => ({
+      name: s.zone, decision: s.decision, reasons: s.reasons, check: harvestChecks.zones[i]!.check,
+      readings: harvestChecks.zones[i]!.samples.map(sample => sample.valueBp / 100),
+    })),
     pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route) },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,
       unseen: herd.summary.unseenCells, width: herd.report.width, grid: herd.report.grid },

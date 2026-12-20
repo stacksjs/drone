@@ -1090,18 +1090,33 @@
     {
       "name": "plot-01",
       "decision": "ready",
-      "reasons": []
+      "reasons": [],
+      "check": "absent",
+      "readings": [
+        72,
+        71
+      ]
     },
     {
       "name": "plot-02",
       "decision": "hold",
-      "reasons": []
+      "reasons": [],
+      "check": "present",
+      "readings": [
+        67,
+        68
+      ]
     },
     {
       "name": "plot-03",
       "decision": "unknown",
       "reasons": [
         "conflicting-samples"
+      ],
+      "check": "present",
+      "readings": [
+        66.5,
+        67.5
       ]
     },
     {
@@ -1110,7 +1125,9 @@
       "reasons": [
         "unsampled",
         "unreviewed"
-      ]
+      ],
+      "check": "unchecked",
+      "readings": []
     }
   ],
   "pests": {

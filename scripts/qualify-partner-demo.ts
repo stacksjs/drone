@@ -107,6 +107,24 @@ async function checkDiscussion() {
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')
 }
+async function checkHarvest() {
+  const select = () => click(cdp, { selector: 'nav button', text: 'Harvest' })
+  await select()
+  await see('#metric', 'Plot 01 meets criteria')
+  await press('#harvest-check')
+  await see('#metric', '2 disagreements in 2 comparisons')
+  await see('#clock', '6 / 12 s')
+  assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile] + text"), t => t.textContent)'),
+    ['01 · 72 / 71', '02 · 67 / 68', '03 · 66.5 / 67.5', '04 · No data'])
+  assert(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile] + text")).every(t => t.getComputedTextLength() <= 252)'))
+  assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  await press('#harvest-check')
+  await see('#metric', 'Plot 01 meets criteria')
+  await press('#single')
+  await see('#harvest-check', 'Back to first review', 10000)
+  await select()
+  await see('#harvest-check', 'Reveal independent samples')
+}
 async function checkDepths() {
   await click(cdp, { selector: 'nav button', text: 'Irrigation' })
   await see('#metric', 'Review site 1')
@@ -304,6 +322,7 @@ try {
   await checkPests()
   await checkFenceWalk()
   await checkDepths()
+  await checkHarvest()
   for (const chapter of chapters) {
     await click(cdp, { selector: 'nav button', text: chapter.tab })
     await see('#metric', chapter.metric)
@@ -359,6 +378,7 @@ try {
   await checkPests()
   await checkFenceWalk()
   await checkDepths()
+  await checkHarvest()
   await click(cdp, { selector: 'nav button', text: 'Mapping' })
   await checkDiscussion()
   await checkAlignment()

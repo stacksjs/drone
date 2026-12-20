@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -17,6 +17,13 @@ test('presentation matches all eight synthetic workflows with the dry run as def
   for (const scene of chapters)
     expect(scene.tiles.every(t => t.fill && t.x >= 0 && t.y >= 0 && t.x + t.w <= 600 && t.y + t.h <= 360)).toBe(true)
 }, 30000)
+
+test('independent samples challenge both calls without resolving unknown plots', () => {
+  expect(seed.harvest.map(plot => plot.check)).toEqual(['absent', 'present', 'present', 'unchecked'])
+  expect(harvestReveal.tiles.map(t => t.label)).toEqual(['01 · 72 / 71', '02 · 67 / 68', '03 · 66.5 / 67.5', '04 · No data'])
+  expect(harvestReveal.tiles.map(t => t.fill)).toEqual(['#ffd178', '#ffd178', '#aec0bf', '#aec0bf'])
+  expect(harvestReveal.tiles.map(t => [t.x, t.y])).toEqual(chapters[2]!.tiles.map(t => [t.x, t.y]))
+})
 
 test('soybean playback reveals the crossing only on the second visit and marks actual inspection cells', () => {
   expect(pestVisits.map(v => v.metric)).toEqual(['2 patches, 0 alerts', '2 patches, 1 alert'])

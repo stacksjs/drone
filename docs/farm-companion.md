@@ -90,7 +90,12 @@ fixtures and do not represent a single field or measured performance.
    with the complete profile. **Back to four sites** resets the comparison.
    The layer values come from soil measurements. This example cannot set
    an irrigation amount.
-3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
+3. In **Harvest**, ask which plots to revisit. Choose **Reveal independent samples**
+   or play six seconds. Plot 01 looked ready but both checks are above the trial
+   range. Plot 02 was on hold but both checks are inside. Only these two plots
+   can be scored. Plot 03 had conflicting original samples and 04 still has none.
+   Choose **Back to first review** to compare. This fictional exercise demonstrates
+   why the grower needs independent checks before making a decision.
 4. Select **Pests** and press **Play scene**. The first follow-up compares soybean
    cover with a common baseline. At six seconds the map switches to a second survey
    three days later. Use **First follow-up** and **3 days later** to pause on either

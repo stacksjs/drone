@@ -124,6 +124,20 @@ export const pestVisits = pests.visits.map(({ grid, patches, alerts }, index) =>
 })
 
 export const seasons = compareQuotes(defaultPrices[0]!, defaultPrices[1]!, defaultPrices[2]!)!
+export const harvestReveal = {
+  tab: 'Harvest', title: 'Do the independent samples agree?', metric: '2 disagreements in 2 comparisons',
+  detail: 'Plot 01 was called ready but both readings exceed the 65 to 69% range. Plot 02 was on hold but both readings fall inside it.',
+  action: 'Recheck 01 and 02 before acting. The new readings cannot settle the earlier conflict on 03. Sample 04. The grower decides.',
+  legend: 'Independent moisture (%) / yellow disagreement, grey unresolved',
+  tiles: harvest.map(({ name, decision, check, readings }, i) => {
+    const comparable = decision !== 'unknown' && check !== 'unchecked'
+    const agrees = (decision === 'ready') === (check === 'present')
+    return tile(32 + i % 2 * 268, i < 2 ? 180 : 32, 268, 148,
+      comparable ? agrees ? green : yellow : grey,
+      name.slice(-2) + ' · ' + (readings.length ? readings.join(' / ') : 'No data'))
+  }),
+}
+
 export const chapters = [
   {
     tab: 'Mapping', title: 'How do we cover a field?', metric: survey.estimatedPhotos + ' photos planned',
