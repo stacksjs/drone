@@ -99,6 +99,9 @@ def payload_main(session):
     try:
         with contextlib.redirect_stdout(sys.stderr):
             camera.start(camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4), show_preview=False)
+            main = camera.camera_configuration().get("main")
+            if not isinstance(main, dict) or main.get("size") != (WIDTH, HEIGHT) or main.get("format") != "RGB888":
+                raise RuntimeError("Expected IMX500 main stream 640x480 RGB888")
         hello = {"version": 1, "kind": "hello", "sessionId": session, "bootId": boot_id, "deviceId": str(info["Id"]), "model": "imx500", "evidence": "hardware", "width": WIDTH, "height": HEIGHT}
         print(json.dumps(hello, allow_nan=False), flush=True)
         while True:

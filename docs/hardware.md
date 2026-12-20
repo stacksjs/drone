@@ -151,6 +151,27 @@ currently targets a separate neutral-output Pico 2 bench board. The DJI options 
 flight firmware. Supported models expose [vendor SDK interfaces](https://developer.dji.com/mobile-sdk/)
 for companion applications.
 
+### How much does the camera assembly weigh?
+
+For the proposed 4 GB repeat build, these published weights give a first
+size estimate. Two are gross shipping weights. Weigh the assembled module
+before using any value in an aircraft calculation.
+
+| Part | Published mass | Basis |
+| --- | ---: | --- |
+| [Pi 5, 4 GB](https://www.gotronic.fr/art-carte-raspberry-pi-5-4-gb-38176.htm) | 46 g | Board |
+| [Active Cooler SC1148](https://www.tme.com/us/en-us/details/sc1148/raspberry-pi-acessories/raspberry-pi/raspberry-pi-active-cooler/) | 29.01 g | Gross |
+| [AI Camera SC1174](https://www.tme.com/sg/en/details/sc1174/raspberry-pi-acessories/raspberry-pi/raspberry-pi-ai-camera/) | 17.6 g | Gross |
+| [Pololu 2851](https://www.pololu.com/product/2851/specs) | 3 g | Regulator |
+
+The mixed subtotal is roughly **96 g**. This makes the X500 worth
+evaluating for fixed RGB scouting. It gives no usable cargo allowance.
+Weigh the actual board variant, storage, cooler, camera, ribbon, regulator,
+wiring, connectors, protection, enclosure and mounts together. Record
+the aircraft mass with its flight battery before and after installation
+to cross-check the increase. Check balance and [power limits](#verify-the-x500-power-path)
+before evaluating endurance. Keep water and pest treatment simulated.
+
 ### What fits on the Pixhawk 6C
 
 The [PX4 v1.18.0 release](https://github.com/PX4/PX4-Autopilot/releases/tag/v1.18.0)
@@ -300,10 +321,15 @@ keeping more Pi CPU available for your custom logic. It has manual/mechanical fo
 78-degree field of view. It is not an autofocus Camera Module 3. Models must be converted for its
 accelerator; this repo now implements an acquisition/tracking pipeline, with on-device validation still pending.
 
-**Cheaper alternative: [Camera Module 3 Wide](https://www.raspberrypi.com/products/camera-module-3/),
+**Future cost comparison only: [Camera Module 3 Wide](https://www.raspberrypi.com/products/camera-module-3/),
 allow roughly $35-40.** It offers autofocus and a 120-degree diagonal field of view, useful for keeping
 nearby subjects in frame, but inference runs elsewhere and the wider view gives fewer pixels on distant
-subjects. Get the normal IR-filtered version for daylight, not NoIR. Do not buy both initially.
+subjects. Get the normal IR-filtered version for daylight, not NoIR. Skip it for this installer. The
+[still worker](../resources/functions/drone/camera/imx500_worker.py)
+selects an IMX500 and the [capture protocol](../resources/functions/drone/payloads/process.ts)
+requires that model for hardware. The [Wide mapping example](open-farming.md)
+uses simulated optics. A separate acquisition mode and calibration would
+be needed before counting a saving.
 
 Neither camera supplies depth, collision avoidance, stable gimbal footage, or reliable target identity.
 Visual following requires an explicitly selected subject, tracking across frames, loss handling and an

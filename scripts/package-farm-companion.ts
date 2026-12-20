@@ -143,17 +143,18 @@ try {
   // Only vendor calls are simulated. Never put test modules or captures in the transfer.
   const worker = 'resources/functions/drone/camera/imx500_worker.py'
   assert.equal(sha(join(installed, worker)), sha(worker))
-  for (const count of [0, 2, 1]) {
-    const target = join(root, 'camera-test-' + count)
+  for (const [count, stream] of [[0, 'normal'], [2, 'normal'], [1, 'cropped'], [1, 'normal']] as const) {
+    const name = 'camera-test-' + count + '-' + stream
+    const target = join(root, name)
     const attempt = spawnSync(join(installed, 'drone'), ['payloads:capture', '--driver', 'imx500', '--project', installed, '--output', target], {
       cwd: home, encoding: 'utf8', timeout: 30000,
-      env: { HOME: home, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: String(count) },
+      env: { HOME: home, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: String(count), FIXTURE_STREAM: stream },
     })
     if (attempt.error) throw attempt.error
-    if (count !== 1) {
+    if (count !== 1 || stream === 'cropped') {
       assert.equal(attempt.status, 1)
-      assert.match(attempt.stderr, /Select exactly one connected IMX500/)
-      assert(!readdirSync(root).includes('camera-test-' + count))
+      assert.match(attempt.stderr, count !== 1 ? /Select exactly one connected IMX500/ : /Expected IMX500 main stream 640x480 RGB888/)
+      assert(!readdirSync(root).includes(name))
       continue
     }
     assert.equal(attempt.status, 0, attempt.stderr)

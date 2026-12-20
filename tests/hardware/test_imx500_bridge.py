@@ -103,7 +103,7 @@ class PayloadContract(unittest.TestCase):
 
 
 class PayloadSdkBoundary(unittest.TestCase):
-    def run_worker(self, broken_metadata=False, no_camera=False, timeout=False, encoding_failure=False):
+    def run_worker(self, broken_metadata=False, no_camera=False, timeout=False, encoding_failure=False, negotiated=None, model="imx500"):
         class Request:
             released = False
             def get_metadata(self):
@@ -121,6 +121,8 @@ class PayloadSdkBoundary(unittest.TestCase):
                 return kwargs
             def start(self, config, **kwargs):
                 self.config = config
+            def camera_configuration(self):
+                return self.config if negotiated is None else negotiated
             def capture_request(self, **kwargs):
                 self.wait = kwargs["wait"]
                 if timeout:
@@ -145,7 +147,7 @@ class PayloadSdkBoundary(unittest.TestCase):
                 return camera
             @staticmethod
             def global_camera_info():
-                return [] if no_camera else [{"Model": "imx500", "Id": "fixture-device", "Num": 0}]
+                return [] if no_camera else [{"Model": model, "Id": "fixture-device", "Num": 0}]
 
         command = {"version": 1, "kind": "capture", "sessionId": "session", "bootId": "boot", "sequence": 1,
                    "notBeforeMonotonicMs": 1000, "deadlineMonotonicMs": 2000}
@@ -164,7 +166,7 @@ class PayloadSdkBoundary(unittest.TestCase):
             elif broken_metadata or encoding_failure:
                 with self.assertRaises(ValueError):
                     bridge.payload_main("session")
-            elif no_camera:
+            elif no_camera or model != "imx500" or negotiated is not None:
                 with self.assertRaises(RuntimeError):
                     bridge.payload_main("session")
             else:
@@ -196,6 +198,21 @@ class PayloadSdkBoundary(unittest.TestCase):
         request, camera, packets = self.run_worker(encoding_failure=True)
         self.assertTrue(request.released and camera.stopped and camera.closed)
         self.assertEqual(len(packets), 2)
+
+    def test_unexpected_stream_fails_before_hello_and_closes_device(self):
+        for stream in [{}, {"size": (640, 480), "format": "BGR888"},
+                       {"size": (640, 360), "format": "RGB888"},
+                       {"size": (800, 480), "format": "RGB888"}]:
+            with self.subTest(stream=stream):
+                _, camera, packets = self.run_worker(negotiated={"main": stream})
+                self.assertEqual(packets, [])
+                self.assertFalse(hasattr(camera, "wait"))
+                self.assertEqual(camera.events, ["cancel", "stop", "close"])
+
+    def test_module_3_wide_cannot_identify_as_ai_camera(self):
+        _, camera, packets = self.run_worker(model="imx708_wide")
+        self.assertEqual(packets, [])
+        self.assertFalse(hasattr(camera, "config"))
 
     def test_no_imx500_fails_before_capture(self):
         request, camera, packets = self.run_worker(no_camera=True)

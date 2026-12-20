@@ -268,7 +268,10 @@ Installation never opens the camera. For an optional physical test use a Pi 5 on
 setup](https://www.raspberrypi.com/documentation/accessories/ai-camera.html)
 including firmware installation and reboot. The worker uses the system Python
 with Picamera2 and OpenCV. Check those imports and confirm exactly one IMX500
-appears before continuing.
+appears before continuing. The still worker checks the active Picamera2
+main stream after startup. If the driver changes 640 by 480 or RGB888,
+the worker closes the device before reporting readiness. Save the error
+and check the installed camera and driver before trying again.
 
 ```sh
 /usr/bin/python3 -c 'import picamera2, cv2'

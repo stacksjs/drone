@@ -37,6 +37,10 @@ class Camera:
     def start(self, config, show_preview):
         assert config["main"] == {"size": (640, 480), "format": "RGB888"} and not show_preview
 
+    def camera_configuration(self):
+        height = 360 if os.environ.get("FIXTURE_STREAM") == "cropped" else 480
+        return {"main": {"size": (640, height), "format": "RGB888", "stride": 1920}}
+
     def capture_request(self, wait):
         assert wait == 0.25
         time.sleep(.02)
