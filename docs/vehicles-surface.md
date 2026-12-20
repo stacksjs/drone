@@ -2,7 +2,7 @@
 
 Issue #14 uses the shared owned vehicle runtime, estimator, mission executor, authority lease and independent board gate. Each run allocates a fresh execution session with its own sensor sequence and sampler container ledger; reusing a profile does not reuse live execution state. `surface:simulate` exercises a modeled vector-thrust harbour vessel. No actuator or sampler hardware endpoints are enabled. Run `./buddy surface:simulate --scenario nominal --seconds 120 --survey storage/framework/runtime/harbour-survey.json` to export the modeled survey through native Stacks file storage. Export defaults declare 0.05 m horizontal position sigma, 0.001 rad attitude sigma and 2 ms clock sigma; explicit `--position-sigma`, `--attitude-sigma` and `--clock-sigma` options carry those assumptions into the retained inputs. These are synthetic example budgets, not measured sensor specifications.
 
-The 30 kg planar hull has body surge and sway forces limited to 50 N and yaw moment to 12 Nm. Mass, yaw inertia 8 kg m², linear current-relative drag 30 N s/m and yaw drag 8 N m s are explicit in `surfaceHull`. Weak wind-relative drag is modeled at 0.2 N s/m. Four millisecond integration retains momentum; neutral outputs allow current and wind drift. There is no wave, roll, pitch, propulsion lag, saturation coupling, capsize or grounding dynamics model. The model needs a three degree of freedom vector-thrust actuator allocator; it does not represent every conventional twin-screw boat.
+The 30 kg planar hull has body surge and sway forces limited to 50 N and yaw moment to 12 Nm. Mass, yaw inertia 8 kg m², linear current-relative drag 30 N s/m and yaw drag 8 N m s are explicit in `surfaceHull`. Weak wind-relative drag is modeled at 0.2 N s/m. Four millisecond integration retains momentum; neutral outputs allow current and wind drift. The retained scenarios have no wave, roll, pitch, capsize or grounding dynamics; see [Waves, attitude and grounding](#waves-attitude-and-grounding) for the opt-in model. There is no propulsion lag or saturation coupling model. The model needs a three degree of freedom vector-thrust actuator allocator; it does not represent every conventional twin-screw boat.
 
 The controller consumes the owned raw-IMU/GNSS estimator and qualified rendered sensor packets, never hull truth. Position control runs at 20 ms, targets 0.7 m/s and uses measured yaw rate. The synthetic range sensor declares complete 360 degree coverage and 60 ms latency. Range includes the nearest circular harbour obstruction. The controller inflates it by hull radius, three range sigmas, reaction distance and a stop envelope assuming at least 0.5 m/s² deceleration. A collision, stale packet, replay, changed reference or scheduler gap latches inhibited output. This is an abort policy, not collision avoidance or COLREGs compliance. Zero thrust does not guarantee a physical stop.
 
@@ -15,6 +15,71 @@ The rendered sonar carries a quantized two-way travel time, 1480 m/s homogeneous
 Uncertainty is one standard deviation with independent travel-time, sound-speed, draft, water-level and residual-motion terms combined by root-sum-square. Vertical uncertainty includes first-order roll/pitch projection sensitivity. Horizontal uncertainty includes position, speed times clock uncertainty and a conservative independent three-axis angular bound. Caller-supplied position and attitude sigmas remain declared simulation assumptions, not estimator covariance: the owned estimator currently reports no attitude covariance. Unknown covariance, refraction, acoustic footprint, bottom classification, beam lever-arm uncertainty and angular correlations are not represented. Roll/pitch above the declared 0.05 rad envelope is rejected. The runtime propagates the last owned attitude to the measurement capture epoch using only a matching qualified BODY_FRD gyro with at most 60 ms extrapolation. Capture-pose provenance retains the original attitude and gyro epochs, original GNSS position epoch and both prediction epochs. Angular sigma must include uncertainty of that extrapolation; no full inertial fusion or absolute heading observation is claimed. Clock budgets must be finite and at least the sensor-declared sigma, which is bounded to 1..5 ms. The raw ping retains that declaration separately from the adopted clock budget so export revalidation rejects an understated budget. The export retains every raw correction input, timestamp, reference, position, local origin, datum, uncertainty convention and single-beam coverage limitation. It is a modeled JSON artifact, not an IHO S-102 product or certified charting survey.
 
 NOAA describes sonar depth as a measured acoustic round trip and ties water-level reductions to a defined datum and benchmarks. Its survey requirements require instrument, sound speed, vessel motion, water level and other uncertainty sources to be evaluated for actual survey systems. These conventions motivate retaining raw corrections and explicit datum metadata here; our simplified budget does not demonstrate compliance with NOAA or IHO standards. Sources: [NOAA hydrographic equipment](https://nauticalcharts.noaa.gov/learn/hydrographic-survey-equipment.html), [NOAA standards and requirements](https://nauticalcharts.noaa.gov/publications/standards-and-requirements.html), [NOAA ellipsoidally referenced surveys](https://www.nauticalcharts.noaa.gov/learn/ellipsoidally-referenced-surveys.html).
+
+## Waves, attitude and grounding
+
+Three opt-in scenarios run the hull with a sea model and a declared bed:
+
+```sh
+./buddy surface:simulate --scenario waves --survey /tmp/modeled-harbour-waves.json --skip-tilted-pings
+./buddy surface:simulate --scenario beam-sea
+./buddy surface:simulate --scenario shoal
+```
+
+Every other scenario keeps the calm planar hull, and its runs are bit-identical to before.
+
+**Sea model**
+
+- Waves are linear deep-water components. Each declares an amplitude, a period, the direction it
+  travels toward and a phase.
+- Roll follows the wave slope to starboard and pitch the slope ahead. Each is a damped second-order
+  response: roll at a 1.8 s natural period with damping ratio 0.15, pitch at 1.4 s with 0.3.
+- Heave follows the elevation at a 1.2 s period with damping ratio 0.4.
+- The surface orbital velocity moves the water that the hull drag acts against. Body thrust is
+  horizontal only through the cosine of the tilt about its axis.
+- `short-chop-v1` combines 0.04 m at 2.6 s with 0.02 m at 1.9 s. `beam-sea-v1` is 0.1 m at 1.8 s,
+  at the roll natural period, travelling east across the first survey leg.
+- The hull capsizes at 0.9 rad of roll. It grounds when the keel, 0.35 m below the waterline,
+  reaches the declared bed. A grounded or capsized hull is held in place; nothing after that
+  point is modeled.
+
+**Controller envelope**
+
+The controller aborts with neutral output in two new cases:
+
+- **Attitude:** estimated roll beyond 0.35 rad or pitch beyond 0.3 rad (`surface-attitude-envelope`).
+- **Under-keel clearance:** less than 0.4 m (`surface-under-keel-clearance`). It is taken from the
+  single beam's slant range projected by estimated tilt, less the 0.05 m of keel below the
+  transducer.
+
+The beam looks straight down, so this is an abort on shoaling water, not grounding avoidance.
+
+**Results**
+
+| Scenario | Outcome |
+| --- | --- |
+| `waves` | Completes in 21.6 s. 919 soundings kept, 132 skipped beyond the 0.05 rad tilt envelope |
+| `beam-sea` | Roll passes 0.35 rad on the first leg; aborts at 4.2 s with neutral output |
+| `shoal` | Aborts at 4.19 m north with 0.37 m true water under the keel; the bank meets the keel at 5.125 m |
+
+Findings from the runs:
+
+- **Survey export:** the default survey reduction refuses the whole export when any ping exceeds
+  the tilt envelope, as a calm survey should. `--skip-tilted-pings` (`tiltedPings: 'skip'`) drops
+  and counts them instead.
+- **Heave error:** heave is not compensated. In `short-chop-v1` it shows up as up to 0.075 m of
+  depth error against the declared bed, compared with none in calm water.
+- **Sampling limit:** in an earlier, heavier draft of the chop (0.06 m at 2.6 s plus 0.03 m at
+  1.9 s), the sample came back uncertain. The sampler's 0.25 m/s capture limit applies to 3D speed,
+  and heave rate alone reached 0.29 m/s. That is the conservative outcome, so the policy is kept
+  and the declared chop is gentler.
+- **Drift amplitudes:** drifting in the declared chop, roll, pitch and heave stay below 0.06 rad,
+  0.06 rad and 0.08 m. In the beam sea, roll passes the control envelope but the hull stays upright.
+  A steeper 0.25 m beam sea capsizes it.
+
+None of these are hull measurements. The natural periods, damping, keel draft and capsize angle are
+declared values for a fictional hull, and there is no wave diffraction, added mass, slamming,
+broaching or free-surface effect.
 
 ## Remaining evidence
 

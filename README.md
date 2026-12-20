@@ -71,6 +71,7 @@ acknowledgements. Host loss shows the last host snapshot separately from indepen
 ./buddy ground:simulate --scenario nominal --seconds 120 --chassis ackermann
 ./buddy subsea:simulate --scenario nominal --inspection /tmp/modeled-subsea-inspection.json
 ./buddy surface:simulate --scenario nominal --seconds 120 --survey /tmp/modeled-harbour-survey.json
+./buddy surface:simulate --scenario waves --survey /tmp/modeled-harbour-waves.json --skip-tilted-pings
 ```
 
 These profiles use owned raw sensors, estimation, mission policy, controls and authority. Physical
