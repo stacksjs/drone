@@ -94,8 +94,8 @@
     ],
     "remaining": [
       "Issue #3 physical capture/calibration/timing prerequisites and independent estimator reference campaign",
-      "Absolute-heading sensor and disturbance/failure validation",
-      "Qualified-sensor wiring, GNSS lever arm, measured noise models, PPS-aligned epochs and height-datum fusion for the simulated inertial EKF",
+      "Physical compass calibration and disturbance evidence, or dual-antenna GNSS/vision heading, connected to estimator health",
+      "Qualified-sensor wiring, measured lever arms and noise models, PPS-aligned epochs and height-datum fusion for the simulated inertial EKF",
       "VIO, optical flow, RTK, redundancy and measured native-board estimator port"
     ]
   },

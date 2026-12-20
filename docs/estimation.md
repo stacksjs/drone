@@ -122,6 +122,33 @@ shows the yaw standard deviation growing at every checkpoint while tilt stays be
 `headingObserved` stays false. This filter does not change the existing estimator's
 `absoluteHeading` health, which still has no compass input.
 
+### GNSS lever arm, compass heading and yaw reset
+
+A GNSS sample may declare `antennaBodyM`, the antenna phase centre in BODY_FRD metres from the
+IMU. The measurement model is `p + R l` for position and `v + R (w x l)` for velocity, with
+Jacobians for attitude and gyro bias. Over six seeded 20 second runs with a 0.6 m lever arm,
+ignoring it gave more than twice the final position error of the declared model, while the
+declared model stayed inside the 99% NEES bound. The lever arm must still be measured on the
+airframe; nothing here infers it.
+
+`correctMagnetometer({ fieldBodyGauss, sigmaGauss, referenceNedGauss })` takes a calibrated
+body field and the expected local NED field, for example a declared World Magnetic Model
+evaluation. It levels the measured field with the current tilt and fuses only yaw, so a disturbed
+field cannot tilt the estimate. Declination is the reference field's east angle. The heading
+variance combines field noise across the horizontal component with tilt error scaled by the
+tangent of the inclination. A sample is refused as `magnetic-disturbance` when its norm departs
+from the reference by more than 15% or its inclination by more than 0.17 rad. A reference with
+less than 0.05 G horizontal field is refused as invalid.
+
+`headingObserved` is true only while the newest fused heading is at most one second old at the
+filter epoch, and `headingAgeUs` reports that age. When the compass stops, heading expires and
+yaw uncertainty grows again. Gated heading updates increment `consecutiveHeadingRejections`. The
+filter never resets yaw by itself. A supervisor may call `resetYaw({ yawRad, variance })`, which
+rotates the estimate about NED down, keeps tilt and position, replaces the yaw variance, drops
+yaw cross-covariance and increments `yawResets` so consumers can see the discontinuity. Hard and
+soft iron calibration, a magnetic model, motor current interference and physical disturbance
+campaigns remain open.
+
 ### Monte Carlo consistency
 
 ```sh
@@ -225,8 +252,9 @@ Remaining acceptance and progression within #4:
 
 1. Finish #3 hardware timing/calibration and #2 watchdog/deadline evidence. Retain reference
    orientation/position captures and quantify normal/failure error against independent instruments.
-2. Add calibrated compass or dual-antenna GNSS/vision heading with frame, declination, disturbance,
-   innovation and yaw-reset tests. A compass failure must invalidate heading without fabricated yaw.
+2. The simulated inertial EKF has frame, declination, disturbance, innovation, expiry and yaw-reset
+   tests for a calibrated compass. Add physical compass calibration and disturbance evidence, or
+   dual-antenna GNSS/vision heading, and connect a qualified source to the estimator's health.
 3. The full-covariance error-state EKF above covers attitude, position, velocity and both biases
    with stable updates and a reproducible Monte Carlo campaign in simulation. Connecting it to
    qualified sensor snapshots, GNSS lever arms and measured noise models remains open.
