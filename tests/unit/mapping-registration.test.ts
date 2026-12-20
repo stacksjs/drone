@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
+import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 import { analyzePests, pestRoute } from '../../resources/functions/drone/agriculture/pests'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { landmarkReach } from '../../resources/functions/drone/mapping/landmark-reach'
@@ -480,6 +481,20 @@ test('unchanged stripes cannot trigger a growing patch from repeated samples of 
     expect(screen.unknownCells).toBe(64)
     expect(read(join(scout, 'survey.csv')).match(/,unknown\n/g)).toHaveLength(64)
     expect(read(join(scout, 'blind/checks.csv')).match(/,unchecked\n/g)).toHaveLength(64)
+    expect(read(join(scout, 'blind/locations.geojson'))).not.toContain('reused')
+    const file = (path: string, name = path) => new File([read(join(scout, path))], name)
+    const inputs = [file('manifest.json'), file('survey.csv'), file('blind/locations.geojson', 'locations.geojson'),
+      file('blind/checks.csv', 'ground-checks.csv')]
+    const review = await reviewGround([...inputs, file('registration.json')], screen.manifestSha256)
+    const visits = JSON.parse(read(join(maps, 'manifest.json'))).results
+    const affected = new Set<number>([...visits[0].reusedCells, ...visits[2].reusedCells])
+    expect(review.repeatedCells).toBe(affected.size)
+    for (const site of review.sites) {
+      const cell = Number(site.sample.slice(5))
+      expect(Boolean(site.pixelReuse)).toBe(affected.has(cell))
+    }
+    expect((await reviewGround(inputs, screen.manifestSha256)).repeatedCells).toBeUndefined()
+    await expect(reviewGround([...inputs, new File(['{}'], 'registration.json')], screen.manifestSha256)).rejects.toThrow()
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

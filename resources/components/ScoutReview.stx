@@ -54,6 +54,7 @@ async function openFiles(event: Event) {
         <label for="scout-files" class="block text-sm">Choose the review files together</label>
         <input id="scout-files" type="file" accept=".json,.geojson,.csv" multiple @change="openFiles($event)" :disabled="!digest() || busy()" class="block mt-3 w-full text-sm">
         <p class="mt-3 text-neutral-400 text-sm">Select manifest.json, survey.csv, locations.geojson and the returned ground-checks.csv.</p>
+        <p class="mt-2 text-neutral-400 text-sm">For pests, include registration.json to identify repeated photo pixels when recorded.</p>
         <p class="mt-2 text-neutral-400 text-sm">For fences, include the operator’s report.json to inspect intervals. Measured gaps require this file.</p>
       </div>
     </div>
@@ -65,6 +66,7 @@ async function openFiles(event: Event) {
       <h2 :if="!result()?.totals.comparable" data-scout-unavailable class="mt-2 text-2xl">No comparable ground checks</h2>
       <h2 :if="result()?.totals.comparable" data-scout-totals class="mt-2 text-2xl">Misses {{ result()?.totals.misses }} · False alarms {{ result()?.totals.falseAlarms }}</h2>
       <p data-scout-coverage class="mt-2">Comparable {{ result()?.totals.comparable }} of {{ result()?.totals.samples }} · Unchecked {{ result()?.totals.unchecked }} · Unknown survey {{ result()?.totals.unknownCoverage }}</p>
+      <p :if="result()?.repeatedCells" data-scout-reuse class="mt-2 text-amber-200">Repeated photo pixels in {{ result()?.repeatedCells }} cells across the baseline and latest visit. Each affected cell counts once. Too few comparable cells can leave the whole survey unknown.</p>
       <div :if="result()?.progress" class="mt-4">
         <h3 class="font-semibold">Fence ground checks</h3>
         <p data-scout-length class="mt-1">{{ result()?.progress?.pendingM }} m unchecked · {{ result()?.progress?.answeredM }} of {{ result()?.progress?.totalM }} m with a response</p>
@@ -100,6 +102,7 @@ async function openFiles(event: Event) {
         <div data-scout-detail aria-live="polite" class="min-w-0 text-sm">
           <h3 class="font-semibold text-xl">{{ focus()?.sample }} · {{ focus()?.status }}</h3>
           <p class="mt-3">Survey {{ focus()?.prediction }} · Ground {{ focus()?.finding }}</p>
+          <p :if="focus()?.pixelReuse" data-scout-pixel class="mt-2 text-amber-200">Multiple points sampled the same photo pixel ({{ focus()?.pixelReuse }}). Check image resolution before comparing visits.</p>
           <p :if="result()?.crop" class="mt-2">Weeds {{ focus()?.weeds }} · Crop damage {{ focus()?.damage }}</p>
           <p :if="result()?.crop" class="mt-2">{{ focus()?.count ? focus()?.count?.pests + ' pests on ' + focus()?.count?.checked + ' ' + focus()?.count?.unit : 'No count recorded' }}</p>
           <p class="mt-5 font-mono text-xs">{{ focus()?.size }} · {{ focus()?.location }}</p>

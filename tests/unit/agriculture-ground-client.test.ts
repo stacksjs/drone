@@ -135,7 +135,7 @@ test('weed and damage observations remain independent of the pest check through 
   expect(() => compareScouting(fence.survey, bad)).toThrow()
 })
 
-import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
+import { pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('operator comparison binds both location and survey bytes and matches native totals', async () => {
@@ -285,4 +285,21 @@ test('measured fence damage can miss a flag on the same span or cross an image b
     expect(() => compareScouting(read('survey.csv'), checks)).toThrow()
   }
   finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('photo support counts each current cell once and ignores reuse confined to earlier follow-ups', () => {
+  const observations = new Map([['cell-0', 'unknown'], ['cell-1', 'clear'], ['cell-2', 'unknown'], ['cell-3', 'unknown']])
+  const read = (rows?: number[][], total = 5) => pixelReuseBySite(JSON.stringify({
+    profile: 'plane-registration-v1', source: 'field', visits: 3, reusedPixelCells: total, reusedCellsByVisit: rows,
+  }), observations, 'field')
+  expect(read()).toBeUndefined()
+  expect(read([[0, 2], [1], [2, 3]])).toEqual(new Map([
+    ['cell-0', 'baseline'], ['cell-2', 'baseline and latest visit'], ['cell-3', 'latest visit'],
+  ]))
+  expect(read([[], [1], []], 1)?.size).toBe(0)
+  expect(() => read([[0, 2], [1], [2, 3]], 6)).toThrow()
+  expect(() => read([[0, 0], [1], [2, 3]])).toThrow()
+  expect(() => read([[0, 2], [4], [2, 3]])).toThrow()
+  expect(() => read([[0, 1], [1], [2, 3]])).toThrow()
+  expect(() => read([[0, 2], [2, 3]], 4)).toThrow()
 })

@@ -177,7 +177,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   if (selection && !trace) invalid()
   const radiusMm = plan.repeatChecks?.maxDistanceMm
   const coverage = radiusMm === undefined ? undefined : { ...plan, radiusMm }
-  return { entries, manifest, summary, routeText, history, files, trace, checkpoints: checkpoints.report(coverage) }
+  return { entries, manifest, summary, results, routeText, history, files, trace, checkpoints: checkpoints.report(coverage) }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
@@ -194,7 +194,7 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { manifest, files, summary, routeText, history, trace, checkpoints } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
+  const { manifest, files, summary, results, routeText, history, trace, checkpoints } = await renderCampaign(join(root, 'route.json'), join(images, 'campaign.json'), selection)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -208,7 +208,8 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
     const bytes = await readBytes(join(root, file.path), file.bytes, file.bytes)
     if (pestHash(bytes) !== file.sha256) invalid()
   }
-  const receipt = { ...summary, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
+  const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
+  const receipt = { ...summary, ...support, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
   return { receipt, routeText, history, trace, checkpoints }
 }
 

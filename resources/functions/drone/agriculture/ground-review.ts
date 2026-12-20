@@ -13,6 +13,34 @@ async function read(file: File, max: number) {
   return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256 }
 }
 
+// Only the baseline and the latest image supply the current loss comparison.
+export function pixelReuseBySite(text: string, observations: Map<string, string>, source: string) {
+  const registration = JSON.parse(text)
+  const rows = registration.reusedCellsByVisit
+  if (registration.profile !== 'plane-registration-v1' || registration.source !== source
+    || !Number.isSafeInteger(registration.visits) || registration.visits < 2 || registration.visits > 64) invalid()
+  // Older receipts may give only a total. Never attribute that total to today's cells.
+  if (rows === undefined) return undefined
+  if (!Array.isArray(rows) || rows.length !== registration.visits) invalid()
+  const affected = new Map<string, string>()
+  let count = 0
+  for (const [index, cells] of rows.entries()) {
+    if (!Array.isArray(cells)) invalid()
+    let previous = -1
+    for (const cell of cells) {
+      if (!Number.isSafeInteger(cell) || cell <= previous || cell >= observations.size) invalid()
+      previous = cell
+      count++
+      if (index !== 0 && index !== rows.length - 1) continue
+      const sample = 'cell-' + cell
+      if (observations.get(sample) !== 'unknown') invalid()
+      affected.set(sample, index === 0 ? 'baseline' : affected.has(sample) ? 'baseline and latest visit' : 'latest visit')
+    }
+  }
+  if (!count || count !== registration.reusedPixelCells) invalid()
+  return affected
+}
+
 export async function reviewGround(files: File[], expected: string) {
   if ((files.length !== 4 && files.length !== 5) || !/^[0-9a-f]{64}$/.test(expected)) invalid()
   const byName = new Map(files.map(file => [file.name, file]))
@@ -36,8 +64,11 @@ export async function reviewGround(files: File[], expected: string) {
   if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
     || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
-  if ((files.length === 5 && crop) || (files.length !== 5 && walk.sites.some(s => s.gaps.length))) invalid()
-  const coverage = files.length === 5
+  if (files.length !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
+  const repeated = crop && files.length === 5
+    ? pixelReuseBySite((await original('registration.json', take('registration.json'), 1024 * 1024)).text, observations, source)
+    : undefined
+  const coverage = !crop && files.length === 5
     ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
     : null
   const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
@@ -50,10 +81,10 @@ export async function reviewGround(files: File[], expected: string) {
         : prediction === 'flagged' ? (present ? 'Found' : 'False alarm') : (present ? 'Miss' : 'Absent')
     const color = { 'Unknown survey': '#a78bfa', Unchecked: '#6b7280', Found: '#fb923c', 'False alarm': '#facc15', Miss: '#fb7185', Absent: '#5eead4' }[status]
     const priority = status === 'Miss' ? 0 : status === 'False alarm' ? 1 : present ? 2 : prediction === 'flagged' ? 3 : 4
-    return { ...site, prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
+    return { ...site, pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  return { source, crop, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>

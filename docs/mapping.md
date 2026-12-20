@@ -726,13 +726,43 @@ when `unknownPixels` is zero, since that counts missing photo coverage.
 Older bundles with reused samples will fail exact replay. Register the
 original inputs into a new directory and keep the old evidence separate.
 
+After the blind walk, include the scout directory's `registration.json`
+alongside `manifest.json`, `survey.csv`, `locations.geojson` and the
+returned `ground-checks.csv` in Scout review. Keep registration with the
+operator. The review checks the file against the original manifest.
+When replay finds repeats, the verified receipt includes the ordered
+`reusedCellsByVisit` lists. The screen counts unique cells affected in
+the baseline or latest visit and shows which image to inspect for the
+selected cell. Intermediate visits do not supply the current comparison.
+An older receipt with just a total cannot identify affected cells.
+No warning does not establish adequate image detail.
+
 The [unchanged stripe fixture](../tests/fixtures/agriculture/unchanged-stripes)
 reproduces an apparent five-to-six cell crossing despite exact landmark
 alignment. Registration finds 48, 44 and 44 affected cells on the three
-visits. The screen withholds all 64 cells and emits no alert. Distinct
+visits. The baseline and latest visit share 32 affected cells, so the
+review identifies 60 unique cells with repeated pixels. Only four remain
+for a comparison requiring 54. The screen withholds all 64 cells and emits no alert. Distinct
 pixels can still change colour with sampling position. This check does
 not establish adequate resolution or a real crop change. Track remaining
 field and sampling work in [#130](https://github.com/stacksjs/drone/issues/130).
+
+To rehearse the unchanged case, use fresh output directories and run each
+command separately. Registration and scouting both exit 2 for this
+partial result. Check each receipt before continuing. Use the registration
+digest as `REGISTRATION_SHA256` for scouting and the scout digest for the offline review.
+
+```sh
+fixture=tests/fixtures/agriculture/unchanged-stripes
+./buddy mapping:register "$fixture/route.json" "$fixture/campaign.json" stripe-maps
+./buddy farming:scout stripe-maps "${REGISTRATION_SHA256}" 3000 stripe-review
+bun scripts/export-farm-demo.ts Scout.html --scouting
+```
+
+For this synthetic exercise only, copy `stripe-review/blind/checks.csv`
+to a separate `ground-checks.csv` without editing the rows. Open
+`Scout.html` with the five files above. Choose `cell-0` and check that
+both images reused pixels. All ground checks remain unchecked.
 
 #### Compare the same landmarks across visits
 
