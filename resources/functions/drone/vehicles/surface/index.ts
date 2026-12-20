@@ -1,9 +1,9 @@
 import type { VehicleMissionPlan, VehicleProfile } from '../types'
-import { createSurfacePlant } from './plant'
+import { createSurfacePlant, harbourBed, harbourShoalBed, surfaceSeaStates } from './plant'
 import { createSurfaceController } from './controller'
 import { renderSurfaceMeasurement } from './sensors'
 import { createSurfaceSampler } from './payload'
-export const surfaceScenarios = ['nominal', 'harbour-return', 'current', 'collision', 'sensor-loss', 'position-loss', 'sample-uncertain', 'sample-loss', 'host-loss', 'rc-override', 'kill'] as const
+export const surfaceScenarios = ['nominal', 'harbour-return', 'current', 'collision', 'sensor-loss', 'position-loss', 'sample-uncertain', 'sample-loss', 'host-loss', 'rc-override', 'kill', 'waves', 'beam-sea', 'shoal'] as const
 export type SurfaceScenario = typeof surfaceScenarios[number]
 export function createSurfaceProfile(scenario: SurfaceScenario = 'nominal'): VehicleProfile {
   if (!surfaceScenarios.includes(scenario)) throw new RangeError('Unknown surface scenario')
@@ -22,10 +22,14 @@ export function createSurfaceProfile(scenario: SurfaceScenario = 'nominal'): Veh
     scenarios: surfaceScenarios,
     createSession() {
       let sequence = 0
+      // Waves and the shoal are opt-in scenarios; every other scenario keeps the retained calm planar hull.
+      const sea = scenario === 'waves' ? surfaceSeaStates['short-chop-v1'] : scenario === 'beam-sea' ? surfaceSeaStates['beam-sea-v1'] : undefined
+      const bed = scenario === 'shoal' ? harbourShoalBed : harbourBed
+      const plantOptions = { ...(sea ? { sea } : {}), ...(scenario === 'shoal' || sea ? { bed } : {}) }
       return {
-        createPlant: createSurfacePlant, createController: createSurfaceController,
+        createPlant: () => createSurfacePlant(plantOptions), createController: createSurfaceController,
         createPayload: () => createSurfaceSampler(scenario === 'sample-uncertain' ? 'uncertain' : scenario === 'sample-loss' ? 'loss' : 'confirmed'),
-        renderMeasurement: (state, atMs, reference) => renderSurfaceMeasurement(state, atMs, reference, ++sequence, scenario === 'collision'),
+        renderMeasurement: (state, atMs, reference) => renderSurfaceMeasurement(state, atMs, reference, ++sequence, scenario === 'collision', bed),
       }
     },
     faults(name, atMs) {
@@ -36,4 +40,7 @@ export function createSurfaceProfile(scenario: SurfaceScenario = 'nominal'): Veh
   }
 }
 export * from './survey'
+export { harbourBed, harbourShoalBed, surfaceHullMotion, surfaceSeaStates, surfaceWaterLevelAboveDatumM } from './plant'
+export type { SurfaceBed, SurfacePlantOptions, SurfaceSeaState, SurfaceWaveComponent } from './plant'
+export { surfaceControlEnvelope } from './controller'
 export * from './sensors'
