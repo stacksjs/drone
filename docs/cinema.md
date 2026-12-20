@@ -107,14 +107,47 @@ holds within 6 cm of the frozen plan point with pointing error under 0.05 degree
 finishes 10 s later than the uninterrupted shot. Its realized jerk peak rises to 0.82 m/s3, still
 under the 1 m/s3 limit, and acceleration is unchanged.
 
-These results come from simulated truth with a kinematic gimbal; camera timing, image quality,
-velocity feedforward, operator handoff, target loss and a physical gimbal are not established.
+### Subject loss and operator handoff
+
+`subject: { velocityMps, loss?, distractor? }` replaces the fixed POI with a walking subject.
+Observations carry identities and only the selected `subject` is aimed at. A distractor walking
+1.5 m beside it is never substituted.
+
+1. **Coasting:** when the subject is lost, the aim coasts on its last observed velocity for 1.5 s.
+2. **Pausing:** the aim then freezes, and the plan clock eases to a pause with the same 4 s
+   quintic ramp as an operator interruption.
+3. **Resuming:** seeing the same subject again eases the clock back up.
+4. **Abandoning:** a subject still lost after 12 s ends the shot where it stands.
+
+The vehicle yaws toward the current aim point. The dolly runs with the subject walking north at
+0.3 m/s:
+
+| Case | Result |
+| --- | --- |
+| No loss | Pointing within 0.13 degrees, shot 10.5 s |
+| 1 s loss, distractor in view | Coasted throughout, within 0.09 degrees, no pause |
+| 5 s loss, distractor in view | Coasts 1.5 s, frozen 3.5 s, the subject is up to 10.5 degrees off frame; on return the gimbal slews back and the shot ends 3.5 s later; acceleration 0.52 m/s2, jerk 0.79 m/s3 |
+| 30 s loss | Paused 10.5 s, then abandoned at 16 s of shot time |
+
+`handoff: { atS, forS, panRadS }` gives the gimbal to an operator, who holds roll and pitch and pans
+yaw, while the vehicle keeps flying the plan. On handback the servo returns under its own rate
+and acceleration limits. After a 2 s pan at 0.3 rad/s that left the subject 32 degrees off, the
+camera is back within 1 degree 0.64 s after handback, at no more than 1.5 rad/s and 6 rad/s2.
+
+The servo used to snap onto a goal within one step even at full rate. Catching a moving goal after
+a long slew that way changed rate at up to 18.6 rad/s2, against the declared 6 rad/s2. It now snaps
+only from a rate one step of acceleration can stop, and clamps at mechanical travel. That moved
+the retained dolly and orbit pointing figures above by at most 0.03 degrees.
+
+These results come from simulated truth with a kinematic gimbal and perfect identity labels.
+Camera timing, image quality, velocity feedforward, real detection and re-identification, and a
+physical gimbal are not established.
 
 ## Bounds and remaining work
 
 The native trace is limited to 6,001 rows and 8 MiB. Cinema-specific records/images have a 12 MiB bound; the full JSON run plus LF has a 20 MiB bound and the CLI summary plus LF a 16 KiB bound. Data is neither rounded nor truncated to pass. These representation limits establish no hard CPU or peak-memory bound. Source, compiled-executable and CI qualification are tracked separately.
 
-`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. Broader smooth translational paths, physical integration, broader interruption/recovery, handoff and synchronized video/lens controls need further implementation and evidence.
+`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. Broader smooth translational paths, physical integration, real re-identification after loss, a physical operator handoff and synchronized video/lens controls need further implementation and evidence.
 
 ## Counted encoder prerequisite
 
