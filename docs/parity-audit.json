@@ -2557,12 +2557,13 @@
       "issueKey": "vehicles-air",
       "unclassified": [
         "parameters",
-        "modes",
         "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
+      "reviewed": [
+        "modes"
+      ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3248,12 +3249,13 @@
       "issueKey": "vehicles-air",
       "unclassified": [
         "parameters",
-        "modes",
         "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
+      "reviewed": [
+        "modes"
+      ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3287,12 +3289,13 @@
       "issueKey": "vehicles-air",
       "unclassified": [
         "parameters",
-        "modes",
         "protocols",
-        "hardware",
+        "hardware"
+      ],
+      "reviewed": [
+        "modes",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -4353,6 +4356,42 @@
       "sha256": "1ce5a1a8cb8fd86ffb5ebb6e593854915c0768872a61d2581d4d385d40c5bb29",
       "lines": 184,
       "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_HAL_SITL/UARTDriver.h",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Soaring/AP_Soaring.cpp",
+      "sha256": "4ac62ee749d450fc59f0fa0b7c0a2b74814964cb74ee62f1b427fa86255a1d1e",
+      "blobSha": "6104456e86225fe132db59735b033eb4423cf024",
+      "lines": 573,
+      "id": "ardupilot:libraries/AP_Soaring/AP_Soaring.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Soaring/AP_Soaring.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_TECS/AP_TECS.cpp",
+      "sha256": "f165ca822e3b3c245de73d66ab04799c6995531af30dc7a19bf9c40dd3958d9d",
+      "blobSha": "7ac0e3aa17efa603dcc414292ae0eeb4be1458ce",
+      "lines": 1611,
+      "id": "ardupilot:libraries/AP_TECS/AP_TECS.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_TECS/AP_TECS.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_L1_Control/AP_L1_Control.cpp",
+      "sha256": "84fd74623ed84aae640de2e16c6879883348eeb5845d37ce06a7ee58a540a902",
+      "blobSha": "b2b23e4fa1ccd79ab49261252501e9a8b0ad18bd",
+      "lines": 553,
+      "id": "ardupilot:libraries/AP_L1_Control/AP_L1_Control.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_L1_Control/AP_L1_Control.cpp",
       "license": "GPL-3.0-or-later",
       "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
     }
@@ -6709,6 +6748,144 @@
         "Dropping one whole COMMAND_ACK and corrupting framing fixtures do not reproduce the upstream per-write loss probability, raw-byte removal or transmitted-byte accounting. This source does not establish independent loss sampling for every byte.",
         "The companion UDP/TCP adapter and scripted peer are not implementations of the upstream HAL UART backend or its raw-byte device contract.",
         "This is a sampled source-backed gap, not exhaustive review of this dimension. No upstream firmware SITL, hardware, HIL or vehicle execution is claimed."
+      ]
+    },
+    {
+      "id": "soaring-thermal-entry-exit",
+      "entry": "ardupilot:libraries/AP_Soaring",
+      "dimension": "modes",
+      "behavior": "Opt-in soaring enters thermalling on estimated lift above a threshold and returns to cruise at a ceiling, a height floor or weak lift.",
+      "support": "native-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Soaring/AP_Soaring.cpp",
+          "line": 214,
+          "symbol": "SoaringController::check_thermal_criteria"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Soaring/AP_Soaring.cpp",
+          "line": 224,
+          "symbol": "SoaringController::check_cruise_criteria"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/air-soaring.test.ts",
+          "testName": "centring enters after the lift peak, moves toward stronger lift and stops at the floor or ceiling",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Entry waits for the lift peak and centres on a lift-weighted circle centroid; there is no thermal Kalman estimator, McCready speed-to-fly, drift check or vario filter equivalent.",
+        "Soaring runs only from a paused loiter of the simulated trainer, over synthetic stationary Gaussian thermals.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "tecs-underspeed-protection",
+      "entry": "ardupilot:libraries/AP_TECS",
+      "dimension": "failures",
+      "behavior": "Below a declared margin over minimum airspeed, total energy control gives pitch to airspeed, refuses climb demand and takes full throttle.",
+      "support": "native-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_TECS/AP_TECS.cpp",
+          "line": 647,
+          "symbol": "AP_TECS::_detect_underspeed"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/air-tecs.test.ts",
+          "testName": "underspeed gives pitch entirely to airspeed, refuses climb and takes full throttle",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "The owned controller ramps the speed weight from 10 m/s down to an 8 m/s minimum; it has no 90% entry, 15% exit hysteresis, 3 s hold or flare exemption.",
+        "Declared constants on a fictional simulated airframe, not tuned TECS parameters.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "tecs-energy-split",
+      "entry": "ardupilot:libraries/AP_TECS",
+      "dimension": "modes",
+      "behavior": "Throttle closes the total specific energy rate and pitch closes the energy balance rate between height and airspeed.",
+      "support": "native-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_TECS/AP_TECS.cpp",
+          "line": 719,
+          "symbol": "AP_TECS::_update_throttle_with_airspeed"
+        },
+        {
+          "source": "ardupilot:libraries/AP_TECS/AP_TECS.cpp",
+          "line": 995,
+          "symbol": "AP_TECS::_update_pitch"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/air-tecs.test.ts",
+          "testName": "total energy rate drives throttle and energy balance rate drives pitch",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Optional tecs-v1 energy control of the simulated trainer; the recorded bounded-energy feedback stays the default.",
+        "No synthetic airspeed, landing, flare, glide or soaring modes, and no measured energy or polar model.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "loiter-circle-tracking",
+      "entry": "ardupilot:libraries/AP_L1_Control",
+      "dimension": "modes",
+      "behavior": "A paused fixed-wing mission orbits its hold point on a declared-radius coordinated circle at constant height.",
+      "support": "native-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_L1_Control/AP_L1_Control.cpp",
+          "line": 350,
+          "symbol": "AP_L1_Control::update_loiter"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/air-loiter.test.ts",
+          "testName": "a minute-long paused loiter holds altitude instead of spiralling into the ground",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Guidance is a radial heading law with a circle bank feedforward, not the L1 nonlinear guidance law or its capture logic.",
+        "A fixed 45 m radius and direction; no loiter radius parameter, wind-aware bank limit or loiter-to-altitude.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     }
   ]
