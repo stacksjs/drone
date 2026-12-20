@@ -20,6 +20,9 @@ export const inertialEkfModel = {
   gnssGate: 22.458,
   headingGate: 10.828,
   barometerGate: 10.828,
+  /** Two-axis optical flow and one-axis range, 99.9% quantiles. */
+  opticalFlowGate: 13.816,
+  rangeGate: 10.828,
   /** A heading source older than this no longer counts as observed heading. */
   headingMaximumAgeUs: 1_000_000,
   /** Reject a magnetometer sample whose field norm or inclination departs from the reference. */
@@ -84,6 +87,28 @@ export interface InertialBarometerModel {
   initialOffsetM?: number
 }
 export interface InertialBarometerSample { heightM: number, variance: number }
+/**
+ * Downward optical flow sensor with a co-located rangefinder, both looking along BODY_FRD +z, over
+ * declared flat ground. Terrain is not estimated: the ground plane is part of the declaration.
+ */
+export interface InertialOpticalFlowModel {
+  /** Sensor position in BODY_FRD metres from the IMU. */
+  sensorBodyM: SensorVector
+  /** LOCAL_NED down coordinate of the declared flat ground (down is positive). */
+  groundDownM: number
+  minimumRangeM: number
+  maximumRangeM: number
+  /** Beyond this tilt the line of sight leaves the declared ground model and samples are refused. */
+  maximumTiltRad: number
+}
+/**
+ * Ground line-of-sight angular rate in BODY_FRD x and y, rad/s, as the image measures it at the
+ * filter epoch. It includes body rotation: flow = [v_y / range - w_x, -v_x / range - w_y], where v is
+ * the sensor velocity in BODY_FRD, w the true body rate and range the distance along body +z.
+ */
+export interface InertialOpticalFlowSample { flowRadS: [number, number], variance: number }
+/** Distance from the sensor to the declared ground along BODY_FRD +z. */
+export interface InertialRangeSample { rangeM: number, variance: number }
 export interface InertialMagnetometerSample { fieldBodyGauss: SensorVector, sigmaGauss: number, referenceNedGauss: SensorVector }
 
 export interface InertialEkfState {
@@ -107,7 +132,7 @@ export interface InertialEkfState {
 
 export type InertialUpdateResult =
   | { accepted: true, nis: number, dof: number }
-  | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite' | 'magnetic-disturbance', nis: number | null, dof: number }
+  | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite' | 'magnetic-disturbance' | 'outside-flow-geometry', nis: number | null, dof: number }
 
 const P = 0, V = 3, TH = 6, BG = 9, BA = 12
 /** Optional barometric offset state, appended after the 15 inertial error states. */
@@ -238,11 +263,67 @@ function setBlock(target: number[], size: number, row: number, column: number, b
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) target[(row + i) * size + column + j] = block[i * 3 + j]! * scale
 }
 
+export interface OpticalFlowPrediction {
+  valid: boolean
+  heightM: number
+  rangeM: number
+  flowRadS: [number, number]
+  /** Rows over the 15 inertial error states: range, then flow x and flow y. */
+  rangeJacobian: number[]
+  flowJacobian: number[]
+}
+
+/**
+ * Predicted range and optical flow with analytic Jacobians for the local attitude error
+ * (R' = R (I + [dtheta]x)). `rateRadS` is the measured body rate; the gyro bias is removed here.
+ */
+export function predictOpticalFlow(
+  nominal: { positionM: SensorVector, velocityMps: SensorVector, quaternionWxyz: Quaternion, gyroBiasRadS: SensorVector },
+  rateRadS: SensorVector,
+  model: InertialOpticalFlowModel,
+): OpticalFlowPrediction {
+  const r = quaternionMatrix(nominal.quaternionWxyz), l = model.sensorBodyM
+  const rl = multiply(r, l, 3, 3, 1)
+  const height = model.groundDownM - nominal.positionM[2] - rl[2]!
+  const c = r[8]!
+  const range = height / c
+  const omega = sub(rateRadS, nominal.gyroBiasRadS)
+  const rotated = multiply(transpose(r, 3, 3), nominal.velocityMps, 3, 3, 1) as SensorVector
+  const swept: SensorVector = [omega[1] * l[2] - omega[2] * l[1], omega[2] * l[0] - omega[0] * l[2], omega[0] * l[1] - omega[1] * l[0]]
+  const vb: SensorVector = [rotated[0] + swept[0], rotated[1] + swept[1], rotated[2] + swept[2]]
+  const flow: [number, number] = [vb[1] / range - omega[0], -vb[0] / range - omega[1]]
+  const valid = c >= Math.cos(model.maximumTiltRad) && height > 0 && range >= model.minimumRangeM && range <= model.maximumRangeM
+  // dh: -1 on down position; +(R [l]x)_z on attitude. dc on attitude: [-R21, R20, 0].
+  const rlx = multiply(r, skew(l), 3, 3, 3)
+  const dh = Array.from({ length: 15 }, () => 0)
+  dh[P + 2] = -1
+  for (let j = 0; j < 3; j++) dh[TH + j] = rlx[6 + j]!
+  const dc = [-r[7]!, r[6]!, 0]
+  const rangeJacobian = dh.map((value, i) => value / c - (i >= TH && i < TH + 3 ? height * dc[i - TH]! / (c * c) : 0))
+  // dvb: R^T on velocity, [vb0]x on attitude (rotation part only), [l]x on gyro bias.
+  const dvb = Array.from({ length: 45 }, () => 0)
+  const vx = skew(rotated), lx = skew(l)
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    dvb[i * 15 + V + j] = r[j * 3 + i]!
+    dvb[i * 15 + TH + j] = vx[i * 3 + j]!
+    dvb[i * 15 + BG + j] = lx[i * 3 + j]!
+  }
+  const flowJacobian = Array.from({ length: 30 }, () => 0)
+  for (let k = 0; k < 15; k++) {
+    flowJacobian[k] = dvb[15 + k]! / range - vb[1] * rangeJacobian[k]! / (range * range)
+    flowJacobian[15 + k] = -dvb[k]! / range + vb[0] * rangeJacobian[k]! / (range * range)
+  }
+  // The rotational term -w depends on the bias through w = rate - bg.
+  flowJacobian[BG] = flowJacobian[BG]! + 1
+  flowJacobian[15 + BG + 1] = flowJacobian[15 + BG + 1]! + 1
+  return { valid, heightM: height, rangeM: range, flowRadS: flow, rangeJacobian, flowJacobian }
+}
+
 function validNoise(noise: InertialEkfNoise): boolean {
   return !!noise && [noise.gyroDensity, noise.accelDensity, noise.gyroBiasWalk, noise.accelBiasWalk].every(v => finite(v, 1e3) && v >= 0)
 }
 
-export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfInitial, options: { barometer?: InertialBarometerModel } = {}) {
+export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfInitial, options: { barometer?: InertialBarometerModel, opticalFlow?: InertialOpticalFlowModel } = {}) {
   if (!validNoise(noise)) throw new TypeError('Invalid inertial EKF noise model')
   const baro = options.barometer ? { ...options.barometer } : null
   if (baro && (!['ellipsoid', 'geoid'].includes(baro.datum) || !finite(baro.originEllipsoidHeightM, 100000)
@@ -250,6 +331,11 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     || !finite(baro.offsetSigmaM, 1e4) || baro.offsetSigmaM <= 0 || !finite(baro.offsetWalk, 100) || baro.offsetWalk < 0
     || (baro.initialOffsetM !== undefined && !finite(baro.initialOffsetM, 1e4)))) {
     throw new TypeError('Invalid inertial EKF barometer model')
+  }
+  const flowModel = options.opticalFlow ? { ...options.opticalFlow, sensorBodyM: [...options.opticalFlow.sensorBodyM] as SensorVector } : null
+  if (flowModel && (!vec3(flowModel.sensorBodyM, 10) || !finite(flowModel.groundDownM, 1e5) || !finite(flowModel.minimumRangeM, 1e3) || flowModel.minimumRangeM <= 0
+    || !finite(flowModel.maximumRangeM, 1e3) || flowModel.maximumRangeM <= flowModel.minimumRangeM || !finite(flowModel.maximumTiltRad, 2) || flowModel.maximumTiltRad <= 0 || flowModel.maximumTiltRad >= Math.PI / 2)) {
+    throw new TypeError('Invalid inertial EKF optical flow model')
   }
   const n = baro ? BO + 1 : inertialEkfModel.states
   const s = initial?.sigma
@@ -271,6 +357,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
   let offset = baro?.initialOffsetM ?? 0
   const barometer = { accepted: 0, consecutiveRejections: 0, steps: 0, resets: 0 }
+  const opticalFlow = { flowAccepted: 0, rangeAccepted: 0, outsideGeometry: 0, consecutiveRejections: 0 }
   let fault: string | null = null
   let predictions = 0
   let rate: SensorVector = [0, 0, 0], headingAtUs: number | null = null, headingRejections = 0, yawResets = 0
@@ -536,6 +623,55 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     return { accepted: true as const, offsetM: offset }
   }
 
+  function flowPrediction() {
+    return predictOpticalFlow({ positionM: p, velocityMps: v, quaternionWxyz: q, gyroBiasRadS: bg }, rate, flowModel!)
+  }
+
+  function widen(rows: number[], count: number) {
+    const h = Array.from({ length: count * n }, () => 0)
+    for (let i = 0; i < count; i++) for (let k = 0; k < 15; k++) h[i * n + k] = rows[i * 15 + k]!
+    return h
+  }
+
+  function flowResult(result: InertialUpdateResult) {
+    if (result.accepted) opticalFlow.consecutiveRejections = 0
+    else if (result.reason === 'innovation-gate' || result.reason === 'outside-flow-geometry') opticalFlow.consecutiveRejections++
+    if (!result.accepted && result.reason === 'outside-flow-geometry') opticalFlow.outsideGeometry++
+    return result
+  }
+
+  /** Optical flow at the current filter epoch, rotation compensated with the bias-corrected gyro. */
+  function correctOpticalFlow(sample: InertialOpticalFlowSample): InertialUpdateResult {
+    if (!flowModel || !sample || !Array.isArray(sample.flowRadS) || sample.flowRadS.length !== 2 || !sample.flowRadS.every(x => finite(x, 50)) || !finite(sample.variance, 100) || sample.variance <= 0) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 2 }
+    }
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 2 }
+    const prediction = flowPrediction()
+    if (!prediction.valid) { updates.rejected++; return flowResult({ accepted: false, reason: 'outside-flow-geometry', nis: null, dof: 2 }) }
+    const residual = [sample.flowRadS[0] - prediction.flowRadS[0], sample.flowRadS[1] - prediction.flowRadS[1]]
+    const result = flowResult(correct(widen(prediction.flowJacobian, 2), residual, [sample.variance, 0, 0, sample.variance], inertialEkfModel.opticalFlowGate))
+    if (result.accepted) opticalFlow.flowAccepted++
+    return result
+  }
+
+  /** Rangefinder distance along body +z to the declared ground. */
+  function correctRange(sample: InertialRangeSample): InertialUpdateResult {
+    if (!flowModel || !sample || !finite(sample.rangeM, 1e3) || !finite(sample.variance, 100) || sample.variance <= 0) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 1 }
+    const prediction = flowPrediction()
+    if (!prediction.valid || sample.rangeM < flowModel.minimumRangeM || sample.rangeM > flowModel.maximumRangeM) {
+      updates.rejected++
+      return flowResult({ accepted: false, reason: 'outside-flow-geometry', nis: null, dof: 1 })
+    }
+    const result = flowResult(correct(widen(prediction.rangeJacobian, 1), [sample.rangeM - prediction.rangeM], [sample.variance], inertialEkfModel.rangeGate))
+    if (result.accepted) opticalFlow.rangeAccepted++
+    return result
+  }
+
   function state(): InertialEkfState {
     return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov], rateRadS: [...rate], headingAtUs, consecutiveHeadingRejections: headingRejections, yawResets, barometerOffsetM: baro ? offset : null }
   }
@@ -586,12 +722,13 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       consecutiveHeadingRejections: headingRejections,
       yawResets,
       barometer: baro ? { datum: baro.datum, offsetM: offset, sigmaM: sigma(BO), ...barometer } : null,
+      opticalFlow: flowModel ? { ...opticalFlow } : null,
       evidence: 'fixture-simulation' as const,
       physicalFlightEnabled: false as const,
     }
   }
 
-  return { predict, correctGnss, correctHeading, correctMagnetometer, correctBarometer, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
+  return { predict, correctGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>
