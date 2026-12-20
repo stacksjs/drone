@@ -87,8 +87,8 @@ Buddy, the copied standalone CLI and the mission workspace:
 | --- | --- | --- | --- |
 | `headwind-2mps` | -2, 0, 0 | 0 rad, north | Completed route and contact |
 | `tailwind-2mps` | 2, 0, 0 | 0 rad, north | Completed route and contact |
-| `east-crosswind-limit-2mps` | 0, 2, 0 | 0 rad, north | Blocked back-transition envelope, no hover/landing claim |
-| `west-crosswind-limit-2mps` | 0, -2, 0 | 0 rad, north | Blocked back-transition envelope, no hover/landing claim |
+| `east-crosswind-limit-2mps` | 0, 2, 0 | 0 rad, north | Blocked, north back hover never qualified, no hover/landing claim |
+| `west-crosswind-limit-2mps` | 0, -2, 0 | 0 rad, north | Blocked, north back hover never qualified, no hover/landing claim |
 | `east-crosswind-2mps` | 0, 2, 0 | -pi/2 rad, west | Completed route and contact |
 | `west-crosswind-2mps` | 0, -2, 0 | +pi/2 rad, east | Completed route and contact |
 
@@ -113,10 +113,13 @@ so a startup crosswind limit report still has `status: 'blocked'`, no confirmed 
 
 All 24 wind/phase combinations run through the actual runtime with the original time/energy
 budget and heading plans. Headwind, tailwind and the two explicit wind-facing plans complete
-for each phase. The fixed north crosswind limit cases stop at the back-transition envelope
-when wind begins in front, cruise or back. With wind beginning only at landing, those same
-fixed north plans complete through contact. Their `expectedOutcome` is therefore
-`completed-route` for landing onset, and `envelope-stop` for the earlier phases. These are
+for each phase. The fixed north crosswind limit cases return rotor-borne with bounded tilt
+when wind begins in front, cruise or back, but the tail turns the nose off north and the hover
+heading is never qualified, so the back request expires as `vtol-transition-outcome-uncertain`.
+With wind beginning only at landing, those same fixed north plans complete through contact.
+Their `expectedOutcome` is therefore `completed-route` for landing onset, and `heading-limit`
+for the earlier phases. Before issue #128 these cases tipped past the back-transition envelope
+guard instead; see the calm-air diagonal back hover finding below. These are
 distinct modeled cases, not a general wind or landing guarantee. The original startup limit
 cases keep their blocked result. Every selected phase also binds the actual final heading.
 
@@ -204,46 +207,58 @@ cell; it is not interpolated between cells or extended beyond them.
   timeout or an uncertain transition outcome. `onset-unreached` means the selected phase never
   began, so no wind was ever applied. Every stop has neutral outputs and no contact claim.
 
-All 240 cells were recorded with the `aerodynamicsModel` named in the JSON: 176 completed the
-route, 42 stopped at an envelope guard, 16 stopped for another declared fault and 6 never reached
-their onset. Every 1 m/s cell with the north plan, and every 2 m/s cell with the wind-facing plan
-except calm-landing onsets at 135 and 225 degrees, completed. Rows not shown completed for every
-onset.
+All 240 cells were recorded with the `aerodynamicsModel` named in the JSON: 196 completed the
+route, 4 stopped at an envelope guard and 40 stopped for another declared fault. Every 1 and 2 m/s
+cell with the wind-facing plan, every 1 m/s cell with the north plan, and every landing-onset cell
+completed. Rows not shown completed for every onset.
 
 | North back hover | Startup | Front | Cruise | Back | Landing |
 | --- | --- | --- | --- | --- | --- |
-| 2 m/s toward 90° | envelope stop | envelope stop | envelope stop | envelope stop | complete |
-| 2 m/s toward 135° | complete | complete | complete | envelope stop | complete |
-| 2 m/s toward 225° | complete | complete | complete | envelope stop | complete |
-| 2 m/s toward 270° | envelope stop | envelope stop | envelope stop | envelope stop | complete |
+| 2 m/s toward 90° | back hover unqualified | back hover unqualified | back hover unqualified | back hover unqualified | complete |
+| 2 m/s toward 270° | back hover unqualified | back hover unqualified | back hover unqualified | back hover unqualified | complete |
 | 3 m/s toward 0° | cruise timeout | cruise timeout | cruise timeout | complete | complete |
-| 3 m/s toward 45° | envelope stop | envelope stop | envelope stop | envelope stop | envelope stop |
-| 3 m/s toward 90° | transition uncertain | transition uncertain | envelope stop | envelope stop | envelope stop |
-| 3 m/s toward 135° | envelope stop | transition uncertain | envelope stop | envelope stop | complete |
-| 3 m/s toward 225° | envelope stop | transition uncertain | envelope stop | envelope stop | complete |
-| 3 m/s toward 270° | transition uncertain | transition uncertain | envelope stop | envelope stop | envelope stop |
-| 3 m/s toward 315° | envelope stop | envelope stop | envelope stop | envelope stop | envelope stop |
+| 3 m/s toward 45° | envelope stop | back hover unqualified | back hover unqualified | back hover unqualified | complete |
+| 3 m/s toward 90° | front uncertain | front uncertain | back hover unqualified | back hover unqualified | complete |
+| 3 m/s toward 135° | back hover unqualified | back hover unqualified | back hover unqualified | back hover unqualified | complete |
+| 3 m/s toward 225° | back hover unqualified | back hover unqualified | back hover unqualified | back hover unqualified | complete |
+| 3 m/s toward 270° | front uncertain | front uncertain | back hover unqualified | back hover unqualified | complete |
+| 3 m/s toward 315° | envelope stop | back hover unqualified | back hover unqualified | back hover unqualified | complete |
 
 | Wind-facing back hover | Startup | Front | Cruise | Back | Landing |
 | --- | --- | --- | --- | --- | --- |
-| 1 m/s toward 135° | envelope stop | envelope stop | envelope stop | envelope stop | not reached (calm stop) |
-| 1 m/s toward 225° | envelope stop | envelope stop | envelope stop | envelope stop | not reached (calm stop) |
-| 2 m/s toward 135° | complete | complete | complete | complete | not reached (calm stop) |
-| 2 m/s toward 225° | complete | complete | complete | complete | not reached (calm stop) |
 | 3 m/s toward 0° | cruise timeout | cruise timeout | cruise timeout | complete | complete |
 | 3 m/s toward 45° | envelope stop | complete | complete | complete | complete |
-| 3 m/s toward 90° | transition uncertain | transition uncertain | complete | complete | complete |
-| 3 m/s toward 135° | complete | complete | complete | complete | not reached (calm stop) |
-| 3 m/s toward 225° | complete | complete | complete | complete | not reached (calm stop) |
-| 3 m/s toward 270° | transition uncertain | transition uncertain | complete | complete | complete |
+| 3 m/s toward 90° | front uncertain | front uncertain | complete | complete | complete |
+| 3 m/s toward 270° | front uncertain | front uncertain | complete | complete | complete |
 | 3 m/s toward 315° | envelope stop | complete | complete | complete | complete |
 
-The six `not reached (calm stop)` cells are a calm-air finding. A wind-facing plan for wind toward
-135 or 225 degrees declares a back-hover heading of -45 or +45 degrees. With landing onset no wind
-is ever applied, and that route stops at the back-transition envelope at 42,880 ms. The same
-headings complete in 2 and 3 m/s wind from the start, and the 0, 90, 180 and 270 degree plans
-complete in calm air. The cause is not yet diagnosed; changing the plan, heading or guard to hide
-it is not acceptable. The original fixed north named cases keep their envelope stops.
+`back hover unqualified` means the vehicle returned rotor-borne and held its tilt, but the tail
+turned the nose off the requested heading in crosswind, so the hover was never confirmed and the
+back request expired as `vtol-transition-outcome-uncertain`. `front uncertain` is the same fault
+on the front transition. Neither claims a hover, contact or landing.
+
+#### Calm-air diagonal back hover (issue #128)
+
+The first recording of this grid stopped six calm-air wind-facing cells at the back-transition
+envelope at 42,880 ms: a plan with a back hover heading of -45 or +45 degrees, which a calm
+heading sweep extended to -60 degrees. The cause was established from the recorded truth
+attitude. During the 3 m/s rotor-borne return the vertical tail weathercocks the nose toward the
+direction of travel, faster than the rotors and rudder can hold the requested heading. At -45
+degrees, yaw settled near -2.6 rad, a 1.8 rad error. The attitude loop fed the full error
+quaternion to the rate loop, and with a yaw error psi that rotates the roll and pitch correction
+by psi / 2 and scales it by cos(psi / 2). At 1.8 rad the tilt correction was turned 52 degrees,
+the position loop went unstable, and roll and pitch passed the 0.5 rad guard.
+
+Rotary flight now splits the error into a tilt part followed by a yaw part (q_e = q_tilt q_yaw)
+and commands the tilt without yaw coupling, the reduced-attitude priority described by
+Brescianini and D'Andrea, [Tilt-Prioritized Quadrocopter Attitude Control](https://doi.org/10.1109/TCST.2018.2873224).
+Wing-borne phases keep the full error. The yaw drift is still present, but the vehicle holds tilt
+and reaches the hover point, where the nose recovers. Every calm back heading from -165 to 180
+degrees in 15 degree steps now completes, and `tests/unit/vtol-back-heading.test.ts` keeps -45 and
++45 degrees with a yaw error above 1 rad and tilt below 0.45 rad. The same change turned the fixed
+north crosswind envelope stops into `back hover unqualified` and let the bounded capture planner
+predict and confirm wind-facing crosswind captures; no completed cell changed. The guard, plans,
+gains and deadlines are unchanged.
 
 ```sh
 bun scripts/qualify-vtol-wind-envelope.ts /tmp/vtol-wind-envelope.json --chunk 30
@@ -573,8 +588,8 @@ start it on the next 4 ms integration step after actual mission entry.
 | `planned-tailwind-2mps` | Completed route | Completed route |
 | `planned-east-crosswind-limit-2mps` | Capture planning limit | Completed route |
 | `planned-west-crosswind-limit-2mps` | Capture planning limit | Completed route |
-| `planned-east-crosswind-2mps` | Capture planning limit, -pi/2 hover | Planning limit before onset |
-| `planned-west-crosswind-2mps` | Capture planning limit, +pi/2 hover | Planning limit before onset |
+| `planned-east-crosswind-2mps` | Completed route, -pi/2 hover | Completed route |
+| `planned-west-crosswind-2mps` | Completed route, +pi/2 hover | Completed route |
 
 ```sh
 ./buddy vtol:simulate --scenario planned-tailwind-2mps --phase back
@@ -583,10 +598,12 @@ drone vtol:simulate --scenario planned-east-crosswind-limit-2mps --phase landing
 
 The wind-facing headings are -pi/2 for eastward wind and +pi/2 for westward wind, as
 in the original explicit plans. A matched `planning-limit` stops without hover confirmation
-or contact. For the wind-facing landing-onset selections, the calm approach itself reaches
-a planning limit before landing. `planning-limit-before-onset` retains zero applied wind
-steps, no exposure match and `demonstrationMatched: false`; the CLI exits 1. It cannot
-qualify a wind case that never occurred. A requested phase that is not reached during
+or contact. Since the rotary attitude loop commands tilt without yaw coupling (issue #128), the
+bounded forecast predicts the wind-facing captures and all seven of its declared forecast
+scenarios confirm before the request deadline; the actual runs then confirm the back hover and
+land. Before that change these were planning limits, and the calm approach of the wind-facing
+landing-onset selections reached a limit before any wind was applied. A requested phase that is
+not reached during
 a short run likewise remains unqualified. Headwind and tailwind beginning at back entry
 are observed before the first qualified forecast; a separate actual post-admission wind
 change regression verifies forecast invalidation.
@@ -644,10 +661,10 @@ separate captured mode observations and contact interlocks. The existing mission
 the recorded policy inputs; it does not reconstruct private forecast physics from a mission
 trace alone.
 
-The current development campaign completes calm, 2 m/s headwind and 2 m/s tailwind plans.
-The wind-facing crosswind plans and the 390 m anchor remain planning limits under the larger
-conservative uncertainty samples. Fixed north-facing crosswinds and alternate unsupported
-headings also remain limits. An actual wind change after admission invalidates the plan.
+The current development campaign completes calm, 2 m/s headwind, 2 m/s tailwind and 2 m/s
+wind-facing crosswind plans, and the calm 300 m east-facing anchor. The 390 m anchor and the
+calm 350 m south-facing anchor remain planning limits under the larger conservative uncertainty
+samples. Fixed north-facing crosswinds also remain limits. An actual wind change after admission invalidates the plan.
 The original published transition wind cases remain separate cases with their original
 outcomes. A declared nearby recovery landing site is checked separately from a distant site
 whose finite landing budget expires. No timeout is extended to turn that failure into a pass.
@@ -668,9 +685,9 @@ table retains changes and confirmations. The last mode observation includes its 
 it does not assert a continuously measured current phase.
 
 Task playback shows each requested VTOL heading in radians from north. Wind playback shows
-the declared vector/onset, the actual world exposure check and the expected completed route, envelope stop or bounded planning limit. The explicit wind-facing plans also show their back heading and recorded-plan
+the declared vector/onset, the actual world exposure check and the expected completed route, back hover heading limit or bounded planning limit. The explicit wind-facing plans also show their back heading and recorded-plan
 binding. The wind is a fixture input, not a measured wind estimate. With startup, front, cruise
-or back onset, fixed-heading crosswind limit recordings remain blocked and show the unsupported-envelope
+or back onset, fixed-heading crosswind limit recordings remain blocked and show the heading-limit
 disclosure. Landing-only onset completes through contact and displays the recorded phase binding
 and completed-route expectation.
 
