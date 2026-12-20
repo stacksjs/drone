@@ -65,6 +65,30 @@ native abort and an approach or descent violation does too. Its 1 m fixture excl
 the small synthetic site and is not a disturbance distance for any species. No real sightings,
 detector, species distances or permits have exercised the guard.
 
+## Physical sample custody
+
+`environment/custody.ts` keeps a signed custody log for a physical sample taken during a run.
+
+- **Binding:** the first event, `collected`, carries the sampling observation's hash, its digital
+  custody link, the calibration hash, the estimated position and a position sigma.
+  `custodyCollection` builds it from a run and refuses a link that belongs to another observation.
+- **Signing:** every event is hash-chained to the one before it and signed with Ed25519 by the key
+  of whoever acts. The verifier takes keys from a declared registry with a role and a validity
+  window each. Collection and sealing belong to the vehicle or a field operator, and opening to the
+  laboratory.
+- **Handoffs:** the holder signs `transferred`, naming the receiver. Only that key may sign the next
+  event, `received`, which records the seal it found. Nothing else can happen while a sample is in
+  transit.
+- **Invalid log:** a changed field, a forged or unknown key, a key used outside its window, a
+  dropped or reordered event, the wrong role or a non-holder acting makes the whole log invalid,
+  with the index of the first bad event.
+- **Ineligible sample:** a seal that doesn't match, a missing seal, a transfer before sealing or an
+  opening past the declared holding time leaves the log valid but the sample ineligible for
+  analysis.
+
+The keys and signatures are software only. They show the chain can be checked, not that a real
+person held a real key or that a real container was sealed.
+
 ## Completed dataset
 
 A successful publication contains exactly five private files:
@@ -83,4 +107,4 @@ The unchanged completed-directory publisher uses exclusive files, private modes,
 
 Two fresh nominal exports were byte identical on the same actual Bun version/revision. Cross-version reproduction needs separate evidence. Native mission replay, independent calibration/field/position tests, real source CLI behavior and output-failure handling are covered by the source qualification. Compiled executable and integration CI qualification are separate gates.
 
-Issue #27 remains open. Measured sensors/calibration/clock/heading, physical sample custody, real sightings, species distances and permits, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
+Issue #27 remains open. Measured sensors/calibration/clock/heading, custody with real keys, containers and seals, real sightings, species distances and permits, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
