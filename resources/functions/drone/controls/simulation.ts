@@ -29,7 +29,8 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
     const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: 'initialization-only' })
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north' })
+    const rateGainScale = cargo ? undefined : (options as MultirotorSimulationOptions).rateGainScale
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
@@ -108,7 +109,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay,
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -134,6 +135,8 @@ interface MultirotorSimulationOptions {
   physicsStepMs?: 2 | 4
   authorityScenario?: AuthorityScenario
   cargoLoadCase?: CargoLoadCase
+  /** Declared rate PID gain scale for margin sweeps, 0.25..10. Omitted means the recorded tuning. */
+  rateGainScale?: number
 }
 
 /** Only an actual own data member opts into the fixed cargo fixture. */
