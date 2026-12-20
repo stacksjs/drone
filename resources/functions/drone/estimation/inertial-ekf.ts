@@ -19,6 +19,12 @@ export const inertialEkfModel = {
   /** chi-square 99.9% quantiles for the full-innovation gates. */
   gnssGate: 22.458,
   headingGate: 10.828,
+  /** A heading source older than this no longer counts as observed heading. */
+  headingMaximumAgeUs: 1_000_000,
+  /** Reject a magnetometer sample whose field norm or inclination departs from the reference. */
+  magneticNormTolerance: 0.15,
+  magneticInclinationToleranceRad: 0.17,
+  minimumHorizontalFieldGauss: 0.05,
 } as const
 
 export interface InertialEkfNoise {
@@ -44,9 +50,22 @@ export interface InertialEkfInitial {
 }
 
 export interface InertialImuSample { atUs: number, angularRateRadS: SensorVector, specificForceMps2: SensorVector }
-export interface InertialGnssSample { positionM: SensorVector, velocityMps: SensorVector, positionVariance: SensorVector, velocityVariance: SensorVector }
+export interface InertialGnssSample {
+  positionM: SensorVector
+  velocityMps: SensorVector
+  positionVariance: SensorVector
+  velocityVariance: SensorVector
+  /** Antenna phase centre in BODY_FRD metres from the IMU. Omitted means a declared zero lever arm. */
+  antennaBodyM?: SensorVector
+}
 /** Absolute heading from a declared calibrated source; yaw of the ZYX body-to-NED rotation. */
 export interface InertialHeadingSample { yawRad: number, variance: number }
+/**
+ * Calibrated (hard and soft iron corrected) BODY_FRD magnetometer sample with the expected local
+ * field in NED, for example from a declared World Magnetic Model evaluation. Declination is the
+ * reference field's own east angle.
+ */
+export interface InertialMagnetometerSample { fieldBodyGauss: SensorVector, sigmaGauss: number, referenceNedGauss: SensorVector }
 
 export interface InertialEkfState {
   atUs: number
@@ -57,11 +76,17 @@ export interface InertialEkfState {
   accelBiasMps2: SensorVector
   /** Row-major 15 x 15 error-state covariance. */
   covariance: number[]
+  /** Last measured body rate, for lever-arm velocity. */
+  rateRadS: SensorVector
+  /** Filter epoch of the last fused heading, or null. */
+  headingAtUs: number | null
+  consecutiveHeadingRejections: number
+  yawResets: number
 }
 
 export type InertialUpdateResult =
   | { accepted: true, nis: number, dof: number }
-  | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite', nis: number | null, dof: number }
+  | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite' | 'magnetic-disturbance', nis: number | null, dof: number }
 
 const n = inertialEkfModel.states
 const P = 0, V = 3, TH = 6, BG = 9, BA = 12
@@ -215,6 +240,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
   let fault: string | null = null
   let predictions = 0
+  let rate: SensorVector = [0, 0, 0], headingAtUs: number | null = null, headingRejections = 0, yawResets = 0
   const updates = { gnss: 0, heading: 0, rejected: 0 }
 
   function fail(reason: string) {
@@ -305,23 +331,40 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     symmetrize(cov, n)
     if (!cov.every(Number.isFinite)) fail('covariance-not-finite')
     atUs = sample.atUs
+    rate = [...sample.angularRateRadS]
     predictions++
     return fault ? { accepted: false, reason: fault } : { accepted: true }
   }
 
-  /** Position and velocity at the current filter epoch; the antenna lever arm is zero. */
+  /** Antenna position and velocity at the current filter epoch, including the declared lever arm. */
   function correctGnss(sample: InertialGnssSample): InertialUpdateResult {
-    if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)) {
+    if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)
+      || (sample.antennaBodyM !== undefined && !vec3(sample.antennaBodyM, 10))) {
       updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 6 }
     }
+    const lever: SensorVector = sample.antennaBodyM ? [...sample.antennaBodyM] : [0, 0, 0]
+    const r = quaternionMatrix(q)
+    const omega = sub(rate, bg)
+    const swept: SensorVector = [omega[1] * lever[2] - omega[2] * lever[1], omega[2] * lever[0] - omega[0] * lever[2], omega[0] * lever[1] - omega[1] * lever[0]]
     const h = Array.from({ length: 6 * n }, () => 0)
     for (let i = 0; i < 6; i++) h[i * n + i] = 1
-    const residual = [...sub(sample.positionM, p), ...sub(sample.velocityMps, v)]
-    const r = Array.from({ length: 36 }, () => 0)
+    // p_ant = p + R l and v_ant = v + R (w x l); the local attitude error enters through R (I + [dtheta]x).
+    const block = (row: number, column: number, values: number[]) => {
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) h[(row + i) * n + column + j] = values[i * 3 + j]!
+    }
+    block(0, TH, multiply(r, skew(lever), 3, 3, 3).map(x => -x))
+    block(3, TH, multiply(r, skew(swept), 3, 3, 3).map(x => -x))
+    block(3, BG, multiply(r, skew(lever), 3, 3, 3))
+    const antennaPosition = rotateBodyToNed(q, lever), antennaVelocity = rotateBodyToNed(q, swept)
+    const residual = [
+      ...sub(sample.positionM, [p[0] + antennaPosition[0], p[1] + antennaPosition[1], p[2] + antennaPosition[2]]),
+      ...sub(sample.velocityMps, [v[0] + antennaVelocity[0], v[1] + antennaVelocity[1], v[2] + antennaVelocity[2]]),
+    ]
+    const noise = Array.from({ length: 36 }, () => 0)
     const variances = [...sample.positionVariance, ...sample.velocityVariance]
-    variances.forEach((value, i) => { r[i * 6 + i] = value })
-    const result = correct(h, residual, r, inertialEkfModel.gnssGate)
+    variances.forEach((value, i) => { noise[i * 6 + i] = value })
+    const result = correct(h, residual, noise, inertialEkfModel.gnssGate)
     if (result.accepted) updates.gnss++
     return result
   }
@@ -345,23 +388,91 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const yaw = Math.atan2(r10, r00)
     const residual = Math.atan2(Math.sin(sample.yawRad - yaw), Math.cos(sample.yawRad - yaw))
     const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate)
-    if (result.accepted) updates.heading++
+    if (result.accepted) { updates.heading++; headingAtUs = atUs; headingRejections = 0 }
+    else if (result.reason === 'innovation-gate') headingRejections++
     return result
   }
 
+  /** Tilt-compensated magnetic heading. Only yaw is corrected, so a disturbed field cannot tilt the estimate. */
+  function correctMagnetometer(sample: InertialMagnetometerSample): InertialUpdateResult {
+    if (!sample || !vec3(sample.fieldBodyGauss, 100) || !vec3(sample.referenceNedGauss, 100) || !finite(sample.sigmaGauss, 100) || sample.sigmaGauss <= 0) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    const reference = sample.referenceNedGauss, horizontal = Math.hypot(reference[0], reference[1])
+    if (horizontal < inertialEkfModel.minimumHorizontalFieldGauss) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    const measured = rotateBodyToNed(q, sample.fieldBodyGauss)
+    const norm = Math.hypot(...measured), expected = Math.hypot(...reference)
+    const inclination = Math.atan2(measured[2], Math.hypot(measured[0], measured[1]))
+    const expectedInclination = Math.atan2(reference[2], horizontal)
+    if (Math.abs(norm - expected) > inertialEkfModel.magneticNormTolerance * expected
+      || Math.abs(inclination - expectedInclination) > inertialEkfModel.magneticInclinationToleranceRad) {
+      updates.rejected++
+      return { accepted: false, reason: 'magnetic-disturbance', nis: null, dof: 1 }
+    }
+    // Remove the estimated yaw to obtain the level-frame field, then compare with the declination.
+    const yaw = quaternionEuler(q)[2]
+    const levelX = Math.cos(yaw) * measured[0] + Math.sin(yaw) * measured[1]
+    const levelY = -Math.sin(yaw) * measured[0] + Math.cos(yaw) * measured[1]
+    const declination = Math.atan2(reference[1], reference[0])
+    const yawRad = declination - Math.atan2(levelY, levelX)
+    // Field noise across the horizontal component plus tilt error coupled through the inclination.
+    const tiltVariance = Math.max(cov[TH * n + TH]!, cov[(TH + 1) * n + TH + 1]!)
+    const variance = (sample.sigmaGauss / horizontal) ** 2 + Math.tan(expectedInclination) ** 2 * tiltVariance
+    return correctHeading({ yawRad: Math.atan2(Math.sin(yawRad), Math.cos(yawRad)), variance })
+  }
+
+  /**
+   * Explicit yaw reset to a declared heading, e.g. after consistent heading rejections. Rotates the
+   * estimate about NED down, keeps tilt, replaces yaw variance and drops yaw cross-covariance.
+   */
+  function resetYaw(sample: InertialHeadingSample) {
+    if (fault) return { accepted: false as const, reason: 'filter-invalid' as const }
+    if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 10) || sample.variance <= 0) return { accepted: false as const, reason: 'invalid-input' as const }
+    const before = quaternionEuler(q)[2]
+    const delta = Math.atan2(Math.sin(sample.yawRad - before), Math.cos(sample.yawRad - before))
+    const oldR = quaternionMatrix(q)
+    q = normalizeQuaternion(multiplyQuaternion([Math.cos(delta / 2), 0, 0, Math.sin(delta / 2)], q))
+    const newR = quaternionMatrix(q)
+    const rz = [Math.cos(delta), -Math.sin(delta), 0, Math.sin(delta), Math.cos(delta), 0, 0, 0, 1]
+    // Local to global attitude error with the old rotation, rotate with the estimate, then back.
+    const toGlobal = identity(n), fromGlobal = identity(n)
+    setBlock(toGlobal, TH, TH, multiply(rz, oldR, 3, 3, 3))
+    setBlock(fromGlobal, TH, TH, transpose(newR, 3, 3))
+    let global = multiply(multiply(toGlobal, cov, n, n, n), transpose(toGlobal, n, n), n, n, n)
+    const yawIndex = TH + 2
+    for (let i = 0; i < n; i++) { global[yawIndex * n + i] = 0; global[i * n + yawIndex] = 0 }
+    global[yawIndex * n + yawIndex] = sample.variance
+    global = multiply(multiply(fromGlobal, global, n, n, n), transpose(fromGlobal, n, n), n, n, n)
+    symmetrize(global, n)
+    if (!cholesky(global, n)) { fail('covariance-not-positive-definite'); return { accepted: false as const, reason: 'filter-invalid' as const } }
+    cov = global
+    yawResets++
+    headingRejections = 0
+    headingAtUs = atUs
+    return { accepted: true as const, previousYawRad: before, deltaRad: delta }
+  }
+
   function state(): InertialEkfState {
-    return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov] }
+    return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov], rateRadS: [...rate], headingAtUs, consecutiveHeadingRejections: headingRejections, yawResets }
   }
 
   /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
   function restore(saved: InertialEkfState) {
     if (!saved || !Number.isSafeInteger(saved.atUs) || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
-      || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x)) || !cholesky(saved.covariance, n)) {
+      || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x)) || !cholesky(saved.covariance, n)
+      || !vec3(saved.rateRadS, 35) || (saved.headingAtUs !== null && !Number.isSafeInteger(saved.headingAtUs))
+      || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0) {
       throw new TypeError('Invalid inertial EKF state')
     }
     atUs = saved.atUs
     p = [...saved.positionM]; v = [...saved.velocityMps]; q = normalizeQuaternion([...saved.quaternionWxyz] as Quaternion)
     bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov = [...saved.covariance]
+    rate = [...saved.rateRadS]; headingAtUs = saved.headingAtUs
+    headingRejections = saved.consecutiveHeadingRejections; yawResets = saved.yawResets
     fault = null
   }
 
@@ -387,14 +498,17 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       },
       predictions,
       updates: { ...updates },
-      /** A declared heading source was fused. GNSS-only yaw remains motion-dependent. */
-      headingObserved: updates.heading > 0,
+      /** A declared heading source was fused recently. GNSS-only yaw remains motion-dependent. */
+      headingObserved: headingAtUs !== null && atUs - headingAtUs <= inertialEkfModel.headingMaximumAgeUs,
+      headingAgeUs: headingAtUs === null ? null : atUs - headingAtUs,
+      consecutiveHeadingRejections: headingRejections,
+      yawResets,
       evidence: 'fixture-simulation' as const,
       physicalFlightEnabled: false as const,
     }
   }
 
-  return { predict, correctGnss, correctHeading, state, restore, snapshot }
+  return { predict, correctGnss, correctHeading, correctMagnetometer, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>

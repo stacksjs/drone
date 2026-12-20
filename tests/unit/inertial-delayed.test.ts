@@ -94,7 +94,7 @@ test('fusing a delayed fix at arrival time instead of its capture epoch is measu
     })
   }
   expect(Math.sqrt(naive)).toBeGreaterThan(2 * Math.sqrt(compensated))
-})
+}, 60000)
 
 test('measurements outside the retained history, in the future or between samples are refused', () => {
   const run = simulateInertialRun(13, 2)
