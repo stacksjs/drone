@@ -3,10 +3,12 @@ import type { VehiclePlant, VehiclePlantState } from '../types'
 export const groundModel = Object.freeze({ massKg: 25, yawInertiaKgM2: 3, wheelInertiaKgM2: 0.08, radiusM: 0.15, trackM: 0.6, motorTorqueNm: 3, brakeTorqueNm: 4, grip: 0.65, contactStiffnessNsM: 160, lateralStiffnessNsM: 320, rollingDragNsM: 4, yawDragNms: 1.5, wheelDragNms: 0.05, encoderCountsPerRev: 4096, bodyRadiusM: 0.5 })
 const clip = (n: number, max: number) => Math.max(-max, Math.min(max, n))
 /** Dynamic differential drive: wheel angular inertia, slip forces and planar rigid body. Wheel torque neutral is unpowered; the separate spring-brake neutral engages. */
-export function createGroundPlant(options: { friction?: number } = {}): VehiclePlant {
-  const mu = options.friction ?? groundModel.grip
+/** `startM` places the hull at a north-east point, still facing simulation north, for chained missions. */
+export function createGroundPlant(options: { friction?: number, startM?: [number, number] } = {}): VehiclePlant {
+  const mu = options.friction ?? groundModel.grip, start = options.startM ?? [0, 0]
   if (!Number.isFinite(mu) || mu < 0.01 || mu > 1) throw new RangeError('Invalid modeled wheel friction')
-  let n = 0, e = 0, yaw = 0, speed = 0, lateral = 0, rate = 0, left = 0, right = 0, leftAngle = 0, rightAngle = 0, mower = 0
+  if (!Array.isArray(start) || start.length !== 2 || !start.every(n => Number.isFinite(n) && Math.abs(n) <= 500)) throw new RangeError('Invalid ground start position')
+  let n = start[0], e = start[1], yaw = 0, speed = 0, lateral = 0, rate = 0, left = 0, right = 0, leftAngle = 0, rightAngle = 0, mower = 0
   let state: VehiclePlantState
   function update(an = 0, ae = 0) {
     state = { positionM: [n, e, 0], velocityMps: [speed * Math.cos(yaw) - lateral * Math.sin(yaw), speed * Math.sin(yaw) + lateral * Math.cos(yaw), 0], accelerationMps2: [an, ae, 0], angularRateRadS: [0, 0, rate], quaternionWxyz: [Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], onSurface: true, details: { leftWheelRadS: left, rightWheelRadS: right, leftAngleRad: leftAngle, rightAngleRad: rightAngle, speedMps: speed, lateralMps: lateral, yawRad: yaw, mowerEnabled: mower > 0, friction: mu } }

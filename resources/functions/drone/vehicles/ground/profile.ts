@@ -31,7 +31,7 @@ export function groundMission(mode: 'mowing' | 'logistics' = 'mowing'): VehicleM
 export const groundChassis = ['differential', 'ackermann'] as const
 export type GroundChassis = typeof groundChassis[number]
 
-export function createGroundSession(scenario: GroundScenario = 'nominal', chassis: GroundChassis = 'differential', plan: VehicleMissionPlan = groundMission(scenario === 'logistics' ? 'logistics' : 'mowing')): VehicleSession {
+export function createGroundSession(scenario: GroundScenario = 'nominal', chassis: GroundChassis = 'differential', plan: VehicleMissionPlan = groundMission(scenario === 'logistics' ? 'logistics' : 'mowing'), startM?: [number, number]): VehicleSession {
   if (!groundScenarios.includes(scenario)) throw new RangeError('Unknown ground scenario')
   if (!groundChassis.includes(chassis)) throw new RangeError('Unknown ground chassis')
   const ackermann = chassis === 'ackermann', odometryChassis = ackermann ? ackermannOdometryChassis : differentialOdometryChassis, bodyRadiusM = ackermann ? ackermannModel.bodyRadiusM : groundModel.bodyRadiusM
@@ -68,7 +68,7 @@ export function createGroundSession(scenario: GroundScenario = 'nominal', chassi
     }
   }
   return {
-    createPlant: () => ackermann ? createAckermannPlant({ friction: scenario === 'low-traction' ? 0.015 : ackermannModel.grip }) : createGroundPlant({ friction: scenario === 'low-traction' ? 0.015 : groundModel.grip }),
+    createPlant: () => ackermann ? createAckermannPlant({ friction: scenario === 'low-traction' ? 0.015 : ackermannModel.grip }) : createGroundPlant({ friction: scenario === 'low-traction' ? 0.015 : groundModel.grip, ...(startM ? { startM } : {}) }),
     createPayload: payloadPort,
     createController() {
       const odometry = createGroundOdometry(odometryChassis), steering = ackermann ? createAckermannSteering() : null
@@ -116,18 +116,22 @@ export function createGroundSession(scenario: GroundScenario = 'nominal', chassi
   }
 }
 
-/** `mission` replaces the retained mowing plan, for the differential chassis only; its fence becomes the authority fence. */
-export function createGroundProfile(scenario: string = 'nominal', options: { chassis?: GroundChassis, mission?: VehicleMissionPlan } = {}): VehicleProfile {
+/**
+ * `mission` replaces the retained mowing plan, for the differential chassis only; its fence becomes the
+ * authority fence. `startM` starts the hull at the previous mission's stop, facing simulation north.
+ */
+export function createGroundProfile(scenario: string = 'nominal', options: { chassis?: GroundChassis, mission?: VehicleMissionPlan, startM?: [number, number] } = {}): VehicleProfile {
   if (!groundScenarios.includes(scenario as GroundScenario)) throw new RangeError('Unknown ground scenario')
   const chassis = options.chassis ?? 'differential'
   if (!groundChassis.includes(chassis)) throw new RangeError('Unknown ground chassis')
+  if (options.startM !== undefined && (options.mission === undefined || !Array.isArray(options.startM) || options.startM.length !== 2 || !options.startM.every(Number.isFinite) || Math.hypot(...options.startM) > options.mission.fence.radiusM)) throw new RangeError('A ground start position needs a replacement mission and must lie inside its fence')
   if (options.mission !== undefined && (chassis !== 'differential' || scenario === 'logistics' || options.mission.vehicle !== 'ground')) throw new RangeError('A replacement ground mission needs the differential chassis and a mowing scenario')
   const base = groundMission(scenario === 'logistics' ? 'logistics' : 'mowing'), mission = options.mission ? structuredClone(options.mission) : chassis === 'ackermann' && scenario !== 'logistics' ? ackermannMowingMission(base) : base
   return {
     scenario, vehicle: 'ground', name: chassis === 'ackermann' ? 'Owned Ackermann ground vehicle' : 'Owned differential ground vehicle', evidence: 'modeled-vehicle-profile', physicalFlightEnabled: false,
     actuators: [...(chassis === 'ackermann' ? [{ name: 'drive-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }, { name: 'steering', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }] : [{ name: 'left-wheel-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }, { name: 'right-wheel-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }]), { name: 'mower-enable', unit: 'normalized', min: 0, max: 1, neutral: 0 }, { name: 'spring-brake', unit: 'normalized', min: 0, max: 1, neutral: 1 }],
     authorityFence: options.mission ? { ...mission.fence } : { radiusM: 12, minDownM: -0.3, maxDownM: 0.3 }, mission, scenarios: groundScenarios,
-    createSession: () => createGroundSession(scenario as GroundScenario, chassis, mission),
+    createSession: () => createGroundSession(scenario as GroundScenario, chassis, mission, options.startM ? [options.startM[0], options.startM[1]] : undefined),
     faults(name, atMs) { return atMs < 4000 ? {} : { dropPosition: name === 'localization-loss', dropVehicleSensor: name === 'sensor-loss', hostLost: name === 'host-loss', rcOverride: name === 'manual' } },
   }
 }
