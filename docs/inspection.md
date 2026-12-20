@@ -48,6 +48,53 @@ synthetic range and image observations. It never supplies capture metadata or mi
 `minimumObservedSeparationM` is a separate simulation truth diagnostic: normal body-to-face distance
 after body radius. It is not the policy range or a physical clearance measurement.
 
+## Power-line span planning
+
+`planPowerLineInspection(config)` in `inspection/power-line.ts` plans a stand-off pass along one
+overhead line span and checks its clearances. It is a planning model only: it is not wired to the
+mission engine, simulator or capture pipeline that run the bridge face.
+
+- **Span:** two towers in LOCAL_NED, modelled as vertical cylinders, and up to eight conductors. Each
+  conductor has a lateral offset, an attachment height, a diameter and a weight per metre, and all
+  share one horizontal tension.
+- **Conductors:** each hangs as a catenary through its two attachments, so spans between towers on
+  uneven ground are handled.
+- **Wind:** a steady perpendicular wind swings each conductor rigidly about its chord. The swing
+  angle has a tangent of `0.5 rho V^2 Cd D` over the weight per metre, and the conductor may sit
+  anywhere within that angle either way, since gusts reverse.
+- **Route:** stations at declared fractions along the span sit at the stand-off beside the outermost
+  conductor on the chosen side, following its sag. The route climbs from launch, flies the stations
+  in order and returns.
+- **Clearance:** every straight leg, including launch and return, is checked against every
+  conductor's swing envelope and both towers. The conductor clearance needed is the operator's
+  declared minimum approach distance plus body radius, position bound, reaction distance and
+  braking distance. The towers use a separate declared separation.
+- **Image detail:** the ground sampling distance (GSD) at each station is the range to the nearest
+  conductor divided by the focal length in pixels.
+
+`powerLineStandOffWindow(config)` searches for the least stand-off that keeps every clearance and
+the most that still meets the GSD limit. For the illustrative 250 m span in
+`tests/fixtures/inspection/power-line.ts` (4.7 m sag, a 7.5 m clearance, 4000 px and a 3 mm GSD limit):
+
+| Wind | Swing | Stand-off window |
+| --- | --- | --- |
+| Still | 0 deg | 7.50 to 12.00 m |
+| 10 m/s | 6.5 deg | 8.04 to 12.00 m |
+| 20 m/s | 24.6 deg | 9.44 to 12.00 m |
+
+A 2 mm GSD limit would allow only 8 m, so at 20 m/s no stand-off satisfies both and the planner says
+so. A test checks the reported clearance against a brute-force search over the swung conductor to
+within 3 cm.
+
+The model leaves out several things:
+
+- **Line state:** thermal elongation, ice, creep and insulator swing.
+- **Wind:** dynamic galloping, and any wind not perpendicular to the span.
+- **Structure:** cross-arms, insulators and guy wires.
+- **Rules and procedures:** the minimum approach distance is operator-declared for the voltage; no
+  regulatory table is applied, and nothing here authorises live-line work.
+- **Inputs:** every number is declared, not surveyed.
+
 ## Captures and image quality
 
 A settled station loiter can issue one shutter command. Its session, sequence, estimator reference
