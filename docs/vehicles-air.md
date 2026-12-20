@@ -67,10 +67,61 @@ A 6 m/s tailwind ramped in over 8 s during the survey shows the underspeed prote
 
 A sudden 4 m/s tailwind step still drops airspeed below the minimum before either controller can act,
 because the model applies wind instantly. These are declared constants on a fictional airframe. There
-is no identified drag polar, propulsion map or soaring model, and nothing here is flight evidence.
+is no identified drag polar or propulsion map, and nothing here is flight evidence.
+
+## Thermal soaring
+
+`createAirProfile(scenario, { thermals, soaring: airSoaringConfig })` adds stationary Gaussian
+thermals to the plant and lets a paused loiter soar them. Without the options nothing changes:
+nominal, crosswind and fault runs are byte-identical.
+
+- **Thermal model:** an updraft of `core * exp(-(r / radius)^2)` at every height. No drift, lean,
+  pulsing or surrounding sink.
+- **Lift estimate:** total energy rate (climb plus airspeed change as height), minus the
+  propeller's work, plus the sink of the trainer's own polar at the current airspeed and bank. In
+  the reference run it trails the true updraft by about 0.4 s.
+- **Entry:** waits 5 s after the pause for the throttle step to settle, needs 0.4 m/s of lift
+  averaged over 1 s, and starts once the lift has passed its peak. The circle is centred where the
+  strongest lift was flown, 1.3 s back to allow for the estimate's lag.
+- **Circling:** a 24 m radius at 10.5 m/s with the throttle closed and pitch flying the polar glide
+  angle. Every step the centre moves, at up to 1.5 m/s, toward the lift-weighted centroid of the
+  last full circle.
+- **Exit:** at the 70 m ceiling, 5 m below the pause height, or once a full circle averages under
+  0.1 m/s after 12 s. The powered loiter then takes over.
+
+Circling needed three corrections that apply only in this mode:
+
+1. **Bank:** up to 0.6 rad, against 0.5 rad elsewhere.
+2. **Aileron and elevator:** they also cancel the aerodynamic roll and pitch damping of their
+   target rates.
+3. **Rudder:** it coordinates the turn instead of the ordinary law's `-0.6 beta - 0.08 r`. That
+   law settles a turn with about 0.1 rad of sideslip, whose side force cost a quarter of the turn
+   rate and kept the circle wider than the thermal.
+
+#131 tracks applying these to the ordinary loiter.
+
+The trainer's best sink in a 0.57 rad bank is about 1.45 m/s, so only a thermal whose lift on a
+24 m circle beats that can be climbed. Over a 60 s pause, with one 40 m radius thermal on the
+powered loiter's path (`bun tests/fixtures/air/soaring.ts`):
+
+| Thermal | Powered loiter | Soaring |
+| --- | --- | --- |
+| None | 7.9 m, 1.37 Wh | identical |
+| 1.2 m/s core | 7.6 m, 1.25 Wh | 5.8 m, 1.19 Wh |
+| 2.5 m/s core | 7.2 m, 1.13 Wh | 18.9 m, 0.53 Wh |
+| 2.5 m/s, 28 m off the path | 7.3 m, 1.15 Wh | 18.0 m, 0.52 Wh |
+| 2.5 m/s, earlier on the loop | 8.5 m, 1.13 Wh | 21.6 m, 0.27 Wh |
+| 3 m/s, 27 m off the path | 7.4 m, 1.21 Wh | 7.0 m, 1.20 Wh |
+| 3.5 m/s core | 7.2 m, 1.06 Wh | 40.5 m, 0.51 Wh |
+
+Each run starts at 10.1 m, and the table gives the height at the end of the pause and the
+propulsion energy. In the 3 m/s case the loop only grazes the thermal's edge: soaring enters weak
+lift, can't find the core within 12 s and falls back. Weak lift costs height down to the floor but
+never below it. These are a declared polar and a synthetic thermal, not a measured glider or
+atmosphere.
 
 ## Evidence and remaining scope
 
 Public tests cover independent dynamic-pressure force values, lift loss after the declared stall angle, zero-speed surface authority, wind-relative lift, wheel kinetic-energy dissipation, controller energy response, packet replay and reference loss, malformed estimates, stall/bank inhibition, loiter decisions and caller ownership. Common runtime tests additionally exercise the raw IMU/GNSS pipeline through the owned estimator and mission engine. Those tests establish only the scenarios and bounds they execute. The retained nominal and 2 m/s crosswind missions complete after 51.2 and 51.7 seconds of execution, respectively, with fresh modeled wheel contact and stopped indications. Independent truth evaluation places the final nose at 656.382 m and 655.331 m north for a 650 m goal. Maximum altitude is 17.850 m and 17.678 m; maximum estimator position error is 0.071 m and 0.060 m. Qualified airborne airspeed remains at least 11.23 and 11.27 m/s, with maximum absolute modeled angle of attack 0.028 rad in both runs. These are deterministic modeled results, not measured flight or timing performance.
 
-The following issue #12 families remain explicitly unsupported: VTOL transitions and tilt mechanisms, TECS envelope adaptation from identified energy and polar models, airframe identification, soaring and thermal exploitation, and spacecraft. Buoyant flight has its own modeled [airship profile](vehicles-airship.md) and rotorcraft a modeled [helicopter profile](vehicles-helicopter.md). Fixed-wing support here does not imply support for those families. Return and loiter guidance are available at the mission/control contract, but a complete wind-aware approach planner, stall recovery, airspeed sensor hardware calibration, identified coefficients, physical servo allocation, SITL comparisons and HIL/flight acceptance remain open. No external ArduPilot or PX4 control code is copied or required.
+The following issue #12 families remain explicitly unsupported: VTOL transitions and tilt mechanisms, TECS envelope adaptation from identified energy and polar models, airframe identification, soaring with measured polars and real thermals, and spacecraft. Buoyant flight has its own modeled [airship profile](vehicles-airship.md) and rotorcraft a modeled [helicopter profile](vehicles-helicopter.md). Fixed-wing support here does not imply support for those families. Return and loiter guidance are available at the mission/control contract, but a complete wind-aware approach planner, stall recovery, airspeed sensor hardware calibration, identified coefficients, physical servo allocation, SITL comparisons and HIL/flight acceptance remain open. No external ArduPilot or PX4 control code is copied or required.
