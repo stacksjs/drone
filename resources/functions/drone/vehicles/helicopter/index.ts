@@ -2,6 +2,7 @@ import type { VehicleMissionPlan, VehicleProfile } from '../types'
 import { createHelicopterController } from './controller'
 import { createHelicopterPlant, helicopterModel } from './plant'
 import { renderHelicopterMeasurement } from './sensors'
+import type { SwashplateProfile } from './swashplate'
 
 export const helicopterScenarios = ['nominal', 'crosswind', 'power-droop', 'power-limit', 'rotor-sensor-loss', 'position-loss', 'host-loss', 'rc-override', 'kill', 'power-loss', 'autorotation'] as const
 export type HelicopterScenario = typeof helicopterScenarios[number]
@@ -13,7 +14,8 @@ const powerLimitW: Partial<Record<HelicopterScenario, number>> = { 'power-droop'
 /** Total motor power loss at 18 s: the retained response, and the opt-in autorotation response. */
 const powerLossScenarios: readonly HelicopterScenario[] = ['power-loss', 'autorotation']
 
-export function createHelicopterProfile(scenario: HelicopterScenario = 'nominal'): VehicleProfile {
+/** `swashplate` flies the controller through that head's servo allocation; omitted keeps direct blade pitch. */
+export function createHelicopterProfile(scenario: HelicopterScenario = 'nominal', options: { swashplate?: SwashplateProfile } = {}): VehicleProfile {
   if (!helicopterScenarios.includes(scenario)) throw new RangeError('Unknown helicopter scenario')
   const move = { acceptanceM: 1, maxArrivalSpeedMps: 1, settleMs: 0, timeoutMs: 25000 }
   // The autorotation scenario cruises at 20 m: from the retained 8 m cruise the rotor cannot recover before the flare.
@@ -51,7 +53,7 @@ export function createHelicopterProfile(scenario: HelicopterScenario = 'nominal'
           // Steep unpowered descent is outside momentum theory, so these use the empirical inflow model.
           ? createHelicopterPlant({ motorPowerW: atS => atS >= 18 ? 0 : helicopterModel.maximumMotorPowerW, inflow: 'empirical-descent-v1' })
           : createHelicopterPlant({ motorPowerW: atS => atS >= 12 && powerLimitW[scenario] !== undefined ? powerLimitW[scenario]! : helicopterModel.maximumMotorPowerW }),
-        createController: () => createHelicopterController(scenario === 'autorotation' ? { powerLossResponse: 'autorotation-v1' } : {}),
+        createController: () => createHelicopterController({ ...(scenario === 'autorotation' ? { powerLossResponse: 'autorotation-v1' as const } : {}), ...(options.swashplate ? { swashplate: options.swashplate } : {}) }),
         renderMeasurement: (state, atMs, reference) => renderHelicopterMeasurement(state, atMs, reference, ++sequence),
       }
     },
@@ -65,3 +67,4 @@ export function createHelicopterProfile(scenario: HelicopterScenario = 'nominal'
 export * from './plant'
 export * from './sensors'
 export * from './controller'
+export * from './swashplate'

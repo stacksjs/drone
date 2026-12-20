@@ -4,6 +4,8 @@ import { vehicleReference } from '../measurements'
 import { bladeElementRotor, collectiveForThrust, helicopterModel } from './plant'
 import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
+import type { SwashplateProfile } from './swashplate'
+import { createSwashplateServos } from './swashplate'
 
 const clamp = (n: number, low: number, high = -low) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), n))
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
@@ -68,17 +70,27 @@ export function collectiveForThrustInDescent(thrustN: number, speedRadS: number,
   return (lo + hi) / 2
 }
 
-/** `powerLossResponse` omitted keeps the retained controller, which latches a rotor speed fault on power loss. */
-export function createHelicopterController(options: { powerLossResponse?: 'autorotation-v1' } = {}): VehicleController {
+/**
+ * `powerLossResponse` omitted keeps the retained controller, which latches a rotor speed fault on power loss.
+ * `swashplate` routes collective and cyclic through that head's servo allocation; omitted, they pass straight through.
+ */
+export function createHelicopterController(options: { powerLossResponse?: 'autorotation-v1', swashplate?: SwashplateProfile } = {}): VehicleController {
   const m = helicopterModel, k = helicopterControl, auto = helicopterAutorotation
   if (options.powerLossResponse !== undefined && options.powerLossResponse !== 'autorotation-v1') throw new RangeError('Invalid helicopter power loss response')
   const autorotationEnabled = options.powerLossResponse === 'autorotation-v1'
+  const servos = options.swashplate ? createSwashplateServos(options.swashplate) : null
   let autorotating = false, flaring = false, lowTorqueSinceMs: number | null = null, autoCollective: number = k.flatPitchRad
   let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
   let spoolTarget = 0, governor = 0, throttle = 0, airborne = false, heading: number | null = null
   const approach = { key: '', downM: 0 }
   const integral: [number, number, number] = [0, 0, 0]
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
+    if (servos && inhibited) servos.reset()
+    if (servos && !inhibited) {
+      // The servos produce the achieved blade pitch, which the plant receives inside its own ranges.
+      const achieved = servos.step([actuators[0]!, actuators[1]!, actuators[2]!], c.nowMs).achieved
+      actuators = [clamp(achieved[0], m.collectiveRad[0], m.collectiveRad[1]), clamp(achieved[1], m.cyclicRad), clamp(achieved[2], m.cyclicRad), actuators[3]!, actuators[4]!]
+    }
     return { kind: 'simulated-vehicle-control', vehicle: 'helicopter', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
   }
   /** Unpowered descent: collective governs rotor speed, cyclic stops horizontal motion, then a flare. */
