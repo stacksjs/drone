@@ -18,8 +18,48 @@ Original bounded specific-energy feedback adjusts throttle using altitude and ai
 
 Landing captures a runway heading, follows a 5.5% along-track descent with vertical-rate feedforward, reduces speed to 10.5 m/s, then closes throttle and brakes after fresh contact. The modeled intercept aims 0.25 m below the contact plane to guarantee a finite crossing instead of asymptotic altitude holding. Overshooting the touchdown goal retains runway heading instead of commanding a turnback. Mission completion additionally requires estimator arrival and qualified contact/stopped evidence in the common runtime. The land goal is 650 m north of startup, so the nominal route has room for departure and approach without an impossible zero-radius turn. A paused airborne mission requests a bounded 45 m orbit. A paused airframe still on the runway closes throttle and holds brakes. Physical and crosswind approach acceptance still require measured aircraft and runway evidence.
 
+## Total energy control
+
+`createAirProfile(scenario, { energyControl: 'tecs-v1' })`, or `./buddy air:simulate --energy-control
+tecs-v1`, replaces the recorded airborne throttle and pitch laws with a total energy controller in
+`resources/functions/drone/vehicles/air/tecs.ts`. The recorded `bounded-energy-v1` feedback stays the
+default, and every retained fixed-wing result is unchanged. Runway, landing rollout, attitude, surface
+allocation and envelope checks are shared by both.
+
+- **Throttle** closes the specific total energy rate, gravity times climb rate plus airspeed times its
+  rate. Only propulsion changes total energy. A feedforward maps the demand between idle sink
+  (1.5 m/s) and full-throttle climb (1.8 m/s) around a declared 0.3 cruise throttle. A damping term
+  and a conditionally integrating trim follow it.
+- **Pitch** closes the specific energy balance rate between height and airspeed, around the level
+  trim angle of attack. Pitch exchanges energy without changing the total.
+- **Demands.** The climb demand comes from the existing height and glide-slope guidance. The airspeed
+  demand is 0.4 /s times the airspeed error, within 1 m/s².
+- **Underspeed.** Below 10 m/s, 2 m/s above the 8 m/s minimum, the balance weight ramps from
+  equal toward airspeed only. Climb demands are refused and throttle goes to full, so pitch never
+  spends the last margin above stall on height.
+
+| Retained mission | Survey airspeed | Survey climb | Completes |
+| --- | --- | --- | --- |
+| Recorded feedback, still air | 14.25 to 18.16 m/s | 9.9 m | 51.8 s |
+| TECS, still air | 12.90 to 13.39 m/s | 8.8 m | 58.3 s |
+| TECS, 2 m/s crosswind | 12.89 to 13.38 m/s | 8.8 m | 59.1 s |
+
+The recorded feedback never slows to its 13 m/s target during the survey. TECS climbs the same leg
+within 0.4 m/s of it, which is the decoupling the structure exists for.
+
+A 6 m/s tailwind ramped in over 8 s during the survey shows the underspeed protection:
+
+- TECS keeps airspeed at or above 10.4 m/s and lands.
+- The recorded feedback lost its estimate and blocked in the same shear.
+- At 8 m/s of shear, both controllers time out the mission. Only the recorded feedback fell to
+  6.25 m/s.
+
+A sudden 4 m/s tailwind step still drops airspeed below the minimum before either controller can act,
+because the model applies wind instantly. These are declared constants on a fictional airframe. There
+is no identified drag polar, propulsion map or soaring model, and nothing here is flight evidence.
+
 ## Evidence and remaining scope
 
 Public tests cover independent dynamic-pressure force values, lift loss after the declared stall angle, zero-speed surface authority, wind-relative lift, wheel kinetic-energy dissipation, controller energy response, packet replay and reference loss, malformed estimates, stall/bank inhibition, loiter decisions and caller ownership. Common runtime tests additionally exercise the raw IMU/GNSS pipeline through the owned estimator and mission engine. Those tests establish only the scenarios and bounds they execute. The retained nominal and 2 m/s crosswind missions complete after 51.2 and 51.7 seconds of execution, respectively, with fresh modeled wheel contact and stopped indications. Independent truth evaluation places the final nose at 656.382 m and 655.331 m north for a 650 m goal. Maximum altitude is 17.850 m and 17.678 m; maximum estimator position error is 0.071 m and 0.060 m. Qualified airborne airspeed remains at least 11.23 and 11.27 m/s, with maximum absolute modeled angle of attack 0.028 rad in both runs. These are deterministic modeled results, not measured flight or timing performance.
 
-The following issue #12 families remain explicitly unsupported: VTOL transitions and tilt mechanisms, complete TECS envelope adaptation and airframe identification, soaring and thermal exploitation, and spacecraft. Buoyant flight has its own modeled [airship profile](vehicles-airship.md) and rotorcraft a modeled [helicopter profile](vehicles-helicopter.md). Fixed-wing support here does not imply support for those families. Return and loiter guidance are available at the mission/control contract, but a complete wind-aware approach planner, stall recovery, airspeed sensor hardware calibration, identified coefficients, physical servo allocation, SITL comparisons and HIL/flight acceptance remain open. No external ArduPilot or PX4 control code is copied or required.
+The following issue #12 families remain explicitly unsupported: VTOL transitions and tilt mechanisms, TECS envelope adaptation from identified energy and polar models, airframe identification, soaring and thermal exploitation, and spacecraft. Buoyant flight has its own modeled [airship profile](vehicles-airship.md) and rotorcraft a modeled [helicopter profile](vehicles-helicopter.md). Fixed-wing support here does not imply support for those families. Return and loiter guidance are available at the mission/control contract, but a complete wind-aware approach planner, stall recovery, airspeed sensor hardware calibration, identified coefficients, physical servo allocation, SITL comparisons and HIL/flight acceptance remain open. No external ArduPilot or PX4 control code is copied or required.
