@@ -56,7 +56,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: estimatorAiding ?? 'initialization-only' })
     const declared = cargo ? {} : options as MultirotorSimulationOptions
     const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad, disturbanceObserver = declared.disturbanceObserver
-    const torqueStep = declared.torqueStep, identification = declared.identification
+    const torqueStep = declared.torqueStep, identification = declared.identification, attitudeControl = declared.attitudeControl
     function identificationReport(): { schedule: 'rate-doublet-v1', guardTrippedAtMs: number | null, samples: number, fits: RateAxisFit[] | null, recommendation: ReturnType<typeof recommendRateGainScale> } {
       if (excitationGuardAtMs !== null || identificationSamples.length < 20) return { schedule: 'rate-doublet-v1', guardTrippedAtMs: excitationGuardAtMs, samples: identificationSamples.length, fits: null, recommendation: { refused: excitationGuardAtMs !== null ? 'excitation-guard-tripped' : 'insufficient-samples' } }
       const fits = identifyRateAxes(identificationSamples, { motorTimeConstantS: multirotorModel.motorTimeConstantS })
@@ -70,7 +70,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     if (torqueStep !== undefined && (!torqueStep || !Number.isSafeInteger(torqueStep.fromMs) || torqueStep.fromMs < 600 || torqueStep.fromMs > seconds * 1000 || !Array.isArray(torqueStep.torqueNm) || torqueStep.torqueNm.length !== 3 || !torqueStep.torqueNm.every(n => Number.isFinite(n) && Math.abs(n) <= 0.1))) throw new RangeError('Invalid simulated torque step: from 600 ms within the run, at most 0.1 N m per axis')
     if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
     const yawAt = (at: number) => targetYawRad !== undefined && at >= 2000 ? targetYawRad : 0
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(payloadRelease?.schedule === 'payload-state-v1' ? { gainSchedule: payloadStateSchedule(payloadRelease, at => payloadRelease.acknowledged === false || payloadReleasedAtMs === null || at < payloadReleasedAtMs + payloadAcknowledgeMs) } : {}), ...(identification === undefined ? {} : { rateExcitation: (at: number) => excitationGuardAtMs === null ? rateDoublet(at) : [0, 0, 0] as [number, number, number] }) })
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(attitudeControl === undefined ? {} : { attitudeControl }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(attitudeControl === undefined ? {} : { attitudeControl }), ...(payloadRelease?.schedule === 'payload-state-v1' ? { gainSchedule: payloadStateSchedule(payloadRelease, at => payloadRelease.acknowledged === false || payloadReleasedAtMs === null || at < payloadReleasedAtMs + payloadAcknowledgeMs) } : {}), ...(identification === undefined ? {} : { rateExcitation: (at: number) => excitationGuardAtMs === null ? rateDoublet(at) : [0, 0, 0] as [number, number, number] }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
@@ -220,6 +220,8 @@ interface MultirotorSimulationOptions {
    * without it. Omitted means the recorded empty airframe.
    */
   payloadRelease?: { massKg: number, forwardM: number, releaseAtMs: number, schedule?: 'payload-state-v1', /** `false` models a release acknowledgment that never arrives, so the schedule stays loaded. */ acknowledged?: false }
+  /** Declared attitude law. Omitted means the recorded quaternion error law. */
+  attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1'
   /** Declared rate-loop disturbance observer. Omitted means the recorded rate PID alone. */
   disturbanceObserver?: 'rate-dob-v1'
   /** Declared external body torque applied from `fromMs` to the end of the run. */

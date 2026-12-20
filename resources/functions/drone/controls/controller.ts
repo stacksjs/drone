@@ -14,7 +14,7 @@ export type MultirotorAllocationProfile = typeof multirotorAllocationProfiles[nu
 export const rateDisturbanceObserver = Object.freeze({ cutoffHz: 2, limitNm: 0.15 })
 
 /** Original quad-X model and tuning, on the shared simulation-only lift cascade. */
-export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number], gainSchedule?: (nowMs: number) => { massKg: number, rateScale: [number, number, number], torqueTrimNm?: [number, number, number] } }, nominalMassKg: number = model.massKg) {
+export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number], gainSchedule?: (nowMs: number) => { massKg: number, rateScale: [number, number, number], torqueTrimNm?: [number, number, number] }, attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1' }, nominalMassKg: number = model.massKg) {
   // A rate gain scale exists for declared margin sweeps and recorded tuning; the recorded profile is 1.
   // A vector scales roll, pitch and yaw separately.
   const requested = options.rateGainScale ?? 1
@@ -24,10 +24,13 @@ export function createSimulatedMultirotorController(options: { headingAlignment:
   if (!multirotorAllocationProfiles.includes(allocation)) throw new RangeError('Invalid simulated allocation profile')
   const priority = allocation === 'priority-v1'
   if (options.disturbanceObserver !== undefined && options.disturbanceObserver !== 'rate-dob-v1') throw new RangeError('Invalid simulated disturbance observer')
+  // Omitted keeps the recorded quaternion error law.
+  const attitudeControl = options.attitudeControl ?? 'quaternion-error-v1'
+  if (attitudeControl !== 'quaternion-error-v1' && attitudeControl !== 'geometric-so3-v1') throw new RangeError('Invalid simulated attitude control')
   // The observer models torque from fixed inertia, so it is not combined with a scheduled rate output.
   if (options.disturbanceObserver !== undefined && options.gainSchedule !== undefined) throw new RangeError('A gain schedule is not combined with the disturbance observer')
   const observer = options.disturbanceObserver ? { disturbanceObserver: { inertiaKgM2: [...model.inertiaKgM2] as [number, number, number], motorTimeConstantS: model.motorTimeConstantS, ...rateDisturbanceObserver } } : {}
-  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: scales as [number, number, number], attitudeControl: 'quaternion-error-v1', allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}), ...(options.gainSchedule ? { gainSchedule: options.gainSchedule } : {}) })
+  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: scales as [number, number, number], attitudeControl: attitudeControl, ...(attitudeControl === 'geometric-so3-v1' ? { inertiaKgM2: [...model.inertiaKgM2] as [number, number, number] } : {}), allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}), ...(options.gainSchedule ? { gainSchedule: options.gainSchedule } : {}) })
 }
 
 /**
