@@ -18,7 +18,9 @@ export function createNavigationSensorFeed(delayMs = 60) {
         const angle = Math.atan2(truth.positionM[1] - c.eastM, truth.positionM[0] - c.northM)
         const pointsBodyM = [-0.7, 0, 0.7].map(offset => body([c.northM + c.radiusM * Math.cos(angle + offset), c.eastM + c.radiusM * Math.sin(angle + offset), -1.2])) as [SensorVector, SensorVector, SensorVector]
         return { id: c.id, pointsBodyM }
-      })
+        // A range sensor returns only points within its range. Horizontal distance alone admits
+        // points beyond it once the vehicle flies above the sampled 1.2 m height.
+      }).filter(c => c.pointsBodyM.every(p => Math.hypot(...p) <= 8))
       const groundBodyM = [[0, 0], [1, 0], [0, 1]].map(([north, east]) => { const n = truth.positionM[0] + north!; return body([n, truth.positionM[1] + east!, scene.groundNorthSlope * n]) }) as [SensorVector, SensorVector, SensorVector]
       queue.push({ pose: structuredClone(pose), packet: { version: 1, evidence: 'modeled-range', frame: 'BODY_FRD', sequence: ++sequence, reference: pose.reference, capturedAtMs: nowMs, receivedAtMs: nowMs + delayMs, clockUncertaintyMs: 1, rangeSigmaM: 0.01, coverage: 'complete-360-model', maxRangeM: 8, clusters, groundBodyM, landing: missingLanding || Math.hypot(...scene.landingM.map((n, i) => n - truth.positionM[i]!)) > 7.5 ? null : { id: 'pad', pointBodyM: body(scene.landingM) } } })
     },
