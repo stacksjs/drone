@@ -40,7 +40,9 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
-    const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: 'initialization-only' })
+    const estimatorAiding = cargo ? undefined : (options as MultirotorSimulationOptions).estimatorAiding
+    if (estimatorAiding !== undefined && estimatorAiding !== 'gnss-acceleration') throw new RangeError('Unknown estimator aiding')
+    const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: estimatorAiding ?? 'initialization-only' })
     const declared = cargo ? {} : options as MultirotorSimulationOptions
     const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad
     if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
@@ -136,7 +138,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -174,6 +176,8 @@ interface MultirotorSimulationOptions {
   sensorErrors?: PhysicsSensorErrors
   /** Declared airframe difference from the nominal model the controller assumes. Omitted means none. */
   plantMismatch?: PlantMismatch
+  /** Declared in-flight attitude aiding. Omitted means the recorded initialization-only gravity alignment. */
+  estimatorAiding?: 'gnss-acceleration'
   /** Declared GNSS outage window in simulation milliseconds. Omitted means GNSS throughout. */
   gnssOutage?: { fromMs: number, toMs: number }
 }

@@ -9,10 +9,11 @@ export default defineCommand({
     '--samples <n>': { description: 'Samples, 1..200', default: '20' },
     '--seed <n>': { description: 'Unsigned 32-bit seed that fixes every draw', default: '1' },
     '--seconds <n>': { description: 'Virtual duration per sample, 10..60 seconds', default: '20' },
+    '--estimator-aiding <mode>': 'Optional in-flight attitude aiding: gnss-acceleration',
   },
   handle(options) {
     try {
-      const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds) })
+      const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }) })
       print(JSON.stringify(result, null, 2))
       if (result.failed.length) process.exitCode = 1
     }

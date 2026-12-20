@@ -27,7 +27,7 @@ export const monteCarloRanges = Object.freeze({
 /** A sample passes when it flies the whole run uninhibited and settles within these bounds. */
 export const monteCarloEnvelope = Object.freeze({ tailPositionRmsM: 0.15, maxTiltRad: 0.45 })
 
-export interface MonteCarloOptions { samples: number, seed: number, seconds?: number }
+export interface MonteCarloOptions { samples: number, seed: number, seconds?: number, estimatorAiding?: 'gnss-acceleration' }
 
 export interface MonteCarloSample {
   index: number
@@ -75,9 +75,9 @@ export function drawMonteCarloSample(seed: number, index: number) {
   return { seed: sampleSeed, sensorErrors, sensorDelayMs, plantMismatch }
 }
 
-export function runMonteCarloSample(seed: number, index: number, seconds = 20): MonteCarloSample {
+export function runMonteCarloSample(seed: number, index: number, seconds = 20, estimatorAiding?: 'gnss-acceleration'): MonteCarloSample {
   const drawn = drawMonteCarloSample(seed, index)
-  const report = simulateMultirotor({ scenario: 'step', seconds, sensorDelayMs: drawn.sensorDelayMs, sensorErrors: drawn.sensorErrors, plantMismatch: drawn.plantMismatch })
+  const report = simulateMultirotor({ scenario: 'step', seconds, sensorDelayMs: drawn.sensorDelayMs, sensorErrors: drawn.sensorErrors, plantMismatch: drawn.plantMismatch, ...(estimatorAiding === undefined ? {} : { estimatorAiding }) })
   const m = report.metrics
   const passed = m.active && m.firstInhibitMs === null && m.tailPositionRmsM < monteCarloEnvelope.tailPositionRmsM && m.maxTiltRad < monteCarloEnvelope.maxTiltRad
   return { index, ...drawn, active: m.active, firstInhibitMs: m.firstInhibitMs, tailPositionRmsM: m.tailPositionRmsM, maxTiltRad: m.maxTiltRad, passed }
@@ -87,7 +87,7 @@ export function monteCarloMultirotor(options: MonteCarloOptions) {
   const seconds = options.seconds ?? 20
   if (!Number.isSafeInteger(options.samples) || options.samples < 1 || options.samples > 200) throw new RangeError('Monte Carlo samples must be 1..200')
   if (!Number.isSafeInteger(seconds) || seconds < 10 || seconds > 60) throw new RangeError('Monte Carlo seconds must be 10..60')
-  const samples = Array.from({ length: options.samples }, (_, index) => runMonteCarloSample(options.seed, index, seconds))
+  const samples = Array.from({ length: options.samples }, (_, index) => runMonteCarloSample(options.seed, index, seconds, options.estimatorAiding))
   const failed = samples.filter(sample => !sample.passed)
   const tails = samples.map(sample => sample.tailPositionRmsM).sort((a, b) => a - b)
   return {
@@ -95,6 +95,7 @@ export function monteCarloMultirotor(options: MonteCarloOptions) {
     physicalFlightEnabled: false as const,
     seed: options.seed,
     seconds,
+    ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding }),
     ranges: monteCarloRanges,
     envelope: monteCarloEnvelope,
     passed: samples.length - failed.length,
