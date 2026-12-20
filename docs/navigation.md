@@ -144,8 +144,9 @@ in this release enables physical flight. See [ADR 11](adr/0011-owned-navigation.
 
 ## Gridded terrain following
 
-`navigation/terrain.ts` adds a terrain model beyond the single tilted plane. The navigator does not
-use it yet.
+`navigation/terrain.ts` adds a terrain model beyond the single tilted plane. The navigator can use
+it as an opt-in; see [In the navigator](#in-the-navigator). The navigation runtime and its physics
+still use the plane.
 
 **The grid**
 
@@ -170,6 +171,29 @@ the grade limit, instead of reaching it late.
 Each requirement is tightened by half a sample at the grade limit. As a result, the straight profile
 between samples also keeps the clearance above all ground within the footprint minus half a sample
 of the path. A dense check against the true surface over a 10m ridge confirms this.
+
+**In the navigator**
+
+`createNavigator({ ..., terrain: { grid, footprintM, maximumGrade } })` gives every replanned route
+a terrain-following altitude for the route, return, follow and orbit intents. Landing keeps the
+planar map checks.
+
+- **Route altitude:** the planned horizontal route, starting at the current position, is resampled
+  every 0.5 m. Each sample takes the profile altitude for the intent's clearance.
+- **Origin plane:** ground below the origin plane cannot pull a route under it. The minimum of two
+  grade-limited profiles is still grade-limited.
+- **Refusals:** a route that leaves the grid blocks with `navigation-terrain-unmapped`. One that
+  would rise above the fence ceiling blocks with `navigation-terrain-ceiling`.
+
+Measured with exact command tracking over a 1.5 m ridge, 1.2 m clearance, a 0.5 m footprint and a
+0.6 grade:
+
+- **With the grid:** every command keeps 1.200 m over the footprint. The climb starts at the
+  origin and reaches 2.85 m above the origin plane, and the route arrives 6 m north in 13.1 s.
+- **Plane only:** the route stays at 1.2 m and passes 0.3 m below the ridge top.
+
+This is the decision seam only. Tracking error, vehicle climb limits and terrain contact in physics
+are not exercised.
 
 **Limitations**
 
