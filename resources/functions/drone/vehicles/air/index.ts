@@ -1,10 +1,12 @@
 import type { VehicleMeasurement, VehiclePlantState, VehicleProfile } from '../types'
 import type { AirEnergyControl } from './controller'
 import { createAirController } from './controller'
+import type { AirSoaringConfig } from './soaring'
+import type { AirThermal } from './plant'
 import { airModel, createAirPlant } from './plant'
 export const airScenarios = ['nominal', 'crosswind', 'airspeed-loss', 'position-loss', 'host-loss', 'rc-override', 'kill'] as const
-export function createAirProfile(scenario = 'nominal', options: { energyControl?: AirEnergyControl } = {}): VehicleProfile {
-  const energyControl = options.energyControl
+export function createAirProfile(scenario = 'nominal', options: { energyControl?: AirEnergyControl, thermals?: readonly AirThermal[], soaring?: AirSoaringConfig } = {}): VehicleProfile {
+  const energyControl = options.energyControl, thermals = options.thermals, soaring = options.soaring
   if (!(airScenarios as readonly string[]).includes(scenario)) throw new RangeError('Unknown fixed-wing scenario')
   return {
     scenario, vehicle: 'fixed-wing', name: 'Owned aerodynamic trainer', evidence: 'modeled-vehicle-profile', physicalFlightEnabled: false,
@@ -28,7 +30,7 @@ export function createAirProfile(scenario = 'nominal', options: { energyControl?
       ],
     },
     scenarios: airScenarios,
-    createSession() { return { createPlant: createAirPlant, createController: () => createAirController(energyControl === undefined ? {} : { energyControl }),
+    createSession() { return { createPlant: thermals === undefined ? createAirPlant : () => createAirPlant({}, { thermals }), createController: () => createAirController({ ...(energyControl === undefined ? {} : { energyControl }), ...(soaring === undefined ? {} : { soaring }) }),
     renderMeasurement(state: VehiclePlantState, atMs: number, reference: string): VehicleMeasurement {
       const quantize = (v: number, scale: number) => Math.round(v * scale) / scale
       const differentialPressurePa = quantize(0.5 * airModel.densityKgM3 * (state.details.airspeedMps as number) ** 2, 100)
@@ -51,3 +53,4 @@ export function createAirProfile(scenario = 'nominal', options: { energyControl?
 export * from './plant'
 export * from './controller'
 export * from './tecs'
+export * from './soaring'

@@ -2,6 +2,8 @@ import type { VehicleController, VehicleControllerContext, VehicleControlOutput,
 import { airModel } from './plant'
 import { vehicleReference } from '../measurements'
 import { createTecs } from './tecs'
+import type { AirSoaringConfig } from './soaring'
+import { airSinkPolarMps, createThermalCentring } from './soaring'
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const vector = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
@@ -11,10 +13,16 @@ const vector = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3
  */
 export const airEnergyControls = ['bounded-energy-v1', 'tecs-v1'] as const
 export type AirEnergyControl = typeof airEnergyControls[number]
-export function createAirController(options: { energyControl?: AirEnergyControl } = {}): VehicleController {
+/**
+ * `soaring` is opt-in: while the mission is paused in the air, the aircraft looks for lift on its
+ * loiter and circles in it with the throttle closed. See `soaring.ts`.
+ */
+export function createAirController(options: { energyControl?: AirEnergyControl, soaring?: AirSoaringConfig } = {}): VehicleController {
   const energyControl = options.energyControl ?? 'bounded-energy-v1'
   if (!(airEnergyControls as readonly string[]).includes(energyControl)) throw new TypeError('Unknown fixed-wing energy control')
   const tecs = energyControl === 'tecs-v1' ? createTecs() : null
+  const soaring = options.soaring ?? null, centring = soaring ? createThermalCentring(soaring) : null
+  let lastThrottle = 0, lastSpeed: number | null = null, speedRate = 0, lift = 0, pausedAtMs: number | null = null
   let lastControlMs: number | null = null
   let lastNow = -Infinity, lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
@@ -69,8 +77,30 @@ export function createAirController(options: { energyControl?: AirEnergyControl 
         desiredHeading = radial + Math.PI / 2 + Math.atan2(distance - 45, 30)
       }
       const groundCourse = Math.hypot(velocity[0]!, velocity[1]!) > 3 ? Math.atan2(velocity[1]!, velocity[0]!) : yaw!
-      const bankTarget = contact ? 0 : clamp(wrap(desiredHeading - groundCourse) * 1.2, -0.5, 0.5)
-      const targetSpeed = landing ? 10.5 : airModel.cruiseMps
+      let thermal: { centreM: [number, number] } | null = null
+      if (soaring && centring) {
+        // Air mass lift from total energy, less the propeller's work, plus the polar sink.
+        const dtS = lastControlMs === null ? 0.02 : clamp((c.nowMs - lastControlMs) / 1000, 0.001, 0.06)
+        if (lastSpeed !== null) speedRate += (dtS / (soaring.speedRateTauS + dtS)) * ((speed - lastSpeed) / dtS - speedRate)
+        lastSpeed = speed
+        const energyRate = -velocity[2]! + speed * speedRate / airModel.gravityMps2 - lastThrottle * airModel.maxThrustN * speed / (airModel.massKg * airModel.gravityMps2)
+        lift += (dtS / (soaring.liftTauS + dtS)) * (energyRate + airSinkPolarMps(Math.max(airModel.minimumMps, speed), clamp(roll!, -0.6, 0.6)) - lift)
+        if (!paused) pausedAtMs = null
+        if (paused && !contact) {
+          pausedAtMs ??= c.nowMs
+          const steady = c.nowMs - pausedAtMs >= soaring.settleS * 1000
+          const state = centring.step({ atS: c.nowMs / 1000, positionM: [position[0]!, position[1]!], heightM: -position[2]!, floorHeightM: -(loiterCenter?.[2] ?? position[2]!) - soaring.floorDropM, steady, liftMps: lift })
+          if (state.mode === 'climb' && state.centreM) thermal = { centreM: state.centreM }
+        }
+      }
+      if (thermal) {
+        const tx = position[0]! - thermal.centreM[0], ty = position[1]! - thermal.centreM[1]
+        desiredHeading = Math.atan2(ty, tx) + Math.PI / 2 + Math.atan2(Math.hypot(tx, ty) - soaring!.orbitRadiusM, 15)
+      }
+      const headingBank = wrap(desiredHeading - groundCourse) * 1.2
+      const bankLimit = thermal ? soaring!.bankLimitRad : 0.5
+      const bankTarget = contact ? 0 : clamp(thermal ? Math.atan(speed ** 2 / (airModel.gravityMps2 * soaring!.orbitRadiusM)) + headingBank : headingBank, -bankLimit, bankLimit)
+      const targetSpeed = thermal ? soaring!.speedMps : landing ? 10.5 : airModel.cruiseMps
       let desiredDown = goal[2]!
       if (landing) desiredDown = 0.25 - Math.min(20, approachRemaining * 0.055)
       const climbTarget = clamp((position[2]! - desiredDown) * (landing ? 0.35 : 0.12) - (landing ? targetSpeed * 0.055 : 0), -1.5, 1.8)
@@ -79,7 +109,13 @@ export function createAirController(options: { energyControl?: AirEnergyControl 
       let pitchTarget = clamp(climbTarget / Math.max(8, speed) + trimAlpha, -0.14, 0.22)
       if (contact) pitchTarget = speed >= airModel.rotationMps ? 0.13 : 0
       let throttle: number
-      if (tecs && !contact) {
+      if (thermal) {
+        // Closed throttle; pitch flies the polar glide angle and holds the soaring airspeed.
+        if (tecs) tecs.reset()
+        throttle = 0
+        pitchTarget = clamp(trimAlpha - airSinkPolarMps(Math.max(airModel.minimumMps, speed), bankTarget) / Math.max(8, speed) + (speed - targetSpeed) * 0.04, -0.14, 0.22)
+      }
+      else if (tecs && !contact) {
         const dtS = lastControlMs === null ? 0.02 : clamp((c.nowMs - lastControlMs) / 1000, 0.001, 0.06)
         const energy = tecs.step({ dtS, heightM: -position[2]!, climbRateMps: -velocity[2]!, airspeedMps: speed, climbDemandMps: climbTarget, airspeedDemandMps: targetSpeed, minimumAirspeedMps: airModel.minimumMps, gravityMps2: airModel.gravityMps2, trimPitchRad: trimAlpha })
         throttle = energy.throttle; pitchTarget = energy.pitchRad
@@ -92,15 +128,30 @@ export function createAirController(options: { energyControl?: AirEnergyControl 
         if (!contact) pitchTarget -= clamp((targetSpeed - speed) * 0.025, 0, 0.08)
       }
       lastControlMs = c.nowMs
+      lastThrottle = throttle
       const pressureArea = Math.max(1, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2)
       // A steady banked turn needs a constant nose-up body pitch rate, q = yaw rate * sin(roll) * cos(pitch).
       // Without it the attitude loop settles nose-low in every sustained turn and the aircraft spirals down.
       const turnPitchRate = contact ? 0 : airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.sin(roll!) * Math.cos(pitch!)
       const rollRateTarget = clamp((bankTarget - roll!) * 2, -0.5, 0.5), pitchRateTarget = clamp((pitchTarget - pitch!) * 2 + turnPitchRate, -0.35, 0.35)
-      const aileron = clamp(airModel.inertiaKgM2[0] * (rollRateTarget - rates[0]!) * 4 / (pressureArea * airModel.spanM * 0.12), -0.4, 0.4)
-      const elevator = clamp(airModel.inertiaKgM2[1] * (pitchRateTarget - rates[1]!) * 4 / (pressureArea * airModel.chordM * 0.8) + 0.1875 * alpha, -0.4, 0.4)
-      const rudder = clamp(-(values.betaRad as number) * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
-      return output(c, [throttle, aileron, elevator, rudder, 0], paused ? 'bounded-air-loiter' : landing ? 'energy-managed-approach' : contact ? 'runway-takeoff' : 'energy-managed-flight')
+      // While circling in a thermal, the aileron also cancels the aerodynamic roll damping of the
+      // target rate (0.3 p b / 2V against 0.12 per radian of aileron), so the bank is reached in time.
+      const rollDamping = thermal ? 0.3 * rollRateTarget * airModel.spanM / (2 * Math.max(1, speed)) / 0.12 : 0
+      const aileron = clamp(airModel.inertiaKgM2[0] * (rollRateTarget - rates[0]!) * 4 / (pressureArea * airModel.spanM * 0.12) + rollDamping, -0.4, 0.4)
+      // Likewise the elevator cancels the pitch damping of the target rate (2 q c / 2V against 0.8 per radian).
+      const pitchDamping = thermal ? 2 * pitchRateTarget * airModel.chordM / (2 * Math.max(1, speed)) / 0.8 : 0
+      const elevator = clamp(airModel.inertiaKgM2[1] * (pitchRateTarget - rates[1]!) * 4 / (pressureArea * airModel.chordM * 0.8) + 0.1875 * alpha + pitchDamping, -0.4, 0.4)
+      // While circling, the rudder coordinates the turn: it supplies the yaw moment that the turn's own
+      // yaw rate meets as aerodynamic damping (0.25 r b / 2V against 0.08 per radian of rudder), and
+      // feeds sideslip back with the sign that removes it. The ordinary law below lets the turn settle
+      // with about 0.1 rad of sideslip, whose side force costs a quarter of the turn rate.
+      const beta = values.betaRad as number
+      let rudder = clamp(-beta * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
+      if (thermal) {
+        const turnYawRate = airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.cos(roll!) * Math.cos(pitch!)
+        rudder = clamp(0.25 * turnYawRate * airModel.spanM / (2 * Math.max(1, speed)) / 0.08 + beta * 0.6 - (rates[2]! - turnYawRate) * 0.08, -0.4, 0.4)
+      }
+      return output(c, [throttle, aileron, elevator, rudder, 0], thermal ? 'thermal-soaring' : paused ? 'bounded-air-loiter' : landing ? 'energy-managed-approach' : contact ? 'runway-takeoff' : 'energy-managed-flight')
     },
   }
 }
