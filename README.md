@@ -416,6 +416,7 @@ brackets the inertia limit they found within 10%.
 ```sh
 ./buddy controls:simulate --scenario step --seconds 20
 ./buddy controls:simulate --scenario wind --seconds 20
+./buddy controls:sweep --samples 40 --seed 1
 ```
 
 See the [control equations, simulation assumptions and remaining work](docs/controls.md).

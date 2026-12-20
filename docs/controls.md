@@ -384,12 +384,45 @@ every delay. At 1.1 times, a 0.6 rad limit cycle persists, bounded by the 3 m/sÂ
 The nominal tuning keeps only 17% to 38% inertia headroom. That is a finding about the invented
 tuning, not a change to it; measured inertia and identification belong to the tuning work below.
 
+### Monte Carlo sweep
+
+`./buddy controls:sweep --samples 40 --seed 1` runs `monteCarloMultirotor`. Each sample draws, uniformly
+from the declared `monteCarloRanges`:
+
+- Every sensor error above, an added delay of 0 to 20 ms, and every plant scale.
+- Gyro noise up to 5 mrad/s and bias up to 10 mrad/s, typical of a MEMS IMU.
+- Masses and inertias within 15%, and motor lag from 0.8x to 1.5x.
+
+It then flies the 20-second step case through the full nonlinear path. A sample passes when it flies
+uninhibited with a tail position RMS under 0.15 m and peak tilt under 0.45 rad. The seed and index fix
+each sample, so `runMonteCarloSample(seed, index)` replays a failure exactly. The command exits
+non-zero when any sample fails.
+
+Seed 1, 40 samples:
+
+- 28 pass, and none inhibits. Median tail error is 0.111 m, worst 0.306 m, and worst tilt 0.553 rad.
+- Ten failures exceed the position bound and three the tilt bound, mostly by a few centimetres or
+  hundredths of a radian.
+- Tail error correlates modestly with inertia (0.29), gyro bias (0.25) and the mass-to-thrust ratio
+  (0.21). The vertical integral is still settling at 20 s, as the mismatch table shows.
+
+A first draft drew gyro noise up to 30 mrad/s and bias up to 20 mrad/s, and every sample failed. Each
+failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
+
+- Under that noise, a 20-sample alignment cannot resolve a bias below about 20 mrad/s, and the harness
+  holds the vehicle at rest for only 600 ms.
+- The initialization-only gravity mode then never corrects the tilt the bias integrates.
+
+That limit belongs to the bench estimator: in-flight bias learning is the inertial EKF's job (#4).
+The ranges were narrowed to realistic MEMS values rather than hiding it.
+
 To complete #5 and advance beyond this slice:
 
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Biased/noisy
    sensors, jitter, delay and plant-mismatch sweeps and a bounded GNSS coast exist above. A
-   full-cascade reference brackets the inertia limit. Add a degraded descent after GNSS loss, vibration that scales with motor
-   speed, asynchronous rates and Monte Carlo/parameter sweeps.
+   full-cascade reference brackets the inertia limit, and a seeded Monte Carlo sweep combines them.
+   Add in-flight gyro bias learning to the controlled estimator, a degraded descent after GNSS loss, vibration that scales with motor
+   speed, asynchronous rates and wider parameter studies.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
    allocation profile exist above; measure margins and saturation on hardware and compare an
