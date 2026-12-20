@@ -185,6 +185,36 @@ ellipsoid-referenced while reporting geoid height was gated on all 200 samples a
 unchanged. Weather, temperature, airflow and ground-effect pressure errors are not modelled, and
 the geoid separation must come from a declared model for the operating area.
 
+### Optical flow and rangefinder aiding
+
+`createInertialEkf(noise, initial, { opticalFlow })` declares a downward flow sensor with a
+co-located rangefinder, both looking along BODY_FRD +z from `sensorBodyM`, over flat ground at
+LOCAL_NED down `groundDownM`. Terrain is part of the declaration and is not estimated.
+
+- `correctRange({ rangeM, variance })` fuses the distance along body +z, predicted as height over
+  the ground divided by the cosine of the tilt, including the sensor lever arm.
+- `correctOpticalFlow({ flowRadS, variance })` fuses the ground line-of-sight rate the image
+  measures in body x and y, flow = [v_y / range - w_x, -v_x / range - w_y], with v the sensor
+  velocity in BODY_FRD and w the body rate. The filter removes rotation with its own
+  bias-corrected gyro, so the declared variance must include one gyro sample's noise. The sample
+  is taken to be at the current filter epoch.
+- Both use analytic Jacobians over position, velocity, local attitude error and gyro bias; a unit
+  test checks every column against central differences. Gates are the 99.9% chi-square quantiles
+  (13.816 for flow, 10.828 for range).
+- A sample beyond `maximumTiltRad`, below the ground or outside `[minimumRangeM, maximumRangeM]` is
+  refused as `outside-flow-geometry` without touching the state. `snapshot().opticalFlow` counts
+  accepted flow and range updates, geometry refusals and consecutive rejections.
+
+The fixture in `tests/fixtures/estimation/optical-flow.ts` flies 8 m over the declared ground with
+GNSS for 15 s and then only IMU, 20 Hz flow and 20 Hz range for 25 s. Across 20 seeds the average
+flow NIS was 2.010 over 15,978 updates, inside its two-sided 99.8% band [1.951, 2.049]. The
+20-run average NEES over position, velocity and attitude stayed between 8.06 and 10.36 at all 25
+one-second outage checkpoints, inside [6.35, 12.22]. Final horizontal RMS error was 2.09 m against
+76.0 m for the same filter without flow, and vertical RMS error 0.010 m against 6.45 m. Horizontal
+position still drifts slowly, because flow observes velocity, not position. Textureless or
+reflective ground, low light, sensor focus, integration timing, sloped or moving terrain and
+measured sensor noise are not modelled.
+
 ### Monte Carlo consistency
 
 ```sh
@@ -297,8 +327,10 @@ Remaining acceptance and progression within #4:
 4. Delay history, out-of-sequence updates, declared ellipsoid/geoid barometric fusion and
    reference step/reset handling exist for the simulated inertial EKF. Add PPS-aligned GNSS
    epochs, a qualified geoid model and measured barometer error behaviour.
-5. Add optical flow with range/scale quality, calibrated camera-to-body VIO transforms and delay,
-   RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with fault isolation.
+5. Optical flow and rangefinder fusion over declared flat ground exist for the simulated inertial
+   EKF. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body VIO
+   transforms and delay, RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with
+   fault isolation.
 6. Propagate full-rate anti-aliased IMU delta angles/velocities with coning/sculling handling. Port
    a validated bounded implementation into the native scheduler and measure stack and deadlines.
    Only then consider estimator-backed controls in #5 and authority in #6.

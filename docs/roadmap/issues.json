@@ -92,13 +92,14 @@
       "tests/unit/inertial-ekf.test.ts",
       "tests/unit/inertial-delayed.test.ts",
       "tests/unit/inertial-barometer.test.ts",
-      "tests/unit/magnetometer-calibration.test.ts"
+      "tests/unit/magnetometer-calibration.test.ts",
+      "tests/unit/inertial-optical-flow.test.ts"
     ],
     "remaining": [
       "Issue #3 physical capture/calibration/timing prerequisites and independent estimator reference campaign",
       "Physical compass calibration and disturbance evidence, or dual-antenna GNSS/vision heading, connected to estimator health",
       "Qualified-sensor wiring, measured lever arms, noise and barometer errors, PPS-aligned epochs and a qualified geoid model for the simulated inertial EKF",
-      "VIO, optical flow, RTK, redundancy and measured native-board estimator port"
+      "Measured optical flow quality and terrain estimation, VIO, RTK, redundancy and measured native-board estimator port"
     ]
   },
   {
