@@ -83,8 +83,34 @@ Findings from the runs:
   A steeper 0.25 m beam sea capsizes it.
 
 None of these are hull measurements. The natural periods, damping, keel draft and capsize angle are
-declared values for a fictional hull, and there is no wave diffraction, added mass, slamming,
-broaching or free-surface effect.
+declared values for a fictional hull, and there is no wave diffraction, slamming, broaching or
+free-surface effect. Added mass is available separately, below.
+
+## Thruster lag and added mass
+
+`createSurfacePlant({ hull })` takes opt-in hull dynamics, and the `hull-dynamics` scenario uses
+the declared `surfaceHullDynamics`. Without `hull`, every retained scenario is bit-identical.
+
+- **Thruster lag:** each body axis reaches its command through a first-order lag. The declared
+  example uses 0.25 s.
+- **Added mass:** surge and sway forces divide by mass plus added mass in the body frame, and yaw by
+  inertia plus added inertia. The example adds 3 kg in surge, 24 kg in sway and 2.4 kg m2 in yaw
+  (10%, 80% and 30%), since a hull pushes far more water sideways than ahead. Coriolis and Munk
+  moments are not modeled.
+
+The declared example completes the survey mission in 21.1 s against 20.6 s, with no waypoint
+overshoot. Sweeping the thruster lag on the same mission and hull:
+
+| Thruster lag | Mission time | Furthest east, toward the 2 m waypoint |
+| --- | --- | --- |
+| 0.25 s | 21.1 s | 1.91 m |
+| 1 s | 23.4 s | 2.09 m |
+| 2 s | 28.2 s | 2.37 m |
+| 3 s | 46.6 s | 2.58 m, oscillating before it settles |
+
+The controller tolerates about 1 s of lag with under 0.1 m of overshoot. Beyond that it overshoots
+and the mission slows sharply, so a real thruster's measured time constant decides whether the
+gains need retuning. The values are declared, not identified from a hull.
 
 ## Remaining evidence
 
