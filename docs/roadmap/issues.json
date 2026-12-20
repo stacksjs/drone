@@ -90,12 +90,13 @@
       "tests/fixtures/estimation/",
       "tests/unit/estimation.test.ts",
       "tests/unit/inertial-ekf.test.ts",
-      "tests/unit/inertial-delayed.test.ts"
+      "tests/unit/inertial-delayed.test.ts",
+      "tests/unit/inertial-barometer.test.ts"
     ],
     "remaining": [
       "Issue #3 physical capture/calibration/timing prerequisites and independent estimator reference campaign",
       "Physical compass calibration and disturbance evidence, or dual-antenna GNSS/vision heading, connected to estimator health",
-      "Qualified-sensor wiring, measured lever arms and noise models, PPS-aligned epochs and height-datum fusion for the simulated inertial EKF",
+      "Qualified-sensor wiring, measured lever arms, noise and barometer errors, PPS-aligned epochs and a qualified geoid model for the simulated inertial EKF",
       "VIO, optical flow, RTK, redundancy and measured native-board estimator port"
     ]
   },

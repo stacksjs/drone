@@ -149,6 +149,29 @@ yaw cross-covariance and increments `yawResets` so consumers can see the discont
 soft iron calibration, a magnetic model, motor current interference and physical disturbance
 campaigns remain open.
 
+### Barometric height and vertical datum
+
+`createInertialEkf(noise, initial, { barometer })` appends a 16th state, the pressure-reference
+offset, and enables `correctBarometer({ heightM, variance })`. The model declares its datum and
+never guesses it:
+
+- `datum: 'ellipsoid'` or `'geoid'`, `originEllipsoidHeightM` of the fixed NED origin and, for the
+  geoid datum, `geoidSeparationM` (N, geoid above ellipsoid) for the operating area.
+- Predicted barometric height is `originEllipsoidHeightM - down - N + offset`. The offset is a
+  random walk (`offsetWalk`, m/sqrt(s)) observable only through GNSS height.
+- `declareBarometerStep(stepM)` records a known reference change, such as a new pressure
+  setting, by moving the offset with the measurement. Vertical position does not jump.
+- An undeclared jump is gated and counted in `consecutiveRejections`. The filter does not
+  re-anchor on its own. `resetBarometerOffset(sample)` re-anchors the offset to one sample and
+  drops its correlation without moving vertical position, and increments `resets`.
+
+In three seeded runs with GNSS lost halfway through, barometric fusion kept the vertical RMS error
+over the outage at 0.10 to 0.19 m against 0.39 to 0.49 m without it. With GNSS throughout, the
+offset estimate landed within 0.15 m of the true 3 m with a 0.13 m sigma. A barometer declared as
+ellipsoid-referenced while reporting geoid height was gated on all 200 samples and left the state
+unchanged. Weather, temperature, airflow and ground-effect pressure errors are not modelled, and
+the geoid separation must come from a declared model for the operating area.
+
 ### Monte Carlo consistency
 
 ```sh
@@ -258,9 +281,9 @@ Remaining acceptance and progression within #4:
 3. The full-covariance error-state EKF above covers attitude, position, velocity and both biases
    with stable updates and a reproducible Monte Carlo campaign in simulation. Connecting it to
    qualified sensor snapshots, GNSS lever arms and measured noise models remains open.
-4. Delay history and out-of-sequence updates exist for the simulated inertial EKF. Add PPS-aligned
-   GNSS epochs and tie the barometric reference to a declared ellipsoid/geoid datum before
-   vertical fusion. Validate resets and discontinuities.
+4. Delay history, out-of-sequence updates, declared ellipsoid/geoid barometric fusion and
+   reference step/reset handling exist for the simulated inertial EKF. Add PPS-aligned GNSS
+   epochs, a qualified geoid model and measured barometer error behaviour.
 5. Add optical flow with range/scale quality, calibrated camera-to-body VIO transforms and delay,
    RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with fault isolation.
 6. Propagate full-rate anti-aliased IMU delta angles/velocities with coning/sculling handling. Port
