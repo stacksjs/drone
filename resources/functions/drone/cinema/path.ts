@@ -9,8 +9,9 @@ import { planJerkLimitedMove } from '../controls/trajectory'
  * down. Either is traversed by a rest-to-rest jerk-limited move along its arc length, and the gimbal
  * points the camera at the POI from the planned position: yaw from north, pitch positive up.
  * Curvature adds lateral acceleration and jerk, and the POI geometry sets gimbal rates, so the plan
- * samples every millisecond and lowers the along-path limits until each declared limit holds. It is
- * not connected to the cinema runtime, a controller, a gimbal or a vehicle.
+ * samples every millisecond and lowers the along-path limits until each declared limit holds. An
+ * optional pitch range refuses paths the gimbal cannot point along. `flyCameraPath` flies plans
+ * through the owned loop; the plan itself is not connected to the cinema runtime.
  */
 export const cameraPathModel = Object.freeze({
   version: 'camera-path-v1',
@@ -32,6 +33,11 @@ export interface CameraPathLimits {
   gimbalAccelerationRadS2: number
   /** Closest allowed range from camera to POI. */
   minimumRangeM: number
+  /**
+   * Optional camera pitch travel, positive up, as [lowest, highest]. With a level vehicle this is the
+   * gimbal's mechanical pitch range; a path that needs pitch outside it is refused before flight.
+   */
+  pitchRangeRad?: [number, number]
 }
 
 export interface CameraPathSample {
@@ -54,7 +60,7 @@ export interface CameraPathPeaks {
 
 export type CameraPathPlan =
   | { feasible: true, version: 'camera-path-v1', lengthM: number, durationS: number, attempts: number, alongPath: JerkLimitedMove, peaks: CameraPathPeaks, sample(tS: number): CameraPathSample }
-  | { feasible: false, version: 'camera-path-v1', reason: 'poi-too-close' | 'limits-not-met', attempts: number, peaks: CameraPathPeaks | null }
+  | { feasible: false, version: 'camera-path-v1', reason: 'poi-too-close' | 'limits-not-met' | 'gimbal-travel', attempts: number, peaks: CameraPathPeaks | null }
 
 const vector = (v: unknown, limit = 1e4): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= limit)
 const positive = (n: unknown, limit = 1e4): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= limit
@@ -88,10 +94,19 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
     ? vector(shape.fromM) && vector(shape.toM) && Math.hypot(...shape.toM.map((n, i) => n - shape.fromM[i]!)) > 1e-3
     : shape.kind === 'orbit' && vector(shape.centerM) && positive(shape.radiusM, 1e3) && Number.isFinite(shape.startRad) && Number.isFinite(shape.sweepRad) && Math.abs(shape.sweepRad) > 1e-3 && Math.abs(shape.sweepRad) <= 4 * Math.PI)
   if (!valid || !vector(poiM) || !limits || !positive(limits.speedMps, 100) || !positive(limits.accelerationMps2, 100) || !positive(limits.jerkMps3, 1e3)
-    || !positive(limits.gimbalRateRadS, 20) || !positive(limits.gimbalAccelerationRadS2, 200) || !positive(limits.minimumRangeM, 1e3)) {
+    || !positive(limits.gimbalRateRadS, 20) || !positive(limits.gimbalAccelerationRadS2, 200) || !positive(limits.minimumRangeM, 1e3)
+    || (limits.pitchRangeRad !== undefined && !(Array.isArray(limits.pitchRangeRad) && limits.pitchRangeRad.length === 2 && limits.pitchRangeRad.every(n => Number.isFinite(n) && Math.abs(n) <= Math.PI / 2) && limits.pitchRangeRad[0] < limits.pitchRangeRad[1]))) {
     throw new RangeError('Invalid camera path')
   }
   const path = geometry(shape), h = cameraPathModel.sampleIntervalS
+  if (limits.pitchRangeRad) {
+    // Pitch depends only on geometry, so check it along the path at 1 cm before any timing.
+    const [lowest, highest] = limits.pitchRangeRad, steps = Math.ceil(path.length / 0.01)
+    for (let k = 0; k <= steps; k++) {
+      const { pitch } = pointing(path.at(Math.min(path.length, k * 0.01)).p, poiM)
+      if (pitch < lowest || pitch > highest) return { feasible: false, version: 'camera-path-v1', reason: 'gimbal-travel', attempts: 0, peaks: null }
+    }
+  }
   const at = (move: JerkLimitedMove, tS: number) => {
     const m = move.sample(tS), g = path.at(m.position)
     // Chain rule on an arc-length curve: a = s'' T + s'^2 k, j = s''' T + 3 s' s'' k + s'^3 k'.
