@@ -48,6 +48,31 @@ Manager JSON plus LF is bounded to 12,288 bytes, with at most 16 transitions and
 
 This manager provides no authenticated identity, source transfer/resume, rate command, firmware lock mode, physical driver, MAVLink manager protocol or independent watchdog. Source loss is modeled while the host policy loop survives. Zero requested torque preserves current joint position/rate/applied torque at retirement; it does not prove electrical isolation, braking or host-death protection. Issues #8/#26 and upstream unsupported classifications remain open.
 
+## Planned dolly and orbit paths
+
+`planCameraPath(shape, poiM, limits)` in `resources/functions/drone/cinema/path.ts` plans a
+translational camera path as pure geometry. It is not connected to the runtime above, a
+controller, a gimbal or a vehicle.
+
+- A dolly is a straight LOCAL_NED segment. An orbit is a horizontal arc of declared radius and
+  signed sweep about a centre at fixed down.
+- The arc length is traversed by a rest-to-rest jerk-limited move (`planJerkLimitedMove` in
+  `controls/trajectory.ts`). Vehicle velocity, acceleration and jerk follow from the chain rule,
+  including the lateral acceleration and jerk that curvature adds on an orbit.
+- The gimbal yaw (from north) and pitch (positive up) point the optical axis at the POI from the
+  planned position. Rates come from the line-of-sight derivative.
+- The plan samples every millisecond. It scales the along-path speed, acceleration and jerk by 0.9
+  until total speed, acceleration, jerk, gimbal rate and gimbal acceleration meet the declared
+  limits, for at most 40 attempts or 600 s. A POI closer than the declared minimum range is refused
+  as `poi-too-close`, and unmet limits as `limits-not-met`. Nothing is clipped or approximated.
+
+`tests/unit/camera-path.test.ts` checks the closed-form double S durations and limits, continuity,
+and every reported derivative against finite differences. It also checks that the optical axis
+passes through the POI. A 40 m dolly at 3 m/s peaks at 0.25 rad/s of gimbal yaw, which is v over
+the 12 m horizontal range at closest approach. A 6 m orbit needs more limit reductions than a 15 m
+one. These are kinematic plans; tracking by the owned controllers, camera timing and image quality
+along them are not established.
+
 ## Bounds and remaining work
 
 The native trace is limited to 6,001 rows and 8 MiB. Cinema-specific records/images have a 12 MiB bound; the full JSON run plus LF has a 20 MiB bound and the CLI summary plus LF a 16 KiB bound. Data is neither rounded nor truncated to pass. These representation limits establish no hard CPU or peak-memory bound. Source, compiled-executable and CI qualification are tracked separately.

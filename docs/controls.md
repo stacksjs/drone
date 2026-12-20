@@ -147,6 +147,15 @@ unchanged because it uses the recorded profile. `targetYawRad` declares a yaw ta
 such comparisons. Benefit under sustained saturation is shown at the allocation seam only. No
 measured motor, ESC or battery limit is modelled.
 
+### Jerk-limited moves
+
+`planJerkLimitedMove(distance, { speed, acceleration, jerk })` in `controls/trajectory.ts` builds a
+rest-to-rest double S profile (Biagiotti and Melchiorri, 2008, section 3.4). It uses seven phases
+with piecewise constant jerk, and drops cruise or constant acceleration when the distance is too
+short to reach those limits. Tests check the closed-form durations, the limits, continuity through
+acceleration and the derivatives. The cinema camera paths use it. The lift controller does not
+consume it as feedforward yet; it still steps position targets.
+
 ## Inhibition and estimator resets
 
 Only fixture-backed estimates in an explicit simulation context qualify. The controller requires
