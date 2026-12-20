@@ -70,15 +70,15 @@ test('Buddy emits a partial report with exit 2 and rejects malformed private dat
 }, 20000)
 
 test('compare every fully accepted fleet against fully accepted manual or service work only', () => {
-  const one = { fleet: 'one', reference: 'service', firstSeasonMaxEachCents: 17700, seasonalMaxEachCents: 70800 }
-  const two = { fleet: 'two', reference: 'service', firstSeasonMaxEachCents: 8925, seasonalMaxEachCents: 35700 }
+  const one = { fleet: 'one', reference: 'service', firstSeasonMaxEachCents: 17700, seasonalMaxEachCents: 70800, extraUpfrontCents: null, extraPerSeasonCents: null }
+  const two = { fleet: 'two', reference: 'service', firstSeasonMaxEachCents: 8925, seasonalMaxEachCents: 35700, extraUpfrontCents: null, extraPerSeasonCents: null }
   expect(compareFarmCosts(input).purchaseLimits).toEqual([one, two])
   expect(compareFarmCosts(incomplete).purchaseLimits).toEqual([two])
   expect(compareFarmCosts(input.replace('service,east,accepted', 'service,east,rejected')).purchaseLimits).toEqual([])
   expect(compareFarmCosts(readFileSync('examples/farming-fence-costs.csv', 'utf8')).purchaseLimits).toEqual([])
   const manual = input.replace('two,2,110000,0,4', 'walk,0,0,0,1').replaceAll(',two,', ',walk,')
   expect(compareFarmCosts(manual).purchaseLimits).toEqual([
-    { ...one, reference: 'walk', firstSeasonMaxEachCents: null, seasonalMaxEachCents: null }, one,
+    { ...one, reference: 'walk', firstSeasonMaxEachCents: null, seasonalMaxEachCents: null, extraUpfrontCents: null, extraPerSeasonCents: null }, one,
   ])
 })
 
@@ -96,8 +96,13 @@ b,walk,lane,accepted,60,0,0,0
   // First year leaves 1 + 59/60 cents for two aircraft. Annual parity
   // allows (101/3 + 59/60) * 4 - 100 = 38.6 cents for the entire pair.
   expect(compareFarmCosts(ledger).purchaseLimits).toEqual([
-    { fleet: 'pair', reference: 'walk', firstSeasonMaxEachCents: 0, seasonalMaxEachCents: 19 },
+    { fleet: 'pair', reference: 'walk', firstSeasonMaxEachCents: 0, seasonalMaxEachCents: 19, extraUpfrontCents: null, extraPerSeasonCents: null },
   ])
+  // The pair at 19 cents each has 0.6 cents left across both aircraft.
+  expect(compareFarmCosts(ledger.replace('500,100', '19,100')).purchaseLimits[0])
+    .toMatchObject({ extraUpfrontCents: 0, extraPerSeasonCents: 0 })
+  expect(compareFarmCosts(ledger.replace('500,100', '16,99')).purchaseLimits[0])
+    .toMatchObject({ extraUpfrontCents: 7, extraPerSeasonCents: 1 })
   expect(compareFarmCosts(ledger.replace('500,100', '500,103')).purchaseLimits[0])
     .toMatchObject({ firstSeasonMaxEachCents: null, seasonalMaxEachCents: 17 })
 })
@@ -129,9 +134,9 @@ test('X500 sourcing changes only capital and retains the same four-farm service 
   const forecast = compareFarmCosts(source)
   const original = compareFarmCosts(readFileSync('examples/farming-shared-costs.csv', 'utf8'))
   expect(forecast).toMatchObject({ evidence: 'forecast', requested: 400000, growerAcceptanceVerified: false, physicalPerformanceVerified: false })
-  const complete = [37999 + 22799 + 4399 + 5899, 37999 + 24099 + 1999 + 4399 + 5899, 37999 + 24099 + 1999 + 5899 + 6999]
-  expect(forecast.results.map(row => row.name)).toEqual(['split-aluminum', 'split-plastic', 'single-plastic', 'dealer-x500', 'service'])
-  expect(forecast.results.slice(3)).toEqual([original.results[2]!, original.results[4]!])
+  const complete = [37999 + 19799 + 4399 + 5899, 37999 + 22799 + 4399 + 5899, 37999 + 24099 + 1999 + 4399 + 5899, 37999 + 24099 + 1999 + 5899 + 6999]
+  expect(forecast.results.map(row => row.name)).toEqual(['split-mini', 'split-aluminum', 'split-plastic', 'single-plastic', 'dealer-x500', 'service'])
+  expect(forecast.results.slice(4)).toEqual([original.results[2]!, original.results[4]!])
   for (const [i, price] of complete.entries()) {
     const row = forecast.results[i]!
     const capital = price + 55339 + 6000 + 11000
@@ -140,7 +145,15 @@ test('X500 sourcing changes only capital and retains the same four-farm service 
     expect(row.firstSeasonCents).toBe(capital + 46400)
     expect(forecast.purchaseLimits[i]).toMatchObject({ fleet: row.name, reference: 'service', seasonalMaxEachCents: 147200 })
   }
+  expect(forecast.results[0]).toMatchObject({ purchaseCents: 140435, seasonalCents: 81509 })
+  expect(forecast.purchaseLimits[0]).toMatchObject({ extraUpfrontCents: 6765, extraPerSeasonCents: 1691 })
+  const installed = (cost: number) => compareFarmCosts(source.replace('140435,0,4', '140435,' + cost + ',4'))
+  expect(installed(3000).results[0]!.seasonalCents).toBe(forecast.results[1]!.seasonalCents)
+  expect(installed(6765).purchaseLimits[0]).toMatchObject({ extraUpfrontCents: 0, extraPerSeasonCents: 0 })
+  // One cent above the ceiling is invisible in rounded seasonal totals.
+  expect(installed(6766).results[0]!.seasonalCents).toBe(83200)
+  expect(installed(6766).purchaseLimits[0]).toMatchObject({ extraUpfrontCents: null, extraPerSeasonCents: null })
   const withDelivery = compareFarmCosts(source.replace('143435,0,4', '143435,3800,4'))
-  expect(forecast.results[0]!.seasonalCents).toBeLessThan(83200)
-  expect(withDelivery.results[0]!.seasonalCents).toBeGreaterThan(83200)
+  expect(forecast.results[1]!.seasonalCents).toBeLessThan(83200)
+  expect(withDelivery.results[1]!.seasonalCents).toBeGreaterThan(83200)
 })

@@ -142,6 +142,8 @@ test('the sharing forecast changes one bid and withholds its comparison until co
   for (const stage of [missed!, returned!])
     expect(stage.tiles.filter((_, i) => i !== 1)).toEqual(first!.tiles.filter((_, i) => i !== 1))
   expect(missed!.tiles[1]).toMatchObject({ w: 0, label: 'Shared X500, list   Incomplete' })
+  expect(first!.action).toContain('$139.61 once or $34.90 per season')
+  expect(returned!.action).toContain('already exceeds')
   expect(missed!.action).not.toContain('$')
   expect(returned!.tiles[1]!.label).toContain('$839.10')
   expect(returned!.tiles[1]!.w).toBeGreaterThan(returned!.tiles[4]!.w)

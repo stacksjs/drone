@@ -50,13 +50,16 @@ function purchaseLimits(complete: Budget[]) {
   return complete.filter(item => item.aircraft).flatMap(fleet => alternatives.map(reference => {
     const savings = reference.operating - fleet.operating
     const divisor = 60n * BigInt(fleet.aircraft)
+    const available = savings * fleet.life * reference.life + reference.capital * fleet.life
+    // These are alternative uses of the same fleet-wide savings. Deduct all
+    // quoted capital before rounding, including shared costs exactly once.
+    const remaining = available - fleet.capital * reference.life
     return {
       fleet: fleet.name, reference: reference.name,
       firstSeasonMaxEachCents: priceLimit(savings + reference.capital - fleet.shared, divisor),
-      seasonalMaxEachCents: priceLimit(
-        (savings * fleet.life - fleet.shared) * reference.life + reference.capital * fleet.life,
-        divisor * reference.life,
-      ),
+      seasonalMaxEachCents: priceLimit(available - fleet.shared * reference.life, divisor * reference.life),
+      extraUpfrontCents: priceLimit(remaining, 60n * reference.life),
+      extraPerSeasonCents: priceLimit(remaining, 60n * reference.life * fleet.life),
     }
   }))
 }

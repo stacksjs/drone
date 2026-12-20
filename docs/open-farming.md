@@ -622,6 +622,16 @@ aircraft would exceed the reference. Limits keep shared purchases, crew
 time, rejected attempts and other costs fixed. Calculate them before
 rounding either option's cost, allowing different equipment lifetimes.
 
+For the **whole fleet at its quoted price**, `extraUpfrontCents` is the
+remaining one-time budget over the fleet's useful life. Alternatively,
+`extraPerSeasonCents` is the maximum recurring expense each season.
+Both use the annualized comparison. Choose one or enter a mix of actual
+expenses and recalculate. Adding both spends the same savings twice.
+The calculation floors each budget to whole cents. Zero means no full
+cent remains. Null means the quote already exceeds the reference, even
+when rounded season totals appear equal. Neither amount measures cash
+available to pay the first invoice.
+
 For one aircraft, the example service costs $308 and the fleet costs $131
 to operate. The $177 difference over four seasons allows $708 for the
 complete aircraft. A $609 kit would leave $99 for the rest, including

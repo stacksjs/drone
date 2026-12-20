@@ -1,5 +1,6 @@
 farm-costs-v1,forecast,mapping,USD
 option,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents
+split-mini,1,140435,0,4,15000,2400
 split-aluminum,1,143435,0,4,15000,2400
 split-plastic,1,146734,0,4,15000,2400
 single-plastic,1,149334,0,4,15000,2400
@@ -11,6 +12,11 @@ farm-2,100000
 farm-3,100000
 farm-4,100000
 attempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents
+split-mini-1,split-mini,farm-1,accepted,120,1500,0,500
+split-mini-2,split-mini,farm-2,accepted,120,1500,0,500
+split-mini-3,split-mini,farm-3,accepted,120,1500,0,500
+split-mini-4,split-mini,farm-4,rejected,120,1500,0,500
+split-mini-repeat,split-mini,farm-4,accepted,60,1500,0,300
 split-aluminum-1,split-aluminum,farm-1,accepted,120,1500,0,500
 split-aluminum-2,split-aluminum,farm-2,accepted,120,1500,0,500
 split-aluminum-3,split-aluminum,farm-3,accepted,120,1500,0,500

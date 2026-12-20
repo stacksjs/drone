@@ -587,6 +587,34 @@ as a custom assembly. Verify [the revised ports](https://docs.holybro.com/autopi
 mount, cable reach, sensor recognition and independent receiver behavior.
 Just $30 of extra parts or 75 minutes at $24 per hour erases the saving.
 
+### Confirm the revised Mini A before counting the saving
+
+For 11088, request a photo of the label and ports, the included cable
+list and written confirmation of the installed IMUs, PWM signal levels
+and rail limits. The [current A specification](https://docs.holybro.com/autopilot/pixhawk-6c-mini/technical-specification)
+gives 54.3 × 39 × 17.5 mm and 42.4 g. Check mount and cable clearance
+with that envelope. The legacy A is smaller. The controller runs FMUv6C
+firmware. The Pi runs the farm application. Our owned bench firmware has
+no qualified flight port for this board.
+
+| Planned connection | Check before purchase |
+| --- | --- |
+| PM02 V3 at POWER1 | Confirm analog lead, connector and independent power behavior. The [main current path](#verify-the-x500-power-path) remains unresolved. |
+| 12040 Standard at GPS1 | Verify the [10-pin M10 with switch and buzzer](https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview) and cable. The published GPS load is below 200 mA at 5 V. |
+| Regional 100 mW SiK at TELEM1 | [Radio specifications](https://docs.holybro.com/radio/sik-telemetry-radio-v3) give 100 mA transmit at 20 dBm. Check regional permissions and the supplied harness. |
+| ER6 candidate at RC IN | Check SBUS mode, pin order, signal voltage and failsafe against the [current RC IN diagram](https://docs.holybro.com/autopilot/pixhawk-6c-mini/pixhawk-6c-mini-ports). Require independent pilot input without the Pi. |
+| Separately powered Pi 5 over USB | Confirm the physical socket and USB power behavior. PX4 lists USB as a fallback power source. Check for unintended continued power during fault tests. The app only receives telemetry. |
+
+The [PX4 v1.18.0 Mini guide](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/docs/en/flight_controller/pixhawk6c_mini.md)
+lists 1 A for TELEM1 and 1 A combined elsewhere. Holybro groups TELEM1
+with GPS2 at 1.5 A and gives the other ports 1.5 A combined. The guide
+also maps TELEM3 to no physical connector. Leave TELEM2 spare. Ask which
+rail groups and continuous ratings apply to the shipped revision. Neither
+current limiter establishes an operating budget. Include startup and
+simultaneous loads in measured checks. Never power the Pi from these ports.
+
+### Compare complete X500 quotes
+
 Run the [four-farm forecast](open-farming.md#can-four-farms-share-one-mapping-aircraft)
 with these repeat costs from the repository root.
 
@@ -595,7 +623,10 @@ with these repeat costs from the repository root.
 ```
 
 The service assumption is $832 per season. Matching it over four seasons
-allows $1,472 for the purchase. The aluminum build leaves $37.65 and the
+allows $1,472 for the purchase. The Mini build leaves $67.65 once or $16.91 per season, with
+$1,868.35 due in the first season including operations. Another $30 of
+installation expense reduces its advantage to the aluminum build's level.
+The aluminum build leaves $37.65 and the
 split plastic build leaves $4.66. In a copy of the ledger, set
 `sharedCents` on `split-aluminum` to `3800` for $38 of one-time delivery
 charges. Its seasonal estimate rises from $822.59 to $832.09. Do not count

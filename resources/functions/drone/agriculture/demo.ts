@@ -229,7 +229,10 @@ export const farmForecasts = (['planned', 'missed', 'returned'] as const).map((s
       : (stage === 'planned' ? 'One repeat visit is included.' : 'Another hour, travel and supplies add $42 each season.')
         + ' With the list-price X500, the first season costs ' + money(shared.firstSeasonCents) + ' versus ' + money(service.firstSeasonCents) + ' for service.',
     action: limit
-      ? 'To match service over four seasons, spend at most ' + money(limit.seasonalMaxEachCents!) + ' on the complete shared X500. Check delivery costs and local quotes.'
+      ? 'To match service over four seasons, spend at most ' + money(limit.seasonalMaxEachCents!) + ' on the complete shared X500.'
+        + (limit.extraUpfrontCents === null || limit.extraPerSeasonCents === null
+          ? ' This quote already exceeds that limit.'
+          : ' That leaves ' + money(limit.extraUpfrontCents) + ' once or ' + money(limit.extraPerSeasonCents) + ' per season for extra costs.')
       : 'Ask what went wrong on farm four. Can the crew return before the mapping window closes?',
     legend: 'Forecast in USD per season across 40 ha. Equipment costs spread over four seasons.',
     savings: 'Each farm needs one 10 ha map. Only the list-price X500 changes. Service includes repeats.',
