@@ -1,0 +1,110 @@
+import type { InertialEkf, InertialEkfState, InertialGnssSample, InertialHeadingSample, InertialImuSample, InertialUpdateResult } from './inertial-ekf'
+
+/**
+ * Delayed and out-of-sequence measurement fusion for the inertial EKF by bounded reprocessing.
+ *
+ * Every IMU prediction keeps the predicted state and the measurements fused at that epoch. A
+ * measurement captured before the newest IMU sample rewinds to its epoch, is fused there, then
+ * every later IMU sample and previously fused measurement is replayed in order. The result is the
+ * state a filter would hold had the measurement arrived on time. Bounded by `historySamples`.
+ */
+export const delayedFusionModel = {
+  version: 'inertial-delayed-v1',
+  defaultHistorySamples: 256,
+  maximumHistorySamples: 2048,
+  defaultEpochToleranceUs: 5000,
+} as const
+
+type Measurement =
+  | { kind: 'gnss', sample: InertialGnssSample, capturedAtUs: number, sequence: number }
+  | { kind: 'heading', sample: InertialHeadingSample, capturedAtUs: number, sequence: number }
+
+interface Entry {
+  atUs: number
+  imu: InertialImuSample | null
+  /** State after predicting to atUs and before any measurement at this epoch. */
+  predicted: InertialEkfState
+  measurements: Measurement[]
+}
+
+export type DelayedFusionResult =
+  | (InertialUpdateResult & { epochUs: number, delayUs: number, replayedSamples: number, replayRejected: number })
+  | { accepted: false, reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid', nis: null, dof: number, epochUs: null, delayUs: number | null, replayedSamples: 0, replayRejected: 0 }
+
+export function createDelayedInertialFusion(ekf: InertialEkf, options: { historySamples?: number, epochToleranceUs?: number } = {}) {
+  const historySamples = options.historySamples ?? delayedFusionModel.defaultHistorySamples
+  const tolerance = options.epochToleranceUs ?? delayedFusionModel.defaultEpochToleranceUs
+  if (!Number.isSafeInteger(historySamples) || historySamples < 2 || historySamples > delayedFusionModel.maximumHistorySamples) throw new RangeError('Invalid delayed fusion history length')
+  if (!Number.isSafeInteger(tolerance) || tolerance < 0 || tolerance > 50000) throw new RangeError('Invalid delayed fusion epoch tolerance')
+  if (!ekf.snapshot().valid) throw new TypeError('Delayed fusion needs a valid filter')
+  const history: Entry[] = [{ atUs: ekf.state().atUs, imu: null, predicted: ekf.state(), measurements: [] }]
+  let sequence = 0, replayedTotal = 0, invalid = false
+
+  function apply(measurement: Measurement): InertialUpdateResult {
+    return measurement.kind === 'gnss' ? ekf.correctGnss(measurement.sample) : ekf.correctHeading(measurement.sample)
+  }
+
+  function imu(sample: InertialImuSample) {
+    if (invalid) return { accepted: false, reason: 'filter-invalid' }
+    const result = ekf.predict(sample)
+    if (!result.accepted) { invalid = true; return result }
+    history.push({ atUs: sample.atUs, imu: { atUs: sample.atUs, angularRateRadS: [...sample.angularRateRadS], specificForceMps2: [...sample.specificForceMps2] }, predicted: ekf.state(), measurements: [] })
+    if (history.length > historySamples) history.shift()
+    return result
+  }
+
+  function fuse(measurement: Measurement, dof: number): DelayedFusionResult {
+    const newest = history.at(-1)!
+    const reject = (reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid', delayUs: number | null): DelayedFusionResult => ({ accepted: false, reason, nis: null, dof, epochUs: null, delayUs, replayedSamples: 0, replayRejected: 0 })
+    if (invalid) return reject('filter-invalid', null)
+    if (!Number.isSafeInteger(measurement.capturedAtUs)) return reject('invalid-capture-time', null)
+    const delayUs = newest.atUs - measurement.capturedAtUs
+    if (delayUs < -tolerance) return reject('future-measurement', delayUs)
+    // The epoch is the nearest retained IMU sample within tolerance of the capture time.
+    let index = -1, best = Infinity
+    for (let i = history.length - 1; i >= 0; i--) {
+      const offset = Math.abs(history[i]!.atUs - measurement.capturedAtUs)
+      if (offset < best) { best = offset; index = i }
+      if (history[i]!.atUs < measurement.capturedAtUs - tolerance) break
+    }
+    if (index < 0 || best > tolerance) return reject(measurement.capturedAtUs < history[0]!.atUs ? 'older-than-history' : 'epoch-unaligned', delayUs)
+    if (index === 0 && history[0]!.imu !== null && measurement.capturedAtUs < history[0]!.atUs) return reject('older-than-history', delayUs)
+    const entry = history[index]!
+    // Rewind, fuse everything at this epoch in capture order, then replay the newer samples.
+    ekf.restore(entry.predicted)
+    entry.measurements.push(measurement)
+    entry.measurements.sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
+    let own: InertialUpdateResult | null = null, replayRejected = 0
+    for (const earlier of entry.measurements) {
+      const result = apply(earlier)
+      if (earlier === measurement) own = result
+      else if (!result.accepted) replayRejected++
+    }
+    if (!own!.accepted) entry.measurements.splice(entry.measurements.indexOf(measurement), 1)
+    for (let i = index + 1; i < history.length; i++) {
+      const later = history[i]!
+      const predicted = ekf.predict(later.imu!)
+      if (!predicted.accepted) { invalid = true; return reject('filter-invalid', delayUs) }
+      later.predicted = ekf.state()
+      for (const replay of later.measurements) if (!apply(replay).accepted) replayRejected++
+    }
+    const replayedSamples = history.length - 1 - index
+    replayedTotal += replayedSamples
+    return { ...own!, epochUs: entry.atUs, delayUs, replayedSamples, replayRejected }
+  }
+
+  return {
+    imu,
+    gnss: (sample: InertialGnssSample, capturedAtUs: number) => fuse({ kind: 'gnss', sample: structuredClone(sample), capturedAtUs, sequence: ++sequence }, 6),
+    heading: (sample: InertialHeadingSample, capturedAtUs: number) => fuse({ kind: 'heading', sample: { ...sample }, capturedAtUs, sequence: ++sequence }, 1),
+    status: () => ({
+      model: delayedFusionModel.version,
+      valid: !invalid && ekf.snapshot().valid,
+      oldestEpochUs: history[0]!.atUs,
+      newestEpochUs: history.at(-1)!.atUs,
+      retainedSamples: history.length,
+      retainedMeasurements: history.reduce((sum, entry) => sum + entry.measurements.length, 0),
+      replayedSamples: replayedTotal,
+    }),
+  }
+}

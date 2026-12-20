@@ -5,7 +5,7 @@
  * Truth biases follow the declared random walks; IMU and GNSS noise follow the declared densities.
  * Run directly to print the report: `bun tests/fixtures/estimation/inertial-monte-carlo.ts`.
  */
-import type { InertialEkfNoise } from '../../../resources/functions/drone/estimation/inertial-ekf'
+import type { InertialEkfInitial, InertialEkfNoise, InertialGnssSample, InertialImuSample } from '../../../resources/functions/drone/estimation/inertial-ekf'
 import { attitudeError, createInertialEkf, mahalanobis } from '../../../resources/functions/drone/estimation/inertial-ekf'
 
 type V3 = [number, number, number]
@@ -75,63 +75,95 @@ export interface MonteCarloReport {
   finalRmse: { positionM: number, velocityMps: number, attitudeRad: number, yawRad: number, gyroBiasRadS: number, accelBiasMps2: number }
 }
 
-export function runInertialMonteCarlo(runs: number, seed = 20261219): MonteCarloReport {
-  const { imuHz, gnssHz, seconds, noise, gnss, initialSigma: s } = campaign
+export interface SimulatedInertialRun {
+  initial: InertialEkfInitial
+  imu: InertialImuSample[]
+  /** GNSS samples with their true capture epoch, in capture order. */
+  gnss: { capturedAtUs: number, sample: InertialGnssSample }[]
+  /** Truth after each IMU sample, aligned with `imu`. */
+  truth: { positionM: V3, velocityMps: V3, quaternionWxyz: Q, gyroBiasRadS: V3, accelBiasMps2: V3 }[]
+}
+
+/** One seeded run. Draw order is fixed so recorded reports stay reproducible. */
+export function simulateInertialRun(seed: number, seconds: number = campaign.seconds): SimulatedInertialRun {
+  const { imuHz, gnssHz, noise, gnss, initialSigma: s } = campaign
   const dt = 1 / imuHz, steps = seconds * imuHz, gnssEvery = imuHz / gnssHz
-  const checkpoints = Array.from({ length: seconds }, (_, i) => (i + 1) * imuHz)
-  const sums = checkpoints.map(() => 0)
-  let nisSum = 0, accepted = 0, rejected = 0
-  const sq = { positionM: 0, velocityMps: 0, attitudeRad: 0, yawRad: 0, gyroBiasRadS: 0, accelBiasMps2: 0 }
-  for (let run = 0; run < runs; run++) {
-    const normal = seededNormal(seed + run * 7919)
-    const draw = (sigma: number): number => sigma * normal()
-    let p: V3 = [0, 0, -20], v: V3 = [2, 0, 0], q: Q = qnorm([0.98, 0.05, -0.04, 0.19])
-    const bg: V3 = [draw(s.gyroBiasRadS), draw(s.gyroBiasRadS), draw(s.gyroBiasRadS)]
-    const ba: V3 = [draw(s.accelBiasMps2), draw(s.accelBiasMps2), draw(s.accelBiasMps2)]
-    const attitude0: V3 = [draw(s.attitudeRad[0]), draw(s.attitudeRad[1]), draw(s.attitudeRad[2])]
-    const ekf = createInertialEkf(noise, {
-      atUs: 0,
-      positionM: p.map(x => x + draw(s.positionM)) as V3,
-      velocityMps: v.map(x => x + draw(s.velocityMps)) as V3,
-      // estimate * exp(attitude0) = truth, so the initial error is exactly the drawn one.
-      quaternionWxyz: qnorm(qmul(q, qexp(attitude0.map(x => -x) as V3))),
-      sigma: s,
-    })
-    let checkpoint = 0
-    for (let k = 1; k <= steps; k++) {
-      const t0 = (k - 1) * dt
-      const w = rate(t0), a = accel(t0)
-      // IMU measures the interval it integrates (zero-order hold, same as the filter's convention).
-      const force = toBody(q, [a[0], a[1], a[2] - 9.80665])
-      const gyro = w.map((x, i) => x + bg[i]! + noise.gyroDensity / Math.sqrt(dt) * normal()) as V3
-      const specific = force.map((x, i) => x + ba[i]! + noise.accelDensity / Math.sqrt(dt) * normal()) as V3
-      for (let i = 0; i < 3; i++) {
-        p[i] = p[i]! + v[i]! * dt + 0.5 * a[i]! * dt * dt
-        v[i] = v[i]! + a[i]! * dt
-        bg[i] = bg[i]! + noise.gyroBiasWalk * Math.sqrt(dt) * normal()
-        ba[i] = ba[i]! + noise.accelBiasWalk * Math.sqrt(dt) * normal()
-      }
-      q = qnorm(qmul(q, qexp(w.map(x => x * dt) as V3)))
-      const predicted = ekf.predict({ atUs: Math.round(k * dt * 1e6), angularRateRadS: gyro, specificForceMps2: specific })
-      if (!predicted.accepted) throw new Error(`Prediction rejected: ${predicted.reason}`)
-      if (k % gnssEvery === 0) {
-        const result = ekf.correctGnss({
+  const normal = seededNormal(seed)
+  const draw = (sigma: number): number => sigma * normal()
+  const p: V3 = [0, 0, -20], v: V3 = [2, 0, 0]
+  let q: Q = qnorm([0.98, 0.05, -0.04, 0.19])
+  const bg: V3 = [draw(s.gyroBiasRadS), draw(s.gyroBiasRadS), draw(s.gyroBiasRadS)]
+  const ba: V3 = [draw(s.accelBiasMps2), draw(s.accelBiasMps2), draw(s.accelBiasMps2)]
+  const attitude0: V3 = [draw(s.attitudeRad[0]), draw(s.attitudeRad[1]), draw(s.attitudeRad[2])]
+  const initial: InertialEkfInitial = {
+    atUs: 0,
+    positionM: p.map(x => x + draw(s.positionM)) as V3,
+    velocityMps: v.map(x => x + draw(s.velocityMps)) as V3,
+    // estimate * exp(attitude0) = truth, so the initial error is exactly the drawn one.
+    quaternionWxyz: qnorm(qmul(q, qexp(attitude0.map(x => -x) as V3))),
+    sigma: s,
+  }
+  const run: SimulatedInertialRun = { initial, imu: [], gnss: [], truth: [] }
+  for (let k = 1; k <= steps; k++) {
+    const t0 = (k - 1) * dt
+    const w = rate(t0), a = accel(t0)
+    // IMU measures the interval it integrates (zero-order hold, same as the filter's convention).
+    const force = toBody(q, [a[0], a[1], a[2] - 9.80665])
+    const gyro = w.map((x, i) => x + bg[i]! + noise.gyroDensity / Math.sqrt(dt) * normal()) as V3
+    const specific = force.map((x, i) => x + ba[i]! + noise.accelDensity / Math.sqrt(dt) * normal()) as V3
+    for (let i = 0; i < 3; i++) {
+      p[i] = p[i]! + v[i]! * dt + 0.5 * a[i]! * dt * dt
+      v[i] = v[i]! + a[i]! * dt
+      bg[i] = bg[i]! + noise.gyroBiasWalk * Math.sqrt(dt) * normal()
+      ba[i] = ba[i]! + noise.accelBiasWalk * Math.sqrt(dt) * normal()
+    }
+    q = qnorm(qmul(q, qexp(w.map(x => x * dt) as V3)))
+    const atUs = Math.round(k * dt * 1e6)
+    run.imu.push({ atUs, angularRateRadS: gyro, specificForceMps2: specific })
+    run.truth.push({ positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba] })
+    if (k % gnssEvery === 0) {
+      run.gnss.push({
+        capturedAtUs: atUs,
+        sample: {
           positionM: p.map((x, i) => x + gnss.positionSigmaM[i]! * normal()) as V3,
           velocityMps: v.map((x, i) => x + gnss.velocitySigmaMps[i]! * normal()) as V3,
           positionVariance: gnss.positionSigmaM.map(x => x * x) as V3,
           velocityVariance: gnss.velocitySigmaMps.map(x => x * x) as V3,
-        })
+        },
+      })
+    }
+  }
+  return run
+}
+
+export function runInertialMonteCarlo(runs: number, seed = 20261219): MonteCarloReport {
+  const { imuHz, seconds, noise } = campaign
+  const steps = seconds * imuHz
+  const checkpoints = Array.from({ length: seconds }, (_, i) => (i + 1) * imuHz)
+  const sums = checkpoints.map(() => 0)
+  let nisSum = 0, accepted = 0, rejected = 0
+  const sq = { positionM: 0, velocityMps: 0, attitudeRad: 0, yawRad: 0, gyroBiasRadS: 0, accelBiasMps2: 0 }
+  for (let index = 0; index < runs; index++) {
+    const run = simulateInertialRun(seed + index * 7919, seconds)
+    const ekf = createInertialEkf(noise, run.initial)
+    let checkpoint = 0, fix = 0
+    for (let k = 1; k <= steps; k++) {
+      const sample = run.imu[k - 1]!
+      const predicted = ekf.predict(sample)
+      if (!predicted.accepted) throw new Error(`Prediction rejected: ${predicted.reason}`)
+      if (run.gnss[fix]?.capturedAtUs === sample.atUs) {
+        const result = ekf.correctGnss(run.gnss[fix++]!.sample)
         if (result.accepted) { accepted++; nisSum += result.nis }
         else rejected++
       }
       if (k === checkpoints[checkpoint]) {
-        const state = ekf.state()
+        const state = ekf.state(), truth = run.truth[k - 1]!
         const error = [
-          ...p.map((x, i) => x - state.positionM[i]!),
-          ...v.map((x, i) => x - state.velocityMps[i]!),
-          ...attitudeError(state.quaternionWxyz, q),
-          ...bg.map((x, i) => x - state.gyroBiasRadS[i]!),
-          ...ba.map((x, i) => x - state.accelBiasMps2[i]!),
+          ...truth.positionM.map((x, i) => x - state.positionM[i]!),
+          ...truth.velocityMps.map((x, i) => x - state.velocityMps[i]!),
+          ...attitudeError(state.quaternionWxyz, truth.quaternionWxyz),
+          ...truth.gyroBiasRadS.map((x, i) => x - state.gyroBiasRadS[i]!),
+          ...truth.accelBiasMps2.map((x, i) => x - state.accelBiasMps2[i]!),
         ]
         const nees = mahalanobis(state.covariance, error)
         if (nees === null) throw new Error('Covariance lost positive definiteness')
@@ -140,8 +172,7 @@ export function runInertialMonteCarlo(runs: number, seed = 20261219): MonteCarlo
           const norm2 = (from: number) => error.slice(from, from + 3).reduce((sum, x) => sum + x * x, 0)
           sq.positionM += norm2(0); sq.velocityMps += norm2(3); sq.attitudeRad += norm2(6)
           sq.gyroBiasRadS += norm2(9); sq.accelBiasMps2 += norm2(12)
-          const yaw = (x: Q) => Math.atan2(2 * (x[0] * x[3] + x[1] * x[2]), 1 - 2 * (x[2] * x[2] + x[3] * x[3]))
-          const dy = yaw(q) - yaw(state.quaternionWxyz)
+          const dy = yaw(truth.quaternionWxyz) - yaw(state.quaternionWxyz)
           sq.yawRad += Math.atan2(Math.sin(dy), Math.cos(dy)) ** 2
         }
         checkpoint++
@@ -163,6 +194,8 @@ export function runInertialMonteCarlo(runs: number, seed = 20261219): MonteCarlo
     finalRmse: { positionM: rms(sq.positionM), velocityMps: rms(sq.velocityMps), attitudeRad: rms(sq.attitudeRad), yawRad: rms(sq.yawRad), gyroBiasRadS: rms(sq.gyroBiasRadS), accelBiasMps2: rms(sq.accelBiasMps2) },
   }
 }
+
+export const yaw = (x: Q) => Math.atan2(2 * (x[0] * x[3] + x[1] * x[2]), 1 - 2 * (x[2] * x[2] + x[3] * x[3]))
 
 /** Wilson-Hilferty chi-square quantile for z standard normal deviations. */
 export function chiSquareQuantile(dof: number, z: number) {
