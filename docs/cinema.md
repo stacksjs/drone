@@ -98,8 +98,17 @@ from the plan. The controller takes positions only, so the vehicle lags a moving
 about 1 m. The dolly's realized acceleration peak is 5% over the planned 0.5 m/s2 as the controller
 catches up. The steep dolly needs about 56 degrees of down pitch, so the joint sits on its 45 degree
 stop and the shot loses the POI by about 11 degrees. With `pitchRangeRad` the planner refuses that
-path before flight. These results come from simulated truth with a kinematic gimbal; camera
-timing, image quality, velocity feedforward and a physical gimbal are not established.
+path before flight.
+
+An operator pause scales time rather than replanning. `interruption: { pauseAtS, holdS }` slows the
+plan clock to zero over a 4 s quintic ramp, holds, and ramps it back to full rate, so the vehicle
+keeps to the same path and the gimbal keeps the POI. Paused 5 s into the dolly for 6 s, the vehicle
+holds within 6 cm of the frozen plan point with pointing error under 0.05 degrees, then resumes and
+finishes 10 s later than the uninterrupted shot. Its realized jerk peak rises to 0.82 m/s3, still
+under the 1 m/s3 limit, and acceleration is unchanged.
+
+These results come from simulated truth with a kinematic gimbal; camera timing, image quality,
+velocity feedforward, operator handoff, target loss and a physical gimbal are not established.
 
 ## Bounds and remaining work
 
