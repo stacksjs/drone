@@ -14,7 +14,7 @@ export type MultirotorAllocationProfile = typeof multirotorAllocationProfiles[nu
 export const rateDisturbanceObserver = Object.freeze({ cutoffHz: 2, limitNm: 0.15 })
 
 /** Original quad-X model and tuning, on the shared simulation-only lift cascade. */
-export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number] }, nominalMassKg: number = model.massKg) {
+export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number], gainSchedule?: (nowMs: number) => { massKg: number, rateScale: [number, number, number], torqueTrimNm?: [number, number, number] } }, nominalMassKg: number = model.massKg) {
   // A rate gain scale exists for declared margin sweeps and recorded tuning; the recorded profile is 1.
   // A vector scales roll, pitch and yaw separately.
   const requested = options.rateGainScale ?? 1
@@ -24,6 +24,24 @@ export function createSimulatedMultirotorController(options: { headingAlignment:
   if (!multirotorAllocationProfiles.includes(allocation)) throw new RangeError('Invalid simulated allocation profile')
   const priority = allocation === 'priority-v1'
   if (options.disturbanceObserver !== undefined && options.disturbanceObserver !== 'rate-dob-v1') throw new RangeError('Invalid simulated disturbance observer')
+  // The observer models torque from fixed inertia, so it is not combined with a scheduled rate output.
+  if (options.disturbanceObserver !== undefined && options.gainSchedule !== undefined) throw new RangeError('A gain schedule is not combined with the disturbance observer')
   const observer = options.disturbanceObserver ? { disturbanceObserver: { inertiaKgM2: [...model.inertiaKgM2] as [number, number, number], motorTimeConstantS: model.motorTimeConstantS, ...rateDisturbanceObserver } } : {}
-  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: scales as [number, number, number], attitudeControl: 'quaternion-error-v1', allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}) })
+  return createSimulatedLiftController(options, { massKg: nominalMassKg, gravityMps2: model.gravityMps2, rateScale: scales as [number, number, number], attitudeControl: 'quaternion-error-v1', allocate: priority ? allocateQuadXPriority : allocateQuadX, thrustTracking: priority, ...observer, ...(options.rateExcitation ? { rateExcitation: options.rateExcitation } : {}), ...(options.gainSchedule ? { gainSchedule: options.gainSchedule } : {}) })
+}
+
+/**
+ * Declared payload-state schedule: while a forward point load is attached, thrust uses the loaded mass
+ * and the pitch and yaw rate outputs scale by the loaded inertia over the nominal one. The load adds its
+ * reduced mass times the squared offset about the shared center of gravity; roll is unchanged for a load
+ * on the forward axis. The load's weight acts `forwardM` ahead of the thrust center, so its pitch moment
+ * is fed forward as a torque trim rather than left to the rate integral. The schedule switches on the
+ * release acknowledgment, not on the release itself.
+ */
+export function payloadStateSchedule(load: { massKg: number, forwardM: number }, attached: (nowMs: number) => boolean) {
+  const reduced = load.massKg * model.massKg / (model.massKg + load.massKg), added = reduced * load.forwardM ** 2
+  const torqueTrimNm: [number, number, number] = [0, load.massKg * model.gravityMps2 * load.forwardM, 0]
+  const loaded = { massKg: model.massKg + load.massKg, torqueTrimNm, rateScale: [1, (model.inertiaKgM2[1]! + added) / model.inertiaKgM2[1]!, (model.inertiaKgM2[2]! + added) / model.inertiaKgM2[2]!] as [number, number, number] }
+  const empty = { massKg: model.massKg, rateScale: [1, 1, 1] as [number, number, number] }
+  return (nowMs: number) => attached(nowMs) ? loaded : empty
 }
