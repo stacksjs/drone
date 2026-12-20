@@ -143,11 +143,40 @@ These results come from simulated truth with a kinematic gimbal and perfect iden
 Camera timing, image quality, velocity feedforward, real detection and re-identification, and a
 physical gimbal are not established.
 
+### Camera commands, timecode and acknowledgements
+
+`camera-commands.ts` covers command delivery to a payload camera and when its frames were taken.
+
+- **Sequences and retries:** each command carries a sequence number and is resent under the same
+  number when unacknowledged after 150 ms. The camera executes the first copy and answers every
+  copy with that one result: its clock and, for a still, the capture timecode.
+- **Unconfirmed, not failed:** after 4 attempts a command is `unconfirmed`, because an earlier copy
+  may have run with only its acknowledgement lost. In a lossy simulation, 10 of 61 unconfirmed
+  commands were stills the camera had in fact taken.
+- **Duplicate answers:** answering a retransmission with the clock at the duplicate's arrival
+  misplaced one capture by 173 ms before the camera was made to repeat its first answer.
+- **Clock map:** each round trip bounds the camera clock offset within half its duration. The link
+  fits offset on the fastest quarter of up to 256 first-attempt round trips, and drift only once
+  they span a minute. Over 20 s, 10 ms of jitter cannot resolve a 40 ppm drift, and a fitted rate
+  was off by up to 660 ppm. `vehicleTimeOf(cameraClockUs)` returns the mapped monotonic time with
+  the best half round trip as uncertainty.
+- **Timecode:** `frameToTimecode` and `timecodeToFrame` handle 24, 25, 30, 50 and 60 fps
+  non-drop, and 29.97 drop-frame. Drop-frame skips frames 00 and 01 at each minute except every
+  tenth.
+
+The simulated camera's clock runs 123 ms ahead and 40 ppm fast. The link delays each message by
+8 to 60 ms and loses 20% each way. Over 20 seeds of a 20 s shot, all 191 mapped captures fell
+within their stated uncertainty, with a worst error of 8.3 ms. Over 120 s shots, with drift
+fitted, all 1,155 did, with a worst error of 4.7 ms.
+
+No camera protocol is implemented on hardware. The link model is the declared one above, and real
+camera latency, timecode genlock and command semantics need a physical camera.
+
 ## Bounds and remaining work
 
 The native trace is limited to 6,001 rows and 8 MiB. Cinema-specific records/images have a 12 MiB bound; the full JSON run plus LF has a 20 MiB bound and the CLI summary plus LF a 16 KiB bound. Data is neither rounded nor truncated to pass. These representation limits establish no hard CPU or peak-memory bound. Source, compiled-executable and CI qualification are tracked separately.
 
-`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. Broader smooth translational paths, physical integration, real re-identification after loss, a physical operator handoff and synchronized video/lens controls need further implementation and evidence.
+`physicalFlightEnabled`, `physicalGimbalActuationEnabled` and `identityAuthenticated` remain false. These synthetic stills establish no measured optical calibration, physical shutter/gimbal accuracy, lens/exposure behavior, broadcast/video timing or operational readiness. Broader smooth translational paths, physical integration, real re-identification after loss, a physical operator handoff, a real camera protocol with genlocked timecode and lens controls need further implementation and evidence.
 
 ## Counted encoder prerequisite
 
