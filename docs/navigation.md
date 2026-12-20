@@ -215,7 +215,7 @@ Each requirement is tightened by half a sample at the grade limit. As a result, 
 between samples also keeps the clearance above all ground within the footprint minus half a sample
 of the path. A dense check against the true surface over a 10m ridge confirms this.
 
-**In the navigator**
+### In the navigator
 
 `createNavigator({ ..., terrain: { grid, footprintM, maximumGrade } })` gives every replanned route
 a terrain-following altitude for the route, return, follow and orbit intents. Landing keeps the

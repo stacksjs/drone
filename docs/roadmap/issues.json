@@ -923,7 +923,7 @@
       "docs/parity.md"
     ],
     "remaining": [
-      "Complete 1,317 currently unclassified parameter/mode/protocol/hardware/failure dimensions and deeper review inside sampled dimensions",
+      "Complete 1,313 currently unclassified parameter/mode/protocol/hardware/failure dimensions and deeper review inside sampled dimensions",
       "Expand executable coverage from bounded subsets to behavior-level parity with retained firmware/SITL/HIL/vehicle evidence"
     ]
   },
