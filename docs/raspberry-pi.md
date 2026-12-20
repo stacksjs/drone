@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 7fb35fb](https://github.com/home-lang/home-os/commit/7fb35fb6df17884bd115741d44e7d4f01ba68f06)
+[HomeOS revision 5d3469d](https://github.com/home-lang/home-os/commit/5d3469dcfccc881dd04fcfe3d0d75532628e733f)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -157,6 +157,15 @@ give LOCAL_NED position in metres and velocity in metres per second.
 Down is positive. The fixture uses one fixed simulated local origin.
 Offset 128 holds the oldest of the three receipt counters, or zero
 while incomplete and after a terminal fault.
+
+The [guest position timing report](https://github.com/home-lang/home-os/blob/5d3469dcfccc881dd04fcfe3d0d75532628e733f/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
+uses offsets 256 through 295. Earlier kernels stored frame bytes there
+and cannot run this check. The small stepwise probes compare the guest's
+running offsets and peaks against all earlier accepted positions using
+exact integer arithmetic. The timing boot uses 1,000,000,001 Hz to catch
+rounding, introduces a pause across a boot-time wrap, then advances source
+time enough to exhaust the diagnostic range. Timing must stay unavailable
+after that error while valid positions and heartbeat expiry still work.
 
 At offset 136 a 64-bit mask reports which local receipts are within
 Drone's default 1,000 ms telemetry window. Bit 0 represents heartbeat,
@@ -244,6 +253,13 @@ six vector components must agree. No guest bytes may be transmitted.
 The peak pending byte count samples the backlog about every 50 ms of
 traffic and can miss shorter bursts.
 
+The mixed replay prints the guest's largest relative lag increase and
+catch-up in milliseconds under `positionTiming`. Changes include guest
+scheduling and buffering. The host replay schedule does not establish
+guest receipt times. A constant delay can leave both figures unchanged,
+so `sourceAgeUpperBoundMs` stays null. Do not use these values as an
+absolute age bound, flight clearance or a way to extend a deadline.
+
 If a mixed replay fails, the harness still attempts the other clock rate
 and fails the qualification. During delivery it retains up to 12 recent
 observations plus a final read on failure. The JSON diagnostic contains
@@ -301,8 +317,8 @@ freshness mask and battery percentage. See the [v1 interface](https://github.com
 This linked code runs at kernel privilege. It cannot verify GPS quality or
 establish flight readiness.
 
-The generated receiver passed all eleven emulated boots with zero bytes
-transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
+The default check requires twelve receiver boots and one observer boot
+with zero bytes transmitted. [Issue 114](https://github.com/stacksjs/drone/issues/114)
 still requires physical boot, device identity, clock and disconnect
 checks, measured sensor reception and integration with a native Pi application.
 
@@ -568,7 +584,8 @@ every read by two seconds instead leaves all three at zero. A zero result
 cannot establish that data is current. Inspect the transport independently
 and retain the receipt alongside the observed detach time. The diagnostic
 does not extend the heartbeat deadline, enable physical control or establish
-position health. These fields describe the Linux reader, not the HomeOS guest.
+position health. The HomeOS guest measures the first two changes on its
+own clock. Only the Linux reader reports spans within a read.
 
 ### Which readings were missing?
 

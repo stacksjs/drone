@@ -33,7 +33,7 @@ const cases = [
   [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
 ] as const
 
-async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
+async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -53,7 +53,7 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(256)
+  const memory = Buffer.alloc(296)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
   // belongs to a fresh interval, recovered gap or terminal gap.
@@ -101,6 +101,34 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
     vector.forEach((value, i) => data.writeFloatLE(value, 4 + 4 * i))
     return (version === 2 ? encodeFrameV2 : encodeFrame)(32, data, sequence, 1, 1)
   }
+  // Compare every ordered pair of accepted fixes in the small stepwise probes.
+  // Use the guest's actual receipts, not host write times or the mock serial clock.
+  const offsets: bigint[] = []
+  let elapsedBoot = 0n, growth = 0n, catchUp = 0n
+  function checkTiming(advance?: number) {
+    if (advance !== undefined) {
+      elapsedBoot += BigInt(advance)
+      const offset = memory.readBigUInt64LE(88) * 1000n - elapsedBoot * BigInt(hz)
+      for (const earlier of offsets) {
+        if (offset - earlier > growth) growth = offset - earlier
+        if (earlier - offset > catchUp) catchUp = earlier - offset
+      }
+      offsets.push(offset)
+    }
+    assert.equal(offsets.length, field(96))
+    const limit = 1n << 63n
+    const overflow = growth >= limit || catchUp >= limit
+    assert.equal(field(256), overflow ? 2 : offsets.length < 2 ? 0 : 1, 'position timing status')
+    if (!overflow) {
+      const current = offsets.at(-1) ?? 0n
+      const low = offsets.reduce((a, b) => a < b ? a : b, current)
+      const high = offsets.reduce((a, b) => a > b ? a : b, current)
+      assert.equal(memory.readBigUInt64LE(264), current - low)
+      assert.equal(memory.readBigUInt64LE(272), high - current)
+      assert.equal(memory.readBigUInt64LE(280), growth)
+      assert.equal(memory.readBigUInt64LE(288), catchUp)
+    }
+  }
   async function send(chunk: Uint8Array) {
     bytes += chunk.length
     child.stdin.write(chunk)
@@ -111,7 +139,11 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
     const counts = stream.counters(), sample = stream.read()!
     if (counts.heartbeats !== previous.heartbeats) sampleTicks.set(now, field(16))
     if (counts.batteries !== previous.batteries) sampleTicks.set(now, field(64))
-    if (counts.positions !== previous.positions) sampleTicks.set(now, field(88))
+    if (counts.positions !== previous.positions) {
+      sampleTicks.set(now, field(88))
+      checkTiming(previous.positions ? (counts.lastFix! - previous.lastFix!) >>> 0 : 0)
+    }
+    else checkTiming()
     assert.equal(field(128), Number.isFinite(sample.receivedAtMs) ? sampleTicks.get(sample.receivedAtMs) : 0)
     assert.equal(sample.positionHealthy, false)
     accepted = counts.heartbeats
@@ -154,6 +186,29 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'timing') {
+      await send(encodeFrame(0, payload, 1, 1, 1))
+      await send(position(0xfffffffe, 2, [1]))
+      await Bun.sleep(150)
+      await send(position(1, 3, [2]))
+      await send(position(1001, 4, [3]))
+      assert(growth > BigInt(hz) * 100n && catchUp > BigInt(hz) * 500n)
+      // Exercise exact arithmetic beyond Number precision, then exhaust the
+      // diagnostic range. Valid positions must still reach the receiver.
+      let boot = 1001
+      for (let i = 0; i < 5; i++) {
+        boot = (boot + 0x7fffffff) >>> 0
+        await send(position(boot, 5 + i, [i]))
+      }
+      assert.equal(field(256), 2)
+      await send(position(boot + 1, 10, [10]))
+      assert.equal(field(96), 9)
+      await wait('expiry after timing overflow', () => field(0) === 3)
+      checkTiming()
+      checkMonitor()
+      console.log('PASS guest lag growth, catch-up and diagnostic overflow', hz)
+      return
+    }
     if (mode === 'sih') {
       // Private simulator recording. Preserve packet order, unknown traffic
       // and interarrival times. Never open a network or physical serial port.
@@ -238,7 +293,13 @@ async function probe(elf: string, mode: 'sih' | 'abi' | 'silence' | 'identity' |
         const recordedSpanMs = lastHeartbeat - firstComplete
         assert(field(16) > field(208))
         const guestSpanMs = 1000 * (field(16) - field(208)) / hz
-        console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts,
+        assert.equal(field(256), counts.positions >= 2 ? 1 : 0)
+        const positionTiming = {
+          maxLagGrowthMs: counts.positions >= 2 ? field(280) / hz : null,
+          maxCatchUpMs: counts.positions >= 2 ? field(288) / hz : null,
+          sourceAgeUpperBoundMs: null,
+        }
+        console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts, positionTiming,
           recordedSpanMs, guestSpanMs, ...coverage() })
       }
       catch (error) {
@@ -523,6 +584,8 @@ try {
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app)
+  // Nonintegral ticks per millisecond expose per-fix rounding.
+  await probe(elf, 'timing', 1000000001)
   if (process.argv[3]) {
     const failures: unknown[] = []
     for (const hz of [54000000, 62500000]) {
