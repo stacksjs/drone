@@ -98,7 +98,7 @@ Circling needed three corrections that apply only in this mode:
    law settles a turn with about 0.1 rad of sideslip, whose side force cost a quarter of the turn
    rate and kept the circle wider than the thermal.
 
-#131 tracks applying these to the ordinary loiter.
+[Issue #131](https://github.com/stacksjs/drone/issues/131) tracks applying these to the ordinary loiter.
 
 The trainer's best sink in a 0.57 rad bank is about 1.45 m/s, so only a thermal whose lift on a
 24 m circle beats that can be climbed. Over a 60 s pause, with one 40 m radius thermal on the
