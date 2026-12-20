@@ -185,7 +185,16 @@ test('maize review keeps the denominator and zero maize subset distinct on every
 })
 
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
-  expect(seed.capacity).toEqual({
+  const { transfers, dense, ...baseline } = seed.capacity
+  expect(dense).toMatchObject({ sites: 30, packs: 30, minutes: 458, photos: 450 })
+  expect(transfers.map(row => row.delay)).toEqual([0, 2, 3, 4, 5])
+  for (const row of transfers) {
+    // Five visits at $24/hour. Price 15 or 29 transfers per visit.
+    expect(row.standard).toEqual({ minutes: 487 + 15 * row.delay, cents: 200510 + 3000 * row.delay })
+    expect(row.dense).toEqual({ minutes: 458 + 29 * row.delay, cents: 191710 + 5800 * row.delay })
+    expect(row.dense.cents < row.standard.cents).toBe(row.delay <= 3)
+  }
+  expect(baseline).toEqual({
     imageLimit: 6, laneLimit: 18,
     split: { sites: 16, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
     pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },

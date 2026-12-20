@@ -1362,7 +1362,74 @@
       "attempts": 5,
       "seasonalCents": 200510,
       "serviceCents": 83200
-    }
+    },
+    "dense": {
+      "sites": 30,
+      "altitudeAglM": 60,
+      "detailMm": 125,
+      "packs": 30,
+      "photos": 450,
+      "minutes": 458,
+      "reachCeilingM": 227.1,
+      "cornerM": 235.8
+    },
+    "transfers": [
+      {
+        "delay": 0,
+        "standard": {
+          "minutes": 487,
+          "cents": 200510
+        },
+        "dense": {
+          "minutes": 458,
+          "cents": 191710
+        }
+      },
+      {
+        "delay": 2,
+        "standard": {
+          "minutes": 517,
+          "cents": 206510
+        },
+        "dense": {
+          "minutes": 516,
+          "cents": 203310
+        }
+      },
+      {
+        "delay": 3,
+        "standard": {
+          "minutes": 532,
+          "cents": 209510
+        },
+        "dense": {
+          "minutes": 545,
+          "cents": 209110
+        }
+      },
+      {
+        "delay": 4,
+        "standard": {
+          "minutes": 547,
+          "cents": 212510
+        },
+        "dense": {
+          "minutes": 574,
+          "cents": 214910
+        }
+      },
+      {
+        "delay": 5,
+        "standard": {
+          "minutes": 562,
+          "cents": 215510
+        },
+        "dense": {
+          "minutes": 603,
+          "cents": 220710
+        }
+      }
+    ]
   },
   "sharedLedger": "farm-costs-v1,forecast,mapping,USD\noption,aircraft,eachCents,sharedCents,seasons,fixedCents,hourlyCents\nshared-s500,1,131336,0,4,15000,2400\nshared-x500,1,133239,0,4,15000,2400\ndealer-x500,1,157239,0,4,15000,2400\nindependent,4,133239,0,4,60000,2400\nservice,0,0,0,1,0,2400\nwork,quantity\nfarm-1,100000\nfarm-2,100000\nfarm-3,100000\nfarm-4,100000\nattempt,option,work,outcome,crewMinutes,travelCents,serviceCents,otherCents\nshared-s500-1,shared-s500,farm-1,accepted,120,1500,0,500\nshared-s500-2,shared-s500,farm-2,accepted,120,1500,0,500\nshared-s500-3,shared-s500,farm-3,accepted,120,1500,0,500\nshared-s500-4,shared-s500,farm-4,rejected,120,1500,0,500\nshared-s500-repeat,shared-s500,farm-4,accepted,60,1500,0,300\nshared-x500-1,shared-x500,farm-1,accepted,120,1500,0,500\nshared-x500-2,shared-x500,farm-2,accepted,120,1500,0,500\nshared-x500-3,shared-x500,farm-3,accepted,120,1500,0,500\nshared-x500-4,shared-x500,farm-4,rejected,120,1500,0,500\nshared-x500-repeat,shared-x500,farm-4,accepted,60,1500,0,300\ndealer-x500-1,dealer-x500,farm-1,accepted,120,1500,0,500\ndealer-x500-2,dealer-x500,farm-2,accepted,120,1500,0,500\ndealer-x500-3,dealer-x500,farm-3,accepted,120,1500,0,500\ndealer-x500-4,dealer-x500,farm-4,rejected,120,1500,0,500\ndealer-x500-repeat,dealer-x500,farm-4,accepted,60,1500,0,300\nindependent-1,independent,farm-1,accepted,90,0,0,500\nindependent-2,independent,farm-2,accepted,90,0,0,500\nindependent-3,independent,farm-3,accepted,90,0,0,500\nindependent-4,independent,farm-4,rejected,90,0,0,500\nindependent-repeat,independent,farm-4,accepted,30,0,0,300\nservice-1,service,farm-1,accepted,20,0,20000,0\nservice-2,service,farm-2,accepted,20,0,20000,0\nservice-3,service,farm-3,accepted,20,0,20000,0\nservice-4,service,farm-4,accepted,20,0,20000,0\n"
 }

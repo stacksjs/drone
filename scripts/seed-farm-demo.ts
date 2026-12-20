@@ -52,7 +52,16 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     return { squareMetres: plan.areaM2, headingDeg, photos: plan.estimatedPhotos, packs: budget.packs, seconds: budget.elapsedSeconds }
   })
   const split = farmSiteExample()
-  return { imageLimit, laneLimit, plots, split, pricing: splitCosts(shared, split) }
+  const dense = farmSiteExample('6x5')
+  // Whole minutes per move commute with rounding the full survey up once.
+  const transfers = [0, 2, 3, 4, 5].map((delay) => {
+    const price = (plan: typeof split) => {
+      const minutes = plan.minutes + (plan.sites - 1) * delay
+      return { minutes, cents: splitCosts(shared, { ...plan, minutes }).seasonalCents }
+    }
+    return { delay, standard: price(split), dense: price(dense) }
+  })
+  return { imageLimit, laneLimit, plots, split, pricing: splitCosts(shared, split), dense, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits

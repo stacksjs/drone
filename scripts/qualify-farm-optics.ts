@@ -114,8 +114,8 @@ function grid(rows: number, columns: number, altitudeAglM: number, direction?: n
     fastest: schedules[0] ?? null, withinTwoHours: schedules.filter(s => s.surveySeconds <= windowSeconds).length }
 }
 
-export function farmSiteExample() {
-  const { sites, fastest, nominalGsdM, altitudeAglM } = grid(4, 4, 60, -90)
+export function farmSiteExample(layout: '4x4' | '6x5' = '4x4') {
+  const { sites, fastest, nominalGsdM, altitudeAglM } = layout === '4x4' ? grid(4, 4, 60) : grid(6, 5, 60)
   assert(fastest && fastest.surveySeconds > windowSeconds && fastest.simulatorBlockers.length)
   const { reachCeilingM, fieldRadiusM } = limits()
   assert(reachCeilingM < fieldRadiusM)

@@ -844,6 +844,30 @@ are eventually accepted and that every visit needs a full survey. The
 times still exclude the work listed above. Neither the assumed service
 price nor the time available for charging has been verified with a grower.
 
+#### Compare time between launch sites
+
+In the partner tour open **Costs**, expand **What if we move the launch
+point?** and select the extra minutes per move. The buttons reprice the
+fixed four-farm example independently of the quote inputs. Both layouts
+use the fastest sampled direction at 60 m from 24 headings. The second
+layout divides the same field into six rows and five columns, with 450
+photos and 30 fresh packs. Both still have simulator blockers.
+
+| Extra minutes per move | 16 sites per visit | 30 sites per visit | 16 sites per season | 30 sites per season |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 487 min | 458 min | $2,005.10 | $1,917.10 |
+| 3 | 532 min | 545 min | $2,095.10 | $2,091.10 |
+| 4 | 547 min | 574 min | $2,125.10 | $2,149.10 |
+
+At three minutes the extra 13 paid minutes on each of five visits cost
+$26 at $24 per hour. Buying two fewer packs saves $30 per season over
+four seasons. At four minutes, the extra labour costs $54 and the 16-site
+layout saves $24. Neither approaches the assumed $832 service. Measure
+the time between landing and the next departure beyond the three minutes
+already counted for each swap. The comparison assumes 15 or 29 moves,
+with no return walk after the last site. Driving time, initial setup,
+processing and joining maps still need separate estimates.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain

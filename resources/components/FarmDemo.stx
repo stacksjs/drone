@@ -49,10 +49,13 @@ function selectGap(index: number) {
   player.set({ ...startDemo(player().index, false), tick: Math.ceil(index * duration / fenceWalk.length) })
 }
 const later = derived(() => player().tick >= duration / 2)
+const moveMinutes = state(0)
+const trip = derived(() => seed.capacity.transfers.find(row => row.delay === moveMinutes())!)
 const spreading = state(false)
 function selectScene(index: number) {
   profileOpen.set(false)
   walking.set(false)
+  moveMinutes.set(0)
   spreading.set(false)
   player.set(startDemo(index, false))
 }
@@ -94,6 +97,7 @@ function selectWorkload(hectares: number) {
 function restartTour() {
   profileOpen.set(false)
   walking.set(false)
+  moveMinutes.set(0)
   spreading.set(false)
   sharing.set(false)
   resetPrices()
@@ -253,6 +257,17 @@ useInterval(() => {
               <p class="font-semibold text-lime-200">Four farms with one shared X500</p>
               <p>Start with the fixed list price. Add {{ seed.capacity.pricing.extraPacks }} packs for ${{ seed.capacity.pricing.extraCents / 100 }} once. Assume a full survey on each of {{ seed.capacity.pricing.attempts }} visits, including one repeat, with all packs recharged between visits.</p>
               <p>That costs ${{ (seed.capacity.pricing.seasonalCents / 100).toFixed(2) }} per season versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. This comparison stays separate from your quotes.</p>
+              <p class="font-semibold text-lime-200">How long does each move take?</p>
+              <p>Try a 6 × 5 grid with {{ seed.capacity.dense.packs }} packs. It saves two packs but adds 14 moves per visit. Count only time beyond battery swaps.</p>
+              <div class="flex flex-wrap gap-2">
+                <button :for="move in seed.capacity.transfers" type="button" :id="'move-' + move.delay" :aria-pressed="moveMinutes() === move.delay" @click="moveMinutes.set(move.delay)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ move.delay }} min</button>
+              </div>
+              <div aria-live="polite">
+                <p id="standard-transfer">16 sites · {{ trip().standard.minutes }} min per visit · ${{ (trip().standard.cents / 100).toFixed(2) }} per season</p>
+                <p id="dense-transfer">30 sites · {{ trip().dense.minutes }} min per visit · ${{ (trip().dense.cents / 100).toFixed(2) }} per season</p>
+                <p class="font-semibold text-lime-200">{{ trip().standard.cents < trip().dense.cents ? 16 : 30 }} sites cost less. Both exceed the example service price.</p>
+              </div>
+              <p>Both layouts fail simulator checks. Crew time excludes the drive, initial setup and processing.</p>
             </div>
           </details>
           <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
