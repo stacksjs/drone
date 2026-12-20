@@ -105,7 +105,8 @@ signs are [+,-,+,-], defined as body torque, not a vendor ESC/motor numbering co
 For motor thrusts [a,b,c,d4] N, total thrust is their sum. Moments are
 `0.16*(-a-b+c+d4)`, `0.16*(a-b-c+d4)`, `0.02*(a-b+c-d4)` N m. The inverse produces requested motor
 thrusts, then clips each to [0,10] N and applies 40 N/s slew. It reports achieved wrench and whether
-commands were constrained. There is no priority desaturation, QP allocation or failed-motor control.
+commands were constrained. This per-motor clipping is the recorded profile. A declared priority
+profile is described below. There is no QP allocation or failed-motor control.
 
 Independent cases in tests:
 
@@ -118,6 +119,33 @@ Independent cases in tests:
 
 Hover requires mass*g = 14.709975 N. Independent free-fall and roll-moment cases also verify NED
 and inertia signs. Motor clipping/slew are tested apart from the physics loop.
+
+### Priority allocation and collective anti-windup
+
+Clipping each motor separately can turn a yaw demand into an unrequested roll or pitch torque. In the
+tested case, a 0.6 N m roll with a 0.25 N m yaw from hover delivers 0.53 N m of roll and more than
+0.03 N m of pitch nobody asked for. `allocateQuadXPriority` instead works inside each motor's thrust
+and slew window for this tick:
+
+1. Roll and pitch torque keep their direction and are scaled only as far as needed for some common
+   collective to fit every window.
+2. The collective then moves as little as possible from the request.
+3. Yaw receives the largest fraction in [0,1] that fits without disturbing either.
+
+It reports the roll/pitch and yaw fractions and the collective shift. If the previous motors are so
+far apart that no common collective fits one slew step, it clips per motor and reports `clipped`.
+
+The `priority-v1` profile, selected with `createSimulatedMultirotorController({ allocation })` or
+`simulateMultirotor({ allocation })`, uses this allocator. It also feeds the delivered thrust back to
+the velocity integrators. They bleed only integral that pushes into a thrust shortfall, and never
+past zero, so motor spool-up cannot drive them the other way. With an allocator capped below
+weight, the climb integral stays within 0.01 m/s² instead of winding to its 1.5 m/s² limit.
+
+The recorded scenarios rarely saturate. With `priority-v1` they keep the same constrained tick
+counts, final errors within 5 mm and peak tilt within 0.001 rad, and the retained evidence is
+unchanged because it uses the recorded profile. `targetYawRad` declares a yaw target from 2 s for
+such comparisons. Benefit under sustained saturation is shown at the allocation seam only. No
+measured motor, ESC or battery limit is modelled.
 
 ## Inhibition and estimator resets
 
@@ -195,9 +223,9 @@ To complete #5 and advance beyond this slice:
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Add biased/noisy
    sensors, GNSS loss, jitter, vibration, asynchronous rates and Monte Carlo/parameter sweeps.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
-   nonlinearities, aerodynamic coupling, delay distributions, priority allocation and collective
-   anti-windup. Linear margins for the declared model exist above; measure margins on hardware and
-   compare an independent higher-fidelity model.
+   nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
+   allocation profile exist above; measure margins and saturation on hardware and compare an
+   independent higher-fidelity model.
 3. Port bounded loops to the native scheduler and disabled-prop harness. Keep outputs inhibited
    until #6 supplies independently validated authority, RC override, kill and reset/failsafe behavior.
 4. Add recorded manual tuning and guarded identification/autotune, then validate gain scheduling,

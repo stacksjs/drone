@@ -129,7 +129,8 @@
       "docs/controls.md",
       "docs/controls-evidence.json",
       "tests/unit/controls.test.ts",
-      "tests/unit/controls-margins.test.ts"
+      "tests/unit/controls-margins.test.ts",
+      "tests/unit/controls-allocation.test.ts"
     ],
     "remaining": [
       "Measured estimator/heading/timing prerequisites in #2/#3/#4",
