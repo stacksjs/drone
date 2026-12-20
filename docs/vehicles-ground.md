@@ -23,3 +23,67 @@ The retained tests verify wheel inertia and yaw sign against worked equations, t
 Run the native commands with `./buddy ground:simulate --scenario nominal --seconds 120` or `./buddy ground:simulate --scenario logistics --seconds 120`. The default is a 120s maximum virtual duration; simulation stops when the mission completes or a fault terminates it. Reports omit the large trace/path arrays and retain their counts. The public function returns the full mission trace and independent truth path for tests and UI integration.
 
 On the retained deterministic model, mowing completes in 24.3s after operator start and logistics in 17.9s. Maximum owned-estimator versus truth position error along the recorded paths is under 0.007m for both; final truth rally distance is under 0.11m. These numbers measure a synthetic calibrated sensor model, not field positioning accuracy or actual mowing coverage. Obstacle, people, manual takeover, localization loss, emergency input, open guard and sensor loss all terminate blocked; host loss expires the independent output lease. The low-traction surface exists from startup and triggers the wheel/body disagreement policy 560ms after start. Other fault fixtures activate at 4s. All terminal board outputs use the declared neutral vector `[0, 0, 0, 1]`, including engaged modeled brakes.
+
+## Ackermann chassis
+
+`createGroundProfile(scenario, { chassis: 'ackermann' })` and `./buddy ground:simulate --chassis ackermann` run
+the same mission, authority, estimator, payload and failsafe path on a steered chassis. The default
+stays `differential`, and its trajectories are unchanged.
+
+The plant is a planar dynamic bicycle on the same 25kg body and 3kg m² yaw inertia:
+
+- **Geometry:** 0.7m wheelbase with the reference point midway between the axles, and a 0.6m rear track.
+- **Drive:** two rear wheels behind an open differential, so both get the same torque. Each has the
+  differential plant's slip contact and friction-circle bound.
+- **Steering:** the front axle steers up to 0.55rad through a servo limited to 1.5rad/s. That gives a 1.14m
+  minimum turning radius at the rear axle.
+- **Lateral forces:** each axle's lateral force follows that axle's lateral speed, with a 320Ns/m
+  stiffness and a Coulomb bound of half the weight times friction. This keeps the model defined at
+  standstill and in reverse, where slip-angle models are singular.
+
+At steady lock, forward and reverse yaw rates match `speed * tan(steering) / wheelbase` within 10%.
+
+The renderer adds a steering angle sensor quantized to 2mrad under its own calibration,
+`ackermann-4096-015-060-070-v1`. The odometry takes a chassis declaration:
+
+- It rejects packets with the other chassis' calibration or a steering angle beyond the limit.
+- Before the slip check, it subtracts the lateral speed that yaw gives the reference point 0.35m
+  ahead of the encoder axle.
+- The stopping envelope uses a 0.6m body radius instead of 0.5m.
+
+### Headland turns
+
+An Ackermann chassis cannot pivot, and the 0.8m strips are closer than two turning radii.
+`planAckermannCoverage()` joins them with an omega turn at a declared 1.4m radius, a 1.23 margin on the
+minimum:
+
+- The turn first swings away from the next strip, then loops beyond the strip end and comes back
+  onto it.
+- Its three arcs have the same radius and touch each other. Points are sampled at most 0.6m apart.
+- The loop extends 3.55m beyond the strip end and 1m to the side. The mission declares these turn
+  points as drive-through waypoints with 0.35m acceptance and no settle time.
+
+### Steering control
+
+The controller pursues the point 0.9m along the chain of drive-through waypoints ahead, ending at the
+first waypoint it must stop at:
+
+- **Behind:** a point behind the vehicle gets full lock toward its side.
+- **Unreachable:** a point inside a minimum turning circle cannot be reached forward. The controller
+  backs out with opposite lock until the point is 1.25 radii from that circle's center.
+
+Pursuing only the current waypoint was not enough. Switching targets at the acceptance radius left
+the next turn point inside the turning circle, and the vehicle reversed in the middle of the loop.
+
+On the retained model:
+
+- **Mowing** completes in 38.8s after operator start against the differential chassis' 24.3s. The
+  difference is the headland loop and one back-out at the start of the return.
+- **Strip tracking:** the first strip is held within 0.009m and the second within 0.095m, while the
+  vehicle settles out of the turn.
+- **Estimator error** against truth stays under 0.006m.
+- **Logistics** completes in 28.5s against 17.9s.
+- **Faults:** every fault scenario blocks, or loses the host, with the board at declared neutral.
+
+These are synthetic results: real steering geometry, servo backlash, tire cornering stiffness and
+turf slip need measurement on a chassis.

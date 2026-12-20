@@ -125,6 +125,7 @@ vector-only contract; existing recordings retain their format and decisions.
 ./buddy air:simulate --scenario nominal --seconds 120
 ./buddy ground:simulate --scenario nominal --seconds 120
 ./buddy ground:simulate --scenario logistics --seconds 120
+./buddy ground:simulate --scenario nominal --seconds 120 --chassis ackermann
 ./buddy surface:simulate --scenario harbour-return --seconds 120
 ./buddy surface:simulate --scenario nominal --survey /tmp/modeled-harbour-survey.json
 ```
