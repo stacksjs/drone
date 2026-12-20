@@ -33,7 +33,7 @@ const cases = [
   [1, 5, 10, 1000, 1, 2, 3, 54, 0x010507FF],
 ] as const
 
-async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2', hz: number) {
+async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break', hz: number) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -45,10 +45,14 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     writeFileSync(input, data)
     loader.push('-device', 'loader,file=' + input + ',addr=0x42000000,force-raw=on')
   }
+  // Only the break test needs QEMU's Ctrl-A escape channel.
+  const serial = mode === 'break'
+    ? ['-chardev', 'stdio,id=wire,mux=on,signal=off', '-serial', 'chardev:wire']
+    : ['-serial', 'stdio']
   const child = spawn(process.env.QEMU ?? 'qemu-system-aarch64', [
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
     '-object', 'memory-backend-file,id=mem,size=128M,mem-path=' + file + ',share=on',
-    ...loader, '-display', 'none', '-monitor', 'none', '-serial', 'stdio', '-kernel', elf,
+    ...loader, '-display', 'none', '-monitor', 'none', ...serial, '-kernel', elf,
   ], { stdio: ['pipe', 'pipe', 'inherit'] })
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
@@ -131,7 +135,8 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   }
   async function send(chunk: Uint8Array) {
     bytes += chunk.length
-    child.stdin.write(chunk)
+    // Double literal Ctrl-A bytes so a frame cannot issue a mux command.
+    child.stdin.write(mode === 'break' ? Buffer.from(Array.from(chunk).flatMap(b => b === 1 ? [1, 1] : [b])) : chunk)
     await wait('receive ' + bytes, () => field(8) === bytes)
     now++
     const previous = stream.counters()
@@ -186,6 +191,24 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'break') {
+      await send(encodeFrame(0, payload, 1, 1, 1))
+      await send(battery(86, 2))
+      await send(position(100, 3, [12, -3, -2]))
+      await send(encodeFrameV2(0, payload, 4, 1, 1).subarray(0, 8))
+      assert.equal(field(136), 7)
+      assert(field(128) > 0)
+      const before = input()
+      child.stdin.write(Uint8Array.of(1, 98))
+      await wait('PL011 break', () => field(0) === 5)
+      assert.deepEqual(input(), before)
+      assert.equal(field(128), 0)
+      assert.equal(field(136), 0)
+      assert.equal(field(32), 1)
+      checkMonitor()
+      console.log({ mode, bytes, accepted })
+      return
+    }
     if (mode === 'timing') {
       await send(encodeFrame(0, payload, 1, 1, 1))
       await send(position(0xfffffffe, 2, [1]))
@@ -583,7 +606,8 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
 try {
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
-  const elf = buildVirt(work, 'virt_heartbeat.home', app)
+  const elf = buildVirt(work, 'virt_heartbeat.home', app, 'drivers/serial/pl011_rx.home')
+  await probe(elf, 'break', 54000000)
   // Nonintegral ticks per millisecond expose per-fix rounding.
   await probe(elf, 'timing', 1000000001)
   if (process.argv[3]) {

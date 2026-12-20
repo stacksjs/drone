@@ -126,7 +126,7 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 5d3469d](https://github.com/home-lang/home-os/commit/5d3469dcfccc881dd04fcfe3d0d75532628e733f)
+[HomeOS revision 0d0d4d2](https://github.com/home-lang/home-os/commit/0d0d4d2e99bb96ab9d2b3bf590a991e6f4f01733)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -141,7 +141,8 @@ HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
 ```
 
 The test assembles the existing virt boot entry and links the strictly
-checked Home receiver and architecture module. It sends MAVLink bytes
+checked Home receiver, monitor, PL011 receive driver and architecture module.
+The guest excludes the debug transmitter. The host sends MAVLink bytes
 to the emulated PL011, compares the results with the same receive-only
 stream used by the Linux serial reader,
 and requires zero bytes returned on serial. The host reads a separate
@@ -158,7 +159,15 @@ Down is positive. The fixture uses one fixed simulated local origin.
 Offset 128 holds the oldest of the three receipt counters, or zero
 while incomplete and after a terminal fault.
 
-The [guest position timing report](https://github.com/home-lang/home-os/blob/5d3469dcfccc881dd04fcfe3d0d75532628e733f/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
+One boot tests a serial line fault. The host establishes a heartbeat,
+battery and position, then sends the first eight bytes of another frame.
+It uses [QEMU's multiplexer](https://github.com/qemu/qemu/blob/v10.2.2/chardev/char-mux.c)
+to inject a break into the [emulated PL011](https://github.com/qemu/qemu/blob/v10.2.2/hw/char/pl011.c).
+The guest must enter state 5, clear freshness and invalidate the monitor
+sample without counting another byte or heartbeat. The harness escapes
+literal Ctrl-A bytes on that boot only. This test uses no physical port.
+
+The [guest position timing report](https://github.com/home-lang/home-os/blob/0d0d4d2e99bb96ab9d2b3bf590a991e6f4f01733/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
 uses offsets 256 through 295. Earlier kernels stored frame bytes there
 and cannot run this check. The small stepwise probes compare the guest's
 running offsets and peaks against all earlier accepted positions using
