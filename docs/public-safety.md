@@ -22,6 +22,37 @@ Public-safety loss scenarios are anchored to actual confirmed collection where a
 
 An abort or authority loss releases targets and sets modeled thrust to zero. This is not a real emergency landing procedure. Physical lost-link/landing behavior requires its own reviewed implementation and measured validation.
 
+## Search effort allocation
+
+The collection mission flies one selected sector. `public-safety/search-allocation.ts` decides
+which sector each available searcher should take, using standard search theory.
+
+- **Probability of area:** each sector carries a POA. Whatever the sectors don't hold is the rest of
+  the world, which no search here reduces.
+- **Detection law:** sweep width W over track length L in area A gives coverage C = W L / A and
+  POD = 1 - exp(-C). This is the random-search law, and the conservative one: a perfectly flown
+  parallel sweep with a definite detection range reaches min(1, C).
+- **Conditions:** a sector condition scales each modality's sweep width, for example thermal through
+  canopy against visible.
+- **Assignment:** every resource takes one sector per sortie after a round trip from its base to the
+  sector centroid. The assignment is chosen exhaustively over up to 4 resources and 16 sectors,
+  so it is the best one under the model.
+- **Unsupported sectors:** a sector no available resource can add coverage to, because the
+  modality's condition is zero or the sector is out of reach, is reported `unsupported`, never
+  searched or merely unassigned.
+- **After a sortie:** `updateSearchPoa` applies Bayes' rule when nothing was found, moving
+  probability away from searched sectors and toward the rest of the world, and the next sortie
+  follows it.
+
+An independent check flies a billiard path with a definite-range sensor over uniformly placed
+subjects. Over 20 seeds the detected fraction was 0.402, 0.638 and 0.871 at coverage 0.5, 1 and 2,
+against 0.393, 0.632 and 0.865 from the exponential law. At coverage 3 a single path starts
+re-covering its own lanes: 0.915 against 0.950. So the law can be optimistic for long, poorly
+spread tracks, and conservative for planned parallel sweeps.
+
+Sweep widths and conditions are declarations, not measured detection performance, and allocation
+does not yet feed the collection mission or assign teams.
+
 ## Native Stacks commands
 
 ```sh
