@@ -15,7 +15,14 @@ import type { MultirotorAllocationProfile } from './controller'
 import { createSimulatedMultirotorController } from './controller'
 import { multirotorModel } from './model'
 import { quadXWrench } from './allocation'
+import { planJerkLimitedMove } from './trajectory'
 export const controlScenarios = ['hover', 'step', 'wind', 'delay', 'imu-loss'] as const
+/**
+ * Declared jerk-limited reference, within the recorded 3 m/s and tilt bounds. Acceleration is fed
+ * forward 0.2 s early: the reciprocal of the 4.94 rad/s roll gain crossover of the linear margin
+ * model at the recorded sample age, rounded. It is not tuned on this simulation or measured hardware.
+ */
+export const multirotorReferenceLimits = Object.freeze({ speed: 1.5, acceleration: 1.5, jerk: 3, accelerationPreviewS: 0.2 })
 export type ControlScenario = typeof controlScenarios[number]
 export function simulateMultirotor<const Options extends MultirotorSimulationOptions = MultirotorSimulationOptions>(input: Options = {} as Options) {
   const cargo = captureCargoLoadCase(input)
@@ -41,7 +48,19 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     let estimate = estimator.snapshot(0), state = body.snapshot(), firstInhibitMs: number | null = null, active = false
     let limitedTicks = 0, maxTiltRad = 0, maxCommandSlewNPerS = 0, maxRateRadS = 0, tailError2 = 0, tailCount = 0, groundContacts = 0, maxControlImuAgeMs = 0
     const trace: { atMs: number, positionM: SensorVector, estimatedPositionM: number[] | null, targetM: SensorVector, eulerRad: SensorVector, inhibited: boolean, motorsN: Motors }[] = []
-    const targetAt = (at: number): SensorVector => scenario !== 'hover' && at >= 2000 ? [2, 1, -1.5] : [0, 0, -1]
+    const targetProfile = declared.targetProfile
+    if (targetProfile !== undefined && !['step', 'jerk-limited-v1'].includes(targetProfile)) throw new RangeError('Invalid simulated target profile')
+    // A declared jerk-limited reference moves from the start to the step target and feeds its rates forward.
+    const stepDelta: SensorVector = [2, 1, -0.5], stepLength = Math.hypot(...stepDelta)
+    const move = targetProfile === 'jerk-limited-v1' && scenario !== 'hover' ? planJerkLimitedMove(stepLength, multirotorReferenceLimits) : null
+    const referenceAt = (at: number) => {
+      const t = Math.max(0, at - 2000) / 1000, m = move!.sample(t), unit = stepDelta.map(n => n / stepLength)
+      // The attitude loop needs about 1/crossover to realize an acceleration, so that much is previewed.
+      const ahead = move!.sample(t + multirotorReferenceLimits.accelerationPreviewS)
+      return { positionM: unit.map((n, i) => [0, 0, -1][i]! + n * m.position) as SensorVector, velocityMps: unit.map(n => n * m.velocity) as SensorVector, accelerationMps2: unit.map(n => n * ahead.acceleration) as SensorVector }
+    }
+    const targetAt = (at: number): SensorVector => move ? referenceAt(at).positionM : scenario !== 'hover' && at >= 2000 ? [2, 1, -1.5] : [0, 0, -1]
+    const feedforward = (at: number) => move ? { velocityMps: referenceAt(at).velocityMps, accelerationMps2: referenceAt(at).accelerationMps2 } : {}
     for (let tick = 0; tick <= Math.floor(seconds * 1000 / stepMs); tick++) {
       const nowMs = tick * stepMs
       if (authority) command = authority.boardTick(nowMs)
@@ -60,7 +79,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
         const observation = sensors.sensors.find(s => s.kind === 'imu')?.observation
         const imu = observation?.value as ImuMeasurement | undefined
         if (cargo) cargoRateCapturedAtMs = observation?.estimatedCaptureMs ?? null
-        output = controller.step({ kind: 'simulation', enabled: !authority || decision?.state === 'autonomous', nowMs, estimate, angularRateRadS: imu?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: observation?.estimatedCaptureMs ?? -Infinity, target: { ...(decision?.target ?? { positionM: targetAt(nowMs), yawRad: yawAt(nowMs) }), issuedAtMs: nowMs } })
+        output = controller.step({ kind: 'simulation', enabled: !authority || decision?.state === 'autonomous', nowMs, estimate, angularRateRadS: imu?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: observation?.estimatedCaptureMs ?? -Infinity, target: { ...(decision?.target ?? { positionM: targetAt(nowMs), yawRad: yawAt(nowMs), ...feedforward(nowMs) }), issuedAtMs: nowMs } })
         if (cargo && authority) cargoBeforeSequence = authority.snapshot(nowMs).board.sequence
         command = authority ? authority.apply(output, nowMs) : output.motorsN
         if (!output.inhibited) active = true
@@ -113,7 +132,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -145,6 +164,8 @@ interface MultirotorSimulationOptions {
   allocation?: MultirotorAllocationProfile
   /** Declared target yaw from 2 s, within pi. Omitted means north throughout, as recorded. */
   targetYawRad?: number
+  /** Declared position reference. Omitted or `step` means the recorded step target at 2 s. */
+  targetProfile?: 'step' | 'jerk-limited-v1'
 }
 
 /** Only an actual own data member opts into the fixed cargo fixture. */
