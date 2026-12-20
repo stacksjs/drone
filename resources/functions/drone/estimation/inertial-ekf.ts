@@ -1,5 +1,6 @@
 import type { SensorVector } from '../sensors/types'
 import type { Quaternion } from './frames'
+import type { ImuDelta } from './imu-delta'
 import { multiplyQuaternion, normalizeQuaternion, quaternionEuler, rotateBodyToNed } from './frames'
 
 /**
@@ -423,6 +424,44 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       return { accepted: false, reason: fault! }
     }
     const omega = sub(sample.angularRateRadS, bg), force = sub(sample.specificForceMps2, ba)
+    propagate(dt, [omega[0] * dt, omega[1] * dt, omega[2] * dt], force)
+    atUs = sample.atUs
+    rate = [...sample.angularRateRadS]
+    predictions++
+    return fault ? { accepted: false, reason: fault } : { accepted: true }
+  }
+
+  /**
+   * Propagate with an accumulated delta from `createImuDeltaAccumulator`. The delta must start at the
+   * current filter time, so no motion between updates is skipped. Its delta velocity is resolved in
+   * the start body frame with rotation and sculling compensation, so the start attitude applies.
+   */
+  function predictDelta(delta: ImuDelta): { accepted: boolean, reason?: string } {
+    if (fault) return { accepted: false, reason: 'filter-invalid' }
+    if (!delta || !Number.isSafeInteger(delta.atUs) || !Number.isSafeInteger(delta.fromUs) || !vec3(delta.deltaAngleRad, 2) || !vec3(delta.deltaVelocityMps, 50)) {
+      fail('invalid-imu')
+      return { accepted: false, reason: 'invalid-imu' }
+    }
+    if (delta.fromUs !== atUs) {
+      fail('imu-delta-discontinuity')
+      return { accepted: false, reason: fault! }
+    }
+    const dt = (delta.atUs - atUs) / 1e6
+    if (!(dt > 0) || dt > inertialEkfModel.maximumImuIntervalS) {
+      fail(dt <= 0 ? 'imu-time-reversal' : 'imu-gap')
+      return { accepted: false, reason: fault! }
+    }
+    const angle = sub(delta.deltaAngleRad, [bg[0] * dt, bg[1] * dt, bg[2] * dt])
+    const force = sub([delta.deltaVelocityMps[0] / dt, delta.deltaVelocityMps[1] / dt, delta.deltaVelocityMps[2] / dt], ba)
+    propagate(dt, angle, force)
+    atUs = delta.atUs
+    rate = [delta.deltaAngleRad[0] / dt, delta.deltaAngleRad[1] / dt, delta.deltaAngleRad[2] / dt]
+    predictions++
+    return fault ? { accepted: false, reason: fault } : { accepted: true }
+  }
+
+  /** Mean bias-corrected specific force and the bias-corrected rotation vector over dt. */
+  function propagate(dt: number, angle: SensorVector, force: SensorVector) {
     const r = quaternionMatrix(q)
     const world = rotateBodyToNed(q, force)
     const acceleration: SensorVector = [world[0], world[1], world[2] + inertialEkfModel.gravityMps2]
@@ -430,7 +469,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       p[i]! += v[i]! * dt + 0.5 * acceleration[i]! * dt * dt
       v[i]! += acceleration[i]! * dt
     }
-    const deltaQ = rotationQuaternion([omega[0] * dt, omega[1] * dt, omega[2] * dt])
+    const deltaQ = rotationQuaternion(angle)
     q = normalizeQuaternion(multiplyQuaternion(q, deltaQ))
     // Discrete error-state transition (Sola 2017, eq. 269), local attitude error.
     const f = identity(n)
@@ -452,10 +491,6 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     if (baro) cov[BO * n + BO]! += baro.offsetWalk ** 2 * dt
     symmetrize(cov, n)
     if (!cov.every(Number.isFinite)) fail('covariance-not-finite')
-    atUs = sample.atUs
-    rate = [...sample.angularRateRadS]
-    predictions++
-    return fault ? { accepted: false, reason: fault } : { accepted: true }
   }
 
   /** Antenna position and velocity at the current filter epoch, including the declared lever arm. */
@@ -728,7 +763,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     }
   }
 
-  return { predict, correctGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
+  return { predict, predictDelta, correctGnss, correctHeading, correctMagnetometer, correctBarometer, correctOpticalFlow, correctRange, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>
