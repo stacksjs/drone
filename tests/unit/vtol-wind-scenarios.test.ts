@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { createVtolSimulationCase } from '../../resources/functions/drone/vehicles/vtol/simulation'
 import { replayVehicleMission } from '../../resources/functions/drone/missions/vehicle'
+import { quaternionEuler } from '../../resources/functions/drone/estimation/frames'
 
 // Shared public case seam: actual plant wind, raw sensors, estimator, mission,
 // authority and board loop. These observations do not qualify a measured airframe.
@@ -32,15 +33,23 @@ test('the named tailwind completes captured transitions and replay without exten
   expect(replayVehicleMission(result.trace).snapshot()).toEqual(result.mission)
 })
 
-test('the east crosswind limit records the actual back-envelope stop without certifying hover or landing', () => {
+test('the east crosswind limit holds rotor-borne flight but never qualifies the fixed north hover heading', () => {
   const { result, report } = createVtolSimulationCase('east-crosswind-limit-2mps', { electrical: true }).run()
   expect(report.status).toBe('blocked')
-  expect(report.fault).toBe('vtol-transition-envelope')
+  expect(report.fault).toBe('vtol-transition-outcome-uncertain')
   expect(report.mission.taskId).toBe('back')
   expect(report.mission.state).toBe('blocked')
   expect(report.demonstrationMatched).toBe(true)
-  expect(report.windEvidence).toMatchObject({ windMps: [0, 2, 0], expectedOutcome: 'envelope-stop', worldMatched: true, outcomeMatched: true, mismatchSteps: 0 })
+  expect(report.windEvidence).toMatchObject({ windMps: [0, 2, 0], expectedOutcome: 'heading-limit', worldMatched: true, outcomeMatched: true, mismatchSteps: 0 })
   expect(report.transitionEvidence.map(row => row.taskId)).toEqual(['initial-hover', 'front'])
+  // Issue #128: the tail weathercocks the nose off north, but tilt stays bounded until the request expires.
+  const hover = result.path.filter(row => row.atMs >= 62000 && row.measurementPose)
+  expect(hover.length).toBeGreaterThan(100)
+  for (const row of hover) {
+    const [roll, pitch, yaw] = quaternionEuler(row.measurementPose!.quaternionWxyz)
+    expect(Math.max(Math.abs(roll), Math.abs(pitch))).toBeLessThan(0.2)
+    expect(Math.abs(yaw)).toBeGreaterThan(0.1)
+  }
   expect(report.completeTransitions).toBe(false)
   expect(report.landingContact).toBe(false)
   expect(report.boardNeutral).toBe(true)
@@ -50,9 +59,9 @@ test('the east crosswind limit records the actual back-envelope stop without cer
 
 test('the west crosswind limit keeps its own signed world vector and blocked outcome', () => {
   const { report } = createVtolSimulationCase('west-crosswind-limit-2mps').run()
-  expect(report.windEvidence).toMatchObject({ windMps: [0, -2, 0], expectedOutcome: 'envelope-stop', worldMatched: true, outcomeMatched: true })
+  expect(report.windEvidence).toMatchObject({ windMps: [0, -2, 0], expectedOutcome: 'heading-limit', worldMatched: true, outcomeMatched: true })
   expect(report.status).toBe('blocked')
-  expect(report.fault).toBe('vtol-transition-envelope')
+  expect(report.fault).toBe('vtol-transition-outcome-uncertain')
   expect(report.demonstrationMatched).toBe(true)
   expect(report.landingContact).toBe(false)
   expect(report.completeTransitions).toBe(false)

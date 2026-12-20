@@ -154,7 +154,7 @@ test('native scenario selectors cannot silently become a nominal demonstration',
   expect(report.scenarioEvidence.faultObserved).toBe(false)
 }, 90000)
 
-test('native wind selectors retain actual exposure and distinct completed or envelope-stop outcomes', async () => {
+test('native wind selectors retain actual exposure and distinct completed or heading-limit outcomes', async () => {
   for (const [scenario, status] of [['headwind-2mps', 'completed'], ['tailwind-2mps', 'completed'], ['east-crosswind-limit-2mps', 'blocked'], ['west-crosswind-limit-2mps', 'blocked']] as const) {
     const result = await command(['vtol:simulate', '--scenario', scenario, '--electrical']).withTimeout(60000)
     expect(result.exitCode).toBe(0)
@@ -208,11 +208,11 @@ test('native wind-aligned plans retain their explicit headings, fresh hover and 
 }, 90000)
 
 
-test('native planned wind commands retain completion, capture limits and unreached exposure', async () => {
+test('native planned wind commands retain completion and capture limits', async () => {
   for (const declaration of [
     { name: 'planned-tailwind-2mps', phase: 'back', status: 'completed', outcome: 'completed-route', exposed: true, exit: 0 },
     { name: 'planned-east-crosswind-limit-2mps', phase: 'startup', status: 'blocked', outcome: 'planning-limit', exposed: true, exit: 0 },
-    { name: 'planned-east-crosswind-2mps', phase: 'landing', status: 'blocked', outcome: 'planning-limit-before-onset', exposed: false, exit: 1 },
+    { name: 'planned-east-crosswind-2mps', phase: 'landing', status: 'completed', outcome: 'completed-route', exposed: true, exit: 0 },
   ]) {
     const result = await command(['vtol:simulate', '--scenario', declaration.name, '--phase', declaration.phase]).withTimeout(60000)
     expect(result.exitCode).toBe(declaration.exit)
@@ -222,6 +222,6 @@ test('native planned wind commands retain completion, capture limits and unreach
     expect(report.windEvidence).toMatchObject({ expectedOutcome: declaration.outcome, worldMatched: declaration.exposed, outcomeMatched: true })
     expect(report.backCaptureCase.positionPrediction.mode).toBe('fixture-imu')
     expect(report.boardNeutral).toBe(true)
-    if (!declaration.exposed) expect(report.windEvidence.appliedSteps).toBe(0)
+    expect(report.windEvidence.appliedSteps).toBeGreaterThan(0)
   }
 }, 180000)

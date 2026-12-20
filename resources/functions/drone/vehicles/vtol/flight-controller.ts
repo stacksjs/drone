@@ -18,6 +18,22 @@ const wrap = (n: number) => Math.atan2(Math.sin(n), Math.cos(n))
 const pauseLoiterRadiusM = 60
 const velocityProportionalGain = 1.6
 
+/**
+ * Body-frame attitude error for the rate loop. Rotary flight splits the error
+ * quaternion into a tilt part followed by a yaw part (q_e = q_tilt * q_yaw) and
+ * commands the tilt without yaw coupling. With the full error vector a large
+ * unachievable yaw error rotates and shrinks the roll/pitch correction by half
+ * that yaw error, which destabilizes rotor-borne position control while the tail
+ * weathercocks the nose away from a requested hover heading.
+ */
+export function attitudeErrorVector(error: Quaternion, tiltPriority: boolean): SensorVector {
+  const sign = error[0] < 0 ? -1 : 1
+  const [w, x, y, z] = error.map(n => n * sign) as Quaternion
+  const norm = Math.hypot(w, z)
+  if (!tiltPriority || norm < 1e-6) return [x, y, z]
+  return [(w * x - y * z) / norm, (w * y + x * z) / norm, z / norm]
+}
+
 interface FlightSeed {
   ratePid: BoundedPid[], velocityPid: BoundedPid[], hasWingControl: boolean, backSlow: boolean,
   loiterCenter: SensorVector | null, landingTask: string, approachDownM: number | null,
@@ -263,7 +279,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
       const error = multiplyQuaternion([q![0], -q![1], -q![2], -q![3]], desired)
       const turnRate = phase === 'cruise' || approaching ? vtolModel.gravityMps2 * Math.tan(bankTarget) / Math.max(8, speed) : 0
       const turnRates = rotateNedToBody(q!, [0, 0, turnRate])
-      const desiredRates = error.slice(1).map((n, i) => clamp(8 * n * (error[0] < 0 ? -1 : 1) + turnRates[i]!, i === 2 ? -1.5 : -3, i === 2 ? 1.5 : 3))
+      const desiredRates = attitudeErrorVector(error, rotary).map((n, i) => clamp(8 * n + turnRates[i]!, i === 2 ? -1.5 : -3, i === 2 ? 1.5 : 3))
       const torque = desiredRates.map((n, i) => ratePid[i]!.step(n - rates![i]!, rates![i]!, dtS)) as SensorVector
       const pusher = rotary ? 0 : clamp((-zero.forceN[0] + vtolModel.massKg * clamp((13 - speed) * 1.2, -2.5, 2.5)) / vtolModel.maxPusherThrustN, 0, 1)
       const coefficients = [pressureArea * airModel.spanM * 0.12, pressureArea * airModel.chordM * 0.8, pressureArea * airModel.spanM * 0.08]

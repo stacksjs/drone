@@ -55,7 +55,10 @@ test('the six named wind cases agree with their envelope cells for every onset',
     const declared = createVtolSimulationCase(entry.name, { phase: onset }).wind!
     const cell: VtolWindCell = { speedMps: 2, directionDeg: entry.directionDeg, onset, backHeading: entry.backHeading }
     expect(vtolWindVector(2, entry.directionDeg)).toEqual(declared.windMps)
-    expect(rows.get(vtolWindCellKey(cell))!.outcome).toBe(declared.expectedOutcome === 'envelope-stop' ? 'envelope-stop' : 'completed-route')
+    const row = rows.get(vtolWindCellKey(cell))!
+    // A heading limit is a closed other-stop: the back request expires with no hover confirmation.
+    if (declared.expectedOutcome === 'heading-limit') expect(row).toMatchObject({ outcome: 'other-stop', fault: 'vtol-transition-outcome-uncertain', taskId: 'back' })
+    else expect(row.outcome).toBe('completed-route')
   }
 })
 

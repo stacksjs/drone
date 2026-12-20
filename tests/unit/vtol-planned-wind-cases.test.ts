@@ -9,10 +9,9 @@ const phases = ['startup', 'front', 'cruise', 'back', 'landing'] as const
 for (const name of winds) for (const phase of phases) test(`planned ${name} retains its actual ${phase} onset and capture outcome`, () => {
   const selected = createVtolSimulationCase(`planned-${name}`, { phase }), factory = selected.profile.createSession
   const crosswind = name.startsWith('east-') || name.startsWith('west-')
-  const windFacing = crosswind && !name.includes('-limit-')
-  const unreached = windFacing && phase === 'landing'
-  const blocked = crosswind && (phase !== 'landing' || windFacing)
-  const expectedOutcome = unreached ? 'planning-limit-before-onset' : blocked ? 'planning-limit' : 'completed-route'
+  // Only the fixed north crosswind hover is a planning limit; wind-facing hovers are captured.
+  const blocked = crosswind && name.includes('-limit-') && phase !== 'landing'
+  const expectedOutcome = blocked ? 'planning-limit' : 'completed-route'
   const taskId = phase === 'cruise' ? 'cruise-leg' : phase === 'landing' ? 'land' : phase
   const actual: { enteredAt: number | null, firstWindAt: number | null, mismatch: number } = { enteredAt: null, firstWindAt: null, mismatch: 0 }
   selected.profile.createSession = () => {
@@ -37,19 +36,19 @@ for (const name of winds) for (const phase of phases) test(`planned ${name} reta
     } }
   }
   const { result, report } = selected.run(), forecast = report.backCaptureEvidence!
-  const expectedOnset = phase === 'startup' ? 1000 : unreached ? null : actual.enteredAt! + 4
+  const expectedOnset = phase === 'startup' ? 1000 : actual.enteredAt! + 4
   expect(actual.mismatch).toBe(0)
   expect(actual.firstWindAt).toBe(expectedOnset)
-  if (phase !== 'startup') expect(actual.enteredAt === null).toBe(unreached)
-  expect(report.windEvidence).toMatchObject({ beginsAtMs: expectedOnset, firstAppliedAtMs: expectedOnset, worldMatched: !unreached, outcomeMatched: true, expectedOutcome })
-  expect(report.demonstrationMatched).toBe(!unreached)
-  expect(report.backCaptureCase).toMatchObject({ declarationMatched: true, worldMatched: !unreached, matched: !unreached })
+  if (phase !== 'startup') expect(actual.enteredAt).not.toBeNull()
+  expect(report.windEvidence).toMatchObject({ beginsAtMs: expectedOnset, firstAppliedAtMs: expectedOnset, worldMatched: true, outcomeMatched: true, expectedOutcome })
+  expect(report.demonstrationMatched).toBe(true)
+  expect(report.backCaptureCase).toMatchObject({ declarationMatched: true, worldMatched: true, matched: true })
   expect(report.status).toBe(blocked ? 'blocked' : 'completed')
   expect(report.fault).toBe(blocked ? 'vtol-transition-aborted' : null)
   expect(forecast).toHaveLength(1)
   expect(forecast[0]!.status).toBe(blocked ? 'limit' : 'predicted')
-  if (phase !== 'landing') expect(forecast[0]!.sourceCapturedAtMs).toBeGreaterThanOrEqual(expectedOnset!)
-  if (unreached) expect(report.windEvidence!.appliedSteps).toBe(0)
+  if (phase !== 'landing') expect(forecast[0]!.sourceCapturedAtMs).toBeGreaterThanOrEqual(expectedOnset)
+  expect(report.windEvidence!.appliedSteps).toBeGreaterThan(0)
   expect(report.completeTransitions).toBe(!blocked)
   expect(report.landingContact).toBe(!blocked)
   expect(report.boardNeutral).toBe(true)

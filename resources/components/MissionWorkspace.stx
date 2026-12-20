@@ -67,8 +67,7 @@ function reset() { computation.stop(); result.set(null); error.set(''); offset.s
 function windOutcomeLabel(value: string | undefined) {
   if (value === 'completed-route') return 'completed route'
   if (value === 'planning-limit') return 'bounded capture planning limit'
-  if (value === 'planning-limit-before-onset') return 'planning limit before wind onset'
-  return 'back-transition envelope stop'
+  return 'back hover heading limit'
 }
 function vectorLabel(value: number[] | null | undefined) { return value ? value.map(n => n.toFixed(2)).join(', ') : 'released' }
 </script>
@@ -142,8 +141,7 @@ function vectorLabel(value: number[] | null | undefined) { return value ? value.
               <p class="mt-2 text-neutral-400 text-xs">The wind is a model input. It is not supplied to the controller or reported as a measured wind estimate.</p>
               <p :if="vtolResult()?.windEvidence?.backHeadingRad !== undefined" class="mt-2 text-neutral-400 text-xs" data-vtol-wind-heading>Back hover heading: {{ vtolResult()?.windEvidence?.backHeadingRad?.toFixed(3) }} rad from north. Plan heading check: {{ vtolResult()?.windEvidence?.backHeadingMatched ? 'matched' : 'unmatched' }}. This result does not qualify other wind onset or heading plans.</p>
               <p :if="vtolResult()?.windEvidence?.expectedOutcome === 'planning-limit'" class="mt-2 leading-relaxed text-amber-200 text-xs" data-vtol-planning-limit>The bounded forecast could not confirm capture within this plan's anchor, deadline, reserve and uncertainty limits. No hover or landing is confirmed.</p>
-              <p :if="vtolResult()?.windEvidence?.expectedOutcome === 'planning-limit-before-onset'" class="mt-2 leading-relaxed text-amber-200 text-xs" data-vtol-wind-unreached>The planning limit occurred before the selected landing phase. Wind onset was not reached. This recording has no wind exposure match.</p>
-              <p :if="vtolResult()?.windEvidence?.expectedOutcome === 'envelope-stop'" class="mt-2 leading-relaxed text-amber-200 text-xs" data-vtol-wind-limit>This plan with a fixed north heading remains outside the supported route envelope. A matched stop does not certify hover, contact or a safe landing.</p>
+              <p :if="vtolResult()?.windEvidence?.expectedOutcome === 'heading-limit'" class="mt-2 leading-relaxed text-amber-200 text-xs" data-vtol-wind-limit>This plan holds rotor-borne flight, but the tail turns the nose off the fixed north hover heading in this crosswind. The back hover is never confirmed and the request expires. A matched stop does not certify hover, contact or a safe landing.</p>
             </div>
             <p :if="modeObservation()" class="mt-4 break-words font-mono text-sm" data-vtol-mode>{{ modeObservation()?.phase }} / {{ modeObservation()?.outcome }} / {{ modeObservation()?.taskId }}</p>
             <p :if="modeObservation()" class="mt-2 break-words font-mono text-neutral-400 text-xs">Last mode observation captured {{ modeObservation()?.capturedAtMs }} ms, sensor capture {{ modeObservation()?.measurementCapturedAtMs }} ms. Age at cursor: {{ playbackTime() - (modeObservation()?.capturedAtMs || 0) }} ms.</p>

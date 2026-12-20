@@ -6,17 +6,17 @@ import { replayVehicleMission } from '../../resources/functions/drone/missions/v
 
 // Public runtime seam, including actual world integration and raw-sensor estimation.
 // The finite sampled cases do not prove an interval envelope or physical airframe capability.
-// These conservative planner limits are distinct from the original published
-// wind-facing transition cases, whose original completed-route contracts remain.
+// Wind-facing and east-facing hovers are captured since the rotary attitude loop
+// commands tilt without yaw coupling (issue #128); the remaining limits stay distinct.
 const cases: { name: string, wind: SensorVector, anchor: SensorVector, heading: number, outcome: 'completed' | 'limit' }[] = [
   { name: 'calm 330 m north-facing anchor', wind: [0, 0, 0], anchor: [330, 0, -15], heading: 0, outcome: 'completed' },
   { name: '2 m/s headwind', wind: [-2, 0, 0], anchor: [330, 0, -15], heading: 0, outcome: 'completed' },
   { name: '2 m/s tailwind', wind: [2, 0, 0], anchor: [330, 0, -15], heading: 0, outcome: 'completed' },
-  { name: 'east crosswind with declared wind-facing hover', wind: [0, 2, 0], anchor: [330, 0, -15], heading: -Math.PI / 2, outcome: 'limit' },
-  { name: 'west crosswind with declared wind-facing hover', wind: [0, -2, 0], anchor: [330, 0, -15], heading: Math.PI / 2, outcome: 'limit' },
+  { name: 'east crosswind with declared wind-facing hover', wind: [0, 2, 0], anchor: [330, 0, -15], heading: -Math.PI / 2, outcome: 'completed' },
+  { name: 'west crosswind with declared wind-facing hover', wind: [0, -2, 0], anchor: [330, 0, -15], heading: Math.PI / 2, outcome: 'completed' },
   { name: 'east crosswind with fixed north hover', wind: [0, 2, 0], anchor: [330, 0, -15], heading: 0, outcome: 'limit' },
   { name: 'west crosswind with fixed north hover', wind: [0, -2, 0], anchor: [330, 0, -15], heading: 0, outcome: 'limit' },
-  { name: 'calm 300 m east-facing anchor', wind: [0, 0, 0], anchor: [300, 0, -15], heading: Math.PI / 2, outcome: 'limit' },
+  { name: 'calm 300 m east-facing anchor', wind: [0, 0, 0], anchor: [300, 0, -15], heading: Math.PI / 2, outcome: 'completed' },
   { name: 'calm 350 m south-facing anchor', wind: [0, 0, 0], anchor: [350, 0, -15], heading: Math.PI, outcome: 'limit' },
   { name: 'calm 390 m north-facing anchor', wind: [0, 0, 0], anchor: [390, 0, -15], heading: 0, outcome: 'limit' },
 ]

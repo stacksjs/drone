@@ -78,8 +78,8 @@ test('the workspace retains planned wind separately from observed exposure and a
   const run = runMissionWorkspace('vtol', 'west-crosswind-limit-2mps', { electrical: true })
   if (!('vtol' in run)) throw new Error('Expected the VTOL recording')
   expect(run.status).toBe('blocked')
-  expect(run.fault).toBe('vtol-transition-envelope')
-  expect(run.vtol!.windEvidence).toMatchObject({ windMps: [0, -2, 0], expectedOutcome: 'envelope-stop', worldMatched: true, outcomeMatched: true })
+  expect(run.fault).toBe('vtol-transition-outcome-uncertain')
+  expect(run.vtol!.windEvidence).toMatchObject({ windMps: [0, -2, 0], expectedOutcome: 'heading-limit', worldMatched: true, outcomeMatched: true })
   expect(run.vtol!.demonstrationMatched).toBe(true)
   expect(run.vtol!.landingContact).toBe(false)
   expect(run.rows.at(-1)!.taskId).toBe('back')
@@ -140,14 +140,15 @@ test('workspace projection does not invent a current point when navigation is un
 })
 
 
-test('the common workspace preserves a planning limit before requested wind onset', () => {
+test('the common workspace records a wind-facing planned capture through landing-phase wind', () => {
   const run = runMissionWorkspace('vtol', 'planned-west-crosswind-2mps', { phase: 'landing' })
   if (!('vtol' in run)) throw new Error('Expected the VTOL recording')
-  expect(run.status).toBe('blocked')
-  expect(run.fault).toBe('vtol-transition-aborted')
-  expect(run.vtol!.demonstrationMatched).toBe(false)
-  expect(run.vtol!.windEvidence).toMatchObject({ phase: 'landing', phaseEnteredAtMs: null, beginsAtMs: null, firstAppliedAtMs: null, appliedSteps: 0, worldMatched: false, outcomeMatched: true, expectedOutcome: 'planning-limit-before-onset' })
-  expect(run.rows.flatMap(row => row.vtol?.backCapture ? [row.vtol.backCapture.status] : [])).toEqual(['limit'])
-  expect(run.rows.some(row => row.taskId === 'land')).toBe(false)
+  expect(run.status).toBe('completed')
+  expect(run.fault).toBeNull()
+  expect(run.vtol!.demonstrationMatched).toBe(true)
+  expect(run.vtol!.windEvidence).toMatchObject({ phase: 'landing', worldMatched: true, outcomeMatched: true, expectedOutcome: 'completed-route' })
+  expect(run.vtol!.windEvidence!.appliedSteps).toBeGreaterThan(0)
+  expect(run.rows.flatMap(row => row.vtol?.backCapture ? [row.vtol.backCapture.status] : [])).toEqual(['predicted'])
+  expect(run.rows.some(row => row.taskId === 'land')).toBe(true)
   expect(run.boardNeutral).toBe(true)
 })

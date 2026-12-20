@@ -19,8 +19,8 @@ const operatorCases = {
 const windCases = {
   'headwind-2mps': { windMps: [-2, 0, 0], expectedOutcome: 'completed-route' },
   'tailwind-2mps': { windMps: [2, 0, 0], expectedOutcome: 'completed-route' },
-  'east-crosswind-limit-2mps': { windMps: [0, 2, 0], expectedOutcome: 'envelope-stop' },
-  'west-crosswind-limit-2mps': { windMps: [0, -2, 0], expectedOutcome: 'envelope-stop' },
+  'east-crosswind-limit-2mps': { windMps: [0, 2, 0], expectedOutcome: 'heading-limit' },
+  'west-crosswind-limit-2mps': { windMps: [0, -2, 0], expectedOutcome: 'heading-limit' },
   'east-crosswind-2mps': { windMps: [0, 2, 0], expectedOutcome: 'completed-route', backHeadingRad: -Math.PI / 2 },
   'west-crosswind-2mps': { windMps: [0, -2, 0], expectedOutcome: 'completed-route', backHeadingRad: Math.PI / 2 },
 } as const
@@ -63,7 +63,8 @@ export function createVtolSimulationCase(scenario = 'nominal', options: VtolSimu
   }
   const captureDeclaration = plannedCapture ? JSON.stringify({ mission: profile.mission, positionPrediction: profile.positionPrediction ?? null }) : null
   const declaredHeading = backHeadingRad ?? 0
-  const plannedWindOutcome = windPhase?.phase === 'landing' && backHeadingRad !== null ? 'planning-limit-before-onset' : windPhase?.phase !== 'landing' && windCase && windCase.windMps[1] !== 0 ? 'planning-limit' : 'completed-route'
+  // A fixed north hover in crosswind is refused by the capture planner; a wind-facing hover is captured.
+  const plannedWindOutcome = windPhase?.phase !== 'landing' && windCase && windCase.windMps[1] !== 0 && backHeadingRad === null ? 'planning-limit' : 'completed-route'
   const wind = windCase ? { frame: 'LOCAL_NED' as const, windMps: [...windCase.windMps] as SensorVector, beginsAtMs: windPhase ? null : 1000, expectedOutcome: plannedCapture ? plannedWindOutcome : windPhase?.phase === 'landing' ? 'completed-route' as const : windCase.expectedOutcome, ...(backHeadingRad === null && !windPhase ? {} : { backHeadingRad: declaredHeading }), ...(windPhase ? { phase: windPhase.phase } : {}) } : null
   let exposure = windExposure()
   let phaseEnteredAtMs: number | null = null, windBeginsAtMs: number | null = wind?.beginsAtMs ?? null
@@ -211,11 +212,14 @@ export function createVtolSimulationCase(scenario = 'nominal', options: VtolSimu
     const backTask = trace.plan.tasks.find(task => task.id === 'back')
     const backHeadingMatched = backTask?.kind === 'vtol-mode' && backTask.mode === 'hover' && backTask.headingRad === declaredHeading
     const stoppedCapture = result.status === 'blocked' && result.fault === 'vtol-transition-aborted' && result.mission.taskId === 'back' && result.mission.state === 'blocked' && result.mission.targetM === null && result.mission.transition === null && confirmed(['initial-hover', 'front']) && observedFlight && !landingContact && boardNeutral
-    const windOutcomeMatched = !!wind && (wind.expectedOutcome === 'completed-route' ? completedRoute : wind.expectedOutcome === 'planning-limit' || wind.expectedOutcome === 'planning-limit-before-onset' ? stoppedCapture && (wind.expectedOutcome !== 'planning-limit-before-onset' || phaseEnteredAtMs === null && exposure.appliedSteps === 0) : result.status === 'blocked' && result.fault === 'vtol-transition-envelope' && result.mission.taskId === 'back' && result.mission.state === 'blocked' && result.mission.targetM === null && result.mission.transition === null && confirmed(['initial-hover', 'front']) && observedFlight && !landingContact && boardNeutral)
+    // A heading limit holds rotor-borne flight but never qualifies the requested hover heading, so the
+    // back request expires without a confirmation, landing or contact claim.
+    const headingLimited = result.status === 'blocked' && result.fault === 'vtol-transition-outcome-uncertain' && result.mission.taskId === 'back' && result.mission.state === 'blocked' && confirmed(['initial-hover', 'front']) && observedFlight && !landingContact && boardNeutral
+    const windOutcomeMatched = !!wind && (wind.expectedOutcome === 'completed-route' ? completedRoute : wind.expectedOutcome === 'planning-limit' ? stoppedCapture : headingLimited)
     const backCaptureEvidence = path.flatMap(row => row.backCapture ? [structuredClone(row.backCapture)] : [])
     const captureDeclarationMatched = plannedCapture && JSON.stringify({ mission: trace.plan, positionPrediction: result.navigationEvidence.positionPrediction?.mode ?? null }) === captureDeclaration
     const captureWorldMatched = plannedCapture && captureWorld.evaluatedSteps > 0 && captureWorld.mismatchSteps === 0 && (!windCase || worldMatched)
-    const captureForecastMatched = wind?.expectedOutcome === 'planning-limit' || wind?.expectedOutcome === 'planning-limit-before-onset' ? backCaptureEvidence.length === 1 && backCaptureEvidence[0]!.status === 'limit' : backCaptureEvidence.length === 1 && backCaptureEvidence[0]!.status === 'predicted'
+    const captureForecastMatched = wind?.expectedOutcome === 'planning-limit' ? backCaptureEvidence.length === 1 && backCaptureEvidence[0]!.status === 'limit' : backCaptureEvidence.length === 1 && backCaptureEvidence[0]!.status === 'predicted'
     const plannedCaptureMatched = !plannedCapture || captureDeclarationMatched && captureWorldMatched && captureForecastMatched && backCaptureEvidence.every(row => row.anchorM.every((n, i) => n === [330, 0, -15][i]))
     const demonstrationMatched = wind ? worldMatched && windOutcomeMatched && backHeadingMatched && plannedCaptureMatched : scenario === 'nominal' || plannedCapture ? completedRoute && plannedCaptureMatched : actions ? operatorMatched : faultObserved && observedFlight && !landingContact && result.mission.state !== 'completed' && boardNeutral
     const summary = { ...report, scope: 'development-lift-and-cruise' as const, aerodynamicsModel: vtolModel.aerodynamicsModel, transitionEvidence, completeTransitions, observedFlight, landingContact, boardNeutral, demonstrationMatched, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length,
