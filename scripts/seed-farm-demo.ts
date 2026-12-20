@@ -161,6 +161,22 @@ export async function seedFarmDemo() {
   const plan = await planFarmingObservation(read('farming-plan.json'))
   const { lanes, estimatedPhotos, areaM2 } = plan.plan.survey
   const roots = rootPlan(read('roots/plan.json'))
+  const colorado = rootPlan(read('roots/colorado/plan.json'))
+  const checks = new Map([75, 300, 600, 900].map(depth => [depth, read('roots/colorado/checks/' + depth + '.json')]))
+  const complete = compareRoots(colorado, checks, 1343131200000).sites[0]!
+  checks.delete(900)
+  const partial = compareRoots(colorado, checks, 1343131200000).sites[0]!
+  assert(complete.interval && complete.interval.lowMm === complete.interval.highMm && complete.contributions)
+  assert(partial.decision === 'unavailable' && partial.interval === null && partial.contributions === null)
+  assert.deepEqual(partial.missingDepthsMm, [900])
+  const profile = {
+    deficit: complete.interval.lowMm,
+    missingDepthsMm: partial.missingDepthsMm,
+    layers: complete.contributions.map(({ depthMm, thicknessMm, depletion, excess }) => {
+      assert(depletion.lowMm === depletion.highMm && excess.lowMm === excess.highMm)
+      return { depthMm, thicknessMm, deficit: depletion.lowMm, excess: excess.lowMm }
+    }),
+  }
   const moisture = compareRoots(roots, new Map([200, 450].map(depth => [depth, read('roots/checks/' + depth + '.json')])), 1796641500000)
   const harvest = await reviewHarvest(read('harvest/plan.csv'), read('harvest/samples.csv'), '2026-09-02T11:00:00Z', read('harvest/review.csv'))
   const route = read('pests/route.json')
@@ -214,14 +230,14 @@ export async function seedFarmDemo() {
   const sharedLedger = read('farming-shared-costs.csv')
   const comparison = compareFarmCosts(ledger)
   assert(comparison.status === 'complete' && comparison.currency === 'USD' && comparison.task === 'mapping' && comparison.evidence === 'synthetic')
-  for (const source of [roots.evidence, harvest.source, pests.summary.source, herd.report.source, fence.report.source])
+  for (const source of [roots.evidence, colorado.evidence, harvest.source, pests.summary.source, herd.report.source, fence.report.source])
     assert.equal(source, 'synthetic')
   assert(!plan.physicalFlightEnabled && !harvest.harvestAuthorized && !moisture.prescriptionCreated && !pests.summary.treatmentAuthorized)
   assert(!dry.physicalFlightEnabled && dry.status === 'dry-completed' && water.emittedAmount === 0)
   return {
     flights: surveyReplay(),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
-    roots: { trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
+    roots: { profile, trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map(s => ({ name: s.zone, decision: s.decision, reasons: s.reasons })),
     pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route) },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,

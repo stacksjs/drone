@@ -14,6 +14,28 @@ function raster(grid: number[], width: number, colors: string[]) {
 }
 
 const { survey, roots, harvest, pests, herd, fence, water } = seed
+const { profile } = roots
+export const depthReplay = [false, true].map(incomplete => {
+  const height = 308 / profile.layers.reduce((sum, layer) => sum + layer.thicknessMm, 0)
+  let top = 26
+  const tiles = profile.layers.map(({ depthMm, thicknessMm, deficit, excess }) => {
+    const value = incomplete ? (profile.missingDepthsMm.includes(depthMm) ? 'Missing' : 'Recorded')
+      : excess ? excess + ' mm excess' : deficit + ' mm deficit'
+    const band = tile(36, top, 528, thicknessMm * height, incomplete ? grey : excess ? blue : yellow, depthMm + ' mm   ·   ' + value)
+    top += band.h
+    return band
+  })
+  return {
+    tab: 'Irrigation', title: 'Can wet topsoil hide a deficit?', tiles,
+    metric: incomplete ? 'Deficit unknown' : profile.deficit + ' mm deficit',
+    detail: incomplete ? 'The deepest reading is missing. The other three measurements cannot establish a total for the whole profile.'
+      : 'The upper layers exceed field capacity. The two deeper layers are dry. This calculation totals their deficits without subtracting water held above them.',
+    action: incomplete ? 'Repeat the missing depth before deciding whether to water.'
+      : 'Check the active root depth and local conditions. The deficit alone cannot tell you how much to apply.',
+    legend: incomplete ? 'Depth labels / grey means the whole profile needs review' : 'Depth labels / blue above capacity, yellow below, band height shows layer thickness',
+  }
+})
+
 export const fenceWalk = fence.gaps.map(({ section, fromMm, toMm, lossMm, stableMm, unknownMm }, index) => {
   const length = toMm - fromMm
   const aerial = fence.sections[section - 1]!.flatMap(span => {

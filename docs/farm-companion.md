@@ -84,6 +84,12 @@ fixtures and do not represent a single field or measured performance.
    These are repeated measurements on one forest road dataset. The offline
    tour includes only the offsets, with no photos or surveyed positions.
 2. Compare the **Irrigation** deficit intervals with the trigger. Ask why site 3 needs another check.
+   Choose **Explore soil layers** for a separate [Colorado maize example](agriculture.md#replay-wet-and-dry-layers-from-colorado).
+   Compare wet upper layers with the deficit at depth. **Play scene** removes
+   the 900 mm reading halfway through. Choose **Restore reading** to pause
+   with the complete profile. **Back to four sites** resets the comparison.
+   The layer values come from soil measurements. This example cannot set
+   an irrigation amount.
 3. In **Harvest**, show why conflicting samples and absent samples both prevent a conclusion.
 4. Select **Pests** and press **Play scene**. The first follow-up compares soybean
    cover with a common baseline. At six seconds the map switches to a second survey

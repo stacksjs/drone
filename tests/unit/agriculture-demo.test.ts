@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, fenceWalk, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -196,4 +196,20 @@ test('fence replay clips the aerial view to each measured gap in walking order',
   ])
   expect(fenceWalk[2]!.detail).toContain('5000 to 5100 mm')
   expect(fenceWalk[3]!.detail).toContain('section 4')
+})
+
+test('Colorado replay preserves the profile scale and withholds every contribution without the deepest sample', () => {
+  expect(depthReplay[0]!.metric).toBe('24.9 mm deficit')
+  expect(depthReplay[0]!.tiles.map(t => [t.y, t.h, t.label])).toEqual([
+    [26, 44, '75 mm   ·   2.55 mm excess'],
+    [70, 88, '300 mm   ·   3.6 mm excess'],
+    [158, 88, '600 mm   ·   7.8 mm deficit'],
+    [246, 88, '900 mm   ·   17.1 mm deficit'],
+  ])
+  expect(depthReplay[1]!.metric).toBe('Deficit unknown')
+  expect(depthReplay[1]!.tiles.map(t => t.label)).toEqual([
+    '75 mm   ·   Recorded', '300 mm   ·   Recorded', '600 mm   ·   Recorded', '900 mm   ·   Missing',
+  ])
+  expect(depthReplay[1]!.tiles.every(t => t.fill === '#aec0bf')).toBe(true)
+  expect(JSON.stringify(depthReplay[1])).not.toContain('24.9')
 })

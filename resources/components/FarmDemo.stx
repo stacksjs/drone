@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, fenceWalk, lastWaterStep, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, lastWaterStep, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
@@ -30,9 +30,16 @@ const workload = state(10)
 const costScene = derived(() => player().index === chapters.length - 1)
 const pestScene = derived(() => chapters[player().index]!.tab === 'Pests')
 const fenceScene = derived(() => chapters[player().index]!.tab === 'Fences')
+const irrigationScene = derived(() => chapters[player().index]!.tab === 'Irrigation')
+const profileOpen = state(false)
+const showingDepths = derived(() => irrigationScene() && profileOpen())
+function toggleDepths() {
+  profileOpen.set(!profileOpen())
+  player.set(startDemo(player().index, false))
+}
 const walking = state(false)
 const gapIndex = derived(() => Math.min(fenceWalk.length - 1, Math.floor(player().tick * fenceWalk.length / duration)))
-const comparisonView = derived(() => pestScene() || (fenceScene() && walking()))
+const comparisonView = derived(() => showingDepths() || pestScene() || (fenceScene() && walking()))
 function toggleWalk() {
   walking.set(!walking())
   player.set(startDemo(player().index, false))
@@ -43,6 +50,7 @@ function selectGap(index: number) {
 const later = derived(() => player().tick >= duration / 2)
 const spreading = state(false)
 function selectScene(index: number) {
+  profileOpen.set(false)
   walking.set(false)
   spreading.set(false)
   player.set(startDemo(index, false))
@@ -70,6 +78,7 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
 } : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
+  : showingDepths() ? depthReplay[later() ? 1 : 0]!
   : fenceScene() && walking() ? fenceWalk[gapIndex()]! : chapters[player().index]!)
 function resetPrices() {
   equipment.set(defaultPrices[0]!)
@@ -81,6 +90,7 @@ function selectWorkload(hectares: number) {
   workload.set(hectares)
 }
 function restartTour() {
+  profileOpen.set(false)
   walking.set(false)
   spreading.set(false)
   sharing.set(false)
@@ -205,6 +215,13 @@ useInterval(() => {
           <rect :x="player().tick * 5" y="0" :width="600 - player().tick * 5" height="360" fill="#03291f" :opacity="player().tick && !comparisonView() ? 0.36 : 0"/>
           <line :x1="comparisonView() ? 0 : player().tick * 5" :x2="player().tick * 5" :y1="comparisonView() ? 354 : 0" :y2="comparisonView() ? 354 : 360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
         </svg>
+        <div :if="irrigationScene()" class="mb-3">
+          <div class="flex flex-wrap gap-2 font-semibold text-sm" role="group" aria-label="Colorado soil profile">
+            <button id="soil-profile" type="button" :aria-pressed="showingDepths()" @click="toggleDepths()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ showingDepths() ? 'Back to four sites' : 'Explore soil layers' }}</button>
+            <button :if="showingDepths()" id="soil-reading" type="button" @click="selectVisit(!later())" class="px-3 py-3 border border-emerald-700 rounded-lg">{{ later() ? 'Restore reading' : 'Remove 900 mm reading' }}</button>
+          </div>
+          <p :if="showingDepths()" id="soil-source" class="mt-2 text-emerald-100 text-sm">Colorado maize, 24 July 2012. USDA-ARS readings from Comas et al. in a simulated 105 cm profile. No drone measurements.</p>
+        </div>
         <div :if="fenceScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Simulated fence walk">
           <button id="fence-walk" type="button" :aria-pressed="walking()" @click="toggleWalk()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ walking() ? 'Back to route' : 'Reveal measured gaps' }}</button>
           <div :if="walking()" class="flex flex-wrap gap-2">

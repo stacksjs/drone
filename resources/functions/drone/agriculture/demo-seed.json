@@ -1025,6 +1025,38 @@
     "areaM2": 2.56
   },
   "roots": {
+    "profile": {
+      "deficit": 24.9,
+      "missingDepthsMm": [
+        900
+      ],
+      "layers": [
+        {
+          "depthMm": 75,
+          "thicknessMm": 150,
+          "deficit": 0,
+          "excess": 2.55
+        },
+        {
+          "depthMm": 300,
+          "thicknessMm": 300,
+          "deficit": 0,
+          "excess": 3.6
+        },
+        {
+          "depthMm": 600,
+          "thicknessMm": 300,
+          "deficit": 7.8,
+          "excess": 0
+        },
+        {
+          "depthMm": 900,
+          "thicknessMm": 300,
+          "deficit": 17.1,
+          "excess": 0
+        }
+      ]
+    },
     "trigger": 54,
     "sites": [
       {

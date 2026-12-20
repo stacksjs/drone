@@ -35,6 +35,12 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+After the first answer, select **Explore soil layers**. Which depths
+account for the total? Select **Remove 900 mm reading**. What could you
+still conclude? Select **Restore reading**, then **Back to four sites**.
+
+Second answer _____________________________________________________
+
 ## Harvest
 
 Which plot would you discuss with the grower first? Which plots need
@@ -137,6 +143,10 @@ Follow-up _________________________________________________________
 - Only site 1 stays above the 54 mm deficit trigger. Verify it on foot.
   Repeat the uncertain reading at site 3 and sample site 4. The deficit
   alone cannot determine how much water to apply.
+  In the separate Colorado example, the 600 mm and 900 mm readings account
+  for 7.8 and 17.1 mm. The two upper layers exceed field capacity. The
+  review totals deficits without subtracting the upper excess. Removing
+  the deepest sample leaves the full profile unknown.
 - Plot 01 meets the example silage criteria. Hold plot 02. Repeat the
   conflicting samples on 03 and collect the missing samples on 04. The
   grower decides when to harvest.
