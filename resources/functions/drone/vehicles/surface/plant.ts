@@ -36,7 +36,15 @@ export const harbourBed: SurfaceBed = (northM, eastM) => 5 + 0.02 * northM + 0.0
 /** A shoal rising northward across the survey leg to a bank 0.5 m above datum. A level keel meets it at 5.125 m north. */
 export const harbourShoalBed: SurfaceBed = northM => Math.max(-0.5, 2.0 - 0.4 * Math.max(0, northM))
 
-export interface SurfacePlantOptions { sea?: SurfaceSeaState, bed?: SurfaceBed }
+/**
+ * Opt-in hull dynamics. Each thruster axis follows its command as a first-order lag, and added mass
+ * raises the effective surge and sway mass and yaw inertia in the body frame. Coriolis, Munk moment
+ * and slamming are not modeled. Declared values, not a measured hull.
+ */
+export interface SurfaceHullDynamics { thrusterTimeConstantS: number, addedMassSurgeKg: number, addedMassSwayKg: number, addedYawInertiaKgM2: number }
+/** A declared example: 0.25 s thrusters, 10% surge, 80% sway and 30% yaw added mass. */
+export const surfaceHullDynamics: SurfaceHullDynamics = Object.freeze({ thrusterTimeConstantS: 0.25, addedMassSurgeKg: 3, addedMassSwayKg: 24, addedYawInertiaKgM2: 2.4 })
+export interface SurfacePlantOptions { sea?: SurfaceSeaState, bed?: SurfaceBed, hull?: SurfaceHullDynamics }
 
 const gravity = 9.80665
 function validSea(sea: SurfaceSeaState) {
@@ -52,6 +60,9 @@ export function createSurfacePlant(options: SurfacePlantOptions = {}): VehiclePl
   const sea = options.sea, bed = options.bed
   if (sea !== undefined && !validSea(sea)) throw new RangeError('Invalid surface sea state')
   if (bed !== undefined && typeof bed !== 'function') throw new TypeError('Invalid surface bed')
+  const hull = options.hull
+  if (hull !== undefined && !(Number.isFinite(hull.thrusterTimeConstantS) && hull.thrusterTimeConstantS >= 0 && hull.thrusterTimeConstantS <= 5 && [hull.addedMassSurgeKg, hull.addedMassSwayKg, hull.addedYawInertiaKgM2].every(n => Number.isFinite(n) && n >= 0 && n <= 1000))) throw new RangeError('Invalid surface hull dynamics')
+  const applied = [0, 0, 0]
   // Calm water with no declared bed keeps the retained planar model exactly.
   const extended = sea !== undefined || bed !== undefined
   const waves = (sea?.components ?? []).map(c => ({ ...c, omega: 2 * Math.PI / c.periodS, k: (2 * Math.PI / c.periodS) ** 2 / gravity }))
@@ -79,14 +90,25 @@ export function createSurfacePlant(options: SurfacePlantOptions = {}): VehiclePl
     return { positionM: [n, e, heave], velocityMps: [vn, ve, heaveRate], accelerationMps2: [an, ae, heaveAcceleration], quaternionWxyz: quaternion(roll, pitch, yaw), angularRateRadS: [p, q, r], onSurface: !capsized,
       details: { surgeMps: surge, swayMps: sway, rollRad: roll, pitchRad: pitch, heaveDownM: heave, ...(underKeelM === null ? {} : { underKeelM }), grounded, capsized } }
   }
-  return { snapshot, step(output, dt, env) {
-    if (output.length !== 3 || output.some(v => !Number.isFinite(v) || Math.abs(v) > 1) || !Number.isFinite(dt) || dt <= 0 || dt > 0.02 || [env.currentMps, env.windMps].some(v => v.length !== 3 || v.some(x => !Number.isFinite(x) || Math.abs(x) > 30))) throw new RangeError('Invalid surface actuator, environment or plant timestep')
+  /** Horizontal NED force to acceleration, with body-frame added mass when declared. */
+  function accelerate(forceN: number, forceE: number) {
+    if (!hull) { an = forceN / surfaceHull.massKg; ae = forceE / surfaceHull.massKg; return }
+    const c = Math.cos(yaw), s = Math.sin(yaw)
+    const surge = (forceN * c + forceE * s) / (surfaceHull.massKg + hull.addedMassSurgeKg), sway = (-forceN * s + forceE * c) / (surfaceHull.massKg + hull.addedMassSwayKg)
+    an = surge * c - sway * s; ae = surge * s + sway * c
+  }
+  const yawInertia = surfaceHull.yawInertiaKgM2 + (hull?.addedYawInertiaKgM2 ?? 0)
+  return { snapshot, step(command, dt, env) {
+    if (command.length !== 3 || command.some(v => !Number.isFinite(v) || Math.abs(v) > 1) || !Number.isFinite(dt) || dt <= 0 || dt > 0.02 || [env.currentMps, env.windMps].some(v => v.length !== 3 || v.some(x => !Number.isFinite(x) || Math.abs(x) > 30))) throw new RangeError('Invalid surface actuator, environment or plant timestep')
+    // Thrusters reach their command through a first-order lag when hull dynamics are declared.
+    const blend = !hull ? 1 : hull.thrusterTimeConstantS === 0 ? 1 : 1 - Math.exp(-dt / hull.thrusterTimeConstantS)
+    for (let i = 0; i < 3; i++) applied[i] = !hull ? command[i]! : applied[i]! + (command[i]! - applied[i]!) * blend
+    const output = applied
     if (!extended) {
       const c = Math.cos(yaw), s = Math.sin(yaw), fx = output[0]! * surfaceHull.maxForceN, fy = output[1]! * surfaceHull.maxForceN
       // Linear current-relative hydrodynamic drag and weak wind-relative drag, planar calm water.
-      an = (fx * c - fy * s - surfaceHull.linearDragNsM * (vn - env.currentMps[0]) + 0.2 * (env.windMps[0] - vn)) / surfaceHull.massKg
-      ae = (fx * s + fy * c - surfaceHull.linearDragNsM * (ve - env.currentMps[1]) + 0.2 * (env.windMps[1] - ve)) / surfaceHull.massKg
-      rate += (output[2]! * surfaceHull.maxYawMomentNm - surfaceHull.yawDragNms * rate) / surfaceHull.yawInertiaKgM2 * dt
+      accelerate(fx * c - fy * s - surfaceHull.linearDragNsM * (vn - env.currentMps[0]) + 0.2 * (env.windMps[0] - vn), fx * s + fy * c - surfaceHull.linearDragNsM * (ve - env.currentMps[1]) + 0.2 * (env.windMps[1] - ve))
+      rate += (output[2]! * surfaceHull.maxYawMomentNm - surfaceHull.yawDragNms * rate) / yawInertia * dt
       vn += an * dt; ve += ae * dt; n += vn * dt; e += ve * dt; yaw += rate * dt
       return snapshot()
     }
@@ -100,9 +122,8 @@ export function createSurfacePlant(options: SurfacePlantOptions = {}): VehiclePl
     // Body thrust is horizontal only through the cosine of the tilt about its axis.
     const fx = output[0]! * surfaceHull.maxForceN * Math.cos(pitch), fy = output[1]! * surfaceHull.maxForceN * Math.cos(roll)
     const waterN = env.currentMps[0] + wave.orbitalN, waterE = env.currentMps[1] + wave.orbitalE
-    an = (fx * c - fy * s - surfaceHull.linearDragNsM * (vn - waterN) + 0.2 * (env.windMps[0] - vn)) / surfaceHull.massKg
-    ae = (fx * s + fy * c - surfaceHull.linearDragNsM * (ve - waterE) + 0.2 * (env.windMps[1] - ve)) / surfaceHull.massKg
-    rate += (output[2]! * surfaceHull.maxYawMomentNm - surfaceHull.yawDragNms * rate) / surfaceHull.yawInertiaKgM2 * dt
+    accelerate(fx * c - fy * s - surfaceHull.linearDragNsM * (vn - waterN) + 0.2 * (env.windMps[0] - vn), fx * s + fy * c - surfaceHull.linearDragNsM * (ve - waterE) + 0.2 * (env.windMps[1] - ve))
+    rate += (output[2]! * surfaceHull.maxYawMomentNm - surfaceHull.yawDragNms * rate) / yawInertia * dt
     // Wave-following equilibria: nose up when the surface rises ahead, starboard up when it rises to starboard.
     const slopeForward = wave.slopeN * c + wave.slopeE * s, slopeStarboard = -wave.slopeN * s + wave.slopeE * c
     const m = surfaceHullMotion
