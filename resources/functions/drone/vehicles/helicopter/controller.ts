@@ -2,6 +2,7 @@ import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { vehicleReference } from '../measurements'
 import { bladeElementRotor, collectiveForThrust, helicopterModel } from './plant'
+import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
 
 const clamp = (n: number, low: number, high = -low) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), n))
@@ -34,14 +35,86 @@ export const helicopterControl = Object.freeze({
   flatPitchRad: -0.02,
 })
 
-export function createHelicopterController(): VehicleController {
-  const m = helicopterModel, k = helicopterControl
+/**
+ * Declared autorotation response. Power loss is detected from ESC telemetry: measured motor torque near
+ * zero while throttle is commanded. Collective then governs rotor speed against the descent; near the
+ * ground a flare trades rotor energy for thrust to slow the touchdown.
+ */
+export const helicopterAutorotation = Object.freeze({
+  detectThrottle: 0.2,
+  detectTorqueNm: 0.05,
+  detectMs: 100,
+  collectiveGain: 0.004,
+  collectiveIntegral: 0.006,
+  minimumRotorFraction: 0.6,
+  flareDecelerationMps2: 7,
+  flareMarginM: 1,
+  touchdownMps: 0.5,
+  flareVerticalGain: 3,
+})
+
+/** Blade pitch that produces a thrust on the empirical inflow model, by bisection over the collective range. */
+export function collectiveForThrustInDescent(thrustN: number, speedRadS: number, axialMps: number, inPlaneMps: number, inflow: RotorInflowModel = 'empirical-descent-v1') {
+  const m = helicopterModel
+  let lo: number = m.collectiveRad[0], hi: number = m.collectiveRad[1]
+  const thrust = (pitch: number) => bladeElementRotor(pitch, speedRadS, m.rotorRadiusM, m.rotorSolidity, axialMps, inPlaneMps, inflow).thrustN
+  if (thrust(lo) >= thrustN) return lo
+  if (thrust(hi) <= thrustN) return hi
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2
+    if (thrust(mid) < thrustN) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
+}
+
+/** `powerLossResponse` omitted keeps the retained controller, which latches a rotor speed fault on power loss. */
+export function createHelicopterController(options: { powerLossResponse?: 'autorotation-v1' } = {}): VehicleController {
+  const m = helicopterModel, k = helicopterControl, auto = helicopterAutorotation
+  if (options.powerLossResponse !== undefined && options.powerLossResponse !== 'autorotation-v1') throw new RangeError('Invalid helicopter power loss response')
+  const autorotationEnabled = options.powerLossResponse === 'autorotation-v1'
+  let autorotating = false, flaring = false, lowTorqueSinceMs: number | null = null, autoCollective: number = k.flatPitchRad
   let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
   let spoolTarget = 0, governor = 0, throttle = 0, airborne = false, heading: number | null = null
   const approach = { key: '', downM: 0 }
   const integral: [number, number, number] = [0, 0, 0]
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
     return { kind: 'simulated-vehicle-control', vehicle: 'helicopter', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
+  }
+  /** Unpowered descent: collective governs rotor speed, cyclic stops horizontal motion, then a flare. */
+  function autorotate(c: VehicleControllerContext, s: { omega: number, grounded: boolean, pd: number, vn: number, ve: number, vd: number, roll: number, pitch: number, yaw: number, wx: number, wy: number, wz: number, dt: number }): VehicleControlOutput {
+    if (s.grounded) throw new Error('helicopter-autorotation-landed')
+    if (s.omega < auto.minimumRotorFraction * m.nominalRotorSpeedRadS) throw new Error('helicopter-rotor-speed')
+    throttle = 0
+    const height = -s.pd, bodyClimb = -(s.vd * Math.cos(s.roll) * Math.cos(s.pitch)), inPlane = Math.hypot(s.vn, s.ve)
+    if (!flaring && s.vd > 1 && height <= s.vd * s.vd / (2 * auto.flareDecelerationMps2) + auto.flareMarginM) flaring = true
+    let collective: number
+    if (flaring) {
+      // Follow a constant-deceleration descent profile down to the touchdown speed, so rotor energy is spent across the flare.
+      const profileMps = Math.sqrt(auto.touchdownMps ** 2 + 2 * auto.flareDecelerationMps2 * Math.max(0, height))
+      const thrustN = m.massKg * (m.gravityMps2 + auto.flareDecelerationMps2 + auto.flareVerticalGain * (s.vd - profileMps)) / Math.max(0.5, Math.cos(s.roll) * Math.cos(s.pitch))
+      collective = clamp(collectiveForThrustInDescent(Math.max(0, thrustN), Math.max(s.omega, 1), bodyClimb, inPlane), m.collectiveRad[0], m.collectiveRad[1])
+    }
+    else {
+      const error = s.omega - m.nominalRotorSpeedRadS
+      autoCollective = clamp(autoCollective + auto.collectiveIntegral * error * s.dt, m.collectiveRad[0], m.collectiveRad[1])
+      collective = clamp(autoCollective + auto.collectiveGain * error, m.collectiveRad[0], m.collectiveRad[1])
+    }
+    // Horizontal velocity to zero with the retained cyclic chain; the rotor carries about the weight.
+    const accel = [s.vn, s.ve].map(v => clamp(-k.velocityGain * v, k.accelerationLimitMps2))
+    const f: SensorVector = [m.massKg * accel[0]!, m.massKg * accel[1]!, -m.massKg * m.gravityMps2]
+    const c0 = Math.cos(s.yaw), s0 = Math.sin(s.yaw)
+    const pitchTarget = clamp(Math.atan2(-(c0 * f[0] + s0 * f[1]), -f[2]), k.tiltLimitRad)
+    const rollTarget = clamp(Math.atan2((-s0 * f[0] + c0 * f[1]) * Math.cos(pitchTarget), -f[2]), k.tiltLimitRad)
+    heading ??= s.yaw
+    const rateCommand: SensorVector = [k.attitudeGain * (rollTarget - s.roll), k.attitudeGain * (pitchTarget - s.pitch), clamp(k.yawGain * wrap(heading - s.yaw), k.yawRateLimitRadS)]
+    const alpha: SensorVector = [k.rateGain * (rateCommand[0] - s.wx), k.rateGain * (rateCommand[1] - s.wy), k.yawRateGain * (rateCommand[2] - s.wz)]
+    const thrustEstimate = m.massKg * m.gravityMps2, stiffness = Math.max(5, thrustEstimate * m.mastHeightM + m.hubStiffnessNmRad), inertia = m.inertiaKgM2
+    const cyclicForward = clamp(-(inertia[1] * alpha[1]) / stiffness, m.cyclicRad), cyclicRight = clamp(inertia[0] * alpha[0] / stiffness, m.cyclicRad)
+    // No motor reaction to cancel: the tail only answers the yaw acceleration demand.
+    const tailSpeed = Math.max(s.omega, 1) * m.tailGearRatio, bodySway = -s0 * s.vn + c0 * s.ve
+    const tailPitch = clamp(collectiveForThrust(-inertia[2] * alpha[2] / m.tailArmM, tailSpeed, bodySway - s.wz * m.tailArmM, 0, m.tailRadiusM, m.tailSolidity), m.tailPitchRad)
+    return result(c, [collective, cyclicForward, cyclicRight, tailPitch, 0], flaring ? 'helicopter-autorotation-flare' : 'helicopter-autorotation', false)
   }
   return { step(c) {
     const neutral = [0, 0, 0, 0, 0]
@@ -70,6 +143,12 @@ export function createHelicopterController(): VehicleController {
       spoolTarget = Math.min(m.nominalRotorSpeedRadS, spoolTarget + k.spoolRadS2 * dt)
       const spooled = omega >= k.liftoffFraction * m.nominalRotorSpeedRadS
       if (!grounded && spooled) airborne = true
+      if (autorotationEnabled && airborne && !autorotating) {
+        const lowTorque = throttle > auto.detectThrottle && Number(measurement.values.motorTorqueNm) < auto.detectTorqueNm
+        lowTorqueSinceMs = lowTorque ? lowTorqueSinceMs ?? c.nowMs : null
+        if (lowTorqueSinceMs !== null && c.nowMs - lowTorqueSinceMs >= auto.detectMs) { autorotating = true; autoCollective = k.flatPitchRad }
+      }
+      if (autorotating) return autorotate(c, { omega, grounded, pd, vn, ve, vd, roll, pitch, yaw, wx, wy, wz, dt })
       if (airborne && !grounded && (omega < k.rotorSpeedBand[0] * m.nominalRotorSpeedRadS || omega > k.rotorSpeedBand[1] * m.nominalRotorSpeedRadS)) throw new Error('helicopter-rotor-speed')
       const target = c.mission.targetM
       heading ??= yaw
