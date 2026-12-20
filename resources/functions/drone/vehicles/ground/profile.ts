@@ -1,6 +1,7 @@
 import type { VehicleControllerContext, VehicleControlOutput, VehicleMissionPlan, VehiclePayloadAck, VehiclePayloadPort, VehicleProfile, VehicleSession } from '../types'
 import { createGroundPlant, groundModel } from './plant'
-import { createGroundOdometry, groundStoppingEnvelope } from './odometry'
+import { createGroundOdometry, differentialOdometryChassis, groundStoppingEnvelope } from './odometry'
+import { ackermannModel, ackermannMowingMission, ackermannPath, ackermannOdometryChassis, createAckermannPlant, createAckermannSteering, renderAckermannSensors } from './ackermann'
 import { planGroundCoverage } from './coverage'
 
 export const groundScenarios = ['nominal', 'logistics', 'low-traction', 'obstacle', 'people', 'manual', 'localization-loss', 'emergency', 'implement-open', 'sensor-loss', 'host-loss'] as const
@@ -27,10 +28,15 @@ export function groundMission(mode: 'mowing' | 'logistics' = 'mowing'): VehicleM
   ] }
 }
 
-export function createGroundSession(scenario: GroundScenario = 'nominal'): VehicleSession {
+export const groundChassis = ['differential', 'ackermann'] as const
+export type GroundChassis = typeof groundChassis[number]
+
+export function createGroundSession(scenario: GroundScenario = 'nominal', chassis: GroundChassis = 'differential', plan: VehicleMissionPlan = groundMission(scenario === 'logistics' ? 'logistics' : 'mowing')): VehicleSession {
   if (!groundScenarios.includes(scenario)) throw new RangeError('Unknown ground scenario')
+  if (!groundChassis.includes(chassis)) throw new RangeError('Unknown ground chassis')
+  const ackermann = chassis === 'ackermann', odometryChassis = ackermann ? ackermannOdometryChassis : differentialOdometryChassis, bodyRadiusM = ackermann ? ackermannModel.bodyRadiusM : groundModel.bodyRadiusM
   let sequence = 0, mowerEnabled = false, context: VehicleControllerContext | null = null, closed = false, lastPoll = -Infinity, payloadHealthy = false
-  const queue: { deliverAtMs: number, ack: VehiclePayloadAck }[] = [], seen = new Set<string>(), consumedContainers = new Set<string>(), payloadOdometry = createGroundOdometry()
+  const queue: { deliverAtMs: number, ack: VehiclePayloadAck }[] = [], seen = new Set<string>(), consumedContainers = new Set<string>(), payloadOdometry = createGroundOdometry(odometryChassis)
   function payloadPort(): VehiclePayloadPort {
     return {
       observe(next) { context = structuredClone(next); payloadHealthy = payloadOdometry.step(context.measurement, context.estimate, context.nowMs).healthy },
@@ -62,10 +68,10 @@ export function createGroundSession(scenario: GroundScenario = 'nominal'): Vehic
     }
   }
   return {
-    createPlant: () => createGroundPlant({ friction: scenario === 'low-traction' ? 0.015 : groundModel.grip }),
+    createPlant: () => ackermann ? createAckermannPlant({ friction: scenario === 'low-traction' ? 0.015 : ackermannModel.grip }) : createGroundPlant({ friction: scenario === 'low-traction' ? 0.015 : groundModel.grip }),
     createPayload: payloadPort,
     createController() {
-      const odometry = createGroundOdometry()
+      const odometry = createGroundOdometry(odometryChassis), steering = ackermann ? createAckermannSteering() : null
       let latch: string | null = null, previousNow: number | null = null
       function output(c: VehicleControllerContext, actuators: number[], inhibited: boolean, reason: string): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'ground', atMs: c.nowMs, actuators, inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
       return { step(c) {
@@ -77,11 +83,15 @@ export function createGroundSession(scenario: GroundScenario = 'nominal'): Vehic
         else if (gap) latch ??= 'ground-controller-gap'
         else if (o.emergency) latch ??= 'ground-emergency-stop'
         else if (!o.onSurface || !o.guardClosed) latch ??= 'ground-implement-interlock'
-        else if (o.personM <= Math.max(2, groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM))) latch ??= 'ground-person-proximity'
-        else if (o.obstacleM <= groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM)) latch ??= 'ground-obstacle-stopping-envelope'
+        else if (o.personM <= Math.max(2, groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM))) latch ??= 'ground-person-proximity'
+        else if (o.obstacleM <= groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM)) latch ??= 'ground-obstacle-stopping-envelope'
         if (latch) { mowerEnabled = false; return output(c, [0, 0, 0, 1], true, latch) }
         const goal = c.mission.targetM
         if (!goal || !['running', 'paused'].includes(c.mission.state)) { mowerEnabled = false; return output(c, [0, 0, 0, 1], false, 'ground-no-task') }
+        if (steering) {
+          const command = steering.step(o, Number(c.measurement!.values.steeringRad), ackermannPath(plan, c.mission.taskId, [goal[0], goal[1], goal[2]]))
+          return output(c, [command.drive, command.steering, mowerEnabled ? 1 : 0, command.brake], false, command.reversing ? 'ground-ackermann-reverse-maneuver' : 'ground-ackermann-pursuit')
+        }
         const dn = goal[0] - o.positionM[0], de = goal[1] - o.positionM[1], distance = Math.hypot(dn, de)
         const error = distance > 0.1 ? angle(Math.atan2(de, dn) - o.yawRad) : 0
         const targetSpeed = distance < 0.12 ? 0 : Math.min(0.65, distance * 0.7) * Math.max(0, Math.cos(error)) * (Math.abs(error) > 0.7 ? 0 : 1)
@@ -96,6 +106,7 @@ export function createGroundSession(scenario: GroundScenario = 'nominal'): Vehic
       return { version: 1, evidence: 'modeled-vehicle-sensors', vehicle: 'ground', sequence: ++sequence, reference, capturedAtMs: atMs, receivedAtMs: atMs + 40, values: {
         calibration: 'ground-4096-015-060-v1', clockUncertaintyMs: 1,
         encoderCounts: [Number(state.details.leftAngleRad), Number(state.details.rightAngleRad)].map(v => Math.round(v * groundModel.encoderCountsPerRev / (2 * Math.PI))),
+        ...(ackermann ? renderAckermannSensors(state) : {}),
         onSurface: state.onSurface, stopped: Math.hypot(...state.velocityMps) < 0.12,
         obstacleMm: scenario === 'obstacle' && active ? 700 : 20000,
         personMm: scenario === 'people' && active ? 1500 : 20000,
@@ -105,13 +116,16 @@ export function createGroundSession(scenario: GroundScenario = 'nominal'): Vehic
   }
 }
 
-export function createGroundProfile(scenario: string = 'nominal'): VehicleProfile {
+export function createGroundProfile(scenario: string = 'nominal', options: { chassis?: GroundChassis } = {}): VehicleProfile {
   if (!groundScenarios.includes(scenario as GroundScenario)) throw new RangeError('Unknown ground scenario')
+  const chassis = options.chassis ?? 'differential'
+  if (!groundChassis.includes(chassis)) throw new RangeError('Unknown ground chassis')
+  const base = groundMission(scenario === 'logistics' ? 'logistics' : 'mowing'), mission = chassis === 'ackermann' && scenario !== 'logistics' ? ackermannMowingMission(base) : base
   return {
-    scenario, vehicle: 'ground', name: 'Owned differential ground vehicle', evidence: 'modeled-vehicle-profile', physicalFlightEnabled: false,
-    actuators: [{ name: 'left-wheel-torque', unit: 'normalized', min: -1, max: 1, neutral: 0 }, { name: 'right-wheel-torque', unit: 'normalized', min: -1, max: 1, neutral: 0 }, { name: 'mower-enable', unit: 'normalized', min: 0, max: 1, neutral: 0 }, { name: 'spring-brake', unit: 'normalized', min: 0, max: 1, neutral: 1 }],
-    authorityFence: { radiusM: 12, minDownM: -0.3, maxDownM: 0.3 }, mission: groundMission(scenario === 'logistics' ? 'logistics' : 'mowing'), scenarios: groundScenarios,
-    createSession: () => createGroundSession(scenario as GroundScenario),
+    scenario, vehicle: 'ground', name: chassis === 'ackermann' ? 'Owned Ackermann ground vehicle' : 'Owned differential ground vehicle', evidence: 'modeled-vehicle-profile', physicalFlightEnabled: false,
+    actuators: [...(chassis === 'ackermann' ? [{ name: 'drive-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }, { name: 'steering', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }] : [{ name: 'left-wheel-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }, { name: 'right-wheel-torque', unit: 'normalized' as const, min: -1, max: 1, neutral: 0 }]), { name: 'mower-enable', unit: 'normalized', min: 0, max: 1, neutral: 0 }, { name: 'spring-brake', unit: 'normalized', min: 0, max: 1, neutral: 1 }],
+    authorityFence: { radiusM: 12, minDownM: -0.3, maxDownM: 0.3 }, mission, scenarios: groundScenarios,
+    createSession: () => createGroundSession(scenario as GroundScenario, chassis, mission),
     faults(name, atMs) { return atMs < 4000 ? {} : { dropPosition: name === 'localization-loss', dropVehicleSensor: name === 'sensor-loss', hostLost: name === 'host-loss', rcOverride: name === 'manual' } },
   }
 }
