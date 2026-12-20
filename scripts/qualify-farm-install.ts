@@ -1,3 +1,4 @@
+import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import assert from 'node:assert/strict'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
@@ -75,6 +76,16 @@ try {
     assert.equal(plan.flights[0].lastLane, end)
     assert.equal(plan.flights[0].marginAboveReserveWh === 0, end === 'lane-12')
     assert.equal(plan.physicalFlightEnabled, false)
+  }
+  const fieldPath = join(root, 'reserve.geojson')
+  writeFileSync(fieldPath, reserveField)
+  for (const { availableWh, ends } of reserveCases) {
+    const config = join(root, 'reserve.json')
+    writeFileSync(config, JSON.stringify(reserveCamera(camera, availableWh)))
+    const args = ['mapping:plan', '--sorties', '--config', config, '--field', fieldPath, '--series', example('survey-series.json')]
+    const plan = run(false, ...args)
+    assert.deepEqual(run(true, ...args), plan)
+    assert.deepEqual(plan.flights.map((flight: { lastLane: string }) => flight.lastLane), ends)
   }
   const pilotFile = resolve('tests/fixtures/px4-source-export.txt')
   const pilot = runExpecting(2, false, 'telemetry:inspect-px4', pilotFile)

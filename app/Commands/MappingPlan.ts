@@ -38,7 +38,7 @@ export default defineCommand({
         if (!options.config || options.sitlTiming !== undefined)
           throw new TypeError('Provide --config with --field and omit synthetic --sitl-timing')
         const text = await readMissionFile(options.field, { maxBytes: 262144, preserveBom: true })
-        input = importSurveyField(input, text)
+        input = importSurveyField(input, text, options.sorties ? 'campaign' : 'recording')
         fieldSha256 = new Bun.CryptoHasher('sha256').update(text).digest('hex')
       }
       function output(plan: ReturnType<typeof createSurveyPlan> | ReturnType<typeof createSurveyCampaign>) {

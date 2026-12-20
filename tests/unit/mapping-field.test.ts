@@ -1,3 +1,4 @@
+import { reserveCamera, reserveCases, reserveField } from '../../scripts/field-reserve-fixture'
 import { expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
@@ -112,3 +113,14 @@ test('Buddy carries disk limits through ranking and keeps recorded evidence out 
   expect(replay.exitCode).toBe(1)
   expect(replay.stderr).toContain('without --sitl-timing or --bench')
 }, 90000)
+
+test('mid-latitude GeoJSON campaigns preserve the pack split at a strict reserve cutoff', async () => {
+  const camera = await Bun.file('examples/field-camera.json').json()
+  const series = await Bun.file('examples/survey-series.json').json()
+  for (const { availableWh, ends } of reserveCases) {
+    const input = importSurveyField(reserveCamera(camera, availableWh), reserveField)
+    const plan = createSurveyCampaign(input, series)
+    expect(plan.flights.map(f => f.lastLane)).toEqual(ends)
+    expect(plan.flights.every(f => f.marginAboveReserveWh >= 0)).toBe(true)
+  }
+})

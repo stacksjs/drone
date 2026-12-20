@@ -1,3 +1,4 @@
+import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
 import { createHash } from 'node:crypto'
@@ -430,6 +431,15 @@ try {
       await waitForText('[data-field-split] li', expected)
       await waitForText('[data-field-split] li', expected.endsWith('12') ? 'No margin above reserve' : '9.52 Wh above reserve')
       assert.equal(await cdp.evaluate('document.querySelectorAll("[data-field-split] li").length'), 2)
+      await checkPage()
+    }
+    const reservePath = join(fieldRoot, 'reserve.geojson')
+    writeFileSync(reservePath, reserveField)
+    for (const { availableWh, ends } of reserveCases) {
+      writeFileSync(cutoff, JSON.stringify(reserveCamera(cameraSettings, availableWh)))
+      await selectField(cutoff, reservePath, false, true)
+      await waitForText('[data-field-split] li:nth-child(2)', 'lane-9 to ' + ends[1])
+      assert.equal(await cdp.evaluate('document.querySelectorAll("[data-field-split] li").length'), ends.length)
       await checkPage()
     }
     console.log('PASS offline field planner splits the same lanes at the ARM64 reserve cutoff')

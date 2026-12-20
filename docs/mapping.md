@@ -138,7 +138,10 @@ reserve. Each flight assumes a fresh pack. A margin does not establish
 loaded endurance, actual battery condition or flight clearance.
 
 The field planner and `mapping:plan --sorties` use the same fixed arithmetic
-to turn each campaign heading into north and east components. The calculation
+for GeoJSON import and for turning each campaign heading into north and
+east components. Both the field vertices and the origin's local tangent
+axes use this calculation. Supplying a boundary already in local metres
+skips the GeoJSON conversion. The calculation
 reduces angles to within 45 degrees of a cardinal axis before evaluating
 sine and cosine. This avoids platform-specific trigonometry moving a whole
 lane across a pack boundary. Strict energy comparisons use the original
@@ -147,6 +150,13 @@ at 120 degrees, the 768 MiB series and 30% reserve places the first split
 after lane 9 for 58.444738270638304 Wh and after lane 12 for
 58.44473827063832 Wh. These artificially close values test a numerical
 boundary. They do not describe battery measurement precision.
+
+The browser and native installer checks also import a synthetic rectangle
+at 52 degrees north, 5 degrees east. With the example camera at 165 degrees,
+the same series and 30% reserve, 69.4209603904005 Wh needs five flights and
+69.4209603904007 Wh needs four. The second flight ends at lane 12 and lane
+15 respectively. This checks that the projection preserves a strict pack
+cutoff away from the equator. It does not establish field accuracy.
 
 Single-mission v1 plans and retained SITL pass replays keep their original
 projection because the recordings bind exact endpoints. Replan existing

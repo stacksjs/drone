@@ -1,7 +1,7 @@
 import type { GeodeticOrigin } from '../estimation/frames'
 import type { SurveyPlan, SurveyPoint } from './types'
-import type { createSurveyCampaign } from './planner'
-import { geodeticToEcef, geodeticToNed, nedToGeodetic } from '../estimation/frames'
+import { campaignDirection, type createSurveyCampaign } from './planner'
+import { localProjection, nedToGeodetic } from '../estimation/frames'
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected a field object')
@@ -15,12 +15,12 @@ function geometry(value: unknown) {
 }
 
 /** Convert a single field into planner input. The planner still validates topology and all operational limits. */
-export function importSurveyField(config: unknown, text: string) {
+export function importSurveyField(config: unknown, text: string, projection: 'campaign' | 'recording' = 'campaign') {
   const settings = object(config)
   if ('boundary' in settings || 'holes' in settings)
     throw new TypeError('Omit both boundary and holes from the configuration when using --field')
   const origin = object(settings.origin) as unknown as GeodeticOrigin
-  geodeticToEcef(origin)
+  const project = localProjection(origin, projection === 'campaign' ? campaignDirection : undefined)
   let item = geometry(JSON.parse(text))
   if (item.type === 'FeatureCollection') {
     if (!Array.isArray(item.features) || item.features.length !== 1)
@@ -38,7 +38,7 @@ export function importSurveyField(config: unknown, text: string) {
       if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isFinite))
         throw new TypeError('Use two-dimensional longitude and latitude pairs')
       const [longitudeDeg, latitudeDeg] = pair
-      const [north, east, down] = geodeticToNed({ longitudeDeg, latitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM }, origin)
+      const [north, east, down] = project({ longitudeDeg, latitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM })
       // A distant point can project near home on the opposite side of the ellipsoid.
       if (Math.hypot(north, east, down) > 710 || Math.abs(longitudeDeg - origin.longitudeDeg) >= 90)
         throw new RangeError('Field outside the local survey frame or across the date line')

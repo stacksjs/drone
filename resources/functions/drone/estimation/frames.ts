@@ -1,20 +1,43 @@
 import type { SensorVector } from '../sensors/types'
 export interface GeodeticOrigin { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number }
-export function geodeticToEcef(point: GeodeticOrigin): SensorVector {
+
+type Direction = (degrees: number) => [number, number]
+
+function nativeDirection(degrees: number): [number, number] {
+  const radians = degrees * Math.PI / 180
+  return [Math.cos(radians), Math.sin(radians)]
+}
+
+function ecefPosition(point: GeodeticOrigin, direction: Direction): SensorVector {
   if (![point.latitudeDeg, point.longitudeDeg, point.ellipsoidHeightM].every(Number.isFinite) || Math.abs(point.latitudeDeg) > 90 || Math.abs(point.longitudeDeg) > 180 || Math.abs(point.ellipsoidHeightM) > 100000) throw new RangeError('Invalid WGS84 geodetic coordinates')
-  const latitude = point.latitudeDeg * Math.PI / 180, longitude = point.longitudeDeg * Math.PI / 180
+  const [cosLat, sinLat] = direction(point.latitudeDeg)
+  const [cosLon, sinLon] = direction(point.longitudeDeg)
   const a = 6378137
   const flattening = 1 / 298.257223563
   const e2 = flattening * (2 - flattening)
-  const n = a / Math.sqrt(1 - e2 * Math.sin(latitude) ** 2)
-  return [(n + point.ellipsoidHeightM) * Math.cos(latitude) * Math.cos(longitude), (n + point.ellipsoidHeightM) * Math.cos(latitude) * Math.sin(longitude), (n * (1 - e2) + point.ellipsoidHeightM) * Math.sin(latitude)]
+  const n = a / Math.sqrt(1 - e2 * sinLat ** 2)
+  return [(n + point.ellipsoidHeightM) * cosLat * cosLon, (n + point.ellipsoidHeightM) * cosLat * sinLon, (n * (1 - e2) + point.ellipsoidHeightM) * sinLat]
 }
+
+export function geodeticToEcef(point: GeodeticOrigin): SensorVector {
+  return ecefPosition(point, nativeDirection)
+}
+
+/** Resolve both ECEF positions and the tangent basis with the same angular convention. */
+export function localProjection(origin: GeodeticOrigin, direction: Direction = nativeDirection) {
+  const base = ecefPosition(origin, direction)
+  const [cosLat, sinLat] = direction(origin.latitudeDeg)
+  const [cosLon, sinLon] = direction(origin.longitudeDeg)
+  return (point: GeodeticOrigin): SensorVector => {
+    const ecef = ecefPosition(point, direction)
+    const [x, y, z] = ecef.map((value, i) => value - base[i]!) as SensorVector
+    return [-sinLat * cosLon * x - sinLat * sinLon * y + cosLat * z, -sinLon * x + cosLon * y, -cosLat * cosLon * x - cosLat * sinLon * y - sinLat * z]
+  }
+}
+
 /** Fixed tangent frame, geodetic north/east/down. Height is ellipsoidal, never MSL. */
 export function geodeticToNed(point: GeodeticOrigin, origin: GeodeticOrigin): SensorVector {
-  const ecef = geodeticToEcef(point), base = geodeticToEcef(origin)
-  const [x, y, z] = ecef.map((value, i) => value - base[i]!) as SensorVector
-  const p = origin.latitudeDeg * Math.PI / 180, l = origin.longitudeDeg * Math.PI / 180
-  return [-Math.sin(p) * Math.cos(l) * x - Math.sin(p) * Math.sin(l) * y + Math.cos(p) * z, -Math.sin(l) * x + Math.cos(l) * y, -Math.cos(p) * Math.cos(l) * x - Math.cos(p) * Math.sin(l) * y - Math.sin(p) * z]
+  return localProjection(origin, nativeDirection)(point)
 }
 /** Rotate a local NED vector at the fix into the fixed origin's NED axes. */
 export function nedRotation(point: GeodeticOrigin, origin: GeodeticOrigin): SensorVector[] {
