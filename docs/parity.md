@@ -3,10 +3,10 @@
 The executable audit accounts for the 274 pinned PX4 module/driver and ArduPilot library directories
 and six ArduPilot vehicle programs. Directory assignment is work ownership. It is not feature parity.
 
-The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **89 behavior
-cases**, including **26 bounded support claims** backed by **25 distinct executable test selectors**
-and **63 explicitly unsupported cases**. There are **1,317 unclassified detail dimensions**.
-The audit retains **46 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
+The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **93 behavior
+cases**, including **30 bounded support claims** backed by **29 distinct executable test selectors**
+and **63 explicitly unsupported cases**. There are **1,313 unclassified detail dimensions**.
+The audit retains **49 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
 validation is claimed by this audit.
 
 Every assignment classifies parameters, modes, protocols, hardware and failures separately. A
@@ -130,6 +130,18 @@ dispatch, parity and CTS/AUTO flow control, deferred open/short-write continuati
 injection. Four new source records retain 35 exact line/symbol anchors. The prior 79 cases, 42 sources,
 26 bounded claims and 25 selectors remain unchanged. Both HAL directories remain owned by runtime
 issue #2 and retain deeper review work in all five sampled dimensions.
+
+Four native-subset fixed-wing cases sample pinned ArduPlane guidance libraries:
+
+- **AP_Soaring:** thermal entry and the return to cruise.
+- **AP_TECS:** underspeed protection and the throttle/pitch energy split.
+- **AP_L1_Control:** loiter circle tracking.
+
+Each cites the upstream function it is compared with and runs one owned simulator test. The
+limitations name what differs. There is no thermal Kalman estimator or McCready speed-to-fly, no
+underspeed hysteresis or flare exemption, and the loiter uses radial heading guidance rather than
+L1. Three new source records hold the five anchors. `modes` is now reviewed for all three
+directories, and `failures` for AP_TECS. No firmware SITL evidence is claimed.
 
 The companion TCP client is distinct from those HAL backends. Its 4 KiB stream watermark and 16 KiB
 outstanding-write cap do not implement configurable UART rings, hardware parity, electrical RTS/CTS,
