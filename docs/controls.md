@@ -247,10 +247,61 @@ last five seconds at 0.9 times the predicted critical scale. At 1.1 times it osc
 all three delays. Motor saturation, estimator dynamics, delay distributions, vibration and measured
 airframe parameters are not part of this result.
 
+## Sensor error and delay sweep
+
+`createPhysicsSensorFeed(delay, bootId, errors)` and `simulateMultirotor({ sensorErrors })` accept
+declared synthetic sensor errors:
+
+- Constant gyro and accelerometer biases.
+- White Gaussian gyro, accelerometer, GNSS position and GNSS velocity noise.
+- A uniform 0..`jitterMs` delivery jitter that never reorders packets.
+
+One seed fixes every draw. The source stays honest: the IMU calibration declares at least the
+injected noise, and the GNSS packet declares horizontal, vertical and speed accuracy no better than
+the injected noise. Omitted errors leave the recorded feed byte-identical, and the retained evidence
+is unchanged.
+
+The 20-second step case, seed 1:
+
+| Declared error | Tail position RMS | Settle |
+| --- | --- | --- |
+| None, recorded | 0.013 m | 3.8 s |
+| Gyro noise 0.05 rad/s | 0.020 m | 3.8 s |
+| Accelerometer noise 1 m/s² | 0.021 m | 6.2 s |
+| GNSS noise 0.5 m and 0.1 m/s | 0.123 m | 10.6 s |
+| Gyro bias 0.05, -0.05, 0.02 rad/s | 0.054 m | 7.0 s |
+| Accelerometer bias 0.2 m/s² | 0.016 m | 3.8 s |
+| Jitter 30 ms | 0.015 m | 3.8 s |
+| Added delay 40 ms | 0.017 m | 4.8 s |
+| Added delay 60 ms or more | Never activates | |
+| Gyro 0.02 rad/s noise and 0.01 rad/s bias, accel 0.3 m/s² and 0.2 m/s², GNSS 0.5 m, jitter 10 ms | 0.62 m | Not within 0.2 m |
+
+The first sweep found three estimator defects:
+
+- **Accelerometer noise:** any noise above about 0.05 m/s² kept the vehicle on the ground for the
+  whole run. Stationary alignment required each sample to lie within 0.1 m/s² of the first.
+- **GNSS noise:** 0.5 m of noise was rejected at its first innovation. That rejection was correct,
+  because the synthetic receiver still declared 2 cm accuracy.
+- **Gyro bias:** 0.05 rad/s diverged to 230 m, because nothing estimated bias.
+
+The fixes are in [estimation](estimation.md):
+- The stationary tests now widen to five declared sigmas.
+- The receiver declares its noise.
+- Alignment removes statistically significant gyro bias.
+
+At 60 ms of added delay the estimator never reports tilt health, so the controller never
+activates. That is the intended fail-closed result, matching the 68 ms delay margin above.
+
+The combined case shows the remaining limit. A 0.01 rad/s bias under 0.02 rad/s noise is not
+significant over a 20-sample alignment, so it is not removed. The initialization-only gravity mode
+then never corrects the tilt it integrates. In-flight bias learning belongs to the
+[inertial EKF](estimation.md), not to this bench estimator.
+
 To complete #5 and advance beyond this slice:
 
-1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Add biased/noisy
-   sensors, GNSS loss, jitter, vibration, asynchronous rates and Monte Carlo/parameter sweeps.
+1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Biased/noisy
+   sensors, jitter and delay sweeps exist above; add GNSS loss, vibration that scales with motor
+   speed, asynchronous rates and Monte Carlo/parameter sweeps.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
    allocation profile exist above; measure margins and saturation on hardware and compare an

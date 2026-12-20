@@ -47,9 +47,22 @@ north-referenced quaternion. Positive body angular rates follow the right-hand r
 uses roll/pitch/yaw in radians with `Rz(yaw) Ry(pitch) Rx(roll)` convention. Euler angles are diagnostic
 and singular at pitch ±90 degrees; use the quaternion for orientation arithmetic.
 
-Initialization needs at least 20 consecutive samples spanning 380 ms: gravity norm within 5%,
-angular speed below 0.1 rad/s and acceleration changes within 0.1 m/s². This is an apparent-rest
-heuristic, not proof that linear acceleration is zero. Calibrated gyro samples then propagate the
+Initialization needs at least 20 consecutive samples spanning 380 ms:
+
+- Gravity norm within 5%, or five declared accelerometer sigmas if wider.
+- Angular speed below 0.1 rad/s, or five declared gyro sigmas.
+- Acceleration changes within 0.1 m/s², or five sigmas of a difference.
+
+The declared sigmas come from the IMU calibration's noise. A clean fixture keeps the recorded
+thresholds. This is an apparent-rest heuristic, not proof that linear acceleration is zero.
+
+The mean gyro rate over the alignment window is taken as gyro bias and subtracted from then on.
+Only the part beyond three standard errors of the declared gyro noise is removed, because
+subtracting a noise-only mean would add drift rather than remove it. The bias survives tilt resets
+until the next alignment.
+
+A [declared sensor sweep](controls.md) found these thresholds too strict, and the missing bias
+removal, before either was changed. Calibrated gyro samples then propagate the
 quaternion using the exponential of body rate. Propagation, gap checks and alignment duration use
 board-monotonic capture-time deltas, so a host clock-anchor correction cannot add a false rotation. A proportional cross-product correction (gain
 2 /s) aligns predicted down with negative measured specific force while its norm is within 15%
@@ -61,7 +74,7 @@ covariance cannot be inferred from gravity or assumed from GNSS course. `absolut
 drift over four seconds in the test. Attitude covariance is null. An optional `gravityCorrection: 'initialization-only'` disables post-alignment gravity feedback
 for the explicitly assumed-heading [control physics experiment](controls.md). The default remains
 `norm-gated`. This mode is gyro propagation, not a remedy for physical observability or bias drift.
-No gyro bias learning, coning
+Beyond the stationary capture above, no in-flight gyro bias learning, coning
 correction, accelerometer dynamic rejection beyond the norm heuristic, Earth-rate or lever-arm
 model is claimed.
 
