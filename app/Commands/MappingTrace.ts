@@ -10,7 +10,7 @@ export default defineCommand({
       if (![column, row].every(value => /^(0|[1-9][0-9]{0,5})$/.test(value))) throw new TypeError('Invalid pixel')
       const result = await writePixelTrace(maps, manifestSha256, visit, Number(column), Number(row), directory)
       await printAsync(JSON.stringify(result))
-      process.exitCode = result.receipt.unknownPixels || result.receipt.reusedPixelCells ? 2 : 0
+      process.exitCode = result.receipt.unknownPixels || result.receipt.reusedPixelCells || result.receipt.unsupportedLossCells ? 2 : 0
     }
     catch {
       process.exitCode = 1

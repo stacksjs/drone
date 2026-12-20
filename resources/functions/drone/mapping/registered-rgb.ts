@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { completedArtifactLimits, writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
@@ -12,6 +13,7 @@ import { campaignPhotos, readBytes } from './photo'
 
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
 const MiB = 1024 * 1024
+const missingColour = -32768 // outside the sum of four 8-bit excess green measurements
 
 type Plan = ReturnType<typeof pestRoute>
 function grid(plan: Plan) {
@@ -61,11 +63,41 @@ function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Ar
   return cells
 }
 
+// The four quadrants check the direction of colour change independently of
+// the centre threshold. They never add votes to the original cover grid.
+function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, baseline?: { cover: Int32Array, colour: Float64Array }) {
+  const n = plan.samplesPerSide, width = plan.width * n
+  const cover = new Int32Array(plan.width * plan.height), colour = new Float64Array(cover.length)
+  const withheld: number[] = []
+  for (let cell = 0; cell < cover.length; cell++) {
+    const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
+    let votes = 0, sum = 0
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = start + y * width + x, offset = 4 * i
+      const sample = greenSample(pixels[offset]!, pixels[offset + 1]!, pixels[offset + 2]!, plan.excessGreenDn)
+      if (!pixels[offset + 3] || sample < 0) votes = -1
+      else if (votes >= 0) votes += sample
+      sum += quarters[i] === missingColour ? NaN : quarters[i]!
+    }
+    cover[cell] = votes
+    colour[cell] = sum
+    if (!baseline || votes < 0 || baseline.cover[cell]! < 0
+      || (baseline.cover[cell]! - votes) * 10000 < plan.minLossBp * n * n) continue
+    // Nearest-integer channel rounding alone can change 2G-R-B by up to
+    // two units per visit. Missing, clipped or inconclusive samples fail closed.
+    if (baseline.colour[cell]! - sum > 4 * (4 * n * n)) continue
+    withheld.push(cell)
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
+      pixels[4 * (start + y * width + x) + 3] = 0
+  }
+  return { cover, colour, withheld }
+}
+
 async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
   let winner: PixelSource | null = null
-  let trace: { winner: PixelSource | null, png: Uint8Array, views: number, reused: boolean } | undefined
+  let trace: { winner: PixelSource | null, png: Uint8Array, views: number, reused: boolean, unsupported: boolean } | undefined
   if (selection) {
     id(selection.visitId)
     int(selection.column, 0, width - 1)
@@ -84,6 +116,8 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   const visits = [], results = []
   const checkpoints = campaignCheckpoints(toleranceMm)
   const readPhoto = campaignPhotos(campaignPath, toleranceMm)
+  let baseline: ReturnType<typeof colourSupport> | undefined
+  const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
   for (const item of input.visits) {
     const v = record(item, 'sequence visitId triggers images')
@@ -109,6 +143,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     const evidence: FrameEvidence[] = []
     const pixels = Buffer.alloc(width * height * 4), sources = Buffer.alloc(width * height), counts = Buffer.alloc(width * height)
     const margin = new Float64Array(width * height).fill(-1)
+    const quarters = new Int16Array(width * height)
     const positions = new Uint32Array(width * height)
     for (const item of v.images) {
       const image = record(item, 'captureId triggerId capturedAtMs registration')
@@ -139,6 +174,20 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
         if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: point.x, y: point.y, bytes }
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
+        // A replacement winner must replace all four readings as well.
+        let sum = 0
+        quadrant: for (const dx of offsets) for (const dy of offsets) {
+          const q = sample(east + dx, north + dy)
+          if (!q) { sum = missingColour; break quadrant }
+          const j = channels * (q.y * size.width + q.x)
+          const r = raster.data[j]!, g = raster.data[j + 1]!, b = raster.data[j + 2]!
+          if ((channels === 4 && raster.data[j + 3] !== 255) || greenSample(r, g, b, plan.excessGreenDn) < 0) {
+            sum = missingColour
+            break quadrant
+          }
+          sum += 2 * g - r - b
+        }
+        quarters[i] = sum
       }
     }
     const unknown = sources.filter(n => !n).length, overlap = counts.filter(n => n > 1).length
@@ -151,24 +200,29 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     // Keep the observed map and original photo available for inspection.
     // The scouting history uses validity bits to withhold unsupported cells.
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
+    const support = colourSupport(plan, pixels, quarters, baseline)
+    baseline ??= support
+    const unsupportedCells = support.withheld
     if (target >= 0) {
       const n = plan.samplesPerSide
       const cell = Math.floor(target / (width * n)) * plan.width + Math.floor(target % width / n)
-      trace = { winner, png, views: counts[target]!, reused: reusedCells.includes(cell) }
+      trace = { winner, png, views: counts[target]!, reused: reusedCells.includes(cell), unsupported: unsupportedCells.includes(cell) }
     }
     entries.push({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
     const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)
     const captureId = 'map-' + visitId.slice(0, 48) + '-' + sequence
     const sha256 = pestHash(JSON.stringify([plan.routeSha256, sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, toleranceMm, pestHash(pixels)]))
     visits.push({ sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, errorMm: toleranceMm, sha256, data: pixels.toString('base64') })
-    results.push({ visitId, registrationId, evidence, unknown, overlap, ...(reusedCells.length ? { reusedCells } : {}) })
+    results.push({ visitId, registrationId, evidence, unknown, overlap, ...(unsupportedCells.length ? { unsupportedCells } : {}), ...(reusedCells.length ? { reusedCells } : {}) })
   }
   const history = JSON.stringify({ routeSha256: plan.routeSha256, visits }) + '\n'
   if (Buffer.byteLength(history) > pestLimit) invalid()
   entries.push({ path: 'history.json', contents: history })
   const files = entries.map(e => ({ path: e.path, bytes: typeof e.contents === 'string' ? Buffer.byteLength(e.contents) : e.contents.length, sha256: pestHash(e.contents) }))
   const reusedPixelCells = results.reduce((sum, r) => sum + (r.reusedCells?.length ?? 0), 0)
+  const unsupportedLossCells = results.reduce((sum, r) => sum + (r.unsupportedCells?.length ?? 0), 0)
   const summary = {
+    ...(unsupportedLossCells ? { unsupportedLossCells } : {}),
     ...(reusedPixelCells ? { reusedPixelCells } : {}),
     profile: input.profile, source: plan.source, crs: plan.crs, width, height, pitchMm: pitch, images: frames.size, visits: results.length,
     unknownPixels: results.reduce((sum, r) => sum + r.unknown, 0), physicalAccuracyVerified: false, terrainReconstructed: false,
@@ -209,7 +263,8 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
     if (pestHash(bytes) !== file.sha256) invalid()
   }
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
-  const receipt = { ...summary, ...support, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
+  const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}
+  const receipt = { ...summary, ...support, ...losses, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
   return { receipt, routeText, history, trace, checkpoints }
 }
 
@@ -225,6 +280,7 @@ export async function traceRgbPixel(directory: string, digest: string, visitId: 
   const { winner, png, views } = trace
   const sample = 'cell-' + (Math.floor(row / n) * plan.width + Math.floor(column / n))
   const point = {
+    ...(trace.unsupported ? { unsupportedLoss: true } : {}),
     ...(trace.reused ? { reusedSourcePixel: true } : {}),
     visitId, column, row, sample, views,
     eastM: (plan.westMm + (column + 0.5) * receipt.pitchMm) / 1000,

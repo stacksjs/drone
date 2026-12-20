@@ -1,5 +1,6 @@
 import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
+import { samplingReview } from './seed-scouting-review'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
 import { createHash } from 'node:crypto'
@@ -1512,6 +1513,24 @@ try {
     await press('Clear scout review')
     assert.equal(await visibleText('[data-scout-reuse]'), null)
     await checkPage()
+    const mixed = await samplingReview(3, 'mixed')
+    const comparison = join(groundRoot, 'mixed')
+    mkdirSync(join(comparison, 'blind'), { recursive: true })
+    for (const file of mixed.files)
+      writeFileSync(join(comparison, file.path === 'locations.geojson' ? 'blind/' + file.path : file.path), file.contents)
+    await setField('#scout-digest', mixed.screen.manifestSha256)
+    await compareFiles(comparison, 'registration.json')
+    await waitForText('[data-scout-colour]', 'Loss withheld in 6 cells')
+    await waitForText('[data-scout-coverage]', 'Comparable 58 of 64')
+    await setField('#scout-site', 'cell-18')
+    await waitForText('[data-scout-loss]', 'This cell stays unknown')
+    await setField('#scout-site', 'cell-42')
+    await waitForText('[data-scout-detail]', 'cell-42 · Found')
+    assert.equal(await visibleText('[data-scout-loss]'), null)
+    await checkPage()
+    await press('Clear scout review')
+    assert.equal(await visibleText('[data-scout-colour]'), null)
+    console.log('PASS offline scouting separates an unsupported loss from a known change')
     console.log('PASS offline scouting separates repeated photo pixels from total unknown cells')
     console.log('PASS offline scouting withholds cells beyond shared landmarks despite full image coverage')
     console.log('PASS offline comparison of recorded pest and fence walks with original receipts and map mismatch rejection')

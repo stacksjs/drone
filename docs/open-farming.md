@@ -1616,6 +1616,8 @@ localhost before disconnecting. Keep the tab open.
    `survey.csv` and `blind/locations.geojson` from the operator export.
    Add the scout's final `ground-checks.csv`. Keep all four at the
    same level. Retain the originals and the complete export separately.
+   For registered crop reviews add the original `registration.json` to see
+   repeated pixels and [losses withheld for insufficient colour evidence](mapping.md#check-the-colour-behind-an-apparent-loss).
    For fence inspections, add the original operator `report.json` as
    a fifth file to review image coverage. Keep this report away from the
    blind scout. Whole-span response lengths come from the blind map

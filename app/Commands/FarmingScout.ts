@@ -14,7 +14,7 @@ export default defineCommand({
       const review = options.review === undefined ? undefined : await readMissionFile(options.review, { maxBytes: pestLimit, preserveBom: true })
       const result = await scoutRegisteredMaps(maps, manifestSha256, Number(asOfMs), directory, review)
       await printAsync(JSON.stringify(result))
-      process.exitCode = result.status === 'screened' && !result.registration.unknownPixels && !result.registration.reusedPixelCells ? 0 : 2
+      process.exitCode = result.status === 'screened' && !result.registration.unknownPixels && !result.registration.reusedPixelCells && !result.registration.unsupportedLossCells ? 0 : 2
     }
     catch {
       process.exitCode = 1

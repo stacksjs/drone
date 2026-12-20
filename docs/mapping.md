@@ -703,8 +703,9 @@ means no source. The PNG shows these gaps as transparent. No blending,
 inpainting or colour adjustment occurs.
 
 Exit 0 means full raster coverage with distinct source samples within
-each scouting cell. Exit 2 preserves the map for review when pixels are
-missing or reused within a cell. Exit 1 means invalid evidence, failed
+each scouting cell and no loss withheld by the colour check. Exit 2
+preserves the map for review when pixels are missing or reused within
+a cell or when a loss lacks supporting colour measurements. Exit 1 means invalid evidence, failed
 checks, a visit with no usable samples or a write failure. The manifest
 is published last.
 
@@ -764,11 +765,42 @@ to a separate `ground-checks.csv` without editing the rows. Open
 `Scout.html` with the five files above. Choose `cell-0` and check that
 both images reused pixels. All ground checks remain unchecked.
 
+#### Check the colour behind an apparent loss
+
+A shift in the photo grid can take samples from one side of a row to
+the other. Even if all centre samples use distinct pixels, thresholding
+them can turn a small colour difference into an apparent loss of cover.
+
+For each centre, register four additional points from its winning photo.
+Move a quarter of the grid pitch along each axis in all four combinations.
+These points can share pixels. They check colour direction and never
+increase the count of distinct samples. The check applies to registered
+campaigns, including exact replay, before computing the field score.
+
+When the original cover drop reaches the route's absolute loss threshold,
+compare the cell means of `2G - R - B` at those extra points against
+the baseline. Each 8-bit channel rounded to the nearest integer can
+contribute up to half a unit of rounding error. With weights 2, −1 and −1
+that allows two units per visit. Require a drop **greater than four**
+between visits. This margin covers that rounding model only. It cannot
+correct illumination, sensor noise, registration or differences in scale.
+
+A missing, transparent or clipped extra point on either visit also
+withholds the candidate. The history marks every centre in that cell
+invalid for that follow-up. Other cells still need enough comparable
+coverage and contrast. Registration preserves the original photos,
+preview and trace. `unsupportedLossCells` counts withheld cell visits.
+Use `unsupportedCellsByVisit` from verification or `point.unsupportedLoss`
+from a trace to locate them. The offline operator page reads the latest
+visit from `registration.json`. Keep it separate from the blind walk.
+Re-register older affected campaigns from the originals into a new folder.
+Standalone histories without the original images cannot run this check.
+
 #### Test a shift in the photo grid
 
 Run `./buddy test tests/unit/mapping-sampling.test.ts` to generate synthetic
 photos, register them, replay the retained inputs, scout and compare the
-blind worksheets against the known scene. All six runs pass the alignment
+blind worksheets against the known scene. All eight runs pass the alignment
 check with full image coverage and distinct source pixels within each cell.
 
 For a standalone operator rehearsal, run
@@ -785,17 +817,50 @@ two scenes. Each route covers 64 cells of 150 mm per side.
 
 | Scene | 3 × 3 samples per cell | 6 × 6 samples per cell |
 | --- | --- | --- |
-| Unchanged stripes starting at 10 mm | 6 false alarms | 64 unknown |
-| Unchanged stripes starting at 20 mm | 64 unknown | 6 false alarms |
+| Unchanged stripes starting at 10 mm | 6 withheld, 64 unknown overall | 64 unknown |
+| Unchanged stripes starting at 20 mm | 64 unknown | 6 withheld, 64 unknown overall |
 | Solid green rectangle removed | 6 found, 58 clear | 6 found, 58 clear |
+| Stripes plus a separate solid removal | 6 unknown, 6 found, 52 clear | 6 unknown, 6 found, 52 clear |
 
-The unknown results have no contrast in cover loss across cells. No
-variance means the relative score is unavailable. Counting these as
-correct negatives would hide the loss of coverage. Neither sample density
-is reliable across these controls. Keep the field check independent and
-compare both clear and flagged cells before interpreting a loss screen.
-This exercise measures a change in synthetic colour, with no pest or
-treatment evidence.
+The [earlier screen](https://github.com/stacksjs/drone/blob/6a4ef598/docs/mapping.md#test-a-shift-in-the-photo-grid)
+flagged the six withheld cells in each affected stripe case. The remaining
+cells alone have no contrast in cover loss, so the relative score is
+unavailable. Counting these unknowns as correct negatives would hide
+the loss of coverage. The mixed controls use the adverse stripe placement
+for each grid and remove a separate patch farther south. Compare cell-18
+with cell-42. Keep the field check independent and compare both clear and
+flagged cells. These controls measure synthetic colour changes only.
+
+#### What the colour check still misses
+
+A numerical comparison used the test and validation splits of
+[WeedsGalore](https://doidata.gfz.de/weedsgalore_e_celikkan_2024/) by
+Ekin Celikkan, Timo Kunzmann, Yertay Yeskaliyev, Sibylle Itzerott, Nadja Klein
+and Martin Herold ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+Each split supplied 26 images. Average rounded RGB over 10 × 10 source
+pixels. For each of 100 grid origins shift five source pixels horizontally,
+vertically or both, wrapping the origin modulo ten. This gives 7,800 pairs
+and 499,200 cell comparisons per split at 25 mm per pixel. The numerical
+harness computed the additional samples and called the Drone loss screen.
+It did not reconstruct a field or replay all pairs through the image codec.
+
+| Unchanged scene, 3 × 3 | False flags before | False flags after | Unknown before | Unknown after |
+| --- | ---: | ---: | ---: | ---: |
+| Test | 165 | 0 | 20,992 | 21,157 |
+| Validation | 84 | 1 | 3,456 | 3,539 |
+
+The compiled registration and scouting commands reproduced the remaining
+false flag at cell-43 on validation image `2023-06-15_0462`, using origins
+(4, 6) and (4, 1) in source pixels. Mean excess green fell by 6.78 units
+despite an unchanged scene. The result produced no patch alert.
+
+In a separate challenge, replace the annotated group with grey in its
+densest cell if the group occupies at least 40% of that cell. The 3 × 3
+screen found the same 142 of 600 maize edits and 30 of 600 weed edits
+in validation before and after the check. Only two validation images
+qualified. These are correlated placements. Neither an unflagged cell
+nor this experiment establishes absence of damage. See
+[issue 130](https://github.com/stacksjs/drone/issues/130) for field work.
 
 #### Compare the same landmarks across visits
 
