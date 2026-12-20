@@ -241,3 +241,82 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     criticalRateGainScale: own < 1 ? (low + high) / 2 : rateGainScale,
   }
 }
+
+export interface CascadeOptions extends MarginOptions {
+  /** Simulated airframe inertia over the nominal inertia the controller was tuned for, 0.25..4. */
+  inertiaScale?: number
+}
+
+/**
+ * Independent linear reference for the whole horizontal cascade of one tilt axis: position error to
+ * velocity command (gain 1), the velocity PID, small-angle tilt command a/g, the attitude gain and the
+ * rate PID, closed around motor lag, inertia, the tilt angle and translational drag.
+ *
+ * The rate and attitude estimate use the same IMU sample age as `closedLoopMatrix`. Position and
+ * velocity are the estimate at the control tick, an optimistic assumption. Speed, acceleration, tilt and
+ * rate limits are omitted, so a linear instability appears in the nonlinear model as a bounded limit
+ * cycle rather than divergence.
+ */
+export function cascadeClosedLoopMatrix(axis: 'roll' | 'pitch', options: CascadeOptions) {
+  const inertiaScale = options.inertiaScale ?? 1
+  if (!Number.isFinite(inertiaScale) || inertiaScale < 0.25 || inertiaScale > 4) throw new RangeError('Invalid inertia scale')
+  const c = axisController(axis, options), period = c.period, index = axisIndex(axis)
+  const inertia = multirotorModel.inertiaKgM2[index]! * inertiaScale, lag = multirotorModel.motorTimeConstantS, drag = multirotorModel.angularDragNms
+  const gravity = multirotorModel.gravityMps2, translationalDrag = multirotorModel.linearDragKgPerS / multirotorModel.massKg
+  // Roll tilts thrust toward +east; pitch tilts it toward -north. The command uses the same sign, so the
+  // loop is identical, but the reference keeps the physical signs explicit.
+  const sign = axis === 'roll' ? 1 : -1
+  // Plant [torque, rate, angle, velocity, position] with the torque command appended for the ZOH.
+  const n = 5, aug = n + 1, a = Array.from({ length: aug * aug }, () => 0)
+  const set = (i: number, j: number, v: number) => { a[i * aug + j] = v * period }
+  set(0, 0, -1 / lag); set(0, 5, 1 / lag); set(1, 0, 1 / inertia); set(1, 1, -drag / inertia); set(2, 1, 1)
+  set(3, 2, sign * gravity); set(3, 3, -translationalDrag); set(4, 3, 1)
+  const e = expm(a, aug)
+  const blocks = c.delay + 2, size = n * blocks + 3, der = n * blocks, rateIntegral = der + 1, velocityIntegral = der + 2
+  const row = () => Array.from({ length: size }, () => 0), x = (block: number, i: number) => n * block + i
+  const velocityGains = liftControlGains.velocity
+  // Velocity error for a zero position target: -position - velocity, from the current estimate.
+  const velocityError = row()
+  velocityError[x(0, 4)] = -1
+  velocityError[x(0, 3)] = -1
+  const nextVelocityIntegral = row()
+  nextVelocityIntegral[velocityIntegral] = 1
+  for (let j = 0; j < size; j++) nextVelocityIntegral[j]! += velocityGains.ki * period * velocityError[j]!
+  const rateError = row()
+  for (let j = 0; j < size; j++) rateError[j] = c.attitude * sign * (velocityGains.kp * velocityError[j]! + nextVelocityIntegral[j]!) / gravity
+  rateError[x(c.delay, 2)]! -= c.attitude
+  rateError[x(c.delay, 1)]! -= 1
+  const derivative = row()
+  derivative[der] = 1 - c.alpha
+  derivative[x(c.delay, 1)]! += c.alpha / period
+  derivative[x(c.delay + 1, 1)]! -= c.alpha / period
+  const nextRateIntegral = row()
+  nextRateIntegral[rateIntegral] = 1
+  for (let j = 0; j < size; j++) nextRateIntegral[j]! += c.ki * period * rateError[j]!
+  const u = row()
+  for (let j = 0; j < size; j++) u[j] = c.kp * rateError[j]! + nextRateIntegral[j]! - c.kd * derivative[j]!
+  const m = Array.from({ length: size * size }, () => 0)
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) m[i * size + j] = e[i * aug + j]!
+    for (let j = 0; j < size; j++) m[i * size + j]! += e[i * aug + 5]! * u[j]!
+  }
+  for (let b = 1; b < blocks; b++) for (let i = 0; i < n; i++) m[(n * b + i) * size + n * (b - 1) + i] = 1
+  for (let j = 0; j < size; j++) { m[der * size + j] = derivative[j]!; m[rateIntegral * size + j] = nextRateIntegral[j]!; m[velocityIntegral * size + j] = nextVelocityIntegral[j]! }
+  return { matrix: m, size }
+}
+
+/**
+ * The stable inertia-scale interval around the nominal airframe, by bisection from 1 in each direction.
+ * Less inertia raises the effective rate loop gain toward its upper gain margin; more inertia slows the
+ * attitude response until the outer velocity loop destabilizes it. Bounds at 0.25 or 4 mean none was found.
+ */
+export function inertiaStabilityRange(axis: 'roll' | 'pitch', options: MarginOptions): { lower: number, upper: number } {
+  const stable = (inertiaScale: number) => { const { matrix, size } = cascadeClosedLoopMatrix(axis, { ...options, inertiaScale }); return spectralRadius(matrix, size) < 1 }
+  if (!stable(1)) throw new RangeError('The nominal cascade is not stable at this delay')
+  const search = (inside: number, outside: number) => {
+    if (stable(outside)) return outside
+    for (let i = 0; i < 40; i++) { const mid = (inside + outside) / 2; if (stable(mid)) inside = mid; else outside = mid }
+    return (inside + outside) / 2
+  }
+  return { lower: search(1, 0.25), upper: search(1, 4) }
+}
