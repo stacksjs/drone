@@ -62,7 +62,39 @@ subtracting a noise-only mean would add drift rather than remove it. The bias su
 until the next alignment.
 
 A [declared sensor sweep](controls.md) found these thresholds too strict, and the missing bias
-removal, before either was changed. Calibrated gyro samples then propagate the
+removal, before either was changed.
+
+### GNSS-acceleration attitude aiding
+
+`createEstimator({ gravityCorrection: 'gnss-acceleration' })` corrects tilt and learns gyro bias in
+flight, which the recorded `initialization-only` mode cannot. Every accepted GNSS fix compares two
+mean specific forces over the same capture-time baseline of about 0.5 s:
+
+- **Predicted:** the accelerometer, rotated to NED by the current attitude.
+- **Implied:** the change in GNSS velocity divided by the baseline, minus gravity.
+
+The normalized cross product of the two is a small attitude error in NED. Each fix:
+
+- Rotates the attitude 5% of the way.
+- Moves the gyro bias by 0.05 rad/s per radian of the error in body axes, within ±0.2 rad/s.
+- Rejects errors above 0.2 rad and counts them. Fewer than 80% of the expected IMU samples in the
+  baseline skips the fix.
+
+`gnssAccelerationAiding` declares these constants. The snapshot adds `attitudeAiding` with the
+learned bias and the correction and rejection counts, only in this mode. The other modes are
+unchanged, and the retained controls evidence is byte-identical.
+
+Results with a [30 mrad/s noisy, 20 mrad/s biased gyro](controls.md#gnss-acceleration-aiding):
+
+- At rest for 30 s, the learned roll and pitch bias converge within about 10 s, then wander within
+  about 5 mrad/s of truth. Tilt stays within 0.02 rad. The recorded mode drifts past 0.2 rad.
+- Yaw bias is not observable from gravity and stays unlearned. It becomes partly observable only
+  under horizontal acceleration.
+
+The aiding is still a complementary filter, not the covariance-weighted [inertial EKF](#full-covariance-inertial-ekf).
+It trusts GNSS velocity to define acceleration, so a GNSS velocity error becomes a tilt error through
+the rejection gate. It assumes the accelerometer measures only specific force at the body origin.
+Accelerometer bias tilts the result by about bias over gravity, roughly 0.02 rad for 0.2 m/s². Calibrated gyro samples then propagate the
 quaternion using the exponential of body rate. Propagation, gap checks and alignment duration use
 board-monotonic capture-time deltas, so a host clock-anchor correction cannot add a false rotation. A proportional cross-product correction (gain
 2 /s) aligns predicted down with negative measured specific force while its norm is within 15%
@@ -74,7 +106,7 @@ covariance cannot be inferred from gravity or assumed from GNSS course. `absolut
 drift over four seconds in the test. Attitude covariance is null. An optional `gravityCorrection: 'initialization-only'` disables post-alignment gravity feedback
 for the explicitly assumed-heading [control physics experiment](controls.md). The default remains
 `norm-gated`. This mode is gyro propagation, not a remedy for physical observability or bias drift.
-Beyond the stationary capture above, no in-flight gyro bias learning, coning
+Beyond the stationary capture above and the opt-in GNSS-acceleration aiding, no in-flight gyro bias learning, coning
 correction, accelerometer dynamic rejection beyond the norm heuristic, Earth-rate or lever-arm
 model is claimed.
 

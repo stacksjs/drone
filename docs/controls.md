@@ -413,15 +413,35 @@ failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
   holds the vehicle at rest for only 600 ms.
 - The initialization-only gravity mode then never corrects the tilt the bias integrates.
 
-That limit belongs to the bench estimator: in-flight bias learning is the inertial EKF's job (#4).
-The ranges were narrowed to realistic MEMS values rather than hiding it.
+That limit belongs to the bench estimator. The ranges were narrowed to realistic MEMS values rather
+than hiding it, and the aiding below then removed most of it.
+
+### GNSS-acceleration aiding
+
+`simulateMultirotor({ estimatorAiding: 'gnss-acceleration' })` and `./buddy controls:sweep
+--estimator-aiding gnss-acceleration` fly the controlled path on the estimator's
+[GNSS-acceleration attitude aiding](estimation.md#gnss-acceleration-attitude-aiding). It corrects tilt
+in flight and learns roll and pitch gyro bias. Omitted, the recorded initialization-only estimator
+runs, and the retained evidence is byte-identical.
+
+| Step case | Recorded estimator | Aided |
+| --- | --- | --- |
+| 30 mrad/s gyro noise, 20 mrad/s bias, 30 s | 64.9 m tail RMS | 0.028 m, bias learned to 19.6 and -17.6 mrad/s |
+| Combined sensor case from the sweep table, 30 s | 4.47 m | 0.106 m |
+| GNSS velocity noise 0.1 m/s alone | 0.051 m | 0.053 m |
+| Monte Carlo seed 1, 40 samples | 28 pass, median 0.111 m | 33 pass, median 0.068 m |
+| Same 12 draws with the wide draft gyro ranges | 0 pass, median 0.393 m | 9 pass, median 0.061 m |
+
+Yaw bias is not learned: gravity carries no heading. GNSS velocity noise turns into small attitude
+corrections, which is why the noise-only case is no better.
 
 To complete #5 and advance beyond this slice:
 
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Biased/noisy
    sensors, jitter, delay and plant-mismatch sweeps and a bounded GNSS coast exist above. A
    full-cascade reference brackets the inertia limit, and a seeded Monte Carlo sweep combines them.
-   Add in-flight gyro bias learning to the controlled estimator, a degraded descent after GNSS loss, vibration that scales with motor
+   GNSS-acceleration aiding learns roll and pitch gyro bias in flight. Add yaw bias and heading, a
+   covariance-weighted controlled estimator, a degraded descent after GNSS loss, vibration that scales with motor
    speed, asynchronous rates and wider parameter studies.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
