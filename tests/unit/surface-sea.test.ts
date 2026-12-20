@@ -3,6 +3,7 @@ import { createSurfaceProfile, harbourShoalBed, reduceSurfaceSurvey, surfaceCont
 import { createSurfacePlant } from '../../resources/functions/drone/vehicles/surface/plant'
 import type { SurfaceSeaState } from '../../resources/functions/drone/vehicles/surface/plant'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
+import { runMissionWorkspace } from '../../resources/functions/drone/vehicles/workspace'
 
 const calmWater = { currentMps: [0, 0, 0] as [number, number, number], windMps: [0, 0, 0] as [number, number, number] }
 function drift(sea: SurfaceSeaState, seconds = 20) {
@@ -80,3 +81,11 @@ test('a survey in chop skips and counts tilted pings, and keeps heave as uncompe
   expect(Math.max(...errors)).toBeLessThan(0.1)
   expect(() => reduceSurfaceSurvey(run.path, budget, { tiltedPings: 'ignore' as never })).toThrow('Invalid tilted ping policy')
 }, 120000)
+
+test('the mission workspace runs sea scenarios and reports skipped tilted pings', () => {
+  const waves = runMissionWorkspace('surface', 'waves')
+  expect(waves.status).toBe('completed')
+  expect(waves.survey!.skippedTiltedPings).toBeGreaterThan(50)
+  expect(runMissionWorkspace('surface', 'nominal').survey).not.toHaveProperty('skippedTiltedPings')
+  expect(runMissionWorkspace('surface', 'beam-sea').fault).toBe('surface-attitude-envelope')
+}, 240000)
