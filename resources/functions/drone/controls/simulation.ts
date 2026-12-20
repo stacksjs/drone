@@ -221,7 +221,7 @@ interface MultirotorSimulationOptions {
    */
   payloadRelease?: { massKg: number, forwardM: number, releaseAtMs: number, schedule?: 'payload-state-v1', /** `false` models a release acknowledgment that never arrives, so the schedule stays loaded. */ acknowledged?: false }
   /** Declared attitude law. Omitted means the recorded quaternion error law. */
-  attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1'
+  attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1' | 'lqr-v1'
   /** Declared rate-loop disturbance observer. Omitted means the recorded rate PID alone. */
   disturbanceObserver?: 'rate-dob-v1'
   /** Declared external body torque applied from `fromMs` to the end of the run. */
