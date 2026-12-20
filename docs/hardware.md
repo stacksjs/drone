@@ -499,8 +499,9 @@ accessories and duplicate the controller. The aluminum case adds
 [24.7 g](https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification)
 compared with plastic. The $135 frame kit lacks the ARF electronics.
 Holybro's [X500 spare parts](https://holybro.com/products/spare-parts-x500-v2-kit)
-showed the matching ESC (520081) and distribution board (18069A) unavailable.
-Do not budget the bare frame as a complete aircraft.
+showed the matching ESC (520081) and distribution board (18069A) unavailable
+on that page. The [separate listings](#price-a-frame-build-against-the-arf)
+change the sourcing options. Do not budget the bare frame as a complete aircraft.
 
 For the first multispectral benchmark, compare a shared aircraft or a local operator quote with
 purchase. As a price reference, [one Minnesota rental supplier](https://www.maverickdrone.com/products/dji-mavic-3-multispectral-rental)
@@ -528,6 +529,23 @@ overload nor a safe throttle or payload limit.
 | [PM02 V3](https://holybro.com/products/pm02-v3-12s-power-module) | The board is rated for 60 A continuous. Holybro rates the supplied XT60 and wire at 30 A continuous and 60 A for under 60 seconds. |
 | [PM06 V2](https://holybro.com/products/micro-power-module-pm06-v2) or [PM07](https://holybro.com/products/pixhawk-4-power-module-pm07) | Both carry the same lead limits and integrate distribution. A higher board rating alone leaves the question open. |
 | [PM08-CAN](https://holybro.com/products/dronecan-pm08-power-module-14s-200a) | The XT90 version differs from the ARF's XT60 input. Verify the complete electrical path, mounting, mass and DroneCAN support before pricing a redesign. |
+
+The [18069A distribution board](https://holybro.com/products/power-distribution-board-pdb?variant=41590962716861)
+has its own 60 A rating and 120 A maximum for less than 60 seconds.
+At the 65.48 A static comparison point, the distribution board would already
+be above its rated current and the PM02 V3 supplied leads would be **5.48 A
+above their burst rating**. At 31.68 A the leads would be **1.68 A above
+their continuous rating**. The board's burst rating cannot be applied to
+the whole assembly. Confirm the supplied board revision with the seller.
+
+Ask for separate photos of the battery and module leads, the distribution
+board to ESC connection, and the ESC to motor connection on the actual lot.
+The [development kit](https://holybro.com/products/px4-development-kit-x500-v2)
+lists XT60 at the board input, XT30 at the ESC power input and MR30 on the
+motor. The [ARF listing](https://holybro.com/products/x500-v2-kits) and
+[kit documentation](https://docs.holybro.com/drone-development-kit/px4-development-kit-x500v2)
+say XT30 on the motor. A photo of the distribution board alone cannot resolve
+the motor connection. Check both mating ends before pricing replacements.
 
 Require qualified measurements of current, duration and temperature against
 the limits of every installed component before accepting a loaded mission.
@@ -587,6 +605,38 @@ as a custom assembly. Verify [the revised ports](https://docs.holybro.com/autopi
 mount, cable reach, sensor recognition and independent receiver behavior.
 Just $30 of extra parts or 75 minutes at $24 per hour erases the saving.
 
+### Price a frame build against the ARF
+
+December 20, 2026 listing check for one X500 V2. Compare just the airframe
+and propulsion parts here. Keep the same controller, Pi, camera, batteries,
+radio equipment and other accessories on both sides.
+
+| Item | Quantity | Extended price |
+| --- | ---: | ---: |
+| [30120 frame](https://holybro.com/products/x500-v2-kits) | 1 | $135.00 |
+| [520085 and 520086 motors](https://holybro.com/products/spare-parts-x500-v2-kit) | 2 of each at $19.99 | $79.96 |
+| [18069A distribution board with XT30](https://holybro.com/products/power-distribution-board-pdb?variant=41590962716861) | 1 | $8.59 |
+| [530084 propellers](https://holybro.com/products/spare-parts-x500-v2-kit) | 2 packs of two pairs at $11.59 | $23.18 |
+| [520081 ESC from MYBOTSHOP](https://www.mybotshop.de/Holybro-X500-V2-BLHeli-S-20A-ESC_1) | 4 at €24.95 including German VAT | €99.80 |
+
+Holybro's [standalone board feed](https://holybro.com/products/power-distribution-board-pdb.js)
+listed 18069A as available while the [spare parts feed](https://holybro.com/products/spare-parts-x500-v2-kit.js)
+listed it as unavailable. Confirm quantities, including four matching ESCs.
+The seller lists 520081 and also mentions X599 in its description. Verify
+the [connector and power checks](#verify-the-x500-power-path), motor mounting
+hardware and propeller retainers in writing. Two propeller packs provide
+eight propellers compared with six in the ARF.
+Do not assume the retainers are included.
+
+**Decision for a first build.** Keep the $379.99 NewBeeDrone ARF as the
+comparison quote. The USD parts total $246.73 before ESCs. That leaves
+$133.26 for all four ESCs converted to USD, missing hardware, extra freight,
+tax differences, assembly and inspection above the ARF cost. With one extra
+hour at $24, the remaining allowance is $109.26. Use actual delivered quotes
+and avoid counting VAT twice. At the $329 Holybro ARF price the original
+allowance drops to $82.27, before labour. That ARF was sold out at this check.
+No saving is established. Never add these loose parts to the ARF budget.
+
 ### Confirm the revised Mini A before counting the saving
 
 For 11088, request a photo of the label and ports, the included cable
@@ -621,6 +671,14 @@ with these repeat costs from the repository root.
 ```sh
 ./buddy farming:costs examples/farming-x500-costs.csv
 ```
+
+The `frame-example` row replaces the $379.99 ARF in `split-aluminum`
+with $246.73 of loose parts, a hypothetical $110 for the ESCs and all other
+extra costs, and one extra $24 assembly hour. The $110 is a trial input,
+independent of the euro listing. This gives $1,435.09 upfront, **$0.74 more**
+than the ARF build, and $822.77 per season. To test a real quote, replace
+`143509` in that row with `130109` plus the quoted USD cents for the four
+ESCs, other incremental costs and extra assembly labour.
 
 The service assumption is $832 per season. Matching it over four seasons
 allows $1,472 for the purchase. The Mini build leaves $67.65 once or $16.91 per season, with

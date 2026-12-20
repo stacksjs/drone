@@ -135,8 +135,13 @@ test('X500 sourcing changes only capital and retains the same four-farm service 
   const original = compareFarmCosts(readFileSync('examples/farming-shared-costs.csv', 'utf8'))
   expect(forecast).toMatchObject({ evidence: 'forecast', requested: 400000, growerAcceptanceVerified: false, physicalPerformanceVerified: false })
   const complete = [37999 + 19799 + 4399 + 5899, 37999 + 22799 + 4399 + 5899, 37999 + 24099 + 1999 + 4399 + 5899, 37999 + 24099 + 1999 + 5899 + 6999]
-  expect(forecast.results.map(row => row.name)).toEqual(['split-mini', 'split-aluminum', 'split-plastic', 'single-plastic', 'dealer-x500', 'service'])
-  expect(forecast.results.slice(4)).toEqual([original.results[2]!, original.results[4]!])
+  const loose = 13500 + 4 * 1999 + 859 + 2 * 1159
+  const allowance = 37999 - loose
+  expect(allowance).toBe(13326)
+  // Hypothetical USD quote for four ESCs and incidentals, plus one hour of assembly.
+  complete.push(loose + 11000 + 2400 + 22799 + 4399 + 5899)
+  expect(forecast.results.map(row => row.name)).toEqual(['split-mini', 'split-aluminum', 'split-plastic', 'single-plastic', 'frame-example', 'dealer-x500', 'service'])
+  expect(forecast.results.slice(5)).toEqual([original.results[2]!, original.results[4]!])
   for (const [i, price] of complete.entries()) {
     const row = forecast.results[i]!
     const capital = price + 55339 + 6000 + 11000
@@ -147,6 +152,11 @@ test('X500 sourcing changes only capital and retains the same four-farm service 
   }
   expect(forecast.results[0]).toMatchObject({ purchaseCents: 140435, seasonalCents: 81509 })
   expect(forecast.purchaseLimits[0]).toMatchObject({ extraUpfrontCents: 6765, extraPerSeasonCents: 1691 })
+  expect(forecast.results[4]).toMatchObject({ purchaseCents: 143509, seasonalCents: 82277 })
+  expect(forecast.purchaseLimits[4]).toMatchObject({ extraUpfrontCents: 3691 })
+  const frameCost = (extras: number) => compareFarmCosts(source.replace('143509,0,4', (143509 - 11000 + extras) + ',0,4')).results[4]!.purchaseCents
+  expect(frameCost(allowance - 2400)).toBe(forecast.results[1]!.purchaseCents)
+  expect(frameCost(allowance - 2400 + 1)).toBe(forecast.results[1]!.purchaseCents + 1)
   const installed = (cost: number) => compareFarmCosts(source.replace('140435,0,4', '140435,' + cost + ',4'))
   expect(installed(3000).results[0]!.seasonalCents).toBe(forecast.results[1]!.seasonalCents)
   expect(installed(6765).purchaseLimits[0]).toMatchObject({ extraUpfrontCents: 0, extraPerSeasonCents: 0 })

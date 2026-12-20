@@ -4,6 +4,7 @@ split-mini,1,140435,0,4,15000,2400
 split-aluminum,1,143435,0,4,15000,2400
 split-plastic,1,146734,0,4,15000,2400
 single-plastic,1,149334,0,4,15000,2400
+frame-example,1,143509,0,4,15000,2400
 dealer-x500,1,157239,0,4,15000,2400
 service,0,0,0,1,0,2400
 work,quantity
@@ -32,6 +33,11 @@ single-plastic-2,single-plastic,farm-2,accepted,120,1500,0,500
 single-plastic-3,single-plastic,farm-3,accepted,120,1500,0,500
 single-plastic-4,single-plastic,farm-4,rejected,120,1500,0,500
 single-plastic-repeat,single-plastic,farm-4,accepted,60,1500,0,300
+frame-example-1,frame-example,farm-1,accepted,120,1500,0,500
+frame-example-2,frame-example,farm-2,accepted,120,1500,0,500
+frame-example-3,frame-example,farm-3,accepted,120,1500,0,500
+frame-example-4,frame-example,farm-4,rejected,120,1500,0,500
+frame-example-repeat,frame-example,farm-4,accepted,60,1500,0,300
 dealer-x500-1,dealer-x500,farm-1,accepted,120,1500,0,500
 dealer-x500-2,dealer-x500,farm-2,accepted,120,1500,0,500
 dealer-x500-3,dealer-x500,farm-3,accepted,120,1500,0,500
