@@ -127,11 +127,12 @@
       "app/Commands/ControlsSimulate.ts",
       "docs/controls.md",
       "docs/controls-evidence.json",
-      "tests/unit/controls.test.ts"
+      "tests/unit/controls.test.ts",
+      "tests/unit/controls-margins.test.ts"
     ],
     "remaining": [
       "Measured estimator/heading/timing prerequisites in #2/#3/#4",
-      "Higher-fidelity models, noisy/biased sensors, parameter and delay sweeps, and stability margins",
+      "Higher-fidelity models, noisy/biased sensors, delay distributions and measured stability margins beyond the linear attitude-axis reference",
       "Native scheduler port and disabled-prop harness with #6 authority gating",
       "Measured tuning, autotune, helicopter/autorotation and advanced controller variants"
     ]

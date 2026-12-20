@@ -148,13 +148,56 @@ reported separately. Reported slew covers enabled commands; inhibition bypasses 
 Finite-step convergence is checked with 2 ms versus 4 ms physics integration.
 The numerical values apply only to this declared model and sensor assumptions.
 
+## Attitude-axis stability margins
+
+`resources/functions/drone/controls/margins.ts` is an independent linear reference for one attitude
+axis. It does not call the nonlinear physics or the controller. It reads only the declared
+`multirotorModel` and the exported `liftControlGains`, which the controller now uses, so the two
+cannot drift apart.
+
+- Plant: motor first-order torque lag, inertia with angular drag and the angle integrator,
+  discretized exactly with a zero-order hold at the 20 ms control period. A unit test checks the
+  discrete matrices against a fine independent Runge-Kutta integration.
+- Controller: the bounded rate PID difference equation without saturation (filtered derivative on
+  the measurement, integral) and the attitude gain linearized to 4 rad/s per radian.
+- Delay: a sample captured at a 20 ms IMU tick is delivered 4 ms plus the configured delay later,
+  so the controller first uses it one to three periods after capture. The controller refuses
+  samples older than 60 ms, so 0..56 ms of added delay is analysed.
+- `axisMargins(axis, { sensorDelayMs, rateGainScale })` reports the gain crossover, phase margin,
+  delay margin, phase crossover and upper gain margin from the loop frequency response broken at
+  the torque command. It also finds the critical rate gain scale independently, by bisection on
+  the spectral radius of the closed-loop state matrix. The two agree within 0.1% on every axis and
+  delay. Outer velocity and position loops are assumed much slower and are not included.
+
+| Roll axis | 20 ms sample age | 40 ms | 60 ms |
+| --- | --- | --- | --- |
+| Gain crossover | 4.94 rad/s | 4.94 rad/s | 4.94 rad/s |
+| Phase margin | 30.6° | 24.9° | 19.2° |
+| Delay margin | 108 ms | 88 ms | 68 ms |
+| Upper gain margin | 7.95 | 4.93 | 3.49 |
+
+Pitch equals roll. Yaw has larger gain margins (19.8, 12.1, 8.4) but phase margins of only 18.3°,
+15.1° and 11.9° at 2.79 rad/s. Both phase margins are below the 45° often used as a tuning target,
+so the recorded attitude response is lightly damped. This is a finding about the invented tuning,
+not a change to it.
+
+`simulateMultirotor({ rateGainScale })` scales every rate PID gain and limit for a declared sweep,
+from 0.25 to 10. The recorded report omits the field and is byte-identical to the retained
+evidence. Through the full nonlinear path (rigid body, sensors, estimator, slew-limited allocation
+and controller), the 20-second step case at each sample age stays within 0.005 rad of level in its
+last five seconds at 0.9 times the predicted critical scale. At 1.1 times it oscillates beyond
+0.3 rad or tumbles. The reference therefore brackets the nonlinear stability limit to within 10% at
+all three delays. Motor saturation, estimator dynamics, delay distributions, vibration and measured
+airframe parameters are not part of this result.
+
 To complete #5 and advance beyond this slice:
 
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Add biased/noisy
    sensors, GNSS loss, jitter, vibration, asynchronous rates and Monte Carlo/parameter sweeps.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling, delay distributions, priority allocation and collective
-   anti-windup. Measure stability margins and compare an independent higher-fidelity model.
+   anti-windup. Linear margins for the declared model exist above; measure margins on hardware and
+   compare an independent higher-fidelity model.
 3. Port bounded loops to the native scheduler and disabled-prop harness. Keep outputs inhibited
    until #6 supplies independently validated authority, RC override, kill and reset/failsafe behavior.
 4. Add recorded manual tuning and guarded identification/autotune, then validate gain scheduling,
