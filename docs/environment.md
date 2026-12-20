@@ -6,6 +6,7 @@ This partial [issue #27](https://github.com/stacksjs/drone/issues/27) workflow a
 ./buddy environment:simulate
 ./buddy environment:simulate --profile sensor-loss
 ./buddy environment:simulate --profile site-closure
+./buddy environment:simulate --profile wildlife-sighting
 ./buddy environment:simulate --output /tmp/new-environment-dataset
 ```
 
@@ -23,7 +24,7 @@ The conditional value bound is `0.01 + 0.5/103 + 0.25`, approximately 0.26485436
 
 ## Faults and review
 
-`sensor-loss` suppresses detector captures from 5,000 ms and demonstrates stale admission/native abort at the declared 5,060 ms deadline. `site-closure` applies a collection-policy revision at 8,000 ms, checks current estimated position with its uncertainty margin and requests native abort before later collection. It does not mutate the native mission geofence. Both cases retain earlier genuine airborne observations, causal retirement records and zero current board commands, without claiming a subsequent physical landing.
+`sensor-loss` suppresses detector captures from 5,000 ms and demonstrates stale admission/native abort at the declared 5,060 ms deadline. `site-closure` applies a collection-policy revision at 8,000 ms, checks current estimated position with its uncertainty margin and requests native abort before later collection. It does not mutate the native mission geofence. `wildlife-sighting` reports one declared operator nest sighting at 8,000 ms, 0.88 m ahead of the vehicle on its way to the low dwell. The wildlife guard below, with the zones' position inflation, puts the vehicle inside the 1.1 m exclusion and requests native abort at that observe. Only this profile's policy carries the `wildlife` fixture, so the other profiles' runs and exports are unchanged. Both cases retain earlier genuine airborne observations, causal retirement records and zero current board commands, without claiming a subsequent physical landing.
 
 The initial declared zone and later site closure demonstrate collection constraints only. Wildlife disturbance distances, detected wildlife, anti-poaching authority and real site authorization remain unverified. Every result requires human review. The custody chain consists of unsigned content-linked digital observation records; it supplies no authenticated physical sample identity or transfer.
 
@@ -59,8 +60,10 @@ observer and observed positions must be inside the area. An admitted record is a
 human review, never infers identity and triggers no automated action. Without a matching
 authorization the observation is not recorded.
 
-The guard is a policy module with unit tests. It is not yet part of the simulated sampling mission
-above, and no real sightings, detector, species distances or permits have exercised it.
+The sampling mission uses the guard in its `wildlife-sighting` profile; a withdraw decision requests
+native abort and an approach or descent violation does too. Its 1 m fixture exclusion is scaled to
+the small synthetic site and is not a disturbance distance for any species. No real sightings,
+detector, species distances or permits have exercised the guard.
 
 ## Completed dataset
 
@@ -80,4 +83,4 @@ The unchanged completed-directory publisher uses exclusive files, private modes,
 
 Two fresh nominal exports were byte identical on the same actual Bun version/revision. Cross-version reproduction needs separate evidence. Native mission replay, independent calibration/field/position tests, real source CLI behavior and output-failure handling are covered by the source qualification. Compiled executable and integration CI qualification are separate gates.
 
-Issue #27 remains open. Measured sensors/calibration/clock/heading, physical sample custody, wildlife constraints inside the sampling mission, real sightings and permits, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
+Issue #27 remains open. Measured sensors/calibration/clock/heading, physical sample custody, real sightings, species distances and permits, broader payload faults and actual geofence/operational behavior still require implementation and qualification.
