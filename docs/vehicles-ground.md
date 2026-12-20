@@ -87,3 +87,37 @@ On the retained model:
 
 These are synthetic results: real steering geometry, servo backlash, tire cornering stiffness and
 turf slip need measurement on a chassis.
+
+## Site coverage
+
+`planSiteCoverage()` plans strips over a declared site instead of a fixed rectangle. The site is a
+simple polygon of up to 64 vertices within 500m, and may be concave. It can have up to eight keep-out
+polygons.
+
+Clearances are exact distances to every edge, not shrunken shapes:
+
+- A lane centerline stays at least the headland from the boundary. A headland smaller than half the
+  swath plus the clearance is raised to it.
+- The swath edge stays at least the clearance from every keep-out.
+- Transits stay at least the clearance from keep-outs and from the boundary.
+
+How the lanes are built and visited:
+
+- **Lanes** run along the longest boundary edge unless a heading is declared, one swath apart.
+- **Pieces:** each lane line is clipped to the boundary, then cut where it comes within the
+  clearance distances above. Pieces shorter than 0.5m are dropped.
+- **Order:** greedy. From the current point the vehicle drives the nearest unvisited piece, starting
+  from its nearer end. On a plain rectangle this is the usual back-and-forth pattern.
+- **Transits** are straight where that keeps the clearance. Otherwise they take the shortest path
+  through a visibility graph whose corners are the keep-outs' outer corners and the boundary's inner
+  corners, each pushed out just past the clearance.
+- **Failure:** a keep-out that seals part of the site off is reported as unreachable rather than
+  crossed.
+
+The result reports lane and transit length and a modeled coverage fraction: lane length times swath
+over site area minus keep-outs. Ends, overlaps and turns are not credited.
+
+Turns are not planned. A chassis that cannot pivot needs headland room of about one turning radius,
+as with the omega turn above. A site plan larger than one mission's 32 tasks also has to be split
+into several missions. Sites, headlands and keep-outs must be surveyed, and actual coverage needs a
+measured cut width.
