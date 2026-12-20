@@ -344,24 +344,51 @@ is byte-identical and the VTOL suites pass.
 | Motor time constant 2x | 0.017 m | 4.8 s |
 | Motor time constant 3x | 0.17 m, sustained 0.36 rad oscillation | Not within 0.2 m |
 | Inertia 0.5x | 0.012 m | 4.0 s |
-| Inertia 1.25x | 0.039 m, sustained 0.07 rad oscillation | 9.0 s |
+| Inertia 1.25x | 0.039 m, 0.07 rad oscillation decaying to 0.015 rad by 25 s | 9.0 s |
 | Inertia 1.5x | 0.46 m, sustained 0.58 rad oscillation | Not within 0.2 m |
 
 The vertical integral is slow (0.25 /s), so mass and thrust errors take 10 to 14 s to settle.
 
 Inertia is the weak parameter. Scaling inertia by k scales the rate loop gain by 1/k. The
 attitude-axis reference above calls a rate gain scale of 1/1.5 stable, with 25° of phase margin, yet
-the nonlinear cascade oscillates. Hover from rest at 1.5x stays still until a step excites it. The
-missing interaction is therefore outside the single-axis model, in the velocity and position loops
-and the 25° tilt bound. Extending the independent reference to the full cascade is the next step.
-The recorded tuning is invented and is not retuned here.
+the nonlinear cascade oscillates at 1.5x. Hover from rest stays still until a step excites it.
+
+### Full-cascade reference
+
+`cascadeClosedLoopMatrix(axis, { sensorDelayMs, rateGainScale, inertiaScale })` extends the
+independent reference to the whole horizontal cascade of one tilt axis:
+
+- Position error gives the velocity command (gain 1).
+- The velocity PID gives an acceleration, and a small-angle tilt command of a/g.
+- The attitude gain and the rate PID close the loop.
+- The plant is motor lag, the scaled inertia, the tilt angle and translational drag.
+
+Rate and attitude use the same sample age as the axis reference. Position and velocity are taken at
+the control tick, an optimistic assumption; five periods (100 ms) of outer-loop delay move the limit by under
+3% in a prototype check. Speed, acceleration, tilt and rate limits are omitted.
+
+`inertiaStabilityRange` bisects outward from the nominal airframe:
+
+| Sample age | Lower inertia limit | Upper inertia limit |
+| --- | --- | --- |
+| 20 ms | below 0.25x | 1.378x |
+| 40 ms | below 0.25x | 1.284x |
+| 60 ms | 0.267x | 1.165x |
+
+The lower limit is the rate loop's own gain margin, which the axis reference already finds. The upper
+limit comes from the outer velocity loop: once the attitude response slows enough, the cascade loses
+its separation. At 0.9 times the upper limit, the nonlinear path's excited oscillation decays at
+every delay. At 1.1 times, a 0.6 rad limit cycle persists, bounded by the 3 m/s² acceleration and
+25° tilt limits that the linear model omits. The reference brackets the nonlinear limit within 10%.
+
+The nominal tuning keeps only 17% to 38% inertia headroom. That is a finding about the invented
+tuning, not a change to it; measured inertia and identification belong to the tuning work below.
 
 To complete #5 and advance beyond this slice:
 
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Biased/noisy
-   sensors, jitter, delay and plant-mismatch sweeps and a bounded GNSS coast exist above. Add a
-   full-cascade linear reference that explains the inertia oscillation, a degraded descent after
-   GNSS loss, vibration that scales with motor
+   sensors, jitter, delay and plant-mismatch sweeps and a bounded GNSS coast exist above. A
+   full-cascade reference brackets the inertia limit. Add a degraded descent after GNSS loss, vibration that scales with motor
    speed, asynchronous rates and Monte Carlo/parameter sweeps.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority

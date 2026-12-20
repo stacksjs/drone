@@ -410,8 +410,8 @@ assumed initial heading. Physical commands remain disabled. Declared, seeded swe
 - GNSS outages, with a bounded coast.
 - Airframe mass, inertia, motor and thrust mismatch.
 
-These sweeps found and fixed estimator and vertical-loop defects. They also recorded an inertia
-sensitivity that the single-axis margin reference does not yet explain.
+These sweeps found and fixed estimator and vertical-loop defects. A full-cascade linear reference
+brackets the inertia limit they found within 10%.
 
 ```sh
 ./buddy controls:simulate --scenario step --seconds 20
