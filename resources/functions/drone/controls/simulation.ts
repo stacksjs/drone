@@ -44,10 +44,12 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     if (estimatorAiding !== undefined && estimatorAiding !== 'gnss-acceleration') throw new RangeError('Unknown estimator aiding')
     const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: estimatorAiding ?? 'initialization-only' })
     const declared = cargo ? {} : options as MultirotorSimulationOptions
-    const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad
+    const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad, disturbanceObserver = declared.disturbanceObserver
+    const torqueStep = declared.torqueStep
+    if (torqueStep !== undefined && (!torqueStep || !Number.isSafeInteger(torqueStep.fromMs) || torqueStep.fromMs < 600 || torqueStep.fromMs > seconds * 1000 || !Array.isArray(torqueStep.torqueNm) || torqueStep.torqueNm.length !== 3 || !torqueStep.torqueNm.every(n => Number.isFinite(n) && Math.abs(n) <= 0.1))) throw new RangeError('Invalid simulated torque step: from 600 ms within the run, at most 0.1 N m per axis')
     if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
     const yawAt = (at: number) => targetYawRad !== undefined && at >= 2000 ? targetYawRad : 0
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }) })
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
@@ -73,7 +75,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
       const cargoApplied = cargo ? cargoMotors(command) : null
       const cargoPriorRates = cargo ? cargoVector(state.angularRateRadS) : null
       let cargoBeforeSequence = 0
-      if (nowMs > 600) state = body.step(command, stepMs / 1000, { windMps: scenario === 'wind' && nowMs >= 5000 ? [4, -2, 0] : [0, 0, 0], torqueNm: scenario === 'wind' && nowMs >= 7000 && nowMs < 7400 ? [0.03, -0.02, 0.01] : [0, 0, 0] })
+      if (nowMs > 600) state = body.step(command, stepMs / 1000, { windMps: scenario === 'wind' && nowMs >= 5000 ? [4, -2, 0] : [0, 0, 0], torqueNm: (scenario === 'wind' && nowMs >= 7000 && nowMs < 7400 ? [0.03, -0.02, 0.01] : [0, 0, 0]).map((n, i) => n + (torqueStep !== undefined && nowMs >= torqueStep.fromMs ? torqueStep.torqueNm[i]! : 0)) as [number, number, number] })
       if (!authority || authority.alive(nowMs)) {
         feed.capture(state, nowMs, (scenario === 'imu-loss' || options.authorityScenario === 'estimator-loss') && nowMs >= 3000 && nowMs < 3400, gnssOutage !== undefined && nowMs >= gnssOutage.fromMs && nowMs < gnssOutage.toMs)
         sensors = feed.advanceTo(nowMs)
@@ -138,7 +140,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -176,6 +178,10 @@ interface MultirotorSimulationOptions {
   sensorErrors?: PhysicsSensorErrors
   /** Declared airframe difference from the nominal model the controller assumes. Omitted means none. */
   plantMismatch?: PlantMismatch
+  /** Declared rate-loop disturbance observer. Omitted means the recorded rate PID alone. */
+  disturbanceObserver?: 'rate-dob-v1'
+  /** Declared external body torque applied from `fromMs` to the end of the run. */
+  torqueStep?: { fromMs: number, torqueNm: [number, number, number] }
   /** Declared in-flight attitude aiding. Omitted means the recorded initialization-only gravity alignment. */
   estimatorAiding?: 'gnss-acceleration'
   /** Declared GNSS outage window in simulation milliseconds. Omitted means GNSS throughout. */
