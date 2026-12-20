@@ -404,7 +404,14 @@ validation and a tightly coupled inertial EKF remain open.
 
 Issue #5 adds bounded position, velocity, attitude and rate loops with quad-X allocation in a
 rigid-body physics harness. It uses raw modeled sensors and our estimator, with an explicitly
-assumed initial heading. Physical commands remain disabled.
+assumed initial heading. Physical commands remain disabled. Declared, seeded sweeps cover:
+
+- Sensor bias, noise, jitter and delay.
+- GNSS outages, with a bounded coast.
+- Airframe mass, inertia, motor and thrust mismatch.
+
+These sweeps found and fixed estimator and vertical-loop defects. They also recorded an inertia
+sensitivity that the single-axis margin reference does not yet explain.
 
 ```sh
 ./buddy controls:simulate --scenario step --seconds 20
