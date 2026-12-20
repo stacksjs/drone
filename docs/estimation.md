@@ -498,7 +498,37 @@ reinitialization.
   GNSS errors are correlated over minutes, so it would also raise false faults. It is left out
   until recorded receiver errors can size it.
 
-Multi-IMU redundancy is not implemented.
+### Redundant IMU lanes
+
+`createEstimatorLanes(noise, initial, laneIds, policy?)` in `estimator-lanes.ts` runs one inertial
+EKF per IMU, all fed the same GNSS.
+
+- **Score:** each lane keeps an exponentially weighted mean of its GNSS NIS per degree of freedom.
+  A consistent lane averages about 1, and a gated innovation still counts.
+- **Switching:** the primary switches to a lane that scores at least 2 lower for 5 GNSS updates in
+  a row. A lane whose prediction fails is dropped at once.
+- **Limit:** with two lanes, a GNSS fault raises both scores together, so the margin keeps the
+  primary. Lanes isolate IMU faults, not GNSS faults; the receiver isolator above handles those.
+
+```sh
+bun tests/fixtures/estimation/imu-lanes-campaign.ts
+```
+
+Two IMUs with independent biases and noise share the Monte Carlo truth. IMU `b` starts as primary
+and fails at 15 s, and GNSS runs throughout. Over 8 seeds:
+
+| Fault on IMU b | One filter on IMU b, least worst error | Lanes, worst error | Slowest switch |
+| --- | --- | --- | --- |
+| 1.5 m/s2 accelerometer step | 235 m | 1.90 m | 1.6 s |
+| Gyro frozen at its last output | 1,172 m | 1.91 m | 4.2 s |
+| 0.05 rad/s yaw gyro bias step | 519 m | 1.89 m | 7.8 s |
+
+In each case the single filter gates out every GNSS fix once its prediction runs away, and never
+recovers. Over 20 fault-free seeds the lanes never switched.
+
+Lanes multiply the filter cost by the number of IMUs. A real IMU set also needs per-IMU mounting
+rotations and lever arms, shared vibration and clipping faults, and native scheduling, none of
+which is modelled here.
 
 ### Delayed and out-of-sequence measurements
 
@@ -604,7 +634,8 @@ Remaining acceptance and progression within #4:
    fusion with camera mount and latency calibration from angular rate exists in simulation, as
    does multi-receiver GNSS fault isolation with common-mode reinitialization. Add measured flow
    sensor quality behaviour, terrain estimation, a real VIO front end and its covariance,
-   receiver-recorded RTK evidence and multi-IMU redundancy.
+   receiver-recorded RTK evidence and measured multi-IMU behaviour. Redundant IMU lanes with
+   innovation-scored switching exist in simulation.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
    Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
    implementation into the native scheduler and measure stack and deadlines. Only then consider
