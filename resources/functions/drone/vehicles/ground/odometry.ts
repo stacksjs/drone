@@ -45,7 +45,7 @@ export function createGroundOdometry() {
         const left = (counts[0]! - before[0]!) * 2 * Math.PI * groundModel.radiusM / groundModel.encoderCountsPerRev
         const right = (counts[1]! - before[1]!) * 2 * Math.PI * groundModel.radiusM / groundModel.encoderCountsPerRev
         if (dt <= 0 || dt > 0.14 || Math.abs(left) > 0.7 || Math.abs(right) > 0.7) return invalid('ground-encoder-jump')
-        wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (right - left) / (dt * groundModel.trackM)
+        wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * groundModel.trackM)
         position = [position[0] + (left + right) / 2 * Math.cos(yaw), position[1] + (left + right) / 2 * Math.sin(yaw), 0]
         // GNSS bounds drift; encoder increments are not treated as slip-free truth.
         position = position.map((n, i) => 0.8 * n + 0.2 * p.positionM[i]!) as [number, number, number]

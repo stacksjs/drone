@@ -19,10 +19,11 @@ export function createGroundPlant(options: { friction?: number } = {}): VehicleP
       const m = groundModel
       const lateralForce = clip(-m.lateralStiffnessNsM * lateral, mu * m.massKg * 9.80665)
       const longitudinalLimit = Math.sqrt(Math.max(0, (mu * m.massKg * 9.80665 / 2) ** 2 - (lateralForce / 2) ** 2))
-      const fl = clip(m.contactStiffnessNsM * (left * m.radiusM - (speed - rate * m.trackM / 2)), longitudinalLimit)
-      const fr = clip(m.contactStiffnessNsM * (right * m.radiusM - (speed + rate * m.trackM / 2)), longitudinalLimit)
+      // FRD body: the left wheel sits at -track/2, so a clockwise (positive NED) yaw rate speeds its contact patch.
+      const fl = clip(m.contactStiffnessNsM * (left * m.radiusM - (speed + rate * m.trackM / 2)), longitudinalLimit)
+      const fr = clip(m.contactStiffnessNsM * (right * m.radiusM - (speed - rate * m.trackM / 2)), longitudinalLimit)
       const acceleration = (fl + fr - m.rollingDragNsM * speed) / m.massKg
-      const angularAcceleration = ((fr - fl) * m.trackM / 2 - m.yawDragNms * rate) / m.yawInertiaKgM2
+      const angularAcceleration = ((fl - fr) * m.trackM / 2 - m.yawDragNms * rate) / m.yawInertiaKgM2
       left += (command[0]! * m.motorTorqueNm - fl * m.radiusM - m.wheelDragNms * left) / m.wheelInertiaKgM2 * dt
       right += (command[1]! * m.motorTorqueNm - fr * m.radiusM - m.wheelDragNms * right) / m.wheelInertiaKgM2 * dt
       // Normally engaged mechanical brake removes wheel momentum, never drives reverse.

@@ -105,7 +105,8 @@ test('coverage strips cover the declared rectangle at measured-swath spacing wit
 test('differential wheel forces yaw clockwise in NED and low grip limits chassis acceleration', () => {
   const normal = createGroundPlant(), ice = createGroundPlant({ friction: 0.015 })
   for (let i = 0; i < 250; i++) {
-    normal.step([-0.25, 0.25, 0, 0], 0.004, { windMps: [0, 0, 0], currentMps: [0, 0, 0] })
+    // Forward-right-down body: the left wheel is at -track/2, so driving it faster turns right.
+    normal.step([0.25, -0.25, 0, 0], 0.004, { windMps: [0, 0, 0], currentMps: [0, 0, 0] })
     ice.step([1, 1, 0, 0], 0.004, { windMps: [0, 0, 0], currentMps: [0, 0, 0] })
   }
   expect(normal.snapshot().angularRateRadS[2]).toBeGreaterThan(0.1)
@@ -190,10 +191,10 @@ test('material tray is consumed once and command position is checked before ackn
 
 test('differential moment uses measured track and yaw inertia in the first force-producing step', () => {
   const plant = createGroundPlant(), environment = { windMps: [0, 0, 0] as [number, number, number], currentMps: [0, 0, 0] as [number, number, number] }
-  plant.step([-0.1, 0.1, 0, 0], 0.004, environment)
-  const second = plant.step([-0.1, 0.1, 0, 0], 0.004, environment)
+  plant.step([0.1, -0.1, 0, 0], 0.004, environment)
+  const second = plant.step([0.1, -0.1, 0, 0], 0.004, environment)
   // First wheel speed +/-0.015rad/s gives +/-0.36N contact forces on step2.
-  // Moment=(.36-(-.36))*.3=.216Nm; deltaYawRate=.216/3*.004=.000288rad/s.
+  // Moment=(left .36-right(-.36))*.3=.216Nm; deltaYawRate=.216/3*.004=.000288rad/s.
   expect(second.angularRateRadS[2]).toBeCloseTo(0.000288, 12)
 })
 

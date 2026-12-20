@@ -88,7 +88,7 @@ export function createGroundSession(scenario: GroundScenario = 'nominal'): Vehic
         const desiredYawRate = distance < 0.12 ? 0 : clip(error * 1.5, 0.8)
         const drive = clip(1.3 * (targetSpeed - o.speedMps) + 0.12 * targetSpeed, 0.65)
         const turn = clip(0.7 * (desiredYawRate - o.yawRateRadS), 0.5)
-        return output(c, [clip(drive - turn, 1), clip(drive + turn, 1), mowerEnabled ? 1 : 0, distance < 0.12 ? 1 : 0], false, 'ground-estimator-wheel-control')
+        return output(c, [clip(drive + turn, 1), clip(drive - turn, 1), mowerEnabled ? 1 : 0, distance < 0.12 ? 1 : 0], false, 'ground-estimator-wheel-control')
       } }
     },
     renderMeasurement(state, atMs, reference) {
