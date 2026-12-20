@@ -21,7 +21,7 @@ NOAA describes sonar depth as a measured acoustic round trip and ties water-leve
 Three opt-in scenarios run the hull with a sea model and a declared bed:
 
 ```sh
-./buddy surface:simulate --scenario waves --survey /tmp/modeled-harbour-waves.json --skip-tilted-pings
+./buddy surface:simulate --scenario waves --survey /tmp/modeled-harbour-waves.json --skip-tilted-pings --heave-sigma 0.02
 ./buddy surface:simulate --scenario beam-sea
 ./buddy surface:simulate --scenario shoal
 ```
@@ -67,8 +67,13 @@ Findings from the runs:
 - **Survey export:** the default survey reduction refuses the whole export when any ping exceeds
   the tilt envelope, as a calm survey should. `--skip-tilted-pings` (`tiltedPings: 'skip'`) drops
   and counts them instead.
-- **Heave error:** heave is not compensated. In `short-chop-v1` it shows up as up to 0.075 m of
-  depth error against the declared bed, compared with none in calm water.
+- **Heave error:** by default heave is not compensated. In `short-chop-v1` it shows up as up to
+  0.075 m of depth error against the declared bed (0.037 m RMS), compared with none in calm water.
+- **Heave compensation:** `--heave-sigma <m>` (`heave: { source: 'estimated-position', sigmaM }`) adds
+  the estimated down position at capture to each depth and that sigma to its vertical uncertainty.
+  Each sounding records it. In the chop this brings the error down to 0.008 m (0.003 m RMS).
+  - The simulated GNSS fixture is close to ideal, so this shows the correction, not real heave
+    sensing. A physical survey needs a measured heave source and its own uncertainty.
 - **Sampling limit:** in an earlier, heavier draft of the chop (0.06 m at 2.6 s plus 0.03 m at
   1.9 s), the sample came back uncertain. The sampler's 0.25 m/s capture limit applies to 3D speed,
   and heave rate alone reached 0.29 m/s. That is the conservative outcome, so the policy is kept
