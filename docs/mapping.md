@@ -702,9 +702,37 @@ north-west, indexing that visit's image evidence starting at 1. Zero
 means no source. The PNG shows these gaps as transparent. No blending,
 inpainting or colour adjustment occurs.
 
-Exit 0 means full raster coverage, 2 preserves a partial raster, and 1
-means invalid evidence, failed checks, a visit with no usable samples or
-a write failure. The manifest is published last.
+Exit 0 means full raster coverage with distinct source samples within
+each scouting cell. Exit 2 preserves the map for review when pixels are
+missing or reused within a cell. Exit 1 means invalid evidence, failed
+checks, a visit with no usable samples or a write failure. The manifest
+is published last.
+
+#### Check for repeated pixels before comparing visits
+
+After choosing the winning photos, registration checks each cell separately.
+Two points in one cell that read the same row and column of the same
+capture supply only one sample. The preview and trace retain the observed
+colours. In the scouting history the first occurrence stays valid and each
+repeat has validity zero. This leaves the cell unknown for that visit.
+Too few comparable cells can withhold the entire loss screen. The blind
+worksheet still includes every location without revealing predictions.
+
+When present, `reusedPixelCells` counts affected cells across visits.
+A cell affected on three visits counts three times. The map manifest
+lists zero-based row-major `reusedCells` per affected visit. A trace in
+one of those cells includes `point.reusedSourcePixel`. Check these even
+when `unknownPixels` is zero, since that counts missing photo coverage.
+Older bundles with reused samples will fail exact replay. Register the
+original inputs into a new directory and keep the old evidence separate.
+
+The [unchanged stripe fixture](../tests/fixtures/agriculture/unchanged-stripes)
+reproduces an apparent five-to-six cell crossing despite exact landmark
+alignment. Registration finds 48, 44 and 44 affected cells on the three
+visits. The screen withholds all 64 cells and emits no alert. Distinct
+pixels can still change colour with sampling position. This check does
+not establish adequate resolution or a real crop change. Track remaining
+field and sampling work in [#130](https://github.com/stacksjs/drone/issues/130).
 
 #### Compare the same landmarks across visits
 

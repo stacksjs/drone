@@ -35,11 +35,37 @@ interface FrameEvidence {
 interface Selection { visitId: string, column: number, row: number }
 interface PixelSource { frame: FrameEvidence, x: number, y: number, bytes: Uint8Array }
 
+// Only the winning photo contributes. Do not count a projected pixel twice
+// within a scouting cell, even when the two grid points are in different rows.
+function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Array, pixels: Buffer) {
+  const n = plan.samplesPerSide, width = plan.width * n
+  const seen = new Set<number>(), cells: number[] = []
+  for (let cell = 0; cell < plan.width * plan.height; cell++) {
+    const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
+    seen.clear()
+    let reused = false
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = start + y * width + x
+      if (!sources[i]) continue
+      // Each position is a flattened image coordinate. The image index is
+      // bounded by 64, so this composite key is an exact JS integer.
+      const key = sources[i]! * 2 ** 32 + positions[i]!
+      if (seen.has(key)) {
+        pixels[4 * i + 3] = 0
+        reused = true
+      }
+      seen.add(key)
+    }
+    if (reused) cells.push(cell)
+  }
+  return cells
+}
+
 async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
   let winner: PixelSource | null = null
-  let trace: { winner: PixelSource | null, png: Uint8Array, views: number } | undefined
+  let trace: { winner: PixelSource | null, png: Uint8Array, views: number, reused: boolean } | undefined
   if (selection) {
     id(selection.visitId)
     int(selection.column, 0, width - 1)
@@ -83,6 +109,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     const evidence: FrameEvidence[] = []
     const pixels = Buffer.alloc(width * height * 4), sources = Buffer.alloc(width * height), counts = Buffer.alloc(width * height)
     const margin = new Float64Array(width * height).fill(-1)
+    const positions = new Uint32Array(width * height)
     for (const item of v.images) {
       const image = record(item, 'captureId triggerId capturedAtMs registration')
       const captureId = id(image.captureId), triggerId = id(image.triggerId)
@@ -108,6 +135,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
         if (point.margin <= margin[i]!) continue
         margin[i] = point.margin
         sources[i] = evidence.length
+        positions[i] = point.y * size.width + point.x
         if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: point.x, y: point.y, bytes }
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
@@ -120,19 +148,28 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     for (let i = 0; i < sources.length; i++) preview.data[i * 4 + 3] = sources[i] ? 255 : 0
     entries.push({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
     const png = await encode(preview, 'png')
-    if (target >= 0) trace = { winner, png, views: counts[target]! }
+    // Keep the observed map and original photo available for inspection.
+    // The scouting history uses validity bits to withhold unsupported cells.
+    const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
+    if (target >= 0) {
+      const n = plan.samplesPerSide
+      const cell = Math.floor(target / (width * n)) * plan.width + Math.floor(target % width / n)
+      trace = { winner, png, views: counts[target]!, reused: reusedCells.includes(cell) }
+    }
     entries.push({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
     const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)
     const captureId = 'map-' + visitId.slice(0, 48) + '-' + sequence
     const sha256 = pestHash(JSON.stringify([plan.routeSha256, sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, toleranceMm, pestHash(pixels)]))
     visits.push({ sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, errorMm: toleranceMm, sha256, data: pixels.toString('base64') })
-    results.push({ visitId, registrationId, evidence, unknown, overlap })
+    results.push({ visitId, registrationId, evidence, unknown, overlap, ...(reusedCells.length ? { reusedCells } : {}) })
   }
   const history = JSON.stringify({ routeSha256: plan.routeSha256, visits }) + '\n'
   if (Buffer.byteLength(history) > pestLimit) invalid()
   entries.push({ path: 'history.json', contents: history })
   const files = entries.map(e => ({ path: e.path, bytes: typeof e.contents === 'string' ? Buffer.byteLength(e.contents) : e.contents.length, sha256: pestHash(e.contents) }))
+  const reusedPixelCells = results.reduce((sum, r) => sum + (r.reusedCells?.length ?? 0), 0)
   const summary = {
+    ...(reusedPixelCells ? { reusedPixelCells } : {}),
     profile: input.profile, source: plan.source, crs: plan.crs, width, height, pitchMm: pitch, images: frames.size, visits: results.length,
     unknownPixels: results.reduce((sum, r) => sum + r.unknown, 0), physicalAccuracyVerified: false, terrainReconstructed: false,
   }
@@ -187,6 +224,7 @@ export async function traceRgbPixel(directory: string, digest: string, visitId: 
   const { winner, png, views } = trace
   const sample = 'cell-' + (Math.floor(row / n) * plan.width + Math.floor(column / n))
   const point = {
+    ...(trace.reused ? { reusedSourcePixel: true } : {}),
     visitId, column, row, sample, views,
     eastM: (plan.westMm + (column + 0.5) * receipt.pitchMm) / 1000,
     northM: (plan.northMm - (row + 0.5) * receipt.pitchMm) / 1000,

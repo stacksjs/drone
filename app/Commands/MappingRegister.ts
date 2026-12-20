@@ -9,7 +9,7 @@ export default defineCommand({
     try {
       const result = await registerRgbCampaign(route, campaign, directory)
       await printAsync(JSON.stringify(result))
-      process.exitCode = result.unknownPixels ? 2 : 0
+      process.exitCode = result.unknownPixels || result.reusedPixelCells ? 2 : 0
     }
     catch {
       process.exitCode = 1

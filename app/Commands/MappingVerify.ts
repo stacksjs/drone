@@ -10,7 +10,7 @@ export default defineCommand({
     try {
       const { receipt, checkpoints } = await verifyRgbCampaign(maps, manifestSha256)
       await printAsync(JSON.stringify(options.checkpoints ? { ...receipt, checkpoints } : receipt))
-      process.exitCode = receipt.unknownPixels ? 2 : 0
+      process.exitCode = receipt.unknownPixels || receipt.reusedPixelCells ? 2 : 0
     }
     catch {
       process.exitCode = 1

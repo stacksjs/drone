@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { analyzePests, pestRoute } from '../../resources/functions/drone/agriculture/pests'
+import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { landmarkReach } from '../../resources/functions/drone/mapping/landmark-reach'
 import { registerRgbCampaign, verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { campaignCheckpoints, measurePlanarOffsets, registerPlane } from '../../resources/functions/drone/mapping/registration'
@@ -464,3 +465,49 @@ test('a full photo map can still have unsupported cells across baseline and neig
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('unchanged stripes cannot trigger a growing patch from repeated samples of the same source pixel', async () => {
+  const root = temp(), maps = join(root, 'maps'), scout = join(root, 'scout')
+  const stripes = 'tests/fixtures/agriculture/unchanged-stripes'
+  try {
+    const result = await registerRgbCampaign(join(stripes, 'route.json'), join(stripes, 'campaign.json'), maps)
+    const screen = await scoutRegisteredMaps(maps, result.manifestSha256, 3000, scout)
+    expect(screen.currentAlerts).toBe(0)
+    expect(screen.status).toBe('partial')
+    expect(screen.registration.unknownPixels).toBe(0)
+    expect(screen.registration.reusedPixelCells).toBe(136)
+    expect(screen.alignment?.passed).toBe(true)
+    expect(screen.unknownCells).toBe(64)
+    expect(read(join(scout, 'survey.csv')).match(/,unknown\n/g)).toHaveLength(64)
+    expect(read(join(scout, 'blind/checks.csv')).match(/,unchecked\n/g)).toHaveLength(64)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a discarded coarse view cannot invalidate the distinct winning pixels in an overlap', async () => {
+  const root = temp(), maps = join(root, 'maps')
+  const stripes = 'tests/fixtures/agriculture/unchanged-stripes'
+  try {
+    const input = JSON.parse(read(join(stripes, 'campaign.json')))
+    const visit = input.visits[0]
+    input.visits = [visit]
+    copyFileSync(join(stripes, 'source-0.png'), join(root, 'source-0.png'))
+    const path = join(root, 'fine.png')
+    copyFileSync(join(dir, 'frame-0-0.png'), path)
+    const captureId = 'fine', triggerId = 'fine-trigger', capturedAtMs = 1000
+    const registration = structuredClone(visit.images[0].registration)
+    for (const p of [...registration.control, ...registration.checks]) {
+      p.x = 60 + (p.eastMm - 500000600) / 25
+      p.y = 60 + (4099999400 - p.northMm) / 25
+    }
+    visit.triggers.push({ captureId, triggerId, capturedAtMs, imageSha256: digest(readFileSync(path)) })
+    visit.images.push({ captureId, triggerId, capturedAtMs, registration })
+    const file = join(root, 'campaign.json')
+    writeFileSync(file, JSON.stringify(input))
+    const receipt = await registerRgbCampaign(join(stripes, 'route.json'), file, maps)
+    expect(receipt.reusedPixelCells).toBeUndefined()
+    expect(receipt.unknownPixels).toBe(0)
+    expect(readFileSync(join(maps, 'v-0.sources')).every(v => v === 2)).toBe(true)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
