@@ -22,13 +22,13 @@ export const liftControlGains = Object.freeze({
   attitude: 8,
   controlPeriodS: 0.02,
 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean } }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean }
 /** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation; no vehicle IO. */
 export function createSimulatedLiftController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
   if (options.headingAlignment !== 'initial-simulation-north') throw new TypeError('An explicit simulation heading alignment is required')
   const horizontalSpeedLimitMps = options.horizontalSpeedLimitMps ?? 3
   if (!Number.isFinite(horizontalSpeedLimitMps) || horizontalSpeedLimitMps <= 0 || horizontalSpeedLimitMps > 3) throw new RangeError('Invalid simulated horizontal speed limit')
-  const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl
+  const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl, thrustTracking = profile.thrustTracking === true
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
   if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2'].includes(attitudeControl) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
   const velocityPid = [0, 1, 2].map(() => createBoundedPid({ ...liftControlGains.velocity }))
@@ -105,6 +105,18 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       const desiredWrench = { thrustN: model.massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
       for (let i = 0; i < 3; i++) ratePid[i]!.track(allocation.achieved.torqueNm[i]! - torque[i]!, dt)
+      if (thrustTracking && desiredWrench.thrustN > 1e-9) {
+        // Collective anti-windup. The velocity integrators bleed only integral that pushes into the
+        // thrust shortfall, and never past zero, so motor spool-up cannot drive them the other way.
+        const ratio = allocation.achieved.thrustN / desiredWrench.thrustN
+        const achieved = [acceleration[0] * ratio, acceleration[1] * ratio, model.gravityMps2 - vertical * ratio]
+        for (let i = 0; i < 3; i++) {
+          const residual = achieved[i]! - acceleration[i]!, integral = velocityPid[i]!.state().integral
+          const step = liftControlGains.velocity.trackingGain * residual * dt
+          if (step * integral >= 0 || Math.abs(residual) < 1e-12) continue
+          velocityPid[i]!.track(Math.sign(residual) * Math.min(Math.abs(step), Math.abs(integral)) / (liftControlGains.velocity.trackingGain * dt), dt)
+        }
+      }
       previous = allocation.motorsN
       return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: 'simulation-feedback', physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
     },

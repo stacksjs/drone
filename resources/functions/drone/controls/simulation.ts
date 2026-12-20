@@ -11,6 +11,7 @@ import { createEstimator } from '../estimation/estimator'
 import { quaternionEuler } from '../estimation/frames'
 import { createRigidBody, rotateBodyToNed } from './physics'
 import { createPhysicsSensorFeed } from './sensors'
+import type { MultirotorAllocationProfile } from './controller'
 import { createSimulatedMultirotorController } from './controller'
 import { multirotorModel } from './model'
 import { quadXWrench } from './allocation'
@@ -29,8 +30,11 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
     const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: 'initialization-only' })
-    const rateGainScale = cargo ? undefined : (options as MultirotorSimulationOptions).rateGainScale
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }) })
+    const declared = cargo ? {} : options as MultirotorSimulationOptions
+    const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad
+    if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
+    const yawAt = (at: number) => targetYawRad !== undefined && at >= 2000 ? targetYawRad : 0
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
@@ -50,13 +54,13 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
         sensors = feed.advanceTo(nowMs)
         estimate = estimator.update(sensors)
       }
-      const decision = authority && authority.alive(nowMs) ? authority.observe(nowMs, estimate, state, { positionM: targetAt(nowMs), yawRad: 0 }) : undefined
+      const decision = authority && authority.alive(nowMs) ? authority.observe(nowMs, estimate, state, { positionM: targetAt(nowMs), yawRad: yawAt(nowMs) }) : undefined
       if (authority && decision?.state !== 'autonomous' && authority.alive(nowMs)) command = [0, 0, 0, 0]
       if (nowMs >= 600 && nowMs % 20 === 0 && (!authority || authority.alive(nowMs))) {
         const observation = sensors.sensors.find(s => s.kind === 'imu')?.observation
         const imu = observation?.value as ImuMeasurement | undefined
         if (cargo) cargoRateCapturedAtMs = observation?.estimatedCaptureMs ?? null
-        output = controller.step({ kind: 'simulation', enabled: !authority || decision?.state === 'autonomous', nowMs, estimate, angularRateRadS: imu?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: observation?.estimatedCaptureMs ?? -Infinity, target: { ...(decision?.target ?? { positionM: targetAt(nowMs), yawRad: 0 }), issuedAtMs: nowMs } })
+        output = controller.step({ kind: 'simulation', enabled: !authority || decision?.state === 'autonomous', nowMs, estimate, angularRateRadS: imu?.angularRateRadS ?? [0, 0, 0], rateCapturedAtMs: observation?.estimatedCaptureMs ?? -Infinity, target: { ...(decision?.target ?? { positionM: targetAt(nowMs), yawRad: yawAt(nowMs) }), issuedAtMs: nowMs } })
         if (cargo && authority) cargoBeforeSequence = authority.snapshot(nowMs).board.sequence
         command = authority ? authority.apply(output, nowMs) : output.motorsN
         if (!output.inhibited) active = true
@@ -109,7 +113,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -137,6 +141,10 @@ interface MultirotorSimulationOptions {
   cargoLoadCase?: CargoLoadCase
   /** Declared rate PID gain scale for margin sweeps, 0.25..10. Omitted means the recorded tuning. */
   rateGainScale?: number
+  /** Declared allocation profile. Omitted means the recorded per-motor clipping. */
+  allocation?: MultirotorAllocationProfile
+  /** Declared target yaw from 2 s, within pi. Omitted means north throughout, as recorded. */
+  targetYawRad?: number
 }
 
 /** Only an actual own data member opts into the fixed cargo fixture. */
