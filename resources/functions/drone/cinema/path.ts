@@ -1,0 +1,158 @@
+import type { SensorVector } from '../sensors/types'
+import type { JerkLimitedMove } from '../controls/trajectory'
+import { planJerkLimitedMove } from '../controls/trajectory'
+
+/**
+ * Planned camera paths with a point-of-interest gimbal, as pure geometry for simulation evidence.
+ *
+ * A dolly is a straight LOCAL_NED segment. An orbit is a horizontal arc about a centre at fixed
+ * down. Either is traversed by a rest-to-rest jerk-limited move along its arc length, and the gimbal
+ * points the camera at the POI from the planned position: yaw from north, pitch positive up.
+ * Curvature adds lateral acceleration and jerk, and the POI geometry sets gimbal rates, so the plan
+ * samples every millisecond and lowers the along-path limits until each declared limit holds. It is
+ * not connected to the cinema runtime, a controller, a gimbal or a vehicle.
+ */
+export const cameraPathModel = Object.freeze({
+  version: 'camera-path-v1',
+  sampleIntervalS: 0.001,
+  maximumAttempts: 40,
+  reduction: 0.9,
+  maximumDurationS: 600,
+})
+
+export type CameraPathShape =
+  | { kind: 'dolly', fromM: SensorVector, toM: SensorVector }
+  | { kind: 'orbit', centerM: SensorVector, radiusM: number, startRad: number, sweepRad: number }
+
+export interface CameraPathLimits {
+  speedMps: number
+  accelerationMps2: number
+  jerkMps3: number
+  gimbalRateRadS: number
+  gimbalAccelerationRadS2: number
+  /** Closest allowed range from camera to POI. */
+  minimumRangeM: number
+}
+
+export interface CameraPathSample {
+  tS: number
+  positionM: SensorVector
+  velocityMps: SensorVector
+  accelerationMps2: SensorVector
+  jerkMps3: SensorVector
+  gimbal: { yawRad: number, pitchRad: number, yawRateRadS: number, pitchRateRadS: number }
+}
+
+export interface CameraPathPeaks {
+  speedMps: number
+  accelerationMps2: number
+  jerkMps3: number
+  gimbalRateRadS: number
+  gimbalAccelerationRadS2: number
+  minimumRangeM: number
+}
+
+export type CameraPathPlan =
+  | { feasible: true, version: 'camera-path-v1', lengthM: number, durationS: number, attempts: number, alongPath: JerkLimitedMove, peaks: CameraPathPeaks, sample(tS: number): CameraPathSample }
+  | { feasible: false, version: 'camera-path-v1', reason: 'poi-too-close' | 'limits-not-met', attempts: number, peaks: CameraPathPeaks | null }
+
+const vector = (v: unknown, limit = 1e4): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= limit)
+const positive = (n: unknown, limit = 1e4): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= limit
+
+/** Position, unit tangent, curvature vector and length for an arc-length parameter. */
+function geometry(shape: CameraPathShape) {
+  if (shape.kind === 'dolly') {
+    const d = shape.toM.map((n, i) => n - shape.fromM[i]!) as SensorVector, length = Math.hypot(...d)
+    const tangent = d.map(n => n / length) as SensorVector
+    return { length, at: (s: number) => ({ p: shape.fromM.map((n, i) => n + tangent[i]! * s) as SensorVector, t: tangent, k: [0, 0, 0] as SensorVector }) }
+  }
+  const { centerM: c, radiusM: r, startRad, sweepRad } = shape, direction = Math.sign(sweepRad)
+  return {
+    length: Math.abs(sweepRad) * r,
+    at: (s: number) => {
+      const angle = startRad + direction * s / r, cos = Math.cos(angle), sin = Math.sin(angle)
+      return { p: [c[0] + r * cos, c[1] + r * sin, c[2]] as SensorVector, t: [-direction * sin, direction * cos, 0] as SensorVector, k: [-cos / r, -sin / r, 0] as SensorVector }
+    },
+  }
+}
+
+function pointing(position: SensorVector, poi: SensorVector) {
+  const d = poi.map((n, i) => n - position[i]!) as SensorVector
+  return { yaw: Math.atan2(d[1], d[0]), pitch: Math.atan2(-d[2], Math.hypot(d[0], d[1])), range: Math.hypot(...d) }
+}
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+
+export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limits: CameraPathLimits): CameraPathPlan {
+  const valid = shape && (shape.kind === 'dolly'
+    ? vector(shape.fromM) && vector(shape.toM) && Math.hypot(...shape.toM.map((n, i) => n - shape.fromM[i]!)) > 1e-3
+    : shape.kind === 'orbit' && vector(shape.centerM) && positive(shape.radiusM, 1e3) && Number.isFinite(shape.startRad) && Number.isFinite(shape.sweepRad) && Math.abs(shape.sweepRad) > 1e-3 && Math.abs(shape.sweepRad) <= 4 * Math.PI)
+  if (!valid || !vector(poiM) || !limits || !positive(limits.speedMps, 100) || !positive(limits.accelerationMps2, 100) || !positive(limits.jerkMps3, 1e3)
+    || !positive(limits.gimbalRateRadS, 20) || !positive(limits.gimbalAccelerationRadS2, 200) || !positive(limits.minimumRangeM, 1e3)) {
+    throw new RangeError('Invalid camera path')
+  }
+  const path = geometry(shape), h = cameraPathModel.sampleIntervalS
+  const at = (move: JerkLimitedMove, tS: number) => {
+    const m = move.sample(tS), g = path.at(m.position)
+    // Chain rule on an arc-length curve: a = s'' T + s'^2 k, j = s''' T + 3 s' s'' k + s'^3 k'.
+    // For a circle k' = -|k|^2 T s', and a line has k = 0.
+    const curvature2 = g.k.reduce((sum, n) => sum + n * n, 0)
+    const velocity = g.t.map(n => n * m.velocity) as SensorVector
+    const acceleration = g.t.map((n, i) => n * m.acceleration + g.k[i]! * m.velocity ** 2) as SensorVector
+    const jerk = g.t.map((n, i) => n * (m.jerk - curvature2 * m.velocity ** 3) + 3 * g.k[i]! * m.velocity * m.acceleration) as SensorVector
+    return { p: g.p, velocity, acceleration, jerk }
+  }
+  const evaluate = (move: JerkLimitedMove): CameraPathPeaks => {
+    const peaks: CameraPathPeaks = { speedMps: 0, accelerationMps2: 0, jerkMps3: 0, gimbalRateRadS: 0, gimbalAccelerationRadS2: 0, minimumRangeM: Infinity }
+    const steps = Math.ceil(move.durationS / h)
+    let previous: { yaw: number, pitch: number } | null = null, previousRate: [number, number] | null = null
+    for (let k = 0; k <= steps; k++) {
+      const s = at(move, Math.min(k * h, move.durationS)), look = pointing(s.p, poiM)
+      peaks.speedMps = Math.max(peaks.speedMps, Math.hypot(...s.velocity))
+      peaks.accelerationMps2 = Math.max(peaks.accelerationMps2, Math.hypot(...s.acceleration))
+      peaks.jerkMps3 = Math.max(peaks.jerkMps3, Math.hypot(...s.jerk))
+      peaks.minimumRangeM = Math.min(peaks.minimumRangeM, look.range)
+      if (previous) {
+        const rate: [number, number] = [wrap(look.yaw - previous.yaw) / h, (look.pitch - previous.pitch) / h]
+        peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(rate[0]), Math.abs(rate[1]))
+        if (previousRate) peaks.gimbalAccelerationRadS2 = Math.max(peaks.gimbalAccelerationRadS2, Math.abs(rate[0] - previousRate[0]) / h, Math.abs(rate[1] - previousRate[1]) / h)
+        previousRate = rate
+      }
+      previous = look
+    }
+    return peaks
+  }
+  const within = (p: CameraPathPeaks) => p.speedMps <= limits.speedMps * (1 + 1e-9) && p.accelerationMps2 <= limits.accelerationMps2 * (1 + 1e-9) && p.jerkMps3 <= limits.jerkMps3 * (1 + 1e-9)
+    && p.gimbalRateRadS <= limits.gimbalRateRadS && p.gimbalAccelerationRadS2 <= limits.gimbalAccelerationRadS2
+  let alongPath = { speed: limits.speedMps, acceleration: limits.accelerationMps2, jerk: limits.jerkMps3 }
+  let peaks: CameraPathPeaks | null = null
+  for (let attempt = 1; attempt <= cameraPathModel.maximumAttempts; attempt++) {
+    const move = planJerkLimitedMove(path.length, alongPath)
+    if (move.durationS > cameraPathModel.maximumDurationS) return { feasible: false, version: 'camera-path-v1', reason: 'limits-not-met', attempts: attempt, peaks }
+    peaks = evaluate(move)
+    if (peaks.minimumRangeM < limits.minimumRangeM) return { feasible: false, version: 'camera-path-v1', reason: 'poi-too-close', attempts: attempt, peaks }
+    if (within(peaks)) {
+      return {
+        feasible: true,
+        version: 'camera-path-v1',
+        lengthM: path.length,
+        durationS: move.durationS,
+        attempts: attempt,
+        alongPath: move,
+        peaks,
+        sample(tS: number): CameraPathSample {
+          const s = at(move, tS), look = pointing(s.p, poiM)
+          // Analytic gimbal rates from the line-of-sight derivative.
+          const d = poiM.map((n, i) => n - s.p[i]!), horizontal2 = d[0]! ** 2 + d[1]! ** 2, range2 = horizontal2 + d[2]! ** 2
+          const dd = s.velocity.map(n => -n)
+          const yawRate = (d[0]! * dd[1]! - d[1]! * dd[0]!) / horizontal2
+          const horizontal = Math.sqrt(horizontal2)
+          const pitchRate = (-dd[2]! * horizontal + d[2]! * (d[0]! * dd[0]! + d[1]! * dd[1]!) / horizontal) / range2
+          return { tS, positionM: s.p, velocityMps: s.velocity, accelerationMps2: s.acceleration, jerkMps3: s.jerk, gimbal: { yawRad: look.yaw, pitchRad: look.pitch, yawRateRadS: yawRate, pitchRateRadS: pitchRate } }
+        },
+      }
+    }
+    alongPath = { speed: alongPath.speed * cameraPathModel.reduction, acceleration: alongPath.acceleration * cameraPathModel.reduction, jerk: alongPath.jerk * cameraPathModel.reduction }
+  }
+  return { feasible: false, version: 'camera-path-v1', reason: 'limits-not-met', attempts: cameraPathModel.maximumAttempts, peaks }
+}
