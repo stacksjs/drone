@@ -48,7 +48,8 @@ from the basic bench subtotal and the existing aircraft estimate.
 
 ## Recommended base: Holybro X500 v2 development kit
 
-Choose the **Pixhawk 6C + M10 GPS** bundle when available.
+Shortlist the **Pixhawk 6C + M10 GPS** bundle. Hold the aircraft purchase until
+the supplier identifies the installed parts and [resolves the power question](#verify-the-x500-power-path).
 If the direct kit is sold out, [compare the available X500 parts](#assemble-one-x500-from-available-parts)
 before paying a dealer premium.
 The [manufacturer listing](https://holybro.com/products/px4-development-kit-x500-v2) showed **$609**
@@ -472,7 +473,34 @@ The Mavic 3M bands are optical. The irrigation trial's radiometric temperature h
 sensor and ground-reference requirement. See [grower trial acceptance](open-farming.md#first-grower-trials)
 before pricing a fleet for all tasks.
 
+## Verify the X500 power path
+
+Before ordering a kit or separate parts, ask for written evidence covering the
+exact battery connection, power module, leads, distribution board and ESCs.
+Track the response and measured evidence in [#126](https://github.com/stacksjs/drone/issues/126).
+
+The [X500 ARF](https://holybro.com/products/x500-v2-kits) lists 1045 props.
+Its [motor chart](https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632)
+uses T1045II at 16 V. Four motors at the same static test point would draw
+4 × 7.92 A = **31.68 A** at 70% and 4 × 16.37 A = **65.48 A** at 100%,
+excluding accessories. Confirm the prop revision and actual load duration.
+These percentages describe bench tests. They establish neither an in-flight
+overload nor a safe throttle or payload limit.
+
+| Candidate | What still needs checking |
+| --- | --- |
+| [PM02 V3](https://holybro.com/products/pm02-v3-12s-power-module) | The board is rated for 60 A continuous. Holybro rates the supplied XT60 and wire at 30 A continuous and 60 A for under 60 seconds. |
+| [PM06 V2](https://holybro.com/products/micro-power-module-pm06-v2) or [PM07](https://holybro.com/products/pixhawk-4-power-module-pm07) | Both carry the same lead limits and integrate distribution. A higher board rating alone leaves the question open. |
+| [PM08-CAN](https://holybro.com/products/dronecan-pm08-power-module-14s-200a) | The XT90 version differs from the ARF's XT60 input. Verify the complete electrical path, mounting, mass and DroneCAN support before pricing a redesign. |
+
+Require qualified measurements of current, duration and temperature against
+the limits of every installed component before accepting a loaded mission.
+
 ## Assemble one X500 from available parts
+
+Apply the [power check](#verify-the-x500-power-path) to every option below.
+For the GPS, confirm 12040 with its safety switch and buzzer. The ten-pin
+12086 M10 V2 [omits both features](https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview).
 
 On December 19, 2026 the $609 direct kit was unavailable in either band.
 The following individual variants showed available in the sellers' product
@@ -514,6 +542,14 @@ The two plastic parts options differ by only $26. Compare the extra
 [international delivery costs](https://holybro.com/policies/shipping-policy)
 before splitting that order. No active [Black Friday offer](https://newbeedrone.com/pages/black-friday-sale)
 was confirmed for these variants.
+
+On December 20, 2026 the [revised 6C Mini A with PM02 V3](https://holybro.com/products/pixhawk-6c-mini?variant=44511517343933)
+(11088 + 15010) listed for $197.99. Substituting it for the aluminum set
+in the first row gives **$680.96 core, $1,234.35 first and $1,404.35 repeat**.
+The PM06 option adds $2 and retains the lead limits above. Treat the Mini
+as a custom assembly. Verify [the revised ports](https://docs.holybro.com/autopilot/pixhawk-6c-mini/pixhawk-6c-mini-ports),
+mount, cable reach, sensor recognition and independent receiver behavior.
+Just $30 of extra parts or 75 minutes at $24 per hour erases the saving.
 
 Run the [four-farm forecast](open-farming.md#can-four-farms-share-one-mapping-aircraft)
 with these repeat costs from the repository root.
