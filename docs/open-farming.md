@@ -96,6 +96,10 @@ It retains the complete owned `AgriculturePlan` and these explicit flags:
 }
 ```
 
+The returned `plan.survey.routeModel` is `vertical` for new plans. It records
+[how takeoff and return count toward the reserve](mapping.md#single-flight-energy-and-reserve).
+The request stays unchanged. Older recordings have no route tag.
+
 Area, GSD, photo count, distance, time and energy are estimates conditioned on the supplied
 declarations. The preview contains no captured imagery, observed coverage, NDVI layer, disease
 diagnosis, actual expenditure or completed mission. Declared calibration epochs and timing

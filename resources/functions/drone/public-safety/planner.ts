@@ -1,4 +1,4 @@
-import type { DistanceModel } from '../missions/plan'
+import type { SurveyModel } from '../mapping/planner'
 import type { PublicSafetyConfig, PublicSafetyPlan } from './types'
 import type { SurveyPoint } from '../mapping/types'
 import { createSurveyPlan } from '../mapping/planner'
@@ -85,7 +85,7 @@ export function publicSafetySessionId(config: Pick<PublicSafetyConfig, 'id' | 'r
 }
 
 /** One explicitly selected incident sector executes through the owned survey mission engine. */
-export function planPublicSafetyMission(input: unknown, model: DistanceModel = 'scaled'): PublicSafetyPlan {
+export function planPublicSafetyMission(input: unknown, model: SurveyModel = 'scaled'): PublicSafetyPlan {
   bounded(input)
   fields(input, ['version', 'id', 'revision', 'visitId', 'purpose', 'policyId', 'purposeAuthority', 'retention', 'survey', 'operatingBoundary', 'noObserveZones', 'sectors', 'sectorId'])
   const c = input as unknown as PublicSafetyConfig

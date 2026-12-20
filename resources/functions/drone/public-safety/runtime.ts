@@ -1,4 +1,4 @@
-import type { DistanceModel } from '../missions/plan'
+import type { SurveyModel } from '../mapping/planner'
 import type { MissionSimulationContext } from '../missions/simulation'
 import type { PublicSafetyPlan } from './types'
 import type { PublicSafetyEpoch, PublicSafetyEvent, PublicSafetyRun, PublicSafetyScenario, PublicSafetyUpdate } from './runtime-types'
@@ -31,7 +31,7 @@ function publicSafetyEpochDecision(plan: PublicSafetyPlan, input: Omit<PublicSaf
 }
 
 /** Run the actual owned loop. Events are emitted during virtual execution, never presented as a real transport feed. */
-export function simulatePublicSafety(options: { config?: unknown, scenario?: PublicSafetyScenario, seconds?: number, onEvent?: (event: PublicSafetyEvent) => void } = {}, model: DistanceModel = 'scaled'): PublicSafetyRun {
+export function simulatePublicSafety(options: { config?: unknown, scenario?: PublicSafetyScenario, seconds?: number, onEvent?: (event: PublicSafetyEvent) => void } = {}, model: SurveyModel = 'scaled'): PublicSafetyRun {
   const scenario = options.scenario ?? 'nominal', seconds = options.seconds ?? 100
   if (!publicSafetyScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120 || (options.onEvent !== undefined && typeof options.onEvent !== 'function')) throw new RangeError('Invalid public-safety scenario, duration or event consumer')
   const plan = planPublicSafetyMission(options.config === undefined ? examplePublicSafetyConfig() : options.config, model)

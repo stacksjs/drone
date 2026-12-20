@@ -5,7 +5,7 @@ import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
 import { validateSurveyDataset } from '../mapping/quality'
 import { compileSurveyMission } from '../mapping/runtime'
-import { distanceModels } from '../missions/plan'
+import { routeModels } from '../mapping/planner'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createAgriculturePlan } from './planner'
 import { calibrateAgricultureImage } from './radiometry'
@@ -119,7 +119,7 @@ export function validateAgricultureRun(input: unknown): AgricultureRun {
   fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'physicalCalibrationVerified', 'visitId', 'scenario', 'plan', 'survey', 'captures', 'status', 'reason'])
   const source = input as AgricultureRun
   if (source.version !== 1 || source.evidence !== 'owned-agriculture-physics-simulation' || source.physicalFlightEnabled !== false || source.physicalCalibrationVerified !== false || !identifier(source.visitId) || !['nominal', 'irradiance-loss', 'band-skew', 'saturation', 'camera-loss', 'wrong-ack', 'position-loss', 'rc-override', 'abort'].includes(source.scenario) || !text(source.reason) || !['completed', 'aborted', 'blocked', 'incomplete'].includes(source.status) || !record(source.plan) || !Array.isArray(source.captures) || source.captures.length > agricultureEvidenceLimits.captures || !record(source.survey) || !Array.isArray(source.survey.captures) || source.survey.captures.length !== source.captures.length || !Array.isArray(source.survey.trace?.rows) || source.survey.trace.rows.length > agricultureEvidenceLimits.traceRows) fail('unsupported run or resource bound')
-  const matches = distanceModels.map(model => ({ model, plan: createAgriculturePlan(source.plan.config, model) }))
+  const matches = routeModels(source.plan.survey).map(model => ({ model, plan: createAgriculturePlan(source.plan.config, model) }))
     .filter(({ model, plan }) => same(plan, source.plan) && same(source.survey.plan, plan.survey) && same(source.survey.mission, compileSurveyMission(plan.survey, model)))
   const plan = matches[0]?.plan
   if (!plan || source.status !== source.survey.status || plan.config.radiometry.evidence !== 'synthetic') fail('plan, status or synthetic radiometry mismatch')

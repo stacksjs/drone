@@ -1,11 +1,24 @@
 import type { SurveyTiming } from './stations'
-import { partitionSurvey, SurveyDirectionError, surveyStorage } from './sorties'
+import { partitionSurvey, surveyFlightSeconds, SurveyDirectionError, surveyStorage } from './sorties'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyConfig, SurveyLane, SurveyPlan, SurveyPoint } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { geodeticToEcef } from '../estimation/frames'
+
+// Untagged v1 plans budgeted diagonal transfers. Preserve both historical
+// arithmetic profiles only when rechecking the complete archived plan.
+export type SurveyModel = DistanceModel | 'legacy-scaled'
+export function routeModels(plan: SurveyPlan): readonly SurveyModel[] {
+  if (!plan || typeof plan !== 'object') return []
+  return Object.hasOwn(plan, 'routeModel') ? ['scaled'] : ['legacy-scaled', 'direct']
+}
+export function routeDistance(model: SurveyModel): DistanceModel {
+  if (model === 'legacy-scaled' || model === 'scaled') return 'scaled'
+  if (model === 'direct') return model
+  throw new TypeError('Unknown survey model')
+}
 
 function fail(reason: string): never { throw new RangeError(`Invalid survey: ${reason}`) }
 function record(value: unknown, fields: string[], label: string): asserts value is Record<string, unknown> {
@@ -55,8 +68,8 @@ function ringsTouch(a: SurveyPoint[], b: SurveyPoint[]): boolean {
 }
 
 /** Strict, bounded transect planning. AOI exclusions are imaging masks, not no-fly regions. */
-export function createSurveyPlan(input: unknown, model: DistanceModel = 'scaled'): SurveyPlan {
-  const plan = surveyGeometry(input, model, 'recording')
+export function createSurveyPlan(input: unknown, model: SurveyModel = 'scaled'): SurveyPlan {
+  const plan = surveyGeometry(input, routeDistance(model), 'recording', undefined, model === 'scaled')
   const { requiredWh, config: c } = plan
   if (requiredWh > c.power.availableWh * (1 - c.power.reservePercent / 100)) fail('endurance reserve exceeded')
   return plan
@@ -100,7 +113,7 @@ export function campaignDirection(degrees: number): SurveyPoint {
   }
 }
 
-function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown): SurveyPlan {
+function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown, vertical = false): SurveyPlan {
   record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
@@ -186,10 +199,15 @@ function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recor
     }
   }
   if (!lanes.length) throw new SurveyDirectionError('Invalid survey: empty clipped survey')
-  let distanceM = 0, previous: SensorVector = [0, 0, 0]
+  // The owned mission takes off and returns at the first lane's down
+  // coordinate, including on slopes. The rally point is above home.
+  const rallyDown = vertical ? lanes[0]!.fromM[2] : 0
+  const rally: SensorVector = [0, 0, rallyDown]
+  let distanceM = Math.abs(rallyDown), previous = rally
   for (const lane of lanes) { distanceM += missionDistance(lane.fromM.map((n, d) => n - previous[d]!), model) + lane.lengthM; previous = lane.toM }
-  distanceM += missionDistance(previous, model)
-  const estimatedSeconds = distanceM / c.speedMps + 16 + lanes.length * 4
+  distanceM += missionDistance([previous[0], previous[1], previous[2] - rallyDown], model)
+  distanceM += Math.abs(rallyDown)
+  const estimatedSeconds = surveyFlightSeconds(distanceM / c.speedMps, lanes.length, vertical ? c.minTriggerIntervalMs : 0)
   const requiredWh = estimatedSeconds * c.power.hoverW / 3600
-  return { version: 1, config: structuredClone(c), areaM2: area(c.boundary) - c.holes.reduce((sum, h) => sum + area(h), 0), lanes, footprintM: { along: width, across: width }, gsdM, captureSpacingM, triggerIntervalMs, estimatedPhotos: lanes.reduce((sum, lane) => sum + Math.ceil(lane.lengthM / captureSpacingM) + 1, 0), distanceM, estimatedSeconds, requiredWh, assumptions: ['Collection only; no reconstruction or measured survey accuracy.', 'Nadir planned pose with initial simulation north; absolute heading is not observed.', 'Conservative central footprint square, certified lens derivative and declared terrain plane.', 'AOI holes exclude imaging transects; connectors may cross holes and footprints may extend outside the AOI.', 'Endurance estimate includes launch, return, transit and settling; wind and physical battery performance are unverified.'] }
+  return { version: 1, ...(vertical && { routeModel: 'vertical' as const }), config: structuredClone(c), areaM2: area(c.boundary) - c.holes.reduce((sum, h) => sum + area(h), 0), lanes, footprintM: { along: width, across: width }, gsdM, captureSpacingM, triggerIntervalMs, estimatedPhotos: lanes.reduce((sum, lane) => sum + Math.ceil(lane.lengthM / captureSpacingM) + 1, 0), distanceM, estimatedSeconds, requiredWh, assumptions: ['Collection only; no reconstruction or measured survey accuracy.', 'Nadir planned pose with initial simulation north; absolute heading is not observed.', 'Conservative central footprint square, certified lens derivative and declared terrain plane.', 'AOI holes exclude imaging transects; connectors may cross holes and footprints may extend outside the AOI.', 'Endurance estimate includes launch, return, transit and settling; wind and physical battery performance are unverified.'] }
 }

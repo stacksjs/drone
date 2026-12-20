@@ -12,6 +12,13 @@ test('v1 farm replay requires one exact distance calculation across plan and eve
   const run = simulateAgriculture({ config: request.config, ...request.simulation })
   const { trace, path } = run.survey
   const digest = () => createHash('sha256').update(JSON.stringify(trace.rows.map(row => row.result.targetM))).digest('hex')
+  expect(run.plan.survey.routeModel).toBe('vertical')
+  expect(run.plan.survey.distanceM).toBeCloseTo(14.328999756, 8)
+  expect(validateAgricultureRun(run).status).toBe('completed')
+  delete run.plan.survey.routeModel
+  expect(() => validateAgricultureRun(run)).toThrow()
+  run.plan = createAgriculturePlan(request.config, 'legacy-scaled')
+  run.survey.plan = run.plan.survey
   expect(run.plan.survey.distanceM).toBe(12.912960225491052)
   expect(digest()).toBe('10169f89ded659d25bc456f9c0685a949d2d705267fedf244f7341e2f3c0aa08')
   expect(validateAgricultureRun(run).status).toBe('completed')

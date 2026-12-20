@@ -76,7 +76,8 @@ function farmingFullPlan(text: string, result: FarmingResult, hole: boolean): vo
   expect(Object.keys(result.plan).sort()).toEqual(['version', 'config', 'survey', 'assumptions'].sort())
   expect(result.plan.version).toBe(1); expect<unknown>(result.plan.config).toEqual(input.config)
   const s = result.plan.survey
-  expect(Object.keys(s).sort()).toEqual(['version', 'config', 'areaM2', 'lanes', 'footprintM', 'gsdM', 'captureSpacingM', 'triggerIntervalMs', 'estimatedPhotos', 'distanceM', 'estimatedSeconds', 'requiredWh', 'assumptions'].sort())
+  expect(Object.keys(s).sort()).toEqual(['version', 'routeModel', 'config', 'areaM2', 'lanes', 'footprintM', 'gsdM', 'captureSpacingM', 'triggerIntervalMs', 'estimatedPhotos', 'distanceM', 'estimatedSeconds', 'requiredWh', 'assumptions'].sort())
+  expect(s.routeModel).toBe('vertical')
   expect(s.version).toBe(1); expect<unknown>(s.config).toEqual(farmingSurvey(input))
   expect(s.assumptions).toEqual(farmingSurveyAssumptions)
   expect(result.plan.assumptions).toEqual([...farmingSurveyAssumptions,
@@ -107,7 +108,7 @@ function farmingFullPlan(text: string, result: FarmingResult, hole: boolean): vo
     }
     farmingClose(actual.lengthM, expected[2], 64)
   }
-  const width = 219 * Math.SQRT2 / 370, distance = 9.28 + 2 * Math.sqrt(3.2996)
+  const width = 219 * Math.SQRT2 / 370, distance = 9.28 + 2 * (1.5 + Math.hypot(.8, .64))
   const seconds = distance / .4 + 36 + (hole ? 4 : 0)
   farmingClose(s.areaM2, hole ? 2.52 : 2.56, 64)
   expect(Object.keys(s.footprintM).sort()).toEqual(['along', 'across'].sort())

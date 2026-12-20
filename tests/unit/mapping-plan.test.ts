@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
+import { simulateMission } from '../../resources/functions/drone/missions/simulation'
+import { validatedSurveyMission } from '../../resources/functions/drone/mapping/mission-budget'
+import { compileSurveyMission } from '../../resources/functions/drone/mapping/runtime'
+import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { projectSurveyFootprint, intersectSurveyRay } from '../../resources/functions/drone/mapping/geometry'
 import { nedToGeodetic, geodeticToNed } from '../../resources/functions/drone/estimation/frames'
@@ -147,4 +150,41 @@ test('the offset consumes calibrated depth, GSD and trigger margins and cannot h
   centered.altitudeAglM = left.altitudeAglM = 4.55
   expect(createSurveyPlan(centered).lanes.length).toBeGreaterThan(0)
   expect(() => createSurveyPlan(left)).toThrow(/terrain outside calibrated depth/)
+})
+
+test('single-flight reserve includes both vertical legs before the pack is admitted', () => {
+  const c = exampleSurveyConfig()
+  const plan = createSurveyPlan(c)
+  expect(plan.requiredWh).toBe(createSurveyCampaign(c).flights[0]!.requiredWh)
+  c.power.availableWh = 6.7
+  expect(createSurveyPlan(c, 'legacy-scaled').requiredWh).toBeLessThan(4.69)
+  expect(() => createSurveyPlan(c)).toThrow('reserve')
+  const campaign = createSurveyCampaign(c)
+  expect(campaign.flights.map(f => [f.firstLane, f.lastLane])).toEqual([['lane-1', 'lane-3'], ['lane-4', 'lane-5']])
+  for (const flight of campaign.flights) {
+    expect(flight.ownedSimulator.blockers).toEqual([])
+    const lanes = campaign.lanes.slice(campaign.lanes.findIndex(l => l.id === flight.firstLane),
+      campaign.lanes.findIndex(l => l.id === flight.lastLane) + 1)
+    const mission = validatedSurveyMission({ ...plan, config: campaign.config, lanes }, 'scaled')
+    const run = simulateMission({ plan: mission, seconds: 120 })
+    expect(run.mission.state).toBe('completed')
+    expect(run.trace.rows.at(-1)!.observation.batteryPercent).toBeGreaterThan(c.power.reservePercent)
+  }
+})
+
+test('on a slope the energy estimate follows the compiled takeoff, return and landing', () => {
+  const c = exampleSurveyConfig()
+  c.terrain.gradient = [0.04, -0.03]
+  const plan = createSurveyPlan(c)
+  const mission = compileSurveyMission(plan)
+  const points = [[0, 0, 0], ...mission.tasks.map(task => {
+    if (task.kind === 'return') return mission.rallyM
+    if ('positionM' in task) return task.positionM
+    throw new Error('Unexpected survey task')
+  })]
+  let distance = 0
+  for (let i = 1; i < points.length; i++)
+    distance += Math.hypot(...points[i]!.map((value, j) => value - points[i - 1]![j]!))
+  expect(plan.distanceM).toBeCloseTo(distance, 12)
+  expect(plan.estimatedSeconds).toBeCloseTo(distance / c.speedMps + 16 + 4 * plan.lanes.length, 12)
 })

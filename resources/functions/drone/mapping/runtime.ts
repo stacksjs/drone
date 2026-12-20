@@ -1,6 +1,8 @@
 import { exposureModel } from './exposure'
 import { surveyCaptureLimit } from './capture-limits'
-import type { DistanceModel, MissionPlan } from '../missions/plan'
+import type { SurveyModel } from './planner'
+import { createSurveyPlan, routeDistance } from './planner'
+import type { MissionPlan } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyCapture, SurveyPlan, SurveyPose, SurveyRun } from './types'
 import type { SurveyCamera } from './camera'
@@ -10,7 +12,6 @@ import { validatedSurveyMission } from './mission-budget'
 import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
 import { predictVehicleMeasurementPose } from '../vehicles/measurements'
-import { createSurveyPlan } from './planner'
 import { projectSurveyFootprint } from './geometry'
 import { exampleSurveyConfig } from './fixtures'
 import { createSurveyCamera, surveyTriggerDue } from './camera'
@@ -45,14 +46,14 @@ function synchronousHook<T>(value: T): T {
 }
 
 /** Compile only what the existing owned quad mission can execute within its retained bounds. */
-export function compileSurveyMission(input: SurveyPlan, model: DistanceModel = 'scaled'): MissionPlan {
+export function compileSurveyMission(input: SurveyPlan, model: SurveyModel = 'scaled'): MissionPlan {
   const plan = createSurveyPlan(input.config, model)
   if (JSON.stringify(plan) !== JSON.stringify(input)) throw new TypeError('Survey plan differs from validated configuration')
-  return validatedSurveyMission(plan, model)
+  return validatedSurveyMission(plan, routeDistance(model))
 }
 
 /** Owned raw sensor, estimator, mission and quad physics collection. Camera truth never supplies a geotag. */
-export function simulateSurvey(options: SurveySimulationOptions = {}, model: DistanceModel = 'scaled'): SurveyRun {
+export function simulateSurvey(options: SurveySimulationOptions = {}, model: SurveyModel = 'scaled'): SurveyRun {
   const scenario = options.scenario ?? 'nominal', seconds = options.seconds ?? 100
   const sensorLossAfterMs = options.sensorLossAfterMs === undefined ? 7000 : options.sensorLossAfterMs
   if (!Number.isSafeInteger(sensorLossAfterMs) || sensorLossAfterMs < 600 || sensorLossAfterMs > 120000 || sensorLossAfterMs % 20 !== 0) throw new RangeError('Invalid survey sensor loss onset (600..120000 ms on a 20 ms epoch)')
@@ -132,7 +133,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Dis
     },
   }
   try {
-    const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, model)
+    const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, routeDistance(model))
     if (pending) reason ??= 'uncertain-pending-capture'
     const status = run.mission.state === 'completed' && !reason ? 'completed' : run.mission.state === 'blocked' ? 'blocked' : run.mission.state === 'aborted' ? 'aborted' : 'incomplete'
     const format = readoutUs === undefined ? { version: 1 as const } : { version: 2 as const, readoutUs }

@@ -17,6 +17,27 @@ The standalone CLI exposes the same commands outside the checkout. `--seconds` b
 and fails if the expected terminal outcome was not reached. The default mission completes in about
 55 virtual seconds; crosshatch takes about 95. These are simulator results, not measured endurance.
 
+### Single-flight energy and reserve
+
+Single-flight plans report `routeModel: "vertical"`. Follow the compiled
+mission from local ground to the first lane's down coordinate above home,
+then from that point through the lanes and back to the same rally point
+before descending. On sloping terrain the rally height follows the first
+lane. The estimate includes 16 seconds of fixed allowance and the larger
+of four seconds or the minimum trigger interval per lane. The mission
+compiler separately checks worst-case task deadlines and reserve.
+
+For the default five lanes this gives 14.329 m, 71.82 seconds and 4.788 Wh
+at 240 W. A nominal 6.7 Wh pack with a 30% reserve leaves 4.69 Wh and
+fails the single-flight check. Use `--sorties` to assess complete lanes
+across multiple packs. A campaign models each takeoff above its local home
+at the requested height above terrain. Review its simulator blockers separately.
+
+Older untagged recordings used diagonal connectors from ground and back.
+Replay checks their original plan and arithmetic against the recorded
+trace. Replan from the configuration before comparing a historical run
+with a new pack.
+
 ## Plan from a field boundary
 
 On **Mapping**, under **Plan a field survey**, select the

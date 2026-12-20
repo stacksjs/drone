@@ -26,6 +26,7 @@ export interface SurveyConfig {
 }
 export interface SurveyLane { id: string, fromM: SensorVector, toM: SensorVector, lengthM: number, headingDeg: number }
 export interface SurveyPlan {
+  routeModel?: 'vertical'
   version: 1
   config: SurveyConfig
   areaM2: number

@@ -1,5 +1,5 @@
 import type { PublicSafetyRun } from './runtime-types'
-import { distanceModels } from '../missions/plan'
+import { routeModels } from '../mapping/planner'
 import { planPublicSafetyMission } from './planner'
 import { simulatePublicSafety } from './runtime'
 
@@ -76,7 +76,7 @@ export function replayPublicSafetyRecording(input: unknown): { run: PublicSafety
   // v1 records predate portable distance arithmetic. The same calculation
   // must reproduce the entire plan, sensor stream, camera bytes and decisions.
   const plan = publicSafetyRecordingData(source.plan)
-  for (const model of distanceModels) {
+  for (const model of routeModels(source.plan.survey)) {
     if (publicSafetyRecordingData(planPublicSafetyMission(source.plan.config, model)) !== plan) continue
     const replayed = simulatePublicSafety({ config: source.plan.config, scenario: source.scenario, seconds: source.seconds }, model)
     // Keep the exact bytes that passed full replay comparison. Callers can
