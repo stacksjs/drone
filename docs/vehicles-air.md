@@ -22,10 +22,32 @@ settled about 0.035 rad nose-low in any sustained turn. A paused loiter then spi
 reached the ground 23 s into a pause, where the mission blocked on estimator loss. With the
 feedforward, a 60 s pause holds within 3.5 m of the pause height.
 
-The paused orbit is still a drifting loop that reaches up to about 150 m from its loiter centre,
-not a 45 m circle. The roll loop reaches only about 0.05 rad/s, because its aileron gain ignores
-roll damping. After a long pause the mission's moving target also restarts from the hold point, so
-the remaining waypoint time can run out. Both are tracked as follow-up work.
+Three more corrections apply whenever the aircraft is airborne:
+
+1. **Aileron:** it cancels the aerodynamic roll damping of its target rate. Without that the roll
+   loop reached only about 0.05 rad/s.
+2. **Elevator:** it cancels the pitch damping of its target rate in the same way.
+3. **Rudder:** it coordinates the turn, supplying the yaw moment the turn rate meets as damping and
+   feeding sideslip back with the sign that removes it. The plain `-0.6 beta - 0.08 r` damper, now
+   used only on the ground, let a turn settle with about 0.1 rad of sideslip, costing a quarter of
+   the turn rate.
+
+An orbit also banks `atan(v^2 / (g r))` for its radius before heading correction.
+
+- **Paused loiter:** it used to drift up to 150 m from its centre; it now flies a 45 m circle within
+  3 m.
+- **Resume:** before these corrections, every resumed survey timed out circling its waypoint. Pauses
+  of 1 to 20 s in the survey, and of 5 to 15 s early in the landing task, now resume and land with
+  both energy controls.
+- **Recorded runs:** every retained fixed-wing trace changed. The documented numbers below were
+  measured again and moved by at most 0.5 m/s.
+
+**Approach re-entry.** A landing resumed from a loiter can be far off final. Until it is within
+15 m of the centreline, tracking along it and more than 70 m out, the aircraft holds its height
+(at least 8 m), flies out to a point 250 m before the touchdown goal on its own side and turns back
+to intercept. The land task's 60 s limit keeps running through that pattern, so a pause late in the
+landing task can still time out, and a 60 s pause in any phase uses up the declared endurance before
+landing.
 
 Landing captures a runway heading, follows a 5.5% along-track descent with vertical-rate feedforward, reduces speed to 10.5 m/s, then closes throttle and brakes after fresh contact. The modeled intercept aims 0.25 m below the contact plane to guarantee a finite crossing instead of asymptotic altitude holding. Overshooting the touchdown goal retains runway heading instead of commanding a turnback. Mission completion additionally requires estimator arrival and qualified contact/stopped evidence in the common runtime. The land goal is 650 m north of startup, so the nominal route has room for departure and approach without an impossible zero-radius turn. A paused airborne mission requests a bounded 45 m orbit. A paused airframe still on the runway closes throttle and holds brakes. Physical and crosswind approach acceptance still require measured aircraft and runway evidence.
 
@@ -34,8 +56,8 @@ Landing captures a runway heading, follows a 5.5% along-track descent with verti
 `createAirProfile(scenario, { energyControl: 'tecs-v1' })`, or `./buddy air:simulate --energy-control
 tecs-v1`, replaces the recorded airborne throttle and pitch laws with a total energy controller in
 `resources/functions/drone/vehicles/air/tecs.ts`. The recorded `bounded-energy-v1` feedback stays the
-default, and every retained fixed-wing result is unchanged. Runway, landing rollout, attitude, surface
-allocation and envelope checks are shared by both.
+default. Runway, landing rollout, attitude, surface allocation and envelope checks are shared by
+both.
 
 - **Throttle** closes the specific total energy rate, gravity times climb rate plus airspeed times its
   rate. Only propulsion changes total energy. A feedforward maps the demand between idle sink
@@ -51,8 +73,8 @@ allocation and envelope checks are shared by both.
 
 | Retained mission | Survey airspeed | Survey climb | Completes |
 | --- | --- | --- | --- |
-| Recorded feedback, still air | 14.25 to 18.16 m/s | 9.9 m | 51.8 s |
-| TECS, still air | 12.90 to 13.39 m/s | 8.8 m | 58.3 s |
+| Recorded feedback, still air | 14.34 to 18.22 m/s | 10.0 m | 51.6 s |
+| TECS, still air | 12.89 to 13.38 m/s | 8.8 m | 58.4 s |
 | TECS, 2 m/s crosswind | 12.89 to 13.38 m/s | 8.8 m | 59.1 s |
 
 The recorded feedback never slows to its 13 m/s target during the survey. TECS climbs the same leg
@@ -60,10 +82,10 @@ within 0.4 m/s of it, which is the decoupling the structure exists for.
 
 A 6 m/s tailwind ramped in over 8 s during the survey shows the underspeed protection:
 
-- TECS keeps airspeed at or above 10.4 m/s and lands.
+- TECS keeps airspeed at or above 10.49 m/s and lands.
 - The recorded feedback lost its estimate and blocked in the same shear.
 - At 8 m/s of shear, both controllers time out the mission. Only the recorded feedback fell to
-  6.25 m/s.
+  5.78 m/s.
 
 A sudden 4 m/s tailwind step still drops airspeed below the minimum before either controller can act,
 because the model applies wind instantly. These are declared constants on a fictional airframe. There
@@ -72,8 +94,8 @@ is no identified drag polar or propulsion map, and nothing here is flight eviden
 ## Thermal soaring
 
 `createAirProfile(scenario, { thermals, soaring: airSoaringConfig })` adds stationary Gaussian
-thermals to the plant and lets a paused loiter soar them. Without the options nothing changes:
-nominal, crosswind and fault runs are byte-identical.
+thermals to the plant and lets a paused loiter soar them. Without thermals, soaring changes
+nothing: nominal, crosswind and fault runs are byte-identical to runs without the option.
 
 - **Thermal model:** an updraft of `core * exp(-(r / radius)^2)` at every height. No drift, lean,
   pulsing or surrounding sink.
@@ -89,16 +111,8 @@ nominal, crosswind and fault runs are byte-identical.
 - **Exit:** at the 70 m ceiling, 5 m below the pause height, or once a full circle averages under
   0.1 m/s after 12 s. The powered loiter then takes over.
 
-Circling needed three corrections that apply only in this mode:
-
-1. **Bank:** up to 0.6 rad, against 0.5 rad elsewhere.
-2. **Aileron and elevator:** they also cancel the aerodynamic roll and pitch damping of their
-   target rates.
-3. **Rudder:** it coordinates the turn instead of the ordinary law's `-0.6 beta - 0.08 r`. That
-   law settles a turn with about 0.1 rad of sideslip, whose side force cost a quarter of the turn
-   rate and kept the circle wider than the thermal.
-
-[Issue #131](https://github.com/stacksjs/drone/issues/131) tracks applying these to the ordinary loiter.
+Circling uses the coordinated turn described under **Turns**, with up to 0.6 rad of bank against
+0.5 rad elsewhere.
 
 The trainer's best sink in a 0.57 rad bank is about 1.45 m/s, so only a thermal whose lift on a
 24 m circle beats that can be climbed. Over a 60 s pause, with one 40 m radius thermal on the
@@ -106,17 +120,18 @@ powered loiter's path (`bun tests/fixtures/air/soaring.ts`):
 
 | Thermal | Powered loiter | Soaring |
 | --- | --- | --- |
-| None | 7.9 m, 1.37 Wh | identical |
-| 1.2 m/s core | 7.6 m, 1.25 Wh | 5.8 m, 1.19 Wh |
-| 2.5 m/s core | 7.2 m, 1.13 Wh | 18.9 m, 0.53 Wh |
-| 2.5 m/s, 28 m off the path | 7.3 m, 1.15 Wh | 18.0 m, 0.52 Wh |
-| 2.5 m/s, earlier on the loop | 8.5 m, 1.13 Wh | 21.6 m, 0.27 Wh |
-| 3 m/s, 27 m off the path | 7.4 m, 1.21 Wh | 7.0 m, 1.20 Wh |
-| 3.5 m/s core | 7.2 m, 1.06 Wh | 40.5 m, 0.51 Wh |
+| None | 9.8 m, 1.17 Wh | identical |
+| 1.2 m/s core | 11.3 m, 0.93 Wh | 6.1 m, 0.81 Wh |
+| 2.5 m/s core | 13.9 m, 0.63 Wh | 29.3 m, 0.13 Wh |
+| 2.5 m/s, 28 m off the path | 10.9 m, 0.89 Wh | 8.8 m, 0.62 Wh |
+| 2.5 m/s, elsewhere on the loop | 14.4 m, 0.81 Wh | 15.8 m, 0.24 Wh |
+| 3 m/s, 27 m off the path | 17.5 m, 0.56 Wh | 44.7 m, 0.14 Wh |
+| 3.5 m/s core | 17.5 m, 0.48 Wh | 68.2 m, 0.13 Wh |
 
 Each run starts at 10.1 m, and the table gives the height at the end of the pause and the
-propulsion energy. In the 3 m/s case the loop only grazes the thermal's edge: soaring enters weak
-lift, can't find the core within 12 s and falls back. Weak lift costs height down to the floor but
+propulsion energy. The powered loiter's height hold banks some of the lift it flies through too.
+When the 2.5 m/s thermal sits 28 m off the path, the loop only grazes its edge: soaring enters weak
+lift, cannot find the core within 12 s, and falls back lower than the powered loiter on less energy. Weak lift costs height down to the floor but
 never below it. These are a declared polar and a synthetic thermal, not a measured glider or
 atmosphere.
 
