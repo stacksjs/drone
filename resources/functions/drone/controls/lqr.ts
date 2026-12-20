@@ -33,7 +33,7 @@ export function lqrDesignModel(axis: ControlAxis, periodS: number = liftControlG
  * Steady-state gain of the discrete Riccati recursion for a single input. Iterates
  * P = Q + A'PA - A'PB (R + B'PB)^-1 B'PA to a relative change below 1e-12.
  */
-export function discreteLqrGain(a: readonly number[], b: readonly number[], q: readonly number[], r: number): { gain: number[], iterations: number } {
+export function discreteLqrGain(a: readonly number[], b: readonly number[], q: readonly number[], r: number): { gain: number[], cost: number[], iterations: number } {
   const n = b.length
   if (a.length !== n * n || q.length !== n || !(r > 0) || ![...a, ...b, ...q].every(Number.isFinite) || q.some(v => v < 0)) throw new RangeError('Invalid LQR problem')
   let p = Array.from({ length: n * n }, (_, i) => i % (n + 1) === 0 ? q[i / (n + 1)]! : 0)
@@ -53,7 +53,7 @@ export function discreteLqrGain(a: readonly number[], b: readonly number[], q: r
     })
     const change = Math.max(...next.map((v, k) => Math.abs(v - p[k]!))) / Math.max(1e-300, Math.max(...next.map(Math.abs)))
     p = next
-    if (change < 1e-12) return { gain, iterations: iteration }
+    if (change < 1e-12) return { gain, cost: p, iterations: iteration }
   }
   throw new RangeError('LQR Riccati recursion did not converge')
 }
