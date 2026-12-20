@@ -98,8 +98,11 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         desiredHeading = Math.atan2(ty, tx) + Math.PI / 2 + Math.atan2(Math.hypot(tx, ty) - soaring!.orbitRadiusM, 15)
       }
       const headingBank = wrap(desiredHeading - groundCourse) * 1.2
+      // An orbit (a paused loiter, a loiter task or a thermal) banks atan(v^2 / (g r)) for its radius,
+      // plus heading correction.
+      const orbitRadiusM = thermal ? soaring!.orbitRadiusM : (paused || c.mission.taskKind === 'loiter') && !contact ? 45 : null
       const bankLimit = thermal ? soaring!.bankLimitRad : 0.5
-      const bankTarget = contact ? 0 : clamp(thermal ? Math.atan(speed ** 2 / (airModel.gravityMps2 * soaring!.orbitRadiusM)) + headingBank : headingBank, -bankLimit, bankLimit)
+      const bankTarget = contact ? 0 : clamp(orbitRadiusM !== null ? Math.atan(speed ** 2 / (airModel.gravityMps2 * orbitRadiusM)) + headingBank : headingBank, -bankLimit, bankLimit)
       const targetSpeed = thermal ? soaring!.speedMps : landing ? 10.5 : airModel.cruiseMps
       let desiredDown = goal[2]!
       if (landing) desiredDown = 0.25 - Math.min(20, approachRemaining * 0.055)
@@ -134,20 +137,20 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       // Without it the attitude loop settles nose-low in every sustained turn and the aircraft spirals down.
       const turnPitchRate = contact ? 0 : airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.sin(roll!) * Math.cos(pitch!)
       const rollRateTarget = clamp((bankTarget - roll!) * 2, -0.5, 0.5), pitchRateTarget = clamp((pitchTarget - pitch!) * 2 + turnPitchRate, -0.35, 0.35)
-      // While circling in a thermal, the aileron also cancels the aerodynamic roll damping of the
-      // target rate (0.3 p b / 2V against 0.12 per radian of aileron), so the bank is reached in time.
-      const rollDamping = thermal ? 0.3 * rollRateTarget * airModel.spanM / (2 * Math.max(1, speed)) / 0.12 : 0
+      // Airborne, the aileron also cancels the aerodynamic roll damping of the target rate (0.3 p b / 2V
+      // against 0.12 per radian of aileron). Without it the roll loop reached only about 0.05 rad/s.
+      const rollDamping = !contact ? 0.3 * rollRateTarget * airModel.spanM / (2 * Math.max(1, speed)) / 0.12 : 0
       const aileron = clamp(airModel.inertiaKgM2[0] * (rollRateTarget - rates[0]!) * 4 / (pressureArea * airModel.spanM * 0.12) + rollDamping, -0.4, 0.4)
       // Likewise the elevator cancels the pitch damping of the target rate (2 q c / 2V against 0.8 per radian).
-      const pitchDamping = thermal ? 2 * pitchRateTarget * airModel.chordM / (2 * Math.max(1, speed)) / 0.8 : 0
+      const pitchDamping = !contact ? 2 * pitchRateTarget * airModel.chordM / (2 * Math.max(1, speed)) / 0.8 : 0
       const elevator = clamp(airModel.inertiaKgM2[1] * (pitchRateTarget - rates[1]!) * 4 / (pressureArea * airModel.chordM * 0.8) + 0.1875 * alpha + pitchDamping, -0.4, 0.4)
-      // While circling, the rudder coordinates the turn: it supplies the yaw moment that the turn's own
+      // Airborne, the rudder coordinates turns: it supplies the yaw moment that the turn's own
       // yaw rate meets as aerodynamic damping (0.25 r b / 2V against 0.08 per radian of rudder), and
-      // feeds sideslip back with the sign that removes it. The ordinary law below lets the turn settle
-      // with about 0.1 rad of sideslip, whose side force costs a quarter of the turn rate.
+      // feeds sideslip back with the sign that removes it. The plain damper, kept for the ground roll,
+      // let a turn settle with about 0.1 rad of sideslip, whose side force cost a quarter of the turn rate.
       const beta = values.betaRad as number
       let rudder = clamp(-beta * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
-      if (thermal) {
+      if (!contact) {
         const turnYawRate = airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.cos(roll!) * Math.cos(pitch!)
         rudder = clamp(0.25 * turnYawRate * airModel.spanM / (2 * Math.max(1, speed)) / 0.08 + beta * 0.6 - (rates[2]! - turnYawRate) * 0.08, -0.4, 0.4)
       }
