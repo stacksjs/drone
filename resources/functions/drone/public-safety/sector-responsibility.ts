@@ -13,6 +13,9 @@
  * Actors are declared identifiers in this decision model. Wiring it to authenticated incident
  * membership is separate work; nothing here authenticates people or controls vehicles.
  */
+import type { SurveyModel } from '../mapping/planner'
+import type { PublicSafetyConfig, PublicSafetyPlan } from './types'
+import { planPublicSafetyMission } from './planner'
 
 export interface SectorLedgerConfig {
   incidentId: string
@@ -165,4 +168,26 @@ export function replaySectorLedger(config: SectorLedgerConfig, events: readonly 
   const ledger = createSectorLedger(config)
   for (const e of events) { const r = ledger.apply(e); if (!r.accepted) fail(`replay rejected ${e.eventId}: ${r.reason}`) }
   return ledger
+}
+
+export type SectorLedgerView = ReturnType<ReturnType<typeof createSectorLedger>['view']>
+
+/**
+ * Whether a team may fly collection over a sector now: it must own the sector, be in contact, and
+ * no find may be under review. Collection without responsibility is refused rather than tolerated.
+ */
+export function sectorCollectionAdmission(view: SectorLedgerView, teamId: string, sectorId: string): { admitted: true } | { admitted: false, reason: string } {
+  const sector = view.sectors.find(s => s.id === sectorId)
+  if (!sector) return { admitted: false, reason: 'unknown-sector' }
+  if (view.findUnderReview) return { admitted: false, reason: 'find-under-review' }
+  if (sector.owner !== teamId) return { admitted: false, reason: 'not-owner' }
+  if (sector.status !== 'assigned') return { admitted: false, reason: sector.status }
+  return { admitted: true }
+}
+
+/** Plan the owned collection mission for a sector only once the ledger admits the team to it. */
+export function planAdmittedSectorMission(view: SectorLedgerView, teamId: string, input: PublicSafetyConfig, model?: SurveyModel): PublicSafetyPlan {
+  const admission = sectorCollectionAdmission(view, teamId, input.sectorId)
+  if (!admission.admitted) throw new RangeError(`Sector collection not admitted: ${admission.reason}`)
+  return planPublicSafetyMission(input, model)
 }
