@@ -19,6 +19,7 @@ export const inertialEkfModel = {
   /** chi-square 99.9% quantiles for the full-innovation gates. */
   gnssGate: 22.458,
   headingGate: 10.828,
+  barometerGate: 10.828,
   /** A heading source older than this no longer counts as observed heading. */
   headingMaximumAgeUs: 1_000_000,
   /** Reject a magnetometer sample whose field norm or inclination departs from the reference. */
@@ -65,6 +66,24 @@ export interface InertialHeadingSample { yawRad: number, variance: number }
  * field in NED, for example from a declared World Magnetic Model evaluation. Declination is the
  * reference field's own east angle.
  */
+/**
+ * Barometric height fusion with a declared vertical datum. A barometer reports height above a
+ * pressure reference, which differs from the ellipsoid or geoid by a weather-dependent offset. That
+ * offset is an estimated random-walk state; the datum relation itself is declared, never guessed.
+ */
+export interface InertialBarometerModel {
+  /** Datum the barometric height is referenced to after its offset. */
+  datum: 'ellipsoid' | 'geoid'
+  /** WGS84 ellipsoid height of the fixed LOCAL_NED origin. */
+  originEllipsoidHeightM: number
+  /** Geoid height above the ellipsoid at the operating area (N); required for the geoid datum. */
+  geoidSeparationM?: number
+  offsetSigmaM: number
+  /** Offset random walk, m/sqrt(s). */
+  offsetWalk: number
+  initialOffsetM?: number
+}
+export interface InertialBarometerSample { heightM: number, variance: number }
 export interface InertialMagnetometerSample { fieldBodyGauss: SensorVector, sigmaGauss: number, referenceNedGauss: SensorVector }
 
 export interface InertialEkfState {
@@ -82,14 +101,17 @@ export interface InertialEkfState {
   headingAtUs: number | null
   consecutiveHeadingRejections: number
   yawResets: number
+  /** Estimated pressure-reference offset in metres, or null without a barometer model. */
+  barometerOffsetM: number | null
 }
 
 export type InertialUpdateResult =
   | { accepted: true, nis: number, dof: number }
   | { accepted: false, reason: 'invalid-input' | 'filter-invalid' | 'innovation-gate' | 'innovation-not-positive-definite' | 'magnetic-disturbance', nis: number | null, dof: number }
 
-const n = inertialEkfModel.states
 const P = 0, V = 3, TH = 6, BG = 9, BA = 12
+/** Optional barometric offset state, appended after the 15 inertial error states. */
+const BO = 15
 
 const finite = (v: unknown, limit = 1e6): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < limit
 const vec3 = (v: unknown, limit = 1e6): v is SensorVector => Array.isArray(v) && v.length === 3 && v.every(x => finite(x, limit))
@@ -212,16 +234,24 @@ function skew(v: SensorVector): number[] {
   return [0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0]
 }
 
-function setBlock(target: number[], row: number, column: number, block: number[], scale = 1) {
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) target[(row + i) * n + column + j] = block[i * 3 + j]! * scale
+function setBlock(target: number[], size: number, row: number, column: number, block: number[], scale = 1) {
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) target[(row + i) * size + column + j] = block[i * 3 + j]! * scale
 }
 
 function validNoise(noise: InertialEkfNoise): boolean {
   return !!noise && [noise.gyroDensity, noise.accelDensity, noise.gyroBiasWalk, noise.accelBiasWalk].every(v => finite(v, 1e3) && v >= 0)
 }
 
-export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfInitial) {
+export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfInitial, options: { barometer?: InertialBarometerModel } = {}) {
   if (!validNoise(noise)) throw new TypeError('Invalid inertial EKF noise model')
+  const baro = options.barometer ? { ...options.barometer } : null
+  if (baro && (!['ellipsoid', 'geoid'].includes(baro.datum) || !finite(baro.originEllipsoidHeightM, 100000)
+    || (baro.datum === 'geoid' ? !finite(baro.geoidSeparationM, 200) : baro.geoidSeparationM !== undefined)
+    || !finite(baro.offsetSigmaM, 1e4) || baro.offsetSigmaM <= 0 || !finite(baro.offsetWalk, 100) || baro.offsetWalk < 0
+    || (baro.initialOffsetM !== undefined && !finite(baro.initialOffsetM, 1e4)))) {
+    throw new TypeError('Invalid inertial EKF barometer model')
+  }
+  const n = baro ? BO + 1 : inertialEkfModel.states
   const s = initial?.sigma
   if (!initial || !Number.isSafeInteger(initial.atUs) || initial.atUs < 0 || !vec3(initial.positionM) || !vec3(initial.velocityMps, 1e3)
     || !Array.isArray(initial.quaternionWxyz) || initial.quaternionWxyz.length !== 4 || !initial.quaternionWxyz.every(x => finite(x, 2))
@@ -237,7 +267,10 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   let ba: SensorVector = initial.accelBiasMps2 ? [...initial.accelBiasMps2] : [0, 0, 0]
   let cov = Array.from({ length: n * n }, () => 0)
   const diagonal = [s.positionM, s.positionM, s.positionM, s.velocityMps, s.velocityMps, s.velocityMps, ...s.attitudeRad, s.gyroBiasRadS, s.gyroBiasRadS, s.gyroBiasRadS, s.accelBiasMps2, s.accelBiasMps2, s.accelBiasMps2]
+  if (baro) diagonal.push(baro.offsetSigmaM)
   diagonal.forEach((sigma, i) => { cov[i * n + i] = sigma * sigma })
+  let offset = baro?.initialOffsetM ?? 0
+  const barometer = { accepted: 0, consecutiveRejections: 0, steps: 0, resets: 0 }
   let fault: string | null = null
   let predictions = 0
   let rate: SensorVector = [0, 0, 0], headingAtUs: number | null = null, headingRejections = 0, yawResets = 0
@@ -255,10 +288,11 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       bg[i]! += dx[BG + i]!
       ba[i]! += dx[BA + i]!
     }
+    if (baro) offset += dx[BO]!
     const dtheta: SensorVector = [dx[TH]!, dx[TH + 1]!, dx[TH + 2]!]
     q = normalizeQuaternion(multiplyQuaternion(q, rotationQuaternion(dtheta)))
     const g = identity(n)
-    setBlock(g, TH, TH, skew(dtheta).map((value, i) => (i % 4 === 0 ? 1 : 0) - value / 2))
+    setBlock(g, n, TH, TH, skew(dtheta).map((value, i) => (i % 4 === 0 ? 1 : 0) - value / 2))
     cov = multiply(multiply(g, cov, n, n, n), transpose(g, n, n), n, n, n)
     symmetrize(cov, n)
   }
@@ -313,11 +347,11 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     q = normalizeQuaternion(multiplyQuaternion(q, deltaQ))
     // Discrete error-state transition (Sola 2017, eq. 269), local attitude error.
     const f = identity(n)
-    setBlock(f, P, V, identity(3), dt)
-    setBlock(f, V, TH, multiply(r, skew(force), 3, 3, 3), -dt)
-    setBlock(f, V, BA, r, -dt)
-    setBlock(f, TH, TH, transpose(quaternionMatrix(deltaQ), 3, 3))
-    setBlock(f, TH, BG, identity(3), -dt)
+    setBlock(f, n, P, V, identity(3), dt)
+    setBlock(f, n, V, TH, multiply(r, skew(force), 3, 3, 3), -dt)
+    setBlock(f, n, V, BA, r, -dt)
+    setBlock(f, n, TH, TH, transpose(quaternionMatrix(deltaQ), 3, 3))
+    setBlock(f, n, TH, BG, identity(3), -dt)
     // P is symmetric, so F (F P)^T = F P F^T; both products skip the zeros of the sparse F.
     cov = multiply(f, transpose(multiply(f, cov, n, n, n), n, n), n, n, n)
     const qv = noise.accelDensity ** 2 * dt, qt = noise.gyroDensity ** 2 * dt
@@ -328,6 +362,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       cov[(BG + i) * n + BG + i]! += qbg
       cov[(BA + i) * n + BA + i]! += qba
     }
+    if (baro) cov[BO * n + BO]! += baro.offsetWalk ** 2 * dt
     symmetrize(cov, n)
     if (!cov.every(Number.isFinite)) fail('covariance-not-finite')
     atUs = sample.atUs
@@ -440,8 +475,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const rz = [Math.cos(delta), -Math.sin(delta), 0, Math.sin(delta), Math.cos(delta), 0, 0, 0, 1]
     // Local to global attitude error with the old rotation, rotate with the estimate, then back.
     const toGlobal = identity(n), fromGlobal = identity(n)
-    setBlock(toGlobal, TH, TH, multiply(rz, oldR, 3, 3, 3))
-    setBlock(fromGlobal, TH, TH, transpose(newR, 3, 3))
+    setBlock(toGlobal, n, TH, TH, multiply(rz, oldR, 3, 3, 3))
+    setBlock(fromGlobal, n, TH, TH, transpose(newR, 3, 3))
     let global = multiply(multiply(toGlobal, cov, n, n, n), transpose(toGlobal, n, n), n, n, n)
     const yawIndex = TH + 2
     for (let i = 0; i < n; i++) { global[yawIndex * n + i] = 0; global[i * n + yawIndex] = 0 }
@@ -456,8 +491,53 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     return { accepted: true as const, previousYawRad: before, deltaRad: delta }
   }
 
+  /** Height above the declared datum predicted for the current state, before the pressure offset. */
+  function datumHeight() {
+    return baro!.originEllipsoidHeightM - p[2] - (baro!.datum === 'geoid' ? baro!.geoidSeparationM! : 0)
+  }
+
+  /** Barometric height = datum height + offset. Down is positive, so height falls as down grows. */
+  function correctBarometer(sample: InertialBarometerSample): InertialUpdateResult {
+    if (!baro || !sample || !finite(sample.heightM, 100000) || !finite(sample.variance, 1e4) || sample.variance <= 0) {
+      updates.rejected++
+      return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
+    }
+    const h = Array.from({ length: n }, () => 0)
+    h[P + 2] = -1
+    h[BO] = 1
+    const result = correct(h, [sample.heightM - datumHeight() - offset], [sample.variance], inertialEkfModel.barometerGate)
+    if (result.accepted) { barometer.accepted++; barometer.consecutiveRejections = 0 }
+    else if (result.reason === 'innovation-gate') barometer.consecutiveRejections++
+    return result
+  }
+
+  /**
+   * A known reference change, for example a new pressure setting: the measured height jumps by
+   * stepM. The offset moves with it and keeps its uncertainty, so the jump is not read as motion.
+   */
+  function declareBarometerStep(stepM: number) {
+    if (!baro || fault || !finite(stepM, 1e4)) return { accepted: false as const }
+    offset += stepM
+    barometer.steps++
+    return { accepted: true as const, offsetM: offset }
+  }
+
+  /**
+   * An unknown discontinuity, for example repeated gated samples after a sensor swap. Re-anchors the
+   * offset to one sample and drops its correlation, so vertical position is not pulled by the jump.
+   */
+  function resetBarometerOffset(sample: InertialBarometerSample) {
+    if (!baro || fault || !sample || !finite(sample.heightM, 100000) || !finite(sample.variance, 1e4) || sample.variance <= 0) return { accepted: false as const }
+    offset = sample.heightM - datumHeight()
+    for (let i = 0; i < n; i++) { cov[BO * n + i] = 0; cov[i * n + BO] = 0 }
+    cov[BO * n + BO] = sample.variance + cov[(P + 2) * n + P + 2]!
+    barometer.resets++
+    barometer.consecutiveRejections = 0
+    return { accepted: true as const, offsetM: offset }
+  }
+
   function state(): InertialEkfState {
-    return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov], rateRadS: [...rate], headingAtUs, consecutiveHeadingRejections: headingRejections, yawResets }
+    return { atUs, positionM: [...p], velocityMps: [...v], quaternionWxyz: [...q], gyroBiasRadS: [...bg], accelBiasMps2: [...ba], covariance: [...cov], rateRadS: [...rate], headingAtUs, consecutiveHeadingRejections: headingRejections, yawResets, barometerOffsetM: baro ? offset : null }
   }
 
   /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
@@ -465,7 +545,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     if (!saved || !Number.isSafeInteger(saved.atUs) || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
       || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x)) || !cholesky(saved.covariance, n)
       || !vec3(saved.rateRadS, 35) || (saved.headingAtUs !== null && !Number.isSafeInteger(saved.headingAtUs))
-      || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0) {
+      || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0
+      || (baro ? !finite(saved.barometerOffsetM, 1e4) : saved.barometerOffsetM !== null)) {
       throw new TypeError('Invalid inertial EKF state')
     }
     atUs = saved.atUs
@@ -473,6 +554,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov = [...saved.covariance]
     rate = [...saved.rateRadS]; headingAtUs = saved.headingAtUs
     headingRejections = saved.consecutiveHeadingRejections; yawResets = saved.yawResets
+    if (baro) offset = saved.barometerOffsetM!
     fault = null
   }
 
@@ -503,12 +585,13 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       headingAgeUs: headingAtUs === null ? null : atUs - headingAtUs,
       consecutiveHeadingRejections: headingRejections,
       yawResets,
+      barometer: baro ? { datum: baro.datum, offsetM: offset, sigmaM: sigma(BO), ...barometer } : null,
       evidence: 'fixture-simulation' as const,
       physicalFlightEnabled: false as const,
     }
   }
 
-  return { predict, correctGnss, correctHeading, correctMagnetometer, resetYaw, state, restore, snapshot }
+  return { predict, correctGnss, correctHeading, correctMagnetometer, correctBarometer, declareBarometerStep, resetBarometerOffset, resetYaw, state, restore, snapshot }
 }
 
 export type InertialEkf = ReturnType<typeof createInertialEkf>
