@@ -310,6 +310,53 @@ generator owns its quaternion arithmetic and reads no filter internals. For seed
 was 6.03 for six terms and 7 of 6,000 honest updates were gated. Final RMS yaw error was
 0.017 rad from a 0.3 rad initial sigma.
 
+### RTK fix quality
+
+`createGnssQualityQualifier(policy?)` in `gnss-quality.ts` turns a receiver's fix report (fix kind,
+satellites, PDOP, reported accuracies, correction age and RTK baseline) into the variances the
+filter fuses. `qualifiedGnssSample` builds the EKF sample from it, or returns null.
+
+- **Floors:** reported accuracy is a lower bound, never trusted below a floor for the fix kind:
+  1 cm plus 1 ppm of baseline for RTK fixed, 0.2 m float, 0.5 m DGNSS and 2 m single. Vertical is
+  twice horizontal.
+- **Downgrades:**
+  - RTK with fewer than 8 satellites is treated as DGNSS.
+  - RTK corrections older than 10 s, or DGNSS corrections older than 30 s, mean a single fix.
+  - A fixed baseline beyond 20 km is treated as float.
+  - No fix, fewer than 6 satellites or PDOP above 4 is refused.
+- **Re-acquisition:** a fixed solution is withheld until it has held for 2 s after any other state.
+  Any break restarts the hold.
+
+```sh
+bun tests/fixtures/estimation/rtk-campaign.ts
+```
+
+The seeded campaign reuses the Monte Carlo truth and IMU with a 2 km RTK stream. The stream goes
+fixed, then has 6 s of float, 1.6 s of wrong-integer "fixed" with a constant offset, then the
+correct fix. The worst horizontal error is compared with the filter's own horizontal sigma over
+the 6.6 s after float ends:
+
+| Wrong-fix offset | Fusion | Max error | Worst error over own sigma |
+| --- | --- | --- | --- |
+| 0.06 m | receiver's reported accuracy | 0.06 m | 4.9 |
+| 0.06 m | re-acquired fix at float precision | 0.09 m | 1.4 |
+| 0.06 m | withheld (default) | 0.32 m | 1.35 |
+| 0.38 m | receiver's reported accuracy | 0.20 m | 1.6, 8 epochs gated |
+| 0.38 m | re-acquired fix at float precision | 0.20 m | 3.1, none gated |
+| 0.38 m | withheld (default) | 0.32 m | 1.35 |
+
+No single treatment wins:
+- **Small wrong fix:** it passes the EKF gate at the receiver's claimed precision, so the filter
+  becomes overconfident.
+- **Large wrong fix:** float precision widens the gate enough to let it through, although fixed
+  precision would have rejected it.
+- **Withholding:** the only treatment that stays consistent in both cases. It costs a 2 s
+  dead-reckoning gap, hence the larger absolute error, so it is the default. The `reacquisition`
+  policy selects `fixed` or `float` instead.
+
+All the numbers are simulated. Real ambiguity-resolution behaviour, wrong-fix rates and floors
+depend on the receiver and site, and need recorded receiver logs against a surveyed reference.
+
 ### Delayed and out-of-sequence measurements
 
 `createDelayedInertialFusion(ekf, { historySamples?, epochToleranceUs? })` in
@@ -409,8 +456,9 @@ Remaining acceptance and progression within #4:
    reference step/reset handling exist for the simulated inertial EKF. Add PPS-aligned GNSS
    epochs, a qualified geoid model and measured barometer error behaviour.
 5. Optical flow and rangefinder fusion over declared flat ground exist for the simulated inertial
-   EKF. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body VIO
-   transforms and delay, RTK fix/ambiguity/baseline quality, then multi-IMU/GNSS redundancy with
+   EKF, and RTK fix, correction age, baseline and re-acquisition quality is qualified before
+   GNSS fusion. Add measured flow quality and scale, terrain estimation, calibrated camera-to-body
+   VIO transforms and delay, receiver-recorded RTK evidence, then multi-IMU/GNSS redundancy with
    fault isolation.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
    Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
