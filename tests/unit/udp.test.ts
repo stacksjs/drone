@@ -1,10 +1,11 @@
+import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import { createSocket } from 'node:dgram'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { describe, expect, test } from 'bun:test'
 import fixtures from '../fixtures/mavlink.json'
-import { decodeDatagram, encodeFrame } from '../../resources/functions/drone/mavlink'
+import { decodeDatagram, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import type { UdpOptions } from '../../resources/functions/drone/udp'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 
@@ -187,4 +188,27 @@ test('a late complete UDP burst cannot refresh the last snapshot after heartbeat
     await expect(adapter.protocol.discover()).rejects.toHaveProperty('code', 'transport-lost')
   }
   finally { adapter.close(); peer.close() }
+})
+
+test('UDP telemetry stamps the completing read before frame verification', async () => {
+  const key = new Uint8Array(32).fill(7), linkId = 1
+  const sender = createMavlinkSigning({ key, linkId, timestamp: () => 100n })
+  const packet = encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), 1, 1, 1, sender)
+  let now = 600
+  const options = {
+    kind: 'telemetry-only' as const, now: () => now,
+    signing: { key, linkId, timestamp: () => { now = 1000; return 100n } },
+  }
+  const remote = await bindPeer()
+  const adapter = await createUdpAdapter({ ...options, driver: 'px4', listenPort: 0 })
+  try {
+    remote.send(packet, adapter.localPort, '127.0.0.1')
+    await waitUntil(() => adapter.protocol.snapshot().lastHeartbeatAtMs !== -Infinity)
+    expect(now).toBe(1000)
+    expect(adapter.protocol.snapshot().lastHeartbeatAtMs).toBe(600)
+    now = 2101
+    adapter.protocol.tick()
+    expect(adapter.protocol.heartbeatExpired).toBe(true)
+  }
+  finally { adapter.close(); await remote.close() }
 })

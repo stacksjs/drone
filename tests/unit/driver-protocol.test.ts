@@ -430,3 +430,17 @@ test('retained PX4 SIH transfer matches the planner and distinguishes local stre
   expect(maxHorizontalErrorM).toBeCloseTo(receipt.maxHorizontalErrorM, 7)
   expect({ ...actual, maxHorizontalErrorM: receipt.maxHorizontalErrorM }).toEqual(receipt)
 })
+
+test('receipt stamps cannot move forward past the live clock or regress between batches', () => {
+  const frame = decodeDatagram(encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), 1, 1, 1))[0]!
+  for (const stamp of [NaN, Infinity, -1, 99, 201]) {
+    const protocol = createDriverProtocol({
+      kind: 'telemetry-only', driver: 'px4', systemId: 1, componentId: 1,
+      now: () => 200, transmit() { throw new Error('unexpected output') },
+    })
+    protocol.receive(frame, 100)
+    protocol.receive(frame, stamp)
+    expect(protocol.snapshot()).toMatchObject({ fault: 'Invalid transport receipt time', lastHeartbeatAtMs: 100 })
+    expect(protocol.heartbeatExpired).toBe(false)
+  }
+})

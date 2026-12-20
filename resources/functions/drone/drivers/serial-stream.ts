@@ -1,6 +1,5 @@
 import type { AutopilotSessionOptions } from './session'
 import type { AutopilotDriverId } from './profiles'
-import { driverProtocolLimits } from './messages'
 import { createAutopilotSession } from './session'
 import { createMavlinkSigning } from './signing'
 import { driverProfiles } from './profiles'
@@ -134,8 +133,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   function close(reason: End = 'stopped') {
     if (!closed) {
       const end = now()
-      const lastHeartbeat = session.protocol.snapshot().lastHeartbeatAtMs
-      if (reason === 'protocol-fault' && Number.isFinite(lastHeartbeat) && end - lastHeartbeat > driverProtocolLimits.heartbeatMs)
+      if (reason === 'protocol-fault' && session.protocol.heartbeatExpired)
         reason = 'heartbeat-expired'
       terminal = { reason, durationMs: end - start }
       accountUntil(terminal.durationMs)
@@ -153,8 +151,9 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   }
 
   function push(chunk: Uint8Array) {
+    const readAt = now()
     if (!active()) return false
-    const receivedMs = now() - start
+    const receivedMs = readAt - start
     accountUntil(receivedMs)
     const frames = decoder.push(chunk)
     input.bytes += chunk.byteLength
@@ -174,7 +173,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           continue
         }
         if (frame.sequence === heartbeatSequence) { skipped.sameHeartbeatSequence++; continue }
-        if (!session.receive(frame)) return close('protocol-fault')
+        if (!session.receive(frame, readAt)) return close('protocol-fault')
         heartbeatSequence = frame.sequence
         heartbeat.accept(receivedMs)
       }
@@ -182,7 +181,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
         if (frame.sequence === batterySequence) { skipped.sameBatterySequence++; continue }
         if (value < -1 || value > 100) { skipped.invalidBattery++; continue }
-        if (!session.receive(frame)) return close('protocol-fault')
+        if (!session.receive(frame, readAt)) return close('protocol-fault')
         batterySequence = frame.sequence
         battery.accept(receivedMs)
         batteryKnown = value !== -1
@@ -198,7 +197,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           skipped.nonFinitePositionOrVelocity++
           continue
         }
-        if (!session.receive(frame)) return close('protocol-fault')
+        if (!session.receive(frame, readAt)) return close('protocol-fault')
         if (hasPosition) batchSpan += advance
         hasPosition = true
         timing.accept(receivedMs, advance, batchSpan)

@@ -72,11 +72,12 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   transport.on('data', bytes => {
     if (expireIo()) return
     if (typeof bytes === 'string') { fail('TCP byte stream unexpectedly decoded as text'); return }
+    const readAt = session.beginRead()
     try {
       for (let offset = 0; offset < bytes.length; offset += 65_536) {
         for (const frame of decoder.push(bytes.subarray(offset, offset + 65_536))) {
           if (!matchedHeartbeat && frame.id !== 0) continue
-          const admitted = session.receive(frame)
+          const admitted = session.receive(frame, readAt)
           if (session.protocol.faulted) { fail(); return }
           if (!admitted) continue
           if (frame.id === 0) matchedHeartbeat = true

@@ -582,7 +582,16 @@ without supplying a usable heartbeat.
 For each of HEARTBEAT, SYS_STATUS and LOCAL_POSITION_NED, inspect the accepted
 count, first and last local receipt times, longest interval between accepted
 messages and age at termination. Times are monotonic milliseconds relative to
-the session start. All frames from one read share a receipt time. Mean Hz is
+the session start. A local receipt is stamped when the reader delivers the
+bytes, before decoding or signature verification. A split frame uses the
+read that completed it. All frames completed in one read share a timestamp.
+Session telemetry and heartbeat expiry use this same stamp. Processing
+time still counts against the deadline. A matching first heartbeat held in
+decoding for more than 1,500 ms ends the reader with `heartbeat-expired`
+even if the accepted heartbeat count is zero. A new batch cannot revive a
+previously expired heartbeat.
+
+Mean Hz is
 one less than the count divided by elapsed seconds between first and last arrivals.
 It is null without two distinct receipt times. Check first arrival delay and final
 age separately because the mean excludes both. These measurements include host

@@ -19,6 +19,13 @@ Import factories from `resources/functions/drone/drivers/index.ts` on the server
 transport mode are captured at construction and cannot be promoted by mutating caller options.
 They reject the other firmware's heartbeat and currently support only the quadcopter vehicle type.
 
+Receive-only serial, TCP and UDP adapters stamp each incoming read or datagram
+once before decoding. Telemetry and heartbeat deadlines use that local time
+for every frame completed by the batch. Admission still checks the live
+monotonic clock, including time spent verifying the input. Time spent in a
+device or kernel queue before delivery is unknown. A current local receipt
+cannot establish physical position health.
+
 On Linux, `./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER` opens a
 [verified tty](raspberry-pi.md#check-the-controller-before-opening-the-port) for receive-only telemetry. It uses the same firmware selection and telemetry
 projection as loopback UDP. Before an accepted matching heartbeat, it ignores battery and

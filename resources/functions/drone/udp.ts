@@ -25,9 +25,10 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
   socket.on('error', () => session.transportLost())
   socket.on('message', (bytes, remote) => {
     if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
+    const readAt = session.beginRead()
     for (const frame of decodeDatagram(bytes, signing)) {
       if (peerPort === undefined && frame.id !== 0) continue
-      if (session.receive(frame) && frame.id === 0) peerPort ??= remote.port
+      if (session.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
     }
   })
   try {

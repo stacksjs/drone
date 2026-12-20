@@ -447,3 +447,35 @@ test('unknown battery cancels freshness, invalid replacement and repeated positi
   expect(report.jointFreshness).toMatchObject({ freshMs: 1000.25, recoveredGaps: 1, longestRecoveredGapMs: 399.75 })
   expect(report.skipped).toMatchObject({ repeatedBootTime: 1, invalidBattery: 1 })
 })
+
+test('decoder work cannot renew the receipt time or extend the heartbeat deadline', () => {
+  const key = new Uint8Array(32).fill(7), linkId = 1
+  const sender = createMavlinkSigning({ key, linkId, timestamp: () => 100n })
+  const encode = (id: number, payload: Uint8Array) => encodeFrameV2(id, payload, id, 1, 1, sender)
+  const status = new Uint8Array(31)
+  status[30] = 83
+  const batch = Buffer.concat([
+    encode(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3)),
+    encode(1, status), encode(32, positionPayload(123, 4)),
+  ])
+  for (const delay of [400, 1501]) {
+    let now = 500
+    const stream = createSerialStream({
+      driver: 'px4', now: () => now,
+      signing: { key, linkId, timestamp: () => { now = 600 + delay; return 100n } },
+    })
+    now = 600
+    expect(stream.push(batch)).toBe(delay === 400)
+    if (delay === 400) {
+      expect(stream.read()).toMatchObject({ receivedAtMs: 600, batteryPercent: 83, positionHealthy: false })
+      now = 2100
+      expect(stream.active()).toBe(true)
+      now++
+    }
+    expect(stream.read()).toBeUndefined()
+    expect(stream.report()).toMatchObject({
+      reason: 'heartbeat-expired', physicalCommands: false, durationMs: 1601,
+      heartbeat: { count: delay === 400 ? 1 : 0 }, positionTiming: { sourceAgeUpperBoundMs: null },
+    })
+  }
+})

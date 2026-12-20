@@ -34,6 +34,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, knownMissionCount: number | null = null
+  let lastReadAt = -Infinity, heartbeatExpired = false
   const quarantine = new Set<string>()
   let completedDownload: { untilMs: number, count: number, finalItem: string | null } | null = null
   function end(error: DriverProtocolError, uncertain = true) {
@@ -56,11 +57,15 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     try { transmit(id, bytes) }
     catch (error) { close('transport-lost', error instanceof Error ? error.message : String(error)) }
   }
+  function expireHeartbeat(message: string) {
+    heartbeatExpired = true
+    close('transport-lost', message)
+  }
   function tick() {
     const t = clock()
     if (terminal || t === null) return
     if (completedDownload && t >= completedDownload.untilMs) completedDownload = null
-    if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) { close('transport-lost', 'Autopilot heartbeat expired'); return }
+    if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) { expireHeartbeat('Autopilot heartbeat expired'); return }
     if (kind === 'sitl' && capabilities && t >= nextHeartbeat) {
       const heartbeat = new Uint8Array(9); heartbeat.set([6, 8, 0, 4, 3], 4); emit(0, heartbeat); nextHeartbeat = t + 1000
     }
@@ -123,14 +128,24 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     tick,
     close: () => close(),
     transportLost: (message = 'Autopilot transport failed') => close('transport-lost', message),
+    get heartbeatExpired() { return heartbeatExpired },
     get faulted() { return terminal !== null },
     snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...quarantine], knownMissionCount, physicalCommands: false as const } },
-    receive(frame: MavlinkFrame) {
+    receive(frame: MavlinkFrame, readAt?: number) {
       if (terminal || frame.systemId !== systemId || frame.componentId !== componentId) return
       const t = clock(); if (t === null) return
-      if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) return close('transport-lost', 'Autopilot heartbeat expired before receipt')
+      // Deadlines run on the live clock, even when a transport has already
+      // stamped a batch. Decoding cannot buy a heartbeat additional lifetime.
+      const receipt = readAt ?? t
+      if (!Number.isFinite(receipt) || receipt < 0 || receipt > t || receipt < lastReadAt)
+        return close('transport-lost', 'Invalid transport receipt time')
+      lastReadAt = receipt
+      if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) return expireHeartbeat('Autopilot heartbeat expired before receipt')
       if (frame.id === 0) {
-        if (frame.payload[4] === driverProfiles[driver].vehicleType && frame.payload[5] === driverProfiles[driver].autopilotId) heartbeatAt = t
+        if (frame.payload[4] === driverProfiles[driver].vehicleType && frame.payload[5] === driverProfiles[driver].autopilotId) {
+          if (t - receipt > limits.heartbeatMs) return expireHeartbeat('Autopilot heartbeat expired during decoding')
+          heartbeatAt = receipt
+        }
         return
       }
       tick()

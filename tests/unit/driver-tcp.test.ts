@@ -1,3 +1,4 @@
+import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import type { Socket } from 'node:net'
 import type { TcpAdapter } from '../../resources/functions/drone/drivers'
 import { createServer } from 'node:net'
@@ -507,6 +508,30 @@ test('an expired TCP session cannot admit a late telemetry burst into a new timi
     expect(window.localPosition.frames).toBe(0)
     expect(adapter.read()).toBeUndefined()
     expect(adapter.protocol.snapshot().fault).toContain('heartbeat expired')
+  }
+  finally { adapter.close(); await remote.close() }
+})
+
+test('TCP telemetry stamps the completing read before frame verification', async () => {
+  const key = new Uint8Array(32).fill(7), linkId = 1
+  const sender = createMavlinkSigning({ key, linkId, timestamp: () => 100n })
+  const packet = encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), 1, 1, 1, sender)
+  let now = 600
+  const options = {
+    kind: 'telemetry-only' as const, now: () => now,
+    signing: { key, linkId, timestamp: () => { now = 1000; return 100n } },
+  }
+  const remote = await peer()
+  const adapter = await createPx4Driver({ ...options, transport: 'tcp', port: remote.port })
+  try {
+    await until(() => remote.sockets.length === 1)
+    remote.sockets[0]!.write(packet)
+    await until(() => adapter.protocol.snapshot().lastHeartbeatAtMs !== -Infinity)
+    expect(now).toBe(1000)
+    expect(adapter.protocol.snapshot().lastHeartbeatAtMs).toBe(600)
+    now = 2101
+    adapter.protocol.tick()
+    expect(adapter.protocol.heartbeatExpired).toBe(true)
   }
   finally { adapter.close(); await remote.close() }
 })

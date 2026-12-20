@@ -60,12 +60,14 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     kind, driver, read, protocol, transportLost,
     startTelemetryWindow() { cadence = createCadenceWindow(now()) },
     telemetryWindow() { return cadence.snapshot(now()) },
-    receive(frame: MavlinkFrame): boolean {
+    // Physical transports stamp the completed read once before parsing.
+    beginRead: () => kind === 'telemetry-only' ? now() : undefined,
+    receive(frame: MavlinkFrame, readAt?: number): boolean {
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
-      const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = now()
+      const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = readAt ?? now()
       if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
       // A delayed frame can itself expire the session before the poll timer fires.
-      protocol.receive(frame)
+      protocol.receive(frame, readAt)
       if (protocol.faulted) return false
       if (frame.id === 0 || Number.isFinite(heartbeatAt)) cadence.receive(frame.id, receivedAt)
       if (frame.id === 0) {
