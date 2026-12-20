@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, lastWaterStep, pestVisits, seasons, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, lastWaterStep, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
@@ -30,6 +30,15 @@ const workload = state(10)
 const costScene = derived(() => player().index === chapters.length - 1)
 const pestScene = derived(() => chapters[player().index]!.tab === 'Pests')
 const later = derived(() => player().tick >= duration / 2)
+const spreading = state(false)
+function selectScene(index: number) {
+  spreading.set(false)
+  player.set(startDemo(index, false))
+}
+function changePestExample() {
+  spreading.set(!spreading())
+  player.set(startDemo(player().index, false))
+}
 function selectVisit(second: boolean) {
   player.set({ ...player(), playing: false, tick: second ? duration / 2 : 0 })
 }
@@ -48,7 +57,7 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   tab: 'Costs', title: 'Does ownership pay off?', metric: 'Check your prices', tiles: [],
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
-} : pestScene() && later() ? pestVisits[1]! : chapters[player().index]!)
+} : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]! : chapters[player().index]!)
 function resetPrices() {
   equipment.set(defaultPrices[0]!)
   common.set(defaultPrices[1]!)
@@ -59,6 +68,7 @@ function selectWorkload(hectares: number) {
   workload.set(hectares)
 }
 function restartTour() {
+  spreading.set(false)
   sharing.set(false)
   resetPrices()
   workload.set(10)
@@ -158,7 +168,7 @@ useInterval(() => {
   </header>
   <div :if="!maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()">
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
-      <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="player.set(startDemo(item.index, false))" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
+      <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
     <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
       <button id="toggle" type="button" @click="toggle()" class="px-5 py-3 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
@@ -182,8 +192,9 @@ useInterval(() => {
           <line :x1="pestScene() ? 0 : player().tick * 5" :x2="player().tick * 5" :y1="pestScene() ? 354 : 0" :y2="pestScene() ? 354 : 360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
         </svg>
         <div :if="pestScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Soybean survey visits">
-          <button id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">First follow-up</button>
-          <button id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">3 days later</button>
+          <button id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
+          <button id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
+          <button id="pest-example" type="button" @click="changePestExample()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>

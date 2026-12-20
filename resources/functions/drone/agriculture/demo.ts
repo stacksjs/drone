@@ -48,6 +48,19 @@ export function compareQuotes(equipment: string, common: string, contractor: str
     }
   })
 }
+export const spreadingLoss = pests.spreading.map(({ grid, lost, alerts, unknown }, index) => ({
+  tab: 'Pests', title: index ? 'Did the crop recover?' : 'What if the loss spreads?',
+  metric: (unknown ? unknown + ' m² unknown' : lost + ' m² flagged') + ', ' + alerts + (alerts === 1 ? ' alert' : ' alerts'),
+  detail: index
+    ? 'The loss grew from ' + pests.spreading[0]!.lost + ' to ' + lost + ' m². The screen compares each cell with the field. As more cells lost cover, none stood out enough to trigger the alert.'
+    : 'In this separate soybean example, ' + lost + ' of ' + grid.length + ' cells lost green cover. Each cell covers one square metre.',
+  action: index
+    ? 'Check the grey cells and nearby rows on foot. The missing alert cannot confirm recovery or identify a pest.'
+    : 'Compare the yellow area with nearby rows. Play the next visit and decide where to walk.',
+  legend: (index ? 'Grey / inspect uncertain loss' : 'Yellow / reduced cover') + '     Green / comparison area',
+  tiles: raster(grid.map(value => value + 1), pests.width, [grey, dark, yellow]),
+}))
+
 export const pestVisits = pests.visits.map(({ grid, patches, alerts }, index) => {
   const tiles = raster(grid, pests.width, [dark, yellow])
   const [a, b] = patches

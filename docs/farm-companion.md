@@ -92,6 +92,12 @@ fixtures and do not represent a single field or measured performance.
    A grows from 3 to 8 m² and crosses the 6 m² scouting threshold. B grows from 1
    to 2 m². The letters mark sample cells within each patch and can move between
    visits. Ask what else could explain lost cover before considering treatment.
+   Choose **Try spreading loss** for a separate synthetic field. Press
+   **Play scene** to move from day 4 to day 5, or select a day to pause.
+   Ask whether the missing alert means the crop recovered. The affected
+   area grew from 29 to 30 m². The [relative threshold](agriculture.md#find-canopy-changes-for-pest-scouting)
+   now leaves all 30 cells grey for inspection. **Replay scene** repeats
+   this example. **Back to two patches** restores the original maps.
    After recording the answer, choose **Compare green cover with real maize labels**.
    This pauses the soybean example for a separate [WeedsGalore comparison](agriculture.md#compare-green-cover-with-maize-and-weeds).
    Ask how many of the 73 green blocks were mostly maize, then select **Reveal field labels**.

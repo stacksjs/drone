@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, duration, farmForecasts, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
@@ -26,6 +26,16 @@ test('soybean playback reveals the crossing only on the second visit and marks a
   expect(pestVisits[0]!.detail).toContain('3 m²')
   expect(pestVisits[1]!.detail).toContain('3 to 8 m²')
   expect(pestVisits[1]!.action).toContain('A')
+})
+
+test('the spreading loss demonstration shows uncertainty when the alert disappears', () => {
+  const [prior, next] = spreadingLoss
+  expect(prior!.metric).toBe('29 m² flagged, 1 alert')
+  expect(next!.metric).toBe('30 m² unknown, 0 alerts')
+  expect(prior!.tiles.filter(t => t.fill === '#ffd178')).toHaveLength(29)
+  expect(next!.tiles.filter(t => t.fill === '#aec0bf')).toHaveLength(30)
+  expect(next!.tiles.filter(t => t.fill === '#ffd178')).toHaveLength(0)
+  expect(next!.action).toContain('Check the grey cells')
 })
 
 test('pause, scene repetition and tour completion preserve the chosen mode', () => {

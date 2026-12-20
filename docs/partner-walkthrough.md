@@ -53,6 +53,19 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+### Spreading loss
+
+Select **Try spreading loss**. On day 4, ask what the partner expects
+if the affected area grows by one square metre. Record their prediction
+before pressing **Play scene**. On day 5, ask what the missing alert
+means and which cells they would inspect. Record any help they needed.
+
+Prediction ________________________________________________________
+
+Next field check __________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 ### Real maize comparison
 
 After recording the soybean answer, open **Compare green cover with real maize labels**.
@@ -112,6 +125,8 @@ Follow-up _________________________________________________________
 
 - A crosses the scouting threshold. Reduced cover has several possible causes.
   The map cannot identify a pest or authorize treatment.
+- The spreading loss grows from 29 to 30 m². The grey cells still need
+  inspection. An alert can disappear as more of the field loses cover.
 - Only site 1 stays above the 54 mm deficit trigger. Verify it on foot.
   Repeat the uncertain reading at site 3 and sample site 4. The deficit
   alone cannot determine how much water to apply.

@@ -7,7 +7,7 @@ import { planFarmingObservation } from '../resources/functions/drone/agriculture
 import { compareFence } from '../resources/functions/drone/agriculture/fence'
 import { reviewHarvest } from '../resources/functions/drone/agriculture/harvest'
 import { analyzeHerd } from '../resources/functions/drone/agriculture/herd'
-import { analyzePests } from '../resources/functions/drone/agriculture/pests'
+import { analyzePests, pestHash, pestRoute } from '../resources/functions/drone/agriculture/pests'
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
 import { replayPx4Survey } from '../resources/functions/drone/drivers/px4-survey-replay'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
@@ -120,6 +120,40 @@ function shutdownRecording(name: string, run: ReturnType<typeof simulateAerialAp
   }
 }
 
+// A separate synthetic history. Keep the original two-patch comparison intact.
+function spreadingVisits(route: string) {
+  const { routeSha256, width, height, samplesPerSide: n, source } = pestRoute(route)
+  assert.deepEqual([source, width, height, n], ['synthetic', 12, 8, 3])
+  const sizes = [0, 5, 10, 18, 29, 30]
+  const visits = sizes.map((size, sequence) => {
+    const pixels = Buffer.alloc(width * height * n * n * 4)
+    for (let y = 0; y < height * n; y++) {
+      for (let x = 0; x < width * n; x++) {
+        const cell = Math.floor(y / n) * width + Math.floor(x / n)
+        pixels.set(cell < size ? [120, 70, 20, 1] : [20, 120, 60, 1], 4 * (y * width * n + x))
+      }
+    }
+    const meta = {
+      sequence, visitId: 'v-' + sequence, captureId: 'c-' + sequence,
+      capturedAtMs: 1796518500000 - (sizes.length - 1 - sequence) * 86400000,
+      calibrationId: 'cal', registrationId: 'reg-' + sequence, errorMm: 10,
+    }
+    const sha256 = pestHash(JSON.stringify([routeSha256, ...Object.values(meta), pestHash(pixels)]))
+    return { ...meta, sha256, data: pixels.toString('base64') }
+  })
+  return visits.slice(-2).map(({ sequence, capturedAtMs }) => {
+    const history = JSON.stringify({ routeSha256, visits: visits.slice(0, sequence + 1) })
+    const { report } = analyzePests(route, history, capturedAtMs)
+    const layer = report.timeline.at(-1)!
+    const lost = layer.losses.filter(loss => loss === n * n).length
+    assert.equal(lost, sizes[sequence])
+    assert.equal(report.historicalCrossings, 1)
+    assert.equal(report.unknownCells, layer.belowRelativeThreshold?.length ?? 0)
+    assert(!report.treatmentAuthorized && !report.pestVerified)
+    return { grid: layer.grid, lost, alerts: report.currentAlerts, unknown: report.unknownCells }
+  })
+}
+
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
   const read = (path: string) => readFileSync('examples/' + path, 'utf8')
@@ -180,7 +214,7 @@ export async function seedFarmDemo() {
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map(s => ({ name: s.zone, decision: s.decision, reasons: s.reasons })),
-    pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits },
+    pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route) },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,
       unseen: herd.summary.unseenCells, width: herd.report.width, grid: herd.report.grid },
     fence: { length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,
@@ -203,6 +237,6 @@ if (import.meta.main) {
   const json = JSON.stringify(seed, null, 2)
     .replace(/\[\s*[0-9.]+,\s*[0-9.]+,\s*[0-9]+,\s*"[A-Z]+"\s*\]/g, row => row.replace(/\s+/g, ''))
     .replace(/"tail": \[[\d.,\s\[\]]+\]/g, rows => rows.replace(/\s+/g, ''))
-    .replace(/"grid": \[[\d,\s]+\]/g, grid => grid.replace(/\s+/g, ''))
+    .replace(/"grid": \[[-\d,\s]+\]/g, grid => grid.replace(/\s+/g, ''))
   await Bun.write('resources/functions/drone/agriculture/demo-seed.json', json + '\n')
 }
