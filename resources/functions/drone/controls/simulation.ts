@@ -14,6 +14,8 @@ import { createPhysicsSensorFeed } from './sensors'
 import type { PhysicsSensorErrors } from './sensors'
 import type { MultirotorAllocationProfile } from './controller'
 import { createSimulatedMultirotorController } from './controller'
+import type { RateAxisFit, RateIdentificationSample } from './identification'
+import { identifyRateAxes, rateDoublet, rateDoubletV1, recommendRateGainScale } from './identification'
 import { multirotorModel } from './model'
 import { quadXWrench } from './allocation'
 import { planJerkLimitedMove } from './trajectory'
@@ -45,11 +47,21 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const estimator = createEstimator({ origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, gravityCorrection: estimatorAiding ?? 'initialization-only' })
     const declared = cargo ? {} : options as MultirotorSimulationOptions
     const rateGainScale = declared.rateGainScale, allocation = declared.allocation, targetYawRad = declared.targetYawRad, disturbanceObserver = declared.disturbanceObserver
-    const torqueStep = declared.torqueStep
+    const torqueStep = declared.torqueStep, identification = declared.identification
+    function identificationReport(): { schedule: 'rate-doublet-v1', guardTrippedAtMs: number | null, samples: number, fits: RateAxisFit[] | null, recommendation: ReturnType<typeof recommendRateGainScale> } {
+      if (excitationGuardAtMs !== null || identificationSamples.length < 20) return { schedule: 'rate-doublet-v1', guardTrippedAtMs: excitationGuardAtMs, samples: identificationSamples.length, fits: null, recommendation: { refused: excitationGuardAtMs !== null ? 'excitation-guard-tripped' : 'insufficient-samples' } }
+      const fits = identifyRateAxes(identificationSamples, { motorTimeConstantS: multirotorModel.motorTimeConstantS })
+      return { schedule: 'rate-doublet-v1', guardTrippedAtMs: null, samples: identificationSamples.length, fits, recommendation: recommendRateGainScale(fits, multirotorModel.inertiaKgM2) }
+    }
+    if (identification !== undefined && identification !== 'rate-doublet-v1') throw new RangeError('Invalid simulated identification')
+    if (identification !== undefined && seconds * 1000 < rateDoubletV1.startMs + 3 * (2 * rateDoubletV1.halfMs + rateDoubletV1.restMs)) throw new RangeError('Rate identification needs the full doublet schedule within the run')
+    // The guard stops excitation for the rest of the run once estimated tilt leaves its envelope.
+    let excitationGuardAtMs: number | null = null
+    const identificationSamples: RateIdentificationSample[] = []
     if (torqueStep !== undefined && (!torqueStep || !Number.isSafeInteger(torqueStep.fromMs) || torqueStep.fromMs < 600 || torqueStep.fromMs > seconds * 1000 || !Array.isArray(torqueStep.torqueNm) || torqueStep.torqueNm.length !== 3 || !torqueStep.torqueNm.every(n => Number.isFinite(n) && Math.abs(n) <= 0.1))) throw new RangeError('Invalid simulated torque step: from 600 ms within the run, at most 0.1 N m per axis')
     if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
     const yawAt = (at: number) => targetYawRad !== undefined && at >= 2000 ? targetYawRad : 0
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }) })
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(identification === undefined ? {} : { rateExcitation: (at: number) => excitationGuardAtMs === null ? rateDoublet(at) : [0, 0, 0] as [number, number, number] }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
@@ -94,6 +106,11 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
         if (active && output.inhibited && firstInhibitMs === null) firstInhibitMs = nowMs
         if (!output.inhibited) maxControlImuAgeMs = Math.max(maxControlImuAgeMs, nowMs - (observation?.estimatedCaptureMs ?? nowMs))
         if (output.limited) limitedTicks++
+        if (identification && !output.inhibited && 'achievedWrench' in output && output.achievedWrench && imu && observation) {
+          identificationSamples.push({ controlAtMs: nowMs, rateCapturedAtMs: observation.estimatedCaptureMs, angularRateRadS: [...imu.angularRateRadS] as SensorVector, achievedTorqueNm: [...output.achievedWrench.torqueNm] as SensorVector })
+          const tilt = estimate.attitude ? Math.max(Math.abs(estimate.attitude.eulerRad[0]!), Math.abs(estimate.attitude.eulerRad[1]!)) : Number.POSITIVE_INFINITY
+          if (excitationGuardAtMs === null && rateDoublet(nowMs).some(n => n !== 0) && tilt > rateDoubletV1.maxTiltRad) excitationGuardAtMs = nowMs
+        }
         if (!output.inhibited) maxCommandSlewNPerS = Math.max(maxCommandSlewNPerS, ...command.map((n, i) => Math.abs(n - priorCommand[i]!) / 0.02))
         priorCommand = [...command]
       }
@@ -140,7 +157,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(identification === undefined ? {} : { identification: identificationReport() }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
@@ -168,6 +185,8 @@ interface MultirotorSimulationOptions {
   cargoLoadCase?: CargoLoadCase
   /** Declared rate PID gain scale for margin sweeps, 0.25..10. Omitted means the recorded tuning. */
   rateGainScale?: number
+  /** Declared rate doublet identification during the run, reported with a guarded gain recommendation. */
+  identification?: 'rate-doublet-v1'
   /** Declared allocation profile. Omitted means the recorded per-motor clipping. */
   allocation?: MultirotorAllocationProfile
   /** Declared target yaw from 2 s, within pi. Omitted means north throughout, as recorded. */
