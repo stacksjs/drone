@@ -1,0 +1,108 @@
+import type { SensorVector } from '../sensors/types'
+import type { InertialGnssSample } from './inertial-ekf'
+
+/**
+ * Receiver-reported GNSS quality to admitted measurement variance, before fusion.
+ *
+ * Reported accuracies are taken as lower bounds, never trusted below a floor for the fix kind:
+ * RTK fixed gets 1 cm plus 1 ppm of the baseline, RTK float 0.2 m, DGNSS 0.5 m and a single fix 2 m.
+ * Corrections older than the policy limit downgrade the fix, and an RTK baseline beyond its limit is
+ * treated as float. A fixed solution that has not yet held for `fixedHoldMs` after any other state
+ * is withheld by default. The seeded RTK campaign showed why: a small wrong-integer offset passes
+ * the EKF gate at fixed precision and leaves the filter overconfident, while float precision lets a
+ * large one past the gate that fixed precision would have rejected. Withholding stays consistent
+ * with the filter's own uncertainty in both cases, at the cost of a short dead-reckoning gap.
+ *
+ * Policy values are declared defaults; a receiver's own specification and a site's measured
+ * performance should replace them.
+ */
+export type GnssFixKind = 'none' | 'single' | 'dgnss' | 'rtk-float' | 'rtk-fixed'
+export type GnssReacquisition = 'fixed' | 'float' | 'withhold'
+
+export interface GnssQualityReport {
+  atMs: number
+  fixKind: GnssFixKind
+  satellites: number
+  pdop: number
+  /** Receiver one-sigma estimates. */
+  horizontalAccuracyM: number
+  verticalAccuracyM: number
+  speedAccuracyMps: number
+  /** Age of the differential corrections, or null without corrections. */
+  correctionAgeS: number | null
+  /** Distance to the RTK base, or null when not an RTK solution. */
+  baselineM: number | null
+}
+
+export const gnssQualityPolicy = Object.freeze({
+  minimumSatellites: 6,
+  minimumRtkSatellites: 8,
+  maximumPdop: 4,
+  maximumDgnssCorrectionAgeS: 30,
+  maximumRtkCorrectionAgeS: 10,
+  maximumRtkBaselineM: 20000,
+  floorsM: Object.freeze({ single: 2, dgnss: 0.5, 'rtk-float': 0.2, 'rtk-fixed': 0.01 }),
+  rtkFixedPartsPerMillion: 1,
+  verticalFactor: 2,
+  minimumSpeedSigmaMps: 0.05,
+  /**
+   * How a re-acquired fixed solution is treated for `fixedHoldMs`: at fixed precision, at float
+   * precision, or withheld from fusion.
+   */
+  reacquisition: 'withhold' as GnssReacquisition,
+  fixedHoldMs: 2000,
+})
+export type GnssQualityPolicy = typeof gnssQualityPolicy
+
+export interface GnssQuality {
+  admitted: boolean
+  /** The fix kind the variance was computed for, after downgrades. */
+  effectiveKind: GnssFixKind
+  reasons: string[]
+  positionSigmaM: SensorVector | null
+  velocitySigmaMps: SensorVector | null
+}
+
+const kinds: readonly GnssFixKind[] = ['none', 'single', 'dgnss', 'rtk-float', 'rtk-fixed']
+const nonNegative = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+
+export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQualityPolicy) {
+  let fixedSinceMs: number | null = null, lastAtMs = -Infinity
+  return {
+    qualify(report: GnssQualityReport): GnssQuality {
+      const refuse = (reason: string): GnssQuality => ({ admitted: false, effectiveKind: 'none', reasons: [reason], positionSigmaM: null, velocitySigmaMps: null })
+      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs <= lastAtMs || !kinds.includes(report.fixKind) || !Number.isSafeInteger(report.satellites) || report.satellites < 0
+        || ![report.pdop, report.horizontalAccuracyM, report.verticalAccuracyM, report.speedAccuracyMps].every(nonNegative)
+        || (report.correctionAgeS !== null && !nonNegative(report.correctionAgeS)) || (report.baselineM !== null && !nonNegative(report.baselineM))) return refuse('gnss-quality-invalid')
+      lastAtMs = report.atMs
+      const reasons: string[] = []
+      let kind = report.fixKind
+      if (kind === 'none') { fixedSinceMs = null; return refuse('gnss-no-fix') }
+      if (report.satellites < policy.minimumSatellites) { fixedSinceMs = null; return refuse('gnss-too-few-satellites') }
+      if (report.pdop > policy.maximumPdop) { fixedSinceMs = null; return refuse('gnss-pdop') }
+      const rtk = kind === 'rtk-float' || kind === 'rtk-fixed'
+      if (rtk && report.satellites < policy.minimumRtkSatellites) { kind = 'dgnss'; reasons.push('rtk-too-few-satellites') }
+      if (rtk && kind !== 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > policy.maximumRtkCorrectionAgeS)) { kind = 'single'; reasons.push('rtk-corrections-stale') }
+      if (kind === 'dgnss' && (report.correctionAgeS === null || report.correctionAgeS > policy.maximumDgnssCorrectionAgeS)) { kind = 'single'; reasons.push('dgnss-corrections-stale') }
+      if (kind === 'rtk-fixed' && (report.baselineM === null || report.baselineM > policy.maximumRtkBaselineM)) { kind = 'rtk-float'; reasons.push('rtk-baseline') }
+      if (kind === 'rtk-fixed') {
+        fixedSinceMs ??= report.atMs
+        if (report.atMs - fixedSinceMs < policy.fixedHoldMs && policy.reacquisition !== 'fixed') {
+          if (policy.reacquisition === 'withhold') return { admitted: false, effectiveKind: 'rtk-fixed', reasons: [...reasons, 'rtk-fixed-not-held'], positionSigmaM: null, velocitySigmaMps: null }
+          kind = 'rtk-float'; reasons.push('rtk-fixed-not-held')
+        }
+      }
+      else fixedSinceMs = null
+      const floor = kind === 'rtk-fixed' ? policy.floorsM['rtk-fixed'] + policy.rtkFixedPartsPerMillion * 1e-6 * report.baselineM! : policy.floorsM[kind as Exclude<GnssFixKind, 'none'>]
+      const horizontal = Math.max(report.horizontalAccuracyM, floor), vertical = Math.max(report.verticalAccuracyM, floor * policy.verticalFactor)
+      const speed = Math.max(report.speedAccuracyMps, policy.minimumSpeedSigmaMps)
+      return { admitted: true, effectiveKind: kind, reasons, positionSigmaM: [horizontal, horizontal, vertical], velocitySigmaMps: [speed, speed, speed * policy.verticalFactor] }
+    },
+  }
+}
+
+/** An EKF GNSS sample with the qualified variances, or null when the fix is not admitted. */
+export function qualifiedGnssSample(positionM: SensorVector, velocityMps: SensorVector, quality: GnssQuality, antennaBodyM?: SensorVector): InertialGnssSample | null {
+  if (!quality.admitted || !quality.positionSigmaM || !quality.velocitySigmaMps) return null
+  return { positionM: [...positionM], velocityMps: [...velocityMps], positionVariance: quality.positionSigmaM.map(s => s * s) as SensorVector, velocityVariance: quality.velocitySigmaMps.map(s => s * s) as SensorVector, ...(antennaBodyM ? { antennaBodyM: [...antennaBodyM] as SensorVector } : {}) }
+}
