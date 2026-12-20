@@ -13,7 +13,7 @@ import { createRigidBody, rotateBodyToNed } from './physics'
 import { createPhysicsSensorFeed } from './sensors'
 import type { PhysicsSensorErrors } from './sensors'
 import type { MultirotorAllocationProfile } from './controller'
-import { createSimulatedMultirotorController } from './controller'
+import { createSimulatedMultirotorController, payloadStateSchedule } from './controller'
 import type { RateAxisFit, RateIdentificationSample } from './identification'
 import { identifyRateAxes, rateDoublet, rateDoubletV1, recommendRateGainScale } from './identification'
 import { multirotorModel } from './model'
@@ -27,6 +27,8 @@ export const controlScenarios = ['hover', 'step', 'wind', 'delay', 'imu-loss'] a
  */
 export const multirotorReferenceLimits = Object.freeze({ speed: 1.5, acceleration: 1.5, jerk: 3, accelerationPreviewS: 0.2 })
 export type ControlScenario = typeof controlScenarios[number]
+/** Time from a payload release to the acknowledgment the schedule switches on, ms. */
+export const payloadAcknowledgeMs = 40
 export function simulateMultirotor<const Options extends MultirotorSimulationOptions = MultirotorSimulationOptions>(input: Options = {} as Options) {
   const cargo = captureCargoLoadCase(input)
   const options = cargo ? { scenario: 'hover' as const, seconds: 20, sensorDelayMs: 0, physicsStepMs: 4 as const, authorityScenario: cargo === 'link-loss' ? 'link-loss' as const : 'nominal' as const } : input
@@ -38,7 +40,14 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const sensorErrors = cargo ? undefined : (options as MultirotorSimulationOptions).sensorErrors
     const gnssOutage = cargo ? undefined : captureGnssOutage((options as MultirotorSimulationOptions).gnssOutage, seconds)
     const plantMismatch = cargo ? undefined : (options as MultirotorSimulationOptions).plantMismatch
-    const body = loadedBody ?? createRigidBody(plantMismatch === undefined ? undefined : { plantMismatch }), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
+    const payloadRelease = cargo ? undefined : (options as MultirotorSimulationOptions).payloadRelease
+    if (payloadRelease !== undefined && (!payloadRelease || !Number.isFinite(payloadRelease.massKg) || payloadRelease.massKg <= 0 || payloadRelease.massKg > 0.25 || !Number.isFinite(payloadRelease.forwardM) || Math.abs(payloadRelease.forwardM) > 0.1
+      || !Number.isSafeInteger(payloadRelease.releaseAtMs) || payloadRelease.releaseAtMs < 2000 || payloadRelease.releaseAtMs > seconds * 1000 || payloadRelease.releaseAtMs % stepMs !== 0 || (payloadRelease.schedule !== undefined && payloadRelease.schedule !== 'payload-state-v1') || (payloadRelease.acknowledged !== undefined && (payloadRelease.acknowledged !== false || payloadRelease.schedule === undefined)) || plantMismatch !== undefined)) {
+      throw new RangeError('Invalid payload release: up to 0.25 kg within 0.1 m forward, released on a physics step from 2 s within the run, without plant mismatch')
+    }
+    const payloadBody = payloadRelease ? createRigidBody({ carriedPointLoad: { id: 'payload', massKg: payloadRelease.massKg, forwardM: payloadRelease.forwardM } }) : null
+    let payloadReleasedAtMs: number | null = null
+    const body = loadedBody ?? payloadBody ?? createRigidBody(plantMismatch === undefined ? undefined : { plantMismatch }), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
@@ -61,11 +70,12 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     if (torqueStep !== undefined && (!torqueStep || !Number.isSafeInteger(torqueStep.fromMs) || torqueStep.fromMs < 600 || torqueStep.fromMs > seconds * 1000 || !Array.isArray(torqueStep.torqueNm) || torqueStep.torqueNm.length !== 3 || !torqueStep.torqueNm.every(n => Number.isFinite(n) && Math.abs(n) <= 0.1))) throw new RangeError('Invalid simulated torque step: from 600 ms within the run, at most 0.1 N m per axis')
     if (targetYawRad !== undefined && (!Number.isFinite(targetYawRad) || Math.abs(targetYawRad) > Math.PI)) throw new RangeError('Invalid simulated target yaw')
     const yawAt = (at: number) => targetYawRad !== undefined && at >= 2000 ? targetYawRad : 0
-    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(identification === undefined ? {} : { rateExcitation: (at: number) => excitationGuardAtMs === null ? rateDoublet(at) : [0, 0, 0] as [number, number, number] }) })
+    const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north', ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(payloadRelease?.schedule === 'payload-state-v1' ? { gainSchedule: payloadStateSchedule(payloadRelease, at => payloadRelease.acknowledged === false || payloadReleasedAtMs === null || at < payloadReleasedAtMs + payloadAcknowledgeMs) } : {}), ...(identification === undefined ? {} : { rateExcitation: (at: number) => excitationGuardAtMs === null ? rateDoublet(at) : [0, 0, 0] as [number, number, number] }) })
     let command: Motors = [0, 0, 0, 0], priorCommand: Motors = [0, 0, 0, 0], output: ReturnType<typeof controller.step> | null = null
     let cargoRateCapturedAtMs: number | null = null
     let sensors = feed.advanceTo(0)
     let estimate = estimator.snapshot(0), state = body.snapshot(), firstInhibitMs: number | null = null, active = false
+    let payloadPeakErrorM = 0, payloadPeakClimbM = 0
     let limitedTicks = 0, maxTiltRad = 0, maxCommandSlewNPerS = 0, maxRateRadS = 0, tailError2 = 0, tailCount = 0, groundContacts = 0, maxControlImuAgeMs = 0
     const trace: { atMs: number, positionM: SensorVector, estimatedPositionM: number[] | null, targetM: SensorVector, eulerRad: SensorVector, inhibited: boolean, motorsN: Motors }[] = []
     const targetProfile = declared.targetProfile
@@ -146,6 +156,13 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
           state = loadedBody.snapshot()
         }
       }
+      if (payloadBody && payloadRelease && nowMs === payloadRelease.releaseAtMs) {
+        payloadBody.separateCarriedLoad()
+        payloadReleasedAtMs = nowMs
+        state = payloadBody.snapshot()
+      }
+      if (payloadRelease && payloadReleasedAtMs !== null && nowMs <= payloadReleasedAtMs + 5000) payloadPeakErrorM = Math.max(payloadPeakErrorM, Math.hypot(...state.positionM.map((n, i) => n - targetAt(nowMs)[i]!)))
+      if (payloadRelease && payloadReleasedAtMs !== null && nowMs <= payloadReleasedAtMs + 5000) payloadPeakClimbM = Math.max(payloadPeakClimbM, targetAt(nowMs)[2]! - state.positionM[2]!)
       const euler = quaternionEuler(state.quaternionWxyz)
       if (nowMs > 600) {
         maxTiltRad = Math.max(maxTiltRad, Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (state.quaternionWxyz[1] ** 2 + state.quaternionWxyz[2] ** 2)))))
@@ -159,6 +176,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const result = {
       evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(identification === undefined ? {} : { identification: identificationReport() }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
+      ...(payloadRelease ? { payload: { massKg: payloadRelease.massKg, forwardM: payloadRelease.forwardM, schedule: payloadRelease.schedule ?? 'none', acknowledged: payloadRelease.acknowledged ?? true, releasedAtMs: payloadReleasedAtMs, acknowledgeMs: payloadAcknowledgeMs, peakPositionErrorAfterReleaseM: payloadPeakErrorM, peakClimbAfterReleaseM: payloadPeakClimbM } } : {}),
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
         positionSettledAtMs: trace.find((row, index) => row.atMs >= (scenario === 'wind' ? 8000 : 2000) && trace.slice(index).length >= 6 && trace.slice(index).every(next => Math.hypot(...next.positionM.map((n, i) => n - next.targetM[i]!)) < 0.2))?.atMs ?? null,
@@ -197,6 +215,11 @@ interface MultirotorSimulationOptions {
   sensorErrors?: PhysicsSensorErrors
   /** Declared airframe difference from the nominal model the controller assumes. Omitted means none. */
   plantMismatch?: PlantMismatch
+  /**
+   * Declared carried point load released at a physics step, with the payload-state gain schedule or
+   * without it. Omitted means the recorded empty airframe.
+   */
+  payloadRelease?: { massKg: number, forwardM: number, releaseAtMs: number, schedule?: 'payload-state-v1', /** `false` models a release acknowledgment that never arrives, so the schedule stays loaded. */ acknowledged?: false }
   /** Declared rate-loop disturbance observer. Omitted means the recorded rate PID alone. */
   disturbanceObserver?: 'rate-dob-v1'
   /** Declared external body torque applied from `fromMs` to the end of the run. */
