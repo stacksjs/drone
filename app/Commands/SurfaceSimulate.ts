@@ -14,6 +14,7 @@ export default defineCommand({
     '--attitude-sigma <n>': { description: 'Declared capture-time attitude sigma in radians including gyro extrapolation', default: '0.001' },
     '--clock-sigma <n>': { description: 'Declared time sigma in milliseconds, at least sensor-declared 1 ms', default: '2' },
     '--skip-tilted-pings': 'Drop and count pings captured beyond the 0.05 rad beam tilt envelope instead of refusing the export',
+    '--heave-sigma <n>': 'Remove estimated heave from each sounding and declare this one sigma in metres; omitted leaves heave uncompensated',
     '--seconds <n>': { description: 'Maximum virtual duration, 2..180 seconds', default: '120' },
   },
   async handle(options) {
@@ -25,7 +26,9 @@ export default defineCommand({
       if (options.survey) {
         const uncertainty = { positionSigmaM: Number(options.positionSigma), timeSigmaMs: Number(options.clockSigma), attitudeSigmaRad: Number(options.attitudeSigma) }
         if (Object.values(uncertainty).some(n => !Number.isFinite(n) || n < 0) || uncertainty.positionSigmaM > 10 || uncertainty.timeSigmaMs > 100 || uncertainty.attitudeSigmaRad > 0.1) throw new RangeError('Invalid declared survey uncertainty')
-        const survey = reduceSurfaceSurvey(run.path, uncertainty, options.skipTiltedPings ? { tiltedPings: 'skip' } : {})
+        const heaveSigmaM = options.heaveSigma === undefined ? undefined : Number(options.heaveSigma)
+        if (heaveSigmaM !== undefined && (!Number.isFinite(heaveSigmaM) || heaveSigmaM < 0 || heaveSigmaM > 1)) throw new RangeError('Invalid declared heave sigma')
+        const survey = reduceSurfaceSurvey(run.path, uncertainty, { ...(options.skipTiltedPings ? { tiltedPings: 'skip' as const } : {}), ...(heaveSigmaM === undefined ? {} : { heave: { source: 'estimated-position' as const, sigmaM: heaveSigmaM } }) })
         await writeFile(options.survey, `${JSON.stringify(survey, null, 2)}\n`)
         exportedSoundings = survey.soundings.length
       }
