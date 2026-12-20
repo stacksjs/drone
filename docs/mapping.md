@@ -80,6 +80,39 @@ Use `--sortie N` to inspect a single numbered flight or inject a camera
 failure. The failed second flight above retains three confirmed photos
 from lane 4. It cannot substitute for a complete second flight.
 
+### Inspect the photos behind the map
+
+Open `two-packs/map.svg` in a browser with the `images/` directory beside
+it. Select a mapped cell to open the photo that supplied its color. Use
+Back to return. Tab visits one link per contributing photo. The blue and
+red targets in this example are synthetic landmarks. Orange marks missing
+views. Gray covers points outside the field and inside holes.
+
+The command samples the same 64 × 64 grid twice. The coverage report
+counts four-corner footprints. The map separately projects each included
+ground point on the declared terrain plane into each calibrated camera
+using the estimated exposure midpoint pose. These counts can differ near
+distorted image edges or outside calibrated depth. The closest optical
+center supplies the pixel. Equal distances keep the earlier capture in
+flight order. The map uses the containing pixel with no color blending,
+gap filling or rolling shutter correction. Two views can come from one
+flight. Adjacent cells can sample the same source pixel.
+
+- `map.png` stores the selected RGBA colors. Gaps and exclusions are transparent.
+- `map.pgw` places the pixel centers in local east and north metres. The
+  upper left center comes last in the six-line world file. Use this with the
+  declared local origin. The coordinates are not longitude and latitude.
+- `map.csv` gives the status, projection count and local coordinates for
+  every cell, including gaps. Map and source pixel addresses start at zero
+  at the upper left. Flight numbers start at one.
+- `manifest.json` contains map counts and file hashes. Sample spacing is a
+  display choice. It does not establish ground resolution or positional accuracy.
+
+A failed sequence can still have a useful map. Read `flightsCompleted`
+and each flight status before comparing coverage. To check links in both
+the complete and interrupted examples offline on desktop and mobile, run
+`bun scripts/qualify-campaign-map.ts` in the checkout.
+
 ## Plan from a field boundary
 
 On **Mapping**, under **Plan a field survey**, select the

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import type { SurveyCapture } from './types'
+import { campaignMap } from './campaign-map'
 import { createSurveyCampaign } from './planner'
 import { simulateSurvey } from './runtime'
 import { footprintCoverage, surveyDatasetLimits, surveyQuality } from './quality'
@@ -24,6 +25,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
   const limit = Math.min(surveyDatasetLimits.images, Math.floor(surveyDatasetLimits.rawBytes / (width * height * 4)))
   if (campaign.estimatedPhotos > limit) throw new RangeError('Campaign exceeds combined image budget')
   const footprints: Pick<SurveyCapture, 'footprintM'>[] = []
+  const map = campaignMap(campaign.config)
   const entries: CompletedArtifactEntry[] = []
   const flights = []
   let geo = 'EPSG:4326\n', metadataBytes = 0, imageBytes = 0
@@ -33,6 +35,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     for (const capture of run.captures) footprints.push({ footprintM: capture.footprintM })
     const data = output === undefined ? undefined : await encodeSurveyDataset(run)
     const quality = data?.quality ?? surveyQuality(run)
+    map.add(run)
     let evidence
     if (data) {
       const path = `flights/${number}.json`
@@ -60,16 +63,22 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     plannedFlights: campaign.flights.length, flights, captures: footprints.length,
     coverage: footprintCoverage(campaign.config, footprints),
   }
-  if (output === undefined) return report
+  if (output === undefined) return { ...report, map: map.summary() }
+  const preview = await map.exportMap(complete)
+  entries.push(...preview.entries)
   entries.push({ path: 'geo.txt', contents: geo }, { path: 'README.txt', contents: [
     'Synthetic camera collection. Each flight has a separate clock and fresh pack.',
+    'Open map.svg in a browser to select a photo. Keep the images directory beside it.',
+    'map.png is north up. map.pgw locates pixel centres in local east and north metres.',
+    'map.csv records zero-based pixel addresses. The nearest projected camera supplies each colour.',
+    'Projection uses the estimated midpoint pose on the declared plane, without rolling shutter correction.',
     'Read manifest.json for attempted flights and sampled coverage over the field.',
     'Flight records and quality reports are in flights/. Hashes are unsigned.',
     'geo.txt lists PNG names, longitude, latitude and ellipsoidal height in metres.',
     'Completion of the flight sequence cannot establish coverage or physical accuracy.',
     '',
   ].join('\n') })
-  const manifest = JSON.stringify({ ...report, geoSha256: digest(geo) }, null, 2) + '\n'
+  const manifest = JSON.stringify({ ...report, map: preview.report, geoSha256: digest(geo) }, null, 2) + '\n'
   const dataset = await writeCompletedArtifact(output, entries, manifest, { directories: ['images'] })
-  return { ...report, dataset: { ...dataset, manifestSha256: digest(manifest) } }
+  return { ...report, map: preview.report, dataset: { ...dataset, manifestSha256: digest(manifest) } }
 }

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
+import { collectSurveyCampaign } from '../resources/functions/drone/mapping/campaign-collection'
+import fixture from '../examples/survey-two-packs.json'
+
+const { cdp, close } = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
+const root = await mkdtemp(join(tmpdir(), 'campaign-browser-'))
+try {
+  const short = { ...fixture, holes: [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]] }
+  await collectSurveyCampaign(fixture, 100, undefined, join(root, 'complete'))
+  await collectSurveyCampaign(short, 12, undefined, join(root, 'interrupted'))
+  await cdp.send('Network.enable')
+  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  for (const mobile of [false, true]) {
+    if (mobile) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
+    for (const name of ['complete', 'interrupted']) {
+      const dir = join(root, name)
+      const sources = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
+      const photos = sources.map(row => row.split(',')[7]!).filter(Boolean)
+      assert.equal(photos.length, name === 'complete' ? 4096 : 2826)
+      assert(await navigate(cdp, pathToFileURL(join(dir, 'map.svg')).href))
+      await waitFor(async () => await cdp.evaluate('document.querySelectorAll("a").length') === photos.length, 5000)
+      assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'),
+        photos.map(file => 'images/' + file))
+      assert.equal(await cdp.evaluate(`document.querySelectorAll('a[tabindex="0"]').length`), new Set(photos).size)
+      assert(await cdp.evaluate('Array.from(document.querySelectorAll("text")).every(t => t.getComputedTextLength() <= 720)'))
+      const index = mobile ? 2400 : 1023
+      await click(cdp, { selector: 'a:nth-of-type(' + (index + 1) + ') rect' })
+      const expected = pathToFileURL(join(dir, 'images', photos[index]!)).href
+      await waitFor(async () => await cdp.evaluate('location.href') === expected, 5000)
+      console.log('PASS', mobile ? 'mobile' : 'desktop', name, photos.length, photos[index])
+    }
+  }
+}
+finally {
+  await close()
+  await rm(root, { recursive: true, force: true })
+}

@@ -202,14 +202,26 @@ export function surveyQuality(input: SurveyRun) {
   }
 }
 
-export function footprintCoverage(config: SurveyRun['plan']['config'], captures: Pick<SurveyCapture, 'footprintM'>[]) {
+// Preserve the exact ground coordinates used for footprint checks. Raster
+// rows start at the north edge, while the old coverage loop started south.
+export function surveyGrid(config: SurveyRun['plan']['config']) {
   const { boundary, holes } = config
   const minN = Math.min(...boundary.map(p => p[0])), maxN = Math.max(...boundary.map(p => p[0])), minE = Math.min(...boundary.map(p => p[1])), maxE = Math.max(...boundary.map(p => p[1]))
   const grid = surveyDatasetLimits.coverageGrid, stepN = (maxN - minN) / grid, stepE = (maxE - minE) / grid
+  const centres = Array.from({ length: grid * grid }, (_, index) => {
+    const row = Math.floor(index / grid), column = index % grid
+    const point: SurveyPoint = [minN + (grid - row - .5) * stepN, minE + (column + .5) * stepE]
+    const included = inside(point, boundary) && !holes.some(h => inside(point, h))
+    return { row, column, point, included }
+  })
+  return { grid, stepN, stepE, centres }
+}
+
+export function footprintCoverage(config: SurveyRun['plan']['config'], captures: Pick<SurveyCapture, 'footprintM'>[]) {
+  const { grid, stepN, stepE, centres } = surveyGrid(config)
   let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
-  for (let n = 0; n < grid; n++) for (let e = 0; e < grid; e++) {
-    const point: SurveyPoint = [minN + (n + 0.5) * stepN, minE + (e + 0.5) * stepE]
-    if (!inside(point, boundary) || holes.some(h => inside(point, h))) continue
+  for (const { point, included } of centres) {
+    if (!included) continue
     areaSamples++
     let count = 0
     for (const capture of captures) { if (inside(point, capture.footprintM)) count++; if (count >= 2) break }

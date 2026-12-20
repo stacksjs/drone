@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { decode } from 'ts-images'
 import { command } from '@stacksjs/testing'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
@@ -78,6 +79,10 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
     expect(await digest('manifest.json')).toBe(report.dataset.manifestSha256)
     const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'))
     expect(await digest('geo.txt')).toBe(manifest.geoSha256)
+    expect(manifest.map).toMatchObject({ mapped: 4096, multiple: 4096, missing: 0, excluded: 0 })
+    expect(manifest.map).toEqual(report.map)
+    expect(manifest.map.files.map((f: { path: string }) => f.path)).toEqual(['map.png', 'map.pgw', 'map.csv', 'map.svg'])
+    for (const file of manifest.map.files) expect(await digest(file.path)).toBe(file.sha256)
     const names = new Set<string>()
     for (const flight of manifest.flights) {
       expect(await digest(flight.evidence.path)).toBe(flight.evidence.sha256)
@@ -92,6 +97,29 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
       }
     }
     expect(names.size).toBe(32)
+    const pixels = new Map<string, Awaited<ReturnType<typeof decode>>>()
+    for (const name of names) pixels.set(name, await decode(await readFile(join(dir, 'images', name))))
+    const map = await decode(await readFile(join(dir, 'map.png')))
+    const sources = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
+    expect(sources.length).toBe(4096)
+    const expected = new Uint8ClampedArray(map.data.length)
+    const selected = new Set<string>()
+    for (const [index, line] of sources.entries()) {
+      const fields = line.split(',')
+      const [flight, name, x, y] = fields.slice(6)
+      const photo = pixels.get(name!)!
+      if (Number(fields[0]) * 64 + Number(fields[1]) !== index || !name!.startsWith('sortie-' + flight + '-'))
+        throw new Error('Wrong source address')
+      selected.add(flight!)
+      const start = (Number(y) * photo.width + Number(x)) * 4
+      expected.set(photo.data.subarray(start, start + 4), index * 4)
+    }
+    expect([...selected].sort()).toEqual(['1', '2'])
+    expect(map.data).toEqual(expected)
+    const centre = (32 * 64 + 32) * 4
+    expect([...map.data.slice(centre, centre + 4)]).toEqual([240, 40, 30, 255])
+    const landmark = (12 * 64 + 12) * 4
+    expect([...map.data.slice(landmark, landmark + 4)]).toEqual([30, 80, 240, 255])
     const geo = (await readFile(join(dir, 'geo.txt'), 'utf8')).trim().split('\n')
     expect(geo.shift()).toBe('EPSG:4326')
     expect(geo.map(line => line.split(' ')[0])).toEqual([...names])
@@ -102,3 +130,31 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
   }
   finally { await rm(root, { recursive: true, force: true }) }
 }, 190000)
+
+test('interrupted mapping leaves gaps and exclusions transparent and preserves the north-up grid', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'map-gaps-'))
+  try {
+    const c = smallPack()
+    c.holes = [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]]
+    const dir = join(root, 'attempt')
+    const result = await collectSurveyCampaign(c, 12, undefined, dir)
+    expect(result.flightsCompleted).toBe(false)
+    expect(result.flights).toHaveLength(1)
+    expect(result.map).toMatchObject({ mapped: 2826, missing: 1206, excluded: 64, single: 731 })
+    const grid = (await readFile(join(dir, 'map.pgw'), 'utf8')).trim().split('\n').map(Number)
+    expect(grid.slice(0, 4)).toEqual([.025, 0, 0, -.025])
+    expect(grid[4]).toBeCloseTo(-.7875, 10)
+    expect(grid[5]).toBeCloseTo(.7875, 10)
+    const map = await decode(await readFile(join(dir, 'map.png')))
+    const rows = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
+    const transparent = rows.filter((_, i) => map.data[i * 4 + 3] === 0)
+    expect(transparent.length).toBe(1270)
+    expect(transparent.filter(row => row.endsWith(',0,excluded,,,,'))).toHaveLength(64)
+    expect(transparent.filter(row => row.endsWith(',0,missing,,,,'))).toHaveLength(1206)
+    const svg = await readFile(join(dir, 'map.svg'), 'utf8')
+    expect(svg).toContain('INCOMPLETE FLIGHTS')
+    expect(svg.match(/<a href=/g)).toHaveLength(2826)
+    expect(svg).not.toContain('sortie-2-')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})

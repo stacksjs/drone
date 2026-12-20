@@ -115,6 +115,9 @@ try {
     assert.equal(result.physicalFlightEnabled, false)
     assert.equal(result.captures, 32)
     assert.equal(result.coverage.overlappingSamples, 4096)
+    assert.equal(result.map.multiple, 4096)
+    assert.equal(result.map.files.length, 4)
+    for (const file of result.map.files) assert.equal(hash(join(output, file.path)), file.sha256)
     assert.equal(result.flights.length, 2)
     for (const flight of result.flights) {
       assert.equal(flight.boardNeutral, true)
