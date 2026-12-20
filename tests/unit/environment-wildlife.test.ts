@@ -93,3 +93,41 @@ describe('authorized anti-poaching observation', () => {
     expect(admitPersonObservation(authorization, observation)).toEqual({ admitted: true, record: { authorizationId: 'patrol-permit-one', atMs: 3600000, observedNorthEast: [150, 120], reviewState: 'pending-human-review', identityInferred: false, retentionDays: 30, automatedAction: 'none' } })
   })
 })
+
+describe('wildlife sighting in the sampling mission', () => {
+  test('a declared nest ahead of the low dwell aborts collection at the report and validates', async () => {
+    const { simulateEnvironment, validateEnvironmentRun } = await import('../../resources/functions/drone/environment/runtime')
+    const run = simulateEnvironment({ profile: 'wildlife-sighting' })
+    expect(run.summary).toMatchObject({ status: 'aborted', reason: 'wildlife-exclusion', qualified: true, faultDemonstrated: true, boardCommandNeutral: true, nativeMissionReason: 'operator-abort', reviewStatus: 'required' })
+    expect(run.fault).toMatchObject({ kind: 'wildlife-sighting', scheduledDecisionAtMs: 8000, observedAtMs: 8000, priorMissionTaskId: 'low-point' })
+    expect(run.observations.every(o => o.receivedAtMs < 8000)).toBe(true)
+    expect(run.observations.length).toBeGreaterThan(0)
+    // The declared sighting travels with the run; other profiles carry no wildlife key.
+    expect((run.policy as unknown as { wildlife: { sightings: { id: string }[] } }).wildlife.sightings.map(s => s.id)).toEqual(['fixture-nest-one'])
+    const nominal = simulateEnvironment({ profile: 'nominal' })
+    expect('wildlife' in nominal.policy).toBe(false)
+    const strip = structuredClone(run) as unknown as { policy: Record<string, unknown> }
+    delete strip.policy.wildlife
+    expect(() => validateEnvironmentRun(strip)).toThrow('environment-unavailable')
+    const moved = structuredClone(run) as unknown as { policy: { wildlife: { sightings: { positionM: number[] }[] } } }
+    moved.policy.wildlife.sightings[0]!.positionM = [9, 9, 0]
+    expect(() => validateEnvironmentRun(moved)).toThrow('environment-unavailable')
+    const added = structuredClone(nominal) as unknown as { policy: Record<string, unknown> }
+    added.policy.wildlife = (run.policy as unknown as Record<string, unknown>).wildlife
+    expect(() => validateEnvironmentRun(added)).toThrow('environment-unavailable')
+  })
+
+  test('the aborted wildlife run exports a complete private dataset', async () => {
+    const { writeEnvironmentDataset } = await import('../../resources/functions/drone/environment/export')
+    const { mkdtemp, readdir, rm } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const root = await mkdtemp(join(tmpdir(), 'environment-wildlife-'))
+    try {
+      const receipt = await writeEnvironmentDataset(join(root, 'run'), { profile: 'wildlife-sighting' })
+      expect(receipt.summary).toMatchObject({ profile: 'wildlife-sighting', qualified: true, reason: 'wildlife-exclusion', dataset: { files: 5 } })
+      expect((await readdir(join(root, 'run'))).sort()).toEqual(['diagnostics.ndjson', 'manifest.json', 'mission.json', 'observations.ndjson', 'packets.ndjson'])
+    }
+    finally { await rm(root, { recursive: true, force: true }) }
+  })
+})
