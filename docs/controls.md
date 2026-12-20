@@ -297,10 +297,71 @@ significant over a 20-sample alignment, so it is not removed. The initialization
 then never corrects the tilt it integrates. In-flight bias learning belongs to the
 [inertial EKF](estimation.md), not to this bench estimator.
 
+### GNSS outage and bounded coast
+
+`simulateMultirotor({ gnssOutage: { fromMs, toMs } })` withholds GNSS fixes for a declared window
+after the 600 ms warmup. Before this change, one missed 10 Hz fix aged the position past 200 ms. That
+latched `stale-control-observation`, and the simulated vehicle fell.
+
+`liftObservationLimits` now separates the fix age from the prediction age:
+
+- Up to `fixAgeMs` (200 ms) a fix is fresh, as recorded.
+- Beyond it, the controller coasts on the estimator's prediction, reporting `position-coast`. The
+  prediction must still be within 40 ms, the fix no older than `coastMs` (1 s), and every axis'
+  position standard deviation within `coastSigmaM` (1 m).
+- Past either bound the controller inhibits and latches exactly as before.
+
+The bench estimator's constant-velocity prediction assumes 2 m/s² of unmodelled acceleration, so its
+sigma reaches 1 m at about 0.9 s. A 500 ms outage at hover after the step now finishes with 0.026 m
+tail error and no inhibition. A 1 s or 2 s outage inhibits at 8.9 s. The coast is the same gate
+for every vehicle wrapper of the lift cascade; no recorded scenario reaches it, and the retained
+evidence is byte-identical. A degraded attitude-only descent after the coast is not implemented.
+
+### Plant parameter mismatch
+
+`createRigidBody({ plantMismatch })` and `simulateMultirotor({ plantMismatch })` scale the simulated
+airframe away from the nominal `multirotorModel` the controller assumes. The scales are mass
+(0.5..2), inertia (0.5..2), motor time constant (0.25..4) and thrust (0.5..1.5). Thrust scales each
+motor's force and reaction torque. A carried point load refuses a mismatch. Omitted, the plant is
+nominal and the retained evidence is byte-identical.
+
+The first sweep found that the 1.5 m/s² velocity integral limit absorbed only about 15% of
+hover thrust. A 1.3x mass sat 0.9 m below its target, and a 0.8x thrust sat 0.6 m below. The down
+axis now uses `liftControlGains.verticalVelocity`, whose integral may use the whole recorded 3 m/s²
+output, about 31% of gravity. The horizontal axes and every output limit keep the recorded values.
+
+A 4.5 m/s² vertical output was tried first. It changed VTOL hover climbs enough to move recorded
+pause and wind-onset outcomes, so it was withdrawn. With the output unchanged, the retained evidence
+is byte-identical and the VTOL suites pass.
+
+| Declared mismatch, step case | Tail position RMS | Settle |
+| --- | --- | --- |
+| Mass 0.8x | 0.096 m | 14.2 s |
+| Mass 1.2x | 0.082 m | 13.4 s |
+| Mass 1.3x | 0.24 m, 0.21 m low | Not within 0.2 m |
+| Thrust 0.8x | 0.103 m | 14.8 s |
+| Thrust 1.2x | 0.075 m | 12.8 s |
+| Motor time constant 2x | 0.017 m | 4.8 s |
+| Motor time constant 3x | 0.17 m, sustained 0.36 rad oscillation | Not within 0.2 m |
+| Inertia 0.5x | 0.012 m | 4.0 s |
+| Inertia 1.25x | 0.039 m, sustained 0.07 rad oscillation | 9.0 s |
+| Inertia 1.5x | 0.46 m, sustained 0.58 rad oscillation | Not within 0.2 m |
+
+The vertical integral is slow (0.25 /s), so mass and thrust errors take 10 to 14 s to settle.
+
+Inertia is the weak parameter. Scaling inertia by k scales the rate loop gain by 1/k. The
+attitude-axis reference above calls a rate gain scale of 1/1.5 stable, with 25° of phase margin, yet
+the nonlinear cascade oscillates. Hover from rest at 1.5x stays still until a step excites it. The
+missing interaction is therefore outside the single-axis model, in the velocity and position loops
+and the 25° tilt bound. Extending the independent reference to the full cascade is the next step.
+The recorded tuning is invented and is not retuned here.
+
 To complete #5 and advance beyond this slice:
 
 1. Finish #2/#3/#4 physical timing, calibration, heading and estimator validation. Biased/noisy
-   sensors, jitter and delay sweeps exist above; add GNSS loss, vibration that scales with motor
+   sensors, jitter, delay and plant-mismatch sweeps and a bounded GNSS coast exist above. Add a
+   full-cascade linear reference that explains the inertia oscillation, a degraded descent after
+   GNSS loss, vibration that scales with motor
    speed, asynchronous rates and Monte Carlo/parameter sweeps.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
    nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
