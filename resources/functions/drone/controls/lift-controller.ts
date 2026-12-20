@@ -34,7 +34,15 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2', allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile }
+/**
+ * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
+ * with the torque that acted while those rates were captured: allocated torque through a first-order
+ * motor model, looked up at the rate capture time so sensor delay does not read as disturbance. The
+ * difference, through a first-order low-pass at `cutoffHz`, estimates external torque, which the next
+ * command cancels within `limitNm` per axis. Gyroscopic coupling and model error also land in the estimate.
+ */
+export interface DisturbanceObserverProfile { inertiaKgM2: SensorVector, cutoffHz: number, limitNm: number, motorTimeConstantS: number }
 function acceptableFixAge(ageMs: number, covariance: readonly { positionM2: number }[] | undefined) {
   if (ageMs <= liftObservationLimits.fixAgeMs) return true
   return ageMs <= liftObservationLimits.coastMs && Array.isArray(covariance) && covariance.length === 3
@@ -54,7 +62,13 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
     return createBoundedPid({ kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, integralLimit: g.integralLimit * scale, outputLimit: g.outputLimit * scale, derivativeTauS: g.derivativeTauS, trackingGain: g.trackingGain })
   })
   let previous: Motors = [0, 0, 0, 0], lastNow: number | null = null, reference: string | null = null, fault: string | null = null
-  function clear() { for (const pid of [...velocityPid, ...ratePid]) pid.reset(); previous = [0, 0, 0, 0] }
+  const observer = profile.disturbanceObserver
+  if (observer !== undefined && (!validVector(observer.inertiaKgM2) || observer.inertiaKgM2.some(n => n <= 0) || !Number.isFinite(observer.cutoffHz) || observer.cutoffHz < 0.2 || observer.cutoffHz > 10 || !Number.isFinite(observer.limitNm) || observer.limitNm <= 0 || observer.limitNm > 0.5 || !Number.isFinite(observer.motorTimeConstantS) || observer.motorTimeConstantS <= 0 || observer.motorTimeConstantS > 0.5)) throw new RangeError('Invalid disturbance observer')
+  let observedRate: SensorVector | null = null, observedAtMs = 0, motorTorque: SensorVector = [0, 0, 0], disturbance: SensorVector = [0, 0, 0]
+  const torqueHistory: { atMs: number, torqueNm: SensorVector }[] = []
+  /** Modeled motor torque in effect at a time; the history spans the last 200 ms. */
+  const torqueAt = (atMs: number) => [...torqueHistory].reverse().find(entry => entry.atMs <= atMs)?.torqueNm ?? torqueHistory[0]?.torqueNm ?? [0, 0, 0]
+  function clear() { for (const pid of [...velocityPid, ...ratePid]) pid.reset(); previous = [0, 0, 0, 0]; observedRate = null; motorTorque = [0, 0, 0]; disturbance = [0, 0, 0]; torqueHistory.length = 0 }
   function inhibit(reason: string, latch = reference !== null) {
     if (latch) fault = reason
     clear()
@@ -122,10 +136,23 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
         const correction = [tiltError[1] * (tiltError[0] < 0 ? -1 : 1), tiltError[2] * (tiltError[0] < 0 ? -1 : 1), yawError[3] * (yawError[0] < 0 ? -1 : 1)]
         rates = correction.map((n, i) => clampControl(liftControlGains.attitude * n, i === 2 ? 1.5 : 3)) as SensorVector
       }
-      const torque = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt)) as SensorVector
+      const feedback = rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt)) as SensorVector
+      if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {
+        const interval = (input.rateCapturedAtMs - observedAtMs) / 1000, gain = interval / (interval + 1 / (2 * Math.PI * observer.cutoffHz))
+        const acting = torqueAt((input.rateCapturedAtMs + observedAtMs) / 2)
+        disturbance = disturbance.map((d, i) => d + gain * (observer.inertiaKgM2[i]! * (input.angularRateRadS[i]! - observedRate![i]!) / interval - acting[i]! - d)) as SensorVector
+      }
+      if (observer) { observedRate = [...input.angularRateRadS] as SensorVector; observedAtMs = input.rateCapturedAtMs }
+      const torque = observer ? feedback.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : feedback
       const desiredWrench = { thrustN: model.massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
       for (let i = 0; i < 3; i++) ratePid[i]!.track(allocation.achieved.torqueNm[i]! - torque[i]!, dt)
+      if (observer) {
+        const blend = 1 - Math.exp(-dt / observer.motorTimeConstantS)
+        motorTorque = motorTorque.map((n, i) => n + (allocation.achieved.torqueNm[i]! - n) * blend) as SensorVector
+        torqueHistory.push({ atMs: now, torqueNm: [...motorTorque] as SensorVector })
+        while (torqueHistory.length > 1 && now - torqueHistory[0]!.atMs > 200) torqueHistory.shift()
+      }
       if (thrustTracking && desiredWrench.thrustN > 1e-9) {
         // Collective anti-windup. The velocity integrators bleed only integral that pushes into the
         // thrust shortfall, and never past zero, so motor spool-up cannot drive them the other way.
@@ -140,7 +167,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       }
       previous = allocation.motorsN
       const coasting = now - position.capturedAtMs > liftObservationLimits.fixAgeMs
-      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: coasting ? 'position-coast' as const : 'simulation-feedback' as const, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
+      return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: false, reason: coasting ? 'position-coast' as const : 'simulation-feedback' as const, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: allocation.limited, desiredVelocityMps: velocity, desiredAccelerationMps2: acceleration, desiredRatesRadS: rates, desiredWrench, achievedWrench: allocation.achieved, ...(observer ? { disturbanceTorqueNm: [...disturbance] as SensorVector } : {}), integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
     },
   }
 }
