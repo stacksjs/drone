@@ -68,6 +68,7 @@ acknowledgements. Host loss shows the last host snapshot separately from indepen
 ```sh
 ./buddy air:simulate --scenario crosswind --seconds 120
 ./buddy ground:simulate --scenario logistics --seconds 120
+./buddy ground:simulate --scenario nominal --seconds 120 --chassis ackermann
 ./buddy subsea:simulate --scenario nominal --inspection /tmp/modeled-subsea-inspection.json
 ./buddy surface:simulate --scenario nominal --seconds 120 --survey /tmp/modeled-harbour-survey.json
 ```
