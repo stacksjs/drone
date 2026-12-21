@@ -716,6 +716,40 @@ the motor connection. Check both mating ends before pricing replacements.
 Require qualified measurements of current, duration and temperature against
 the limits of every installed component before accepting a loaded mission.
 
+### Review recorded current from the first power module
+
+For an existing PX4 log of the proposed 4S configuration, export one
+`battery_status` instance with `ulog2csv -m battery_status`. Keep logs
+and original exports private. Select the file for battery ID 1, power
+module source 0 and priority 0. Check the wiring and configuration
+separately. These fields cannot identify the installed module.
+
+```sh
+./buddy telemetry:inspect-current tests/fixtures/px4-current.csv 200000
+```
+
+The last argument is the largest accepted gap in microseconds between
+adjacent publications. Choose it from the evidence required for the
+review. The fictional example uses 200 ms and returns status 2. The peak
+of 65.48 A appears on data row 3. Row 4 has no discharge reading.
+The [PX4 message](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/msg/versioned/BatteryStatus.msg)
+uses -1 for unavailable current. The review never substitutes average
+current or zero. A missing peak means there were no usable readings.
+
+The report compares individual samples to the supplied lead ratings.
+It counts values above 30 A and above 60 A separately. A span starts
+at the first sample above 30 A and ends at the last consecutive such
+sample. A gap over budget, a different battery profile, disconnection,
+invalid voltage or missing discharge reading breaks the span. A span of
+60 seconds or longer raises an additional concern. A sample gap cannot
+establish that the circuit cooled down or that the load was interrupted.
+
+Exit 1 means invalid input, including reordered or repeated timestamps.
+Exit 2 means review the listed concerns, including battery alerts.
+Exit 0 means no recorded concerns under this comparison. Samples can
+miss transients and exclude separate branches. No result establishes
+continuous exposure, calibrated current, thermal margin or flight approval.
+
 ## Assemble one X500 from available parts
 
 Apply the [propeller](#check-the-propeller-revision) and
@@ -868,9 +902,18 @@ Use this example to compare quotes only.
 
 ## Price and battery cross-check
 
-Checked December 14, 2026 Pacific time. [Premium-Modellbau in Germany](https://www.premium-modellbau.de/holybro-px4-development-kit-x500-v2-433mhz-m10-gps-pixhawk-6c-30188)
-listed SKU 30188 (433 MHz, 6C/M10) in stock at €1,149.90 including VAT, reduced
-from €1,199.90. [Baltic Drones](https://balticdrones.lt/products/fpv-kit-holybro-x500-v2-kit-pixhawk-6c-pm02-m10-gps-433mhz-radio)
+On December 21, 2026 UTC the [Holybro variant feed](https://holybro.com/products/px4-development-kit-x500-v2.js)
+marked both $609 6C kits (30188 and 30189) and both $769 6X kits
+(30199 and 30200) unavailable. [Premium-Modellbau in Germany](https://www.premium-modellbau.de/holybro-px4-development-kit-x500-v2-433mhz-m10-gps-pixhawk-6c-30188)
+quoted about two weeks and €1,149.90 including VAT, down from €1,199.90.
+The title specifies 30188 (433 MHz, 6C/M10), but the description lists
+three ICM-45686 sensors. Holybro associates that combination with
+[6X Rev 8](https://docs.holybro.com/autopilot/pixhawk-6x/technical-specification).
+Neither [6C sensor pair](https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification)
+matches it. Exclude this offer from confirmed configurations until the seller
+identifies the actual board, IMUs and power module in writing.
+
+On December 14, 2026 Pacific time [Baltic Drones](https://balticdrones.lt/products/fpv-kit-holybro-x500-v2-kit-pixhawk-6c-pm02-m10-gps-433mhz-radio)
 had checkout disabled. [RC Innovations](https://rc-innovations.es/shop/30188-holybro-kit-de-desarrollo-px4-x500-v2-6c-m10-433mhz-20426)
 displayed €767.99 for 30188 with conflicting variant information. Neither
 is confirmed shippable. [NewBeeDrone](https://newbeedrone.com/products/holybro-x500-v2-full-kit-pixhawk-6c915mhz-telemetry-radio)

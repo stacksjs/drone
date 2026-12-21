@@ -1,33 +1,13 @@
 import { createHash } from 'node:crypto'
+import { numericRows, px4CsvLimit, uint } from './px4-csv'
 
-export const positionCsvLimit = 16 * 1024 * 1024
+export const positionCsvLimit = px4CsvLimit
 const flags = ['xy_valid', 'z_valid', 'v_xy_valid', 'v_z_valid']
 const counters = ['xy_reset_counter', 'z_reset_counter', 'vxy_reset_counter', 'vz_reset_counter']
 const vectors = ['x', 'y', 'z', 'vx', 'vy', 'vz']
 const required = ['timestamp', 'timestamp_sample', 'dead_reckoning', ...flags, ...counters, ...vectors]
 
 function invalid(): never { throw new TypeError('Invalid PX4 timing evidence') }
-function uint(text: string, max = Number.MAX_SAFE_INTEGER) {
-  if (!/^(0|[1-9]\d{0,15})$/.test(text) || Number(text) > max) invalid()
-  return Number(text)
-}
-
-function numericRows(csv: string, required: string[]) {
-  if (typeof csv !== 'string' || Buffer.byteLength(csv) > positionCsvLimit || /[^\x20-\x7e\r\n]/.test(csv)) invalid()
-  const [header, ...rows] = csv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 100002)
-  const fields = header!.split(',', 129)
-  const index = new Map(fields.map((field, i) => [field, i]))
-  if (fields.length > 128 || fields.length !== index.size || fields.some(field => !/^[a-z][a-z0-9_]*(\[\d+\])?$/.test(field))
-    || required.some(field => !index.has(field)) || !rows.length || rows.length > 100000) invalid()
-
-  function read(line: string) {
-    const values = line.split(',', fields.length + 1)
-    if (values.length !== fields.length || values.some(value => value.length > 64 || !/^(?:-?(?:inf|(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|nan)$/.test(value))) invalid()
-    return (field: string) => values[index.get(field)!]!
-  }
-  return { rows, read }
-}
-
 // Compare controller timestamps only. The receiver stamp says nothing about
 // when EKF2 consumed the observation or whether it actually fused it.
 function gpsTiming(csv: string, limitUs: number, updates: number[]) {

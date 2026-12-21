@@ -1,0 +1,5 @@
+timestamp,id,source,priority,connected,cell_count,voltage_v,current_a,current_average_a,warning,faults,is_powering_off
+1000000,1,0,0,1,4,16.0,30.0,15.0,0,0,0
+1200000,1,0,0,1,4,16.0,31.68,15.0,0,0,0
+1400000,1,0,0,1,4,16.0,65.48,15.0,0,0,0
+1600000,1,0,0,1,4,16.0,-1.0,15.0,0,0,0

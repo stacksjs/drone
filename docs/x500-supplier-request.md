@@ -14,6 +14,10 @@ This is a request for information only.
 
 ## What would ship?
 
+- Please confirm the kit SKU and whether the controller is a full-size
+  6C or a 6X. If a listing mentions both a 6C and three ICM-45686
+  sensors, please resolve that discrepancy and identify the included
+  power module before quoting.
 - Confirm both Pixhawk IMUs by part number. We seek ICM-42688-P and
   BMI088. Include the board revision, firmware target and version, and
   any available disarmed diagnostic showing both IMUs healthy. Omit
@@ -51,3 +55,8 @@ This is a request for information only.
    temperatures, mission duration, landing reserve and test conditions.
    Please distinguish measured results from estimates. We do not request
    new powered tests or any operation beyond published limits.
+4. If existing PX4 records are available, please include just the
+   `battery_status` CSV for the monitored branch. Omit serial numbers
+   and location data. Identify the branch, sample interval, calibration
+   reference and any loads outside the sensor path. Please retain
+   missing readings and the original timestamp spacing.

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
+  'tests/fixtures/px4-current.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
   'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
@@ -34,6 +35,17 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(power.battery.powerPathVerified, false)
   assert.equal(power.battery.usableEnergyVerified, false)
   assert.equal(power.battery.calibrationVerified, false)
+  const current = 'tests/fixtures/px4-current.csv'
+  const load = check(2, 'telemetry:inspect-current', current, '200000')
+  assert.equal(load.sha256, hash(current))
+  assert.deepEqual(load.peak, { row: 3, currentA: 65.48 })
+  assert.equal(load.usableRows, 3)
+  assert.deepEqual(load.concerns, [
+    { reason: 'above-continuous-rating', count: 2, firstRow: 2 },
+    { reason: 'above-burst-rating', count: 1, firstRow: 3 },
+    { reason: 'unavailable-discharge-current', count: 1, firstRow: 4 },
+  ])
+  assert.equal(load.powerPathVerified, false)
   const imu = 'tests/fixtures/px4-imu.csv'
   const sensors = check(0, 'telemetry:inspect-imu', imu)
   assert.equal(sensors.sha256, hash(imu))

@@ -50,12 +50,13 @@ need no hardware, network, account or checkout. Keep the
 [partner sheet](partner-walkthrough.md) and the
 [supplier questions](x500-supplier-request.md) on this device.
 
-Run each line separately in the installation directory. Four examples
+Run each line separately in the installation directory. Five examples
 intentionally return status 2. Check the reported concern before continuing.
 
 ```sh
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02
+./drone telemetry:inspect-current tests/fixtures/px4-current.csv 200000
 ./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
@@ -86,6 +87,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   battery parameters. Missing values cannot verify power or usable energy.
   The synthetic IMU example has three matching rows.
   Neither verifies a physical controller.
+- The synthetic current check exits 2. Rows 2 and 3 exceed 30 A, row 3
+  reaches 65.48 A and row 4 has no usable current. The readings are
+  fictional and cannot establish loaded endurance.
 - The synthetic position example peaks at 2,500 microseconds. Lowering
   the limit by one flags the second row and exits 2. Both reports keep
   physical position health false.
