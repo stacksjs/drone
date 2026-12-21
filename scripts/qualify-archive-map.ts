@@ -12,10 +12,14 @@ import { stripStations } from './qualify-strip-map'
 import { fieldBlue, fieldGreen, fieldRed } from './qualify-distinct-visit'
 import { makeVisit } from './qualify-visit-archive'
 
+const retain = process.argv[2] === '--distinct' && process.argv[5] === '--retain'
 const root = mkdtempSync(join(tmpdir(), 'archive-map-'))
+if (retain) console.error(JSON.stringify({ privateDirectory: root }))
 function run(args: string[], expected = 0) {
+  const started = performance.now()
   const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024 })
-  console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode, maxRSS: result.resourceUsage.maxRSS }))
+  console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode,
+    elapsedMs: Math.round(performance.now() - started), maxRSS: result.resourceUsage.maxRSS }))
   assert.equal(result.exitCode, expected, result.stderr.toString())
   assert(!result.signalCode && !result.exitedDueToTimeout && !result.exitedDueToMaxBuffer)
   if (!expected) return JSON.parse(result.stdout.toString())
@@ -28,7 +32,7 @@ try {
   const frames: { directory: string, manifestSha256: string }[] = []
   let receipt: Awaited<ReturnType<typeof archiveVisit>>
   if (distinct) {
-    assert(process.argv.length === 5, 'Pass a source plan and its original SHA-256')
+    assert(process.argv.length === (retain ? 6 : 5), 'Pass a source plan and its original SHA-256, optionally followed by --retain')
     const path = process.argv[3]!, digest = process.argv[4]!
     frames.push(...archiveVisitPlan(readFileSync(path, 'utf8'), digest))
     assert.equal(frames.length, 560)
@@ -126,8 +130,11 @@ try {
       maximumChannelError = Math.max(maximumChannelError, Math.abs(map.data[4 * i + channel]! - expected[channel]!))
     assert.equal(map.data[4 * i + 3], 255)
   }
-  console.error('Replaying', ties.size, maximumChannelError)
   assert(maximumChannelError <= (distinct ? 8 : 2))
+  const registration = { frames: result.images, sourceBytes: receipt.sourceBytes, jpegBytes: receipt.jpegBytes, pngBytes: receipt.pngBytes,
+    uniqueJpegs: jpegHashes.size, uniquePngs: pngHashes.size, maximumChannelError, pixels: best.length, ties: ties.size,
+    registerMs: mapped - start, manifestSha256: result.manifestSha256 }
+  console.error(JSON.stringify({ registration }))
   const verify = ['mapping:verify', maps, result.manifestSha256]
   const verifying = performance.now()
   assert.equal(run(verify).manifestSha256, result.manifestSha256)
@@ -135,13 +142,17 @@ try {
   const last = join(archive, frames[559]!.directory, 'corrected/image.png')
   const bytes = readFileSync(last)
   bytes[100] = bytes[100]! ^ 1
-  writeFileSync(last, bytes)
-  run(verify, 1)
-  const bad = join(root, 'invalid-map')
-  run(['mapping:register', routePath, worksheet, bad], 1)
-  assert(!existsSync(bad))
-  console.log({ frames: result.images, sourceBytes: receipt.sourceBytes, jpegBytes: receipt.jpegBytes, pngBytes: receipt.pngBytes,
-    uniqueJpegs: jpegHashes.size, uniquePngs: pngHashes.size, maximumChannelError, pixels: best.length, ties: ties.size,
-    registerMs: mapped - start, verifyMs: replayed - verifying, alteredRejected: true })
+  try {
+    writeFileSync(last, bytes)
+    run(verify, 1)
+    const bad = join(root, 'invalid-map')
+    run(['mapping:register', routePath, worksheet, bad], 1)
+    assert(!existsSync(bad))
+  }
+  finally {
+    bytes[100] = bytes[100]! ^ 1
+    writeFileSync(last, bytes)
+  }
+  console.log({ ...registration, verifyMs: replayed - verifying, alteredRejected: true })
 }
-finally { rmSync(root, { recursive: true, force: true }) }
+finally { if (!retain) rmSync(root, { recursive: true, force: true }) }

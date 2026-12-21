@@ -1333,6 +1333,17 @@ publishing the plan. Keep the completed receipt with its plan. Only
 use generated fixtures here. The mapping script works on a private copy
 and deliberately damages its last image after replay.
 
+Append `--retain` to the distinct mapping command for diagnostics.
+It prints the private directory on stderr and keeps the working copy,
+including any incomplete output. A successful registration prints its
+manifest hash after the independent pixel checks. If replay stops, use
+`./buddy mapping:verify "$directory/maps" "$manifestSha256"` with those
+two printed values. Verification starts from the beginning. An interrupted
+registration has no validated result. Discard that temporary directory
+and repeat registration from the pinned source. The destructive test
+restores the copied image on normal exit, but an abrupt stop can leave
+the copy damaged. Only trust a successful verification.
+
 The synthetic field has colour gradients and crop-like bands. All 560
 JPEGs and 560 corrected PNGs must be distinct. The test checks source
 selection, opaque coverage and three colour channels at every half-metre
@@ -1341,6 +1352,33 @@ compression. Peak process memory and elapsed time include codec work.
 The memory environment variable guides garbage collection and does not
 cap resident memory. The flat scene uses ideal survey coordinates and
 does not measure plant health, marker detection or physical accuracy.
+
+On December 21, 2026 the macOS run read 317,971,022 bytes and selected
+all 400,000 expected sources, including 348,368 ties. The largest colour
+error was four levels. Registration reported 926,711,808 bytes peak RSS.
+Replay received SIGKILL at a reported 1,001,177,088 bytes. A second run
+received SIGKILL during registration after 555 seconds and left no
+published map. Neither run establishes reliable replay on this Mac.
+
+The [hosted Linux ARM64 run at 0eaed82c](https://github.com/stacksjs/drone/actions/runs/50865479744)
+independently generated the same plan SHA-256 as the Mac,
+`570fdf8359ac642e75e5ae60ff80cf133eb6043afbe532026b88eca93334ce44`.
+The inputs comprised 207,945,167 JPEG bytes, 108,414,055 PNG bytes and
+1,611,800 metadata bytes. Generation took 1,001.13 seconds. This is
+synthetic rendering time, separate from capture cadence.
+
+| Linux ARM64 stage | Seconds | Mean seconds per exposure | Peak process RSS in bytes |
+| --- | ---: | ---: | ---: |
+| Register | 717.09 | 1.281 | 713,572,352 |
+| Verify | 714.08 | 1.275 | 712,933,376 |
+
+The independent check matched all 400,000 source IDs with 348,368 ties
+and a maximum channel error of four. Full replay passed. A changed last
+PNG then failed both commands and the attempted registration published
+no map. The complete mapping test took 1,440.90 seconds. This run
+measures a hosted CPU on a smooth field. More textured images can occupy
+more space. Measure the actual Pi, camera and field before sizing storage,
+setting a turnaround promise or estimating cost per hectare.
 
 ## Register photographs of a flat field
 
