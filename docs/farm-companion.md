@@ -766,6 +766,12 @@ verification before it produces a new inspection list.
 ./drone farming:scout "$install_dir/trial/maps" "$digest" 1796518500000 "$install_dir/recheck"
 ```
 
+For an offline [photo join check](mapping.md#check-the-joins-in-a-registered-map),
+run `./drone mapping:joins "$install_dir/trial/maps" "$digest" visit-2 3000`.
+The bench example has 34 edges with no common check and exits 2.
+The separate `examples/registration/joins.json` exercise includes both
+agreement and a measured discrepancy in fictional markings.
+
 Open `trace/trace.svg` under the installation directory to see the map
 pixel and its original photograph. Keep this file with the operator
 until the blind check is complete.

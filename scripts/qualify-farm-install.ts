@@ -464,6 +464,16 @@ try {
     assert.equal(manifest.files.length, 21)
     for (const entry of manifest.files) assert.equal(entry.sha256, hash(join(folder, entry.path)))
   }
+  const joinMaps = join(root, 'registered-joins')
+  const marked = run(true, 'mapping:register', example('pests/route.json'), example('registration/joins.json'), joinMaps)
+  for (const [visit, expected] of [['visit-0', 0], ['visit-1', 2], ['visit-2', 2]] as const) {
+    const args = ['mapping:joins', joinMaps, marked.manifestSha256, visit, '3000']
+    const review = runExpecting(expected, true, ...args)
+    assert.deepEqual(runExpecting(expected, false, ...args), review)
+    assert.equal(review.joins.edges, 34)
+    assert.equal(review.joins.beyondReach, visit === 'visit-2' ? 34 : 0)
+    assert.equal(review.joins.pairsOverTolerance, visit === 'visit-1' ? 1 : 0)
+  }
   const mapReceipt = run(true, 'mapping:verify', registeredA, maps.manifestSha256)
   assert.deepEqual(mapReceipt, run(false, 'mapping:verify', registeredB, maps.manifestSha256))
   assert.equal(mapReceipt.verifiedFiles, 21)

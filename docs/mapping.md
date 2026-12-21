@@ -1509,6 +1509,67 @@ near a crop boundary. This diagnostic leaves the per-photo acceptance
 rule intact. It measures agreement at marked points, excludes raster
 sampling effects and cannot detect a common error in the survey.
 
+### Check the joins in a registered map
+
+Before using a stitched visit, inspect the places where the selected
+source photo changes. Use the original survey directory and manifest
+digest. Choose a maximum distance to a shared held-out landmark in
+millimetres before reviewing the map. The example radius of 3 m is
+fictional. It cannot establish a suitable radius for a farm.
+
+```sh
+umask 077
+trial=$(mktemp -d)
+./buddy mapping:register examples/pests/route.json examples/registration/joins.json "$trial/maps" > "$trial/receipt.json"
+digest=$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).manifestSha256)' "$trial/receipt.json")
+./buddy mapping:joins "$trial/maps" "$digest" visit-0 3000
+./buddy mapping:joins "$trial/maps" "$digest" visit-1 3000
+./buddy mapping:joins "$trial/maps" "$digest" visit-2 3000
+```
+
+The [synthetic example](../examples/registration/joins.json) uses the
+same six photos as the original registration exercise. All three maps
+have 34 pixel edges between different source photos. The check replays
+the entire campaign and verifies every retained file before releasing
+the selected visit's report.
+
+| Visit | Common checks | Largest separation | Edges beyond reach | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| visit-0 | 3 | 0 mm | 0 | 0 |
+| visit-1 | 3 | 30 mm | 0 | 2 |
+| visit-2 | 0 | Unknown | 34 | 2 |
+
+The middle visit has opposite 15 mm marking errors on the same landmark.
+Both fit the 20 mm individual tolerance, including the declared bounds.
+Their separation exceeds 20 mm. In the last visit, check locations
+differ between photos. A null `largest` means there is no common check.
+
+- The report counts shared edges of horizontally or vertically adjacent
+  raster pixels. It skips gaps, diagonal neighbours and unchanged sources.
+  It counts each edge once. An edge spans one `pitchMm` on the map grid.
+- The `first` and `second` indices identify photos in the selected visit's
+  image array, starting at zero. Only identical ground coordinates in
+  both photos' held-out checks count. Names may differ. Controls and
+  observations from other photos or visits do not contribute.
+- One common landmark must reach both ends of each edge. The radius
+  accepts whole millimetres from 1 to 500000. `firstBeyondReach` gives
+  a zero-based map column and row plus the direction of the neighbouring
+  pixel. Use `mapping:trace` on both pixels to inspect the original photos.
+- `largest` identifies the two zero-based check indices with the greatest
+  separation between inverse projections. All shared checks for an adjoining
+  pair count toward this maximum, including marks farther from the join.
+  The comparison uses the declared campaign tolerance. It does not
+  propagate measurement uncertainty or prove positional accuracy.
+
+Exit 1 indicates invalid inputs or failed verification. Exit 2 means
+there were no joins to assess, an edge lacked a nearby common check,
+a pair exceeded tolerance, or the campaign had an existing map warning.
+Exit 0 only covers the stated tests. This separate operator check does
+not change the map, the scouting score or the registration receipt.
+Keep suspect boundaries out of farm decisions pending independent
+inspection. The 64-photo limit per visit remains in place. This command
+cannot verify a full 560-photo field as a single visit.
+
 ### Inspect a scouting cell across two visits
 
 Use the cell ID from the operator's scouting report. This command

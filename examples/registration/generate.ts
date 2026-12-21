@@ -57,3 +57,21 @@ const campaign = {
   calibrationId: 'synthetic-lens', toleranceMm: 20, maxVisitSpanMs: 1000, visits,
 }
 await Bun.write(join(dir, 'campaign.json'), JSON.stringify(campaign, null, 2) + '\n')
+
+// Same photos. Reserve three common locations along the overlap in the first
+// two visits. In visit 1, opposite marking errors at the middle site differ
+// by 30 mm. Visit 2 has no shared checks between its two photos.
+const joins = structuredClone(campaign)
+for (const visit of joins.visits.slice(0, 2)) {
+  for (const [i, image] of visit.images.entries()) {
+    for (const south of [1, 4, 7]) {
+      const shift = visit.sequence === 1 && south === 4 ? (i === 0 ? .015 : -.015) : 0
+      const east = 6 - 4 * i + shift
+      image.registration.checks.push({
+        id: 'join-' + south + '-' + i, eastMm: 500006000, northMm: 4100000000 - south * 1000,
+        x: 10 + 12 * east / (1 + south / 32), y: 10 + 12 * south / (1 + south / 32), boundMm: 2,
+      })
+    }
+  }
+}
+await Bun.write(join(dir, 'joins.json'), JSON.stringify(joins, null, 2) + '\n')

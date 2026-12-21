@@ -74,6 +74,7 @@ import MappingPhotoChecks from '../app/Commands/MappingPhotoChecks'
 import MappingRegister from '../app/Commands/MappingRegister'
 import MappingTraceCell from '../app/Commands/MappingTraceCell'
 import MappingTrace from '../app/Commands/MappingTrace'
+import MappingJoins from '../app/Commands/MappingJoins'
 import MappingVerify from '../app/Commands/MappingVerify'
 import MappingDepressions from '../app/Commands/MappingDepressions'
 import MappingPlan from '../app/Commands/MappingPlan'
@@ -190,6 +191,7 @@ MappingPhotoChecks(app)
 MappingRegister(app)
 MappingTrace(app)
 MappingTraceCell(app)
+MappingJoins(app)
 MappingVerify(app)
 MappingDepressions(app)
 MappingPlan(app)
