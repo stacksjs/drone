@@ -795,11 +795,19 @@ CLI against the source command's exact output. It regenerates the blind
 kit and checks all five field downloads together. A separate count
 worksheet must reproduce 12 pests on five plants at a clear site
 and zero on eight at a flagged site against the installed review kit.
-The test then replaces the deep
-reading with the shallow file in a private copy and requires exit 2.
+The test then swaps the two downloads in a private copy, requires
+exit 2 and checks the reported worksheet depth for each invalid file.
 The build receipt includes `browserDigest` only for this check. The
 rehearsal directory stays outside the transfer. This exercise cannot
 verify who used the frontend, physical Pi behavior or farm outcomes.
+
+Even without a browser export, the builder checks the five synthetic
+answers using the practice sheets and the first reading at each depth.
+The source command, compiled executable and extracted installer must
+agree on the results recorded under `practiceDepths`. Both files must
+match when correctly placed. Repeating either depth must invalidate only
+the misplaced copy. Swapping the files must invalidate both. None of
+these checks moves or corrects a participant's files.
 
 ## Qualify the installer with 16 KiB pages
 

@@ -1,4 +1,5 @@
 import { checkOfflineExamples, offlineExamples } from './check-offline-examples'
+import { checkPracticeDepths, writePracticeObserver } from './check-practice-depths'
 import { farmCommandResult } from './farm-command-result'
 import { samplingInputs } from './seed-scouting-review'
 import { checkColourReplay } from './check-colour-replay'
@@ -298,6 +299,15 @@ try {
   assert.equal(completedKit.profile, 'grower-review-v2')
   assert.equal(completedKit.files, 20)
   assert.equal(completedKit.manifestSha256, sha(join(root, 'review-kit/manifest.json')))
+  const observer = join(root, 'practice-observer.json')
+  writePracticeObserver(observer, revision)
+  const practiceDepths = checkPracticeDepths(join(root, 'depth-check'), join(root, 'practice'), join(root, 'review-kit'),
+    join(installed, 'examples/herd/marks.json'), observer, (exit, ...args) => {
+      const start = performance.now()
+      const result = spawnSync('./drone', args, { cwd: installed, encoding: 'utf8', timeout: 30000 })
+      return farmCommandResult('drone', 'farming:trial', exit, result, performance.now() - start)
+    })
+  assert.deepEqual(practiceDepths, qualification.practiceDepths)
   if (browserPath) {
     const source = resolve(browserPath)
     const path = join(source, 'manifest.json')
@@ -402,6 +412,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, colourReplay, workspace }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, practiceDepths, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, colourReplay, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

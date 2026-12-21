@@ -1,4 +1,5 @@
 import { samplingInputs } from './seed-scouting-review'
+import { checkPracticeDepths, writePracticeObserver } from './check-practice-depths'
 import { checkColourReplay } from './check-colour-replay'
 import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
@@ -174,13 +175,14 @@ try {
   assert.deepEqual(group, runExpecting(2, true, 'farming:trial', sessions, '--group'))
   assert.equal(group.partial, 2)
   const groundReport = join(root, 'ground-observer.json')
-  writeFileSync(groundReport, JSON.stringify({
-    profile: 'grower-ground-v1', revision: 'b'.repeat(40), mode: 'rehearsal', consent: true, disposition: 'needs-changes',
-    steps: ['harvest', 'pests', 'fence', 'herd', 'soil'].map(task => ({
-      task, durationMs: 10000, result: 'completed', requests: 0, hints: 0, corrections: 0, confusion: 'none',
-    })),
-  }))
+  writePracticeObserver(groundReport, 'b'.repeat(40))
   const kit = join(root, 'practice-compiled')
+  const practiceDepths = checkPracticeDepths(join(root, 'depth-check'), kit, join(root, 'ready-compiled'),
+    example('herd/marks.json'), groundReport, (exit, ...args) => {
+      const report = runExpecting(exit, true, ...args)
+      assert.deepEqual(report, runExpecting(exit, false, ...args))
+      return report
+    })
   copyFileSync(join(kit, 'fence/checks.csv'), join(root, 'fence.csv'))
   const repeatedAnimal = JSON.parse(readFileSync(example('herd/marks.json'), 'utf8'))
   repeatedAnimal.marks[4] = { x: 149, y: 120 }
@@ -661,7 +663,7 @@ try {
   assert.equal(wheat.counts.flagged.pestsPerTiller, null)
   assert.equal(wheat.counts.unknown.tillers, 5)
   console.log(JSON.stringify({
-    kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version,
+    kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version, practiceDepths,
     binarySha256: hash(binary), source, compiled, indexReplay, colourReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
   }))
 }
