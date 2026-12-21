@@ -255,6 +255,15 @@ controlled emergency landing.
 
 ## Explicit livestock observations
 
+In the offline agriculture workspace, run the nominal route and select
+`photo-0016`. Tap the source image or enter zero-based coordinates. The white
+ring shows the proposed pixel. For practice, use x 60 and y 33. Enter a
+fictional label, observer and note, then choose **Record selected animal**.
+A gold ring marks the recorded location on that capture. Change photos and
+return to compare the gold ring with the new proposal at the centre.
+Tapping alone never saves an observation. These session marks clear on a
+new run or reload. Use the command below for a retained declaration.
+
 `createLivestockObservation` requires an animal label, source capture, integer pixel, observer,
 canonical UTC timestamp and note. It projects that pixel centre using estimated pose, requires a
 field/parcel association, and binds original visible/raw bytes, calibration and capture metadata

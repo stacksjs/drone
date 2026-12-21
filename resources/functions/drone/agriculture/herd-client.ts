@@ -1,3 +1,4 @@
+import { photoPixel } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
@@ -57,11 +58,9 @@ export function nearbyHerdMarks(sheet: HerdPhoto, marks: HerdMark[], event: Mous
 }
 
 export function markHerdPoint(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent, replace?: number) {
-  const rect = (event.target as HTMLImageElement).getBoundingClientRect()
-  const x = Math.floor((event.clientX - rect.left) * sheet.width / rect.width)
-  const y = Math.floor((event.clientY - rect.top) * sheet.height / rect.height)
-  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= sheet.width || y >= sheet.height
-    || marks.some((mark, i) => i !== replace && mark.x === x && mark.y === y)) throw new Error('Invalid mark')
+  const point = photoPixel(sheet, event)
+  if (!point || marks.some((mark, i) => i !== replace && mark.x === point.x && mark.y === point.y)) throw new Error('Invalid mark')
+  const { x, y } = point
   if (replace !== undefined) {
     if (!Number.isInteger(replace) || replace < 0 || replace >= marks.length) throw new Error('Missing mark')
     return marks.map((mark, i) => i === replace ? { x, y } : mark)

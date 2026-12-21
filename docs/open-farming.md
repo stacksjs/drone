@@ -288,7 +288,9 @@ Begin with one mapped block and one task agreed with each participating grower. 
 session, have the grower run the example in `/mapping`, inspect its acknowledged images, then
 compare the `nominal` and `band-skew` visits in `/agriculture`. Ask the grower to identify a sampled
 parcel, find the original frame and explain what a missing area means. For livestock, record a
-label against one explicit pixel and check that changing frames does not move the observation.
+fictional label against one explicit pixel and check that changing frames does not move the
+observation. Ask what the white and gold rings mean before offering
+[the walkthrough instructions](agriculture.md#explicit-livestock-observations).
 These are synthetic tasks the grower can try before aircraft or farm data are available.
 
 ### Run an observed walkthrough
