@@ -1,3 +1,4 @@
+import { surveyEdges } from './edge-samples'
 import type { SurveyTiming } from './stations'
 import { recordedStations, stationSpacing } from './stations'
 import { seriesCapacity } from '../payloads/series-budget'
@@ -196,24 +197,13 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
   }
   // Thin extensions can lie between every grid column. Sample each ring
   // independently without giving perimeter points any weight in the area.
-  const edge = { samples: 0, multiple: 0, maxSpacingM: 0, missingM: [] as [number, number][], singleM: [] as [number, number][] }
-  for (const ring of [boundary, ...holes]) {
-    for (const [i, [n, e]] of ring.entries()) {
-      const [endN, endE] = ring[(i + 1) % ring.length]!
-      const dn = endN - n, de = endE - e
-      // 128 vertices at most. Include each start and midpoint, leaving
-      // each endpoint to the next segment, including on the closing edge.
-      const steps = 32
-      edge.maxSpacingM = Math.max(edge.maxSpacingM, Math.hypot(dn, de) / steps)
-      for (let j = 0; j < steps; j++) {
-        const point: [number, number] = [n + dn * j / steps, e + de * j / steps]
-        const views = viewsAt(...point)
-        edge.samples++
-        if (!views) edge.missingM.push(point)
-        else if (views === 1) edge.singleM.push(point)
-        else edge.multiple++
-      }
-    }
+  const { samples, maxSpacingM } = surveyEdges(config)
+  const edge = { samples: samples.length, multiple: 0, maxSpacingM, missingM: [] as [number, number][], singleM: [] as [number, number][] }
+  for (const { point } of samples) {
+    const views = viewsAt(...point)
+    if (!views) edge.missingM.push(point)
+    else if (views === 1) edge.singleM.push(point)
+    else edge.multiple++
   }
   return { gridSize: size, areaSamples, coveredSamples, overlappingSamples, missingCentresM, singleCentresM, edge,
     coveredFraction: areaSamples ? coveredSamples / areaSamples : null }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { collectSurveyCampaign } from '../resources/functions/drone/mapping/campaign-collection'
+import strip from '../examples/survey-strip.json'
 import fixture from '../examples/survey-two-packs.json'
 
 const { cdp, close } = await launch({ shared: false, viewport: { width: 800, height: 1054 } })
@@ -13,15 +14,16 @@ try {
   const short = { ...fixture, holes: [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]] }
   await collectSurveyCampaign(fixture, 100, undefined, join(root, 'complete'))
   await collectSurveyCampaign(short, 12, undefined, join(root, 'interrupted'))
+  await collectSurveyCampaign(strip, 120, undefined, join(root, 'strip'))
   await cdp.send('Network.enable')
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
   for (const mobile of [false, true]) {
     if (mobile) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
-    for (const name of ['complete', 'interrupted']) {
+    for (const name of ['complete', 'interrupted', 'strip']) {
       const dir = join(root, name)
       const sources = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
       const photos = sources.map(row => row.split(',')[7]!).filter(Boolean)
-      assert.equal(photos.length, name === 'complete' ? 4096 : 2826)
+      assert.equal(photos.length, name === 'complete' ? 4096 : name === 'strip' ? 2560 : 2826)
       assert(await navigate(cdp, pathToFileURL(join(dir, 'map.svg')).href))
       await waitFor(async () => await cdp.evaluate('document.querySelectorAll("a").length') === photos.length, 5000)
       assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'),
@@ -32,6 +34,12 @@ try {
       assert.equal(await cdp.evaluate(`document.querySelectorAll('rect[fill="#dc672d"]').length`),
         sources.filter(row => row.includes(',missing,')).length)
       assert(await cdp.evaluate('Array.from(document.querySelectorAll("text")).every(t => t.getComputedTextLength() <= 720)'))
+      const { edge } = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')).map
+      assert.equal(await cdp.evaluate('document.querySelector("#edge-summary").textContent'),
+        'Edge dots · ' + edge.missing + ' missing · ' + edge.single + ' single · ' + edge.samples + ' checked')
+      assert.equal(await cdp.evaluate(`document.querySelectorAll('circle[fill="#dc672d"]').length`), edge.missing)
+      assert.equal(await cdp.evaluate(`document.querySelectorAll('circle[fill="#ffe35a"]').length`), edge.single)
+      if (name === 'strip') assert.deepEqual([edge.missing, edge.single], [67, 2])
       const index = name === 'interrupted' ? sources.filter(row => row.split(',')[7]).findIndex(row => row.includes(',single,')) : mobile ? 2400 : 1023
       await click(cdp, { selector: 'a:nth-of-type(' + (index + 1) + ') rect' })
       const expected = pathToFileURL(join(dir, 'images', photos[index]!)).href

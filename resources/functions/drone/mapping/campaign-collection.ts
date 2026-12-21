@@ -7,7 +7,7 @@ import { campaignMap } from './campaign-map'
 import { combinedCaptureLimit } from './capture-limits'
 import { createSurveyCampaign } from './planner'
 import { simulateSurvey } from './runtime'
-import { footprintCoverage, surveyDatasetLimits, surveyQuality } from './quality'
+import { footprintCoverage, surveyDatasetLimits } from './quality'
 import { encodeSurveyDataset } from './export'
 
 function digest(text: string) {
@@ -33,17 +33,21 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     const run = simulateSurvey({ config: campaign.config, sortie: number, seconds, readoutUs })
     if (footprints.length + run.captures.length > limit) throw new RangeError('Campaign exceeds combined image budget')
     for (const capture of run.captures) footprints.push({ footprintM: capture.footprintM })
-    const data = output === undefined ? undefined : await encodeSurveyDataset(run)
-    const quality = data?.quality ?? surveyQuality(run)
+    // Rehearsal and export must reject the same campaign. Encode one flight
+    // at a time even when no files will be retained.
+    const data = await encodeSurveyDataset(run)
+    const { quality } = data
+    metadataBytes += Buffer.byteLength(data.manifestJson) + Buffer.byteLength(data.qualityJson)
+    if (metadataBytes > surveyDatasetLimits.metadataBytes)
+      throw new RangeError(`Campaign exceeds combined metadata budget at flight ${number} (${metadataBytes} > ${surveyDatasetLimits.metadataBytes} bytes)`)
+    imageBytes += data.encoded.reduce((sum, image) => sum + image.bytes.length, 0)
+    if (imageBytes > surveyDatasetLimits.rawBytes)
+      throw new RangeError(`Campaign exceeds combined PNG budget at flight ${number} (${imageBytes} > ${surveyDatasetLimits.rawBytes} bytes)`)
     map.add(run)
     let evidence
-    if (data) {
+    if (output !== undefined) {
       const path = `flights/${number}.json`
-      metadataBytes += Buffer.byteLength(data.manifestJson) + Buffer.byteLength(data.qualityJson)
-      if (metadataBytes > surveyDatasetLimits.metadataBytes) throw new RangeError('Campaign exceeds combined metadata budget')
       for (const image of data.encoded) {
-        imageBytes += image.bytes.length
-        if (imageBytes > surveyDatasetLimits.rawBytes) throw new RangeError('Campaign exceeds combined PNG budget')
         entries.push({ path: 'images/' + image.filename, contents: image.bytes })
       }
       geo += data.geo.slice(data.geo.indexOf('\n') + 1)
@@ -62,6 +66,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     version: 1, evidence: 'owned-mapping-campaign-simulation', physicalFlightEnabled: false,
     reconstructionPerformed: false, physicalAccuracyVerified: false, flightsCompleted: complete,
     plannedFlights: campaign.flights.length, flights, captures: footprints.length,
+    flightMetadataBytes: metadataBytes, photoPngBytes: imageBytes,
     coverage: footprintCoverage(campaign.config, footprints),
   }
   if (output === undefined) return { ...report, map: map.summary() }
@@ -73,6 +78,8 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     'map.png is north up. map.pgw locates pixel centres in local east and north metres.',
     'map.csv records zero-based pixel addresses. The nearest projected camera supplies each colour.',
     'map-gaps.geojson marks unseen and single-view sample centres. Synthetic WGS84 points are for review only.',
+    'map-edges.geojson records all sampled edges. Ring 0 is the outer boundary. Other rings are holes.',
+    'Dots mark edge samples with zero or one view. Check both layers even after all flights finish.',
     'In map.svg orange means unseen, yellow means one view and gray marks excluded cells.',
     'Projection uses the estimated midpoint pose on the declared plane, without rolling shutter correction.',
     'Read manifest.json for attempted flights and sampled coverage over the field.',

@@ -83,7 +83,7 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
     expect(await digest('geo.txt')).toBe(manifest.geoSha256)
     expect(manifest.map).toMatchObject({ mapped: 4096, multiple: 4096, missing: 0, excluded: 0 })
     expect(manifest.map).toEqual(report.map)
-    expect(manifest.map.files.map((f: { path: string }) => f.path)).toEqual(['map.png', 'map.pgw', 'map.csv', 'map.svg', 'map-gaps.geojson'])
+    expect(manifest.map.files.map((f: { path: string }) => f.path)).toEqual(['map.png', 'map.pgw', 'map.csv', 'map.svg', 'map-gaps.geojson', 'map-edges.geojson'])
     expect(JSON.parse(await readFile(join(dir, 'map-gaps.geojson'), 'utf8'))).toEqual({ type: 'FeatureCollection', features: [] })
     for (const file of manifest.map.files) expect(await digest(file.path)).toBe(file.sha256)
     const names = new Set<string>()
@@ -144,6 +144,21 @@ test('interrupted mapping leaves gaps and exclusions transparent and preserves t
     expect(result.flightsCompleted).toBe(false)
     expect(result.flights).toHaveLength(1)
     expect(result.map).toMatchObject({ mapped: 2826, missing: 1206, excluded: 64, single: 731 })
+    const edges = JSON.parse(await readFile(join(dir, 'map-edges.geojson'), 'utf8'))
+    expect(edges.features).toHaveLength(256)
+    for (const [i, feature] of edges.features.entries()) {
+      const ring = i < 128 ? 0 : 1
+      const vertices = ring ? c.holes[0]! : c.boundary
+      const segment = Math.floor(i / 32) % 4, step = i % 32
+      const [n, e] = vertices[segment]!, [endN, endE] = vertices[(segment + 1) % 4]!
+      const { properties, geometry } = feature
+      expect(properties).toMatchObject({ ring, segment, step, flightsCompleted: false,
+        northM: n + (endN - n) * step / 32, eastM: e + (endE - e) * step / 32 })
+      const [longitudeDeg, latitudeDeg] = geometry.coordinates
+      const [north, east] = geodeticToNed({ ...c.origin, longitudeDeg, latitudeDeg }, c.origin)
+      expect(Math.hypot(north - properties.northM, east - properties.eastM)).toBeLessThan(.0001)
+      expect(properties.flight).toBe(properties.views ? 1 : null)
+    }
     expect(result.flights[0]).toMatchObject({ status: 'incomplete', reason: 'simulation-time-limit', boardNeutral: true })
     const grid = (await readFile(join(dir, 'map.pgw'), 'utf8')).trim().split('\n').map(Number)
     expect(grid.slice(0, 4)).toEqual([.025, 0, 0, -.025])
@@ -261,3 +276,44 @@ test('simulator splits cannot bypass mission, configuration or reserve checks', 
   expect(() => createSurveyCampaign({ ...config, origin: { ...config.origin, latitudeDeg: 1 } })).toThrow('physics-origin')
   expect(() => createSurveyCampaign({ ...config, boundary: [[-4, -1], [4, -1], [4, 1], [-4, 1]] })).toThrow('task-timeout')
 })
+
+test('an unseen strip between grid columns stays visible in edge evidence until a different sweep covers it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'map-strip-'))
+  try {
+    const config = await Bun.file('examples/survey-strip.json').json()
+    const plan = createSurveyCampaign(config)
+    expect(plan.coverage.edge.missingM).toHaveLength(69)
+    const dir = join(root, 'north')
+    const report = await collectSurveyCampaign(config, 120, undefined, dir)
+    expect(report).toMatchObject({ flightsCompleted: true, captures: 154, physicalFlightEnabled: false,
+      map: { missing: 0, single: 0, multiple: 2560, edge: { missing: 67, single: 2, multiple: 187, samples: 256 } } })
+    expect(report.flights.map(row => row.mapAfterFlight.edge.missing)).toEqual([127, 116, 67])
+    expect((await Bun.file(join(dir, 'map-gaps.geojson')).json()).features).toHaveLength(0)
+    const edges = (await Bun.file(join(dir, 'map-edges.geojson')).json()).features
+    expect(edges).toHaveLength(256)
+    const singles = []
+    for (const { properties: p } of edges) {
+      if (!p.views) expect(p).toMatchObject({ status: 'missing', photo: null, pixelX: null, pixelY: null, flight: null })
+      if (p.views === 1) singles.push([p.segment, p.flight, p.photo, p.pixelX, p.pixelY])
+      if (p.segment === 3) expect(p.views).toBe(0)
+    }
+    // Neighbouring edge points can share the same exposure and pixel.
+    expect(singles).toEqual([[2, 2, 'sortie-2-photo-0001.png', 47, 70], [4, 2, 'sortie-2-photo-0001.png', 47, 70]])
+    const rotated = await collectSurveyCampaign({ ...config, headingDeg: 90 }, 120)
+    expect(rotated).toMatchObject({ flightsCompleted: true, captures: 160,
+      map: { multiple: 2560, edge: { missing: 0, single: 0, multiple: 256 } } })
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+}, 90000)
+
+test('rehearsal and export both reject excess aggregate flight metadata before publishing', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'map-budget-'))
+  try {
+    const config = { ...await Bun.file('examples/survey-strip.json').json(), headingDeg: 45 }
+    const dir = join(root, 'rejected')
+    for (const output of [undefined, dir])
+      await expect(collectSurveyCampaign(config, 120, undefined, output)).rejects.toThrow('combined metadata budget at flight 3')
+    expect(await Bun.file(join(dir, 'manifest.json')).exists()).toBe(false)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+}, 90000)

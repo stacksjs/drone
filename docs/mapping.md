@@ -75,6 +75,10 @@ stops on a failed flight or non-neutral board and returns failure with
 the attempted flights. The time limit applies per flight. Aggregate limits
 are 512 captures, 64 MiB each for raw and encoded images and 16 MiB of
 flight records and quality JSON. A resource rejection publishes no dataset.
+Even without `--output`, campaign rehearsal encodes each flight and checks
+the same byte limits. `flightMetadataBytes` counts the numbered manifests
+and quality reports. `photoPngBytes` counts the encoded camera images.
+The heading comparison alone cannot predict those exact sizes.
 
 Use `--sortie N` to inspect a single numbered flight or inject a camera
 failure. The failed second flight above retains three confirmed photos
@@ -112,6 +116,13 @@ flight. Adjacent cells can sample the same source pixel.
   means every included centre has multiple views. These synthetic points
   use the same origin tangent plane as the planner. They are distinct
   from its predicted edge and grid gaps. Never navigate to these points.
+- `map-edges.geojson` contains every sampled perimeter point. Ring 0 is the
+  exterior. Rings 1 onward follow the holes in input order. Each zero-based
+  segment has steps 0 to 31, starting at its first vertex and ending one
+  step before the next. Each point records projected views and the nearest
+  source photo and pixel, or nulls when unseen. Orange and yellow dots in
+  `map.svg` mark missing and single-view edge points. The dots leave grid
+  photo links accessible. Use the GeoJSON for the edge photo references.
 - `manifest.json` contains map counts and file hashes. Each flight's
   `mapAfterFlight` includes projections from all flights so far, including
   partial captures if collection stopped. Sample spacing is a
@@ -125,6 +136,39 @@ outputs at the end of simulation do not establish a landing.
 To check links in both
 the complete and interrupted examples offline on desktop and mobile, run
 `bun scripts/qualify-campaign-map.ts` in the checkout.
+
+### Inspect a narrow strip between grid columns
+
+The [synthetic 36.105 m² plot](../examples/survey-strip.json) extends
+3.5 m north of a 6 m square along a strip only 30 mm wide. No grid centre
+lands in the strip. Compare the original sweep with the best ranked
+direction while keeping the same camera, polygon, power and origin.
+
+```sh
+trial=$(mktemp -d)
+./buddy mapping:plan --sorties --compare-headings --config examples/survey-strip.json
+./buddy mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json --output "$trial/north"
+jq '.headingDeg = 90' examples/survey-strip.json > "$trial/east.json"
+./buddy mapping:simulate --sorties --seconds 120 --config "$trial/east.json" --output "$trial/east"
+```
+
+| Heading | Captures | Grid centres with multiple views | Edge missing | Edge single | Edge multiple |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0° | 154 | 2,560 | 67 | 2 | 187 |
+| 90° | 160 | 2,560 | 0 | 0 | 256 |
+
+Each run finished three simulated flights. Both grid gap files were empty.
+At 0° the planner predicted 69 unseen edge points. Two actually projected
+to pixel (47, 70) of the same simulated image, `sortie-2-photo-0001.png`.
+The whole tip, segment 3, was unseen. Check `map.edge` after each flight
+under `flights[].mapAfterFlight.edge` and in the combined map. Edge counts
+are separate from area. A clear result still leaves untested space between
+points and cannot establish independent pixel support or field accuracy.
+
+At 45° the planned direction met the geometric and mission checks. On
+macOS, flight 3 brought the recorded metadata to 17,237,847 bytes, above
+16,777,216. The rehearsal and export both reject it. Only the two
+successful exports above should be used for this comparison.
 
 ## Plan from a field boundary
 
