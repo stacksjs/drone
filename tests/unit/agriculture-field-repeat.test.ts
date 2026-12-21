@@ -1,6 +1,8 @@
+import { calculateFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
+import { priceSiteVisits } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
-import { compareFieldRepeat, planFieldRepeat } from '../../resources/functions/drone/agriculture/field-repeat'
+import { compareFieldRepeat, demoFieldRepeat, planFieldRepeat } from '../../resources/functions/drone/agriculture/field-repeat'
 import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
 import { timedStripVisit } from '../../scripts/qualify-strip-map'
 
@@ -51,4 +53,25 @@ test('a same-site repeat keeps the rejected attempt and its supplies, saves one 
     expect(quote(change).offers[0]!.prices.map(row => row.name)).toEqual(['full-return'])
   for (const change of [{ chargedPacks: 23 }, { fieldMinutes: 404 }, { packSeconds: 696 }])
     expect(quote(change).offers[0]!.prices).toEqual([])
+})
+
+test('offline recovery uses the active layout bid and drops ineligible trips from the saved ledger', () => {
+  const { twelve, recovery } = seed.capacity
+  function scenario(packs: string, minutes: string, review: string, access = true) {
+    const visit = priceSiteVisits(seed.sharedLedger, access ? [twelve] : [seed.capacity.seven],
+      3, '40', '15', '45', minutes, packs, '720')
+    return demoFieldRepeat(seed.sharedLedger, { ...twelve, ...recovery }, visit, 3, minutes, packs, '720', review, 16)
+  }
+  for (const input of ['0', '01', '1.5', '3601', '', '1e2'])
+    expect(scenario('25', '545', input)).toBeNull()
+  expect(scenario('32', '545', '60', false)).toBeNull()
+  expect(scenario('23', '545', '60')).toBeNull()
+  expect(scenario('25', '420', '120')!.download).toEqual([])
+  for (const [packs, minutes, eligible] of [['25', '421', true], ['25', '420', false], ['24', '421', false]] as const) {
+    const result = scenario(packs, minutes, '60')!
+    const csv = decodeURIComponent(result.download[0]!.csv.split(',')[1]!)
+    const rows = calculateFarmCosts(csv).results.map(row => [row.name, row.seasonalCents])
+    expect(rows).toEqual([['full-return', 192110], ...(eligible ? [['same-site', 172550]] : []), ['service', 83200]])
+    expect(result.delta).toBe(eligible ? 'Repeating here costs $195.60 less per season.' : '')
+  }
 })

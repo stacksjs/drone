@@ -2,6 +2,7 @@
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
+import { demoFieldRepeat } from '../functions/drone/agriculture/field-repeat'
 import { markerCosts, modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
@@ -119,6 +120,18 @@ const setupTime = state('0')
 const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
   moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks(), packSeconds()))
+const reviewSeconds = state('60')
+const lostRun = state(16)
+const recovery = derived(() => demoFieldRepeat(seed.sharedLedger, { ...seed.capacity.twelve, ...seed.capacity.recovery },
+  trip(), moveMinutes(), fieldWindow(), chargedPacks(), packSeconds(), reviewSeconds(), lostRun()))
+function chooseLoss(event: Event) {
+  pausePlot()
+  lostRun.set(Number((event.target as HTMLInputElement).value))
+}
+function loadRecovery(spare: boolean) {
+  loadMarkerExample(true)
+  chargedPacks.set(spare ? '25' : '24')
+}
 const markSeconds = state('5')
 const placeSeconds = state('0')
 const outsideMarkers = state(false)
@@ -165,6 +178,8 @@ function loadMarkerExample(twelve: boolean) {
   twelveAccess.set(twelve)
   twelveMarkers.set(twelve)
   missingFlight.set(0)
+  reviewSeconds.set('60')
+  lostRun.set(16)
   moveMinutes.set(3)
   fieldWindow.set('545')
   chargedPacks.set('32')
@@ -186,6 +201,8 @@ function resetTrip() {
   twelveAccess.set(false)
   twelveMarkers.set(false)
   missingFlight.set(0)
+  reviewSeconds.set('60')
+  lostRun.set(16)
   moveMinutes.set(0)
   fieldWindow.set('120')
   chargedPacks.set('2')
@@ -551,6 +568,27 @@ useInterval(() => {
                 <a :for="offer in trip() ? [trip()] : []" id="save-sites" :href="offer.csv" :download="offer.filename" class="inline-block py-2 underline">Save layout and service forecasts as CSV</a>
               </div>
               <p>All layouts fail simulator checks. Marker work, charging labour and access delays are excluded.</p>
+              <details class="mt-3 p-3 bg-emerald-950 rounded-lg">
+                <summary id="recovery-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What if a flight comes back without photos?</summary>
+                <p>One farm loses a full set of photos. Try both twelve-site examples. Each loads the same crew times and assumes the fault can be fixed during the landing check.</p>
+                <div class="flex flex-wrap gap-2 my-3">
+                  <button id="lose-batch" type="button" @click="loadRecovery(false)" class="px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 24 packs</button>
+                  <button id="retry-batch" type="button" @click="loadRecovery(true)" class="px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Try 25 packs</button>
+                </div>
+                <label class="block">Missed flight · {{ lostRun() }} of 24<input id="lost-run" type="range" min="1" max="24" step="1" :value="lostRun()" @input="chooseLoss($event)" class="block w-full"></label>
+                <label class="flex gap-2 items-center justify-between">Seconds to check each landing<input id="review-seconds" x-model="reviewSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+                <div aria-live="polite" class="my-3">
+                  <p :if="!recovery()" id="recovery-invalid">Load an example or check twelve-site access, time, crew and packs above. Enter 1 to 3600 whole seconds per check.</p>
+                  <p :if="recovery()" id="lost-reading">Site {{ recovery()?.lost.site }} · {{ recovery()?.lost.frames }} missing photos · pack {{ recovery()?.lost.pack }} spent</p>
+                  <p :if="recovery()" id="retry-needs">Repeating here requires {{ recovery()?.packs }} packs and {{ recovery()?.required }} field minutes, including {{ recovery()?.extraMinutes }} extra minutes.</p>
+                  <p :if="recovery() && !recovery()?.fits" id="retry-short" class="font-semibold text-amber-200">Extra packs needed · {{ recovery()?.excess.packs }}. Extra seconds needed · {{ recovery()?.excess.fieldSeconds }}.</p>
+                  <p :if="recovery() && !recovery()?.normalFits" id="review-overrun">Even a separate return visit cannot fit the landing checks.</p>
+                  <p :for="row in recovery()?.prices ?? []" :id="'retry-' + row.name">{{ row.title }} · {{ row.trips }} trips · {{ row.crewMinutes }} paid minutes · ${{ row.dollars }} per season</p>
+                  <p id="retry-saving" class="font-semibold text-lime-200">{{ recovery()?.delta ?? '' }}</p>
+                  <a :for="file in recovery()?.download ?? []" id="save-recovery" :download="file.filename" :href="file.csv" class="inline-block py-2 underline">Save eligible options and service as CSV</a>
+                </div>
+                <p>Four farms, one failed flight. Both options pay for every landing check. A repeat uses a fresh pack at the same site. The service example costs $832 per season. Marker work and repair delays are excluded. Simulation only.</p>
+              </details>
               <details class="mt-3 p-3 bg-emerald-950 rounded-lg">
                 <summary id="marker-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What does marking the photos cost?</summary>
                 <button id="marker-example" type="button" @click="loadMarkerExample(false)" class="mb-2 px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Load seven-site example</button>

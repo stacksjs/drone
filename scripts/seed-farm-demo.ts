@@ -93,6 +93,10 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
   assert(narrow.simulatorBlockers.length && narrow.seams.unsupportedM === 0 && narrow.longestSeconds <= narrow.usableSeconds)
   const twelve = { sites: narrow.sites, packs: narrow.packs, minutes: narrow.minutes, photos: narrow.photos,
     longestSeconds: narrow.longestSeconds, hoverW: narrow.power.hoverW, usableSeconds: narrow.usableSeconds }
+  const recovery = { surveySeconds: narrow.surveySeconds, swapSeconds: Number(packs.swapSeconds),
+    simulatorBlockers: narrow.simulatorBlockers, halves: narrow.halves.map(half => ({
+      photos: half.photos, flights: half.flights.map(({ seconds }) => ({ seconds })),
+    })) }
   const paired = sharedHomeSurvey()
   assert(paired.simulatorBlockers.length && paired.photos === split.photos && paired.sites === 6)
   const sharedHome = { sites: paired.sites, packs: paired.packs, minutes: paired.minutes, photos: paired.photos, longestSeconds: paired.longestSeconds }
@@ -108,7 +112,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     const { seasonalCents, extraCents } = splitCosts(shared, row.lanes)
     return { ...row, seasonalCents: splitCosts(shared, row).seasonalCents, lanes: { ...row.lanes, seasonalCents, extraCents } }
   })
-  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, twelve, joins, transfers }
+  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, twelve, recovery, joins, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits

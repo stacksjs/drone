@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { siteLedger } from './demo-site-costs'
+import { siteLedger, type priceSiteVisits } from './demo-site-costs'
 
 // A lost camera run still consumes the flight, review time and one pack.
 // This schedules a single immediate repeat at the same synthetic centre.
@@ -90,7 +90,36 @@ export function compareFieldRepeat(strips: Strips, limits: RepeatLimits, lostFli
         purchaseCents: row.purchaseCents, firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
         seasonalPremiumCents: row.seasonalCents - service.seasonalCents }
     })
-    return { band, source, prices }
+    return { band, source, prices, ledger }
   })
   return { evidence: 'forecast', normal, repeat, extraMinutes, otherMinutes, offers, physicalFlightEnabled: false }
+}
+
+// Use the validated layout and equipment bid from the same offline visit.
+// If the baseline cannot fly on paper, no recovery forecast can qualify.
+export function demoFieldRepeat(shared: string, strips: Strips & { swapSeconds: number },
+  visit: ReturnType<typeof priceSiteVisits>, moveMinutes: number, window: string, packs: string,
+  seconds: string, review: string, flight: number) {
+  const plan = visit?.plans.find(row => row.sites === 12)
+  if (!visit || !plan || !/^[1-9][0-9]{0,3}$/.test(review) || Number(review) > 3600) return null
+  const { repeat, normal, offers, extraMinutes } = compareFieldRepeat(strips, {
+    swapSeconds: strips.swapSeconds, moveMinutes, fieldMinutes: Number(window), chargedPacks: Number(packs),
+    packSeconds: Number(seconds), reviewSeconds: Number(review),
+  }, flight, shared, plan.minutes - plan.fieldMinutes, [{ band: 0, source: 'seed', twoPackCents: visit.twoPackCents }])
+  const offer = offers[0]!
+  const lost = repeat.attempts.find(row => row.missing)!
+  const prices = offer.prices.map(row => ({
+    ...row, title: row.name === 'full-return' ? 'Return another day' : 'Repeat here',
+    dollars: (row.seasonalCents / 100).toFixed(2),
+  }))
+  const [later, now] = prices
+  const difference = later && now ? later.seasonalCents - now.seasonalCents : null
+  const filename = ['recovery', flight, review + 's', visit.filename].join('-')
+  return {
+    lost, prices, extraMinutes, required: repeat.fieldMinutes, packs: repeat.attempts.length,
+    normalFits: normal.fitsForecast, fits: repeat.fitsForecast, excess: repeat.excess,
+    delta: difference === null ? '' : difference === 0 ? 'Both options cost the same.'
+      : 'Repeating here costs $' + (Math.abs(difference) / 100).toFixed(2) + (difference > 0 ? ' less' : ' more') + ' per season.',
+    download: offer.ledger ? [{ filename, csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(offer.ledger) }] : [],
+  }
 }

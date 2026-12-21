@@ -1326,6 +1326,26 @@ These comparisons exclude marker work. Check the [additional joins
 and repeat map](mapping.md#compare-twelve-narrower-survey-strips)
 before deciding whether the extra access is worthwhile.
 
+In **Costs**, expand **What if we move the launch point?** and then
+**What if a flight comes back without photos?** Try **24 packs**. Ask
+whether the crew could replace flight 16 at site 8 and still finish
+all twelve sites. The failed flight has used its battery. Only a
+return visit fits. Choose **Try 25 packs** to compare that return
+with repeating the missed set of 20 photos before moving on. The
+slider changes which flight failed. The two presets reset the visit
+inputs and slider.
+
+The fixed demo bid gives $1,921.10 per season for a complete return
+and $1,725.50 for an immediate repeat. Both include a minute to check
+each landing. The [live price check](hardware.md#can-a-spare-pack-save-a-return-trip)
+uses current parts bids. To test the limit, set available field minutes
+above the example to 420. The crew now needs 25 more seconds. Save
+the CSV and check that only the full return and service remain.
+Raise each check to 120 seconds and neither survey fits. These are
+synthetic schedules. The exercise assumes a known failure and a fix
+within the check time. It excludes marker work and cannot verify the
+condition of any camera or battery.
+
 The [seven-strip replay](mapping.md#replay-the-seven-strip-map) now
 combines 560 synthetic images in one map. The
 [storage test](mapping.md#measure-photo-storage-with-published-crop-imagery)

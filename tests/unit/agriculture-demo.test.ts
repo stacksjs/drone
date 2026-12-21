@@ -304,7 +304,10 @@ test('midpoint lanes bound rectangular work at every sampled heading and detail 
 }, 30000)
 
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
-  const { transfers, dense, detail, joins, ...baseline } = seed.capacity
+  const { transfers, dense, detail, joins, recovery, ...baseline } = seed.capacity
+  expect(recovery.swapSeconds).toBe(180)
+  expect(recovery.simulatorBlockers.length).toBeGreaterThan(0)
+  expect(recovery.halves).toEqual(Array(2).fill({ photos: 20, flights: [{ seconds: 697 }] }))
   expect(joins).toMatchObject({ lengthM: 1900, minViews: 6 })
   expect(joins.frames).toHaveLength(29)
   expect(joins.frames.filter(frame => frame.metres === '5.91').map(f => f.flight)).toEqual([1, 4, 26, 27])

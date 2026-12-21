@@ -2250,6 +2250,38 @@
       "hoverW": 259,
       "usableSeconds": 720
     },
+    "recovery": {
+      "surveySeconds": 20868,
+      "swapSeconds": 180,
+      "simulatorBlockers": [
+        "physics-origin",
+        "task-timeout",
+        "mission-duration",
+        "radius",
+        "altitude",
+        "camera",
+        "mission-validation",
+        "combined-image-budget"
+      ],
+      "halves": [
+        {
+          "photos": 20,
+          "flights": [
+            {
+              "seconds": 697
+            }
+          ]
+        },
+        {
+          "photos": 20,
+          "flights": [
+            {
+              "seconds": 697
+            }
+          ]
+        }
+      ]
+    },
     "joins": {
       "lengthM": 1900,
       "minViews": 6,
