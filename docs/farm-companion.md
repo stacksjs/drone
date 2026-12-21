@@ -516,8 +516,10 @@ the plan path, original plan digest and new output directory.
 
 To [map corrected full stills](mapping.md#register-corrected-full-stills),
 keep the original capture folders and collect independent exposure times,
-surveyed controls and held-out checks. Registration accepts up to 46 full
-stills across all visits. Marker review alone cannot produce a map.
+surveyed controls and held-out checks. Portable registration accepts up to 46
+full stills across all visits. For [linked registration](mapping.md#map-complete-visit-archives)
+keep up to three complete archives under `visits` beside the map. Marker
+review alone cannot produce a map.
 
 ## Budget a survey offline
 

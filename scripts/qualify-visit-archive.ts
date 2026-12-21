@@ -14,12 +14,14 @@ import { fullStillFixture } from './qualify-full-still'
 
 // One synthetic scene, independent camera session IDs. Reusing encoded
 // pixels tests indexing and storage, never capture timing or scene diversity.
-export async function makeVisit(root: string, count: number) {
+export async function makeVisit(root: string, count: number, prefix = 'scene', shade = 255) {
   const lens = JSON.stringify(fullStillFixture())
   const correction = prepareStillCorrection(lens, true)
   const image = createImageData(4056, 3040, { hasAlpha: true, bitDepth: 8 })
-  image.data.fill(255)
+  image.data.fill(shade)
+  for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255
   const jpeg = await encode(image, 'jpeg')
+  Bun.gc(true)
   const session = createPayloadCaptureSession({ poses: createPayloadPoseTimeline(), now: () => 1, adapter: {
     describe: () => ({ version: 1, driver: 'pi-ai-camera', evidence: 'hardware', deviceId: 'fixture-0', sessionId: 'scene',
       bootId: 'test', width: 4056, height: 3040, maxImageBytes: 8388608, sensorTimingCalibrated: false,
@@ -34,7 +36,7 @@ export async function makeVisit(root: string, count: number) {
   const { manifest, png } = await correction.render(capture)
   const frames = []
   for (let i = 0; i < count; i++) {
-    const directory = 'photo-' + i, dir = join(root, directory), sessionId = 'scene-' + i
+    const directory = 'photo-' + i, dir = join(root, directory), sessionId = prefix + '-' + i
     mkdirSync(join(dir, 'corrected'), { recursive: true })
     const requestId = sessionId + ':1'
     const raw = payloadJson({ ...capture, requestId, camera: { ...capture.camera, sessionId }, command: { ...capture.command, sessionId } }) + '\n'

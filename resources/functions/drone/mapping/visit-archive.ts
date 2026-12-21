@@ -45,7 +45,7 @@ async function inventory(path: string, digest: string) {
     const path = frame.directory + '/' + member.path
     return { ...member, path, source: join(root, path) }
   }))
-  return { summary, manifest, plan, files }
+  return { summary, manifest, plan, files, frames }
 }
 
 export async function archiveVisit(path: string, digest: string, destination: string) {
@@ -56,12 +56,12 @@ export async function archiveVisit(path: string, digest: string, destination: st
 
 // Never use paths supplied by the completion manifest. Regenerate the index
 // from the pinned plan and reject any missing, extra or linked member.
-export async function verifyVisit(directory: string, digest: string) {
+export async function verifiedVisitIndex(directory: string, digest: string) {
   const root = resolve(directory)
   check((await lstat(root)).isDirectory())
   const saved = await readMissionFile(join(root, 'manifest.json'), { maxBytes: 2 * 1024 * 1024, preserveBom: true })
   check(pestHash(saved) === digest)
-  const { summary, manifest, files } = await inventory(join(root, 'plan.json'), JSON.parse(saved).planSha256)
+  const { summary, manifest, files, frames } = await inventory(join(root, 'plan.json'), JSON.parse(saved).planSha256)
   check(saved === manifest)
   const expected = new Set(['manifest.json', 'plan.json', ...files.map(f => f.path)])
   const dirs = new Set([''])
@@ -74,5 +74,9 @@ export async function verifyVisit(directory: string, digest: string) {
     }
   }
   check(!expected.size)
-  return { ...summary, manifestSha256: digest }
+  return { receipt: { ...summary, manifestSha256: digest }, frames }
+}
+
+export async function verifyVisit(directory: string, digest: string) {
+  return (await verifiedVisitIndex(directory, digest)).receipt
 }

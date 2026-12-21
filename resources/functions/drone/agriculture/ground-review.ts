@@ -28,7 +28,7 @@ function supportBySite(registration: Record<string, unknown>, observations: Map<
   const loss = reason === 'loss'
   const rows = loss ? registration.unsupportedCellsByVisit : registration.reusedCellsByVisit
   const total = loss ? registration.unsupportedLossCells : registration.reusedPixelCells
-  if ((registration.profile !== 'plane-registration-v1' && registration.profile !== 'plane-registration-v2') || registration.source !== source
+  if ((registration.profile !== 'plane-registration-v1' && registration.profile !== 'plane-registration-v2' && registration.profile !== 'plane-archive-v1') || registration.source !== source
     || typeof registration.visits !== 'number' || !Number.isSafeInteger(registration.visits) || registration.visits < 2 || registration.visits > 64) invalid()
   // Older receipts may give only a total. Never attribute that total to today's cells.
   if (rows === undefined) {

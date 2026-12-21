@@ -47,7 +47,8 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
         }
         // Nearest neighbour preserves source codes and clipped channels for downstream screening.
         const offset = (Math.floor(point[1]) * width + Math.floor(point[0])) * 4
-        output.data.set(source.data.subarray(offset, offset + 4), target)
+        // Avoid allocating a typed array view for every sensor pixel.
+        for (let channel = 0; channel < 4; channel++) output.data[target + channel] = source.data[offset + channel]!
       }
     }
     if (masked === width * height) throw new TypeError('No supported pixels')

@@ -181,6 +181,8 @@
     "./unit/volumes-*.test.ts",
     "./unit/completed-artifact.test.ts",
     "./unit/mapping-visit-archive.test.ts",
+    "./unit/mapping-archive-registration.test.ts",
+    "../scripts/qualify-archive-map.ts",
     "../resources/functions/drone/inspection/**/*.ts",
     "./unit/inspection-*.test.ts",
     "./unit/camera-clock.test.ts",

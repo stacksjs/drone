@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import type { ArchivePhoto, CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive } from '../../artifacts/completed-directory'
@@ -9,6 +9,7 @@ import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { prepareArchivedRegistration } from './archive-registration'
 import { registeredGeoTiff } from './geotiff'
 import { joinMarks, reviewJoins } from './joins'
 import { fullStill } from '../payloads/types'
@@ -193,7 +194,7 @@ function cellSources(plan: Plan, cell: number, visitId: string, evidence: FrameE
 }
 
 type Inspection = { selection?: Selection, cell?: number, request?: { visitId: string, radiusMm: number } }
-async function renderCampaign(routePath: string, campaignPath: string, mode: 'publish' | 'verify',
+async function renderCampaign(routePath: string, campaignPath: string, mode: 'publish' | 'verify', mapRoot: string, pinnedWorksheet: unknown,
   { selection, cell, request }: Inspection = {}) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
@@ -205,15 +206,20 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     int(selection.row, 0, height - 1)
   }
   const raw = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
+  if (mode === 'verify' && pestHash(raw) !== pinnedWorksheet) invalid()
   const parsed = JSON.parse(raw)
+  const base = dirname(resolve(mapRoot))
+  if (parsed?.profile === 'imx500-archive-log-v1' && mode === 'publish' && dirname(resolve(campaignPath)) !== base) invalid()
+  const archive = parsed?.profile === 'imx500-archive-log-v1'
+    ? await prepareArchivedRegistration(campaignPath, base, parsed, plan.routeSha256, plan.crs) : undefined
   const prepare = parsed?.profile === 'imx500-still-log-v1' ? prepareStillRegistration
     : parsed?.profile === 'imx500-registration-v1' || parsed?.profile === 'imx500-field-log-v1' ? prepareSeriesRegistration : null
   const series = mode === 'publish' && prepare ? await prepare(campaignPath, parsed, plan.routeSha256, plan.crs) : undefined
   const text = series?.text ?? raw
-  const input = record(series ? JSON.parse(text) : parsed, 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
-  const wide = input.profile === 'plane-registration-v2'
+  const input = record(archive?.campaign ?? (series ? JSON.parse(text) : parsed), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
+  const wide = input.profile === 'plane-registration-v2' || !!archive
   if (!wide && Buffer.byteLength(text) > 2 * MiB) invalid()
-  if ((input.profile !== 'plane-registration-v1' && input.profile !== 'plane-registration-v2') || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
+  if ((input.profile !== 'plane-registration-v1' && !wide) || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
     || input.independence !== 'declared-held-out' || !Array.isArray(input.visits) || !input.visits.length || input.visits.length > 64
     || input.visits.length * width * height > 2500000 || input.visits.length * plan.width * plan.height > 65536) invalid()
   const calibrationId = id(input.calibrationId), toleranceMm = int(input.toleranceMm, 1, 1000000)
@@ -236,10 +242,11 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     }
   }
   emit({ path: 'route.json', contents: routeText }, { path: 'images/campaign.json', contents: text })
+  if (archive) emit(...archive.tables)
   const visits = [], results = []
   let joins: ReturnType<typeof reviewJoins> | undefined
   const checkpoints = campaignCheckpoints(toleranceMm)
-  const readPhoto = campaignPhotos(campaignPath, toleranceMm, input.profile, series?.paths)
+  const readPhoto = archive?.readPhoto ?? campaignPhotos(campaignPath, toleranceMm, wide ? 'plane-registration-v2' : 'plane-registration-v1', series?.paths)
   let baseline: ReturnType<typeof colourSupport> | undefined
   const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
@@ -312,8 +319,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       if (request?.visitId === visitId) marks.push(joinMarks(plane))
       const { sample, residuals, maxControl } = plane
       const original = { path: 'images/' + filename, bytes: bytes.length, sha256: trigger.sha256 }
-      files.push(original)
-      if (mode === 'publish') {
+      if (!archive) files.push(original)
+      if (!archive && mode === 'publish') {
         if (wide) photos.push({ ...original, source })
         else entries.push({ path: original.path, contents: bytes })
       }
@@ -338,7 +345,10 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
         if (channels === 4 && raster.data[index + 3] !== 255) continue
         counts[i] = counts[i]! + 1
         // Prefer the most interior supported view. The declared image order breaks ties.
-        if (point.margin <= margin[i]!) continue
+        // Linked full stills may share a projected edge. Suppress
+        // sub-micropixel roundoff when comparing separately fitted planes.
+        const tie = archive ? 1e-7 / fullStill.width : 0
+        if (point.margin <= margin[i]! + tie) continue
         margin[i] = point.margin
         sources[i] = evidence.length
         positions[i] = point.y * size.width + point.x
@@ -428,6 +438,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   const reusedPixelCells = results.reduce((sum, r) => sum + (r.reusedCells?.length ?? 0), 0)
   const unsupportedLossCells = results.reduce((sum, r) => sum + (r.unsupportedCells?.length ?? 0), 0)
   const summary = {
+    ...(archive ? { archives: archive.archives, linkedSourceBytes: archive.sourceBytes } : {}),
     ...(unsupportedLossCells ? { unsupportedLossCells } : {}),
     ...(reusedPixelCells ? { reusedPixelCells } : {}),
     profile: input.profile, source: plan.source, crs: plan.crs, width, height, pitchMm: pitch, images: frames.size, visits: results.length,
@@ -437,11 +448,14 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   if (selection && !trace) invalid()
   const radiusMm = plan.repeatChecks?.maxDistanceMm
   const coverage = radiusMm === undefined ? undefined : { ...plan, radiusMm }
-  return { joins, entries, photos, manifest, summary, results, routeText, history, files, trace, inspections, checkpoints: checkpoints.report(coverage) }
+  // A source already consumed can change during a long survey. Recheck
+  // the complete pinned set before returning anything for publication.
+  if (archive) await archive.recheck()
+  return { linked: archive?.sources, joins, entries, photos, manifest, summary, results, routeText, history, files, trace, inspections, checkpoints: checkpoints.report(coverage) }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
-  const { entries, photos, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish')
+  const { entries, photos, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish', destination, undefined)
   if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos)
   else await writeCompletedArtifact(destination, entries, manifest)
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
@@ -455,8 +469,10 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { joins, manifest, files, summary, results, routeText, history, trace, checkpoints, inspections } = await renderCampaign(
-    join(root, 'route.json'), join(images, 'campaign.json'), 'verify', inspection)
+  const worksheet = JSON.parse(saved.toString('utf8')).files?.[1]
+  if (worksheet?.path !== 'images/campaign.json') invalid()
+  const { linked, joins, manifest, files, summary, results, routeText, history, trace, checkpoints, inspections } = await renderCampaign(
+    join(root, 'route.json'), join(images, 'campaign.json'), 'verify', root, worksheet.sha256, inspection)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -489,7 +505,7 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
   const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}
   const receipt = { ...summary, ...support, ...losses, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
-  return { joins, receipt, routeText, history, trace, checkpoints, files, inspections }
+  return { linked, joins, receipt, routeText, history, trace, checkpoints, files, inspections }
 }
 
 export async function verifyRgbJoins(directory: string, digest: string, visitId: string, radiusMm: number) {
@@ -524,17 +540,20 @@ export async function traceRgbPixel(directory: string, digest: string, visitId: 
 export async function traceRgbCell(directory: string, digest: string, sample: string) {
   if (typeof sample !== 'string' || !/^cell-(0|[1-9][0-9]{0,3})$/.test(sample)) invalid()
   const cell = Number(sample.slice(5))
-  const { receipt, routeText, files, inspections } = await verifiedCampaign(directory, digest, { cell })
+  const { linked, receipt, routeText, files, inspections } = await verifiedCampaign(directory, digest, { cell })
   const plan = pestRoute(routeText)
   const paths = new Set(inspections.flatMap(v => v.frames.map(f => 'images/' + f.captureId + '.png')))
   // A cell can have many candidates. Load only the winning originals,
   // in campaign order, after verifying the whole archive.
   const images = []
   let remaining = 64 * MiB
-  for (const file of files) {
+  const candidates = linked
+    ? Array.from(linked, ([name, file]) => ({ ...file, path: 'images/' + name }))
+    : files.map(file => ({ ...file, source: join(directory, file.path) }))
+  for (const file of candidates) {
     if (!paths.has(file.path)) continue
     if (file.bytes > remaining) throw new RangeError('Cell review photo byte limit')
-    const contents = await readBytes(join(directory, file.path), file.bytes, file.bytes)
+    const contents = await readBytes(file.source, file.bytes, file.bytes)
     if (pestHash(contents) !== file.sha256) invalid()
     images.push({ path: file.path, contents })
     remaining -= contents.length

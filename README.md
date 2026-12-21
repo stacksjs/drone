@@ -263,7 +263,9 @@ and verify up to 640 captures with their original JPEGs and correction records.
 
 For small plots, [register corrected IMX500 full stills](docs/mapping.md#register-corrected-full-stills)
 with surveyed points and independent UTC observations. The limit is
-46 images across all visits.
+46 images across all visits for a portable map.
+[Linked maps](docs/mapping.md#map-complete-visit-archives) read up to three
+complete visit archives in place, with at most 640 full stills per visit.
 
 For corrected Pi camera series, [prepare a registration worksheet](docs/mapping.md#prepare-a-pi-camera-series-for-registration)
 with `mapping:series` to check the original photographs and calibration.

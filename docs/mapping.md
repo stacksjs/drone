@@ -1204,8 +1204,112 @@ The 576 million pixel budget allows **46 full stills across all visits**.
 The 32 MiB per PNG and 2 GiB archive limits also apply. Separate maps
 cannot establish a single campaign. The ARM64 Linux simulation checked
 two overlapping stills against 864 expected source selections, verified
-the archive and traced one sample. The 560-photo survey, camera hardware
-and field accuracy remain unverified.
+the archive and traced one sample. The portable format is independent of
+the linked format below. Camera hardware and field accuracy remain unverified.
+
+### Map complete visit archives
+
+Use this format when you need to keep original calibration and camera
+records with a larger survey. It processes up to three complete
+[visit archives](#archive-one-full-still-visit), each with at most 640
+full stills and 26 GiB of source files. It reads the archives in place.
+Keep the entire folder together, including the sibling `visits` directory.
+A map alone cannot be verified.
+
+```text
+survey/
+  route.json
+  linked.json
+  exposures.csv
+  ground.csv
+  marks.csv
+  visits/
+    field/
+      manifest.json
+      plan.json
+      ...
+```
+
+In `linked.json`, replace both placeholders with the SHA-256 digest of
+the exact route file and the independently saved `manifestSha256` from
+`mapping:archive-visit`. Use the archive folder name as the visit ID.
+Set the tolerance and span from the survey requirements.
+
+```json
+{
+  "profile": "imx500-archive-log-v1",
+  "routeSha256": "<route digest>",
+  "geometry": "declared-flat-undistorted",
+  "independence": "declared-held-out",
+  "toleranceMm": 20,
+  "maxVisitSpanMs": 600000,
+  "visits": [
+    {"sequence": 0, "visitId": "field", "archiveSha256": "<archive digest>"}
+  ]
+}
+```
+
+Use [the three field tables](#import-exposure-times-and-surveyed-points-in-bulk)
+with full-resolution corrected image coordinates. Every exposure needs
+four surveyed controls and at least three held-out checks on opaque pixels.
+Use one calibration. The independent UTC observations must strictly
+increase in plan order across all visits. Additional visits need distinct
+IDs, distinct archives and increasing sequence numbers. Survey roles and
+ground coordinates apply to the entire campaign. Marker detections do
+not populate the tables.
+
+From the checkout, create a new output folder beside the worksheet.
+Save the returned `manifestSha256` as `MAP_SHA256` before replay.
+
+```sh
+./buddy mapping:register survey/route.json survey/linked.json survey/maps
+./buddy mapping:verify survey/maps "$MAP_SHA256" --checkpoints
+./buddy mapping:trace survey/maps "$MAP_SHA256" field 0 0 survey/trace
+```
+
+The `plane-archive-v1` map keeps the route, worksheet and original field
+tables, plus the map outputs and per-frame acquisition evidence. It uses
+the same 16-bit source indices as version 2. The receipt lists archive
+digests and combined source bytes. Map file counts exclude the linked
+originals. Each replay verifies the entire archive, including frames that
+never win a pixel, and rechecks it before returning. Keep the sources
+private and stationary throughout processing. Missing or changed sources
+invalidate replay. To rebuild a linked map, use the original worksheet
+and tables beside `visits` and choose a fresh sibling output directory.
+
+Registration consumes one full correction at a time directly from JPEG
+replay. It compares the regenerated image and mask with the original
+corrected PNG. Consecutive identical JPEG and calibration hashes can
+reuse one correction raster. Every request, receipt, PNG and survey fit
+is checked independently. The most interior opaque source wins. On
+linked maps, differences up to 0.0000001 sensor pixel are treated as
+roundoff and the earlier entry wins. The full campaign shares the same
+32 million projection work limit, 6 MiB expanded campaign limit and
+128 MiB map artifact limit. The portable map budgets are unchanged.
+
+
+#### Linked survey qualification
+
+Run `bun scripts/qualify-archive-map.ts` from the checkout. It generates
+one 250 by 400 metre flat field with seven strips of 80 exposures. The
+560 capture records use seven different constant grey JPEGs, one per
+strip. Each record has its own request and surveyed correspondences.
+The original test inputs are removed after archiving. The standalone
+CLI then builds and verifies one map using the archive and field tables.
+
+An independent calculation using rectangular footprints checked all
+400,000 half-metre positions. Every source index and strip colour matched,
+including 348,368 tied positions. The test allows two digital levels of
+JPEG colour variation. Changing a byte in the last corrected PNG caused
+verification and a new registration to fail without publishing a map.
+
+The Mac run with `BUN_JSC_forceRAMSize=536870912` read a 220,478,360-byte
+archive. Registration took 26.97 seconds and replay took 25.34 seconds.
+The whole qualification including fixture generation and failure checks
+took 85.91 seconds. `/usr/bin/time -l` reported peak RSS of 1,251,950,592
+bytes. The repeated scenes exercised correction reuse. A real flight
+with 560 different JPEGs requires 560 correction calculations. These
+measurements cannot predict field throughput, Pi memory or accuracy.
 
 ## Register photographs of a flat field
 
@@ -1354,7 +1458,7 @@ Output pixel centres project to the containing source pixel. For overlap
 the largest distance to an image edge divided by the longer image side
 wins, with campaign order breaking ties. Only opaque pixels contribute.
 The `plane-registration-v1` profile writes one byte per pixel to `.sources`.
-For `plane-registration-v2`, `.sources16le` stores unsigned 16-bit
+For `plane-registration-v2` and `plane-archive-v1`, `.sources16le` stores unsigned 16-bit
 little-endian numbers. Both files run row-major from the
 north-west, indexing that visit's image evidence starting at 1. Zero
 means no source. The PNG shows these gaps as transparent. No blending,
@@ -2018,13 +2122,13 @@ history in memory and saves the receipt in `registration.json` with
 the inspection files. It accepts the same optional `--review` decisions
 as `farming:pests`. Exit 2 also covers incomplete screening. Use
 `farming:pests` for separate route and history inputs without photo
-verification. For a new registration with a different software version,
+verification. For a new portable registration with a different software version,
 reprocess using
 `maps/route.json` and `maps/images/campaign.json` in another new directory.
 One visit supports mapping. Scouting requires at least two visits, and
 a growth crossing requires at least two revisits after the baseline.
 
-Both profiles allow 64 visits. Version 1 allows 64 frames per visit,
+Both portable profiles allow 64 visits. Version 1 allows 64 frames per visit,
 256 total, 64 million decoded pixels, 64 MiB of input PNGs and 2 MiB of campaign JSON.
 Version 2 allows 640 frames per visit, 1,920 total, 576 million
 decoded pixels and 6 MiB of campaign JSON. Its photo archive can contain
@@ -2868,8 +2972,8 @@ reuse it or rely on a partial transfer. Verification rebuilds the index
 from the plan and rejects extra files and symbolic links. It checks byte
 integrity only. Marker review and registration still replay the correction
 from the original JPEG. An archive does not establish exposure order,
-field accuracy, a registered map or a flight. The [46-image registration
-limit](#register-corrected-full-stills) remains in force.
+field accuracy, a registered map or a flight. Use [linked registration](#map-complete-visit-archives)
+to process complete archives with the independent field tables.
 
 Run `bun scripts/qualify-visit-archive.ts` to reproduce the synthetic
 transfer. The Mac test used 560 separate request records for one repeated
@@ -3014,7 +3118,8 @@ scanning and diagnostic transforms on rendered pixels. They exclude
 camera acquisition, decoding, correction, archive writing and Pi timing.
 
 One visit alone would decode 6,904,934,400 pixels against a 576,000,000
-pixel registration limit. The full-resolution command supports
+pixel portable registration limit. [Linked maps](#map-complete-visit-archives)
+consume each archived correction separately. The full-resolution command supports
 [one bench exposure](payloads.md#check-a-full-resolution-still-on-the-bench).
 Keep capture timing, map scale, storage, marker labour and flight estimates
 unqualified until measured together.

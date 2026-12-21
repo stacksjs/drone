@@ -113,8 +113,24 @@ export async function readReviewPng(path: string) {
   return { width, height, data: rgba, sha256 }
 }
 
-export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1', paths?: ReadonlyMap<string, string>) {
+export function campaignPointRoles() {
   const roles = new Map<string, string>(), locations = new Map<string, string>()
+  return (plane: ReturnType<typeof registerPlane>) => {
+    // A held-out point may recur on multiple photos, never as a fit point.
+    for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {
+      for (const point of points) {
+        const position = point.position.join()
+        if (locations.has(point.key) && locations.get(point.key) !== position) invalid()
+        if (roles.has(position) && roles.get(position) !== role) invalid()
+        roles.set(position, role)
+        locations.set(point.key, position)
+      }
+    }
+  }
+}
+
+export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1', paths?: ReadonlyMap<string, string>) {
+  const checkRoles = campaignPointRoles()
   let remaining = profile === 'plane-registration-v2' ? photoArchiveLimits.bytes : 64 * MiB, decoded = 0
   return async (filename: string, sha256: string, registration: unknown) => {
     if (!/^[a-z][a-z0-9-]{0,63}\.png$/.test(filename)) invalid()
@@ -127,16 +143,7 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number, profil
     decoded += size.width * size.height
     if (decoded > (profile === 'plane-registration-v2' ? widePixelLimit : 64000000)) invalid()
     const plane = registerPlane(registration, size.width, size.height, toleranceMm)
-    // A held-out point may recur on multiple photos, never as a fit point.
-    for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {
-      for (const point of points) {
-        const position = point.position.join()
-        if (locations.has(point.key) && locations.get(point.key) !== position) invalid()
-        if (roles.has(position) && roles.get(position) !== role) invalid()
-        roles.set(position, role)
-        locations.set(point.key, position)
-      }
-    }
+    checkRoles(plane)
     return { bytes, source, size, plane, raster: unpack(image), channels: image.channels }
   }
 }
