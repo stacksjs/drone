@@ -66,6 +66,10 @@ function purchaseLimits(complete: Budget[]) {
 
 /** Compare one season of identical declared work, including failed attempts. */
 export function calculateFarmCosts(text: string) {
+  return analyzeFarmCosts(text).report
+}
+
+export function analyzeFarmCosts(text: string) {
   if (typeof text !== 'string' || text.length > farmCostsByteLimit || /[^\x20-\x7E\r\n]/.test(text)) invalid()
   const rows = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
   const meta = rows[0]!.split(',')
@@ -91,17 +95,18 @@ export function calculateFarmCosts(text: string) {
     work.set(key, size)
     requested += size
   }
-  const seen = new Set<string>()
+  const attempts = new Map<string, { option: string, outcome: string, crewMinutes: number }>()
   for (const row of rows.slice(attemptStart + 1)) {
     const fields = row.split(','), attempt = id(fields[0]), item = options.get(id(fields[1])), key = id(fields[2]), outcome = fields[3]
-    if (fields.length !== 8 || seen.has(attempt) || !item || !work.has(key) || item.outcomes.get(key) === 'accepted'
+    if (fields.length !== 8 || attempts.has(attempt) || !item || !work.has(key) || item.outcomes.get(key) === 'accepted'
       || (outcome !== 'accepted' && outcome !== 'rejected' && outcome !== 'unknown')) invalid()
-    seen.add(attempt)
+    const crewMinutes = count(fields[4], 100000)
+    attempts.set(attempt, { option: item.name, outcome, crewMinutes })
     item.outcomes.set(key, outcome)
     item.attempts++
     if (outcome === 'rejected') item.rejected++
     if (outcome === 'unknown') item.unknown++
-    item.crewMinutes += count(fields[4], 100000)
+    item.crewMinutes += crewMinutes
     item.travelCents += count(fields[5])
     item.serviceCents += count(fields[6])
     item.otherCents += count(fields[7])
@@ -132,7 +137,7 @@ export function calculateFarmCosts(text: string) {
       centsPerAcceptedUnit: accepted ? cents(seasonal * BigInt(scale), 60n * life * BigInt(accepted)) : null,
     }
   })
-  return {
+  const report = {
     version: 1, kind: 'seasonal-farm-costs', evidence, task, currency,
     workItems: work.size, requested,
     quantityUnit: task === 'fence' ? 'm' : 'm2', rateUnit: task === 'fence' ? 'km' : 'ha',
@@ -140,4 +145,5 @@ export function calculateFarmCosts(text: string) {
     purchaseLimits: purchaseLimits(complete),
     growerAcceptanceVerified: false, physicalPerformanceVerified: false,
   }
+  return { report, attempts }
 }

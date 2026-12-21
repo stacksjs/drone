@@ -1454,10 +1454,66 @@ First-season cost includes purchases, crew and all expenses. Seasonal cost
 replaces the purchases with their straight-line allocation. Rates divide
 the unrounded seasonal cost by accepted hectares or kilometres only.
 Money rounds once per displayed result to the nearest cent, half up.
+
 No acceptance gives a null rate. The last outcome determines unresolved
 or rejected quantity. Counts of rejected and unknown attempts include retries.
 Exit 0 means complete declared coverage, 2 means partial, and 1 means invalid
 input or delivery failure. Keep the SHA-256 of the exact input with results.
+
+#### Check crew time against a visit log
+
+Keep the original time records and ledger private. Use anonymous worker
+codes. For an example with simultaneous work and a rejected attempt, run
+
+```sh
+./buddy farming:costs examples/farming-costs.csv --crew examples/farming-crew.csv
+```
+
+The installed staff CLI accepts the same arguments after `./drone`.
+The [example](../examples/farming-crew.csv) is synthetic. For a trial,
+agree on the requested area and acceptance criteria first. Record start
+and end times as you work, including travel, handovers and any repeat.
+Keep a separate record of the grower's decision. Use the same attempt IDs
+in the ledger and time log. Never omit a rejected attempt to improve the
+result.
+
+1. Finish the ledger and run `farming:costs` on it alone. Copy its
+   `sourceSha256` into the first line of the time log after
+   `farm-crew-v1,`. This binds the log to the exact ledger bytes.
+   If the ledger changes, reconcile the original records again before
+   issuing a new pair.
+2. Keep the header `attempt,worker,activity,startUtc,endUtc`. Enter
+   positive intervals on whole UTC minutes, such as
+   `2026-09-01T08:00:00Z` through `2026-09-01T08:10:00Z`. Use the
+   same anonymous code for a worker throughout the file. Begin with a
+   lowercase letter and use lowercase letters, digits or hyphens up
+   to 48 characters. A worker's intervals may touch but never overlap,
+   even across attempts. Allocate shared time once. Exclude unpaid breaks.
+3. Use `travel`, `setup`, `survey`, `swap`, `move`, `supervision`,
+   `processing`, `follow-up` or `other`. Include every paid worker
+   on every option, including any time spent managing a service. Use no
+   rows for a zero-minute attempt. Supply at least one interval overall.
+4. Run with `--crew`. The log must fit in 1 MiB. A mismatch on any
+   attempt, unknown ID or malformed interval stops the check with exit 1.
+   An incomplete comparison still returns 2.
+
+`crew.options` reports minutes by activity and the time charged to
+rejected and unknown attempts. The first example option costs 140
+person-minutes over 125 active minutes. The 15 extra minutes came from
+a second worker. These are paid intervals, not a measurement of total
+time in the field. The report omits worker codes and timestamps.
+
+`crew.requiredSavings` compares only fully accepted options. It gives
+the smallest whole number of paid minutes to save across the season
+to match the reference, holding all other costs fixed. Compare
+`firstSeasonMinutes` for upfront purchases and `seasonalMinutes` for
+annualized purchases. `seasonalMinutesWithoutFleetCapital` removes only
+the fleet's purchases and retains its operating costs and the full
+reference cost. Zero means the target is already met. A null means even
+eliminating all fleet labour cannot close that gap. These are arithmetic
+limits. They do not justify skipping supervision, required checks or
+rest periods. Matching totals cannot establish real attendance, work
+quality or grower acceptance.
 
 ## Inspect a fence between patrols
 

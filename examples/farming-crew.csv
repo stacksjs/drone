@@ -1,0 +1,15 @@
+farm-crew-v1,054172d5c5faf66724b473b18033a6abf52a50f1aef2be033e4c5afc48cd0bf0
+attempt,worker,activity,startUtc,endUtc
+first,pilot,travel,2026-09-01T08:00:00Z,2026-09-01T08:10:00Z
+first,pilot,setup,2026-09-01T08:10:00Z,2026-09-01T08:15:00Z
+first,pilot,survey,2026-09-01T08:15:00Z,2026-09-01T08:45:00Z
+first,assistant,supervision,2026-09-01T08:25:00Z,2026-09-01T08:40:00Z
+second,pilot,move,2026-09-01T08:45:00Z,2026-09-01T08:50:00Z
+second,pilot,survey,2026-09-01T08:50:00Z,2026-09-01T09:25:00Z
+repeat,pilot,travel,2026-09-02T09:00:00Z,2026-09-02T09:10:00Z
+repeat,pilot,survey,2026-09-02T09:10:00Z,2026-09-02T09:30:00Z
+repeat,pilot,processing,2026-09-02T09:30:00Z,2026-09-02T09:40:00Z
+pair-west,crew-a,survey,2026-09-03T08:00:00Z,2026-09-03T08:50:00Z
+pair-east,crew-b,survey,2026-09-03T08:00:00Z,2026-09-03T08:40:00Z
+third-west,customer,follow-up,2026-09-04T11:00:00Z,2026-09-04T11:10:00Z
+third-east,customer,follow-up,2026-09-04T11:10:00Z,2026-09-04T11:20:00Z

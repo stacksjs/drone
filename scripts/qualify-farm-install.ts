@@ -284,6 +284,11 @@ try {
   assert.deepEqual(costs.results.map((entry: { centsPerAcceptedUnit: number }) => entry.centsPerAcceptedUnit), [4060, 6795, 3080])
   assert.equal(costs.growerAcceptanceVerified, false)
   assert.deepEqual(costs.purchaseLimits.map((limit: { seasonalMaxEachCents: number }) => limit.seasonalMaxEachCents), [70800, 35700])
+  const crewArgs = ['farming:costs', ledger, '--crew', example('farming-crew.csv')]
+  const timedCosts = run(false, ...crewArgs)
+  assert.deepEqual(run(true, ...crewArgs), timedCosts)
+  assert.equal(timedCosts.crew.options[0].rejectedMinutes, 40)
+  assert.equal(timedCosts.crew.options[0].activeMinutes, 125)
   const sharedLedger = example('farming-shared-costs.csv')
   const shared = run(false, 'farming:costs', sharedLedger)
   assert.deepEqual(run(true, 'farming:costs', sharedLedger), shared)
