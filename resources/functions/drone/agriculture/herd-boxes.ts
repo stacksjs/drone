@@ -1,6 +1,7 @@
 import { auditHerdOriginals } from './herd-originals'
 import { herdByteLimit, herdDigest } from './herd'
-import { id, int } from './patrol-input'
+import { checkTrialMethod, digest, numberField, trialMethod } from './herd-trial'
+import { id } from './patrol-input'
 
 type Box = [number, number, number, number]
 interface Frame {
@@ -12,15 +13,6 @@ interface Frame {
 }
 
 function invalid(): never { throw new TypeError('Invalid cattle evaluation') }
-function digest(value?: string) {
-  if (!value || !/^[a-f0-9]{64}$/.test(value)) invalid()
-  return value
-}
-function numberField(value: string | undefined, max: number, min = 0) {
-  if (!value || !/^(0|[1-9][0-9]*)$/.test(value)) invalid()
-  return int(Number(value), min, max)
-}
-
 // A frame with no boxes must still be declared. Missing work cannot score as empty.
 function parse(source: string, role: 'labels' | 'predictions') {
   if (typeof source !== 'string' || Buffer.byteLength(source) > herdByteLimit || /[^\x20-\x7e\r\n]/.test(source)) invalid()
@@ -30,10 +22,7 @@ function parse(source: string, role: 'labels' | 'predictions') {
   const [, kind, count] = header
   if (kind !== 'synthetic' && kind !== 'benchmark' && kind !== 'field') invalid()
   const length = numberField(count, 256, 1)
-  const method = role === 'labels' ? null : {
-    modelSha256: digest(header[3]), preprocessingSha256: digest(header[4]),
-    mergeSha256: digest(header[5]), thresholdMillionths: numberField(header[6], 1000000),
-  }
+  const method = role === 'labels' ? null : trialMethod(header.slice(3))
   const frames = new Map<string, Frame>()
   let cursor = 1
   for (let i = 0; i < length; i++) {
@@ -128,7 +117,7 @@ function parseSplit(csv: string, withOriginals: boolean) {
   const lines = csv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 8194)
   const header = lines[0]!.split(',')
   const kind = header[1]
-  if (header.length !== 4 || header[0] !== (withOriginals ? 'cattle-split-v2' : 'cattle-split-v1')
+  if (header.length !== 4 || (withOriginals ? !['cattle-split-v2', 'cattle-split-v3'].includes(header[0]!) : header[0] !== 'cattle-split-v1')
     || (kind !== 'synthetic' && kind !== 'benchmark' && kind !== 'field')
     || numberField(header[2], 8192, 3) !== lines.length - 1) invalid()
   const protocolSha256 = digest(header[3])
@@ -188,24 +177,25 @@ function parseSplit(csv: string, withOriginals: boolean) {
     }
     return { ...report, predictionsSha256: herdDigest(predictions), method: run.method }
   }
-  return { report, bindPredictions, originals }
+  return { report, bindPredictions, originals, requiresCriteria: header[0] === 'cattle-split-v3' }
 }
 
 export function reviewHerdSplit(csv: string) {
   const { report, bindPredictions } = parseSplit(csv, false)
-  return { report, bindPredictions }
+  return { report, bindPredictions, criteria: undefined }
 }
 
 export async function reviewHerdOriginals(csv: string, directory: string) {
   const split = parseSplit(csv, true)
-  const evidence = await auditHerdOriginals(directory, split.report.protocolSha256, split.originals)
+  const evidence = await auditHerdOriginals(directory, split.report.protocolSha256, split.originals, split.requiresCriteria)
   const concerns = [...split.report.concerns]
   if (evidence.repeatedPixelFrames) concerns.push('repeated-pixels')
-  const report = { ...split.report, profile: 'cattle-split-review-v2', concerns, ...evidence }
+  const report = { ...split.report, profile: split.requiresCriteria ? 'cattle-split-review-v3' : 'cattle-split-review-v2', concerns, ...evidence }
   function bindPredictions(expectedInventory: string, predictions: string, expectedPixels?: string) {
     if (evidence.repeatedPixelFrames || expectedPixels !== evidence.pixelsSha256) invalid()
     const bound = split.bindPredictions(expectedInventory, predictions)
+    if (evidence.criteria) checkTrialMethod(evidence.criteria, bound.method)
     return { ...bound, ...report }
   }
-  return { report, bindPredictions }
+  return { report, bindPredictions, criteria: evidence.criteria }
 }

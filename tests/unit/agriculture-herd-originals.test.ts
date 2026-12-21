@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { herdDigest } from '../../resources/functions/drone/agriculture/herd'
 import { jpegFrame } from '../../resources/functions/drone/agriculture/herd-jpeg'
-import { reviewHerdOriginals, reviewHerdSplit } from '../../resources/functions/drone/agriculture/herd-boxes'
+import { assessHerdTrial, readHerdCriteria } from '../../resources/functions/drone/agriculture/herd-trial'
+import { reviewHerdOriginals, reviewHerdSplit, scoreHerdBoxes } from '../../resources/functions/drone/agriculture/herd-boxes'
 
 async function fixture(duplicate = false) {
   const root = mkdtempSync(join(tmpdir(), 'herd-originals-'))
@@ -118,3 +119,61 @@ test('v2 retains pixel evidence through prediction freeze and final comparison a
   }
   finally { f.cleanup() }
 }, 250000)
+
+function protocol(predictions: string, limits = '2,1,0,0,1000000') {
+  const method = predictions.split('\n')[0]!.split(',').slice(3).join(',')
+  return 'cattle-trial-v1,' + method + ',' + limits + '\nPrivate grower notes\n'
+}
+
+test('v3 checks the frozen method before labels and withholds a pooled success when farms lack controls', async () => {
+  const f = await fixture()
+  try {
+    const text = protocol(f.predictions)
+    const csv = f.inventory.replace('split-v2', 'split-v3').replace(f.inventory.split('\n')[0]!.split(',')[3]!, herdDigest(text))
+    f.save('inventory.csv', csv)
+    f.save('originals/protocol.txt', text)
+    const initial = f.run('--evidence', f.folder)
+    expect(initial.status).toBe(0)
+    expect(initial.stdout).not.toContain('Private grower')
+    const report = JSON.parse(initial.stdout)
+    expect(report).toMatchObject({ profile: 'cattle-split-review-v3', criteria: { minLabels: 2, minZeroLabelFrames: 1 } })
+    const bind = ['--evidence', f.folder, '--inventory-sha256', report.inventorySha256, '--pixels-sha256', report.pixelsSha256,
+      '--predictions', f.save('predictions.csv', f.predictions)]
+    const frozen = f.run(...bind)
+    expect(frozen.status).toBe(0)
+    expect(JSON.parse(frozen.stdout).comparison).toBeUndefined()
+    const score = f.run(...bind, '--predictions-sha256', JSON.parse(frozen.stdout).predictionsSha256, '--labels', f.save('labels.csv', f.labels))
+    expect(score.status).toBe(2)
+    expect(JSON.parse(score.stdout).trial).toEqual({
+      withinLimits: false, fieldAcceptanceVerified: false, farms: [
+        { farm: 'north', concerns: ['too-few-zero-label-frames'], centreMissRate: 0, iou50MissRate: 0, suggestionsPerZeroLabelFrame: null },
+        { farm: 'south', concerns: ['too-few-labels'], centreMissRate: null, iou50MissRate: null, suggestionsPerZeroLabelFrame: 1 },
+      ],
+    })
+    const audit = await reviewHerdOriginals(csv, f.folder)
+    for (const field of ['c'.repeat(64), 'd'.repeat(64), 'e'.repeat(64), '100000\n']) {
+      const changed = f.predictions.replace(field, field.startsWith('1') ? '100001\n' : 'f'.repeat(64))
+      expect(() => audit.bindPredictions(report.inventorySha256, changed, report.pixelsSha256)).toThrow()
+    }
+    f.save('predictions.csv', f.predictions.replace('100000\n', '100001\n'))
+    expect(f.run(...bind).status).toBe(1)
+    f.save('originals/protocol.txt', text + 'changed')
+    await expect(reviewHerdOriginals(csv, f.folder)).rejects.toThrow()
+  }
+  finally { f.cleanup() }
+}, 180000)
+
+test('trial limits include equality, protect zero-label denominators and distinguish box and centre misses', () => {
+  const read = (name: string) => readFileSync('examples/herd/' + name + '.csv', 'utf8').replace('south', 'north')
+  const labels = read('labels'), predictions = read('predictions')
+  const criteria = (limits?: string) => readHerdCriteria(Buffer.from(protocol(predictions, limits)))
+  const changed = predictions.replace('0,0,10000,10000', '0,0,9999,10000')
+  const run = scoreHerdBoxes(labels, changed)
+  expect(assessHerdTrial(criteria('2,1,0,500000,1000000'), run).withinLimits).toBe(true)
+  expect(assessHerdTrial(criteria('2,1,0,499999,999999'), run).farms[0]!.concerns)
+    .toEqual(['iou50-misses', 'suggestions-on-zero-label-frames'])
+  const missed = scoreHerdBoxes(labels, predictions.replace('0,0,10000,10000', '50000,0,60000,10000'))
+  expect(assessHerdTrial(criteria(), missed).farms[0]!.concerns).toEqual(['centre-misses', 'iou50-misses'])
+  for (const bad of ['2,0,0,0,0', '0,1,0,0,0', '129,255,0,0,0', '2,1,0,1000001,0', '2,1,0,0,128000001', '2,1,0,0,1.2', '2,1,0,0,0,0'])
+    expect(() => criteria(bad)).toThrow()
+})

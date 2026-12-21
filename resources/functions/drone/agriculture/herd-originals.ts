@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { readBytes } from '../mapping/photo'
 import { herdByteLimit, herdDigest } from './herd'
+import { readHerdCriteria } from './herd-trial'
 import { jpegFrame, maxJpegBytes } from './herd-jpeg'
 
 type Original = { photo: string, width: number, height: number }
@@ -21,7 +22,7 @@ async function pixelDigest(directory: string, { photo, width, height }: Original
   return herdDigest(new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength))
 }
 
-export async function auditHerdOriginals(directory: string, protocolSha256: string, originals: Original[]) {
+export async function auditHerdOriginals(directory: string, protocolSha256: string, originals: Original[], requiresCriteria = false) {
   if (!directory || !(await lstat(directory)).isDirectory()) invalid()
   const expected = new Set(originals.map(row => row.photo + '.jpg'))
   expected.add('protocol.txt')
@@ -29,6 +30,7 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
   if (names.length !== expected.size || names.some(name => !expected.has(name))) invalid()
   const protocol = await readBytes(join(directory, 'protocol.txt'), herdByteLimit, 1)
   if (herdDigest(protocol) !== protocolSha256) invalid()
+  const criteria = requiresCriteria ? readHerdCriteria(protocol) : undefined
   const seen = new Set<string>()
   const rows = []
   for (const original of originals) {
@@ -39,6 +41,7 @@ export async function auditHerdOriginals(directory: string, protocolSha256: stri
     rows.push([original.photo, original.width, original.height, digest].join(','))
   }
   return {
+    ...(criteria && { criteria }),
     decodedFrames: rows.length, repeatedPixelFrames: rows.length - seen.size,
     pixelsSha256: herdDigest(['cattle-rgba8-v1', ...rows, ''].join('\n')),
   }

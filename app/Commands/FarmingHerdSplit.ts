@@ -2,14 +2,15 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { herdByteLimit } from '../../resources/functions/drone/agriculture/herd'
 import { reviewHerdOriginals, reviewHerdSplit, scoreHerdBoxes } from '../../resources/functions/drone/agriculture/herd-boxes'
+import { assessHerdTrial } from '../../resources/functions/drone/agriculture/herd-trial'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
 export default defineCommand({
   name: 'farming:herd-split <inventory>',
   description: 'Check independent cattle photo groups, bind test predictions and optionally score sealed returns',
   options: {
-    '--evidence <directory>': 'V2 protocol.txt and original JPEG files named by digest',
-    '--pixels-sha256 <digest>': 'V2 pixel digest retained before inference',
+    '--evidence <directory>': 'V2 or V3 protocol.txt and original JPEG files named by digest',
+    '--pixels-sha256 <digest>': 'V2 or V3 pixel digest retained before inference',
     '--inventory-sha256 <digest>': 'Previously retained inventory digest',
     '--predictions <csv>': 'Complete predictions for the test photos only',
     '--predictions-sha256 <digest>': 'Prediction digest retained before opening labels',
@@ -22,7 +23,7 @@ export default defineCommand({
       if ((labels === undefined) !== (predictionsSha256 === undefined)) throw new TypeError()
       if ((evidence !== undefined && predictions !== undefined) !== (pixelsSha256 !== undefined)) throw new TypeError()
       const csvInventory = await read(inventory)
-      const { report, bindPredictions } = evidence === undefined
+      const { report, bindPredictions, criteria } = evidence === undefined
         ? reviewHerdSplit(csvInventory)
         : await reviewHerdOriginals(csvInventory, evidence)
       if (predictions === undefined) {
@@ -46,7 +47,9 @@ export default defineCommand({
       }
       if (receipt.predictionsSha256 !== predictionsSha256) throw new TypeError()
       const comparison = scoreHerdBoxes(await read(labels), csv)
-      await printAsync(JSON.stringify({ ...receipt, comparison }))
+      const trial = criteria ? assessHerdTrial(criteria, comparison) : undefined
+      await printAsync(JSON.stringify({ ...receipt, comparison, trial }))
+      if (trial && !trial.withinLimits) process.exitCode = 2
     }
     catch {
       process.exitCode = 1

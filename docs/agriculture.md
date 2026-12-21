@@ -895,6 +895,77 @@ cannot rule out recropped, rotated or recompressed copies, exposure to
 other training data or an incorrectly declared farm. The v1 declaration
 check cannot substitute for a v2 receipt.
 
+### Agree on cattle review limits before opening labels
+
+Use `cattle-split-v3` in the inventory for a per-farm comparison. V3 requires
+the same original JPEGs, exact protocol digest and retained receipts as V2.
+Agree with the grower on the detector, the sampling plan and limits before
+scoring. Keep the protocol, receipts and returns private. The earlier V1
+and V2 formats do not evaluate these limits.
+
+Begin `originals/protocol.txt` with one comma-separated line in this order.
+Use LF or CRLF and no spaces or quotes. Any following notes are covered by
+the digest but omitted from the report.
+
+1. `cattle-trial-v1`
+2. Model SHA-256, preprocessing SHA-256 and merge policy SHA-256 as three
+   separate lowercase hex fields, matching the prediction header.
+3. Detector score threshold in millionths, from 0 through 1000000.
+4. Minimum number of independent label boxes per farm, then minimum number
+   of zero-label frames per farm. Both must be positive. Boxes are counted
+   per image. The same animal can appear more than once.
+5. Maximum centre miss rate and maximum IoU50 miss rate as two fields in
+   millionths, each from 0 through 1000000.
+6. Maximum average suggestions per zero-label frame in millionths, from
+   0 through 128000000. For example, 250000 allows one suggestion across
+   four such frames. This says nothing about unobserved pasture.
+
+All numeric fields are unsigned decimal integers with no leading zeroes.
+Method mismatches stop before labels are read. Record the returned method
+and criteria with the inventory receipt. Follow the V2 sequence above.
+After scoring, look at `trial.farms`. Each denominator comes from that farm
+alone. Missing evidence gives a null rate and a sample shortfall. Equality
+at a limit is allowed. The final command returns 2 with a scored report if
+any farm misses a minimum or exceeds a maximum. Exit 0 with
+`trial.withinLimits` true only covers these declared numerical checks.
+Review extra suggestions on occupied frames, latency, reviewer time, rights
+and the independence of the observations separately. The command cannot
+verify which model actually ran, grower approval or physical animal counts.
+
+#### Rehearse the comparison
+
+From a source checkout, use a new output directory. The example generates
+six synthetic JPEGs with rectangles and two simulated returns. The hashes
+identify mock settings. No detector is run.
+
+```sh
+bun examples/herd/generate-trial.ts cattle-example
+./buddy farming:herd-split cattle-example/inventory.csv --evidence cattle-example/originals
+```
+
+Retain `inventorySha256` and `pixelsSha256` as `inventoryDigest` and
+`pixelsDigest` before continuing.
+
+```sh
+./buddy farming:herd-split cattle-example/inventory.csv --evidence cattle-example/originals \
+  --inventory-sha256 "$inventoryDigest" --pixels-sha256 "$pixelsDigest" \
+  --predictions cattle-example/predictions.csv
+```
+
+Retain `predictionsSha256` as `predictionsDigest` and then score.
+
+```sh
+./buddy farming:herd-split cattle-example/inventory.csv --evidence cattle-example/originals \
+  --inventory-sha256 "$inventoryDigest" --pixels-sha256 "$pixelsDigest" \
+  --predictions cattle-example/predictions.csv --predictions-sha256 "$predictionsDigest" \
+  --labels cattle-example/labels.csv
+```
+
+Expect exit 2. North meets the example limits. In the occupied south
+frame one suggestion and one label give zero count error but no location
+match. In the other south frame one suggestion has no corresponding label.
+Ask the reviewer to explain both failures before showing the scoring key.
+
 ### Score cattle boxes after independent review
 
 Keep the grower count blind. Freeze the photo list and labels separately from
