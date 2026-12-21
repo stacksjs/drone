@@ -77,16 +77,52 @@ test('reject ambiguous, malformed and incomplete evidence', () => {
   expect(() => inspectPilotSource(sample + '\n# Stack: PX4')).toThrow()
 })
 
+const power = [
+  sample,
+  '1\t1\tBAT1_SOURCE\t0\t6',
+  '1\t1\tBAT1_V_CHANNEL\t-1\t6',
+  '1\t1\tBAT1_N_CELLS\t4\t6',
+  '1\t1\tBAT1_CAPACITY\t5000\t9',
+  '1\t1\tBAT1_V_DIV\t18.18199920654297\t9',
+  '1\t1\tBAT1_A_PER_V\t36.364\t9',
+  '1\t1\tBAT_V_OFFS_CURR\t0\t9',
+  '1\t1\tBAT1_I_OVERWRITE\t0\t9',
+].join('\n')
+
+test('PM02 comparison distinguishes saved REAL32 values, board defaults and absent evidence', () => {
+  expect(inspectPilotSource(power).battery).toBeUndefined()
+  expect(inspectPilotSource(power, true)).toMatchObject({
+    concerns: [], battery: { cells: 4, capacityMah: 5000, calibrationVerified: false, powerPathVerified: false, usableEnergyVerified: false },
+  })
+  const board = power.replace('18.18199920654297', '18.1').replace('36.364', '36.367515152')
+  expect(inspectPilotSource(board, true).concerns).toEqual(['review-BAT1_V_DIV', 'review-BAT1_A_PER_V'])
+  expect(inspectPilotSource(sample, true).concerns).toHaveLength(8)
+  const other = power.replace('1\t1\tBAT1_N_CELLS', '1\t100\tBAT1_N_CELLS')
+  expect(inspectPilotSource(other, true)).toMatchObject({ concerns: ['missing-BAT1_N_CELLS'], battery: { cells: null } })
+  const disabled = power.replace('SOURCE\t0', 'SOURCE\t-1').replace('CHANNEL\t-1', 'CHANNEL\t-2')
+    .replace('CAPACITY\t5000', 'CAPACITY\t-1').replace('OVERWRITE\t0', 'OVERWRITE\t1.25')
+  expect(inspectPilotSource(disabled, true).concerns)
+    .toEqual(['review-BAT1_SOURCE', 'review-BAT1_V_CHANNEL', 'review-BAT1_CAPACITY', 'review-BAT1_I_OVERWRITE'])
+  for (const bad of ['1e39\t9', '1e-99\t9', '1e-999\t9', '36\t6'])
+    expect(() => inspectPilotSource(power.replace('36.364\t9', bad), true)).toThrow('BAT1_A_PER_V')
+  for (const bad of ['1.5', '2147483648', '-2147483649'])
+    expect(() => inspectPilotSource(power.replace('CHANNEL\t-1', 'CHANNEL\t' + bad), true)).toThrow('BAT1_V_CHANNEL')
+})
+
 test('offline CLI distinguishes an export match, keep-first and a malformed export', () => {
   const dir = mkdtempSync(join(tmpdir(), 'px4-source-'))
   const path = join(dir, 'test.params')
-  function inspect(text: string) {
+  function inspect(text: string, ...flags: string[]) {
     writeFileSync(path, text)
-    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-px4', path], { encoding: 'utf8', timeout: 30000 })
+    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-px4', path, ...flags], { encoding: 'utf8', timeout: 30000 })
   }
   try {
     const match = inspect('\uFEFF' + sample)
     expect(match.status).toBe(0)
+    const checked = inspect(power, '--pm02')
+    expect(checked.status).toBe(0)
+    expect(JSON.parse(checked.stdout)).toEqual(inspectPilotSource(power, true))
+    expect(inspect(sample, '--pm02').status).toBe(2)
     expect(JSON.parse(match.stdout)).toEqual(inspectPilotSource('\uFEFF' + sample))
     const passive = inspect(sample.replace('SYS_USB_AUTO\t2', 'SYS_USB_AUTO\t1'))
     expect(passive.status).toBe(2)

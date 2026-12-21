@@ -649,6 +649,28 @@ the installed harness. Request the actual part revision and written limits
 for the kit and replacement propellers before committing to either.
 Track this alongside the electrical checks in [#126](https://github.com/stacksjs/drone/issues/126).
 
+## Review the PM02 V3 battery readings
+
+For the full-size Pixhawk 6C and analog PM02 V3, compare a fresh saved
+export with the [Pi bench check](raspberry-pi.md#compare-the-analog-power-settings).
+The comparison assumes the proposed 4S 5,000 mAh pack. It has three
+distinct sources of information.
+
+| Source | Voltage divider | Amperes per volt |
+| --- | ---: | ---: |
+| [PX4 v1.18.0 v6c package](#compare-the-6c-and-6x-packages), parameter XML before board startup | -1 | -1 |
+| [6C board startup defaults](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/init/rc.board_defaults#L7-L11) | 18.1 | 36.367515152 |
+| [Holybro PM02 V3 specifications](https://holybro.com/products/pm02-v3-12s-power-module) | 18.182 | 36.364 |
+
+The XML uses -1 for board defaults. It also lists unknown cell count
+and unspecified capacity. The startup values can differ from saved
+values. A difference from the component specification alone cannot
+establish measurement error. Follow the [PX4 calibration guidance](https://docs.px4.io/main/en/config/battery)
+with independent reference instruments for each installed module.
+Record what the current sensor actually covers, especially if the
+companion has a separate power branch. A nominal battery capacity
+cannot establish remaining energy, lead limits or loaded endurance.
+
 ## Verify the X500 power path
 
 Before ordering a kit or separate parts, ask for written evidence covering the
@@ -700,6 +722,13 @@ Apply the [propeller](#check-the-propeller-revision) and
 [power](#verify-the-x500-power-path) checks to every option below.
 For the GPS, confirm 12040 with its safety switch and buzzer. The ten-pin
 12086 M10 V2 [omits both features](https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview).
+
+On December 21, 2026 UTC the [manufacturer feed](https://holybro.com/products/px4-development-kit-x500-v2.js)
+listed the $609 direct kit as unavailable in either band. The $379.99
+NewBeeDrone ARF and Holybro aluminum controller, GPS and radio options
+still showed available, for a $710.96 core. The [S500 ARF](https://holybro.com/products/s500-v2-kit)
+with the same electronics came to $589.97. These checks cover only those
+parts. No current Black Friday discount was verified on them.
 
 On December 19, 2026 the $609 direct kit was unavailable in either band.
 The following individual variants showed available in the sellers' product

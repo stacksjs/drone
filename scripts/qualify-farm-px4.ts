@@ -83,10 +83,18 @@ for (const [target, board, digest] of targets) {
     assert(type === 'INT32' || type === 'FLOAT')
     return ['1', '1', name, value, type === 'INT32' ? 6 : 9].join('\t')
   })
-  const review = inspectPilotSource(['# Onboard parameters for Vehicle 1', '# Stack: PX4',
-    '# Version: ' + bundle.git_identity.slice(1), ...projected].join('\n'))
+  const text = ['# Onboard parameters for Vehicle 1', '# Stack: PX4',
+    '# Version: ' + bundle.git_identity.slice(1), ...projected].join('\n')
+  const review = inspectPilotSource(text)
   assert.deepEqual(review.usb, { autoStart: 2, mavlinkMode: 2, vehicleType: 0, telemetryVerified: false })
   assert.deepEqual(review.concerns, ['review-airframe', 'manual-source-is-not-rc-only', 'review-vehicle-type'])
+  const battery = target === 'v6c' ? inspectPilotSource(text, true).battery : undefined
+  if (target === 'v6c') {
+    assert(battery)
+    assert.deepEqual([battery.source, battery.voltageChannel, battery.cells, battery.capacityMah,
+      battery.voltageDivider, battery.ampsPerVolt, battery.currentOffsetV, battery.idleCurrentOverrideA],
+    [0, -1, 0, -1, -1, -1, 0, 0])
+  }
 
   // Startup scripts can mention a parameter even when the module is absent.
   const dedicatedCrsf = image.includes('crsf_rc\0')
@@ -95,7 +103,7 @@ for (const [target, board, digest] of targets) {
     assert.equal(parameters.get(name), dedicatedCrsf ? '0' : undefined, name)
 
   reports.push({ filename, digest, board, imageBytes: image.length, remainingBytes, profiles, defaults,
-    projectedExport: { rows: rows.length, concerns: review.concerns, usb: review.usb },
+    projectedExport: { rows: rows.length, concerns: review.concerns, usb: review.usb, batteryMetadata: battery },
     dedicatedCrsf, applicationUsb: applicationUsb(image, board, target) })
 }
 

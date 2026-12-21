@@ -905,6 +905,37 @@ Repeat with the receive-only Pi connected. Stop if another input takes control o
 last stick values remain usable on loss. Keep those observations separate from the
 file report. The command cannot change settings, verify a radio or authorize flight.
 
+### Compare the analog power settings
+
+For the X500 v2 with a full-size Pixhawk 6C, PM02 V3 and 4S 5,000 mAh
+pack, add the optional comparison to the pilot review. It only reads a
+saved file. Check that the installed command lists `--pm02` in its help.
+
+```sh
+./buddy telemetry:inspect-px4 /private/path/vehicle.params --pm02
+```
+
+The `battery` section compares component 1 with the following reference.
+Missing rows produce nulls and `missing-` concerns. Different values
+produce `review-` concerns. Either gives exit 2. Malformed types give
+exit 1. REAL32 comparisons use the precision of the saved PX4 parameter.
+
+| Parameter | Comparison | What to check |
+| --- | ---: | --- |
+| BAT1_SOURCE | 0 | Power module input. This value also permits certain digital monitors and cannot identify the actual module. |
+| BAT1_V_CHANNEL | -1 | Board voltage channel. A value of -2 disables analog monitoring. |
+| BAT1_N_CELLS | 4 | Series cell count on the pack label |
+| BAT1_CAPACITY | 5000 | Nominal mAh for this example |
+| BAT1_V_DIV | 18.182 | [PM02 V3 reference](hardware.md#review-the-pm02-v3-battery-readings) |
+| BAT1_A_PER_V | 36.364 | Compare against independent current measurements. |
+| BAT_V_OFFS_CURR | 0 | PX4 [subtracts this voltage before scaling current](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/battery_status/analog_battery.cpp#L80-L83). |
+| BAT1_I_OVERWRITE | 0 | A positive value above float epsilon [replaces measured current while disarmed](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/lib/battery/battery.cpp#L108-L116). |
+
+Keep any measured calibration records alongside the file. Do not change
+calibrated settings to silence a difference. Even exit 0 leaves calibration,
+usable energy and the complete [power path](hardware.md#verify-the-x500-power-path)
+unverified. Never infer a safe load or flight duration from this report.
+
 ## Wiring responsibilities
 
 - Battery XT60 feeds the supplied flight-controller power module and airframe power distribution.

@@ -5,9 +5,43 @@ const sources = [
   'rc-priority-ascending', 'mavlink-priority-ascending', 'rc-priority-descending', 'mavlink-priority-descending',
 ] as const
 
+type Rows = Map<string, { value: string, type: number }>
+
+// Snapshot comparison only. A measured calibration can legitimately differ.
+function reviewPm02(rows: Rows, concerns: string[]) {
+  function read(name: string, type: 6 | 9, reference: number) {
+    const row = rows.get(name)
+    if (!row) {
+      concerns.push('missing-' + name)
+      return null
+    }
+    const raw = Number(row.value)
+    const value = type === 6 ? raw : Math.fround(raw)
+    // A nonzero decimal can underflow to zero before the REAL32 conversion.
+    const invalid = type === 6
+      ? !/^-?\d{1,10}$/.test(row.value) || raw < -2147483648 || raw > 2147483647
+      : !Number.isFinite(value) || (value === 0 && /[1-9]/.test(row.value.split(/[eE]/)[0]!))
+    if (row.type !== type || invalid) throw new Error('Invalid PX4 battery parameter ' + name)
+    if (value !== (type === 6 ? reference : Math.fround(reference))) concerns.push('review-' + name)
+    return raw
+  }
+  return {
+    reference: 'PM02 V3 / 4S / 5000 mAh',
+    source: read('BAT1_SOURCE', 6, 0),
+    voltageChannel: read('BAT1_V_CHANNEL', 6, -1),
+    cells: read('BAT1_N_CELLS', 6, 4),
+    capacityMah: read('BAT1_CAPACITY', 9, 5000),
+    voltageDivider: read('BAT1_V_DIV', 9, 18.182),
+    ampsPerVolt: read('BAT1_A_PER_V', 9, 36.364),
+    currentOffsetV: read('BAT_V_OFFS_CURR', 9, 0),
+    idleCurrentOverrideA: read('BAT1_I_OVERWRITE', 9, 0),
+    calibrationVerified: false, usableEnergyVerified: false, powerPathVerified: false,
+  }
+}
+
 /** Review a QGroundControl text export against the X500 v2 commissioning reference. No live vehicle state. */
-export function inspectPilotSource(text: string) {
-  const rows = new Map<string, { value: string, type: number }>()
+export function inspectPilotSource(text: string, pm02 = false) {
+  const rows: Rows = new Map()
   const headers = new Map<string, string>()
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!line) continue
@@ -78,8 +112,10 @@ export function inspectPilotSource(text: string) {
   else if (usb.autoStart !== 2) concerns.push('review-usb-autostart')
   if (usb.mavlinkMode !== 2) concerns.push(usb.mavlinkMode === null ? 'missing-usb-mavlink-mode' : 'review-usb-mavlink-mode')
   if (usb.vehicleType !== 2) concerns.push(usb.vehicleType === null ? 'missing-vehicle-type' : 'review-vehicle-type')
+  const battery = pm02 ? reviewPm02(rows, concerns) : undefined
   return {
     kind: 'px4-pilot-source-export-v1', sha256: createHash('sha256').update(text).digest('hex'),
+    ...(battery && { battery }),
     version, airframe, mode, source, lossTimeoutSeconds, actionDelaySeconds, lossExceptions, lossAction, concerns,
     usb, pilotAuthorityVerified: false, physicalFlightEnabled: false,
   }
