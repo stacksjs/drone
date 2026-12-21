@@ -112,3 +112,13 @@ test('a cell crossing the protected edge accounts separately for each side', () 
   expect(report.cells.reduce((sum, cell) => sum + cell.excludedAmount, 0)).toBeCloseTo(report.excludedAmount, 10)
   expect(mixed.dosePerHa).toBeCloseTo(10000, 10)
 })
+
+test('strip arrivals include fall time and omit dry, outside and airborne releases', () => {
+  const events: number[][] = []
+  const report = processApplicationReleases(config(), [
+    release(100), release(200, null, [0, 0, 0]), release(300, null, [1, 1, 0], 0), release(400), release(401),
+  ], 1400, (time, amount) => events.push([time, amount]))
+  expect(events).toEqual([[1100, 1], [1400, 2]])
+  expect(report.excludedAmount).toBe(2)
+  expect(report.inFlightAmount).toBe(4)
+})

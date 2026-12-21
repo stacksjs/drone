@@ -22,7 +22,7 @@ function tuple(value: unknown, size: number): value is number[] {
   return true
 }
 /** Exact finite uniform-kernel audit of independently modeled emitted material. No host-estimate or sensor truth is inferred. */
-export function processApplicationReleases(input: ApplicationConfig, source: readonly ApplicationRelease[], endAtMs: number): ApplicationReport {
+export function processApplicationReleases(input: ApplicationConfig, source: readonly ApplicationRelease[], endAtMs: number, onExclusion?: (landedAtMs: number, cumulative: number) => void): ApplicationReport {
   const config = validateApplicationConfig(input)
   if (!Number.isSafeInteger(endAtMs) || endAtMs < 0 || endAtMs > 200000 || !Array.isArray(source) || source.length > applicationCoverageLimits.releases) throw new RangeError('Application release duration or resource bound')
   if (Object.getPrototypeOf(source) !== Array.prototype || Object.getOwnPropertyNames(source).length !== source.length + 1 || Object.getOwnPropertySymbols(source).length) throw new TypeError('Invalid application release array')
@@ -115,6 +115,7 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     const kernel = polygon(([[-halfLength, -halfWidth], [halfLength, -halfWidth], [halfLength, halfWidth], [-halfLength, halfWidth]] as VolumeXY[]).map(([along, across]) => [north + along * cos - across * sin, east + along * sin + across * cos]))!
     const area = support(kernel), density = release.amount / kernelArea
     inFieldAmount += density * area.treatableArea; excludedAmount += density * area.excludedArea; outsideAmount += density * Math.max(0, kernelArea - area.fieldArea)
+    if (area.excludedArea > 0) onExclusion?.(release.atMs + fall * 1000, excludedAmount)
     for (const cell of cells) {
       const clipped = intersect(kernel, cell.rectangle)
       if (!clipped) continue
@@ -152,7 +153,7 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
       'Exact geometry has explicit operation and fragment limits and fails on exhaustion. Polygons below 1e-12 square metres are below numerical resolution.',
     ] }
 }
-export function processApplication(input: RecordedApplicationRun): ApplicationReport {
+export function processApplication(input: RecordedApplicationRun, onExclusion?: (landedAtMs: number, cumulative: number) => void): ApplicationReport {
   const run = validateApplicationRun(input)
-  return processApplicationReleases(run.config, run.releases, run.shutdown.finalAtMs)
+  return processApplicationReleases(run.config, run.releases, run.shutdown.finalAtMs, onExclusion)
 }

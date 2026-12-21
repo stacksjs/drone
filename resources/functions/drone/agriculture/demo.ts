@@ -279,11 +279,14 @@ export const waterMaps = water.runs.map(run => {
 // Align the modeled probes at the stop request. Hold and label each last
 // observation once the shorter recording ends.
 export const lastWaterStep = Math.max(...water.runs.map(run => run.tail.length)) - 1
+export const firstStripStep = Math.min(...water.runs.flatMap(run => run.arrivals.map(event => event.step)))
 export function waterFrames(index: number) {
   return water.runs.map(run => {
     const step = Math.min(index, run.tail.length - 1)
     const [amount, flow] = run.tail[step]!
+    const inside = run.arrivals.findLast(event => event.step <= step)?.ml ?? 0
     return {
+      reached: inside > 0, strip: inside > 0 && inside < .001 ? 'Under 0.001' : inside.toFixed(3),
       name: run.name, verified: run.verified, width: amount! * 2, amount: amount!.toFixed(3), flow: flow!.toFixed(3),
       time: (step * 0.02).toFixed(2), ended: step === run.tail.length - 1,
     }

@@ -5,7 +5,7 @@ import { decode } from 'ts-images'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, shortWalk, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, waterFrames, pestVisits, shortWalk, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, plotComparison, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
 import { calculateFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
@@ -514,4 +514,11 @@ test('shared access includes a third layout only within both limits and compares
   expect(price('545', '32', [split, dense])!.ledger).not.toContain('sites-6')
   const tied = { ...sharedHome, sites: 7, minutes: sharedHome.minutes - 3 }
   expect(price('545', '32', [split, tied, sharedHome])!.comparison).toBe('7 and 6 sites tie for lowest layout cost.')
+})
+
+test('strip replay discloses sub-microlitre contact and rewinds without carrying future results', () => {
+  expect(firstStripStep).toBe(113)
+  expect(waterFrames(lastWaterStep).map(row => row.strip)).toEqual(['0.000', '0.000', '3.848'])
+  expect(waterFrames(firstStripStep)[2]).toMatchObject({ time: '2.26', reached: true, strip: 'Under 0.001' })
+  expect(waterFrames(firstStripStep - 1).every(row => !row.reached)).toBe(true)
 })

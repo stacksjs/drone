@@ -214,7 +214,12 @@ Follow-up _________________________________________________________
   the flag. These examples cannot estimate field accuracy.
   Revisit the nine unseen metres before drawing conclusions about them.
 - No physical water was released. Only the failed shutoff simulation has
-  positive flow at its last sample. A simulated landing cannot prove closure.
+  positive flow at its last sample. Choose **Compare three simulated shutoffs**
+  and jump to the first modeled water inside the protected strip. At 2.26 s
+  after the failed stop request, less than 0.001 mL has reached the strip.
+  Scrub back one sample to 2.24 s to see zero. The maps below always show
+  final results. The total inside the strip reaches 3.848 mL.
+  A simulated landing cannot prove closure.
 - The first-season comparison charges the full equipment purchase. The
   per-hectare chart spreads it over four seasons. Both depend on assumptions
   and need local quotes, operating costs and realistic capacity.

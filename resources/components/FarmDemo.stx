@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
@@ -294,6 +294,10 @@ function showWater(open: boolean) {
 function playWater() {
   if (waterStep() === lastWaterStep) waterStep.set(0)
   runningWater.set(!runningWater())
+}
+function inspectStrip() {
+  runningWater.set(false)
+  waterStep.set(firstStripStep)
 }
 function seekWater(event: Event) {
   runningWater.set(false)
@@ -690,6 +694,7 @@ useInterval(() => {
         <input id="water-seek" aria-label="Time since simulated stop requests" type="range" min="0" :max="lastWaterStep" :value="waterStep()" @input="seekWater($event)" class="min-w-0 w-full">
       </div>
       <p class="mt-3 text-emerald-100 text-sm">2× playback · Additional water after each stop request · Scale 0 to 50 mL</p>
+      <button id="water-strip" type="button" @click="inspectStrip()" class="mt-2 py-2 font-semibold underline">Jump to first modeled water inside the protected strip</button>
       <div data-water-row :for="reading in readings()" class="mt-4">
         <div class="flex flex-wrap gap-2 items-center justify-between">
           <h3 class="font-semibold">{{ reading.name }}</h3>
@@ -700,6 +705,7 @@ useInterval(() => {
           <rect :width="reading.width + '%'" height="10" rx="5" :fill="reading.verified ? '#8fd6f4' : '#ffab62'"/>
         </svg>
         <p class="font-mono text-emerald-100 text-sm">{{ reading.time }} s · {{ reading.flow }} mL/s {{ reading.ended ? '· Last reading' : '' }}</p>
+        <p data-strip :class="reading.reached ? 'text-orange-200 font-bold' : 'text-emerald-100'">{{ reading.strip }} mL inside strip so far</p>
       </div>
     </div>
     <h3 class="mb-3 mt-6 font-semibold text-xl">Full run results</h3>

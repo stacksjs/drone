@@ -527,9 +527,17 @@ async function checkWater(mobile: boolean) {
   await see('#water-play', 'Replay')
   await waitFor(() => cdp.evaluate('document.querySelector("#water-play").getBoundingClientRect().top >= 0 && document.querySelector("#water-play").getBoundingClientRect().bottom <= innerHeight'), budget.remaining(3000))
   const amounts = () => cdp.evaluate<string[]>('Array.from(document.querySelectorAll("[data-after]"), n => n.textContent.trim())')
+  const strip = () => cdp.evaluate<string[]>('Array.from(document.querySelectorAll("[data-strip]"), n => n.textContent.trim())')
   const final = ['0.000 mL', '0.014 mL', '43.670 mL']
   assert.deepEqual(await amounts(), final)
   assert.equal(await cdp.evaluate('document.querySelector("[data-water-row]:last-child rect:last-child").getAttribute("width")'), '87.34%')
+  assert.equal((await strip())[2], '3.848 mL inside strip so far')
+  await press('#water-strip')
+  await see('#water-play', 'Play')
+  assert.equal(await cdp.evaluate('document.querySelector("#water-seek").value'), '113')
+  assert.deepEqual(await strip(), ['0.000', '0.000', 'Under 0.001'].map(n => n + ' mL inside strip so far'))
+  await cdp.evaluate('(() => { const s = document.querySelector("#water-seek"); s.value = 112; s.dispatchEvent(new Event("input", { bubbles: true })) })()')
+  await waitFor(async () => (await strip()).every(value => value === '0.000 mL inside strip so far'), budget.remaining(3000))
   assert((await label('#water-results')).includes('3.848 mL inside exclusion'))
   assert((await label('#water-results')).includes('Blocked · Still flowing'))
   assert.deepEqual(await cdp.evaluate(`Array.from(document.querySelectorAll('[data-water-map]'), map =>
