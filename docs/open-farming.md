@@ -1981,9 +1981,18 @@ unsafe or inconclusive site unchecked. It stays in the draw. The ordinary
 map, search and **Next unchecked site** still cover the entire roster.
 Download the CSV and reenter both numbers when resuming with the same map.
 
-After the scout returns, load the original review files and returned CSV
-in **Compare ground checks**. Under **Review a shorter walk**, enter the same
-numbers. Inspect the pending locations and answers outside the draw. A group
+After the scout returns, open **Compare ground checks**. Select the
+original review files, returned CSV and private `plan.json` together.
+Keep the exact filename. Include `report.json` for measured fences and
+`registration.json` for crop sampling evidence as usual. The offline page
+rebuilds the blank worksheet and ordered draw from the survey, checks
+the receipt and locks the selection. A mismatch clears the review. Check
+the displayed walk number and size against the independent dated copy.
+This cannot prove which sites the scout visited.
+
+Open **Review a shorter walk**. Without a plan file the page labels this a
+manual review and asks for the two numbers. Inspect pending locations
+and answers outside the draw. A group
 with no answers stays unassessed. Unknown imagery is separate even if an
 observer finds damage. The main totals and `farming:compare` still cover the
 whole worksheet.

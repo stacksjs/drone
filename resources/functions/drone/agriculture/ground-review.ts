@@ -1,16 +1,21 @@
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
+import { matchPlan, savedSelection, worksheetReceipt } from './scouting-plan'
 import { scoreDraw } from './blind-draw'
 import { fenceProgress, groundWalk } from './ground-client'
 import { countPests, countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
 
+async function hash(bytes: ArrayBuffer) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 async function read(file: File, max: number) {
   if (!file.size || file.size > max) invalid()
   const bytes = await file.arrayBuffer()
   if (bytes.byteLength !== file.size) invalid()
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  const sha256 = await hash(bytes)
   return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256 }
 }
 
@@ -51,8 +56,11 @@ function supportBySite(registration: Record<string, unknown>, observations: Map<
 }
 
 export async function reviewGround(files: File[], expected: string) {
-  if ((files.length !== 4 && files.length !== 5) || !/^[0-9a-f]{64}$/.test(expected)) invalid()
   const byName = new Map(files.map(file => [file.name, file]))
+  if (byName.size !== files.length || !/^[0-9a-f]{64}$/.test(expected)) invalid()
+  const plan = byName.get('plan.json')
+  byName.delete('plan.json')
+  if (byName.size !== 4 && byName.size !== 5) invalid()
   const take = (name: string) => byName.get(name) ?? invalid()
   const manifest = await read(take('manifest.json'), 1024 * 1024)
   if (manifest.sha256 !== expected) invalid()
@@ -73,13 +81,13 @@ export async function reviewGround(files: File[], expected: string) {
   if (survey.sha256 !== walk.surveySha256 || source !== walk.sites[0]!.source
     || (!crop && task !== 'fence-damage') || crop !== (walk.sites[0]!.task === 'Pest inspection')
     || receipt.profile !== (crop ? 'rgb-loss-v1' : 'rail-contrast-v1')) invalid()
-  if (files.length !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
-  const registration = crop && files.length === 5
+  if (byName.size !== 5 && walk.sites.some(s => s.gaps.length)) invalid()
+  const registration = crop && byName.size === 5
     ? JSON.parse((await original('registration.json', take('registration.json'), 1024 * 1024)).text)
     : undefined
   const repeated = registration === undefined ? undefined : supportBySite(registration, observations, source, 'reuse')
   const unsupported = registration === undefined ? undefined : supportBySite(registration, observations, source, 'loss')
-  const coverage = !crop && files.length === 5
+  const coverage = !crop && byName.size === 5
     ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
     : null
   const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
@@ -97,7 +105,14 @@ export async function reviewGround(files: File[], expected: string) {
     return { ...site, unsupportedLoss: unsupported?.has(site.sample), pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, counts, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  let saved
+  if (plan) {
+    const { text } = await read(plan, 1024)
+    const content = savedSelection(survey.sha256, [...observations.keys()], text)
+    const digest = (value: string) => hash(new TextEncoder().encode(value).buffer)
+    saved = matchPlan(text, worksheetReceipt(content, await digest(content.csv), await digest(content.selection)))
+  }
+  return { saved, source, crop, counts, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>
@@ -167,5 +182,6 @@ export function cropShortcuts(review: GroundReview | null, selected: string) {
 }
 
 export function reviewDraw(report: GroundReview | null, seed: string, size: string) {
+  if (report?.saved) return scoreDraw(report.sites, report.saved.walkNumber, String(report.saved.size))
   return report ? scoreDraw(report.sites, seed, size) : null
 }

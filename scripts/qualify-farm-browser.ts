@@ -1636,12 +1636,13 @@ try {
     assert(await navigate(cdp, participantUrl('scouting')), 'Scout review must load')
     await waitForText('main', 'Compare ground checks')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-    async function compareFiles(dir: string, extra?: 'report.json' | 'registration.json' | 'alter-map') {
+    async function compareFiles(dir: string, extra?: 'report.json' | 'registration.json' | 'alter-map', plan?: string) {
       const intervals = extra === 'report.json'
       const names = ['manifest.json', 'survey.csv', intervals ? 'locations.geojson' : 'blind/locations.geojson', 'ground-checks.csv']
       if (extra && extra !== 'alter-map') names.push(extra)
       const files = names.map(name =>
         [name.replace('blind/', ''), readFileSync(join(dir, name), 'utf8') + (extra === 'alter-map' && name.includes('locations') ? ' ' : '')])
+      if (plan) files.push(['plan.json', readFileSync(plan, 'utf8')])
       await cdp.evaluate(`(() => {
         const input = document.querySelector('#scout-files')
         const transfer = new DataTransfer()
@@ -1683,6 +1684,18 @@ try {
     await press('Inspect first unchecked location · cell-63')
     await waitForText('[data-scout-detail]', 'cell-63 · Unchecked')
     await checkPage()
+    await click(cdp, { selector: 'summary', text: 'Review a shorter walk' })
+    await compareFiles(pest, undefined, pestPlan)
+    await waitForText('[data-review-plan]', 'Walk 42 · 2 sites')
+    await click(cdp, { selector: 'summary', text: 'Review a shorter walk' })
+    await waitForText('[data-review-draw]', '2 of 2 drawn sites unchecked · Answers outside the draw · 1')
+    assert(await cdp.evaluate('!document.querySelector("#review-number, #review-size")'))
+    await press('Inspect first unchecked location · cell-63')
+    await waitForText('[data-scout-detail]', 'cell-63 · Unchecked')
+    await compareFiles(pest, undefined, fencePlan)
+    await waitForText('[data-scout-error]', 'Review unavailable')
+    assert(await cdp.evaluate('!document.querySelector("[data-review-plan], [data-review-draw], [data-scout-totals]")'))
+    console.log('PASS saved scouting plan, locked selection and foreign plan rejection')
     writeFileSync(join(pest, 'ground-checks.csv'), partialChecks.replace('cell-26,absent,', 'cell-26,unchecked,'))
     await compareFiles(pest)
     await waitForText('[data-scout-totals]', 'Misses 1 · False alarms unassessed')
@@ -1782,7 +1795,8 @@ try {
     for (const name of ['manifest.json', 'survey.csv', 'report.json', 'locations.geojson'])
       copyFileSync(join(reviewKit, 'fence', name), join(measured, name))
     await setField('#scout-digest', fenceReceipt.manifestSha256)
-    await compareFiles(measured, 'report.json')
+    await compareFiles(measured, 'report.json', fencePlan)
+    await waitForText('[data-review-plan]', 'Walk 42 · 2 sites')
     await waitForText('[data-rail-result]', 'Contrast loss 0 mm · Stable 25 mm · Unknown 0 mm')
     await waitForText('[data-rail-result]', 'Under 1000 mm')
     await waitForText('[data-rail-result]', 'Fully flagged 0 · Partly flagged 0 · Stable throughout 1 · Unknown 0')

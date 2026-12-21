@@ -7,7 +7,7 @@ import { registerRgbCampaign } from '../../resources/functions/drone/mapping/reg
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { blindDraw } from '../../resources/functions/drone/agriculture/blind-draw'
 import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
-import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
+import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture/field-plot'
 
 const source = (path: string) => readFileSync('examples/' + path + '.json', 'utf8')
@@ -153,6 +153,22 @@ test('operator comparison binds both location and survey bytes and matches nativ
     expect(reviewDraw(report, '42', '0')).toBeNull()
     const subset = reviewDraw(report, '42', '2')!
     expect(subset.samples).toEqual(crop ? ['cell-63', 'cell-78'] : ['span-01', 'span-03'])
+    const receipt = scoutingWorksheet(survey, '42,2').receipt
+    const plan = JSON.stringify(receipt)
+    const file = (text: string) => new File([text], 'plan.json')
+    const saved = await reviewGround([file(plan + '\r\n'), ...selected], digest)
+    expect(compareScouting(survey, checks, plan)).toMatchObject({
+      draw: { ...saved.saved, totals: subset.totals, extra: subset.extra },
+    })
+    expect(saved.saved).toMatchObject({ walkNumber: '42', size: 2 })
+    expect(reviewDraw(saved, '7', '1')).toEqual(subset)
+    expect(reviewDraw(saved, '', '')).toEqual(subset)
+    for (const wrong of ['{}', plan.replace('"42"', '"43"'), plan.replace('"size":2', '"size":1'),
+      plan.replace(/("worksheetSha256":")[a-f0-9]+/, '$1bad'), plan.replace(/("planSha256":")[a-f0-9]+/, '$1bad'),
+      plan + '\n\n', plan.padEnd(1025)]) {
+      await expect(reviewGround([...selected, file(wrong)], digest)).rejects.toThrow()
+    }
+    await expect(reviewGround([...selected, file(plan), file(plan)], digest)).rejects.toThrow()
     expect(subset.extra).toBe(crop ? 2 : 0)
     expect(subset.totals.unchecked).toBe(crop ? 2 : 0)
     expect(subset.totals.misses).toBe(0)
@@ -298,6 +314,11 @@ test('measured fence damage can miss a flag on the same span or cross an image b
     const input = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'report.json'].map(name => new File([read(name)], name.split('/').at(-1)!))
     input.push(new File([checks], 'ground-checks.csv'))
     const reviewed = await reviewGround(input, receipt.manifestSha256)
+    const plan = new File([JSON.stringify(scoutingWorksheet(read('survey.csv'), '42,2').receipt)], 'plan.json')
+    const planned = await reviewGround([...input, plan], receipt.manifestSha256)
+    expect(reviewDraw(planned, '', '')?.samples).toEqual(['span-01', 'span-03'])
+    expect(planned.coverage).toEqual(reviewed.coverage)
+    await expect(reviewGround([...input.filter(file => file.name !== 'report.json'), plan], receipt.manifestSha256)).rejects.toThrow()
     expect(reviewed.totals.flagged.present).toBe(1)
     expect(reviewed.coverage?.measured).toEqual({ gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
     expect(reviewed.coverage?.gapReview).toEqual({
