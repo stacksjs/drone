@@ -1,4 +1,5 @@
 import type { SpawnSyncReturns } from 'node:child_process'
+import { checkFarmExit } from './farm-command-result'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -47,8 +48,9 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
     for (const page of ['', ...participantPages, 'trial'])
       assert.equal((await fetch(new URL('/' + page, demo))).status, 404)
     if (browserArgs) {
-      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', timeout: 120000 })
-      assert.equal(result.status, 0)
+      const start = performance.now()
+      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', encoding: 'utf8', timeout: 120000 })
+      checkFarmExit('browser', 'farm:partner-demo', 0, result, performance.now() - start)
     }
   })
   return withWorkspace(participantBinary ?? binary, 'participant', url => withWorkspace(binary, 'observer', async (observerUrl) => {
@@ -93,10 +95,11 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
     for (const path of ['build.json', 'examples/farming-plan.json', 'api', 'incidents', 'ground?file=example'])
       assert.equal((await fetch(url + path)).status, 404)
     if (browserArgs) {
+      const start = performance.now()
       const result = spawnSync(process.execPath, ['scripts/qualify-farm-browser.ts', url, ...browserArgs], {
-        stdio: 'inherit', env: { ...process.env, DRONE_TEST_PACKAGED_UI: '1', DRONE_TEST_OBSERVER_URL: observerUrl }, timeout: 210000,
+        stdio: 'inherit', encoding: 'utf8', env: { ...process.env, DRONE_TEST_PACKAGED_UI: '1', DRONE_TEST_OBSERVER_URL: observerUrl }, timeout: 210000,
       })
-      assert.equal(result.status, 0)
+      checkFarmExit('browser', 'farm:workspace', 0, result, performance.now() - start)
     }
     return { pages: farmPages.length + 1, assets: assets.size, loopback: true, observerSeparate: true }
   }))

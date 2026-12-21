@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { farmCommandResult } from '../../scripts/farm-command-result'
+import { checkFarmExit, farmCommandResult } from '../../scripts/farm-command-result'
 
 const receipt = { status: 2, signal: null, stdout: '{"complete":false}\n', stderr: '' }
 const read = (patch = {}) => farmCommandResult('buddy', 'farming:trial', 2, { ...receipt, ...patch }, 5021.3)
@@ -31,4 +31,14 @@ test('farm checks accept only the requested result and the established mapping a
   expect(farmCommandResult('drone', 'mapping:plan', 0, { ...receipt, status: 0, stdout: pretty }, 12)).toEqual({ complete: false })
   expect(() => read({ stdout: pretty })).toThrow('framing')
   expect(() => read({ status: 0 })).toThrow('expected=2')
+})
+
+test('packaged browser reports distinguish timeouts, terminations and failed scenarios without printing private paths', () => {
+  const check = (status: number | null, signal: string | null, error?: NodeJS.ErrnoException) =>
+    checkFarmExit('browser', 'farm:workspace', 0, { status, signal, stdout: null, stderr: null, error }, 210001.3)
+  const timeout = Object.assign(new Error('/private/observer.json'), { code: 'ETIMEDOUT' })
+  expect(() => check(null, null, timeout)).toThrow('browser farm:workspace 210001 ms expected=0 status=null signal=none error=ETIMEDOUT stdio=inherited')
+  expect(() => check(null, 'SIGKILL')).toThrow('signal=SIGKILL error=none')
+  expect(() => check(1, null)).toThrow('status=1 signal=none')
+  expect(() => check(0, null)).not.toThrow()
 })

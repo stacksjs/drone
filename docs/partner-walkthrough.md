@@ -196,6 +196,9 @@ Follow-up _________________________________________________________
   correction after four full attempts gives a $1,897.30 seasonal floor.
   Operations alone cost $1,099.20 versus $832 for service. An unsuccessful
   correction leaves 30 ha accepted. A further correction adds $42.
+  Choose Full remap. A fifth full attempt raises the seasonal cost to
+  $2,080.10. A sixth adds $224.80. Ask the partner to save the adjusted
+  CSV and identify the two failed attempts in the returned scenario.
 - The 16-site example uses 32 packs. Paying for 30 additional packs once
   and budgeting five full visits changes the shared X500 estimate to
   $2,005.10 per season. Ask whether the farmer would accept 125 mm pixels

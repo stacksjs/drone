@@ -10,14 +10,16 @@ type Entry = 'buddy' | 'drone'
 
 // Keep argv, child output and OS messages out of qualification logs. Reports
 // and input paths can identify participants even when the command fails.
-export function checkFarmExit(entry: Entry, command: string, expected: number, result: CommandResult, elapsedMs: number) {
+export function checkFarmExit(entry: Entry | 'browser', command: string, expected: number, result: CommandResult, elapsedMs: number) {
   const fail = (reason: string): never => {
     const code = result.error?.code
     const context = [
       entry, /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(command) ? command : 'unknown-command',
       Math.round(elapsedMs) + ' ms', 'expected=' + expected, 'status=' + result.status,
       'signal=' + (result.signal ?? 'none'), 'error=' + (code && /^[A-Z0-9_]+$/.test(code) ? code : result.error ? 'unknown' : 'none'),
-      'stdoutBytes=' + Buffer.byteLength(result.stdout ?? ''), 'stderrBytes=' + Buffer.byteLength(result.stderr ?? ''),
+      ...(entry === 'browser' ? ['stdio=inherited'] : [
+        'stdoutBytes=' + Buffer.byteLength(result.stdout ?? ''), 'stderrBytes=' + Buffer.byteLength(result.stderr ?? ''),
+      ]),
     ]
     throw new Error(context.join(' ') + ' (' + reason + ')')
   }

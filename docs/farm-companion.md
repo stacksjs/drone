@@ -168,12 +168,19 @@ the [four-farm forecast](open-farming.md#can-four-farms-share-one-mapping-aircra
 with fixed prices. The bars now show annualized totals for all four farms.
 Select **Replay scene** for three four-second steps or choose a step by hand.
 
-1. **Map accepted** includes one repeat. Ask which option requires less
-   cash in the first season, even though the shared list-price X500 saves
-   $34.90 per season over four seasons.
-2. **Map rejected** leaves 10 ha outstanding. Ask why the X500 bar disappears.
-3. **Extra visit** recovers those 10 ha. Ask how a $42 trip each season
-   changes the choice between the list-price X500 and a service.
+1. **Map accepted** includes one repeat. The original bid bars assume
+   two-hour visits. Ask why their apparent $34.90 saving disappears once
+   the list-price X500 includes extra packs and mapping time.
+2. **Map rejected** leaves 10 ha outstanding. Ask why the X500 bar disappears
+   even though the crew has already incurred costs.
+3. **Extra visit** recovers those 10 ha. At 50 mm detail, compare the $42
+   one-hour correction with the $224.80 full return. Switch between
+   **One-hour correction** and **Full remap** to reprice every return.
+
+Pause and choose **Save forecast CSV with adjusted X500 costs**. Compare
+the repeat attempt durations against the [worked example](open-farming.md#separate-a-short-correction-from-a-complete-remap).
+Only the list-price X500 in the CSV reflects the adjusted workload. The bars
+keep the original bids so the partner can explain the difference.
 
 Before interpreting the prices, read **Can one visit cover 10 ha?** with
 the partner. The [planning check](open-farming.md#check-the-mapping-workload)
@@ -722,6 +729,13 @@ The checker runs the executable from a private empty directory, tests
 the page and asset URLs, then exercises the browser and stops the server.
 Pass a new export directory and full build revision as the two optional
 arguments to retain the same rehearsal files described below.
+
+The partner browser process has 120 seconds and the farm workspace browser
+process has 210 seconds. On failure, look for `browser farm:partner-demo`
+or `browser farm:workspace`. The diagnostic includes wall time, exit status,
+signal and OS error code. A null status alone cannot identify a timeout.
+`stdio=inherited` means scenario output appears directly in the parent log.
+Keep that log private.
 
 To test the development server instead, start the local frontend
 from a clean checkout, then use its URL and the same commit on both hosts.
