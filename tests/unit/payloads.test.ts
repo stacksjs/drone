@@ -515,3 +515,31 @@ test('series rejects excessive counts and occupied paths before triggering and l
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
+
+import { fullStillFixture } from '../../scripts/qualify-full-still'
+import { fullStill, imageBudget } from '../../resources/functions/drone/payloads/types'
+
+test('the full still requires a separate measured lens, full crop and matching device', () => {
+  const input = fullStillFixture()
+  const text = JSON.stringify(input)
+  expect(() => prepareStillCorrection(text)).toThrow()
+  const correction = prepareStillCorrection(text, true)
+  const descriptor = { ...rig().session.describe(), driver: 'pi-ai-camera' as const, evidence: 'hardware' as const,
+    deviceId: input.calibration.cameraId, width: fullStill.width, height: fullStill.height, maxImageBytes: fullStill.maxImageBytes }
+  correction.check(descriptor)
+  expect(imageBudget(descriptor)).toBe(8388608)
+  for (const change of [{ width: 640, height: 480 }, { evidence: 'fixture' as const }, { driver: 'replay-camera' as const }]) {
+    expect(imageBudget({ ...descriptor, ...change })).toBe(524288)
+    expect(() => correction.check({ ...descriptor, ...change })).toThrow()
+  }
+  const wrong = fullStillFixture()
+  wrong.calibration.modeId = 'imx500-rgb888-640x480-15'
+  expect(() => prepareStillCorrection(JSON.stringify(wrong), true)).toThrow()
+  input.calibration.output.crop[2] = 4055
+  expect(() => prepareStillCorrection(JSON.stringify(input), true)).toThrow()
+})
+
+test('the full image transport allowance cannot be applied to a replay process', async () => {
+  await expect(openCameraPayloadProcess({ command: peerCommand('none'), evidence: 'fixture', fullResolution: true }))
+    .rejects.toThrow('Full still requires IMX500')
+})

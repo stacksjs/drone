@@ -8,16 +8,20 @@ import { checkPng } from '../mapping/photo'
 import type { VisionCalibration, VisionValidationSample } from '../vision/types'
 import { payloadJson } from './bench'
 import type { PayloadCaptureResult } from './capture'
+import { fullStill } from './types'
 import type { CameraPayloadDescriptor } from './types'
 
-export function prepareStillCorrection(text: string) {
+export function prepareStillCorrection(text: string, fullResolution = false) {
   const input = record(JSON.parse(text), 'calibration heldOut')
   const camera = createCalibratedCamera(input.calibration as VisionCalibration, input.heldOut as VisionValidationSample[])
   const profile = camera.calibration
   const { width, height } = profile.output
   id(profile.id)
-  if (profile.evidence !== 'declared-bench' || profile.modeId !== 'imx500-rgb888-640x480-15'
-    || width !== 640 || height !== 480) throw new TypeError('Expected measured IMX500 preview calibration')
+  const mode = fullResolution ? fullStill : { modeId: 'imx500-rgb888-640x480-15', width: 640, height: 480 }
+  if (profile.evidence !== 'declared-bench' || profile.modeId !== mode.modeId
+    || width !== mode.width || height !== mode.height) throw new TypeError('Expected measured calibration for ' + mode.modeId)
+  if (fullResolution && (profile.intrinsics.width !== width || profile.intrinsics.height !== height
+    || profile.output.crop.join(',') !== [0, 0, width, height].join(','))) throw new TypeError('Expected full sensor calibration')
   function check(device: CameraPayloadDescriptor) {
     if (device.deviceId !== profile.cameraId || device.width !== width || device.height !== height
       || device.driver !== 'pi-ai-camera' || device.evidence !== 'hardware') throw new TypeError('Calibration does not match camera')
@@ -28,7 +32,7 @@ export function prepareStillCorrection(text: string) {
     if (pestHash(snapshot.jpeg) !== snapshot.sha256) throw new TypeError('Capture hash mismatch')
     const source = await decode(snapshot.jpeg)
     if (source.width !== width || source.height !== height || source.bitDepth !== 8 || source.data.length !== width * height * 4)
-      throw new TypeError('Expected a decoded 640 by 480 image')
+      throw new TypeError('Decoded image does not match the calibrated still mode')
     const output = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     let masked = 0
     for (let y = 0; y < height; y++) {

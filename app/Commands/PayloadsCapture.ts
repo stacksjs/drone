@@ -15,6 +15,7 @@ export default defineCommand({
   description: 'Save one acknowledged camera image and manifest to a new local directory',
   options: {
     '--driver <name>': { description: 'replay or imx500 (explicit physical camera acquisition)', default: 'replay' },
+    '--full-still': 'Request one 4056 by 3040 IMX500 bench still, incompatible with series capture',
     '--series <path>': { description: 'Measure a sequential IMX500 bench capture with a series budget, --frames and --rectify' },
     '--pi-health': 'Require Pi 5 firmware readings before the first exposure and after each synced series frame',
     '--frames <count>': { description: 'Exact number of stills for --series' },
@@ -25,6 +26,8 @@ export default defineCommand({
   async handle(options) {
     try {
       if (!options.output || !['replay', 'imx500'].includes(options.driver)) throw new TypeError('Supply --output and a replay or imx500 driver')
+      if (options.fullStill && (options.driver !== 'imx500' || options.series !== undefined))
+        throw new TypeError('Full still requires one IMX500 exposure without a series')
       if ((options.series === undefined) !== (options.frames === undefined)
         || options.series !== undefined && (options.driver !== 'imx500' || !options.rectify || !/^[1-9][0-9]{0,2}$/.test(String(options.frames))))
         throw new TypeError('Series requires imx500, --rectify and an explicit --frames count')
@@ -37,10 +40,10 @@ export default defineCommand({
       }
       else {
         const correction = options.rectify === undefined ? null
-          : prepareStillCorrection(await readMissionFile(options.rectify, { preserveBom: true, maxBytes: 512 * 1024 }))
+          : prepareStillCorrection(await readMissionFile(options.rectify, { preserveBom: true, maxBytes: 512 * 1024 }), options.fullStill)
         const series: unknown = options.series === undefined ? undefined : JSON.parse(await readMissionFile(options.series, { maxBytes: 4096 }))
         const monitor = options.piHealth ? startPiSeriesHealth() : undefined
-        const adapter = await openPiAiCameraPayload({ project: options.project })
+        const adapter = await openPiAiCameraPayload({ project: options.project, fullResolution: options.fullStill })
         // This standalone acquisition command has no live owned sensor connection. Never invent a vehicle pose.
         const session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
         try {

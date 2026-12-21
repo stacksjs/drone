@@ -83,8 +83,8 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     return captured_ms, uncertainty_ms, exposure_us
 
 
-def payload_main(session):
-    """Exclusive low-resolution still acquisition for the Pi AI Camera, without an inference model."""
+def payload_main(session, full_still=False):
+    """Exclusive still acquisition for the Pi AI Camera, without an inference model."""
     if not session or len(session) > 128 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in session):
         raise ValueError("Invalid payload session")
     with contextlib.redirect_stdout(sys.stderr):
@@ -98,11 +98,22 @@ def payload_main(session):
     boot_id, sequence, sync_sequence = uuid.uuid4().hex, 0, 0
     try:
         with contextlib.redirect_stdout(sys.stderr):
-            camera.start(camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4), show_preview=False)
-            main = camera.camera_configuration().get("main")
-            if not isinstance(main, dict) or main.get("size") != (WIDTH, HEIGHT) or main.get("format") != "RGB888":
-                raise RuntimeError("Expected IMX500 main stream 640x480 RGB888")
-        hello = {"version": 1, "kind": "hello", "sessionId": session, "bootId": boot_id, "deviceId": str(info["Id"]), "model": "imx500", "evidence": "hardware", "width": WIDTH, "height": HEIGHT}
+            size = (4056, 3040) if full_still else (WIDTH, HEIGHT)
+            main = {"size": size, "format": "RGB888"}
+            if full_still:
+                config = camera.create_still_configuration(main=main, raw={"size": size},
+                    controls={"FrameRate": 10}, buffer_count=2, queue=False)
+            else:
+                config = camera.create_preview_configuration(main=main, controls={"FrameRate": 15}, buffer_count=4)
+            camera.start(config, show_preview=False)
+            negotiated = camera.camera_configuration()
+            stream = negotiated.get("main")
+            if not isinstance(stream, dict) or stream.get("size") != size or stream.get("format") != "RGB888":
+                raise RuntimeError("Expected IMX500 main stream %dx%d RGB888" % size)
+            raw = negotiated.get("raw")
+            if full_still and (not isinstance(raw, dict) or raw.get("size") != size):
+                raise RuntimeError("Expected IMX500 raw stream 4056x3040")
+        hello = {"version": 1, "kind": "hello", "sessionId": session, "bootId": boot_id, "deviceId": str(info["Id"]), "model": "imx500", "evidence": "hardware", "width": size[0], "height": size[1]}
         print(json.dumps(hello, allow_nan=False), flush=True)
         while True:
             line = sys.stdin.buffer.readline(4097)
@@ -137,12 +148,12 @@ def payload_main(session):
                         continue
                     with contextlib.redirect_stdout(sys.stderr):
                         ok, jpeg = cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, 85])
-                    if not ok or len(jpeg) > 524288:
+                    if not ok or len(jpeg) > (8388608 if full_still else 524288):
                         raise ValueError("Capture encoding failed or exceeded image budget")
                     acknowledged_ms = time.monotonic_ns() / 1000000
                     if acknowledged_ms >= deadline_ms:
                         raise TimeoutError("Capture encoding/ACK exceeded deadline")
-                    packet = {"version": 1, "kind": "capture", "sessionId": session, "bootId": boot_id, "sequence": sequence, "capturedMonotonicMs": timing[0], "clockUncertaintyMs": timing[1], "exposureTimeUs": timing[2], "acknowledgedMonotonicMs": acknowledged_ms, "width": WIDTH, "height": HEIGHT, "jpeg": base64.b64encode(jpeg).decode("ascii")}
+                    packet = {"version": 1, "kind": "capture", "sessionId": session, "bootId": boot_id, "sequence": sequence, "capturedMonotonicMs": timing[0], "clockUncertaintyMs": timing[1], "exposureTimeUs": timing[2], "acknowledgedMonotonicMs": acknowledged_ms, "width": size[0], "height": size[1], "jpeg": base64.b64encode(jpeg).decode("ascii")}
                     print(json.dumps(packet, allow_nan=False, separators=(",", ":")), flush=True)
                     break
                 finally:
@@ -172,7 +183,7 @@ def main():
             raise SystemExit(0)
         signal.signal(signal.SIGTERM, stop_payload)
         signal.signal(signal.SIGINT, stop_payload)
-        payload_main(sys.argv[sys.argv.index("--session") + 1])
+        payload_main(sys.argv[sys.argv.index("--session") + 1], "--full-still" in sys.argv)
         return
     # Vendor diagnostics must not contaminate the bounded NDJSON protocol on stdout.
     with contextlib.redirect_stdout(sys.stderr):

@@ -64,13 +64,45 @@ and pass it to `createPayloadCaptureSession({ adapter, poses })`. Pass `{ requir
 to reject captures without qualified association. The shutter may already have fired when a
 missing pose is discovered; rejection never means the physical capture was undone.
 
+## Check a full-resolution still on the bench
+
+The [Raspberry Pi camera table](https://www.raspberrypi.com/documentation/accessories/camera.html)
+lists 4056 × 3040 at 10 fps for the IMX500. For one exposure only, use
+the same prerequisites and exclusive camera access as above.
+
+```sh
+./buddy payloads:capture --driver imx500 --full-still --output /home/pi/captures/full
+```
+
+The [Picamera2 still configuration](https://github.com/raspberrypi/picamera2/blob/main/picamera2/picamera2.py)
+requests RGB888, full sensor dimensions, two buffers, no queued frame and
+10 fps. The worker checks the negotiated main and raw dimensions before
+its handshake. Only the JPEG is saved. Inspect its focus, framing and
+exposure. A mode request cannot prove the delivered cadence or lens geometry.
+Keep the raw capture directory even if subsequent correction fails.
+
+For correction, add `--rectify /home/pi/private/full-lens.json` with the
+measurement format below, but use mode ID `imx500-rgb888-4056x3040-10`,
+4056 × 3040 intrinsics and output, and crop `[0,0,4056,3040]`. Measure
+in this mode separately. The full still cannot use a preview calibration,
+replay, series or series health options. Tracking and scheduled mapping
+continue to use the existing acquisition modes.
+
+For software qualification on Linux, run
+`bun scripts/qualify-full-still.ts storage/runtime-build/cli/drone`.
+This uses a simulated Picamera2 API and synthetic calibration in a
+temporary directory. The compiled worker path, capture protocol, JPEG
+decode, correction, hashes and Field 6 review run end to end. A smaller
+negotiated raw stream must fail. Physical camera timing, delivered image
+quality, storage throughput and calibration remain unverified.
+
 ## Prepare a still for survey registration
 
 Use this only after measuring the installed lens in its actual mode. The optional
 `--rectify` argument takes a private JSON file with exactly two fields, `calibration`
 and `heldOut`, following the [vision calibration types](https://github.com/stacksjs/drone/blob/main/resources/functions/drone/vision/types.ts).
 The first contains the Brown5 model, crop, body transform, uncertainties and timing.
-Use the exact camera device ID from the original capture manifest, a lowercase
+For the default preview use the exact camera device ID from the original capture manifest, a lowercase
 calibration ID beginning with a letter (up to 64 letters, digits or hyphens),
 `modeId` of `imx500-rgb888-640x480-15`, evidence `declared-bench` and output
 640 by 480. Measure the final image geometry including ISP processing. Verify the
@@ -225,7 +257,7 @@ The clock-rate relationship is assumed stable during the two-second transaction;
 measured sensor timing calibration or a guarantee across suspension.
 
 The parent then sends `capture` with conservative child-monotonic not-before and deadline
-bounds. A fresh sync is mandatory. The worker captures 640x480 RGB888 at 15 Hz, uses finite
+bounds. A fresh sync is mandatory. By default the worker requests 640x480 RGB888 at 15 Hz. It uses finite
 250 ms SDK request waits, discards queued/pre-trigger exposures and returns one JPEG at
 quality 85. It releases every acquired request, including failed metadata/encoding paths, and cancels
 pending SDK jobs before stopping and closing the camera after a request timeout.
@@ -235,8 +267,10 @@ metadata, frames older than 500 ms and clock sampling uncertainty over 5 ms. The
 not-before check subtracts exposure duration and timing uncertainty. Exposure is retained in
 microseconds. ACK time is after encoding, not shutter time.
 
-The parent enforces a two-second capture deadline, one pending operation, at most 512 KiB of
-JPEG and 750,000 characters per inbound buffer. It checks strict base64, JPEG envelope and
+The parent enforces a two-second capture deadline and one pending operation.
+The default limits are 512 KiB of JPEG and 750,000 characters per inbound buffer.
+The explicit full still allows 8 MiB of JPEG and 12,582,912 characters.
+The same clock and deadline checks apply to both modes. It checks strict base64, JPEG envelope and
 encoded dimensions, exact sequence/session/boot identity, ordered timestamps and uncertainty.
 The JPEG header check is not a full pixel decoder or untrusted media sanitizer. A timeout,
 malformed packet, stream exit, cancellation or explicit close retires the adapter and rejects

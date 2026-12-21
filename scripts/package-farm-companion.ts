@@ -7,6 +7,7 @@ import { checkColourReplay } from './check-colour-replay'
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import { qualifyFarmWorkspace } from './qualify-farm-workspace'
 import { qualifySerialScout } from './qualify-serial-scout'
+import { qualifyFullStill } from './qualify-full-still'
 import { qualifyStillScout } from './qualify-still-scout'
 import { boundedSurvey } from './scouting-alignment-fixture'
 import { farmGuide, farmGuides } from './farm-guides'
@@ -212,6 +213,7 @@ try {
   assert(elapsed! >= 25 && earliest! >= 0 && latest! >= earliest! && maximum! >= 25 && maximum! >= minimum! && minimum! >= 0, late.stderr)
   assert(earliest! + minimum! <= elapsed! && latest! + maximum! >= elapsed!, late.stderr)
   assert(!readdirSync(root).includes('late-camera'))
+  await qualifyFullStill(join(installed, 'drone'), installed)
   await qualifyStillScout(installed, join(root, 'synthetic-scout'))
   const concurrent = await qualifySerialScout(installed, join(root, 'synthetic-scout'))
   const indexMap = JSON.parse(run('./drone', ['agriculture:index', 'examples/index-map/input.json', join(root, 'index-map'), '--blocks', '2'], installed))

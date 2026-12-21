@@ -1,6 +1,6 @@
 import type { CameraPayloadAdapter, CameraPayloadDescriptor, PayloadCaptureAck, PayloadCaptureCommand, PayloadEvidence } from './types'
 import { openCameraMonotonicClock } from '../camera/boot-clock'
-import { PayloadCaptureError, payloadLimits } from './types'
+import { fullStill, PayloadCaptureError, payloadLimits } from './types'
 import { describeRejectedSync } from './sync-delay'
 import { validateCaptureAck, validateCaptureCommand } from './capture'
 
@@ -15,9 +15,11 @@ interface PendingCapture {
   cleanup: () => void
 }
 /** Bounded local acquisition bridge. A measured round trip maps clocks without assuming process clock origins. */
-export async function openCameraPayloadProcess(options: { command: readonly string[], sessionId?: string, evidence: PayloadEvidence, now?: () => number }): Promise<CameraPayloadAdapter> {
+export async function openCameraPayloadProcess(options: { command: readonly string[], fullResolution?: boolean, sessionId?: string, evidence: PayloadEvidence, now?: () => number }): Promise<CameraPayloadAdapter> {
   const command = [...options.command], evidence = options.evidence, now = options.now ?? (() => performance.now()), sessionId = options.sessionId ?? crypto.randomUUID()
   if (!command.length || !command.every(s => typeof s === 'string' && s.length > 0 && s.length < 4096) || !/^[\w-]{1,128}$/.test(sessionId) || !['fixture', 'hardware'].includes(evidence)) throw new PayloadCaptureError('invalid', 'Invalid camera process configuration')
+  if (options.fullResolution && evidence !== 'hardware') throw new PayloadCaptureError('invalid', 'Full still requires IMX500')
+  const limits = options.fullResolution ? fullStill : payloadLimits
   const host = evidence === 'hardware' ? openCameraMonotonicClock() : null
   function launch() {
     try { return Bun.spawn([...command, '--session', sessionId], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }) }
@@ -57,7 +59,10 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     if (p.version !== 1 || p.sessionId !== sessionId) throw new PayloadCaptureError('invalid', 'Camera process version/session mismatch')
     if (!descriptor) {
       if (p.kind !== 'hello' || typeof p.bootId !== 'string' || !/^[\w-]{1,128}$/.test(p.bootId) || typeof p.deviceId !== 'string' || p.deviceId.length < 1 || p.deviceId.length > 256 || !Number.isInteger(p.width) || !Number.isInteger(p.height) || Number(p.width) < 1 || Number(p.height) < 1 || Number(p.width) > 4096 || Number(p.height) > 4096 || p.evidence !== evidence || (evidence === 'hardware' && p.model !== 'imx500')) throw new PayloadCaptureError('invalid', 'Invalid camera capabilities handshake')
-      descriptor = { version: 1, driver: evidence === 'hardware' ? 'pi-ai-camera' : 'replay-camera', deviceId: p.deviceId, sessionId, bootId: p.bootId, evidence, width: Number(p.width), height: Number(p.height), maxImageBytes: payloadLimits.maxImageBytes, sensorTimingCalibrated: false, cameraExtrinsicsCalibrated: false, physicalFlightEnabled: false }
+      if (evidence === 'hardware' && (p.width !== (options.fullResolution ? fullStill.width : 640)
+        || p.height !== (options.fullResolution ? fullStill.height : 480)))
+        throw new PayloadCaptureError('invalid', 'Negotiated camera size differs from requested still mode')
+      descriptor = { version: 1, driver: evidence === 'hardware' ? 'pi-ai-camera' : 'replay-camera', deviceId: p.deviceId, sessionId, bootId: p.bootId, evidence, width: Number(p.width), height: Number(p.height), maxImageBytes: limits.maxImageBytes, sensorTimingCalibrated: false, cameraExtrinsicsCalibrated: false, physicalFlightEnabled: false }
       clearTimeout(startupTimer); startupResolve({ ...descriptor }); return
     }
     if (!pending || p.bootId !== descriptor.bootId || p.sequence !== pending.command.sequence) throw new PayloadCaptureError('invalid', 'Unexpected or replayed camera response')
@@ -92,7 +97,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       emit({ version: 1, kind: 'capture', sessionId, bootId: descriptor.bootId, sequence: active.command.sequence, notBeforeMonotonicMs: active.command.issuedAtMs - active.offsetMs + active.uncertaintyMs, deadlineMonotonicMs: active.command.deadlineMs - active.offsetMs - active.uncertaintyMs })
       return
     }
-    if (p.kind !== 'capture' || typeof p.jpeg !== 'string' || p.jpeg.length > 699052 || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.jpeg) || p.jpeg.length % 4 !== 0 || typeof p.capturedMonotonicMs !== 'number' || typeof p.acknowledgedMonotonicMs !== 'number' || typeof p.clockUncertaintyMs !== 'number' || p.clockUncertaintyMs < 0 || typeof p.exposureTimeUs !== 'number') throw new PayloadCaptureError('invalid', 'Malformed camera capture packet')
+    if (p.kind !== 'capture' || typeof p.jpeg !== 'string' || p.jpeg.length > 4 * Math.ceil(limits.maxImageBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.jpeg) || p.jpeg.length % 4 !== 0 || typeof p.capturedMonotonicMs !== 'number' || typeof p.acknowledgedMonotonicMs !== 'number' || typeof p.clockUncertaintyMs !== 'number' || p.clockUncertaintyMs < 0 || typeof p.exposureTimeUs !== 'number') throw new PayloadCaptureError('invalid', 'Malformed camera capture packet')
     const ack: PayloadCaptureAck = { ...active.command, deviceId: descriptor.deviceId, evidence, capturedAtMs: p.capturedMonotonicMs + active.offsetMs, acknowledgedAtMs: p.acknowledgedMonotonicMs + active.offsetMs, clockUncertaintyMs: p.clockUncertaintyMs + active.uncertaintyMs, timestampReference: evidence === 'hardware' ? 'sensor-first-row' : 'fixture', sensorTimingCalibrated: false, exposureTimeUs: p.exposureTimeUs, width: Number(p.width), height: Number(p.height), jpeg: Uint8Array.fromBase64(p.jpeg) }
     validateCaptureAck(ack, active.command, descriptor, received)
     pending = null
@@ -105,8 +110,10 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     try {
       while (!closed) {
         const part = await reader.read(); if (part.done) break
-        text += decoder.decode(part.value, { stream: true })
-        if (text.length > payloadLimits.packetCharacters) throw new PayloadCaptureError('invalid', 'Camera packet exceeded budget')
+        const chunk = decoder.decode(part.value, { stream: true })
+        text += chunk
+        if (text.length > limits.packetCharacters) throw new PayloadCaptureError('invalid', 'Camera packet exceeded budget')
+        if (!chunk.includes('\n')) continue
         let index
         while ((index = text.indexOf('\n')) >= 0) { const line = text.slice(0, index); text = text.slice(index + 1); if (line) packet(JSON.parse(line)) }
       }

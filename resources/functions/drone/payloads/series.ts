@@ -22,7 +22,9 @@ export async function captureStillSeries(session: Session, correction: Correctio
   try {
     const storage = seriesCapacity(input), root = resolve(directory)
     if (!Number.isSafeInteger(count) || count < 2 || count > storage.photoLimit) throw new RangeError('Invalid series count or capacity')
-    correction.check(session.describe())
+    const camera = session.describe()
+    if (camera.width !== 640 || camera.height !== 480) throw new RangeError('Series requires the 640 by 480 preview')
+    correction.check(camera)
     const budgetBytes = storage.indexBytes + count * storage.frameBytes
     await space(dirname(root), budgetBytes)
     await mkdir(root, { mode: 0o700 })

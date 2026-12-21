@@ -1,10 +1,10 @@
 import type { CameraPayloadAdapter, CameraPayloadDescriptor, PayloadCaptureAck, PayloadCaptureCommand } from './types'
 import type { PayloadPoseTimeline } from './pose'
 import { createHash } from 'node:crypto'
-import { PayloadCaptureError, payloadLimits } from './types'
+import { imageBudget, PayloadCaptureError, payloadLimits } from './types'
 
-export function jpegDimensions(bytes: Uint8Array) {
-  if (!(bytes instanceof Uint8Array) || bytes.length < 16 || bytes.length > payloadLimits.maxImageBytes || bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new PayloadCaptureError('invalid', 'Invalid JPEG envelope or size')
+export function jpegDimensions(bytes: Uint8Array, camera?: CameraPayloadDescriptor) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 16 || bytes.length > (camera ? imageBudget(camera) : payloadLimits.maxImageBytes) || bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new PayloadCaptureError('invalid', 'Invalid JPEG envelope or size')
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   for (let offset = 2; offset + 4 <= bytes.length;) {
     if (bytes[offset] !== 255) break
@@ -27,11 +27,11 @@ export function validateCaptureAck(ack: PayloadCaptureAck, c: PayloadCaptureComm
     || !Number.isFinite(nowMs) || nowMs < c.issuedAtMs || nowMs >= c.deadlineMs || !Number.isFinite(ack.capturedAtMs) || !Number.isFinite(ack.acknowledgedAtMs) || ack.capturedAtMs < c.issuedAtMs || ack.capturedAtMs > ack.acknowledgedAtMs || ack.acknowledgedAtMs > nowMs
     || !Number.isFinite(ack.clockUncertaintyMs) || ack.clockUncertaintyMs < 0 || ack.clockUncertaintyMs > payloadLimits.clockUncertaintyMs || ack.sensorTimingCalibrated !== false || !['sensor-first-row', 'fixture'].includes(ack.timestampReference) || (d.evidence === 'hardware' && ack.timestampReference !== 'sensor-first-row')
     || !Number.isFinite(ack.exposureTimeUs) || ack.exposureTimeUs < 0 || ack.exposureTimeUs > 1000000 || ack.width !== d.width || ack.height !== d.height || !(ack.jpeg instanceof Uint8Array) || ack.jpeg.length > d.maxImageBytes) throw new PayloadCaptureError('invalid', 'Capture ACK identity, time or capabilities invalid')
-  const dimensions = jpegDimensions(ack.jpeg)
+  const dimensions = jpegDimensions(ack.jpeg, d)
   if (dimensions.width !== d.width || dimensions.height !== d.height) throw new PayloadCaptureError('invalid', 'JPEG dimensions disagree with capture metadata')
 }
 export function validateCameraDescriptor(descriptor: CameraPayloadDescriptor) {
-  if (descriptor.version !== 1 || !['replay-camera', 'pi-ai-camera'].includes(descriptor.driver) || !['fixture', 'hardware'].includes(descriptor.evidence) || ![descriptor.deviceId, descriptor.sessionId, descriptor.bootId].every(s => typeof s === 'string' && s.length > 0 && s.length <= 256) || ![descriptor.width, descriptor.height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) || !Number.isInteger(descriptor.maxImageBytes) || descriptor.maxImageBytes < 16 || descriptor.maxImageBytes > payloadLimits.maxImageBytes || descriptor.physicalFlightEnabled !== false || descriptor.sensorTimingCalibrated !== false || descriptor.cameraExtrinsicsCalibrated !== false) throw new PayloadCaptureError('invalid', 'Invalid camera payload descriptor')
+  if (descriptor.version !== 1 || !['replay-camera', 'pi-ai-camera'].includes(descriptor.driver) || !['fixture', 'hardware'].includes(descriptor.evidence) || ![descriptor.deviceId, descriptor.sessionId, descriptor.bootId].every(s => typeof s === 'string' && s.length > 0 && s.length <= 256) || ![descriptor.width, descriptor.height].every(n => Number.isInteger(n) && n > 0 && n <= 4096) || !Number.isInteger(descriptor.maxImageBytes) || descriptor.maxImageBytes < 16 || descriptor.maxImageBytes > imageBudget(descriptor) || descriptor.physicalFlightEnabled !== false || descriptor.sensorTimingCalibrated !== false || descriptor.cameraExtrinsicsCalibrated !== false) throw new PayloadCaptureError('invalid', 'Invalid camera payload descriptor')
 }
 
 /** At most one trigger, never automatically retried. Cancellation or timeout retires the adapter session. */

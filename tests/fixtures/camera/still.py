@@ -9,6 +9,10 @@ import time
 from types import SimpleNamespace
 
 
+full = "--full-still" in sys.argv
+size = (4056, 3040) if full else (640, 480)
+
+
 class Request:
     def get_metadata(self):
         return {"SensorTimestamp": time.clock_gettime_ns(time.CLOCK_BOOTTIME) - 1000000,
@@ -34,10 +38,18 @@ class Camera:
     def create_preview_configuration(self, **kwargs):
         return kwargs
 
+    def create_still_configuration(self, **kwargs):
+        assert full and kwargs["raw"] == {"size": size}
+        assert kwargs["controls"] == {"FrameRate": 10} and kwargs["buffer_count"] == 2 and not kwargs["queue"]
+        return kwargs
+
     def start(self, config, show_preview):
-        assert config["main"] == {"size": (640, 480), "format": "RGB888"} and not show_preview
+        assert config["main"] == {"size": size, "format": "RGB888"} and not show_preview
 
     def camera_configuration(self):
+        if full:
+            raw = (2028, 1520) if os.environ.get("FIXTURE_STREAM") == "binned" else size
+            return {"main": {"size": size, "format": "RGB888"}, "raw": {"size": raw}}
         height = 360 if os.environ.get("FIXTURE_STREAM") == "cropped" else 480
         return {"main": {"size": (640, height), "format": "RGB888", "stride": 1920}}
 
@@ -72,7 +84,7 @@ def packet(data, **kwargs):
 
 
 json.dumps = packet
-assert sys.argv[1] == "-u" and sys.argv[3:5] == ["--payload", "--session"]
+assert sys.argv[1] == "-u" and sys.argv[3:-1] == ["--payload"] + (["--full-still"] if full else []) + ["--session"]
 sys.modules["picamera2"] = SimpleNamespace(Picamera2=Camera)
 sys.modules["cv2"] = SimpleNamespace(imencode=encode, IMWRITE_JPEG_QUALITY=1)
 sys.argv = sys.argv[2:]

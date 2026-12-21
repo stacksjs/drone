@@ -493,6 +493,13 @@ ground and time measurements. For a completed corrected series,
 [prepare the registration worksheet](mapping.md#prepare-a-pi-camera-series-for-registration)
 before producing a map.
 
+To test one [full-resolution still](payloads.md#check-a-full-resolution-still-on-the-bench)
+from the installed directory, run
+`./drone payloads:capture --driver imx500 --project "$PWD" --full-still --output ../full-still`.
+The requested size is 4056 by 3040. Use a new destination and a separate
+measured full-resolution lens file for correction. This does not change
+the 640 by 480 series budget.
+
 For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration

@@ -2703,6 +2703,29 @@ reuse observations. These are synthetic raster effects without terrain,
 optical distortion, motion or surveying error. They cannot qualify a
 map or establish the required target size on a farm.
 
+### Compare the same stations at full resolution
+
+Run `bun scripts/benchmark-field-markers.ts --full`. The replay rasterizes
+the same ground footprints at 4056 × 3040 using the nominal IMX500 model.
+It assumes the same field of view and perfect correction, and paints
+0.70 m targets directly onto new blank images. The resulting squares span
+about 35.7 pixels. Both layouts use their original 0.5 m inset.
+
+| Layout | Readings per visit | Complete frames per visit | Max held-out error | Max neighbouring strip disagreement | Max repeat shift |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Field only | 5,774 of 5,774 | 560 | 15.29 mm | 24.22 mm | 25.71 mm |
+| Extended | 4,592 of 4,592 | 560 | 11.32 mm | 22.15 mm | 21.93 mm |
+
+Maxima above are rounded up across two visits. Both repeat shifts exceed
+the strip replay's 20 mm check. No physical measurement follows from
+perfect synthetic visibility. The stations come from the preview plan.
+This is an optics comparison, not a full-resolution campaign plan.
+One visit alone would decode 6,904,934,400 pixels against a 576,000,000
+pixel registration limit. The full-resolution command supports
+[one bench exposure](payloads.md#check-a-full-resolution-still-on-the-bench).
+Keep capture timing, map scale, storage, marker labour and flight estimates
+unqualified until measured together.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and

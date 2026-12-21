@@ -8,7 +8,8 @@ import { stripStations } from './qualify-strip-map'
 type Site = { eastMm: number, southMm: number }
 type Offset = { eastMm: number, northMm: number }
 const delta = (a: Offset, b: Offset) => Math.hypot(a.eastMm - b.eastMm, a.northMm - b.northMm)
-const width = 640, height = 480, sideM = 4.2
+const preview = { width: 640, height: 480, sideM: 4.2 }
+const full = { width: 4056, height: 3040, sideM: .7 }
 const visits = [[0, 0], [.4, -.35]] as const
 
 function stats(values: number[]) {
@@ -17,7 +18,8 @@ function stats(values: number[]) {
     rmsMm: Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length) }
 }
 
-export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false) {
+export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode: 'preview' | 'full' = 'preview') {
+  const { width, height, sideM } = mode === 'preview' ? preview : full
   const stations = stripStations()
   const original = sharedControlPlan(stations, layout)
   // Station bounds already reserve 500 mm. Add 2 m for a total of 2.5 m
@@ -43,7 +45,10 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false) {
     const prior = new Map<number, { strip: number, offset: Offset }[]>()
     let visible = 0, wrong = 0, four = 0, complete = 0
     const data = new Uint8Array(width * height * 4)
-    for (const [slot, { west, north, dx, dy }] of stations.entries()) {
+    for (const [slot, station] of stations.entries()) {
+      const { west, north } = station
+      // Same ground footprint, independently rasterized at the chosen resolution.
+      const dx = station.dx * preview.width / width, dy = station.dy * preview.height / height
       const strip = Math.floor(slot / 80)
       data.fill(255)
       const centres = new Map<number, { x: number, y: number }>()
@@ -101,11 +106,16 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false) {
     }
     return { shiftX, shiftY, visible, wrong, four, complete, heldOut: stats(residuals), adjacentStripPairs: stats(joins) }
   })
-  return { layout, insetMm: inset ? 2500 : 500, evidence: 'synthetic', registrationAllowed: false, sideM, photos: stations.length,
+  return { layout, width, height, captureVerified: false, decodedPixelsPerVisit: width * height * stations.length,
+    insetMm: inset ? 2500 : 500, evidence: 'synthetic', registrationAllowed: false, sideM, photos: stations.length,
     positions: positions.length, requested: plan.summary.observations, runs, repeatedChecks: stats(repeat) }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === '--full') {
+  console.log(JSON.stringify([benchmarkFieldMarkers('inside', false, 'full'),
+    benchmarkFieldMarkers('extended', false, 'full')], null, 2))
+}
+else if (import.meta.main) {
   assert.throws(() => benchmarkFieldMarkers('inside', true), /Too little shared control in frame/)
   console.log(JSON.stringify([benchmarkFieldMarkers('inside'), benchmarkFieldMarkers('extended'),
     benchmarkFieldMarkers('extended', true)], null, 2))
