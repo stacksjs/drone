@@ -1034,6 +1034,17 @@ For the registration fixture, nine samples on each visit come from two
 photos per visit. The first and last visits each have nine green samples.
 A green sample can represent crop, weeds or other vegetation.
 
+Run `bun scripts/qualify-cell-review.ts` from the checkout to regenerate
+four synthetic reviews. It opens the exports offline at desktop and phone
+widths, checks the labels for unchanged stripes, removal, repeated samples
+and overlapping photos, and follows links to the original images.
+
+Registered field and fence sampling reuse the validated PNG scanlines.
+The reader reverses the five PNG filters in place and preserves RGB or
+RGBA channel order. This avoids inflating a second full raster and keeps
+the original files intact for replay. The [companion memory test](farm-companion.md#measure-companion-memory)
+compares full-resolution runs.
+
 The preview shows unmodified center colors even when the screen withholds
 the cell. Gold outlines mark repeated or clipped source pixels. Missing
 samples have no photo link. **Nearby excess green** is the mean of

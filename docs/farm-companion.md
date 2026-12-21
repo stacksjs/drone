@@ -984,6 +984,16 @@ The current physical acquisition worker uses 640 by 480. No sensor,
 camera service, live telemetry or Pi OS workload ran in these containers.
 Measure those together on a Pi before choosing a fleet memory size.
 
+On December 21, 2026 (UTC), three paired ARM64 runs compared the farm
+build at `d842761a` with the single-inflation registered photo reader.
+Each run used a fresh 1 GiB container with swap disabled. The previous
+build reached the 1,024 MiB limit in all three runs. The revised reader
+peaked at 643.4, 650.7 and 647.5 MiB. All six runs completed without an
+out-of-memory event and produced identical map and survey hashes. A peak
+at the limit cannot tell us how much memory the workload would use
+without the cap. These figures include charged file cache and the
+synthetic generator, and exclude the Pi operating system and camera.
+
 ## Record Raspberry Pi 5 health during the farm bench
 
 Run this optional check on a Raspberry Pi 5 Model B under 64-bit Raspberry

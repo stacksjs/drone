@@ -2,7 +2,6 @@ import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { crc32, inflateSync } from 'node:zlib'
-import { decode } from 'ts-images'
 import { int } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { registerPlane } from './registration'
@@ -28,9 +27,8 @@ export async function readBytes(path: string, maximum: number, minimum: number) 
   finally { await file.close() }
 }
 
-// Bound the raster before invoking the image codec. Accept only unambiguous
-// non-interlaced 8-bit RGB/RGBA with no orientation or colour transform.
-export function checkPng(bytes: Buffer) {
+// Only non-interlaced 8-bit RGB/RGBA with no orientation or colour transform.
+function readScanlines(bytes: Buffer) {
   if (bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
     || bytes.toString('hex', 12, 16) !== '49484452' || bytes[24] !== 8 || ![2, 6].includes(bytes[25]!)
     || bytes[26] || bytes[27] || bytes[28]) invalid()
@@ -45,17 +43,53 @@ export function checkPng(bytes: Buffer) {
     const type = bytes.toString('hex', offset + 4, offset + 8)
     if (type === '49454e44') {
       if (size || end + 4 !== bytes.length || !chunks.length) invalid()
-      const stride = 1 + width * (bytes[25] === 2 ? 3 : 4)
-      const scanlines = inflateSync(Buffer.concat(chunks), { maxOutputLength: stride * height })
+      const channels = bytes[25] === 2 ? 3 : 4
+      const stride = 1 + width * channels
+      const compressed = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks)
+      const scanlines = inflateSync(compressed, { maxOutputLength: stride * height })
       if (scanlines.length !== stride * height) invalid()
       for (let i = 0; i < scanlines.length; i += stride) if (scanlines[i]! > 4) invalid()
-      return { width, height }
+      return { width, height, channels, scanlines }
     }
     if (type !== '49444154' || chunks.length >= 4096) invalid()
     chunks.push(bytes.subarray(offset + 8, end))
     offset = end + 4
   }
   return invalid()
+}
+
+export function checkPng(bytes: Buffer) {
+  const { width, height } = readScanlines(bytes)
+  return { width, height }
+}
+
+function paeth(left: number, above: number, diagonal: number) {
+  const a = Math.abs(above - diagonal), b = Math.abs(left - diagonal)
+  const c = Math.abs(left + above - 2 * diagonal)
+  if (a <= b && a <= c) return left
+  return b <= c ? above : diagonal
+}
+
+// Reuse the bounded inflation for sampling. Each output row starts one
+// byte further behind its input, so writes never overtake unread bytes.
+function unpack({ width, height, channels, scanlines }: ReturnType<typeof readScanlines>) {
+  const row = width * channels
+  let input = 0, output = 0
+  for (let y = 0; y < height; y++) {
+    const filter = scanlines[input++]!
+    for (let x = 0; x < row; x++) {
+      const left = x >= channels ? scanlines[output - channels]! : 0
+      const above = y ? scanlines[output - row]! : 0
+      const diagonal = y && x >= channels ? scanlines[output - row - channels]! : 0
+      let prediction = 0
+      if (filter === 1) prediction = left
+      if (filter === 2) prediction = above
+      if (filter === 3) prediction = (left + above) >> 1
+      if (filter === 4) prediction = paeth(left, above, diagonal)
+      scanlines[output++] = (scanlines[input++]! + prediction) & 255
+    }
+  }
+  return { width, height, data: scanlines.subarray(0, output) }
 }
 
 export function campaignPhotos(campaignPath: string, toleranceMm: number) {
@@ -66,7 +100,8 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number) {
     const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, 32 * MiB), 57)
     remaining -= bytes.length
     if (pestHash(bytes) !== sha256) invalid()
-    const size = checkPng(bytes)
+    const image = readScanlines(bytes)
+    const size = { width: image.width, height: image.height }
     decoded += size.width * size.height
     if (decoded > 64000000) invalid()
     const plane = registerPlane(registration, size.width, size.height, toleranceMm)
@@ -80,10 +115,6 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number) {
         locations.set(point.key, position)
       }
     }
-    const raster = await decode(bytes)
-    if (raster.width !== size.width || raster.height !== size.height || raster.bitDepth !== 8) invalid()
-    const channels = raster.data.length / (size.width * size.height)
-    if (channels !== 3 && channels !== 4) invalid()
-    return { bytes, size, plane, raster, channels }
+    return { bytes, size, plane, raster: unpack(image), channels: image.channels }
   }
 }

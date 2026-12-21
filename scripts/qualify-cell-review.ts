@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
+import { registerRgbCampaign } from '../resources/functions/drone/mapping/registered-rgb'
+import { writeCellTrace } from '../resources/functions/drone/mapping/cell-trace'
+import { samplingInputs } from './seed-scouting-review'
+
+const root = await mkdtemp(join(tmpdir(), 'cell review-'))
+async function register(route: string, campaign: string, name: string) {
+  const maps = join(root, name)
+  const { manifestSha256 } = await registerRgbCampaign(route, campaign, maps)
+  return { maps, manifestSha256 }
+}
+
+async function review() {
+  await samplingInputs(root, 3, 'mixed')
+  const mixed = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'mixed')
+  const base = 'tests/fixtures/agriculture/unchanged-stripes/'
+  const repeated = await register(base + 'route.json', base + 'campaign.json', 'repeated')
+  const overlap = await register('examples/pests/route.json', 'examples/registration/campaign.json', 'overlap')
+  const { cdp, close } = await launch({ shared: false, viewport: { width: 880, height: 790 } })
+  try {
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    for (const [source, name, cell, label] of [
+      [mixed, 'unchanged', 'cell-18', 'Loss lacks color support'],
+      [mixed, 'removal', 'cell-42', '0 of 9 green'],
+      [repeated, 'reused', 'cell-0', 'Unknown cover'],
+      [overlap, 'multiple', 'cell-42', '9 of 9 green'],
+    ] as const) {
+      const path = join(root, name)
+      const report = await writeCellTrace(source.maps, source.manifestSha256, cell, path)
+      assert.equal(report.treatmentAuthorized, false)
+      const rows = (await readFile(join(path, 'samples.csv'), 'utf8')).trim().split('\n').slice(1)
+      const links = rows.map(row => 'images/' + row.split(',')[6] + '.png')
+      assert.equal(links.length, 18)
+      const page = pathToFileURL(join(path, 'cell.svg')).href
+      for (const mobile of [false, true]) {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 375 : 880, height: mobile ? 844 : 790, mobile, deviceScaleFactor: 1 })
+        assert(await navigate(cdp, page))
+        assert.equal(await cdp.evaluate('document.querySelector("g:nth-of-type(2) text").textContent'), 'Latest · ' + label)
+        assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'), links)
+        const expected = new URL(links[mobile ? 13 : 4]!, page).href
+        await click(cdp, { selector: 'g:nth-of-type(' + (mobile ? 2 : 1) + ') a:nth-of-type(5) rect' })
+        await waitFor(async () => await cdp.evaluate('location.href') === expected && await cdp.evaluate('document.images[0]?.naturalWidth > 0'), 5000)
+      }
+    }
+  }
+  finally { await close() }
+}
+
+try {
+  await review()
+  console.log('Four offline cell reviews and source photo links passed at desktop and mobile widths.')
+}
+finally { await rm(root, { recursive: true, force: true }) }

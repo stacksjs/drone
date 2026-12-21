@@ -650,6 +650,7 @@ jobs:
           bun scripts/benchmark-herd-photo.ts http://localhost:3000
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/demo.html"
           bun scripts/qualify-partner-demo.ts "file://$RUNNER_TEMP/demo.html"
+          bun scripts/qualify-cell-review.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
