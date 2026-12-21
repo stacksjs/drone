@@ -47,7 +47,14 @@ export async function qualifyFullStill(cli: string, project: string) {
     const jpeg = await encode(image, 'jpeg')
     assert(jpeg.length > 524288 && jpeg.length <= 8388608, String(jpeg.length))
     writeFileSync(frame, jpeg)
+    const schedule = JSON.stringify({ profile: 'imx500-schedule-v1', calibrationSha256: pestHash(readFileSync(lens)),
+      flights: [{ flight: 16, directories: ['still', 'blank'] }] })
+    writeFileSync(join(root, 'schedule.json'), schedule)
+    const checkArgs = ['mapping:check-captures', 'schedule.json', pestHash(schedule), '--archive', 'checked']
     const files = run([...capture, '--output', 'still'])
+    writeFileSync(join(root, 'still.receipt.json'), JSON.stringify(files))
+    run(checkArgs, 1)
+    assert(!existsSync(join(root, 'checked')))
     const manifest = JSON.parse(readFileSync(files.manifest, 'utf8'))
     assert.equal(manifest.camera.width, 4056)
     assert.equal(manifest.camera.height, 3040)
@@ -65,6 +72,11 @@ export async function qualifyFullStill(cli: string, project: string) {
     image.data.fill(255, 4 * 4056 * 400)
     writeFileSync(frame, await encode(image, 'jpeg'))
     const blank = run([...capture, '--output', 'blank'])
+    writeFileSync(join(root, 'blank.receipt.json'), JSON.stringify(blank))
+    const checked = run(checkArgs)
+    assert.equal(checked.verified, 2)
+    assert.equal(checked.archive.count, 2)
+    assert.equal(run(['mapping:verify-visit', 'checked', checked.archive.manifestSha256]).count, 2)
     const frames = [
       { directory: 'still', manifestSha256: files.corrected.manifestSha256, expected: [607] },
       { directory: 'blank', manifestSha256: blank.corrected.manifestSha256, expected: [42] },

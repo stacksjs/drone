@@ -540,6 +540,12 @@ For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration
 worksheet separate. A clean exit cannot verify all targets were found.
+To catch a missing batch, [pin a schedule before the first exposure](mapping.md#check-expected-captures-before-leaving-a-site)
+and retain each camera command's JSON output. Run
+`./drone mapping:check-captures ../visit/schedule.json "$SCHEDULE_SHA256"`
+on the original host. Add `--archive ../backup` to copy only a complete
+set. Keep the schedule and receipts separately.
+
 For a private transfer, [archive the visit](mapping.md#archive-one-full-still-visit)
 with `./drone mapping:archive-visit`. Keep the returned manifest digest
 separately and check the destination with `./drone mapping:verify-visit`.

@@ -3050,6 +3050,82 @@ heading between exposures or include perspective, lens distortion or
 motion blur. Compare bench images with independent measurements before
 using any centre for survey work.
 
+### Check expected captures before leaving a site
+
+A plan assembled from successful captures alone can omit a whole batch.
+Before the bench session, prepare a fresh private folder for the site.
+Save `schedule.json` there and retain its SHA-256 separately. Use the
+exact SHA-256 of your full-resolution lens file, including whitespace.
+
+```json
+{
+  "profile": "imx500-schedule-v1",
+  "calibrationSha256": "<64 lowercase hex digits>",
+  "flights": [
+    {"flight": 15, "directories": ["west-a", "west-b"]},
+    {"flight": 16, "directories": ["east-a", "east-b"]}
+  ]
+}
+```
+
+List all planned slots before collecting any. Use increasing flight
+numbers from 1 to 640 and 1 to 640 distinct capture directories in
+total. Names start with a lowercase letter and contain up to 64 lowercase
+letters, digits or hyphens. A separate schedule per landing allows
+immediate review. The check ignores unrelated files. Flight and slot
+numbers are operator labels, never evidence of time, pose or coverage.
+
+From the installed companion, keep the camera command's JSON output
+next to the matching capture folder on the same host. For example,
+with the private folder at `../visit` and a measured lens file at
+`../lens.json`, collect the first bench still as follows.
+
+```sh
+umask 077
+set -C
+./drone payloads:capture --driver imx500 --project "$PWD" --full-still \
+  --rectify ../lens.json --output ../visit/west-a > ../visit/west-a.receipt.json
+```
+
+Use each remaining name for its own acquisition. Keep failures and
+partial files for review. Avoid reusing names or rewriting receipts.
+An acquisition failure can leave an empty receipt. Inspect the original
+folder before moving it. The check compares absolute paths in the
+receipts without opening any paths supplied by them.
+
+```sh
+./drone mapping:check-captures ../visit/schedule.json "$SCHEDULE_SHA256"
+./drone mapping:check-captures ../visit/schedule.json "$SCHEDULE_SHA256" --archive ../backup
+```
+
+In a checkout use `./buddy` for the check. Incomplete sets exit 1
+with JSON listing every affected flight, one-based slot and directory.
+An invalid schedule or failed archive operation exits 1 with a diagnostic.
+
+| Status | What to inspect |
+| --- | --- |
+| absent | Neither directory nor receipt found |
+| no-receipt | Capture directory entry present without a receipt |
+| no-directory | Receipt present but the capture directory is missing |
+| invalid | Unreadable, incomplete or inconsistent files or receipt |
+| wrong-calibration | The saved calibration differs from the scheduled one |
+| duplicate-request | One camera request appears in multiple slots. All copies fail |
+
+Only a complete set can create the optional archive. It rechecks the
+pinned originals and stores a capture-only visit plan in schedule order.
+Keep the schedule, receipts and check result separately, including
+`archive.manifestSha256` for [verification](#archive-one-full-still-visit).
+Receipts are unsigned. The check cannot detect a stale but internally
+consistent folder, prove why a photo is absent, judge focus or replay
+lens correction. It never triggers a camera, retries a flight or
+authorizes mapping. Review any faults before planning a new collection.
+
+In the checkout, `bun scripts/qualify-capture-check.ts` exercises the
+24-flight layout with 480 full-size records. It withholds all 20 slots
+for flight 16, checks that no partial archive appears, restores the same
+records and verifies the resulting archive. It reuses one synthetic
+scene. This tests reconciliation without capturing new photos.
+
 ### Archive one full still visit
 
 Before moving camera data off the Pi, collect each original

@@ -21,6 +21,10 @@ async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[
 async function inventory(path: string, digest: string) {
   const root = dirname(path)
   const plan = await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true })
+  return inspectPlan(root, plan, digest)
+}
+
+async function inspectPlan(root: string, plan: string, digest: string) {
   const input = archiveVisitPlan(plan, digest)
   const frames = [], requests = new Set<string>()
   let sourceBytes = 0, jpegBytes = 0, pngBytes = 0, uncollected = 0
@@ -49,7 +53,15 @@ async function inventory(path: string, digest: string) {
 }
 
 export async function archiveVisit(path: string, digest: string, destination: string) {
-  const { summary, manifest, plan, files } = await inventory(resolve(path), digest)
+  return publishVisit(await inventory(resolve(path), digest), destination)
+}
+
+export async function archiveCheckedFrames(root: string, frames: ReturnType<typeof archiveVisitPlan>, destination: string) {
+  const plan = JSON.stringify({ profile: 'imx500-visit-v1', frames }) + '\n'
+  return publishVisit(await inspectPlan(root, plan, pestHash(plan)), destination)
+}
+
+async function publishVisit({ summary, manifest, plan, files }: Awaited<ReturnType<typeof inspectPlan>>, destination: string) {
   const result = await writeVisitArchive(destination, plan, manifest, files)
   return { ...summary, ...result, manifestSha256: pestHash(manifest) }
 }
