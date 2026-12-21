@@ -675,8 +675,10 @@ to compare synthetic downloads. This checks the software only.
 
 For [group review](open-farming.md#compare-private-walkthroughs), use the
 private observer page or `./drone farming:trial /private/path/sessions --group`.
-Keep rehearsal and observed sessions separate. Use the individual checks
-below for each ground return before comparing sessions.
+Keep rehearsal and observed sessions separate. To include saved answers,
+use the [paired ground comparison](open-farming.md#check-saved-answers-across-ground-sessions)
+with `./drone farming:trial "$visit/sessions" --group --kit "$visit/ground" --returns "$visit/returns"`.
+Use the individual check below to investigate discrepancies.
 
 For a separate [independent harvest walk](open-farming.md#record-independent-harvest-moisture-on-a-phone),
 give the sampler `moisture.html` and the agreed blank plan. Keep original

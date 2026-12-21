@@ -84,6 +84,11 @@ async function practiceAnimals(photo: Uint8Array, sheet: HerdSheet) {
 /** Compare only saved answers. Participant identity, verbal interpretation and independence remain unverified. */
 export async function reviewGroundReturns(trial: ReturnType<typeof reviewTrial>, kit: string | undefined, directory: string | undefined) {
   if (trial.profile !== 'grower-ground-v1' || !kit || !directory) throw new Error('Ground practice required')
+  return (await prepareGroundReview(kit))(trial, directory)
+}
+
+// A group uses the same validated practice materials for each set of saved answers.
+export async function prepareGroundReview(kit: string) {
   const manifest = await read(kit, 'manifest.json')
   if (digest(manifest) !== practiceDigest) throw new Error('Wrong practice version')
   const files: { path: string, sha256: string }[] = JSON.parse(manifest).files
@@ -94,47 +99,50 @@ export async function reviewGroundReturns(trial: ReturnType<typeof reviewTrial>,
     inputs.set(path, bytes)
   }
   const original = (path: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(inputs.get(path)!)
-  const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[]>) => {
-    const observer = trial.steps.find(step => step.task === task)?.result ?? 'unattempted'
-    const saved = await read(directory, path).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null
-      throw error
-    })
-    if (saved === null) return { task, path, observer, status: 'missing' }
-    const sha256 = digest(saved)
-    try {
-      const differences = await inspect(saved)
-      return { task, path, observer, sha256, status: differences.length ? 'different' : 'matched', differences }
-    }
-    catch { return { task, path, observer, sha256, status: 'invalid' } }
-  }
-  const results = []
-  for (const task of ['pests', 'fence']) {
-    const sheet = original(task + '/checks.csv')
-    results.push(await compare(task, task + '.csv', async saved => checkWalk(sheet, saved, task === 'pests')))
-  }
   const sheet = herdSheet(JSON.parse(original('herd/herd-sheet.json')))
   const checkAnimals = await practiceAnimals(inputs.get('herd/view.png')!, sheet)
-  results.push(await compare('herd', 'herd-marks.json', async saved => {
-    const count = herdMarks(sheet, JSON.parse(saved))
-    return [
-      ...checkAnimals(count.marks),
-      ...(count.observerId !== 'observer-b' ? ['observerId'] : []),
-      ...(count.followUpSeconds !== 420 ? ['followUpSeconds'] : []),
-    ]
-  }))
-  for (const depthMm of [200, 450]) {
-    const roster = original('soil/' + depthMm + '/soil-walk.json')
-    results.push(await compare('soil', 'soil/' + depthMm + '.json', async saved => {
-      const { samples } = await openSoilWalk([new File([roster], 'soil-walk.json'), new File([saved], 'readings.json')])
-      const expected = {
-        index: 0, readingId: 'depth-' + depthMm, probeId: 'probe-a', calibrationId: 'meter-a', depthMm,
-        eastM: 500001, northM: 4100005, positionBoundM: 0.15, clockBoundMs: 200, errorPpm: 10000,
-        measuredAtMs: depthMm === 200 ? 1796641210000 : 1796641240000, waterPpm: depthMm === 200 ? 145001 : 185000,
+  return async (trial: ReturnType<typeof reviewTrial>, directory: string) => {
+    if (trial.profile !== 'grower-ground-v1') throw new Error('Ground practice required')
+    const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[]>) => {
+      const observer = trial.steps.find(step => step.task === task)?.result ?? 'unattempted'
+      const saved = await read(directory, path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (saved === null) return { task, path, observer, status: 'missing' }
+      const sha256 = digest(saved)
+      try {
+        const differences = await inspect(saved)
+        return { task, path, observer, sha256, status: differences.length ? 'different' : 'matched', differences }
       }
-      return isDeepStrictEqual(samples, [expected]) ? [] : ['probe-card']
+      catch { return { task, path, observer, sha256, status: 'invalid' } }
+    }
+    const results = []
+    for (const task of ['pests', 'fence']) {
+      const sheet = original(task + '/checks.csv')
+      results.push(await compare(task, task + '.csv', async saved => checkWalk(sheet, saved, task === 'pests')))
+    }
+    results.push(await compare('herd', 'herd-marks.json', async saved => {
+      const count = herdMarks(sheet, JSON.parse(saved))
+      return [
+        ...checkAnimals(count.marks),
+        ...(count.observerId !== 'observer-b' ? ['observerId'] : []),
+        ...(count.followUpSeconds !== 420 ? ['followUpSeconds'] : []),
+      ]
     }))
+    for (const depthMm of [200, 450]) {
+      const roster = original('soil/' + depthMm + '/soil-walk.json')
+      results.push(await compare('soil', 'soil/' + depthMm + '.json', async saved => {
+        const { samples } = await openSoilWalk([new File([roster], 'soil-walk.json'), new File([saved], 'readings.json')])
+        const expected = {
+          index: 0, readingId: 'depth-' + depthMm, probeId: 'probe-a', calibrationId: 'meter-a', depthMm,
+          eastM: 500001, northM: 4100005, positionBoundM: 0.15, clockBoundMs: 200, errorPpm: 10000,
+          measuredAtMs: depthMm === 200 ? 1796641210000 : 1796641240000, waterPpm: depthMm === 200 ? 145001 : 185000,
+        }
+        return isDeepStrictEqual(samples, [expected]) ? [] : ['probe-card']
+      }))
+    }
+    return { results, allFilesMatch: results.every(row => row.status === 'matched'), sessionLinkVerified: false,
+      observerOnly: ['harvest', 'herd interpretation and corrections', 'verbal explanations'] }
   }
-  return { results, allFilesMatch: results.every(row => row.status === 'matched'), sessionLinkVerified: false,
-    observerOnly: ['harvest', 'herd interpretation and corrections', 'verbal explanations'] }
 }

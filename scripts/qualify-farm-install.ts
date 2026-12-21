@@ -180,6 +180,24 @@ try {
   assert.deepEqual(groundCheck.returns.results[2].differences, ['multiple-northwest', 'missing-southwest'])
   assert.equal(groundCheck.returns.allFilesMatch, false)
   assert.deepEqual(groundCheck.returns.results[1].differences, ['span-01', 'span-02'])
+  const groundSessions = join(root, 'ground-sessions'), downloads = join(root, 'ground-downloads')
+  mkdirSync(groundSessions)
+  copyFileSync(groundReport, join(groundSessions, 'a.json'))
+  const declined = JSON.parse(readFileSync(groundReport, 'utf8'))
+  declined.disposition = 'would-decline'
+  writeFileSync(join(groundSessions, 'b.json'), JSON.stringify(declined))
+  mkdirSync(join(downloads, 'a'), { recursive: true })
+  mkdirSync(join(downloads, 'b'))
+  copyFileSync(join(root, 'fence.csv'), join(downloads, 'a/fence.csv'))
+  const groupArgs = ['farming:trial', groundSessions, '--group', '--kit', kit, '--returns', downloads]
+  const pairedGroup = runExpecting(2, true, ...groupArgs)
+  assert.deepEqual(pairedGroup, runExpecting(2, false, ...groupArgs))
+  assert.equal(pairedGroup.complete, true)
+  assert.equal(pairedGroup.responses['would-decline'], 1)
+  assert.equal(pairedGroup.returns.sessionsWithAllFilesMatched, 0)
+  assert.equal(pairedGroup.returns.files[1].different, 1)
+  assert.equal(pairedGroup.returns.files[1].missing, 1)
+  assert.equal(pairedGroup.returns.tasks[1].completedWithoutMatch, 2)
   if (process.platform !== 'linux' || process.arch !== 'arm64' || !existsSync('/proc/device-tree/model')) {
     for (const command of ['./buddy', binary]) {
       const target = join(root, 'unsupported-pi')

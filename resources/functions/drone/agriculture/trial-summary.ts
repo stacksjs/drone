@@ -15,6 +15,10 @@ function tally(options: readonly string[], values: string[]) {
 }
 
 export function summarizeTrials(texts: string[]) {
+  return trialGroup(texts).summary
+}
+
+export function trialGroup(texts: string[]) {
   if (texts.length < 2 || texts.length > groupLimit) throw new RangeError('Invalid session count')
   const seen = new Set<string>()
   const reports = texts.map((text) => {
@@ -47,9 +51,10 @@ export function summarizeTrials(texts: string[]) {
       confusion: tally(trialConfusions, rows.map(row => row.confusion)),
     }
   })
-  return {
+  const summary = {
     mode, profile, revision, sessions: reports.length, partial, complete: !partial,
     syntheticTasks: true, participantVerified: false, fieldAcceptanceVerified: false,
     responses: tally(trialResponses, reports.map(row => row.disposition)), tasks,
   }
+  return { reports, summary }
 }

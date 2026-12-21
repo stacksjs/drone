@@ -1,8 +1,9 @@
+import { reviewTrialFolder } from '../../resources/functions/drone/agriculture/trial-folder'
 import { checkFarmExit, farmCommandResult } from '../../scripts/farm-command-result'
 import { summarizeTrials } from '../../resources/functions/drone/agriculture/trial-summary'
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
@@ -299,3 +300,51 @@ test('Buddy refuses the entire group when a private note is present', () => {
     expect(error.stderr.includes(dir)).toBe(false)
   })
 })
+
+test('private group pairs by exact report stem and separates missing, changed and invalid answers from ratings', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'private-ground-'))
+  const reports = join(root, 'reports'), returns = join(root, 'downloads'), kit = join(root, 'kit')
+  const one = join(returns, 'private-one'), two = join(returns, 'private-two')
+  try {
+    await groundPractice('examples', kit)
+    const survey = example()
+    const steps = groundExercises.map(({ id }, i) => ({ ...survey.steps[i]!, task: id }))
+    const full = { ...survey, profile: 'grower-ground-v1', steps }
+    const partial = { ...full, steps: steps.slice(0, 2), disposition: 'not-asked' }
+    mkdirSync(reports)
+    writeFileSync(join(reports, 'private-two.json'), JSON.stringify(partial))
+    writeFileSync(join(reports, 'private-one.json'), JSON.stringify(full))
+    mkdirSync(one, { recursive: true })
+    const review = () => reviewTrialFolder(reports, kit, returns)
+    await expect(review()).rejects.toThrow()
+    mkdirSync(two)
+    writeFileSync(join(one, 'pests.csv'), 'private invalid entry')
+    const blank = readFileSync(join(kit, 'fence/checks.csv'), 'utf8')
+    writeFileSync(join(one, 'fence.csv'), blank)
+    writeFileSync(join(two, 'fence.csv'), blank.replace('01,unchecked', '01,present').replace('02,unchecked', '02,absent'))
+    const result = runTrial(2, reports, '--group', '--kit', kit, '--returns', returns)
+    expect(result).toEqual((await review()).summary)
+    expect(result).toMatchObject({ sessions: 2, complete: false, partial: 1, participantVerified: false,
+      fieldAcceptanceVerified: false, returns: { sessionsWithAllFilesMatched: 0, sessionLinkVerified: false } })
+    expect(result.returns.files[0]).toMatchObject({ path: 'pests.csv', missing: 1, invalid: 1 })
+    expect(result.returns.files[1]).toMatchObject({ path: 'fence.csv', matched: 1, different: 1 })
+    expect(result.returns.tasks[1]).toEqual({ task: 'fence', completedWithMatch: 0, completedWithoutMatch: 1, matchedWithoutCompletion: 1 })
+    expect(JSON.stringify(result)).not.toMatch(/private|sha256|span-01|observer-b/)
+    await expect(reviewTrialFolder(reports, undefined, returns)).rejects.toThrow()
+    writeFileSync(join(two, 'private-note.txt'), 'private')
+    await expect(review()).rejects.toThrow()
+    rmSync(join(two, 'private-note.txt'))
+    symlinkSync(kit, join(two, 'soil'))
+    await expect(review()).rejects.toThrow()
+    rmSync(two, { recursive: true })
+    symlinkSync(one, two)
+    await expect(review()).rejects.toThrow()
+    rmSync(two)
+    mkdirSync(two)
+    writeFileSync(join(reports, 'private-two.json'), JSON.stringify(full))
+    await expect(review()).rejects.toThrow()
+    writeFileSync(join(reports, 'private-two.json'), JSON.stringify({ ...partial, mode: 'grower-observed' }))
+    await expect(review()).rejects.toThrow()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 60000)

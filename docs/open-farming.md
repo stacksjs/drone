@@ -366,8 +366,8 @@ report must use the exported JSON format and fit in 16 KiB. Checkpoints,
 extra files in the folder, repeated reports (even with reordered fields)
 and invalid declarations stop the review with exit 1. If two genuine
 sessions have identical records, review them individually. Never edit
-timings to force a match. Check ground returns separately for each session
-before comparing reports. Group review cannot verify the work products.
+timings to force a match. The observer page and the command above summarize
+reports alone. Use the paired check below to compare saved answers.
 
 Exit 2 means at least one partial report. Exit 0 means all sessions have
 complete records. Both include failed attempts and negative feedback.
@@ -379,6 +379,39 @@ can verify who participated from these files. Small groups and timings can
 still reveal an individual's response. Keep summaries private unless the
 participants agreed to the specific release. If permission changes,
 discard affected summaries and recompute from permitted reports.
+
+#### Check saved answers across ground sessions
+
+Use the original five-task practice kit and a separate private directory
+of returns. For example, pair `sessions/one.json` with `returns/one/`
+and `sessions/two.json` with `returns/two/`. Match spelling and case
+exactly. Keep personal names out of filenames. Check the pairing yourself
+before running the command. The program cannot establish who saved a file.
+
+Each return directory may contain `pests.csv`, `fence.csv`,
+`herd-marks.json`, `soil/200.json` and `soil/450.json`. Use an empty
+directory for a session with no downloads. Leave individual missing files
+absent. Keep extra notes, duplicate downloads and the summary elsewhere.
+
+```sh
+./buddy farming:trial "$visit/sessions" --group \
+  --kit "$visit/ground" --returns "$visit/returns"
+```
+
+Read the observer's `tasks` beside `returns.tasks`. For example, a
+completed soil walk with an incorrect second depth contributes one
+`completedWithoutMatch`. The first depth can still match in `returns.files`.
+A correctly saved file with an incomplete or unattempted task contributes
+to `matchedWithoutCompletion`. Neither changes the original ratings.
+Harvest and verbal interpretation remain observer assessments. Identical
+answers can be expected from the same practice cards.
+
+Exit 0 requires complete observer records and five matching downloads
+per session. Exit 2 retains the summary for partial reports or missing,
+different or invalid answers. Exit 1 rejects structural errors such as
+unpaired folders, extra files, symbolic links in the returns or an
+unreadable file. Use the individual comparison below to investigate.
+Only the aggregate goes to standard output. Keep it private.
 
 ### Resume an observer session
 

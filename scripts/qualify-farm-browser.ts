@@ -1384,6 +1384,33 @@ try {
     assert.equal(summary.completed, 4)
     assert.equal(summary.returns.results[0].observer, 'incomplete')
     retain('expected/paired.json', matched.stdout)
+    // Pair the real browser downloads with a second synthetic rehearsal.
+    // Identical answers are expected for these fixed practice tasks.
+    const reports = join(practiceRoot, 'group-reports'), saved = join(practiceRoot, 'group-returns')
+    mkdirSync(reports)
+    const second = JSON.parse(readFileSync(observer, 'utf8'))
+    assert.equal(second.mode, 'rehearsal')
+    second.disposition = 'would-decline'
+    copyFileSync(observer, join(reports, 'first.json'))
+    writeFileSync(join(reports, 'second.json'), JSON.stringify(second))
+    for (const name of ['first', 'second']) {
+      mkdirSync(join(saved, name, 'soil'), { recursive: true })
+      for (const file of ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json'])
+        copyFileSync(join(returns, file), join(saved, name, file))
+    }
+    const groupArgs = [reports, '--group', '--kit', practice, '--returns', saved]
+    const group = JSON.parse(trialResult(0, groupArgs, 30000).stdout)
+    assert.equal(group.returns.sessionsWithAllFilesMatched, 2)
+    assert.equal(group.responses['would-decline'], 1)
+    assert.equal(group.returns.tasks[0].matchedWithoutCompletion, 2)
+    assert.equal(group.returns.sessionLinkVerified, false)
+    copyFileSync(join(saved, 'second/soil/200.json'), join(saved, 'second/soil/450.json'))
+    const mismatch = JSON.parse(trialResult(2, groupArgs, 30000).stdout)
+    assert.equal(mismatch.complete, true)
+    assert.equal(mismatch.returns.sessionsWithAllFilesMatched, 1)
+    assert.equal(mismatch.returns.files[4].invalid, 1)
+    assert.equal(mismatch.returns.tasks[3].completedWithoutMatch, 1)
+    console.log('PASS paired ground group preserves negative feedback and detects a swapped soil depth')
     const herdFile = join(returns, 'herd-marks.json')
     const correct = readFileSync(herdFile)
     const misplaced = JSON.parse(correct.toString())
