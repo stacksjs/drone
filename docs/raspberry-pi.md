@@ -531,7 +531,9 @@ physical flight commands.
 
    Replace the example with the verified device path. The default serial settings are
    115200 baud, 8 data bits, no parity, one stop bit and no flow control. Select `--baud`
-   to match a rate required by the endpoint. The receiver uses a read-only descriptor and sends no
+   to match a rate required by the endpoint. The [UART model](#would-the-recorded-stream-fit-a-serial-link)
+   does not set a USB speed. For PX4, check the saved export with
+   `telemetry:inspect-px4` before the session. The receiver uses a read-only descriptor and sends no
    MAVLink bytes. It prints JSON once per second and reports the oldest component receipt time, or
    `null` while a component is missing. A disconnect, changed profile or
    heartbeat gap over 1,500 ms after matching ends the session. A repeated
@@ -765,11 +767,29 @@ bytes read and cannot prove the configuration is current or came from the aircra
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | The selected fields match the comparison below. Pilot authority remains unverified. |
+| 0 | The selected fields match the comparison below. Pilot authority and live telemetry remain unverified. |
 | 2 | Review the differences in the JSON report before continuing. |
 | 1 | Could not inspect the file. Check the export format, IDs, required fields and types. |
 
-The reference is PX4 v1.18.0, X500 v2 profile 4019 and independent RC-only input.
+Read the `usb` section alongside the pilot settings. The reference is the
+[PX4 v1.18.0 USB startup policy](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/cdcacm_autostart/cdcacm_autostart.cpp#L659-L662)
+and the [onboard message profile](hardware.md#compare-the-6c-and-6x-packages).
+
+| Export field | Reference | What a mismatch can explain |
+| --- | --- | --- |
+| SYS_USB_AUTO | 2, start MAVLink | With 0 the serial port can appear without MAVLink. With 1 the controller waits for bytes the read-only Pi never sends. |
+| USB_MAV_MODE | 2, onboard | A different profile can change the messages available to the Pi. |
+| MAV_TYPE | 2, quadrotor | A generic or different vehicle can send heartbeats the receiver rejects. |
+
+Missing fields appear as `null` and require review (exit 2), even if
+another component supplies matching values. Malformed fields fail parsing
+(exit 1). An older pilot-only report without `usb` cannot answer these
+questions. Recheck the original file with the updated command.
+Keep `telemetryVerified` false. Confirm the actual running configuration
+and [measure incoming traffic](#measure-the-receive-only-serial-link).
+The inspector never opens a port or writes settings.
+
+The pilot reference is PX4 v1.18.0, X500 v2 profile 4019 and independent RC-only input.
 Both stock release packages instead declare [COM_RC_IN_MODE](https://docs.px4.io/v1.18/en/advanced_config/parameter_reference#COM_RC_IN_MODE)
 3. A MAVLink joystick that supplies the first valid manual input can retain selection
 even after timeout. Ordinary heartbeat traffic does not select a joystick. Mode 0

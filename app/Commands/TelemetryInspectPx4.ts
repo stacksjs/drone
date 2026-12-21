@@ -5,7 +5,7 @@ import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
 export default defineCommand({
   name: 'telemetry:inspect-px4 <file>',
-  description: 'Review the pilot source and loss settings in a saved X500 v2 QGroundControl export offline',
+  description: 'Review pilot input, loss settings and receive-only USB compatibility in a saved X500 v2 PX4 export',
   async handle(_options, file) {
     try {
       const report = inspectPilotSource(await readMissionFile(file, { preserveBom: true, maxBytes: 1024 * 1024 }))

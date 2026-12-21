@@ -55,6 +55,15 @@ export function inspectPilotSource(text: string) {
   const actionDelaySeconds = seconds('COM_FAIL_ACT_T', 25)
   const lossExceptions = integer('COM_RCL_EXCEPT')
   const lossAction = integer('NAV_RCL_ACT')
+  // A partial export can still explain the pilot source. Never substitute
+  // firmware defaults for missing evidence from the autopilot component.
+  const optionalInteger = (name: string) => rows.has(name) ? integer(name) : null
+  const usb = {
+    autoStart: optionalInteger('SYS_USB_AUTO'),
+    mavlinkMode: optionalInteger('USB_MAV_MODE'),
+    vehicleType: optionalInteger('MAV_TYPE'),
+    telemetryVerified: false,
+  }
   const concerns: string[] = []
   if (!/^1\.18\.0(?: Stable)?$/.test(version)) concerns.push('review-firmware-version')
   if (airframe !== 4019) concerns.push('review-airframe')
@@ -63,9 +72,15 @@ export function inspectPilotSource(text: string) {
   if (actionDelaySeconds !== 5) concerns.push('review-action-delay')
   if (lossExceptions !== 0) concerns.push('review-loss-exceptions')
   if (lossAction !== 2) concerns.push('review-loss-action')
+  if (usb.autoStart === null) concerns.push('missing-usb-autostart')
+  else if (usb.autoStart === 0) concerns.push('usb-mavlink-autostart-disabled')
+  else if (usb.autoStart === 1) concerns.push('usb-waits-for-host-bytes')
+  else if (usb.autoStart !== 2) concerns.push('review-usb-autostart')
+  if (usb.mavlinkMode !== 2) concerns.push(usb.mavlinkMode === null ? 'missing-usb-mavlink-mode' : 'review-usb-mavlink-mode')
+  if (usb.vehicleType !== 2) concerns.push(usb.vehicleType === null ? 'missing-vehicle-type' : 'review-vehicle-type')
   return {
     kind: 'px4-pilot-source-export-v1', sha256: createHash('sha256').update(text).digest('hex'),
     version, airframe, mode, source, lossTimeoutSeconds, actionDelaySeconds, lossExceptions, lossAction, concerns,
-    pilotAuthorityVerified: false, physicalFlightEnabled: false,
+    usb, pilotAuthorityVerified: false, physicalFlightEnabled: false,
   }
 }

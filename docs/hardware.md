@@ -220,6 +220,13 @@ The [offline check](../scripts/qualify-farm-px4.ts) verifies pinned SHA-256 hash
 unpacking, board IDs, image limits, airframe markers and parameter defaults. Both contain
 4015 (Holybro S500) and 4019 (Holybro X500 V2). Confirm the exact frame revision before use.
 
+The verifier also formats the package defaults as in-memory parameter
+exports for the [Pi bench review](raspberry-pi.md#review-a-saved-px4-pilot-source).
+The 6C has 1,953 rows and the 6X has 1,818. Both match the USB startup
+and onboard mode reference. Both still require review of the airframe,
+manual source and generic vehicle type. These defaults precede airframe
+selection. Only a fresh controller export can describe the saved settings.
+
 The verifier follows the USB string descriptor branches in both pinned
 application images. The 6C reports `3185:0038` and the 6X `3185:0035`.
 Both select the same literal serial string `0`. The NuttX
@@ -439,6 +446,10 @@ payload requirement to justify its cost. At the December 17 follow-up, both the
 [X500 inventory](https://holybro.com/products/px4-development-kit-x500-v2.js)
 and the [collection feed](https://holybro.com/collections/multicopter-kit/products/px4-development-kit-x500-v2.js)
 showed all four variants unavailable, including 6X SKU 30200.
+The December 20, 2026 recheck still showed all four X500 variants,
+both $549 S500 variants and the $329 X500 ARF unavailable direct.
+The [HobbyGOAT variant feed](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2.js)
+showed both 6C variants available at $849. Confirm stock before paying.
 
 [HobbyGOAT](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2)
 listed the 6C/M10 with [433 MHz](https://hobbygoat.com/products/holybro-px4-development-kit-x500-v2?variant=42933220245557)

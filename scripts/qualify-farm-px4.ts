@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
+import { inspectPilotSource } from '../resources/functions/drone/drivers/px4-pilot-source'
 
 const directory = Bun.argv[2]
 assert(directory && Bun.argv.length === 3, 'Pass a directory containing both original PX4 release files')
@@ -69,10 +70,23 @@ for (const [target, board, digest] of targets) {
   }
 
   const xml = unpack('parameter_xml').toString()
-  const parameters = new Map(Array.from(xml.matchAll(/<parameter name="([^"]+)" default="([^"]+)"/g), match => [match[1], match[2]] as const))
+  const rows = Array.from(xml.matchAll(/<parameter name="([^"]+)" default="([^"]+)" type="([^"]+)"/g))
+  assert.equal(rows.length, xml.match(/<parameter name="/g)?.length)
+  const parameters = new Map(rows.map(match => [match[1], match[2]] as const))
   const defaults = { SYS_USB_AUTO: 2, USB_MAV_MODE: 2, MAV_SYS_ID: 1, MAV_COMP_ID: 1, SYS_AUTOSTART: 0, MAV_TYPE: 0, COM_RC_IN_MODE: 3, COM_RC_LOSS_T: 0.5, COM_FAIL_ACT_T: 5, COM_RCL_EXCEPT: 0, NAV_RCL_ACT: 2 }
   for (const [name, value] of Object.entries(defaults))
     assert.equal(Number(parameters.get(name) || 'NaN'), value, name)
+
+  // Project package metadata into the export format. This is never a
+  // controller readback. The generic default must still require review.
+  const projected = rows.map(([, name, value, type]) => {
+    assert(type === 'INT32' || type === 'FLOAT')
+    return ['1', '1', name, value, type === 'INT32' ? 6 : 9].join('\t')
+  })
+  const review = inspectPilotSource(['# Onboard parameters for Vehicle 1', '# Stack: PX4',
+    '# Version: ' + bundle.git_identity.slice(1), ...projected].join('\n'))
+  assert.deepEqual(review.usb, { autoStart: 2, mavlinkMode: 2, vehicleType: 0, telemetryVerified: false })
+  assert.deepEqual(review.concerns, ['review-airframe', 'manual-source-is-not-rc-only', 'review-vehicle-type'])
 
   // Startup scripts can mention a parameter even when the module is absent.
   const dedicatedCrsf = image.includes('crsf_rc\0')
@@ -80,7 +94,9 @@ for (const [target, board, digest] of targets) {
   for (const name of ['RC_CRSF_PRT_CFG', 'RC_CRSF_TEL_EN'])
     assert.equal(parameters.get(name), dedicatedCrsf ? '0' : undefined, name)
 
-  reports.push({ filename, digest, board, imageBytes: image.length, remainingBytes, profiles, defaults, dedicatedCrsf, applicationUsb: applicationUsb(image, board, target) })
+  reports.push({ filename, digest, board, imageBytes: image.length, remainingBytes, profiles, defaults,
+    projectedExport: { rows: rows.length, concerns: review.concerns, usb: review.usb },
+    dedicatedCrsf, applicationUsb: applicationUsb(image, board, target) })
 }
 
 console.log(JSON.stringify({ scope: 'release packages only', reports }, null, 2))

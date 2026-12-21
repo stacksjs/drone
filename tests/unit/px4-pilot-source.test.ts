@@ -13,6 +13,9 @@ const sample = [
   '1\t1\tMAV_SYS_ID\t1\t6',
   '1\t1\tMAV_COMP_ID\t1\t6',
   '1\t1\tSYS_AUTOSTART\t4019\t6',
+  '1\t1\tSYS_USB_AUTO\t2\t6',
+  '1\t1\tUSB_MAV_MODE\t2\t6',
+  '1\t1\tMAV_TYPE\t2\t6',
   '1\t1\tCOM_RC_IN_MODE\t0\t6',
   '1\t1\tCOM_RC_LOSS_T\t0.500000000000000000\t9',
   '1\t1\tCOM_FAIL_ACT_T\t5.0\t9',
@@ -24,8 +27,32 @@ const sample = [
 test('PX4 export binds the exact bytes, isolates the autopilot and never verifies pilot authority', () => {
   const report = inspectPilotSource(sample)
   expect(report).toMatchObject({ concerns: [], source: 'rc-only', lossTimeoutSeconds: 0.5, pilotAuthorityVerified: false, physicalFlightEnabled: false })
+  expect(report.usb).toEqual({ autoStart: 2, mavlinkMode: 2, vehicleType: 2, telemetryVerified: false })
   expect(report.sha256).not.toBe(inspectPilotSource(sample + '\r\n').sha256)
   expect(JSON.stringify(report)).not.toContain('1234567')
+})
+
+test('a passive Pi cannot supply the bytes PX4 auto-detection waits for', () => {
+  for (const [value, concern] of [[0, 'usb-mavlink-autostart-disabled'], [1, 'usb-waits-for-host-bytes'], [3, 'review-usb-autostart']] as const) {
+    const review = inspectPilotSource(sample.replace('SYS_USB_AUTO\t2', 'SYS_USB_AUTO\t' + value))
+    expect(review.concerns).toEqual([concern])
+    expect(review.usb.autoStart).toBe(value)
+    expect(review.source).toBe('rc-only')
+    expect(review.physicalFlightEnabled).toBe(false)
+  }
+  const generic = sample.replace('USB_MAV_MODE\t2', 'USB_MAV_MODE\t0').replace('MAV_TYPE\t2', 'MAV_TYPE\t0')
+  expect(inspectPilotSource(generic).concerns).toEqual(['review-usb-mavlink-mode', 'review-vehicle-type'])
+})
+
+test('missing USB fields stay unknown even when another component reports matching values', () => {
+  const other = sample.replace(/1\t1\t(SYS_USB_AUTO|USB_MAV_MODE|MAV_TYPE)/g, '1\t100\t$1')
+  const review = inspectPilotSource(other)
+  expect(review.usb).toEqual({ autoStart: null, mavlinkMode: null, vehicleType: null, telemetryVerified: false })
+  expect(review.concerns).toEqual(['missing-usb-autostart', 'missing-usb-mavlink-mode', 'missing-vehicle-type'])
+  for (const key of ['SYS_USB_AUTO', 'USB_MAV_MODE', 'MAV_TYPE']) {
+    expect(() => inspectPilotSource(sample.replace(key + '\t2\t6', key + '\t2\t9'))).toThrow()
+    expect(() => inspectPilotSource(sample + '\n1\t1\t' + key + '\t2\t6')).toThrow()
+  }
 })
 
 test('only RC-only selects the independent receiver exclusively', () => {
@@ -61,6 +88,9 @@ test('offline CLI distinguishes an export match, keep-first and a malformed expo
     const match = inspect('\uFEFF' + sample)
     expect(match.status).toBe(0)
     expect(JSON.parse(match.stdout)).toEqual(inspectPilotSource('\uFEFF' + sample))
+    const passive = inspect(sample.replace('SYS_USB_AUTO\t2', 'SYS_USB_AUTO\t1'))
+    expect(passive.status).toBe(2)
+    expect(JSON.parse(passive.stdout).concerns).toEqual(['usb-waits-for-host-bytes'])
     const review = inspect(sample.replace('MODE\t0', 'MODE\t3'))
     expect(review.status).toBe(2)
     expect(JSON.parse(review.stdout).source).toBe('keep-first')
