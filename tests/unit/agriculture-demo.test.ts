@@ -6,6 +6,9 @@ import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForeca
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
+import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
+import { farmDetailPlot } from '../../scripts/qualify-farm-optics'
+import series from '../../examples/survey-series.json'
 import { seedFarmDemo } from '../../scripts/seed-farm-demo'
 
 test('presentation matches all eight synthetic workflows with the dry run as default', async () => {
@@ -183,6 +186,32 @@ test('maize review keeps the denominator and zero maize subset distinct on every
     expect(row.groups.reduce((sum, g) => sum + g.width, 0)).toBeCloseTo(100)
   }
 })
+
+test('midpoint lanes bound rectangular work at every sampled heading and detail level', () => {
+  for (const { detailMm, lanes } of seed.capacity.detail) {
+    const width = 480 * detailMm / 1000 / Math.SQRT2 * .4
+    expect(lanes.spacingCm).toBe(Math.ceil(width * 100))
+    expect(lanes.minimumLaneM).toBe(Math.floor(10000000 / lanes.spacingCm))
+    expect(lanes.ceilingM2).toBe(Math.ceil(3468 * lanes.spacingCm / 100))
+    expect(lanes.exceedsWindow).toBe(true)
+    expect(lanes.packs).toBe(Math.ceil(lanes.minimumLaneM / 454.2))
+    expect(lanes.minutes).toBe(Math.ceil((lanes.minimumLaneM / .6 + lanes.packs * 200 - 180) / 60))
+    expect(lanes.seasonalCents).toBe(Math.round((133239 + 6000 * (lanes.packs - 2)) / 4 + 24800 + lanes.minutes * 200))
+    for (let headingDeg = -165; headingDeg <= 180; headingDeg += 15) {
+      const plot = farmDetailPlot(detailMm, headingDeg)
+      const blocked = lanes.maxStationMs < lanes.cycleMs
+      expect(blocked).toBe(detailMm === 10)
+      if (blocked) expect(() => createSurveyCampaign(plot, series)).toThrow('capture cycle incompatible')
+      const plan = createSurveyCampaign(plot)
+      if (!blocked) expect(createSurveyCampaign(plot, series).lanes).toEqual(plan.lanes)
+      const travel = plan.lanes.reduce((sum, lane) => sum + lane.lengthM, 0)
+      const angle = headingDeg * Math.PI / 180
+      const strip = (18 * Math.abs(Math.sin(angle)) + 10 * Math.abs(Math.cos(angle))) / plan.lanes.length
+      expect(strip).toBeLessThanOrEqual(width)
+      expect(travel * strip + 1e-8).toBeGreaterThanOrEqual(plan.areaM2)
+    }
+  }
+}, 30000)
 
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
   const { transfers, dense, detail, ...baseline } = seed.capacity

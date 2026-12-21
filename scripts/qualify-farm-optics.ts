@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
 import { SurveyLaneBudgetError, surveyFlightSeconds } from '../resources/functions/drone/mapping/sorties'
+import { surveyTriggerFraction } from '../resources/functions/drone/mapping/capture-limits'
 import { headingSummary } from '../resources/functions/drone/mapping/headings'
 import base from '../examples/survey-74wh.json'
 import series from '../examples/survey-series.json'
@@ -22,7 +23,7 @@ const modes = [
   { sensor: wide, width: 4608, height: 2592, disk: false },
 ]
 
-function scenario({ sensor, width, height, disk }: typeof modes[number], north: number, east: number, altitudeAglM: number, direction?: number) {
+function cameraModel({ sensor, width, height, disk }: typeof modes[number]) {
   const f = sensor.focalMm * 1000 / sensor.pitchUm
   const name = `synthetic-${width}x${height}-${disk ? 'series' : 'raw'}`
   const calibration = {
@@ -38,6 +39,21 @@ function scenario({ sensor, width, height, disk }: typeof modes[number], north: 
     return { id, opticalDepthM: z, pixel: [u * width, v * height],
       bodyPointM: [(v - .5) * sensor.height * z / f, (.5 - u) * sensor.width * z / f, z + .04] }
   })
+  return { name, calibration, heldOut }
+}
+
+// Small rectangle near each requested resolution for actual campaign checks.
+export function farmDetailPlot(detailMm: number, headingDeg: number) {
+  const { name, calibration, heldOut } = cameraModel(diskMode)
+  const { fx } = calibration.intrinsics
+  const maxGsdM = detailMm / 1000
+  const depth = .999 * maxGsdM * fx * diskMode.width / ai.width
+  return { ...base, id: name, calibration, heldOut, headingDeg, maxGsdM, crosshatch: false,
+    boundary: [[-9, -5], [9, -5], [9, 5], [-9, 5]], altitudeAglM: depth + .04 }
+}
+
+function scenario({ sensor, width, height, disk }: typeof modes[number], north: number, east: number, altitudeAglM: number, direction?: number) {
+  const { name, calibration, heldOut } = cameraModel({ sensor, width, height, disk })
   const x = north / 2, y = east / 2
   const boundary = [[-x, -y], [x, -y], [x, y], [-x, y]]
   const packs = { ...inventory, windowSeconds, supervisedRecharge: null }
@@ -66,7 +82,7 @@ function scenario({ sensor, width, height, disk }: typeof modes[number], north: 
       results.push({ headingDeg, rejected: error.message })
     }
   }
-  const nominalGsdM = (altitudeAglM - .04) * Math.max(sensor.width / width, sensor.height / height) / f
+  const nominalGsdM = (altitudeAglM - .04) * Math.max(sensor.width / width, sensor.height / height) / calibration.intrinsics.fx
   return { name, north, east, altitudeAglM, nominalGsdM, counts, results }
 }
 
@@ -113,16 +129,32 @@ export function farmDetailLimits() {
     windowDistanceM = Math.max(windowDistanceM, Math.min(flights * distanceM, seconds * speedMps))
   }
   const areaM2 = 400 * 250
+  const budget = (minimumDistanceM: number) => {
+    const packs = Math.ceil(minimumDistanceM / distanceM)
+    const seconds = minimumDistanceM / speedMps + packs * overhead + (packs - 1) * swapSeconds
+    return { packs, minutes: Math.ceil(seconds / 60) }
+  }
+  assert.deepEqual(base.overlap, { front: .6, side: .6 })
   return [10, 25, 35, 50].map((detailMm) => {
     // A rectangular 640x480 frame at this maximum ground sample distance
     // has diameter at most its pixel diagonal times the allowed spacing.
     const diameterM = diagonalPx * detailMm / 1000
-    const minimumDistanceM = areaM2 / diameterM
-    const packs = Math.ceil(minimumDistanceM / distanceM)
-    const seconds = minimumDistanceM / speedMps + packs * overhead + (packs - 1) * swapSeconds
     const ceilingM2 = windowDistanceM * diameterM
-    return { detailMm, ceilingM2: Math.ceil(ceilingM2), packs, minutes: Math.ceil(seconds / 60),
-      exceedsWindow: ceilingM2 < areaM2 }
+    // The planner fits a square in the footprint disc and uses midpoint
+    // lanes. Rectangle chord length is concave across each strip, so its
+    // midpoint length times strip width covers at least that strip's area.
+    // Round spacing up and required travel down for a conservative bound.
+    const spacingM = diskMode.height * detailMm / 1000 / Math.SQRT2 * (1 - base.overlap.side)
+    const spacingCm = Math.ceil(spacingM * 100)
+    const minimumLaneM = Math.floor(areaM2 * 100 / spacingCm)
+    const laneCeilingM2 = Math.ceil(windowDistanceM * spacingCm / 100)
+    // Equal front and side overlap. Even the largest station interval
+    // must allow a whole series cycle. A generous interval cannot prove capture.
+    const maxStationMs = Math.ceil(Math.max(base.minTriggerIntervalMs, spacingM * surveyTriggerFraction * 1000 / speedMps))
+    const lanes = { maxStationMs, cycleMs: series.maxCycleMs, spacingCm, minimumLaneM, ceilingM2: laneCeilingM2, ...budget(minimumLaneM),
+      exceedsWindow: laneCeilingM2 < areaM2 }
+    return { detailMm, ceilingM2: Math.ceil(ceilingM2), ...budget(areaM2 / diameterM),
+      exceedsWindow: ceilingM2 < areaM2, lanes }
   })
 }
 

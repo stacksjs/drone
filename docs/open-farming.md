@@ -792,6 +792,53 @@ specific task. Select 10, 25, 35 or 50 mm. These are hypothetical requirements.
 A pixel size alone cannot establish whether an insect, animal or gap will
 be recognizable. Keep this discussion separate from blind field scoring.
 
+**With the planner's 60% side overlap**, even the coarsest of these
+settings rules out a two-hour visit. The numbers below apply to completed
+rectangular blocks on flat ground, including a single 400 by 250 m field.
+They assume a fresh pack for each flight and no charging during a visit.
+
+| Ground spacing limit | Maximum lane spacing | Two-hour area ceiling | Minimum lane travel for 10 ha | Minimum packs | Minimum billed minutes | Seasonal floor |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 mm | 1.36 m | 0.4717 ha | 73,529 m | 162 | 2,580 | $8,141.10 |
+| 25 mm | 3.40 m | 1.1792 ha | 29,411 m | 65 | 1,031 | $3,588.10 |
+| 35 mm | 4.76 m | 1.6508 ha | 21,008 m | 47 | 738 | $2,732.10 |
+| 50 mm | 6.79 m | 2.3548 ha | 14,727 m | 33 | 517 | $2,080.10 |
+
+At 50 mm, the five full attempts across four farms already cost at least
+$1,248.10 more per season than the $832 service assumption. This comparison
+excludes extra travel between blocks, processing and any additional days
+of setup. Even the minimum time exceeds eight hours per visit. No route or
+capture quality has been established. A price floor does not make an
+unschedulable visit available for purchase.
+
+The [planner](../resources/functions/drone/mapping/planner.ts) fits a square
+in the optical disc. Its side is at most 480 times the requested pixel
+spacing divided by √2. Multiply by 0.4 for the remaining strip width and
+round **up** to centimetres. The planner spaces lanes at strip midpoints.
+Across a rectangle, chord length rises linearly, may plateau and then
+falls linearly, or stays constant for an axis-aligned sweep. Its midpoint
+value is therefore at least the strip average. Summing lane lengths times
+the spacing bound covers at least the rectangle area, at any heading.
+This argument also sums over rectangular subdivisions. Do not apply it to
+arbitrary boundaries with holes or to a partially flown block.
+
+Multiply the spacing bound by the 3,468 m travel ceiling below and round
+area up to whole square metres. For the reverse calculation divide
+100,000 m² by spacing, round travel down to whole metres and apply the
+same pack, time and crew assumptions below. This grants zero distance for
+all connecting legs, takeoff, return and landing.
+
+At 10 mm the disk profile also fails its timing check. With equal front
+and side overlap, the same spacing bound before rounding applies along the
+lane. The [station rule](../resources/functions/drone/mapping/stations.ts)
+takes the larger of 80% of capture spacing and 0.2 seconds of travel. At
+0.6 m/s this leaves at most 1,811 ms rounded up. The
+[series profile](../examples/survey-series.json) requires 3,000 ms.
+A longer interval alone cannot verify real camera performance.
+
+**Ignoring overlap** gives a much looser bound. Use this second comparison
+to explain why continuous imaging alone can make the same visit look cheap.
+
 | Maximum ground spacing per pixel | Two-hour coverage ceiling | Minimum fresh packs for 10 ha | Minimum billed minutes for 10 ha | Seasonal cost floor |
 | ---: | ---: | ---: | ---: | ---: |
 | 10 mm | 2.7744 ha | 28 | 438 | $1,847.10 |
@@ -802,7 +849,7 @@ be recognizable. Keep this discussion separate from blind field scoring.
 At 25 mm the time limit rules out the visit even with free launch site
 moves and unlimited charged packs. The $1,083.10 floor assumes a longer
 appointment and already exceeds the $832 example service. At 50 mm the
-bound leaves $16.90 before reaching that service price. Nine more paid
+continuous imaging bound leaves $16.90 before reaching that service price. Nine more paid
 minutes on each of five attempts cost $18. No actual saving or route has
 been demonstrated.
 

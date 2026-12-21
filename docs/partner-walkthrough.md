@@ -135,6 +135,8 @@ First answer ______________________________________________________
 
 Ask how much land the example camera and two packs could cover in the
 two smaller plans. What would change if the field needed a return trip?
+Select **50 mm** under **Would more batteries cover 10 ha in two hours?**
+Which cost applies to the planned lane spacing? What changes at **10 mm**?
 Open **What if we move the launch point?** Which costs and tasks would
 the partner add before quoting the larger field?
 
@@ -182,6 +184,10 @@ Follow-up _________________________________________________________
   one minute drive delay would change before expanding the question. The
   disk example uses two packs and has only 29 seconds spare. With the delay
   no direction fits. Neither example demonstrates flight readiness.
+- At 50 mm, retaining side overlap limits completed rectangular blocks
+  to 2.3548 ha in two hours. The seasonal floor is $2,080.10. The lower
+  $815.10 figure ignores overlap. At 10 mm the disk capture interval
+  also fails. Neither estimate establishes a usable route or a saving.
 - The 16-site example uses 32 packs. Paying for 30 additional packs once
   and budgeting five full visits changes the shared X500 estimate to
   $2,005.10 per season. Ask whether the farmer would accept 125 mm pixels

@@ -28,12 +28,24 @@ async function checkSharing() {
   assert((await label('#mapping-capacity')).includes('$677.59 for packs, crew and travel over 10 visits'))
   await press('#detail-field')
   await see('#detail-minimum', '10 ha needs at least 12 fresh packs and 176 billed minutes per visit.')
+  const overlap = new Map([
+    [10, ['0.4717', '162 fresh packs and 2580 billed minutes', '8141.10']],
+    [25, ['1.1792', '65 fresh packs and 1031 billed minutes', '3588.10']],
+    [35, ['1.6508', '47 fresh packs and 738 billed minutes', '2732.10']],
+    [50, ['2.3548', '33 fresh packs and 517 billed minutes', '2080.10']],
+  ])
   for (const [mm, packs, minutes, area, price] of [[10, 28, 438, '2.7744', '1847.10'], [35, 8, 123, '9.7104', '917.10'],
     [50, 6, 87, '', '815.10'], [25, 12, 176, '6.9360', '1083.10']] as const) {
     await press('#detail-' + mm)
     await see('#detail-minimum', '10 ha needs at least ' + packs + ' fresh packs and ' + minutes + ' billed minutes per visit.')
     const result = await label('#detail-result')
     assert(result.includes('$' + price + ' versus $832.00'))
+    const lanes = await label('#lane-result')
+    const [limit, costInputs, floor] = overlap.get(mm)!
+    assert(lanes.includes('10 ha exceeds two hours.') && lanes.includes(limit + ' ha'))
+    assert.equal(lanes.includes('Disk capture blocked.'), mm === 10)
+    if (mm === 10) assert(lanes.includes('1811 ms') && lanes.includes('3000 ms'))
+    assert(lanes.includes(costInputs!) && lanes.includes('$' + floor))
     assert.equal(result.includes('At most'), !!area)
     if (area) assert(result.includes(area + ' ha') && result.includes('Too little time'))
     else assert(result.includes('inconclusive') && result.includes('No route verified'))

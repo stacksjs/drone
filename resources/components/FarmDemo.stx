@@ -260,12 +260,20 @@ useInterval(() => {
                 <button :for="option in seed.capacity.detail" type="button" :id="'detail-' + option.detailMm" :aria-pressed="detailMm() === option.detailMm" @click="detailMm.set(option.detailMm)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ option.detailMm }} mm</button>
               </div>
               <div id="detail-result" aria-live="polite" class="space-y-2">
+                <div id="lane-result" class="p-3 space-y-2 bg-emerald-950 rounded-lg">
+                  <p class="font-semibold text-lime-200">With 60% side overlap · {{ detailLimit().lanes.exceedsWindow ? '10 ha exceeds two hours.' : 'No route verified.' }}</p>
+                  <p>The planner can finish at most {{ (detailLimit().lanes.ceilingM2 / 10000).toFixed(4) }} ha of rectangular blocks in two hours. Lanes are at most {{ detailLimit().lanes.spacingCm }} cm apart.</p>
+                  <p :if="detailLimit().lanes.maxStationMs < detailLimit().lanes.cycleMs" id="lane-cycle" class="text-amber-200">Disk capture blocked. At most {{ detailLimit().lanes.maxStationMs }} ms between photos, but the profile requires {{ detailLimit().lanes.cycleMs }} ms.</p>
+                  <p>For 10 ha, allow at least {{ detailLimit().lanes.minimumLaneM }} m of lanes, {{ detailLimit().lanes.packs }} fresh packs and {{ detailLimit().lanes.minutes }} billed minutes per visit.</p>
+                  <p>Seasonal cost starts at ${{ (detailLimit().lanes.seasonalCents / 100).toFixed(2) }} for five full attempts across four farms. The example service costs ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }}.</p>
+                </div>
+                <p class="font-semibold">What if we ignore overlap and image continuously?</p>
                 <p id="detail-verdict" class="font-semibold text-lime-200">{{ detailLimit().exceedsWindow ? 'Too little time even with unlimited fresh packs.' : 'The time bound is inconclusive. No route verified.' }}</p>
                 <p :if="detailLimit().exceedsWindow">At most {{ (detailLimit().ceilingM2 / 10000).toFixed(4) }} ha in two hours.</p>
                 <p id="detail-minimum">10 ha needs at least {{ detailLimit().packs }} fresh packs and {{ detailLimit().minutes }} billed minutes per visit.</p>
                 <p>Seasonal cost floor for four farms with five full attempts is ${{ (detailLimit().seasonalCents / 100).toFixed(2) }} versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. A lower floor cannot prove savings.</p>
               </div>
-              <p>Fixed example with a 640 × 480 AI Camera model, 0.6 m/s, 74 Wh packs, 30% reserve and three-minute swaps. Assumes free moves between sites and continuous imaging. Actual coverage can be lower. This does not change your quotes.</p>
+              <p>Fixed example with a 640 × 480 AI Camera model, 0.6 m/s, 74 Wh packs, 30% reserve and three-minute swaps. Both estimates assume free moves between sites and no recharging during a visit. Actual coverage can be lower. This does not change your quotes.</p>
             </div>
           </details>
           <details class="mt-2">

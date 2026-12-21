@@ -1353,6 +1353,17 @@
         "packs": 28,
         "minutes": 438,
         "exceedsWindow": true,
+        "lanes": {
+          "maxStationMs": 1811,
+          "cycleMs": 3000,
+          "spacingCm": 136,
+          "minimumLaneM": 73529,
+          "ceilingM2": 4717,
+          "packs": 162,
+          "minutes": 2580,
+          "exceedsWindow": true,
+          "seasonalCents": 814110
+        },
         "seasonalCents": 184710
       },
       {
@@ -1361,6 +1372,17 @@
         "packs": 12,
         "minutes": 176,
         "exceedsWindow": true,
+        "lanes": {
+          "maxStationMs": 4526,
+          "cycleMs": 3000,
+          "spacingCm": 340,
+          "minimumLaneM": 29411,
+          "ceilingM2": 11792,
+          "packs": 65,
+          "minutes": 1031,
+          "exceedsWindow": true,
+          "seasonalCents": 358810
+        },
         "seasonalCents": 108310
       },
       {
@@ -1369,6 +1391,17 @@
         "packs": 8,
         "minutes": 123,
         "exceedsWindow": true,
+        "lanes": {
+          "maxStationMs": 6336,
+          "cycleMs": 3000,
+          "spacingCm": 476,
+          "minimumLaneM": 21008,
+          "ceilingM2": 16508,
+          "packs": 47,
+          "minutes": 738,
+          "exceedsWindow": true,
+          "seasonalCents": 273210
+        },
         "seasonalCents": 91710
       },
       {
@@ -1377,6 +1410,17 @@
         "packs": 6,
         "minutes": 87,
         "exceedsWindow": false,
+        "lanes": {
+          "maxStationMs": 9051,
+          "cycleMs": 3000,
+          "spacingCm": 679,
+          "minimumLaneM": 14727,
+          "ceilingM2": 23548,
+          "packs": 33,
+          "minutes": 517,
+          "exceedsWindow": true,
+          "seasonalCents": 208010
+        },
         "seasonalCents": 81510
       }
     ],

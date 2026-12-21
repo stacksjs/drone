@@ -63,6 +63,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
   })
   const detail = farmDetailLimits().map(row => ({
     ...row, seasonalCents: splitCosts(shared, row).seasonalCents,
+    lanes: { ...row.lanes, seasonalCents: splitCosts(shared, row.lanes).seasonalCents },
   }))
   return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, transfers }
 }
