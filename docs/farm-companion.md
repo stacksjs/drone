@@ -226,6 +226,15 @@ fixtures and do not represent a single field or measured performance.
    A grows from 3 to 8 m² and crosses the 6 m² scouting threshold. B grows from 1
    to 2 m². The letters mark sample cells within each patch and can move between
    visits. Ask what else could explain lost cover before considering treatment.
+   Choose **Try a two-stop walk** to switch to the registered soybean
+   photos. **Play scene** advances every three seconds at normal speed.
+   Choose **Stop 2** to pause before showing the predictions. Ask what
+   both checks tell you about the rest of the field. Choose **Reveal**.
+   The first stop found pests despite a clear prediction. Neither stop
+   checked a flag. The draw is complete, but 94 sites remain unchecked.
+   Use **Draw** to hide the predictions again or **Back to two patches**
+   to return. This replays the [short-walk exercise](open-farming.md#draw-sites-for-a-shorter-blind-walk).
+   The example is scripted. Keep it separate from an independent trial.
    Choose **Try spreading loss** for a separate synthetic field. Press
    **Play scene** to move from day 4 to day 5, or select a day to pause.
    Ask whether the missing alert means the crop recovered. The affected

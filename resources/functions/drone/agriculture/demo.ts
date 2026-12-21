@@ -131,6 +131,32 @@ export const spreadingLoss = pests.spreading.map(({ grid, lost, alerts, unknown 
   tiles: raster(grid.map(value => value + 1), pests.width, [grey, dark, yellow]),
 }))
 
+const walk = pests.walk
+export const shortWalk = ['Draw', 'Stop 1', 'Stop 2', 'Reveal'].map((step, index) => {
+  const reveal = index === 3
+  const tiles = raster(reveal ? walk.grid : walk.grid.map(() => 0), pests.width, [dark, yellow])
+  walk.stops.forEach((cell, i) => {
+    tiles[cell]!.label = String(i + 1)
+    tiles[cell]!.fill = index <= i ? blue : i ? green : '#ff9578'
+  })
+  const detail = [
+    'Walk 42 selected two cells before the scout saw the predictions. The rest of the field is hidden during the walk.',
+    'The scout found pests in cell ' + walk.stops[0] + '. The second stop is still unchecked.',
+    'The scout found no pests in cell ' + walk.stops[1] + '. Both stops are complete. What can we conclude about the rest of the field?',
+    'The image screen marked both stops clear. The scout found pests at stop 1. None of the ' + walk.flagged + ' flagged cells was checked.',
+  ][index]!
+  return {
+    tab: 'Pests', step, index, tiles, detail,
+    title: reveal ? 'What did the screen miss?' : 'Walk two sites without predictions',
+    metric: reveal ? walk.misses + ' miss · ' + walk.unchecked + ' unchecked' : index + ' of 2 checked',
+    action: reveal ? 'False alarms remain unassessed. Inspect flagged sites too before judging the screen.'
+      : index === 2 ? 'Predict the result, then reveal the image flags.' : 'Keep the image flags hidden until both observations are recorded.',
+    legend: reveal ? 'Coral / pests found · Mint / none found · Yellow / image flag · Dark green / unflagged'
+      : ['Blue / selected stops · Dark green / other sites', 'Coral / pests found · Blue / next stop',
+          'Coral / pests found · Mint / none found'][index]!,
+  }
+})
+
 export const pestVisits = pests.visits.map(({ grid, patches, alerts }, index) => {
   const tiles = raster(grid, pests.width, [dark, yellow])
   const [a, b] = patches

@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerRgbCampaign } from '../resources/functions/drone/mapping/registered-rgb'
+import { scoutRegisteredMaps } from '../resources/functions/drone/agriculture/pests-export'
+import { blindDraw } from '../resources/functions/drone/agriculture/blind-draw'
+import { groundWalk, serializeGround } from '../resources/functions/drone/agriculture/ground-client'
+import { compareScouting, scoutingWorksheet } from '../resources/functions/drone/agriculture/scouting'
+import { parseSurvey } from '../resources/functions/drone/agriculture/scouting-input'
 import { processApplication } from '../resources/functions/drone/application/coverage'
 import { simulateAerialApplication } from '../resources/functions/drone/application/runtime'
 import { siteLedger } from '../resources/functions/drone/agriculture/demo-site-costs'
@@ -238,6 +246,41 @@ async function mapRehearsal(read: (path: string) => string) {
   return { blocked: best.headingDeg, direction: simulatorCandidate.headingDeg, planned: campaign.estimatedPhotos, frames }
 }
 
+// Recreate synthetic walk 42 from the registered photos. The patch animation
+// has its own visit IDs and cannot supply this worksheet's survey digest.
+async function pestWalk() {
+  const root = mkdtempSync(join(tmpdir(), 'demo-walk-'))
+  try {
+    const maps = join(root, 'maps'), review = join(root, 'review')
+    const registration = await registerRgbCampaign('examples/pests/route.json', 'examples/registration/campaign.json', maps)
+    await scoutRegisteredMaps(maps, registration.manifestSha256, 1796518500000, review)
+    const read = (file: string) => readFileSync(join(review, file), 'utf8')
+    const survey = read('survey.csv')
+    const { csv, receipt } = scoutingWorksheet(survey, '42,2')
+    assert.equal(csv, read('blind/checks.csv'))
+    const walk = groundWalk(csv, read('blind/locations.geojson'))
+    const order = blindDraw(walk.sites, '42', '2')!
+    const stops = order.map(i => walk.sites[i]!.sample)
+    assert.deepEqual(stops, ['cell-63', 'cell-78'])
+    walk.sites[order[0]!]!.finding = 'present'
+    walk.sites[order[1]!]!.finding = 'absent'
+    const report = compareScouting(survey, serializeGround(walk), JSON.stringify(receipt))
+    assert.equal(report.checksSha256, '2c78cc23e22eb7eb33d17085d837e14e04ff4913bd5515d2fac878e4b140ff0c')
+    assert(report.source === 'synthetic' && report.draw && !report.draw.extra)
+    const { totals } = report.draw
+    assert(totals.misses === 1 && totals.clear.absent === 1 && totals.errorBounds.falseAlarms === null)
+    const { observations } = parseSurvey(survey, report.surveySha256)
+    const grid = Array.from({ length: report.samples }, (_, i) => {
+      const prediction = observations.get('cell-' + i)
+      assert(prediction === 'flagged' || prediction === 'clear')
+      return Number(prediction === 'flagged')
+    })
+    return { grid, stops: stops.map(id => Number(id.slice(5))), unchecked: report.unchecked,
+      misses: totals.misses, flagged: report.flagged.unchecked }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}
+
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
   const read = (path: string) => readFileSync('examples/' + path, 'utf8')
@@ -375,7 +418,7 @@ export async function seedFarmDemo() {
       name: s.zone, decision: s.decision, reasons: s.reasons, check: harvestChecks.zones[i]!.check,
       readings: harvestChecks.zones[i]!.samples.map(sample => sample.valueBp / 100),
     })),
-    pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route) },
+    pests: { threshold: pestPlan.alertCells, width: pestPlan.width, visits, spreading: spreadingVisits(route), walk: await pestWalk() },
     herd: { candidates: herd.summary.candidateCount, unresolved: herd.summary.unresolvedGroups,
       unseen: herd.summary.unseenCells, width: herd.report.width, grid: herd.report.grid },
     fence: { gaps, length: fence.summary.lengthMm / 1000, loss: fence.summary.flaggedMm / 1000, unknown: fence.summary.unknownMm / 1000,

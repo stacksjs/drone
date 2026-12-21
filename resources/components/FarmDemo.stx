@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
@@ -16,7 +16,7 @@ const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
 const topic = derived(() => report()?.revisit[topicIndex()])
 function saveTour() {
-  return { frame: player(), map: mapOpen(), profile: profileOpen(), walk: walking(), spread: spreading(), shared: sharing(), repeat: loop() }
+  return { frame: player(), map: mapOpen(), profile: profileOpen(), walk: walking(), pests: pestMode(), shared: sharing(), repeat: loop() }
 }
 const pausedTour = state<ReturnType<typeof saveTour> | null>(null)
 function revisitTopic(position: number) {
@@ -26,7 +26,7 @@ function revisitTopic(position: number) {
   mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
-  spreading.set(false)
+  pestMode.set('patches')
   sharing.set(false)
   loop.set(false)
   topicIndex.set(position)
@@ -39,7 +39,7 @@ function openDiscussion() {
     mapOpen.set(saved.map)
     profileOpen.set(saved.profile)
     walking.set(saved.walk)
-    spreading.set(saved.spread)
+    pestMode.set(saved.pests)
     sharing.set(saved.shared)
     loop.set(saved.repeat)
     player.set(saved.frame)
@@ -138,7 +138,13 @@ function resetTrip() {
   setupTime.set('0')
   processingTime.set('0')
 }
-const spreading = state(false)
+const pestMode = state('patches')
+const spreading = derived(() => pestMode() === 'spread')
+const onWalk = derived(() => pestScene() && pestMode() === 'walk')
+const walkStep = derived(() => Math.min(shortWalk.length - 1, Math.floor(player().tick * shortWalk.length / duration)))
+function selectWalkStep(index: number) {
+  player.set({ ...startDemo(player().index, false), tick: index * duration / shortWalk.length })
+}
 function selectScene(index: number) {
   topicIndex.set(-1)
   pausedTour.set(null)
@@ -147,11 +153,11 @@ function selectScene(index: number) {
   walking.set(false)
   resetTrip()
   detailMm.set(25)
-  spreading.set(false)
+  pestMode.set('patches')
   player.set(startDemo(index, false))
 }
-function changePestExample() {
-  spreading.set(!spreading())
+function changePestExample(mode: string) {
+  pestMode.set(pestMode() === mode ? 'patches' : mode)
   player.set(startDemo(player().index, false))
 }
 function selectVisit(second: boolean) {
@@ -177,7 +183,8 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   tab: 'Costs', title: 'Does ownership pay off?', metric: 'Check your prices', tiles: [],
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
-} : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
+} : onWalk() ? shortWalk[walkStep()]!
+  : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
   : showingEdges() ? edgeFrame()
   : showingMap() ? mapFrame()
   : harvestScene() && later() ? harvestReveal
@@ -200,7 +207,7 @@ function restartTour() {
   walking.set(false)
   resetTrip()
   detailMm.set(25)
-  spreading.set(false)
+  pestMode.set('patches')
   sharing.set(false)
   remap.set(false)
   resetPrices()
@@ -383,9 +390,13 @@ useInterval(() => {
           </div>
         </div>
         <div :if="pestScene()" class="flex flex-wrap gap-2 mb-3 font-semibold text-sm" role="group" aria-label="Soybean survey visits">
-          <button id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
-          <button id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
-          <button id="pest-example" type="button" @click="changePestExample()" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
+          <button :if="!onWalk()" id="pest-first" type="button" :aria-pressed="!later()" @click="selectVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 4' : 'First follow-up' }}</button>
+          <button :if="!onWalk()" id="pest-next" type="button" :aria-pressed="later()" @click="selectVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ spreading() ? 'Day 5' : '3 days later' }}</button>
+          <button :if="!onWalk()" id="pest-example" type="button" @click="changePestExample('spread')" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ spreading() ? 'Back to two patches' : 'Try spreading loss' }}</button>
+          <div :if="onWalk()" class="flex flex-wrap gap-2">
+            <button :for="frame in shortWalk" type="button" data-walk-step :aria-pressed="frame.index === walkStep()" @click="selectWalkStep(frame.index)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ frame.step }}</button>
+          </div>
+          <button id="pest-walk" type="button" :aria-pressed="onWalk()" @click="changePestExample('walk')" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ onWalk() ? 'Back to two patches' : 'Try a two-stop walk' }}</button>
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
         <p :if="costScene() && comparison()" id="savings" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>

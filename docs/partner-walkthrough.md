@@ -68,6 +68,21 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+### Two-stop walk
+
+Choose **Try a two-stop walk**. Select **Stop 1**, then **Stop 2**.
+Before choosing **Reveal**, ask what the two observations establish about
+the rest of the field. Once the flags appear, ask which finding the image
+screen missed and what the partner would check next to assess false alarms.
+
+Before reveal _____________________________________________________
+
+Next field check __________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
+Choose **Back to two patches** before continuing.
+
 ### Spreading loss
 
 Select **Try spreading loss**. On day 4, ask what the partner expects
@@ -169,6 +184,10 @@ Follow-up _________________________________________________________
 
 - A crosses the scouting threshold. Reduced cover has several possible causes.
   The map cannot identify a pest or authorize treatment.
+- Both selected sites were clear on the image screen. The scout found pests
+  at stop 1 and none at stop 2. The draw is complete, but 94 sites remain
+  unchecked overall. Check flagged sites independently. None of the ten
+  flags has a ground observation, so false alarms remain unassessed.
 - The spreading loss grows from 29 to 30 m². The grey cells still need
   inspection. An alert can disappear as more of the field loses cover.
 - Only site 1 stays above the 54 mm deficit trigger. Verify it on foot.

@@ -5,7 +5,7 @@ import { decode } from 'ts-images'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, shortWalk, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, plotComparison, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
 import { calculateFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
@@ -476,4 +476,24 @@ test('site forecasts exclude unsupported layouts from prices, attempts, purchase
     expect(report.purchaseLimits.map(item => item.fleet)).toEqual(['sites-' + sites])
   }
   expect(price('545', '32')!.prices.map(item => item.sites)).toEqual([16, 30])
+})
+
+test('short pest walk reveals field predictions only after both simulated findings', () => {
+  expect(shortWalk.map(frame => frame.metric)).toEqual([
+    '0 of 2 checked', '1 of 2 checked', '2 of 2 checked', '1 miss · 94 unchecked',
+  ])
+  for (const frame of shortWalk) {
+    expect(frame.tiles).toHaveLength(96)
+    expect(frame.tiles.flatMap((tile, i) => tile.label ? [[i, tile.label]] : [])).toEqual([[63, '1'], [78, '2']])
+  }
+  for (const frame of shortWalk.slice(0, 3)) {
+    expect(frame.tiles.some(tile => tile.fill === '#ffd178')).toBe(false)
+    expect(frame.detail).not.toMatch(/miss|flagged|clear/i)
+  }
+  expect(shortWalk[0]!.tiles[63]!.fill).toBe(shortWalk[0]!.tiles[78]!.fill)
+  expect(shortWalk[1]!.tiles[63]!.fill).not.toBe(shortWalk[0]!.tiles[63]!.fill)
+  expect(shortWalk[1]!.tiles[78]!.fill).toBe(shortWalk[0]!.tiles[78]!.fill)
+  expect(shortWalk[2]!.tiles[78]!.fill).not.toBe(shortWalk[1]!.tiles[78]!.fill)
+  expect(shortWalk[3]!.tiles.filter(tile => tile.fill === '#ffd178')).toHaveLength(10)
+  expect(shortWalk[3]!.action).toContain('False alarms remain unassessed')
 })
