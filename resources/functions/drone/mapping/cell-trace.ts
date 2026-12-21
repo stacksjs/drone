@@ -13,7 +13,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
   const frames = []
   const visits = []
   for (const [index, visit] of inspections.entries()) {
-    const { visitId, green, withheld, commonGainPossible, surroundingMeanDn, weightedMeanDn, points } = visit
+    const { visitId, green, withheld, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, points } = visit
     const role = index === 0 ? 'Baseline' : 'Latest'
     const tiles = []
     const linked = new Set<string>()
@@ -36,8 +36,8 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       else tiles.push(tile)
     }
     frames.push(...visit.frames)
-    visits.push({ visitId, green, withheld, commonGainPossible, surroundingMeanDn, weightedMeanDn, missing, repeated, clipped, photos: linked.size })
-    const label = commonGainPossible ? 'Brightness change fits' : withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
+    visits.push({ visitId, green, withheld, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, missing, repeated, clipped, photos: linked.size })
+    const label = commonGainPossible ? 'Brightness change fits' : varyingGainOnly ? 'Uneven light fits' : withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
     const mean = surroundingMeanDn === null ? 'unavailable' : surroundingMeanDn.toFixed(2)
     const weighted = weightedMeanDn === null ? 'unavailable' : weightedMeanDn.toFixed(2)
     panels.push(`<g transform="translate(${32 + 426 * index} 0)">
@@ -55,7 +55,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
 <text x="32" y="46" font-size="20" font-weight="bold">${receipt.source.toUpperCase()} · PRIVATE PHOTO REVIEW · NORTH UP</text>
 <text x="32" y="90" font-size="33" font-weight="bold">${sample} · ${available ? 'Review both visits' : 'Check on the ground'}</text>
 ${panels.join('\n')}
-<text x="32" y="682" font-size="19">A uniform brightness change can mimic loss. Check both green measures.</text>
+<text x="32" y="682" font-size="19">Changing light can mimic loss. Check both green measures.</text>
 <text x="32" y="716" font-size="19">Select a color for its photo. Gold marks repeats or clipping. Green can include weeds.</text>
 <text x="32" y="755" font-size="18">Observed samples only. No pest diagnosis, treatment or field accuracy verified.</text>
 </svg>\n`

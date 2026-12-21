@@ -1002,8 +1002,11 @@ baseline channel value `a` and later value `b`, allow half a digital unit
 of rounding uncertainty on each visit. The possible factors range from
 `(2b - 1) / (2a + 1)` through `(2b + 1) / (2a - 1)`. If those intervals
 overlap across **every channel and centre in the cell**, keep it unknown.
-No pixel values are corrected. An empty intersection alone cannot
-establish a loss. The surrounding samples and the survey checks still apply.
+If a single factor fails, check whether every centre still admits its own
+factor shared by its red, green and blue channels. This also keeps the
+cell unknown. One incompatible centre rules out this second explanation.
+No pixel values are corrected. The surrounding samples and the survey
+checks still apply before a loss can be flagged.
 
 In the operator exercise below open `dimming-3x3` or `dimming-6x6`.
 Both use a fixed grid. The later images halve the channel values and
@@ -1015,7 +1018,15 @@ and the later sample is grey. With both grids the six unchanged cells
 previously flagged become unknown, six known removals remain flagged and
 52 cells remain clear. No patch alert is issued.
 
-This synthetic control tests digital scaling. It cannot identify the cause
+Now open `bands-3x3` or `bands-6x6`. The multiplier cycles from 0.40 to
+0.50 in steps of 0.02 across six pixel columns. Before the local check,
+each grid flagged six unchanged cells alongside the six removals. Now
+cell-18 shows **Uneven light fits** in its trace. `commonGainPossible`
+is false and `varyingGainOnly` is true. Cell-42 still shows a removal.
+The blind worksheet contains neither prediction. The six ambiguous
+cells stay outside the 58 comparable cells.
+
+These synthetic controls test digital scaling. They cannot identify the cause
 of a change, handle all shadows, camera processing or channel-specific
 shifts, or exclude true changes with proportional colours. Check both
 photos and compare independent field observations. Preserve original
@@ -1025,7 +1036,7 @@ receipts and re-register affected older campaigns in a fresh directory.
 
 Run `./buddy test tests/unit/mapping-sampling.test.ts` to generate synthetic
 photos, register them, replay the retained inputs, scout and compare the
-blind worksheets against the known scene. All eight runs pass the alignment
+blind worksheets against the known scene. All twelve runs pass the alignment
 check with full image coverage and distinct source pixels within each cell.
 
 For a standalone operator rehearsal, run
@@ -1035,7 +1046,7 @@ receipt for each folder with that folder's five files. Keep this completed
 exercise separate from blind walks.
 
 The [fixture](../scripts/seed-scouting-review.ts) averages a 25 mm
-square per pixel. Except in the dimming exercise the pixel origin moves 21 mm east. Within
+square per pixel. Except in the dimming and bands exercises the pixel origin moves 21 mm east. Within
 a six-cell rectangle, each green stripe is 15 mm wide with a 50 mm period.
 Only the starting position within that period differs between the first
 two scenes. Each route covers 64 cells of 150 mm per side.
@@ -1046,6 +1057,8 @@ two scenes. Each route covers 64 cells of 150 mm per side.
 | Unchanged stripes starting at 20 mm | 64 unknown | 6 withheld, 64 unknown overall |
 | Solid green rectangle removed | 6 found, 58 clear | 6 found, 58 clear |
 | Stripes plus a separate solid removal | 6 unknown, 6 found, 52 clear | 6 unknown, 6 found, 52 clear |
+| Uniform dimming plus a separate removal | 6 unknown, 6 found, 52 clear | 6 unknown, 6 found, 52 clear |
+| Uneven light plus a separate removal | 6 unknown, 6 found, 52 clear | 6 unknown, 6 found, 52 clear |
 
 The [earlier screen](https://github.com/stacksjs/drone/blob/6a4ef598/docs/mapping.md#test-a-shift-in-the-photo-grid)
 flagged the six withheld cells in each affected stripe case. The remaining
@@ -1170,8 +1183,8 @@ photos per visit. The first and last visits each have nine green samples.
 A green sample can represent crop, weeds or other vegetation.
 
 Run `bun scripts/qualify-cell-review.ts` from the checkout to regenerate
-seven reviews. It opens the exports offline at desktop and phone
-widths, checks the labels for dimming, unchanged stripes, removal, repeated samples
+nine reviews. It opens the exports offline at desktop and phone
+widths, checks the labels for dimming, uneven light, unchanged stripes, removal, repeated samples
 and overlapping photos, checks both weighted means on the maize image,
 and follows links to the original images.
 

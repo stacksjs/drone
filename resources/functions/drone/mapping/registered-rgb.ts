@@ -86,18 +86,23 @@ export function weightedGreen(data: Uint8Array, width: number, channels: number,
 // All centres in this candidate cell have valid, unclipped channels.
 // Intersect possible latest / baseline ratios with half a digital unit
 // of rounding uncertainty at BOTH endpoints. A shared factor is ambiguous.
-function commonGain(before: Buffer, after: Buffer, start: number, width: number, side: number) {
+function brightnessFit(before: Buffer, after: Buffer, start: number, width: number, side: number) {
   let low = 0, high = Infinity
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const offset = 4 * (start + y * width + x)
+    let localLow = 0, localHigh = Infinity
     for (let channel = offset; channel < offset + 3; channel++) {
       const a = 2 * before[channel]!, b = 2 * after[channel]!
-      low = Math.max(low, (b - 1) / (a + 1))
-      high = Math.min(high, (b + 1) / (a - 1))
-      if (low > high) return false
+      localLow = Math.max(localLow, (b - 1) / (a + 1))
+      localHigh = Math.min(localHigh, (b + 1) / (a - 1))
+      if (localLow > localHigh) return null
     }
+    // A shared gain may fail even when each centre separately fits a shadow.
+    // Keep checking every centre before accepting either explanation.
+    low = Math.max(low, localLow)
+    high = Math.min(high, localHigh)
   }
-  return true
+  return low <= high ? 'uniform' : 'varying'
 }
 
 // The four quadrants check the direction of colour change independently of
@@ -108,7 +113,7 @@ function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpo
   const cover = new Int32Array(plan.width * plan.height), colour = new Float64Array(cover.length)
   const weighted = new Float64Array(cover.length)
   const withheld: number[] = []
-  const gainAmbiguous = new Set<number>()
+  const gainAmbiguous = new Map<number, 'uniform' | 'varying'>()
   for (let cell = 0; cell < cover.length; cell++) {
     const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
     let votes = 0, sum = 0, weightedSum = 0
@@ -129,7 +134,8 @@ function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpo
     // two units per visit. Missing, clipped or inconclusive samples fail closed.
     // Round the two fractional totals against claiming a decline.
     const margin = 4 * (4 * n * n)
-    if (commonGain(baseline.pixels, pixels, start, width, n)) gainAmbiguous.add(cell)
+    const fit = brightnessFit(baseline.pixels, pixels, start, width, n)
+    if (fit) gainAmbiguous.set(cell, fit)
     else if (baseline.colour[cell]! - sum > margin
       && Math.floor(baseline.weighted[cell]!) - Math.ceil(weightedSum) > margin) continue
     withheld.push(cell)
@@ -288,7 +294,8 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
       const surroundingMeanDn = votes < 0 || !Number.isFinite(sum) ? null : sum / (4 * plan.samplesPerSide ** 2)
       const weighted = support.weighted[cell]!
       const weightedMeanDn = votes < 0 || !Number.isFinite(weighted) ? null : weighted / (4 * plan.samplesPerSide ** 2)
-      inspections.push({ ...inspect, withheld, commonGainPossible: support.gainAmbiguous.has(cell), surroundingMeanDn, weightedMeanDn, green: withheld || votes < 0 ? null : votes })
+      inspections.push({ ...inspect, withheld, commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
+        varyingGainOnly: support.gainAmbiguous.get(cell) === 'varying', surroundingMeanDn, weightedMeanDn, green: withheld || votes < 0 ? null : votes })
     }
     baseline ??= support
     const unsupportedCells = support.withheld

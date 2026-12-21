@@ -57,13 +57,13 @@ test('two grids of one maize image withhold cell 43 through registration, trace 
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed' | 'dimming') {
+async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed' | 'dimming' | 'bands') {
   const { files, screen, blank } = await samplingReview(grid, scene)
   expect(screen).toMatchObject({ currentAlerts: 0, pestVerified: false, treatmentAuthorized: false })
   expect(screen.registration.unknownPixels).toBe(0)
   expect(screen.registration.reusedPixelCells).toBeUndefined()
   expect(screen.alignment?.passed).toBe(true)
-  const withheld = scene === 'dimming' || scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
+  const withheld = scene === 'bands' || scene === 'dimming' || scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
   expect(screen.registration.unsupportedLossCells).toBe(withheld ? 12 : undefined)
   expect(screen.registration.unsupportedCellsByVisit).toEqual(withheld ? [[], patch, patch] : undefined)
   expect(blank.match(/,unchecked\n/g)).toHaveLength(64)
@@ -86,8 +86,8 @@ for (const grid of [3, 6]) {
     expect(flat.sites.every(s => s.status === 'Unknown survey')).toBe(true)
   }, 15000)
 
-  test('registered ' + grid + 'x' + grid + ' withholds unchanged dimmed cells but keeps a separate removal', async () => {
-    const review = await compare(grid, 'dimming')
+  for (const scene of ['dimming', 'bands'] as const) test('registered ' + grid + 'x' + grid + ' separates ' + scene + ' from removal', async () => {
+    const review = await compare(grid, scene)
     expect(review.totals).toMatchObject({ comparable: 58, unknownCoverage: 6, falseAlarms: 0, misses: 0,
       flagged: { present: 6 }, clear: { absent: 52 }, unknown: { absent: 6 } })
     expect(review.sites.filter(s => s.unsupportedLoss).map(s => s.sample)).toEqual(patch.map(i => 'cell-' + i))
@@ -185,6 +185,37 @@ test('one gain must explain all three channels with rounding uncertainty on both
     const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
     expect(visits[1].unsupportedCells).toHaveLength(64)
     expect(visits[2].unsupportedCells).toBeUndefined()
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a late colour change can rule out uneven light after the first two centres rule out uniform light', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'varying-gain-'))
+  try {
+    await samplingInputs(root, 3, 'bands')
+    const path = join(root, 'campaign.json')
+    const campaign = JSON.parse(readFileSync(path, 'utf8'))
+    for (const visit of campaign.visits) {
+      const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
+      for (let i = 0; i < 3600; i++) {
+        const base = visit.sequence === 0 ? 100 : i % 6 < 2 ? 40 : 50
+        image.data.set([base, base * 1.3, base, 255], i * 4)
+      }
+      // Only the final centre of cell 0 sees this grey patch.
+      if (visit.sequence === 2)
+        for (const y of [10, 11]) for (const x of [10, 11]) image.data[(60 * y + x) * 4 + 1] = 50
+      const bytes = await encode(image, 'png')
+      visit.triggers[0].imageSha256 = pestHash(bytes)
+      writeFileSync(join(root, visit.images[0].captureId + '.png'), bytes)
+    }
+    writeFileSync(path, JSON.stringify(campaign))
+    const maps = join(root, 'maps')
+    const receipt = await registerRgbCampaign(join(root, 'route.json'), path, maps)
+    const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
+    expect(visits[1].unsupportedCells).toHaveLength(64)
+    expect(visits[2].unsupportedCells).toEqual(Array.from({ length: 63 }, (_, i) => i + 1))
+    const trace = await writeCellTrace(maps, receipt.manifestSha256, 'cell-1', join(root, 'trace'))
+    expect(trace.visits[1]).toMatchObject({ green: null, withheld: true, commonGainPossible: false, varyingGainOnly: true })
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
