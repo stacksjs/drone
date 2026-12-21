@@ -97,11 +97,16 @@ function parsePlan(text: string) {
   return { source, criteria, visit: id(visit), field: id(field), revision: id(revision), crs, standard, zones }
 }
 
+// The approved age limit is inclusive. Both callers validate the UTC values first.
+export function olderThanHarvestWindow(collectedUtc: string, cutoff: string, maxAgeMinutes: number) {
+  return Date.parse(cutoff) - Date.parse(collectedUtc) > maxAgeMinutes * 60000
+}
+
 function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard'], asOf: string) {
   const { samples, review } = zone
   const reasons: string[] = []
   if (samples.length < standard.minSites) reasons.push(samples.length ? 'insufficient-sites' : 'unsampled')
-  if (samples.some(s => Date.parse(asOf) - Date.parse(s.collectedUtc) > standard.maxAgeMinutes * 60000)) reasons.push('stale')
+  if (samples.some(s => olderThanHarvestWindow(s.collectedUtc, asOf, standard.maxAgeMinutes))) reasons.push('stale')
   const bands = new Set(samples.map(({ valueBp, errorBp }) => {
     const low = valueBp - errorBp, high = valueBp + errorBp
     if (low > standard.maxBp) return 'above'

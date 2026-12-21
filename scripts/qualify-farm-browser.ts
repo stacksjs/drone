@@ -127,8 +127,8 @@ try {
     assert.equal(readings.length, 6)
     const file = join(moistureRoot, 'independent.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
-    async function openWalk(saved = '') {
-      await setField('#moisture-cutoff', cutoff)
+    async function openWalk(saved = '', assessment = cutoff) {
+      await setField('#moisture-cutoff', assessment)
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
         transfer.items.add(new File([${JSON.stringify(plan)}], 'plan.csv'))
@@ -178,6 +178,23 @@ try {
     await waitForText('[data-moisture-progress]', '5 recorded · 2 of 4 zones')
     await press('Clear moisture walk')
     assert.equal(await visibleText('[data-moisture-download]'), null)
+    const saved = readFileSync(file, 'utf8')
+    await openWalk(saved, '2026-09-02T15:30:00Z')
+    await waitForText('[data-moisture-progress]', '6 recorded · 3 of 4 zones')
+    assert.equal(await visibleText('[data-moisture-older]'), null)
+    await press('Clear moisture walk')
+    await openWalk(saved, '2026-09-02T15:30:01Z')
+    await waitForText('[data-moisture-progress]', '6 recorded · 2 of 4 zones')
+    await waitForText('[data-moisture-older]', 'Outside the time window · 1')
+    await click(cdp, { selector: '[data-moisture-pending]' })
+    await waitForText('[data-moisture-zones]', '1 in window · 1 short of minimum · 1 older')
+    assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("[data-moisture-zones] li"), row => row.firstElementChild.textContent.trim())'), ['plot-01', 'plot-04'])
+    await checkPage()
+    renameSync(file, join(moistureRoot, 'original.csv'))
+    await saveDownload(file, 'Download independent samples')
+    assert.equal(readFileSync(file, 'utf8'), saved)
+    await press('Clear moisture walk')
+    console.log('PASS resumed moisture walk checks the exact cutoff, names short zones and retains older samples')
     console.log('PASS offline independent harvest samples through Buddy, edge rejection, resume, removal and uncovered zone')
   }
   finally {

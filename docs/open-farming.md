@@ -1323,7 +1323,12 @@ bun scripts/export-farm-demo.ts Moisture.html --moisture
    error in metres. Enter the measured percentage and absolute error in
    percentage points. Use a decimal point. The form rejects excess
    precision and sites whose uncertainty boxes touch a boundary or one
-   another. Entries older than the sampling window remain visible.
+   another. **Zones to check** lists each zone below the site minimum or
+   with any older readings. The count uses the agreed cutoff and includes
+   a sample exactly at the age limit. One second beyond it is too old.
+   Newer samples do not cancel an older reading. Keep the original record
+   for review. Meeting these two checks alone cannot establish site
+   independence, moisture agreement or readiness to harvest.
 3. Download `independent.csv` after recording samples and before closing
    the tab. To resume, select the matching plan and the latest download
    together. Restore the original filename if a browser added a suffix.
@@ -1355,6 +1360,13 @@ error 0.5 m, moisture 72% and error 0.5 percentage points. Save and
 resume before recording the other five [fictional measurements](../examples/harvest/independent.csv).
 The walk should show six samples and three zones at the site minimum.
 Plot 04 stays unchecked. Counts alone cannot establish harvest readiness.
+
+For a separate timing exercise with the same fictional download, reopen
+the plan and all six readings at `2026-09-02T15:30:00Z`, then at
+`2026-09-02T15:30:01Z`. The first reading crosses the six-hour age limit.
+The display changes from three qualifying zones to two. Plot 01 joins
+plot 04 in **Zones to check**. The saved CSV must stay identical. Use
+the original agreed time for the actual comparison.
 
 ### Review a visit on a phone
 

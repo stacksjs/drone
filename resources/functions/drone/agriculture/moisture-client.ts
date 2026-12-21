@@ -1,4 +1,4 @@
-import { harvestByteLimit, harvestReadings } from './harvest'
+import { harvestByteLimit, harvestReadings, olderThanHarvestWindow } from './harvest'
 
 function invalid(): never { throw new TypeError('Invalid independent moisture walk') }
 
@@ -6,14 +6,25 @@ async function load(plan: string, cutoff: string, measurements?: string) {
   const { field, standard, zones, samples, planSha256 } = await harvestReadings(plan, cutoff, measurements)
   const csv = samples.join('\n') + '\n'
   if (csv.length > harvestByteLimit) invalid()
-  const plots = Array.from(zones.values(), z => ({
-    name: z.zone, count: z.samples.length,
-    bounds: z.westMm / 1000 + ' to ' + z.eastMm / 1000 + ' m E · ' + z.southMm / 1000 + ' to ' + z.northMm / 1000 + ' m N',
-  }))
+  const olderSamples = new Set<string>()
+  const plots = Array.from(zones.values(), z => {
+    let older = 0
+    for (const sample of z.samples) {
+      if (!olderThanHarvestWindow(sample.collectedUtc, cutoff, standard.maxAgeMinutes)) continue
+      olderSamples.add(sample.sample)
+      older++
+    }
+    const recent = z.samples.length - older
+    return {
+      name: z.zone, count: z.samples.length, recent, older, shortfall: Math.max(0, standard.minSites - recent),
+      bounds: z.westMm / 1000 + ' to ' + z.eastMm / 1000 + ' m E · ' + z.southMm / 1000 + ' to ' + z.northMm / 1000 + ' m N',
+    }
+  })
+  const pending = plots.filter(z => z.older > 0 || z.shortfall > 0)
   const entries = samples.slice(2).map(row => {
     const [sample, zone, east, north, radius, utc, , value, error] = row.split(',')
     return {
-      sample: sample!, zone: zone!, utc: utc!, stale: Date.parse(cutoff) - Date.parse(utc!) > standard.maxAgeMinutes * 60000,
+      sample: sample!, zone: zone!, utc: utc!, stale: olderSamples.has(sample!),
       reading: Number(value) / 100 + '% ± ' + Number(error) / 100 + ' pp',
       site: Number(east) / 1000 + ' E · ' + Number(north) / 1000 + ' N · ± ' + Number(radius) / 1000 + ' m',
     }
@@ -21,7 +32,8 @@ async function load(plan: string, cutoff: string, measurements?: string) {
   return {
     plan, planSha256, cutoff, csv, method: standard.method, minSites: standard.minSites,
     field: field.field, visit: field.visit, source: field.source, crs: field.crs, revision: field.revision,
-    zones: plots, entries, count: entries.length, met: plots.filter(z => z.count >= standard.minSites).length,
+    zones: plots, entries, count: entries.length, pending, met: plots.length - pending.length,
+    maxAgeMinutes: standard.maxAgeMinutes, older: olderSamples.size,
   }
 }
 

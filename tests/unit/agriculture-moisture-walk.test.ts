@@ -51,3 +51,32 @@ test('the trial plan keeps its own digest and stale evidence stays visible', asy
   expect(late.csv).toBe(current.csv)
   await expect(openMoistureWalk([plan, trial('independent')], cutoff)).rejects.toThrow()
 })
+
+test('zone progress checks age on resume and keeps older evidence even with enough recent sites', async () => {
+  const csv = read('independent')
+  const saved = new File([csv], 'independent.csv')
+  const boundary = await openMoistureWalk([plan, saved], '2026-09-02T15:30:00Z')
+  expect(boundary.met).toBe(3)
+  const mixed = await openMoistureWalk([plan, saved], '2026-09-02T15:30:01Z')
+  expect(mixed.met).toBe(2)
+  expect(mixed.csv).toBe(csv)
+  for (const walk of [boundary, mixed]) {
+    const { report } = await harvestAssessment(read('plan'), read('samples'), walk.cutoff, read('review'), walk.csv)
+    const site = report.validation!.zones[0]!
+    expect(site.check).toBe(walk === boundary ? 'absent' : 'unchecked')
+    expect(site.reasons).toEqual(walk === boundary ? [] : ['stale'])
+    expect(report.harvestAuthorized).toBe(false)
+  }
+  expect(mixed.pending.map(z => [z.name, z.recent, z.older, z.shortfall])).toEqual([
+    ['plot-01', 1, 1, 1], ['plot-04', 0, 0, 2],
+  ])
+  const added = await addMoisture(mixed, fields({ ...first, sample: 'i7', east: '500040', utc: '2026-09-02T11:00:00Z' }))
+  expect(added.pending[0]).toMatchObject({ name: 'plot-01', recent: 2, older: 1, shortfall: 0 })
+  expect(added.met).toBe(2)
+  expect(added.csv.startsWith(csv)).toBe(true)
+  expect(JSON.stringify(added)).not.toMatch(/decision|moistureBand|reviewedUtc|candidate/)
+  const late = await openMoistureWalk([plan, saved], '2026-09-02T15:55:01Z')
+  expect(late.met).toBe(0)
+  expect(late.pending.map(z => z.shortfall)).toEqual([2, 2, 2, 2])
+  expect(late.csv).toBe(csv)
+})
