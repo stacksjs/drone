@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
+import { compareHarvestVisits } from '../../resources/functions/drone/agriculture/harvest'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 
 const at = '2026-09-02T11:00:00Z'
@@ -89,4 +90,22 @@ test('site intervals distinguish exact limits, partial overlap and wholly dry sa
     expect(zone.original[0]!.evidence).toContain(label)
     expect(zone.decision).toBe('unknown')
   }
+})
+
+test('a prior harvest takes priority on the map even for a newly ready zone', async () => {
+  const cut = (await file('outcomes').text()).replace('14:00:00Z,held', '14:00:00Z,harvested')
+  const earlier = await readHarvestVisit([plan, samples, review, file('independent'), new File([cut], 'outcomes.csv')], at)
+  const current = await readHarvestVisit(['plan', 'samples', 'review'].map(name => file(name, 'repeat/')), '2026-09-03T11:00:00Z')
+  const repeat = compareHarvestVisits(earlier, current)
+  const map = harvestMap(current, 'plot-02', true, repeat)!
+  expect(map.visible).toHaveLength(1)
+  expect(map.focus).toMatchObject({
+    status: 'Verify harvest', assessment: 'Unconfirmed', verifyRecordedUtc: '2026-09-02T14:00:00Z',
+  })
+  expect(map.decision).toBe('ready')
+  expect(harvestRows(current, repeat)[1]).toMatchObject({ decision: 'ready', verifyRecordedUtc: '2026-09-02T14:00:00Z' })
+  expect(harvestMap(current, 'plot-02', true)?.focus.status).toBe('Unconfirmed')
+  expect(harvestMap(current, 'plot-04', true, repeat)?.focus.status).toBe('Unknown')
+  expect(() => harvestMap(earlier, '', false, repeat)).toThrow()
+  expect(() => harvestRows(earlier, repeat)).toThrow()
 })

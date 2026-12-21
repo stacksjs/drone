@@ -1,3 +1,4 @@
+import type { compareHarvestVisits } from './harvest'
 import { harvestAgeLimit, harvestAssessment, harvestByteLimit, harvestInterval, harvestMoisture, olderThanHarvestWindow } from './harvest'
 
 export function harvestArea(value?: number) {
@@ -27,12 +28,20 @@ export async function readHarvestVisit(files: File[], asOf: string) {
 
 export type HarvestVisit = Awaited<ReturnType<typeof readHarvestVisit>>
 
-export function harvestRows(report: HarvestVisit | null) {
+type Repeat = ReturnType<typeof compareHarvestVisits>
+function harvestRecords(report: HarvestVisit, repeat?: Repeat | null) {
+  if (repeat && repeat.currentSurveySha256 !== report.surveySha256) throw new TypeError('Mismatched harvest comparison')
+  return new Map(repeat?.zones.filter(zone => zone.reviewStatus === 'verify-harvest')
+    .map(zone => [zone.zone, zone.priorOutcome!.recordedUtc]))
+}
+
+export function harvestRows(report: HarvestVisit | null, repeat?: Repeat | null) {
   if (!report) return []
+  const records = harvestRecords(report, repeat)
   return report.zones.map((zone, index) => {
     const reference = report.validation?.zones[index]
     return {
-      zone: zone.zone, decision: zone.decision, comparison: comparison(zone.decision, reference?.check),
+      zone: zone.zone, verifyRecordedUtc: records.get(zone.zone), decision: zone.decision, comparison: comparison(zone.decision, reference?.check),
       reasons: zone.reasons.map(reason => reason.replaceAll('-', ' ')).join(', '),
       reviewed: zone.review?.reviewedUtc ?? 'No grower review',
       check: reference?.check === 'present' ? 'within range' : reference?.check === 'absent' ? 'outside range' : 'unresolved',
@@ -50,8 +59,9 @@ function comparison(decision: string, check: string | undefined) {
 }
 
 /** North-up UTM overview. A selection only changes focus, never the historical assessment. */
-export function harvestMap(report: HarvestVisit | null, selection: string, zoom: boolean) {
+export function harvestMap(report: HarvestVisit | null, selection: string, zoom: boolean, repeat?: Repeat | null) {
   if (!report) return null
+  const records = harvestRecords(report, repeat)
   const { zones, validation } = report
   const selected = selection ? zones.find(zone => zone.zone === selection) : zones[0]
   if (!selected) return null
@@ -62,15 +72,17 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
   const x = (mm: number) => 160 + (mm - (west + east) / 2) * scale
   const y = (mm: number) => 160 - (mm - (south + north) / 2) * scale
   const fills: Record<string, string> = {
-    'False ready': '#9f3546', 'Missed ready': '#9f3546', 'Ready agreed': '#12614f',
+    'Verify harvest': '#713f9e', 'False ready': '#9f3546', 'Missed ready': '#9f3546', 'Ready agreed': '#12614f',
     'Hold agreed': '#244f83', Unknown: '#3f3f46', Unconfirmed: '#724619',
   }
   const plots = zones.map((z, index) => {
-    const status = comparison(z.decision, validation?.zones[index]?.check)
+    const verifyRecordedUtc = records.get(z.zone)
+    const assessment = comparison(z.decision, validation?.zones[index]?.check)
+    const status = verifyRecordedUtc ? 'Verify harvest' : assessment
     const width = (z.eastMm - z.westMm) * scale, height = (z.northMm - z.southMm) * scale
     const label = String(index + 1)
     return {
-      id: z.zone, number: label, status, fill: fills[status], selected: z === selected,
+      id: z.zone, number: label, status, assessment, verifyRecordedUtc, fill: fills[status], selected: z === selected,
       label: width >= 14 + 8 * label.length && height >= 24 ? label : '',
       x: x(z.westMm), y: y(z.northMm), width, height,
     }

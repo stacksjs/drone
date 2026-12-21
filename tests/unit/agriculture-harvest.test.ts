@@ -228,9 +228,13 @@ test('a recorded cut supersedes an apparent transition without rewriting the lat
   const cut = outcomes.replace('14:00:00Z,held', '14:00:00Z,harvested')
   const result = await compare(cut)
   expect(result.requiresHarvestCheck).toBe(true)
+  expect(result.reviewAreaHa).toEqual({ ready: 0, hold: 0, unknown: 0.5, verifyHarvest: 0.5 })
+  expect(next.areaHa).toEqual({ total: 1, ready: 0.25, hold: 0, unknown: 0.75 })
+  expect(result.zones.map(z => z.reviewStatus)).toEqual(['unknown', 'verify-harvest', 'verify-harvest', 'unknown'])
   expect(result.zones[1]).toMatchObject({ previous: 'hold', current: 'ready', change: 'verify-harvest' })
   expect(result.zones[3]!.priorOutcome).toBeNull()
   const later = cut.replace('2026-09-02T18', '2026-09-03T18').replace('2026-09-02T14', '2026-09-03T14')
+  expect((await compare(later)).reviewAreaHa).toEqual({ ready: 0.25, hold: 0, unknown: 0.5, verifyHarvest: 0.25 })
   expect((await compare(later)).zones[1]).toMatchObject({ priorOutcome: null, change: 'hold-to-ready' })
   expect((await compare(later.replace('2026-09-03T14', '2026-09-03T11'))).zones[1]!.change).toBe('verify-harvest')
 })
@@ -306,9 +310,10 @@ test('Buddy retains the earlier evidence privately and keeps the blind worksheet
     expect(file('previous/outcomes.csv')).toBe(outcomes)
     expect(file('previous/independent.csv')).toBe(independent)
     expect(JSON.parse(file('zones.geojson')).features[2].properties).toMatchObject({
-      previousDisposition: 'harvested', previousRecordedUtc: '2026-09-02T16:00:00Z', change: 'verify-harvest',
+      reviewStatus: 'verify-harvest', previousDisposition: 'harvested', previousRecordedUtc: '2026-09-02T16:00:00Z', change: 'verify-harvest',
     })
     expect(file('blind/locations.geojson')).not.toContain('harvested')
+    expect(file('blind/locations.geojson')).not.toContain('reviewStatus')
     expect(JSON.parse(file('zones.geojson')).features[1].properties.change).toBe('hold-to-ready')
     expect(file('blind/locations.geojson')).not.toContain('change')
     expect(file('blind/checks.csv')).not.toContain('hold-to-ready')

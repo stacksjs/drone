@@ -1650,6 +1650,24 @@ recording time does not establish the time of cutting. Both visit decisions
 remain available for audit. Records dated after the later cutoff are excluded
 from the comparison. Missing records cannot establish that the crop remains.
 
+The repeat map selects the first zone with a recorded harvest and marks
+all such zones in purple. **Verify harvest** sets aside each entire zone
+once, even when a later moisture review says ready. Check the grower's
+boundary and remaining crop. The area set aside is the area in question.
+The record cannot establish how much was cut. For field A, the one
+hectare divides into 0.25 ha ready, 0 ha on hold, 0.5 ha unknown and
+0.25 ha to verify. Selecting plot 03 shows the record time and the
+original conflicting samples together.
+
+For the same breakdown in a private export, use `repeat.reviewAreaHa`
+and the `reviewStatus` property of each zone in `zones.geojson`.
+The four categories are mutually exclusive. Original `areaHa`,
+`decision`, survey and independent scores describe the visit alone.
+The two-visit comparison includes records only from the chosen earlier
+visit. Keeping another visit replaces that baseline. Retain the original
+records and review any unresolved harvest before changing the baseline.
+No category authorizes harvest.
+
 Use distinct visit IDs and the same source, field revision, zone names and
 bounds, coordinate system, grower, crop, moisture standard and trial rules.
 The later approval cannot predate the earlier approval. All new primary samples

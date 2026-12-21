@@ -29,7 +29,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
       moistureBand: harvestMoisture(zone), minBp: report.standard.minBp, maxBp: report.standard.maxBp,
       sites: zone.samples.length, reviewedUtc: zone.review?.reviewedUtc ?? null, harvestAuthorized: false,
       check: actual?.check ?? null, disposition: actual?.outcome?.disposition ?? null,
-      change: history?.repeat.zones[i]?.change,
+      change: history?.repeat.zones[i]?.change, reviewStatus: history?.repeat.zones[i]?.reviewStatus,
       previousDisposition: history?.repeat.zones[i]?.priorOutcome?.disposition,
       previousRecordedUtc: history?.repeat.zones[i]?.priorOutcome?.recordedUtc,
     } })

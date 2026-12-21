@@ -332,6 +332,9 @@ export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validati
 
   const previous = new Map(before.zones.map(zone => [zone.zone, zone]))
   const records = new Map(before.validation?.zones.map(zone => [zone.zone, zone.outcome]))
+  // A recorded cut can cover only part of a zone. Set aside the entire
+  // rectangle for review without asserting how much was actually cut.
+  let verifyHarvest = 0n, ready = 0n, hold = 0n, unknown = 0n
   const zones = after.zones.map(zone => {
     const prior = previous.get(zone.zone)
     if (!prior || prior.eastMm !== zone.eastMm || prior.westMm !== zone.westMm
@@ -346,14 +349,21 @@ export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validati
       : prior.decision === 'unknown' ? 'no-prior-decision'
         : prior.decision === zone.decision ? 'unchanged'
           : zone.decision === 'ready' ? 'hold-to-ready' : 'ready-to-hold'
+    const reviewStatus = change === 'verify-harvest' ? 'verify-harvest' : zone.decision
+    const area = squareMm(zone)
+    if (reviewStatus === 'verify-harvest') verifyHarvest += area
+    else if (reviewStatus === 'ready') ready += area
+    else if (reviewStatus === 'hold') hold += area
+    else unknown += area
     return {
-      zone: zone.zone, previous: prior.decision, current: zone.decision, change, priorOutcome,
+      zone: zone.zone, reviewStatus, previous: prior.decision, current: zone.decision, change, priorOutcome,
       previousReasons: prior.reasons, currentReasons: zone.reasons,
     }
   })
   return {
     previousVisit: before.visit, previousAsOfUtc: before.asOfUtc, previousSurveySha256: before.surveySha256,
     currentVisit: after.visit, currentAsOfUtc: after.asOfUtc, currentSurveySha256: after.surveySha256,
-    zones, requiresHarvestCheck: zones.some(zone => zone.change === 'verify-harvest'), harvestAuthorized: false,
+    reviewAreaHa: { ready: hectares(ready), hold: hectares(hold), unknown: hectares(unknown), verifyHarvest: hectares(verifyHarvest) },
+    zones, requiresHarvestCheck: verifyHarvest > 0n, harvestAuthorized: false,
   }
 }

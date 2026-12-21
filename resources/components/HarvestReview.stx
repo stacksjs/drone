@@ -9,10 +9,11 @@ const previous = state<HarvestVisit | null>(null)
 const repeat = state<ReturnType<typeof compareHarvestVisits> | null>(null)
 const error = state(false)
 const busy = state(false)
-const rows = derived(() => harvestRows(visit()))
+const rows = derived(() => harvestRows(visit(), repeat()))
 const selected = state('')
 const zoom = state(false)
-const map = derived(() => harvestMap(visit(), selected(), zoom()))
+const map = derived(() => harvestMap(visit(), selected(), zoom(), repeat()))
+const areas = derived(() => repeat()?.reviewAreaHa ?? visit()?.areaHa)
 const checks = derived(() => visit()?.validation)
 const trial = derived(() => checks()?.trial)
 const criteria = derived(() => visit()?.criteria)
@@ -48,8 +49,9 @@ async function openFiles(event: Event) {
     const report = await readHarvestVisit(files, cutoff())
     if (token === generation) {
       const baseline = previous()
-      if (baseline) repeat.set(compareHarvestVisits(baseline, report))
-      selected.set(report.zones[0]!.zone)
+      const history = baseline ? compareHarvestVisits(baseline, report) : null
+      repeat.set(history)
+      selected.set(history?.zones.find(zone => zone.reviewStatus === 'verify-harvest')?.zone ?? report.zones[0]!.zone)
       visit.set(report)
     }
   }
@@ -93,7 +95,8 @@ async function openFiles(event: Event) {
       <p class="mt-2 text-sm">{{ visit()?.standard.method }} · {{ (visit()?.standard.minBp ?? 0) / 100 }}% to {{ (visit()?.standard.maxBp ?? 0) / 100 }}% · {{ visit()?.asOfUtc }}</p>
       <section data-harvest-area class="mt-4 text-sm">
         <h3 class="text-lg">Planned zones · {{ harvestArea(visit()?.areaHa.total) }}</h3>
-        <p>Ready {{ harvestArea(visit()?.areaHa.ready) }} · Hold {{ harvestArea(visit()?.areaHa.hold) }} · Unknown {{ harvestArea(visit()?.areaHa.unknown) }}</p>
+        <p>Ready {{ harvestArea(areas()?.ready) }} · Hold {{ harvestArea(areas()?.hold) }} · Unknown {{ harvestArea(areas()?.unknown) }}</p>
+        <p :if="repeat()?.requiresHarvestCheck" data-harvest-set-aside class="mt-2 text-amber-200">Verify harvest {{ harvestArea(repeat()?.reviewAreaHa.verifyHarvest) }} · These whole zones are excluded from the three totals above. Confirm how much was cut.</p>
         <p class="text-neutral-400">Rounded areas include only the mapped rectangles. Samples represent individual sites.</p>
       </section>
       <div :if="checks()" data-harvest-checks class="mt-6 py-5 text-sm border-neutral-700 border-y">
@@ -132,10 +135,12 @@ async function openFiles(event: Event) {
             </svg>
             <p data-harvest-size class="mt-2 font-mono text-xs">{{ visit()?.crs }} · {{ map()?.widthM }} m × {{ map()?.heightM }} m</p>
             <p class="mt-3 text-neutral-300 text-sm">Red marks disagreement. Grey means unknown. Amber means unconfirmed. Green and blue show agreement on ready and hold respectively.</p>
+            <p :if="repeat()?.requiresHarvestCheck" class="mt-2 text-sm">Purple marks a recorded harvest requiring verification.</p>
             <p class="mt-2 text-neutral-400 text-sm">Only selected samples are shown. Markers can overlap. Use the zone list for small plots.</p>
           </div>
           <div class="min-w-0 text-sm" data-harvest-detail aria-live="polite">
             <h4 class="font-semibold text-lg">{{ map()?.focus.id }} · {{ map()?.focus.status }}</h4>
+            <p :if="map()?.focus.verifyRecordedUtc" data-prior-cut class="mt-2 text-amber-200">Harvest recorded {{ map()?.focus.verifyRecordedUtc }}. Confirm the standing crop and boundary before using these samples. Moisture comparison · {{ map()?.focus.assessment }}</p>
             <p class="mt-2 font-mono text-neutral-300 text-xs">{{ map()?.area }} · {{ map()?.bounds }} (m)</p>
             <p class="mt-4">Moisture {{ map()?.moisture }} · Range {{ map()?.range }}</p>
             <p class="mt-1">Original decision {{ map()?.decision }} · {{ map()?.reviewed ?? 'No review' }}</p>
@@ -155,6 +160,7 @@ async function openFiles(event: Event) {
       <p class="mt-2 text-neutral-400 text-sm">Sample uncertainty is in percentage points (pp).</p>
       <ol class="mt-3 divide-neutral-800 divide-y">
         <li :for="row in rows()" data-harvest-zone class="py-5 text-sm">
+          <p :if="row.verifyRecordedUtc" class="text-amber-200">Verify harvest recorded {{ row.verifyRecordedUtc }}</p>
           <h4 class="flex flex-wrap gap-3 justify-between font-semibold text-lg">{{ row.zone }} <span class="font-mono text-sm">Original {{ row.decision }} · {{ row.comparison }}</span></h4>
           <p class="mt-1 text-amber-200">{{ row.reasons }}</p>
           <p class="mt-2">{{ row.reviewed }} · Independent check {{ row.check }} · Action {{ row.outcome }}</p>
