@@ -432,7 +432,10 @@ test('series rejects excessive counts and occupied paths before triggering and l
     expect(closes).toBe(4)
 
     function instrument(masks: string[]) {
-      return piSeriesMonitor('Raspberry Pi 5 Model B Rev 1.0', () => piReading('throttled=0x' + masks.shift(), "temp=51.0'C", 'EXT5V_V volt(24)=5.02V'), () => performance.now())
+      return piSeriesMonitor('Raspberry Pi 5 Model B Rev 1.0', () => ({
+        ...piReading('throttled=0x' + masks.shift(), "temp=51.0'C", 'EXT5V_V volt(24)=5.02V'),
+        memory: { totalKiB: 900000, availableKiB: 200000 + masks.length, swapTotalKiB: 0, swapFreeKiB: 0, cmaTotalKiB: null, cmaFreeKiB: null },
+      }), () => performance.now())
     }
     for (const mask of ['1', '80000000', 'bad-status']) {
       const before = triggers
@@ -463,7 +466,19 @@ test('series rejects excessive counts and occupied paths before triggering and l
     expect((await compareBenchSeries(shorter, directory, completed.manifestSha256)).concerns).toContain('long-exposure')
     await expect(compareBenchSeries(campaign, directory, '0'.repeat(64))).rejects.toThrow()
     const index = JSON.parse(await readFile(completed.manifest, 'utf8'))
-    for (const changed of [{ ...index, maxCycleMs: 0 }, { ...index, frames: index.frames.toReversed() },
+    expect(bench.memorySummary).toEqual({ lowestAvailableKiB: 200000, lowestAvailableIndex: 2, highestSwapUsedKiB: 0, lowestCmaFreeKiB: null })
+    const legacy = structuredClone(index)
+    legacy.piHealth.kind = 'pi5-series-snapshots-v1'
+    delete legacy.piHealth.memorySummary
+    for (const sample of legacy.piHealth.samples) delete sample.memory
+    const oldText = JSON.stringify(legacy)
+    await writeFile(completed.manifest, oldText)
+    expect((await compareBenchSeries(campaign, directory, pestHash(oldText))).memorySummary).toBeNull()
+    const impossible = structuredClone(index)
+    impossible.piHealth.samples[0].memory.availableKiB = 900001
+    for (const changed of [impossible, { ...index, piHealth: { ...index.piHealth, memorySummary: null } },
+      { ...index, piHealth: { ...index.piHealth, samples: legacy.piHealth.samples } },
+      { ...index, maxCycleMs: 0 }, { ...index, frames: index.frames.toReversed() },
       { ...index, piHealth: { ...index.piHealth, reviewRequired: false } },
       { ...index, frames: [index.frames[0], { ...index.frames[1], gapMs: 0 }] }]) {
       const text = JSON.stringify(changed) + '\n'

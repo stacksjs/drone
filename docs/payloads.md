@@ -156,8 +156,14 @@ checkpoint follows the matching synced frame while the camera is still
 open. The cycle and exposure gap budgets include the extra work between
 triggers. Use this measured configuration when comparing timing with the
 survey plan. The indexed `piHealth` section records elapsed times, firmware
-flags, observed supply voltage and SoC temperature. Preserve the index
-and the command output together.
+flags, observed supply voltage, SoC temperature and
+[system memory](farm-companion.md#record-raspberry-pi-5-health-during-the-farm-bench).
+Preserve the index and the command output together. For
+`pi5-series-snapshots-v2`, `mapping:plan` recomputes `bench.memorySummary`
+and checks it against the index. The minimum available memory index is
+the camera checkpoint number. Older v1 series and uninstrumented captures
+return null for the summary. Memory readings do not determine exit status
+unless the measurement itself fails.
 
 * Exit 0 means all requested frames completed with clear snapshots.
 * Exit 2 with a complete index means historical warnings require review.

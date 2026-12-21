@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { int } from '../agriculture/patrol-input'
 import { piBoard, piMeasurements, piSeriesMonitor } from '../agriculture/pi-health'
+import { memoryReading } from '../agriculture/pi-memory'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import type { PayloadCaptureResult } from '../payloads/capture'
@@ -87,14 +88,16 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
   requireMatch(index.frameTotal === frameTotal && index.maxCycleMs === maxCycleMs && index.maxExposureGapMs === maxExposureGapMs)
   const health = index.piHealth
   if (health !== undefined) {
-    requireMatch(health.kind === 'pi5-series-snapshots-v1' && Array.isArray(health.samples) && health.samples.length === count + 1)
+    const withMemory = health.kind === 'pi5-series-snapshots-v2'
+    requireMatch((withMemory || health.kind === 'pi5-series-snapshots-v1') && Array.isArray(health.samples) && health.samples.length === count + 1)
     requireMatch(typeof health.kernel === 'string' && !!health.kernel)
     let elapsed = 0, cursor = 0
     const monitor = piSeriesMonitor(piBoard(health.model), () => {
       const sample = health.samples[cursor++]
       requireMatch(Number.isFinite(sample.elapsedMs))
       elapsed = sample.elapsedMs
-      return piMeasurements(sample.mask, sample.socCelsius, sample.externalVolts)
+      const firmware = piMeasurements(sample.mask, sample.socCelsius, sample.externalVolts)
+      return withMemory ? { ...firmware, memory: memoryReading(sample.memory) } : firmware
     }, () => elapsed)
     for (let i = 0; i <= count; i++) monitor.sample(i)
     requireMatch(isDeepStrictEqual(health, { ...monitor.finish(count), kernel: health.kernel }))
@@ -108,7 +111,7 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
   if (maxExposureUs > campaign.config.exposureTimeUs) concerns.push('long-exposure')
   if (!health) concerns.push('missing-pi-health')
   else if (health.reviewRequired) concerns.push('firmware-warning')
-  return { manifestSha256: digest, calibrationSha256, count, requiredFrames, maxCycleMs, maxRequestIntervalMs, maxExposureGapMs,
+  return { manifestSha256: digest, memorySummary: health?.memorySummary ?? null, calibrationSha256, count, requiredFrames, maxCycleMs, maxRequestIntervalMs, maxExposureGapMs,
     shortestIntervalMs, intervalMarginMs: shortestIntervalMs - observedMs, maxExposureUs, maxFirstRowDelayMs,
     firstRowTravelAtPlannedSpeedM: maxFirstRowDelayMs * campaign.config.speedMps / 1000, concerns,
     hardwareIdentityVerified: false, physicalTimingVerified: false, surveyCalibrationVerified: false }

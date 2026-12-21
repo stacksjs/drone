@@ -1161,13 +1161,31 @@ run_dir=$(mktemp -d "$HOME/pi-health.XXXXXXXX")
 ./drone farming:bench examples "$run_dir/trial" --pi-health
 ```
 
-The private receipt adds `piHealth` (`pi5-bench-snapshots-v3`) with board
+The private receipt adds `piHealth` (`pi5-bench-snapshots-v4`) with board
 model, kernel release, boot power declarations and
 three sequential snapshots. They bracket the workload and include one
 after image registration. Each records elapsed milliseconds, SoC temperature
 in Celsius, the external 5 V rail reading in volts and the firmware warning
 mask. Use [Raspberry Pi's diagnostics](https://www.raspberrypi.com/documentation/computers/os.html#vcgencmd)
 to interpret the mask. The synthetic farm inputs remain synthetic.
+
+Each snapshot also reads [Linux /proc/meminfo](https://docs.kernel.org/filesystems/proc.html#meminfo).
+Check `piHealth.memorySummary` alongside the raw `samples[].memory` values
+in KiB. `lowestAvailableIndex` identifies the first sample with
+`lowestAvailableKiB` (0 before, 1 mapped, 2 after). Available memory is a
+system-wide estimate. Record the installed board size separately because
+`totalKiB` measures usable RAM. `highestSwapUsedKiB` includes existing swap
+usage and cannot tell you how much data moved during the run.
+`lowestCmaFreeKiB` tracks free pages in the contiguous memory allocator
+when reported, otherwise it is null. Do not add these pages to available
+memory or assume a camera buffer of that size can be allocated.
+
+For a board comparison, keep the OS, swap settings, camera, serial receiver
+and workload identical. Retain the matching camera series and compare
+frame gaps and missed deadlines. These snapshots can miss peaks between
+checkpoints. A clear firmware result alone cannot qualify a cheaper board.
+Missing required counters, partial CMA data or changing memory pool totals
+invalidate the measurement.
 
 Read `piHealth.bootPower` separately from the three measurements. The
 [Pi firmware](https://www.raspberrypi.com/documentation/computers/configuration.html)

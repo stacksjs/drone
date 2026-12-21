@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { release } from 'node:os'
+import type { PiMemory } from './pi-memory'
+import { memorySummary, piMemory } from './pi-memory'
 
 const flags = ['under-voltage', 'arm-frequency-capped', 'throttled', 'soft-temperature-limit']
 const phases = ['before', 'mapped', 'after'] as const
@@ -44,7 +46,7 @@ function readFirmware(...args: string[]) {
 function observe() {
   const temperature = readFirmware('measure_temp')
   const supply = readFirmware('pmic_read_adc', 'EXT5V_V')
-  return piReading(readFirmware('get_throttled'), temperature, supply)
+  return { ...piReading(readFirmware('get_throttled'), temperature, supply), memory: piMemory(readFileSync('/proc/meminfo', 'utf8')) }
 }
 
 export function piSnapshots(read: typeof observe, now: () => number) {
@@ -61,7 +63,7 @@ export function piSnapshots(read: typeof observe, now: () => number) {
     finish() {
       if (samples.length !== phases.length) invalid()
       return {
-        samples, reviewRequired: samples.some(s => s.mask !== 0),
+        samples, memorySummary: memorySummary(samples), reviewRequired: samples.some(s => s.mask !== 0),
         lowestObservedVolts: Math.min(...samples.map(s => s.externalVolts)),
         highestObservedCelsius: Math.max(...samples.map(s => s.socCelsius)),
       }
@@ -137,7 +139,7 @@ export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBoo
         || bootPower.usbPd?.advertised5VMa !== 5000
         || bootPower.highUsbLimit !== true || bootPower.usbBootOverCurrent !== false
         || (bootPower.resetMask !== 0 && bootPower.resetMask !== 8)
-      return { kind: 'pi5-bench-snapshots-v3', model, kernel: release(), bootPower, ...summary, reviewRequired }
+      return { kind: 'pi5-bench-snapshots-v4', model, kernel: release(), bootPower, ...summary, reviewRequired }
     },
   }
 }
@@ -154,9 +156,12 @@ export function startPiHealth() {
   return piBenchMonitor(model, bootPower, observe, () => performance.now())
 }
 
-export function piSeriesMonitor(model: string, read: typeof observe, now: () => number) {
+// Only replay of v1 manifests can omit memory.
+type SeriesReading = ReturnType<typeof piMeasurements> & { memory?: PiMemory }
+
+export function piSeriesMonitor(model: string, read: () => SeriesReading, now: () => number) {
   const start = now()
-  const samples: Array<ReturnType<typeof observe> & { sequence: number, elapsedMs: number }> = []
+  const samples: Array<SeriesReading & { sequence: number, elapsedMs: number }> = []
   let stopped = false
   function sample(sequence: number) {
     if (stopped || sequence !== samples.length) invalid()
@@ -176,7 +181,10 @@ export function piSeriesMonitor(model: string, read: typeof observe, now: () => 
       if (stopped || count < 2 || samples.length !== count + 1) invalid()
       stopped = true
       return {
-        kind: 'pi5-series-snapshots-v1', model, kernel: release(), samples,
+        ...(samples.some(s => s.memory !== undefined)
+          ? { kind: 'pi5-series-snapshots-v2', memorySummary: memorySummary(samples) }
+          : { kind: 'pi5-series-snapshots-v1' }),
+        model, kernel: release(), samples,
         reviewRequired: samples.some(s => s.mask !== 0),
         lowestObservedVolts: Math.min(...samples.map(s => s.externalVolts)),
         highestObservedCelsius: Math.max(...samples.map(s => s.socCelsius)),

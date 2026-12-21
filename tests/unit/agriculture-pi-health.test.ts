@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'bun:test'
 import { piBenchMonitor, piBoard, piBootPower, piReading, piSnapshots } from '../../resources/functions/drone/agriculture/pi-health'
+import { memorySummary, piMemory } from '../../resources/functions/drone/agriculture/pi-memory'
 
+const info = 'MemTotal:   900000 kB\nMemAvailable:  500000 kB\nHugePages_Total: 0\nSwapTotal: 2048 kB\nSwapFree: 2048 kB\n'
+const memory = piMemory(info)
 const temp = "temp=52.8'C\n"
 const rail = '     EXT5V_V volt(24)=5.10942000V\n'
 const reading = (mask: string) => piReading('throttled=0x' + mask + '\n', temp, rail)
@@ -24,7 +28,7 @@ test('separate active and historical Pi warnings and preserve unknown high bits'
   for (const mask of ['0', '1', '80000', '80000000']) {
     const sequence = [reading(mask), piReading('throttled=0x0', "temp=64.0'C", 'EXT5V_V volt(24)=4.98V'), reading('0')]
     let now = 0
-    const snapshots = piSnapshots(() => sequence.shift()!, () => now += 10)
+    const snapshots = piSnapshots(() => ({ ...sequence.shift()!, memory }), () => now += 10)
     expect(() => snapshots.sample('mapped')).toThrow()
     snapshots.sample('before')
     expect(() => snapshots.finish()).toThrow()
@@ -38,9 +42,9 @@ test('separate active and historical Pi warnings and preserve unknown high bits'
 
 test('a failed probe or regressing local clock cannot complete a report', () => {
   let time = 0
-  const clock = piSnapshots(() => reading('0'), () => time--)
+  const clock = piSnapshots(() => ({ ...reading('0'), memory }), () => time--)
   expect(() => clock.sample('before')).toThrow()
-  const missing = piSnapshots(() => reading('broken'), () => 1)
+  const missing = piSnapshots(() => ({ ...reading('broken'), memory }), () => 1)
   expect(() => missing.sample('before')).toThrow()
   expect(() => missing.finish()).toThrow()
 })
@@ -59,14 +63,15 @@ function bench(overrides: Partial<Record<keyof typeof powerCells, string | null>
     const value = cells[key]
     return value === null ? null : Buffer.from(value, 'hex')
   })
-  const monitor = piBenchMonitor(piBoard('Raspberry Pi 5 Model B Rev 1.0'), boot, () => reading(mask), () => 0)
+  const monitor = piBenchMonitor(piBoard('Raspberry Pi 5 Model B Rev 1.0'), boot, () => ({ ...reading(mask), memory }), () => 0)
   monitor.mapped()
   return monitor.finish()
 }
 
 test('boot current and USB policy stay distinct even when all workload samples are clean', () => {
   expect(bench({})).toMatchObject({
-    kind: 'pi5-bench-snapshots-v3', reviewRequired: false,
+    kind: 'pi5-bench-snapshots-v4', reviewRequired: false,
+    memorySummary: { lowestAvailableKiB: 500000, lowestAvailableIndex: 0, highestSwapUsedKiB: 0, lowestCmaFreeKiB: null },
     bootPower: { reportedMaxMa: 5000, highUsbLimit: true, usbBootOverCurrent: false, resetMask: 0, resetReasons: [], unknownResetBits: 0 },
   })
   expect(bench({ max_current: '00000bb8' })).toMatchObject({
@@ -131,4 +136,22 @@ test('absent boot cells require review and malformed cells cannot produce a rece
   }
   expect(bench({ power_reset: null }).bootPower).toMatchObject({ resetMask: null, resetReasons: null, unknownResetBits: null })
   expect(() => piBootPower(() => { throw new Error('permission denied') })).toThrow('permission denied')
+})
+
+test('system memory observations keep the first minimum and separate CMA and swap', () => {
+  const first = piMemory(info + 'CmaTotal: 8192 kB\nCmaFree: 4096 kB\n')
+  const low = { ...first, availableKiB: 0, swapFreeKiB: 1024 }
+  expect(memorySummary([first, low, { ...low, cmaFreeKiB: 0 }].map(memory => ({ memory })))).toEqual({
+    lowestAvailableKiB: 0, lowestAvailableIndex: 1, highestSwapUsedKiB: 1024, lowestCmaFreeKiB: 0,
+  })
+  for (const other of [memory, { ...first, totalKiB: 999999 }, { ...first, swapTotalKiB: 4096 }])
+    expect(() => memorySummary([{ memory: first }, { memory: other }])).toThrow()
+  for (const bad of [info + info, info.replace('MemAvailable', 'MemFree'), info.replace('500000', '900001'),
+    info.replace('kB', 'MB'), info.replace('2048', '0'), info.replace('500000', '-1'),
+    info + 'CmaFree: 0 kB', info + 'CmaTotal: 0 kB', info + 'CmaTotal: 0 kB\nCmaFree: 1 kB'])
+    expect(() => piMemory(bad)).toThrow()
+})
+
+test.skipIf(process.platform !== 'linux')('read the running Linux kernel memory counters', () => {
+  expect(piMemory(readFileSync('/proc/meminfo', 'utf8')).totalKiB).toBeGreaterThan(0)
 })
