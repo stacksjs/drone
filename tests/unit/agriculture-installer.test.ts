@@ -56,6 +56,8 @@ test('the installed operator handbook uses only shipped inputs for offline check
     './drone telemetry:inspect-imu tests/fixtures/px4-imu.csv',
     './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500',
     './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499',
+    './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000',
+    './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 104999',
     split, 'sha256sum examples/herd/split-protocol.txt examples/herd/split.csv',
     freeze, freeze + ' --predictions-sha256 "$predictions" --labels examples/herd/labels.csv',
     './drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv',

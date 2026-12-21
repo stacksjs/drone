@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
-  'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv',
+  'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
   'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
 ]
@@ -45,6 +45,19 @@ export function checkOfflineExamples(installed: string) {
     assert.equal(time.sha256, hash(position))
     assert.equal(time.sampleToPublication.maxObservedUs, 2500)
     assert.equal(time.flaggedRows, expected === 0 ? 0 : 1)
+    assert.equal(time.positionHealthy, false)
+    assert.equal(time.physicalCommands, false)
+  }
+  const gps = 'tests/fixtures/px4-gps.csv'
+  for (const [limit, expected] of [['105000', 0], ['104999', 2]] as const) {
+    const time = check(expected, 'telemetry:inspect-position', position, '2500', '--gps', gps, '--gps-limit-us', limit)
+    assert.equal(time.sha256, hash(position))
+    assert.equal(time.gps.sha256, hash(gps))
+    assert.deepEqual(time.gps.updates.largest, { positionRow: 2, gpsRow: 1, differenceUs: 105000 })
+    assert.equal(time.gps.updates.overLimit, expected === 0 ? 0 : 1)
+    assert.equal(time.gps.needsReview, expected === 2)
+    assert.equal(time.gps.observationAgeVerified, false)
+    assert.equal(time.sourceAgeUpperBoundMs, null)
     assert.equal(time.positionHealthy, false)
     assert.equal(time.physicalCommands, false)
   }

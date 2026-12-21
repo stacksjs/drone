@@ -50,7 +50,7 @@ need no hardware, network, account or checkout. Keep the
 [partner sheet](partner-walkthrough.md) and the
 [supplier questions](x500-supplier-request.md) on this device.
 
-Run each line separately in the installation directory. Three examples
+Run each line separately in the installation directory. Four examples
 intentionally return status 2. Check the reported concern before continuing.
 
 ```sh
@@ -59,6 +59,8 @@ intentionally return status 2. Check the reported concern before continuing.
 ./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 104999
 ./drone farming:herd-split examples/herd/split.csv
 sha256sum examples/herd/split-protocol.txt examples/herd/split.csv
 ```
@@ -87,6 +89,10 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
 - The synthetic position example peaks at 2,500 microseconds. Lowering
   the limit by one flags the second row and exits 2. Both reports keep
   physical position health false.
+- With the GPS example, the largest difference is 105,000 microseconds
+  between GPS row 1 and local update 2. Lowering the GPS limit by one
+  exits 2. Both checks leave physical fix age unverified. For your own
+  logs, see [GPS timing](raspberry-pi.md#was-there-a-distinct-gps-sample-time-at-each-local-update).
 - The cattle comparison matches two boxes and counts one suggestion
   on an image with no labels. This is a synthetic scoring exercise.
 - The four-farm quote example gives $822.59 per season for split-aluminum.

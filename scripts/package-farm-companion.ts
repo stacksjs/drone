@@ -375,6 +375,9 @@ try {
   assert.equal(report.prescriptionCreated, false)
   assert.deepEqual(report.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
+  assert.deepEqual(report.sites[3].returnVisit, {
+    collectDepthsMm: [450], additionalDepthsMm: [], latestUpperBoundMs: 1796641989800,
+  })
   const repeatDirectory = join(root, 'harvest-repeat')
   const repeat = spawnSync('./drone', ['farming:harvest', 'examples/harvest/repeat/plan.csv', 'examples/harvest/repeat/samples.csv',
     '2026-09-03T11:00:00Z', '--review', 'examples/harvest/repeat/review.csv', '--previous', 'examples/harvest',
@@ -386,6 +389,9 @@ try {
   assert.equal(repeatHarvestManifestSha256, qualification.repeatHarvestManifestSha256)
   assert.equal(repeatHarvestManifestSha256, repeatReport.bundle.manifestSha256)
   assert.equal(repeatReport.repeat.harvestAuthorized, false)
+  assert.deepEqual(repeatReport.repeat.reviewAreaHa, { ready: 0.25, hold: 0, unknown: 0.5, verifyHarvest: 0.25 })
+  const plots = JSON.parse(readFileSync(join(repeatDirectory, 'zones.geojson'), 'utf8'))
+  assert.equal(plots.features.find((plot: { id: string }) => plot.id === 'plot-03').properties.reviewStatus, 'verify-harvest')
   for (const entry of JSON.parse(readFileSync(join(repeatDirectory, 'manifest.json'), 'utf8')).files)
     assert.equal(sha(join(repeatDirectory, entry.path)), entry.sha256)
   const result = install.stdout
