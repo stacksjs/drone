@@ -178,6 +178,7 @@ async function checkSharing() {
   await see('#metric', previous)
 }
 async function checkDiscussion() {
+  const original = await label('#chapter')
   await press('#debrief')
   await see('#topic', 'Mapping · 1 of 8')
   for (const [i, id] of ['option-b', 'option-a', 'option-b', 'option-b', 'option-b', 'option-a', 'unsure', 'option-a'].entries()) {
@@ -198,6 +199,26 @@ async function checkDiscussion() {
   assert((await label('main')).includes('Dry run · Unsure'))
   assert((await label('main')).includes('Pests · Discuss'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  const firstAnswers = await cdp.evaluate('document.querySelector("#save-discussion").href')
+  await press('#revisit')
+  await see('#revisit-topic', 'Revisit 1 of 3 · Pests')
+  await see('#chapter', 'Pests')
+  await see('#toggle', 'Pause')
+  await press('#toggle')
+  assert((await label('aside[aria-label="Replay discussion"]')).includes('Insects caused the loss'))
+  assert(await cdp.evaluate('!document.querySelector("#previous-topic") && document.documentElement.scrollWidth <= innerWidth'))
+  await press('#next-topic')
+  await see('#revisit-topic', 'Revisit 2 of 3 · Dry run')
+  await see('#chapter', 'Dry run')
+  await press('#next-topic')
+  await see('#revisit-topic', 'Revisit 3 of 3 · Costs')
+  await see('#chapter', 'Costs')
+  assert(await cdp.evaluate('!document.querySelector("#next-topic")'))
+  await press('#previous-topic')
+  await see('#chapter', 'Dry run')
+  await press('#return-discussion')
+  await see('#topics-left', '3 topics to revisit')
+  assert.equal(await cdp.evaluate('document.querySelector("#save-discussion").href'), firstAnswers)
   const scratch = mkdtempSync(join(tmpdir(), 'partner-demo-'))
   try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
@@ -219,6 +240,8 @@ async function checkDiscussion() {
   await see('#topic', 'Mapping · 1 of 8')
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')
+  await see('#chapter', original)
+  assert(await cdp.evaluate('!document.querySelector("#revisit-topic")'))
 }
 async function checkMapReplay() {
   await click(cdp, { selector: 'nav button', text: 'Mapping' })

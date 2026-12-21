@@ -13,8 +13,40 @@ const pendingChoice = state(-1)
 const answers = state<number[]>([])
 const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
+const topicIndex = state(-1)
+const topic = derived(() => report()?.revisit[topicIndex()])
+function saveTour() {
+  return { frame: player(), map: mapOpen(), profile: profileOpen(), walk: walking(), spread: spreading(), shared: sharing(), repeat: loop() }
+}
+const pausedTour = state<ReturnType<typeof saveTour> | null>(null)
+function revisitTopic(position: number) {
+  const item = report()?.revisit[position]
+  if (!item) return
+  if (!pausedTour()) pausedTour.set(saveTour())
+  mapOpen.set(false)
+  profileOpen.set(false)
+  walking.set(false)
+  spreading.set(false)
+  sharing.set(false)
+  loop.set(false)
+  topicIndex.set(position)
+  player.set(startDemo(item.index, false, true))
+  discussing.set(false)
+}
 function openDiscussion() {
-  player.set({ ...player(), playing: false })
+  const saved = pausedTour()
+  if (saved) {
+    mapOpen.set(saved.map)
+    profileOpen.set(saved.profile)
+    walking.set(saved.walk)
+    spreading.set(saved.spread)
+    sharing.set(saved.shared)
+    loop.set(saved.repeat)
+    player.set(saved.frame)
+    pausedTour.set(null)
+  }
+  else player.set({ ...player(), playing: false })
+  topicIndex.set(-1)
   discussing.set(true)
 }
 function resetDiscussion() {
@@ -79,6 +111,8 @@ function resetTrip() {
 }
 const spreading = state(false)
 function selectScene(index: number) {
+  topicIndex.set(-1)
+  pausedTour.set(null)
   mapOpen.set(false)
   profileOpen.set(false)
   walking.set(false)
@@ -129,6 +163,8 @@ function selectWorkload(hectares: number) {
   workload.set(hectares)
 }
 function restartTour() {
+  topicIndex.set(-1)
+  pausedTour.set(null)
   mapOpen.set(false)
   profileOpen.set(false)
   walking.set(false)
@@ -237,6 +273,17 @@ useInterval(() => {
     <nav aria-label="Choose a scenario" class="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 my-5">
       <button :for="item in chapters" type="button" :aria-pressed="player().index === item.index" @click="selectScene(item.index)" class="px-2 py-3 font-medium text-sm aria-pressed:text-white hover:text-emerald-950 bg-white aria-pressed:bg-emerald-900 hover:bg-stone-200 rounded-lg">{{ item.tab }}</button>
     </nav>
+    <aside :if="topic()" class="mb-4 p-4 bg-white rounded-xl" aria-label="Replay discussion">
+      <h2 id="revisit-topic" aria-live="polite" class="font-bold text-emerald-900">Revisit {{ topicIndex() + 1 }} of {{ report()?.revisit.length }} · {{ topic()?.scene }}</h2>
+      <p class="mt-1 font-semibold">{{ topic()?.question }}</p>
+      <p class="mt-1 text-sm">First answer · {{ topic()?.answer }}</p>
+      <p class="mt-1">{{ topic()?.explanation }}</p>
+      <div class="flex flex-wrap gap-3 mt-2 font-semibold text-sm">
+        <a :if="topicIndex() > 0" href="#farm-start" id="previous-topic" @click="revisitTopic(topicIndex() - 1)" class="py-3 underline">Previous topic</a>
+        <a :if="report()?.revisit[topicIndex() + 1]" href="#farm-start" id="next-topic" @click="revisitTopic(topicIndex() + 1)" class="px-4 py-3 text-white bg-emerald-900 rounded-lg">Next topic</a>
+        <a href="#farm-start" id="return-discussion" @click="openDiscussion()" class="py-3 underline">Back to answers</a>
+      </div>
+    </aside>
     <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
       <button id="toggle" type="button" @click="toggle()" class="px-5 py-3 bg-lime-300 hover:bg-lime-400 rounded-lg">{{ player().playing ? 'Pause' : player().tick === duration ? 'Replay' : player().tick ? 'Resume' : player().tour ? 'Play tour' : 'Play scene' }}</button>
       <button id="tour" type="button" @click="restartTour()" class="px-3 py-3 hover:bg-white border border-stone-300 rounded-lg">Restart tour</button>
@@ -437,6 +484,7 @@ useInterval(() => {
     <div :if="report()">
       <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
       <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
+      <a :if="report()?.revisit.length" id="revisit" href="#farm-start" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay topics to revisit</a>
       <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-block px-4 py-3 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
       <article :for="row in report()?.rows ?? []" class="mt-4 p-5 bg-white rounded-xl">
         <h3 class="font-bold text-lg">{{ row.scene }} · {{ row.result }}</h3>

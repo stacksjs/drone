@@ -19,9 +19,10 @@ export function partnerReview(choices: readonly number[]) {
     const result = choice === 2 ? 'Unsure' : choice === p.key ? 'Matches example' : 'Discuss'
     return { scene: p.scene, question: p.ask, answer, result, explanation: (p.key ? p.b : p.a) + '. ' + p.why }
   })
-  const count = rows.filter(row => row.result !== 'Matches example').length
+  const revisit = rows.flatMap((row, index) => row.result === 'Matches example' ? [] : [{ ...row, index }])
+  const count = revisit.length
   return {
-    rows,
+    rows, revisit,
     summary: count === 1 ? '1 topic to revisit' : count + ' topics to revisit',
     download: 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({ format: 'partner-debrief-v1', evidence: 'synthetic tour discussion only', rows }, null, 2)),
   }

@@ -163,6 +163,9 @@ test('partner debrief separates uncertain answers from mistakes and keeps local 
   expect(partnerReview([1, 0, 1, 0, 1, 0, 0, 1])?.summary).toBe('0 topics to revisit')
   const report = partnerReview([1, 0, 1, 1, 1, 0, 2, 0])!
   expect(report.summary).toBe('3 topics to revisit')
+  expect(report.revisit.map(item => item.index)).toEqual([3, 6, 7])
+  expect(partnerReview(prompts.map(p => p.key))?.revisit).toEqual([])
+  expect(chapters.map(c => c.tab)).toEqual(partnerReview(prompts.map(() => 2))!.revisit.map(item => item.scene))
   const exported = JSON.parse(decodeURIComponent(report.download.split(',')[1]!))
   expect(Object.keys(exported)).toEqual(['format', 'evidence', 'rows'])
   expect(exported.rows[3]).toMatchObject({ scene: 'Pests', answer: 'Insects caused the loss', result: 'Discuss' })

@@ -89,7 +89,16 @@ Record unaided answers first. Then open **Partner debrief** below the
 scene to pause playback. Choose an answer or **Unsure** and confirm it
 for each scene. **Back to tour** keeps progress in the same tab.
 After eight questions, compare the answers with the examples and discuss
-any differences. A matching answer can be a guess. With permission,
+any differences. A matching answer can be a guess.
+
+If any answers are marked **Discuss** or **Unsure**, choose **Replay topics
+to revisit**. Each scene plays on its own with the first answer and
+explanation visible. Use **Pause**, **Previous topic** or **Next topic**
+to set the pace. **Back to answers** returns to the original responses
+and restores the paused tour. Choosing another scene or restarting the
+tour leaves the replay sequence. Replays do not change saved answers.
+
+With permission,
 save the JSON locally outside the checkout. It contains the questions,
 choices made and explanations. It omits prices, names and field data.
 Clear answers before handing the device to anyone else. Reloading also

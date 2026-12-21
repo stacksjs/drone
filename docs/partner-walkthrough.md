@@ -212,4 +212,10 @@ Follow-up _________________________________________________________
 
 Control or wording to improve _______________________________________
 
-Help given and result on retry ______________________________________
+After recording first answers, use **Replay topics to revisit** in the
+debrief when available. Ask the partner to explain the decision again in
+their own words. Keep this assisted answer separate from the first answer.
+
+Scene replayed and help given _______________________________________
+
+What changed on retry _______________________________________________
