@@ -49,7 +49,8 @@ from the basic bench subtotal and the existing aircraft estimate.
 ## Recommended base: Holybro X500 v2 development kit
 
 Shortlist the **Pixhawk 6C + M10 GPS** bundle. Hold the aircraft purchase until
-the supplier identifies the installed parts and [resolves the power question](#verify-the-x500-power-path).
+the supplier [confirms both motion sensors](#confirm-both-pixhawk-6c-motion-sensors)
+and [resolves the power question](#verify-the-x500-power-path).
 If the direct kit is sold out, [compare the available X500 parts](#assemble-one-x500-from-available-parts)
 before paying a dealer premium.
 The [manufacturer listing](https://holybro.com/products/px4-development-kit-x500-v2) showed **$609**
@@ -509,6 +510,52 @@ lists $159 per day with a three-day minimum ($477), a refundable deposit and add
 The Mavic 3M bands are optical. The irrigation trial's radiometric temperature has a separate
 sensor and ground-reference requirement. See [grower trial acceptance](open-farming.md#first-grower-trials)
 before pricing a fleet for all tasks.
+
+## Confirm both Pixhawk 6C motion sensors
+
+Ask for **ICM-42688-P plus BMI088** on the full-size 6C in the first X500.
+[Holybro lists two sensor pairs](https://docs.holybro.com/autopilot/pixhawk-6c/technical-specification).
+Its [firmware support page](https://docs.holybro.com/autopilot/pixhawk-6c/supported-firmware)
+covers the board family. A model name, board ID 56 or a USB heartbeat alone
+cannot establish which pair is fitted or whether both are healthy.
+
+> Please confirm the hardware revision and both accelerometer/gyro part
+> numbers on the unit you would ship, including any bundled controller.
+> Can you guarantee that combination without substitution? Please supply
+> the firmware target and release, a disarmed diagnostic showing both
+> sensors detected and healthy, and return terms if the revision differs.
+> Please omit serial numbers and location data.
+
+Record the response in [#125](https://github.com/stacksjs/drone/issues/125).
+Apply this to each new lot before buying fleet quantities. Keep the revised
+Mini A and the separate Pico breakout checks independent.
+
+### Firmware evidence for the full-size 6C
+
+Checked December 21, 2026 UTC. These are build checks only.
+
+| Firmware | ICM-42688-P and BMI088 | DSK320X and BMI423 |
+| --- | --- | --- |
+| [PX4 v1.18.0](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/init/rc.board_sensors#L7-L22) | Startup selects the Bosch part by hardware type and probes ICM42688P. | The [ST driver recognizes LSM6DSK320X](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/imu/st/lsm6dsv/LSM6DSV.cpp#L183-L188). No BMI423 startup selection found. |
+| [ArduCopter 4.7.3 Pixhawk6C](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_HAL_ChibiOS/hwdef/Pixhawk6C/hwdef.dat#L230-L244) | The target selects BMI088 and Invensensev3. Its [driver accepts ICM42688-P](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_InertialSensor/AP_InertialSensor_Invensensev3.cpp#L1005-L1016). | No BMI423 probe in the target. The [ST identity check](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_InertialSensor/AP_InertialSensor_LSM6DSV.cpp#L370-L382) accepts only LSM6DSV16X. |
+
+The [DSK320X backport](https://github.com/ArduPilot/ardupilot/pull/34484)
+postdates the [source revision packaged for 4.7.3](https://firmware.ardupilot.org/Copter/stable-4.7.3/Pixhawk6C/git-version.txt).
+A newer driver on a development branch does not establish support in a shipped
+image. Keep a substituted sensor pair on hold pending evidence for both parts.
+
+For reproducibility, the published [Pixhawk6C files](https://firmware.ardupilot.org/Copter/stable-4.7.3/Pixhawk6C/)
+gave the following SHA-256 values. The APJ reports board 56 and revision
+`d9c5097c`. Its decoded image matched the ELF's allocated file-backed
+sections placed at their load addresses relative to `0x08020000`
+(1,591,088 bytes plus 12 bytes of `0xff` alignment fill). The ELF contains
+probe symbols for Invensensev3, LSM6DSV, BMI055 and BMI088.
+
+| File | SHA-256 |
+| --- | --- |
+| arducopter.apj | `25015ca2a2e21205adf768da3525ab5a00b3b7ad7b2c576d648482b8eb7f1c6e` |
+| arducopter.elf | `ca54a1887e6729581e888d6b2cc7ff3786d3ab933f7a18ccc5ccdfe1b1b0f1a4` |
+| Decoded APJ image | `79032d8075f071703e4abde7d678fdb182a778a9ee6de46740e96f2c50b3e428` |
 
 ## Verify the X500 power path
 
