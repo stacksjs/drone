@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
 import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
-import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
+import { blindDraw, fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
 import { compareScouting } from '../../resources/functions/drone/agriculture/scouting'
 import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture/field-plot'
 
@@ -135,7 +135,7 @@ test('weed and damage observations remain independent of the pest check through 
   expect(() => compareScouting(fence.survey, bad)).toThrow()
 })
 
-import { cropShortcuts, pestCountRows, pixelReuseBySite, reviewGround, surveyFollowUp } from '../../resources/functions/drone/agriculture/ground-review'
+import { cropShortcuts, pestCountRows, pixelReuseBySite, reviewDraw, reviewGround, surveyFollowUp } from '../../resources/functions/drone/agriculture/ground-review'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('operator comparison binds both location and survey bytes and matches native totals', async () => {
@@ -148,6 +148,14 @@ test('operator comparison binds both location and survey bytes and matches nativ
       new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')]
     const report = await reviewGround(selected.toReversed(), digest)
     expect(compareScouting(survey, checks)).toMatchObject(report.totals)
+    expect(reviewDraw(report, '42', String(report.sites.length))?.totals).toEqual(report.totals)
+    expect(reviewDraw(report, '42', '0')).toBeNull()
+    const subset = reviewDraw(report, '42', '2')!
+    expect(subset.samples).toEqual(crop ? ['cell-63', 'cell-78'] : ['span-01', 'span-03'])
+    expect(subset.extra).toBe(crop ? 2 : 0)
+    expect(subset.totals.unchecked).toBe(crop ? 2 : 0)
+    expect(subset.totals.misses).toBe(0)
+    expect(subset.totals.falseAlarms).toBe(0)
     const pendingGroups = surveyFollowUp(report, '')
     expect(pendingGroups.reduce((total, group) => total + group.pending, 0)).toBe(report.totals.unchecked)
     for (const group of pendingGroups) {
@@ -387,3 +395,21 @@ test('counts under stale imagery remain visible without creating a scored site o
   expect(pestCountRows(report)[2]!.detail).toBe('1 pest on 99999 plants · 0.00001 per plant')
   expect(compareScouting(survey, checks)).toMatchObject({ counts: report.counts })
 }, 30000)
+
+test('blind draw keeps fixed membership across reordered maps, saved answers and inconclusive visits', () => {
+  const sites = Array.from({ length: 96 }, (_, i) => ({ sample: 'cell-' + i, finding: 'unchecked' as const }))
+  const ids = (list: typeof sites, seed: string, size: string) =>
+    blindDraw(list, seed, size)?.map(i => list[i]!.sample)
+  const all = ids(sites, '42', '96')!
+  expect(all.slice(0, 5)).toEqual(['cell-63', 'cell-78', 'cell-23', 'cell-87', 'cell-72'])
+  expect(new Set(all).size).toBe(96)
+  expect(ids([...sites].reverse(), '42', '5')).toEqual(all.slice(0, 5))
+  expect(ids(sites, '43', '5')).not.toEqual(all.slice(0, 5))
+  const resumed = sites.map(s => ({ ...s, finding: s.sample === all[0] ? 'present' as const : s.finding }))
+  expect(blindDraw(resumed, '42', '5')).toEqual(blindDraw(sites, '42', '5'))
+  for (const invalid of ['', '0', '-1', '01', '1.2', '1e2', '4294967296', ' 1']) {
+    expect(blindDraw(sites, invalid, '1')).toBeNull()
+    expect(blindDraw(sites, '1', invalid)).toBeNull()
+  }
+  expect(blindDraw(sites, '1', '97')).toBeNull()
+})

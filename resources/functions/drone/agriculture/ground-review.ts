@@ -1,6 +1,6 @@
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
-import { fenceProgress, groundWalk } from './ground-client'
+import { blindDraw, fenceProgress, groundWalk } from './ground-client'
 import { countPests, countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
 
@@ -163,4 +163,15 @@ export function cropShortcuts(review: GroundReview | null, selected: string) {
   groups.push(group('unchecked', 'Pest unchecked', site => site.finding === 'unchecked'),
     group('unknown', 'Survey unknown', site => site.prediction === 'unknown'))
   return groups
+}
+
+export function reviewDraw(report: GroundReview | null, seed: string, size: string) {
+  if (!report) return null
+  const order = blindDraw(report.sites, seed, size)
+  if (!order) return null
+  const sites = order.map(i => report.sites[i]!)
+  const totals = countScouting(new Map(sites.map(s => [s.sample, s.prediction])),
+    new Map(sites.map(s => [s.sample, s.finding])))
+  const extra = report.totals.samples - report.totals.unchecked - (totals.samples - totals.unchecked)
+  return { totals, extra, samples: sites.map(s => s.sample), pending: sites.find(s => s.finding === 'unchecked')?.sample }
 }

@@ -1949,6 +1949,41 @@ local files while disconnected. A reload needs the frontend again.
    option described below. The returned CSV retains all unvisited rows.
    A pest observation does not prove what caused canopy loss.
 
+### Draw sites for a shorter blind walk
+
+Before anyone sees predictions or findings, freeze the sample IDs and
+record the visit, a walk number from 1 to 4294967295, and the number of
+sites you have time to check. Choose the walk number independently of the
+survey and keep the same plan throughout. The checks CSV contains all sites
+and answers. It does not store these two numbers or authenticate the draw.
+
+Open **Draw sites for a shorter walk** in Ground checks. Enter the agreed
+numbers. Check the selected site's rank before starting. **Next drawn site**
+cycles through unchecked members from the current selection. Leave an
+unsafe or inconclusive site unchecked. It stays in the draw. The ordinary
+map, search and **Next unchecked site** still cover the entire roster.
+Download the CSV and reenter both numbers when resuming with the same map.
+
+After the scout returns, load the original review files and returned CSV
+in **Compare ground checks**. Under **Review a shorter walk**, enter the same
+numbers. Inspect the pending locations and answers outside the draw. A group
+with no answers stays unassessed. Unknown imagery is separate even if an
+observer finds damage. The main totals and `farming:compare` still cover the
+whole worksheet.
+
+For a synthetic rehearsal, use the `farming:practice` pest files with walk
+number 42 and two sites. Mark cell-63 present and cell-78 absent. Both
+were clear, so the operator should see one miss and unassessed false alarms.
+Keep this answer key away from blind participants.
+
+Draw v1 sorts unique ASCII sample IDs and runs a partial Fisher-Yates
+shuffle using Mulberry32 with rejection sampling. The same IDs and number
+produce the same order across files and devices. Reusing a number on the
+same roster repeats locations. The draw ignores coordinates, predictions,
+the survey digest and previous answers. Small draws can miss an entire
+group or area. Agree separately on geographic coverage and retain skipped
+sites when discussing limitations with the grower.
+
 ### Check the location of measured rail gaps
 
 A scout and camera can both flag a span and disagree on the location.
