@@ -1,3 +1,4 @@
+import { checkSurvey, generateSurvey, height, surveyFiles, width } from './farm-memory-survey'
 import { replayFiles } from './check-index-replay'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -26,6 +27,7 @@ function run(tool: string, ...args: string[]) {
   return child.stdout.trim()
 }
 
+const memoryMiB = 1024
 const init = `#!/bin/sh
 set -eu
 test "$$" = 1
@@ -36,6 +38,9 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 trap 'echo b > /proc/sysrq-trigger' EXIT
 test "$(getconf PAGESIZE)" = 16384
+grep "^MemTotal:" /proc/meminfo
+grep -Eq "^SwapTotal: +0 kB$" /proc/meminfo
+mount -t tmpfs -o size=256m tmpfs /home
 mkdir -m 700 "$HOME"
 chown 1000:1000 "$HOME"
 setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs /bin/sh -ec '
@@ -100,6 +105,16 @@ test "$result" = 1
 test ! -s "$HOME/board.out"
 test ! -e "$HOME/board"
 grep -q "Pi bench failed" "$HOME/board.err"
+work="$HOME/full-resolution"
+mkdir "$work"
+./drone mapping:register /transfer/route.json /transfer/campaign.json "$work/maps"
+set -- $(sha256sum "$work/maps/manifest.json")
+test "$1" = "${surveyFiles['maps/manifest.json']}"
+./drone farming:scout "$work/maps" "$1" 1796172801000 "$work/scout"
+cd "$work"
+cat scout/report.json
+sha256sum ${Object.keys(surveyFiles).join(' ')}
+grep -qx "oom_kill 0" /proc/vmstat
 '
 echo PI-PAGES-COMPLETE
 `
@@ -116,6 +131,9 @@ try {
     copyFileSync(resolve(directory, label + ext), target)
     chmodSync(target, 0o644)
   }
+  const pngBytes = generateSurvey(transfer, resolve('examples'))
+  for (const file of ['route.json', 'campaign.json', 'frame-0.png', 'frame-1.png', 'frame-2.png'])
+    chmodSync(join(transfer, file), 0o644)
   const installer = readFileSync(join(transfer, label + '.sh'))
   assert.equal(digest(installer), installerSha256, 'Installer digest mismatch')
   const archiveSha256 = digest(readFileSync(join(transfer, label + '.tar.gz')))
@@ -130,25 +148,36 @@ try {
   try { run('docker', 'export', '-o', 'root.tar', container) }
   finally { run('docker', 'rm', container) }
   run('bsdtar', '--format=newc', '--uid', '0', '--gid', '0', '-cf', 'root.cpio', '@root.tar', 'init', 'transfer')
+  // Release the builder’s image and archive buffers before allocating guest RAM.
+  Bun.gc(true)
   const native = process.arch === 'arm64' && process.platform === 'darwin'
   const log = run('qemu-system-aarch64', '-machine', native ? 'virt,accel=hvf' : 'virt,accel=tcg',
-    '-cpu', native ? 'host' : 'max', '-m', '2048', '-smp', '2', '-display', 'none', '-monitor', 'none',
+    '-cpu', native ? 'host' : 'max', '-m', String(memoryMiB), '-smp', '2', '-display', 'none', '-monitor', 'none',
     '-serial', 'stdio', '-nic', 'none', '-no-reboot', '-kernel', 'Image', '-initrd', 'root.cpio',
     '-append', 'console=ttyAMA0 quiet panic=1')
   const lines = log.split(/\r?\n/)
   assert(lines.includes('PI-PAGES-COMPLETE'), log.slice(-1500))
   const platform = lines.find(line => line.startsWith('PI-PAGES '))
   assert.match(platform ?? '', /^PI-PAGES \S+ aarch64 16384 1000$/)
+  const totalKiB = Number(lines.find(line => line.startsWith('MemTotal:'))?.trim().split(/\s+/)[1])
+  assert(Number.isSafeInteger(totalKiB) && totalKiB > 0 && totalKiB <= memoryMiB * 1024)
   const hashes = lines.filter(line => /^[a-f0-9]{64}  /.test(line))
   assert.equal(original.indexReplay.length, replayFiles.length)
   assert.match(original.offsetPlanSha256, /^[a-f0-9]{64}$/)
   const { map, survey, blank } = original.colourReplay
   assert.deepEqual(hashes, [...replayFiles.map((name, i) => original.indexReplay[i] + '  ' + name),
-    original.offsetPlanSha256 + '  offset-plan.json', map + '  manifest.json', survey + '  survey.csv', blank + '  blind/checks.csv'])
+    original.offsetPlanSha256 + '  offset-plan.json', map + '  manifest.json', survey + '  survey.csv', blank + '  blind/checks.csv',
+    ...Object.entries(surveyFiles).map(([file, hash]) => hash + '  ' + file)])
   const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
   assert(lines.includes('PI-BAND-REFUSAL-VERIFIED'))
-  assert.equal(results.length, 5)
-  const [bench, build, replay, walk, review] = results
+  assert.equal(results.length, 8)
+  const [bench, build, replay, walk, review, maps, scouting, report] = results
+  checkSurvey(maps, scouting, report)
+  const fullResolution = {
+    memoryMiB, totalKiB, swapKiB: 0, oomKills: 0, width, height, frames: 3, pngBytes,
+    files: surveyFiles, pending: scouting.pending, treatmentAuthorized: scouting.treatmentAuthorized,
+    hardwareVerified: false, cameraOpened: false,
+  }
   assert.deepEqual(build, original.build)
   assert.deepEqual(bench, original.bench, 'The installed bench must reproduce the original package receipt')
   assert.equal(build.kind, 'farm-companion-bench-v1')
@@ -174,6 +203,6 @@ try {
   assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
-  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, damagedBandRefused: true, restoredFiles: replay.verifiedDatasetFiles, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
+  console.log(JSON.stringify({ platform, fullResolution, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, damagedBandRefused: true, restoredFiles: replay.verifiedDatasetFiles, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

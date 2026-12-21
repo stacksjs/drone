@@ -40,6 +40,8 @@
     "../scripts/benchmark-sheffield.ts",
     "../scripts/benchmark-helenenschacht.ts",
     "../scripts/benchmark-farm-memory.ts",
+    "./unit/farm-memory-survey.test.ts",
+    "../scripts/qualify-pi-pages.ts",
     "../scripts/qualify-arducopter.ts",
     "../scripts/qualify-px4.ts",
     "../scripts/replay-survey-camera.ts",

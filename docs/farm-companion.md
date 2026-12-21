@@ -951,7 +951,12 @@ curl -fsSL "https://raw.githubusercontent.com/raspberrypi/firmware/$firmware/boo
 
 The check pins the kernel digest and exports the Debian ARM64 filesystem
 without starting the container. It boots that kernel and a disposable
-RAM filesystem on QEMU virt with no network interface. The guest must
+RAM filesystem on QEMU virt with 1 GiB of RAM and no network interface.
+Run from the source checkout for the synthetic route. The root filesystem
+holds Debian, the installer and the input photos. A separate tmpfs for
+`/home` lets the operator unpack the executable and retain the outputs
+without filling the root filesystem. Its 256 MiB limit shares the same
+guest RAM budget. The guest must
 report 16,384 bytes per page and install as UID 1000. The private JSON
 result binds the archive, installer, executable and build revision. It
 requires an exact match with the original synthetic bench receipt,
@@ -966,6 +971,19 @@ package test, including the GeoTIFF, SVG and manifest. It also checks
 zero water discharge and the four irrigation decisions. The missing
 450 mm reading must remain unresolved. The board health probe must refuse
 the virtual machine even though it runs the Pi kernel.
+
+The installed CLI then registers and scouts the same three synthetic
+4056 by 3040 images as the [memory benchmark](#measure-companion-memory).
+It must reproduce the Linux ARM64 map manifest, survey, report and blind
+worksheet byte for byte. Three repeat landmarks must agree. The growing
+four-cell then eight-cell patch must leave one field check pending with
+no confirmed pest and no treatment authorization. The guest must report
+zero swap capacity and zero out-of-memory kills.
+
+With package `16e0b20668e2`, kernel `6.18.68-v8-16k+` reported
+1,017,088 KiB total memory. The three inputs occupied 51,071,366 bytes.
+This test budgets the entire guest, while the container benchmark below
+measures a process group and its charged cache.
 
 This exercises the Pi kernel with Debian userspace on virtual hardware.
 It cannot establish Raspberry Pi OS configuration, Pi firmware boot,
@@ -1122,6 +1140,7 @@ binary="$PWD/storage/runtime-build/cli/drone"
   docker cp "$binary" "$name":/tmp/drone
   docker cp examples "$name":/tmp/examples
   docker cp scripts/benchmark-farm-memory.ts "$name":/tmp
+  docker cp scripts/farm-memory-survey.ts "$name":/tmp
   docker start -a "$name"
 )
 ```
