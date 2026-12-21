@@ -1,3 +1,4 @@
+import { auditHerdOriginals } from './herd-originals'
 import { herdByteLimit, herdDigest } from './herd'
 import { id, int } from './patrol-input'
 
@@ -122,17 +123,18 @@ export function scoreHerdBoxes(labelsCsv: string, predictionsCsv: string) {
 
 // A label-free inventory is reviewed before reading the detector return.
 // Flight IDs are global within an inventory, including across farms.
-export function reviewHerdSplit(csv: string) {
+function parseSplit(csv: string, withOriginals: boolean) {
   if (Buffer.byteLength(csv) > herdByteLimit || /[^\x20-\x7e\r\n]/.test(csv)) invalid()
   const lines = csv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 8194)
   const header = lines[0]!.split(',')
   const kind = header[1]
-  if (header.length !== 4 || header[0] !== 'cattle-split-v1'
+  if (header.length !== 4 || header[0] !== (withOriginals ? 'cattle-split-v2' : 'cattle-split-v1')
     || (kind !== 'synthetic' && kind !== 'benchmark' && kind !== 'field')
     || numberField(header[2], 8192, 3) !== lines.length - 1) invalid()
   const protocolSha256 = digest(header[3])
   const roles = ['train', 'tune', 'test'] as const
   const photos = new Set<string>()
+  const originals = []
   const farms = new Map<string, string>()
   const flights = new Map<string, string>()
   const reusedFarms = new Set<string>()
@@ -153,6 +155,7 @@ export function reviewHerdSplit(csv: string) {
     }
     if (photos.has(photo)) concerns.add('repeated-photo')
     photos.add(photo)
+    if (withOriginals) originals.push({ photo, width, height })
     if (farm !== 'unknown') {
       if (farms.has(farm) && farms.get(farm) !== role) {
         reusedFarms.add(farm)
@@ -184,6 +187,25 @@ export function reviewHerdSplit(csv: string) {
         || actual.width !== expected.width || actual.height !== expected.height) invalid()
     }
     return { ...report, predictionsSha256: herdDigest(predictions), method: run.method }
+  }
+  return { report, bindPredictions, originals }
+}
+
+export function reviewHerdSplit(csv: string) {
+  const { report, bindPredictions } = parseSplit(csv, false)
+  return { report, bindPredictions }
+}
+
+export async function reviewHerdOriginals(csv: string, directory: string) {
+  const split = parseSplit(csv, true)
+  const evidence = await auditHerdOriginals(directory, split.report.protocolSha256, split.originals)
+  const concerns = [...split.report.concerns]
+  if (evidence.repeatedPixelFrames) concerns.push('repeated-pixels')
+  const report = { ...split.report, profile: 'cattle-split-review-v2', concerns, ...evidence }
+  function bindPredictions(expectedInventory: string, predictions: string, expectedPixels?: string) {
+    if (evidence.repeatedPixelFrames || expectedPixels !== evidence.pixelsSha256) invalid()
+    const bound = split.bindPredictions(expectedInventory, predictions)
+    return { ...bound, ...report }
   }
   return { report, bindPredictions }
 }

@@ -838,6 +838,63 @@ tuning and test groups. Ten training photos came from a group of farms
 without separate farm identities. This inventory fails the check even
 though no flight ID crossed groups. Keep its results exploratory.
 
+### Check original cattle photos before freezing the split
+
+Use `cattle-split-v2` as the first header field for an audit of the actual
+photos. The other columns and group rules stay the same as v1. Keep
+`inventory.csv`, predictions and labels **outside** a private evidence
+directory. Put only these files inside it.
+
+- `protocol.txt` with the exact agreed bytes (1 byte to 8 MiB). Its SHA-256
+  must equal the last field of the inventory header.
+- One original JPEG per listed digest, named with its lowercase SHA-256
+  followed by `.jpg`. Use byte-for-byte copies. The declared dimensions
+  are those of the primary JPEG frame. The existing photo limits of
+  16 MiB and 32 million pixels apply. Keep labels off the review device
+  until predictions have been recorded.
+
+Run the first check **before training** on the review computer. Retain
+`inventorySha256` and `pixelsSha256` privately as `inventoryDigest` and
+`pixelsDigest`. Stop if any command exits nonzero.
+
+```sh
+./buddy farming:herd-split inventory.csv --evidence originals
+```
+
+After inference, check every original again and freeze the prediction
+file. Save the returned `predictionsSha256` as `predictionsDigest`.
+
+```sh
+./buddy farming:herd-split inventory.csv --evidence originals \
+  --inventory-sha256 "$inventoryDigest" --pixels-sha256 "$pixelsDigest" \
+  --predictions predictions.csv
+```
+
+After independent observations have been locked, add the labels.
+
+```sh
+./buddy farming:herd-split inventory.csv --evidence originals \
+  --inventory-sha256 "$inventoryDigest" --pixels-sha256 "$pixelsDigest" \
+  --predictions predictions.csv --predictions-sha256 "$predictionsDigest" \
+  --labels labels.csv
+```
+
+Every run checks the original bytes and decodes the primary image with
+ts-images. The pixel digest covers `cattle-rgba8-v1` followed by one row
+per inventory entry in order, each line including the final one ending
+in LF. Rows contain the original digest, width, height and SHA-256 of
+the decoded RGBA8 bytes, comma separated. Keep the decoder version fixed.
+This audit is separate from verifying the detector's own preprocessing.
+
+`repeatedPixelFrames` counts copies beyond the first at the same
+dimensions, even within a single group. Identical decoded frames with
+different metadata produce `repeated-pixels` and exit 2 before scoring.
+Malformed evidence, extra files, missing originals, changed digests
+or failed decoding produce exit 1. Preserve the originals. A clean audit
+cannot rule out recropped, rotated or recompressed copies, exposure to
+other training data or an incorrectly declared farm. The v1 declaration
+check cannot substitute for a v2 receipt.
+
 ### Score cattle boxes after independent review
 
 Keep the grower count blind. Freeze the photo list and labels separately from

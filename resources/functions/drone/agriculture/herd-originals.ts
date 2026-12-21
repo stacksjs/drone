@@ -1,0 +1,45 @@
+import { lstat, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { decode } from 'ts-images'
+import { readBytes } from '../mapping/photo'
+import { herdByteLimit, herdDigest } from './herd'
+import { jpegFrame, maxJpegBytes } from './herd-jpeg'
+
+type Original = { photo: string, width: number, height: number }
+
+function invalid(): never { throw new TypeError('Invalid cattle evidence') }
+
+// Decode one original at a time. No farm names, individual hashes or pixels in the report.
+async function pixelDigest(directory: string, { photo, width, height }: Original) {
+  if (!/^[a-f0-9]{64}$/.test(photo)) invalid()
+  const bytes = await readBytes(join(directory, photo + '.jpg'), maxJpegBytes, 1)
+  if (herdDigest(bytes) !== photo) invalid()
+  const frame = jpegFrame(bytes)
+  if (frame.width !== width || frame.height !== height) invalid()
+  const image = await decode(bytes)
+  if (image.width !== width || image.height !== height || image.bitDepth !== 8 || image.data.byteLength !== width * height * 4) invalid()
+  return herdDigest(new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength))
+}
+
+export async function auditHerdOriginals(directory: string, protocolSha256: string, originals: Original[]) {
+  if (!directory || !(await lstat(directory)).isDirectory()) invalid()
+  const expected = new Set(originals.map(row => row.photo + '.jpg'))
+  expected.add('protocol.txt')
+  const names = await readdir(directory)
+  if (names.length !== expected.size || names.some(name => !expected.has(name))) invalid()
+  const protocol = await readBytes(join(directory, 'protocol.txt'), herdByteLimit, 1)
+  if (herdDigest(protocol) !== protocolSha256) invalid()
+  const seen = new Set<string>()
+  const rows = []
+  for (const original of originals) {
+    const digest = await pixelDigest(directory, original)
+    // Release the previous large decoder working set before opening another original.
+    if (original.width * original.height >= 1000000) Bun.gc(true)
+    seen.add([original.width, original.height, digest].join(','))
+    rows.push([original.photo, original.width, original.height, digest].join(','))
+  }
+  return {
+    decodedFrames: rows.length, repeatedPixelFrames: rows.length - seen.size,
+    pixelsSha256: herdDigest(['cattle-rgba8-v1', ...rows, ''].join('\n')),
+  }
+}
