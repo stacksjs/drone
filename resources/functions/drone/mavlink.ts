@@ -99,19 +99,25 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
 export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
   // MAVLink 2: 10-byte header, 255-byte payload, CRC and 13-byte signature.
   const pending = new Uint8Array(280)
+  // Only timed streams need the parallel buffer. Keep each candidate's
+  // original start time through CRC recovery and leading noise removal.
+  let times: Float64Array | undefined
   let used = 0, recovering = 0
   function discard(count: number) {
     pending.copyWithin(0, count, used)
+    times?.copyWithin(0, count, used)
     used -= count
     recovering = Math.max(0, recovering - count)
   }
   return {
     get retainedBytes() { return used },
     reset() { used = 0; recovering = 0 },
-    push(bytes: Uint8Array): MavlinkFrame[] {
+    push(bytes: Uint8Array, readAt?: number) {
       if (!(bytes instanceof Uint8Array) || bytes.length > 65_536) throw new RangeError('MAVLink stream chunk exceeds 65536 bytes')
-      const frames: MavlinkFrame[] = []
+      const frames: (MavlinkFrame & { firstByteMs?: number })[] = []
+      if (readAt !== undefined && !times) times = new Float64Array(pending.length).fill(NaN)
       for (const byte of bytes) {
+        if (times) times[used] = readAt ?? NaN
         pending[used++] = byte
         while (used > 0) {
           const v2 = pending[0] === 0xFD
@@ -126,7 +132,11 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           // and checksum can contain start bytes or entire nested frames.
           if (!definitions[messageId(pending, 0, v2)]) { discard(length); continue }
           const decoded = decodeDatagram(pending.subarray(0, length), signing)
-          if (decoded.length === 1) { frames.push(decoded[0]!); discard(length) }
+          if (decoded.length === 1) {
+            const frame = decoded[0]!
+            frames.push(times && Number.isFinite(times[0]) ? { ...frame, firstByteMs: times[0]! } : frame)
+            discard(length)
+          }
           // Signed and unsupported envelopes must not yield nested unsigned messages.
           else if (v2 && pending[2] !== 0) discard(length)
           else {

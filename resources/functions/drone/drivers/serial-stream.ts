@@ -6,7 +6,7 @@ import { driverProfiles } from './profiles'
 import { createMavlinkStreamDecoder } from '../mavlink'
 import { defaultLimits } from '../safety'
 
-type End = 'heartbeat-expired' | 'stopped' | 'transport-ended' | 'profile-changed' | 'protocol-fault'
+type End = 'frame-too-old' | 'heartbeat-expired' | 'stopped' | 'transport-ended' | 'profile-changed' | 'protocol-fault'
 
 function missingDurations() {
   return {
@@ -159,13 +159,13 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     return session.protocol.faulted ? close('protocol-fault') : true
   }
 
-  let readNumber = 0
+  let readNumber = 0, maxFrameSpanMs: number | null = null
   function push(chunk: Uint8Array) {
     const readAt = now()
     if (!active()) return false
     const receivedMs = readAt - start
     accountUntil(receivedMs)
-    const frames = decoder.push(chunk)
+    const frames = decoder.push(chunk, readAt)
     readNumber++
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
@@ -174,6 +174,14 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       if (frame.systemId !== systemId || frame.componentId !== componentId) {
         if (frame.id === 0) input.otherSourceHeartbeats++
         continue
+      }
+      if (frame.id === 0 || (heartbeatSequence !== null && (frame.id === 1 || frame.id === 32))) {
+        // Even with a fresh final byte, an earlier read can already prove
+        // that this frame spent too long in the local decoder.
+        const span = readAt - frame.firstByteMs!
+        if (!Number.isFinite(span) || span < 0) return close('protocol-fault')
+        maxFrameSpanMs = Math.max(maxFrameSpanMs ?? 0, span)
+        if (span > windowMs) return close('frame-too-old')
       }
       if (frame.id === 0) {
         if (frame.payload[4] !== profile.vehicleType || frame.payload[5] !== profile.autopilotId) {
@@ -231,7 +239,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       const { durationMs, reason } = terminal
       return {
         kind: 'serial-receipt-v1', driver, systemId, componentId, durationMs, reason,
-        positionTiming: timing.report(),
+        maxFrameSpanMs, positionTiming: timing.report(),
         jointFreshness: {
           windowMs, firstFreshMs, freshMs, recoveredGaps, longestRecoveredGapMs,
           terminalGapMs: firstFreshMs === null ? null : durationMs - lastFreshEndMs,

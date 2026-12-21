@@ -329,6 +329,21 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       })
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
+    await withReceiver(115200, async ({ sample, exit }) => {
+      const partial = heartbeat(12, 8)
+      await send(partial.subarray(0, -1))
+      await Bun.sleep(1500)
+      await send(partial.subarray(-1), heartbeat(12, 9))
+      const report = await sample()
+      expect(report).toMatchObject({
+        reason: 'frame-too-old', settingsRestored: true, positionHealthy: false, physicalCommands: false,
+        heartbeat: { count: 0 }, jointFreshness: { firstFreshMs: null, freshMs: 0 },
+      })
+      expect(report.maxFrameSpanMs).toBeGreaterThan(1000)
+      expect(await exit()).toMatchObject({ code: 1, signal: null })
+      expect(await peerCommand('quiet')).toBe('quiet')
+    }, true)
+    expect(await peerCommand('restored')).toBe('restored')
     await withReceiver(460800, async ({ sample, exit }) => {
       await send(heartbeat(12, 1), battery(-1, 2), position(10, 3, 3))
       await Bun.sleep(500)
@@ -501,4 +516,42 @@ test('decoder work cannot renew the receipt time or extend the heartbeat deadlin
       heartbeat: { count: delay === 400 ? 1 : 0 }, positionTiming: { sourceAgeUpperBoundMs: null },
     })
   }
+})
+
+test('a long-held serial fragment cannot establish or renew a session even with a complete fresh packet behind it', () => {
+  for (const initial of [false, true]) {
+    for (const packet of [heartbeat(12, 2), battery(89, 3), position(600, 1, 4)]) {
+      if (!initial && packet[5] !== 0) continue
+      let time = 123
+      const stream = createSerialStream({ driver: 'px4', now: () => time })
+      if (initial) stream.push(heartbeat(12, 1))
+      stream.push(packet.subarray(0, 1))
+      time += 400
+      stream.push(packet.subarray(1, -1))
+      time += 600.25
+      expect(stream.push(Buffer.concat([packet.subarray(-1), heartbeat(12, 5)]))).toBe(false)
+      expect(stream.read()).toBeUndefined()
+      expect(stream.report()).toMatchObject({
+        reason: 'frame-too-old', positionHealthy: false, physicalCommands: false,
+        maxFrameSpanMs: 1000.25, heartbeat: { count: initial ? 1 : 0 }, sysStatus: { count: 0 }, localPositionNed: { count: 0 },
+      })
+    }
+  }
+})
+
+test('the exact frame window is accepted, unrelated fragments do not age the selected source', () => {
+  let now = 50
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const foreign = heartbeat(12, 1, 7), local = heartbeat(12, 2)
+  stream.push(foreign.subarray(0, -1))
+  now += 3000
+  stream.push(Buffer.concat([foreign.subarray(-1), local.subarray(0, 4)]))
+  now += 1000
+  expect(stream.push(Buffer.concat([local.subarray(4), battery(75, 3), position(1, 1, 4)]))).toBe(true)
+  now += 10
+  stream.close()
+  expect(stream.report()).toMatchObject({
+    reason: 'stopped', maxFrameSpanMs: 1000, input: { otherSourceHeartbeats: 1 },
+    heartbeat: { firstMs: 4000 }, jointFreshness: { freshMs: 10 }, positionHealthy: false,
+  })
 })

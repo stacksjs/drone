@@ -98,3 +98,18 @@ test('fragmented signed wire vectors verify once, reject replay, tamper and unsi
     expect(decoder.push(signed)).toEqual([])
   }
 })
+
+test('timed decoding keeps the correct first byte across CRC recovery, coalescing and reset', () => {
+  const valid = Buffer.from(fixtures.v2Heartbeat, 'hex')
+  const damaged = Buffer.from(valid)
+  damaged[1] = 255
+  const decoder = createMavlinkStreamDecoder()
+  expect(decoder.push(damaged, 0)).toEqual([])
+  expect(decoder.push(valid, 12.5)).toEqual([])
+  const recovered = decoder.push(Buffer.concat([Buffer.alloc(280), valid]), 2013)
+  expect(recovered.map(frame => frame.firstByteMs)).toEqual([12.5, 2013])
+  decoder.push(valid.subarray(0, 1), 2020)
+  decoder.reset()
+  expect(decoder.push(valid, 2030)[0]!.firstByteMs).toBe(2030)
+  expect(decoder.push(valid)[0]).not.toHaveProperty('firstByteMs')
+})

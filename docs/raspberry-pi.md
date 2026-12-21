@@ -684,6 +684,24 @@ decoding for more than 1,500 ms ends the reader with `heartbeat-expired`
 even if the accepted heartbeat count is zero. A new batch cannot revive a
 previously expired heartbeat.
 
+The Linux serial reader also tracks when it first saw each frame's start
+byte. In newer receipts, `maxFrameSpanMs` is the largest elapsed time from
+that read to the read that delivered the decoded frame. This includes time
+spent waiting for a damaged preceding frame to resolve. The reader checks
+heartbeats from the selected system and component, then SYS_STATUS and
+LOCAL_POSITION_NED from that source once a heartbeat has been accepted.
+It checks before rejecting duplicates or invalid values. Null means no such
+frame was checked. Zero means every checked frame arrived within one local
+clock tick.
+
+If that span exceeds `jointFreshness.windowMs` (1,000 ms), the session
+ends with `frame-too-old` before accepting the delayed frame or any later
+frame in the same read. The normal heartbeat deadline still applies.
+Keep the terminal receipt and investigate buffering and scheduling before
+opening a new session. Older reports omit the field. A small span cannot
+rule out a complete packet waiting upstream or in a kernel queue. The
+source age stays unknown and physical position stays unhealthy.
+
 Mean Hz is
 one less than the count divided by elapsed seconds between first and last arrivals.
 It is null without two distinct receipt times. Check first arrival delay and final
