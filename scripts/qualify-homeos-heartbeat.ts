@@ -100,7 +100,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(408)
+  const memory = Buffer.alloc(416)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
   // belongs to a fresh interval, recovered gap or terminal gap.
@@ -125,6 +125,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   }
   function checkMonitor() {
     const state = field(0), missing = state === 2 ? 7 ^ field(136) : 7
+    if (state !== 5) assert(field(408) === 0, 'Unexpected serial fault outside receiver failure')
     const percent = missing === 0 ? field(56) : 255
     assert.equal(field(200), 0x01000000 + state * 65536 + missing * 256 + percent, 'Native observer status')
   }
@@ -135,7 +136,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       if (fd !== undefined && readSync(fd, memory, 0, memory.length, 0x1000000) === memory.length && ready()) return
       await Bun.sleep(5)
     }
-    throw new Error(label + ' failed, report ' + memory.toString('hex'))
+    throw new Error(label + ' failed, report ' + memory.subarray(0, 408).toString('hex'))
   }
   const payload = Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3)
   let bytes = 0, now = 0, accepted = 0
@@ -291,6 +292,9 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       const before = input()
       child.stdin.write(Uint8Array.of(1, 98))
       await wait('PL011 break', () => field(0) === 5)
+      const fault = field(408)
+      assert(fault === 0x14 || fault === 0x34, 'Expected PL011 break in data or raw status')
+      console.log('PASS PL011 break from', fault === 0x14 ? 'data register' : 'raw status')
       assert.deepEqual(input(), before)
       assert.equal(field(128), 0)
       assert.equal(field(136), 0)

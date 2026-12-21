@@ -131,10 +131,10 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Check HomeOS startup on a separate Pi 5 card
 
-The [HomeOS serial build](https://github.com/home-lang/home-os/blob/45dc990107a46fded3cba022402df23b2aea5950/docs/RASPBERRY_PI_5.md#build-serial-media)
+The [HomeOS serial build](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#build-serial-media)
 is a standalone Model B boot diagnostic. Keep the Linux farm card separate
 and leave the aircraft disconnected. Use the matching
-[host checker](https://github.com/home-lang/home-os/blob/45dc990107a46fded3cba022402df23b2aea5950/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
+[host checker](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
 The five-line sequence reports kernel entry, receipt of a device tree
 address, debug RX configuration, counter frequency and counter progress.
 The kernel stops after this output. The host rejects a missing RX line,
@@ -149,7 +149,7 @@ the farm application on HomeOS or authority to fly.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 45dc990](https://github.com/home-lang/home-os/commit/45dc990107a46fded3cba022402df23b2aea5950)
+[HomeOS revision 2183c6f](https://github.com/home-lang/home-os/commit/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -190,6 +190,20 @@ to inject a break into the [emulated PL011](https://github.com/qemu/qemu/blob/v1
 The guest must enter state 5, clear freshness and invalidate the monitor
 sample without counting another byte or heartbeat. The harness escapes
 literal Ctrl-A bytes on that boot only. This test uses no physical port.
+
+Use the matching guest revision. Older builds placed frame bytes at
+offset 408. The current guest uses that word for the
+[receiver fault code](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#distinguish-a-receive-error-from-silence)
+and starts frame storage at 416. The harness excludes the extra word
+from timeout dumps. A break must produce 0x14 from the data register
+or 0x34 from raw status. Silence, a changed sender and clock rejection
+do not count as line errors.
+
+In the linked ARM64 driver tests a pending raw overrun stops reception
+before reading the queue, even when it appears empty. A new error during
+the read invalidates the byte. The QEMU break exercise tested the data
+register path. Neither test establishes how the physical Pi buffers
+incoming traffic or behaves when a cable is removed.
 
 The [guest position timing report](https://github.com/home-lang/home-os/blob/20f9b8bd5ed0baf2a976d097110d30ffb97ed5b3/docs/RASPBERRY_PI_5.md#position-timing-in-the-emulator)
 uses offsets 256 through 295. Earlier kernels stored frame bytes there
