@@ -3113,6 +3113,89 @@ assumes ideal spacing. The command does not schedule timed exposures,
 approve a flight or verify camera throughput. Actual results depend on
 the measured lens and field.
 
+### Measure full still timing on the bench
+
+Prepare a [field survey](#generate-full-still-slots-from-a-field-boundary)
+first. Keep the Pi stationary, with the camera available exclusively
+to the worker. Use a fresh destination on the storage intended for
+collection. This command takes real photographs when a camera is
+connected. It has no aircraft interface.
+
+```sh
+umask 077
+./drone mapping:bench-survey ../visit/schedule.json "$SCHEDULE_SHA256" 1 3 ../bench --project "$PWD" --pi-health
+```
+
+This example requests the first three photos of flight 1. Choose a
+count from two through the planned number on that flight. Use a
+full batch to check sustained throughput. The bench creates an
+independent copy of the schedule and lens with a fresh visit ID.
+It never reserves the original field slots. The photos show the
+bench scene. They cannot provide coverage for the field.
+
+One Bun process collects the photos as quickly as possible, opening a
+fresh camera session per request. The worker maps timestamps into that
+process's local monotonic clock. Only compare observations from this
+one run. Each cycle includes the free-space check, schedule and lens
+validation, camera startup, trigger, transfer, original JPEG and JSON
+sync, correction and PNG publication, receipt sync, garbage collection
+and any requested Pi health sample. There is no automatic retry.
+A failed acquisition leaves its files for inspection.
+
+Compare both measures with the nominal station interval in the pinned
+station map. The largest cycle includes the final save. The largest
+gap is the difference between consecutive first-row timestamps plus
+the clock uncertainty of both exposures. Regressing or ambiguous
+timestamps invalidate the run. A negative `marginMs` reports the
+overrun against the larger of those two measures.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The complete flight count fit the interval with clear Pi health samples |
+| 1 | The run failed. Preserve partial files and inspect the error |
+| 2 | Measurements available with concerns such as a short batch, excessive delay, omitted Pi checks or firmware history |
+
+The optional Pi check reads health before the run and after each
+saved photo. Active or unknown firmware warning bits stop the run.
+Keep the printed digest separately from `timing/manifest.json` in
+the bench folder. The manifest contains the per-slot request IDs,
+correction digests, JPEG sizes and host times. To distinguish camera
+startup from capture and storage delays, compare `startedMs`,
+`issuedAtMs`, `receivedAtMs` and `finishedMs` in order.
+
+This unsigned throughput measurement cannot qualify actual shutter
+timing, achieved overlap, full flight duration, storage reliability
+or aircraft operation. `cadenceVerified` and `physicalFlightEnabled`
+remain false. Never pool independent command timestamps or substitute
+a camera fixture run for a physical Pi test.
+
+#### Full still timing example
+
+The offline Linux ARM64 fixture used Bun 1.4.4 and a simulated camera
+on a two-core virtual machine with 4 GiB RAM. Each request opened
+a new camera session. Within a run, identical calibration bytes can
+reuse one table of source pixel offsets. Each exposure still decodes
+its own JPEG and computes, hashes and saves a fresh corrected image.
+The first cycle includes building the lookup table.
+
+In one paired trial, both builds received the same six copies of a
+synthetic scene against the 5,484 ms interval from the 80-slot example.
+The shared lookup ran first. The original JPEGs and corrected PNGs
+matched byte for byte across both runs.
+
+| Lens lookup | Total seconds | Worst cycle (ms) | Worst exposure gap upper bound (ms) |
+| --- | ---: | ---: | ---: |
+| Shared across captures | 20.87 | 6,308 | 6,228 |
+| Recomputed on every capture | 59.48 | 15,015 | 15,047 |
+
+Both runs exceeded the interval. The shared lookup missed it on the
+first cycle by 824 ms. An independent three-frame run with the shared
+lookup took 12,083 ms on its first cycle. Host load varied, the scene
+was repeated and no firmware observations were available. Do not use
+these figures as Pi throughput, battery life or farm cost estimates.
+The packaged fixture in `scripts/qualify-full-still.ts` checks the
+three-frame workflow without requiring a particular machine speed.
+
 ### Prepare and capture one scheduled full still
 
 Use a fresh visit for each bench session. A new schedule has its own

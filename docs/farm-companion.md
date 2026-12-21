@@ -545,6 +545,12 @@ using `./drone mapping:prepare-survey examples/field-stills.json examples/field-
 Replace both example files for a private field. Keep the planned station
 map with the schedule through archive verification.
 
+To [measure full still throughput](mapping.md#measure-full-still-timing-on-the-bench),
+run `./drone mapping:bench-survey` with that schedule, its digest, the
+flight number, a frame count and a fresh bench folder. Add `--pi-health`
+on a Pi 5. The bench opens the camera for each exposure and records
+its own visit. Exit 2 requires review of the timing report.
+
 For manual counts, [prepare a fresh schedule](mapping.md#prepare-and-capture-one-scheduled-full-still)
 with `./drone mapping:prepare-captures`. Collect one scheduled bench
 still with `./drone mapping:capture-slot`. The camera session carries

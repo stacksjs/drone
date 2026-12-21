@@ -10,6 +10,7 @@ import { createPayloadCaptureSession } from '../payloads/capture'
 import { openPiAiCameraPayload } from '../payloads/pi-camera'
 import { createPayloadPoseTimeline } from '../payloads/pose'
 import { prepareStillCorrection } from '../payloads/rectify'
+import { fullStillLens } from './full-still'
 import { captureSchedule, readCaptureSchedule, slotPrefix } from './check-captures'
 
 function positive(value: string) {
@@ -53,7 +54,7 @@ export async function publishCaptureSchedule(text: string, start: number, counts
 }
 
 export async function captureSlot(path: string, digest: string, flight: string, slot: string, project?: string,
-  connect = openPiAiCameraPayload) {
+  connect = openPiAiCameraPayload, lensFor = fullStillLens()) {
   const root = dirname(resolve(path))
   const plan = await readCaptureSchedule(path, digest)
   const number = positive(flight), index = positive(slot)
@@ -61,7 +62,8 @@ export async function captureSlot(path: string, digest: string, flight: string, 
   if (!plan.bound || !entry) throw new TypeError('Expected a scheduled slot in a prepared visit')
   const lens = await readLens(join(root, 'lens.json'))
   if (pestHash(lens) !== plan.calibrationSha256) throw new TypeError('Unexpected lens file')
-  const correction = prepareStillCorrection(lens, true)
+  const correction = lensFor(lens)
+  if (correction.text !== lens) throw new Error('Calibration changed between slots')
   const target = join(root, entry.directory)
   const existing = await lstat(target).catch((error) => {
     if (error.code !== 'ENOENT') throw error
@@ -82,10 +84,10 @@ export async function captureSlot(path: string, digest: string, flight: string, 
       session.close()
       throw new Error('Unexpected camera session')
     }
-    const files = await captureSingleStill(session, target, correction)
+    const { files, timing } = await captureSingleStill(session, target, correction)
     await receipt.writeFile(payloadJson(files) + '\n')
     await receipt.sync()
-    return { ...entry, scheduleSha256: digest, requestId: files.corrected!.requestId,
+    return { ...entry, timing, scheduleSha256: digest, requestId: files.corrected!.requestId,
       manifestSha256: files.corrected!.manifestSha256, physicalFlightEnabled: false }
   }
   finally { await receipt.close() }

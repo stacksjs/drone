@@ -44,7 +44,7 @@ export async function qualifyFullStill(cli: string, project: string) {
     const result = spawnSync(cli, args, { cwd: root, env: { ...env, FIXTURE_STREAM: stream }, encoding: 'utf8', timeout: 90000 })
     if (result.error) throw result.error
     assert.equal(result.status, expected, result.stderr)
-    return expected ? result.stderr : JSON.parse(result.stdout)
+    return expected === 1 ? result.stderr : JSON.parse(result.stdout)
   }
   try {
     writeFileSync(lens, JSON.stringify(fullStillFixture()))
@@ -92,6 +92,24 @@ export async function qualifyFullStill(cli: string, project: string) {
       join(project, 'examples/field-plot.geojson'), 'nadir.json', 'planned'])
     assert.deepEqual(planned.counts, [80])
     assert.equal(planned.physicalFlightEnabled, false)
+    const benchArgs = ['mapping:bench-survey', 'planned/schedule.json', planned.scheduleSha256, '1', '3', 'bench', '--project', project]
+    const bench = run(benchArgs, 2)
+    assert.equal(bench.frames, 3)
+    assert(bench.concerns.includes('no-pi-readings') && bench.concerns.includes('short-batch'))
+    assert.equal(bench.timing.intervalMs, 5484)
+    assert.notEqual(bench.benchScheduleSha256, planned.scheduleSha256)
+    assert(!existsSync(join(root, 'planned/flight-1-slot-1')))
+    const timed = readFileSync(bench.manifest)
+    assert.equal(pestHash(timed), bench.manifestSha256)
+    const observations = JSON.parse(timed.toString()).observations
+    assert.equal(observations.length, 3)
+    for (const row of observations) {
+      const saved = JSON.parse(readFileSync(join(root, 'bench/flight-1-slot-' + row.slot + '/capture.json'), 'utf8'))
+      assert.equal(saved.requestId, row.requestId)
+      assert.equal(saved.capturedAtMs, row.capturedAtMs)
+      assert(row.finishedMs >= row.receivedAtMs)
+    }
+    run(benchArgs, 1)
     const plannedSlot = ['mapping:capture-slot', 'planned/schedule.json', planned.scheduleSha256, '1', '80', '--project', project]
     assert.equal(run(plannedSlot).slot, 80)
     writeFileSync(join(root, 'planned/survey.geojson'), '{}')
@@ -196,7 +214,7 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.match(run(['payloads:capture', '--full-still', '--output', failed], 1), /Full still requires/)
     assert.match(run([...capture.filter(arg => arg !== '--full-still'), '--output', failed], 1), /Expected measured calibration/)
     assert.equal(existsSync(failed), false)
-    return { synthetic: true, plannedSlots: planned.expected, transferredSlots: complete.verified, jpegBytes: jpeg.length, width: review.width, height: review.height,
+    return { synthetic: true, bench: bench.timing, plannedSlots: planned.expected, transferredSlots: complete.verified, jpegBytes: jpeg.length, width: review.width, height: review.height,
       readings: review.readings, mappedImages: maps.images, visitSourceBytes: report.sourceBytes, visitDiscrepancies: report.discrepancies, binnedRejected: true, registrationAllowed: review.registrationAllowed }
   }
   finally { rmSync(root, { recursive: true, force: true }) }

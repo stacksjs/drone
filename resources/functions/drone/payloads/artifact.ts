@@ -1,7 +1,8 @@
 import type { prepareStillCorrection } from './rectify'
 import type { createPayloadCaptureSession, PayloadCaptureResult } from './capture'
 import { createHash } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { writeSynced } from '../../artifacts/completed-directory'
+import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { jpegDimensions } from './capture'
 import { payloadJson } from './bench'
@@ -11,8 +12,8 @@ export async function savePayloadCapture(capture: PayloadCaptureResult, director
   if (createHash('sha256').update(jpeg).digest('hex') !== snapshot.sha256 || jpeg.length > snapshot.camera.maxImageBytes || jpeg.length !== snapshot.byteLength || dimensions.width !== snapshot.camera.width || dimensions.height !== snapshot.camera.height) throw new TypeError('Capture image and manifest disagree')
   const target = resolve(directory)
   await mkdir(target, { mode: 0o700 })
-  await writeFile(join(target, 'capture.jpg'), jpeg, { flag: 'wx', mode: 0o600 })
-  await writeFile(join(target, 'capture.json'), `${payloadJson(snapshot)}\n`, { flag: 'wx', mode: 0o600 })
+  await writeSynced(join(target, 'capture.jpg'), jpeg)
+  await writeSynced(join(target, 'capture.json'), `${payloadJson(snapshot)}\n`)
   return { directory: target, image: join(target, 'capture.jpg'), manifest: join(target, 'capture.json'), sha256: snapshot.sha256 }
 }
 
@@ -24,7 +25,9 @@ export async function captureSingleStill(session: ReturnType<typeof createPayloa
     session.close()
     const files = await savePayloadCapture(capture, output)
     const corrected = await correction?.save(capture, files.directory)
-    return { ...files, corrected }
+    const { command, capturedAtMs, clockUncertaintyMs, receivedAtMs, byteLength } = capture
+    return { files: { ...files, corrected }, timing: { issuedAtMs: command.issuedAtMs, capturedAtMs,
+      clockUncertaintyMs, receivedAtMs, jpegBytes: byteLength } }
   }
   finally { session.close() }
 }

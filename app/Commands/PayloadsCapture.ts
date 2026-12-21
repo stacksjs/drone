@@ -53,7 +53,7 @@ export default defineCommand({
             if (result.piHealth?.reviewRequired) process.exitCode = 2
             return
           }
-          await printAsync(payloadJson(await captureSingleStill(session, options.output, correction)))
+          await printAsync(payloadJson((await captureSingleStill(session, options.output, correction)).files))
         }
         finally { session.close() }
       }

@@ -55,9 +55,11 @@ export function captureSchedule(text: string, digest: string) {
 
 export async function readCaptureSchedule(path: string, digest: string) {
   const plan = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  let surveyText: string | undefined
   if (plan.surveySha256) {
     const text = await readMissionFile(join(dirname(resolve(path)), 'survey.geojson'), { maxBytes: 1024 * 1024, preserveBom: true })
     check(pestHash(text) === plan.surveySha256)
+    surveyText = text
     const survey = JSON.parse(text)
     check(survey.type === 'FeatureCollection' && survey.evidence === 'planned-only' && survey.physicalFlightEnabled === false
       && survey.calibrationSha256 === plan.calibrationSha256 && Array.isArray(survey.features) && survey.features.length === plan.slots.length)
@@ -66,7 +68,7 @@ export async function readCaptureSchedule(path: string, digest: string) {
       check(row.flight === slot.flight && row.slot === slot.slot && row.directory === slot.directory)
     }
   }
-  return plan
+  return { ...plan, surveyText }
 }
 
 async function exists(path: string) {

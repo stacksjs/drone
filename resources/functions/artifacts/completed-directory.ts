@@ -5,6 +5,12 @@ import { link, mkdir, open, statfs, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
 
+export async function writeSynced(path: string, data: Uint8Array | string) {
+  const file = await open(path, 'wx', 0o600)
+  try { await file.writeFile(data); await file.sync() }
+  finally { await file.close() }
+}
+
 export interface CompletedArtifactEntry { path: string, contents: string | Uint8Array }
 export const completedArtifactLimits = Object.freeze({ files: 1024, bytes: 128 * 1024 * 1024, manifestBytes: 16 * 1024 * 1024, depth: 4 })
 /**
@@ -120,11 +126,6 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   const snapshot = files.map(file => ({ path: file.path, bytes: typeof file.contents === 'string' ? new TextEncoder().encode(file.contents) : new Uint8Array(file.contents) }))
   const target = resolve(directory)
   const directories = [...directorySpellings.values()]
-  async function writeSynced(path: string, data: Uint8Array) {
-    const file = await open(path, 'wx', 0o600)
-    try { await file.writeFile(data); await file.sync() }
-    finally { await file.close() }
-  }
   async function syncDirectory(path: string) {
     const folder = await open(path, 'r')
     try { await folder.sync() }
