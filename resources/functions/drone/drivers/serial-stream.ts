@@ -23,10 +23,18 @@ const missingKeys = [
 
 function arrivals() {
   let count = 0, firstMs: number | null = null, lastMs: number | null = null, maxGapMs: number | null = null
+  let lastRead = 0, reads = 0, inRead = 0, maxPerRead = 0
   return {
     get last() { return lastMs ?? -Infinity },
     get count() { return count },
-    accept(at: number) {
+    accept(at: number, read: number) {
+      // Separate reads may share a timestamp. A split frame belongs to its completing read.
+      if (read !== lastRead) {
+        lastRead = read
+        reads++
+        inRead = 0
+      }
+      maxPerRead = Math.max(maxPerRead, ++inRead)
       firstMs ??= at
       if (lastMs !== null) maxGapMs = Math.max(maxGapMs ?? 0, at - lastMs)
       lastMs = at
@@ -34,7 +42,8 @@ function arrivals() {
     },
     report(durationMs: number) {
       const meanHz = firstMs !== null && lastMs !== null && lastMs > firstMs ? (count - 1) * 1000 / (lastMs - firstMs) : null
-      return { count, firstMs, lastMs, meanHz, maxGapMs, finalAgeMs: lastMs === null ? null : durationMs - lastMs }
+      const meanReadHz = firstMs !== null && lastMs !== null && lastMs > firstMs ? (reads - 1) * 1000 / (lastMs - firstMs) : null
+      return { count, reads, maxPerRead, meanReadHz, firstMs, lastMs, meanHz, maxGapMs, finalAgeMs: lastMs === null ? null : durationMs - lastMs }
     },
   }
 }
@@ -150,12 +159,14 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     return session.protocol.faulted ? close('protocol-fault') : true
   }
 
+  let readNumber = 0
   function push(chunk: Uint8Array) {
     const readAt = now()
     if (!active()) return false
     const receivedMs = readAt - start
     accountUntil(receivedMs)
     const frames = decoder.push(chunk)
+    readNumber++
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
     let batchSpan = 0, hasPosition = false
@@ -175,7 +186,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         if (frame.sequence === heartbeatSequence) { skipped.sameHeartbeatSequence++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         heartbeatSequence = frame.sequence
-        heartbeat.accept(receivedMs)
+        heartbeat.accept(receivedMs, readNumber)
       }
       else if (heartbeatSequence !== null && frame.id === 1) {
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
@@ -183,9 +194,9 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         if (value < -1 || value > 100) { skipped.invalidBattery++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         batterySequence = frame.sequence
-        battery.accept(receivedMs)
+        battery.accept(receivedMs, readNumber)
         batteryKnown = value !== -1
-        if (batteryKnown) knownBattery.accept(receivedMs)
+        if (batteryKnown) knownBattery.accept(receivedMs, readNumber)
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
@@ -202,7 +213,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         hasPosition = true
         timing.accept(receivedMs, advance, batchSpan)
         lastFix = bootMs
-        position.accept(receivedMs)
+        position.accept(receivedMs, readNumber)
       }
     }
     return true

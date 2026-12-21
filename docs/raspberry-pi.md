@@ -659,6 +659,28 @@ buffering and scheduling. They cannot establish sender frequency, upstream fix
 age, sensor accuracy or suitability for flight. SYS_STATUS can contain an unknown
 battery value. A position message cannot make physical position healthy.
 
+### Did the Pi receive several messages at once?
+
+Inspect each of `heartbeat`, `sysStatus`, `knownBattery` and
+`localPositionNed` separately. A read can complete several accepted
+messages of one kind. For example, one heartbeat at the start and three
+in a single read one second later give `meanHz` of 3, but only two reads
+carried heartbeats. The following fields help identify this difference.
+
+| Field | Interpretation |
+| --- | --- |
+| `reads` | Number of reads completing at least one accepted message in this group |
+| `maxPerRead` | Largest number of those messages completed in a single read, zero if none |
+| `meanReadHz` | Reads minus one divided by seconds between first and last accepted receipts, here 1 Hz |
+
+Distinct reads count separately even when their timestamps are equal.
+Both rates are null without a positive time span. A split message counts
+on completion. A single read can contribute to several groups, so do not
+sum their read counts. Older receipts omit these fields. A burst cannot
+identify where messages waited, and separate reads cannot rule out a
+queue. Keep checking the heartbeat deadline, joint freshness and
+controller timing independently.
+
 Compare `knownBattery` timing with `sysStatus`. Only accepted messages
 with a reported 0 to 100 percent enter the former. A sentinel of -1 adds
 to `unknownBatteryCount`. A measurable SYS_STATUS rate with zero known

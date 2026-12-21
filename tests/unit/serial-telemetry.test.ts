@@ -170,13 +170,34 @@ test('position timing follows accepted boot advances across wrap, split frames a
   })
 })
 
+test('serial cadence separates queued messages from distinct completing reads even at equal times', () => {
+  let now = 0
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const split = heartbeat(12, 2)
+  stream.push(Buffer.concat([heartbeat(12, 1), split.subarray(0, 6)]))
+  stream.push(Buffer.concat([split.subarray(6), heartbeat(12, 3), heartbeat(12, 3), heartbeat(12, 4, 2)]))
+  now = 500
+  stream.push(Buffer.concat([battery(42, 4), battery(-1, 5), battery(33, 5), position(45, 2, 6), position(45, 3, 7)]))
+  now = 1000
+  stream.push(Buffer.concat([heartbeat(12, 5), battery(-1, 8), position(55, 4, 9), position(65, 5, 10)]))
+  stream.close()
+  expect(stream.report()).toMatchObject({
+    heartbeat: { count: 4, reads: 3, maxPerRead: 2, meanHz: 3, meanReadHz: 2 },
+    sysStatus: { count: 3, reads: 2, maxPerRead: 2, meanHz: 4, meanReadHz: 2 },
+    knownBattery: { count: 1, reads: 1, maxPerRead: 1, meanReadHz: null },
+    localPositionNed: { count: 3, reads: 2, maxPerRead: 2, meanHz: 4, meanReadHz: 2 },
+    skipped: { sameHeartbeatSequence: 1, sameBatterySequence: 1, repeatedBootTime: 1 },
+    physicalCommands: false, positionHealthy: false,
+  })
+})
+
 test('an empty serial observation and batched frames have no measurable frequency', () => {
   let clock = 0
   const stream = createSerialStream({ driver: 'px4', now: () => clock++ })
   stream.push(Buffer.concat([heartbeat(12, 1), heartbeat(12, 2)]))
   stream.close()
-  expect(stream.report().heartbeat).toMatchObject({ count: 2, meanHz: null, maxGapMs: 0 })
-  expect(stream.report().localPositionNed).toEqual({ count: 0, firstMs: null, lastMs: null, meanHz: null, maxGapMs: null, finalAgeMs: null })
+  expect(stream.report().heartbeat).toMatchObject({ count: 2, reads: 1, maxPerRead: 2, meanReadHz: null, meanHz: null, maxGapMs: 0 })
+  expect(stream.report().localPositionNed).toEqual({ count: 0, reads: 0, maxPerRead: 0, meanReadHz: null, firstMs: null, lastMs: null, meanHz: null, maxGapMs: null, finalAgeMs: null })
   expect(stream.report().positionTiming).toEqual({
     sourceAgeUpperBoundMs: null, maxLagGrowthMs: null, maxCatchUpMs: null, maxBatchSpanMs: null,
   })
@@ -281,7 +302,8 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
         input: { decodedFrames: 7, genericVehicleHeartbeats: 1 },
         positionTiming: { sourceAgeUpperBoundMs: null, maxCatchUpMs: expect.any(Number), maxLagGrowthMs: expect.any(Number), maxBatchSpanMs: 0 },
         jointFreshness: { windowMs: 1000, firstFreshMs: expect.any(Number), freshMs: expect.any(Number) },
-        heartbeat: { count: 2, meanHz: expect.any(Number) }, sysStatus: { count: 2 }, localPositionNed: { count: 2 },
+        heartbeat: { count: 2, reads: 2, maxPerRead: 1, meanHz: expect.any(Number), meanReadHz: expect.any(Number) },
+        sysStatus: { count: 2, reads: 2 }, localPositionNed: { count: 2, reads: 2 },
       })
       expect(JSON.stringify(report)).not.toContain(path)
       expect(await exit()).toEqual({ code: 0, signal: null, error: '' })
