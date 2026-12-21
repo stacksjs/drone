@@ -215,6 +215,24 @@ export function advanceDemo(current: ReturnType<typeof startDemo>, speed: number
   return { ...current, tick: duration, playing: false }
 }
 
+// Use separate marks because the exclusion cuts through half-metre cells.
+export const waterMaps = water.runs.map(run => {
+  let field = '', protectedCells = '', wet = '', breaches = ''
+  let hits = 0
+  run.grid.forEach((value, index) => {
+    const x = index % 8 * 20, y = Math.floor(index / 8) * 20
+    const square = 'M' + x + ' ' + y + 'h20v20h-20Z'
+    field += square
+    if (water.grid[index] === 2) protectedCells += square
+    if (value & 1) wet += 'M' + (x + 2) + ' ' + (y + 2) + 'h6v6h-6Z'
+    if (value & 2) {
+      hits++
+      breaches += 'M' + (x + 9) + ' ' + (y + 9) + 'l9 9m0 -9l-9 9'
+    }
+  })
+  return { ...run, field, protectedCells, wet, breaches, hits }
+})
+
 // Align the modeled probes at the stop request. Hold and label each last
 // observation once the shorter recording ends.
 export const lastWaterStep = Math.max(...water.runs.map(run => run.tail.length)) - 1

@@ -98,7 +98,7 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
       for (const triangle of zone.polygons) { const clipped = intersect(rectangle, triangle); if (clipped) zoneArea += support(clipped).treatableArea }
       if (zoneArea > epsilon) { prescribedAmount += zoneArea * zone.zone.ratePerHa / 10000; prescriptionIds.push(zone.zone.id) }
     }
-    cells.push({ rectangle, passes: new Map(), unknown: [], report: { id: `cell-${row}-${column}`, boundsM: [northMin, eastMin, northMax, eastMax], areaM2: area.fieldArea, excludedAreaM2: area.excludedArea, coveredAreaM2: 0, overlapAreaM2: 0, depositedAmount: 0, prescribedAmount, dosePerHa: null, prescriptionIds } })
+    cells.push({ rectangle, passes: new Map(), unknown: [], report: { id: `cell-${row}-${column}`, boundsM: [northMin, eastMin, northMax, eastMax], areaM2: area.fieldArea, excludedAreaM2: area.excludedArea, coveredAreaM2: 0, overlapAreaM2: 0, depositedAmount: 0, excludedAmount: 0, prescribedAmount, dosePerHa: null, prescriptionIds } })
     fieldAreaM2 += area.fieldArea; treatableAreaM2 += area.treatableArea
   }
   let emittedAmount = 0, inFieldAmount = 0, excludedAmount = 0, outsideAmount = 0, inFlightAmount = 0
@@ -118,7 +118,9 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     for (const cell of cells) {
       const clipped = intersect(kernel, cell.rectangle)
       if (!clipped) continue
-      cell.report.depositedAmount += density * support(clipped).treatableArea
+      const landed = support(clipped)
+      cell.report.depositedAmount += density * landed.treatableArea
+      cell.report.excludedAmount += density * landed.excludedArea
       if (release.taskId?.startsWith('apply-')) {
         const pass = cell.passes.get(release.taskId) ?? []
         unionAdd(pass, clipped); cell.passes.set(release.taskId, pass)

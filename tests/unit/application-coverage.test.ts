@@ -100,3 +100,15 @@ test('rejects hidden or shared public release data before cloning or reading acc
   Object.setPrototypeOf(position.positionM, Object.assign([], { hidden: true }))
   expect(() => processApplicationReleases(config(), [position], 2000)).toThrow('quantities')
 })
+
+test('a cell crossing the protected edge accounts separately for each side', () => {
+  const c = config()
+  c.exclusions = [[[1, 1], [1.5, 1], [1.5, 2], [1, 2]]]
+  const report = processApplicationReleases(c, [release(100)], 2000)
+  const mixed = report.cells.find(cell => cell.id === 'cell-2-1')!
+  expect(mixed.boundsM).toEqual([1, 1, 2, 2])
+  expect(mixed.depositedAmount).toBeCloseTo(.5, 10)
+  expect(mixed.excludedAmount).toBeCloseTo(.5, 10)
+  expect(report.cells.reduce((sum, cell) => sum + cell.excludedAmount, 0)).toBeCloseTo(report.excludedAmount, 10)
+  expect(mixed.dosePerHa).toBeCloseTo(10000, 10)
+})

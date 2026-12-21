@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
@@ -623,10 +623,18 @@ useInterval(() => {
       </div>
     </div>
     <h3 class="mb-3 mt-6 font-semibold text-xl">Full run results</h3>
+    <p class="mb-4 leading-relaxed">North is up. Each square spans 0.5 m. Yellow cells touch the protected strip. A blue mark means water landed outside the strip in that cell. A red cross means water reached the strip. Both can occur in one cell. Symbols show presence only.</p>
     <div class="grid gap-3 lg:grid-cols-3" id="water-results">
-      <article :for="run in seed.water.runs" class="p-5 bg-white rounded-xl">
+      <article :for="run in waterMaps" class="p-5 bg-white rounded-xl">
         <h4 class="font-semibold">{{ run.name }}</h4>
         <p :class="run.verified ? 'text-emerald-800 font-bold' : 'text-red-800 font-bold'">{{ run.verified ? 'Closure verified' : 'Blocked · Still flowing' }}</p>
+        <svg data-water-map class="block mx-auto my-4" width="160" height="280" viewBox="0 0 160 280" role="img" :aria-label="run.name + ' simulated deposits, ' + run.hits + ' cells with water inside the exclusion'">
+          <path :d="run.field" fill="#eef4f0" stroke="#b3c6be"/>
+          <path :d="run.protectedCells" fill="#ffdf85" stroke="#94712d"/>
+          <path data-wet :d="run.wet" fill="#07589f"/>
+          <path data-breach :d="run.breaches" stroke="#a51919" stroke-width="3"/>
+        </svg>
+        <p class="font-semibold">{{ run.hits }} cells with water inside the exclusion</p>
         <p class="mt-3">{{ run.emittedMl }} mL released in total</p>
         <p>{{ run.excludedMl }} mL inside exclusion</p>
         <p>{{ run.outsideMl }} mL outside field</p>

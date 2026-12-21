@@ -207,7 +207,11 @@ fixtures and do not represent a single field or measured performance.
    different times. The chart aligns them at zero and holds the last reading
    for each run. The cards below always describe the entire run.
    Ask which run was still flowing at the last reading and how much water
-   reached the exclusion. The dry run used no grant and released nothing.
+   reached the exclusion. Compare the north-up maps. A blue mark in a
+   yellow cell can mean only the unprotected portion got wet. Red crosses
+   identify water inside the exclusion in four cells of the failed run.
+   Each cell spans 0.5 m. Marks indicate presence over the whole recording,
+   without specifying position within the cell or dose. The dry run used no grant and released nothing.
    The metered simulation released 33.088 mL including 0.014 mL after the
    stop request. The failed shutoff released 43.670 mL after the request
    and deposited 3.848 mL inside the exclusion over the full run. Landing

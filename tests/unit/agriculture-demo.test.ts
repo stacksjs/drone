@@ -146,6 +146,8 @@ test('the recorded stop requests separate modeled landing, coverage and closure'
   const runs = seed.water.runs
   expect(runs.map(run => run.name)).toEqual(['Dry run', 'Metered water', 'Failed shutoff'])
   expect(runs.map(run => run.verified)).toEqual([true, true, false])
+  expect(runs.map(run => run.grid.flatMap((value, i) => value & 2 ? [i] : []))).toEqual([[], [], [43, 44, 51, 52]])
+  expect(runs[1]!.grid.filter((value, i) => value === 1 && seed.water.grid[i] === 2)).toHaveLength(2)
   expect(runs.map(run => run.excludedMl)).toEqual([0, 0, 3.848])
   expect(runs.map(run => run.emittedMl)).toEqual([0, 33.088, 61.63])
   expect(runs.map(run => run.tail.at(-1))).toEqual([[0, 0], [0.014, 0], [43.67, 2.124]])

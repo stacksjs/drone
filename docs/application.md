@@ -144,7 +144,10 @@ its end-of-interval modeled plant position and yaw. Processing applies a uniform
 displaced by declared wind times fall time, after its modeled landing epoch. This finite-stamp
 model is not a measured spread pattern, continuous spray-transport solution or drift certification.
 
-Exact polygon clipping computes treatable support and deposited amount in each retained grid cell.
+Exact polygon clipping separates each cell's `depositedAmount` on treatable ground
+from its `excludedAmount` inside the protected area. Both can be positive in a
+cell that crosses a boundary. Only the treatable amount enters the dose calculation.
+The sum of cell `excludedAmount` values matches the report total within floating-point tolerance.
 Coverage is the union of deposited support. Repeated stamps in one pass do not inflate distinct-pass
 overlap; overlapping different pass identities do. Prescribed quantity remains separate from actual
 modeled deposited quantity. Cells retain field area including exclusions, excluded area, treatable

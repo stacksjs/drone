@@ -133,6 +133,7 @@ export interface ApplicationCell {
   coveredAreaM2: number
   overlapAreaM2: number
   depositedAmount: number
+  excludedAmount: number
   prescribedAmount: number
   dosePerHa: number | null
   prescriptionIds: string[]

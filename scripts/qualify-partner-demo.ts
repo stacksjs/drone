@@ -406,6 +406,14 @@ async function checkWater(mobile: boolean) {
   assert.equal(await cdp.evaluate('document.querySelector("[data-water-row]:last-child rect:last-child").getAttribute("width")'), '87.34%')
   assert((await label('#water-results')).includes('3.848 mL inside exclusion'))
   assert((await label('#water-results')).includes('Blocked · Still flowing'))
+  assert.deepEqual(await cdp.evaluate(`Array.from(document.querySelectorAll('[data-water-map]'), map =>
+    ['[data-wet]', '[data-breach]'].map(key => (map.querySelector(key).getAttribute('d') || '').split('M').length - 1))`),
+    [[0, 0], [18, 0], [22, 4]])
+  assert.deepEqual(await cdp.evaluate(`(() => {
+    const cross = document.querySelector('#water-results article:last-child [data-breach]')
+    const { x, y, width, height } = cross.getBBox()
+    return [x, y, width, height, cross.getBoundingClientRect().width > 0]
+  })()`), [69, 109, 29, 29, true])
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   await press('#water-play')
   await see('#water-play', 'Pause')

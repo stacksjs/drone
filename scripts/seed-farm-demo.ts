@@ -118,6 +118,9 @@ function shutdownRecording(name: string, run: ReturnType<typeof simulateAerialAp
   const report = processApplication(run)
   const { requestedAtMs: stopMs, finalAtMs: endMs, closureVerified: verified, emittedAfterRequest } = run.shutdown
   assert(!run.physicalFlightEnabled && run.vehicle.mission.reason === 'landed' && report.unit === 'L')
+  assert.equal(report.cells.length, 8 * 14)
+  assert.equal(run.config.gridResolutionM, .5)
+  assert(Math.abs(report.cells.reduce((sum, c) => sum + c.excludedAmount, 0) - report.excludedAmount) < 1e-12)
   const probes = run.probes.filter(probe => probe.atMs >= stopMs)
   const start = probes[0]!.state.emittedAmount
   const ml = (litres: number) => Number((litres * 1000).toFixed(3))
@@ -129,6 +132,11 @@ function shutdownRecording(name: string, run: ReturnType<typeof simulateAerialAp
   assert.equal(tail.at(-1)![0], ml(emittedAfterRequest))
   return {
     name, stopMs, endMs, verified, tail,
+    // North first. Preserve both kinds of deposition in mixed cells.
+    grid: report.cells.map((cell, index) => {
+      assert.equal(cell.id, `cell-${Math.floor(index / 8)}-${index % 8}`)
+      return (cell.depositedAmount > 0 ? 1 : 0) + (cell.excludedAmount > 0 ? 2 : 0)
+    }),
     emittedMl: ml(report.emittedAmount), excludedMl: ml(report.excludedAmount), outsideMl: ml(report.outsideAmount),
     covered: Number(report.coveredAreaM2.toFixed(2)), missed: Number(report.missedAreaM2.toFixed(2)),
   }
