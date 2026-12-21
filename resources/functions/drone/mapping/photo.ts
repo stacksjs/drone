@@ -2,6 +2,7 @@ import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { crc32, inflateSync } from 'node:zlib'
+import { photoArchiveLimits } from '../../artifacts/completed-directory'
 import { int } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { registerPlane } from './registration'
@@ -97,10 +98,10 @@ function unpack({ width, height, channels, scanlines }: ReturnType<typeof readSc
 
 export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1') {
   const roles = new Map<string, string>(), locations = new Map<string, string>()
-  let remaining = 64 * MiB, decoded = 0
+  let remaining = profile === 'plane-registration-v2' ? photoArchiveLimits.bytes : 64 * MiB, decoded = 0
   return async (filename: string, sha256: string, registration: unknown) => {
     if (!/^[a-z][a-z0-9-]{0,63}\.png$/.test(filename)) invalid()
-    const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, 32 * MiB), 57)
+    const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, photoArchiveLimits.single), 57)
     remaining -= bytes.length
     if (pestHash(bytes) !== sha256) invalid()
     const image = readScanlines(bytes)

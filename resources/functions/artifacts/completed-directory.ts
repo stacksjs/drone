@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
 import { link, mkdir, open, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
@@ -13,15 +15,20 @@ export async function writeCompletedArtifact(directory: string, entries: readonl
   return publishDirectory(directory, entries, manifestJson, options, completedArtifactLimits.files)
 }
 
-// Larger photo sets retain the same byte, depth and manifest budgets.
-export async function writePhotoArchive(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string) {
-  return publishDirectory(directory, entries, manifestJson, {}, 2304)
+// Photos are separate from the in-memory snapshot. Their byte count and
+// digest are fixed during registration and checked again during publication.
+export interface ArchivePhoto { path: string, source: string, bytes: number, sha256: string }
+export const photoArchiveLimits = Object.freeze({ photos: 1920, bytes: 2 ** 31, single: 32 * 1024 * 1024 })
+
+export async function writePhotoArchive(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
+  photos: readonly ArchivePhoto[] = []) {
+  return publishDirectory(directory, entries, manifestJson, {}, 2304, photos)
 }
 
 async function publishDirectory(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
-  options: { directories?: readonly string[] }, maxFiles: number) {
+  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = []) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid artifact directory')
-  if (!Array.isArray(entries) || entries.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
+  if (!Array.isArray(entries) || !Array.isArray(photos) || photos.length > photoArchiveLimits.photos || entries.length + photos.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestSize > completedArtifactLimits.manifestBytes) throw new RangeError('Completion manifest byte limit')
   let manifest: unknown
@@ -51,6 +58,18 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     if (total > completedArtifactLimits.bytes) throw new RangeError('Artifact byte limit')
     return { path: entry.path, contents: entry.contents }
   })
+  let photoBytes = 0
+  const originals = photos.map(({ path, source, bytes, sha256 }) => {
+    validatePath(path)
+    if (!/^images\/[a-z][a-z0-9-]{0,63}\.png$/.test(path) || paths.has(path)
+      || typeof source !== 'string' || !source || source.includes('\0')
+      || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > photoArchiveLimits.single
+      || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) throw new TypeError('Invalid archive photo')
+    paths.add(path)
+    photoBytes += bytes
+    if (photoBytes > photoArchiveLimits.bytes) throw new RangeError('Photo archive byte limit')
+    return { path, source: resolve(source), bytes, sha256 }
+  })
   if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'directories') || options.directories !== undefined && (!Array.isArray(options.directories) || options.directories.length > completedArtifactLimits.files)) throw new TypeError('Invalid artifact directory options')
   const directorySpellings = new Map<string, string>()
   function registerDirectories(path: string, includeLeaf: boolean) {
@@ -69,6 +88,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     registerDirectories(path, true)
   }
   for (const file of files) registerDirectories(file.path, false)
+  for (const photo of originals) registerDirectories(photo.path, false)
   // Validation and size accounting precede all cloning and filesystem mutation.
   const manifestBytes = new TextEncoder().encode(manifestJson)
   const snapshot = files.map(file => ({ path: file.path, bytes: typeof file.contents === 'string' ? new TextEncoder().encode(file.contents) : new Uint8Array(file.contents) }))
@@ -87,6 +107,34 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   await mkdir(target, { mode: 0o700 })
   for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })
   for (const file of snapshot) await writeSynced(join(target, file.path), file.bytes)
+  if (originals.length) {
+    const chunk = Buffer.alloc(128 * 1024)
+    for (const photo of originals) {
+      const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try {
+        const stat = await input.stat()
+        if (!stat.isFile() || stat.size !== photo.bytes) throw new Error('Archive photo size changed')
+        const output = await open(join(target, photo.path), 'wx', 0o600)
+        try {
+          const hash = createHash('sha256')
+          let remaining = photo.bytes
+          while (remaining > 0) {
+            const { bytesRead } = await input.read(chunk, 0, Math.min(chunk.length, remaining), null)
+            if (!bytesRead) throw new Error('Incomplete archive photo')
+            const part = chunk.subarray(0, bytesRead)
+            hash.update(part)
+            await output.writeFile(part)
+            remaining -= bytesRead
+          }
+          if ((await input.read(chunk, 0, 1, null)).bytesRead || hash.digest('hex') !== photo.sha256)
+            throw new Error('Archive photo changed')
+          await output.sync()
+        }
+        finally { await output.close() }
+      }
+      finally { await input.close() }
+    }
+  }
   for (const path of [...directories].sort((a, b) => b.split('/').length - a.split('/').length)) await syncDirectory(join(target, path))
   await syncDirectory(target)
   await syncDirectory(dirname(target))

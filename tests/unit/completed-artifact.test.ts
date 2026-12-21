@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { completedArtifactLimits, writeCompletedArtifact, writePhotoArchive } from '../../resources/functions/artifacts/completed-directory'
+import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive } from '../../resources/functions/artifacts/completed-directory'
 
 test('completed artifacts snapshot bytes, publish private complete files and never overwrite another artifact', async () => {
   const root = await mkdtemp(join(tmpdir(), 'completed-artifact-'))
@@ -117,6 +118,64 @@ test('UTF-8 manifest, file count and total byte limits reject before creating th
     await expect(writeCompletedArtifact(bytesTarget, tooLarge, '{}')).rejects.toThrow('Artifact byte limit')
     await expect(writePhotoArchive(bytesTarget, tooLarge, '{}')).rejects.toThrow('Artifact byte limit')
     await expect(stat(bytesTarget)).rejects.toThrow('ENOENT')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('photo publication copies multiple chunks and snapshots names and hashes before any await', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-publication-'))
+  try {
+    const source = join(root, 'capture.png'), target = join(root, 'published')
+    const original = Buffer.alloc(3 * 128 * 1024 + 37)
+    for (let i = 0; i < original.length; i++) original[i] = i % 241
+    await writeFile(source, original)
+    const photo = { source, path: 'images/sample.png', bytes: original.length, sha256: createHash('sha256').update(original).digest('hex') }
+    const job = writePhotoArchive(target, [], '{}', [photo])
+    photo.path = '../other'
+    photo.source = 'missing'
+    photo.sha256 = '0'.repeat(64)
+    await job
+    await writeFile(source, 'replaced')
+    const saved = join(target, 'images/sample.png')
+    expect((await readFile(saved)).equals(original)).toBe(true)
+    expect((await stat(saved)).mode & 0o777).toBe(0o600)
+    expect(await readFile(join(target, 'manifest.json'), 'utf8')).toBe('{}')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('source changes and symlinks cannot complete a partial photo archive', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-interrupted-'))
+  try {
+    const source = join(root, 'source'), link = join(root, 'link')
+    await writeFile(source, 'image')
+    await symlink(source, link)
+    const first = { source, path: 'images/first.png', bytes: 5, sha256: createHash('sha256').update('image').digest('hex') }
+    for (const [i, change] of [{ source: link }, { bytes: 6 }, { bytes: 4 }, { sha256: '0'.repeat(64) }, { source: join(root, 'absent') }].entries()) {
+      const target = join(root, 'attempt-' + i)
+      await expect(writePhotoArchive(target, [], '{}', [first, { ...first, path: 'images/second.png', ...change }])).rejects.toThrow()
+      expect(await readFile(join(target, first.path), 'utf8')).toBe('image')
+      expect(await readdir(target)).toEqual(['images'])
+      await expect(writePhotoArchive(target, [], '{}', [first])).rejects.toThrow('EEXIST')
+    }
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('invalid photo paths, collisions and aggregate limits fail before creating the archive', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'photo-limit-'))
+  try {
+    const target = join(root, 'new')
+    const photo = { source: 'unused', path: 'images/a.png', bytes: photoArchiveLimits.single, sha256: 'a'.repeat(64) }
+    const large = Array.from({ length: photoArchiveLimits.bytes / photoArchiveLimits.single + 1 }, (_, i) =>
+      ({ ...photo, path: 'images/p-' + i + '.png' }))
+    await expect(writePhotoArchive(target, [], '{}', large)).rejects.toThrow('Photo archive byte limit')
+    await expect(writePhotoArchive(target, [], '{}', [{ ...photo, path: '../x.png' }])).rejects.toThrow('Unsafe artifact entry path')
+    for (const change of [{ path: 'images/a.png' }, { bytes: photo.bytes + 1 }, { bytes: 0 }, { sha256: '123' }]) {
+      await expect(writePhotoArchive(target, [], '{}', [photo, { ...photo, path: 'images/b.png', ...change }])).rejects.toThrow('Invalid archive photo')
+    }
+    await expect(writePhotoArchive(target, [{ path: 'Images/A.png', contents: '' }], '{}', [photo])).rejects.toThrow()
+    await expect(stat(target)).rejects.toThrow('ENOENT')
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

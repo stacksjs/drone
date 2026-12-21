@@ -1648,9 +1648,48 @@ asks for inspection. It cannot establish a cause or authorize treatment.
 
 The same ideal camera stations repeat across all visits. This exercise
 does not measure robustness to moving camera positions, changing sunlight,
-terrain, wind, or crop development. Fitting all three visits into 64 MiB
-requires about 39 KiB per frame on average. Real image sizes, field
-accuracy and Pi processing time still need measurement.
+terrain, wind, or crop development. Measure the actual corrected frame
+sizes, field accuracy and Pi processing time before setting a price.
+
+### Measure photo storage with published crop imagery
+
+Use the pinned [WeedsGalore dataset](https://doidata.gfz.de/weedsgalore_e_celikkan_2024/)
+by Celikkan et al. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The generator checks the archive digest and reads all 156 images.
+It takes the middle 480 rows of each 600-pixel-wide RGB image, converts
+the planes to eight bits and uses the corrected-still PNG encoder with
+opaque alpha. These are 600 by 480 crops. The Pi preview is 640 by 480.
+The invented control points, trigger times and tiling only test storage.
+Do not interpret the result as a map of an actual field.
+
+```sh
+bun scripts/benchmark-photo-storage.ts "$archive" ./storage-input
+./buddy mapping:register ./storage-input/route.json ./storage-input/campaign.json ./storage-map
+# Set DIGEST to the manifestSha256 printed by registration.
+./buddy mapping:verify ./storage-map "$DIGEST"
+```
+
+The PNGs totaled 111,435,266 bytes, ranging from 636,540 to 765,024
+bytes. Their mean was 714,329 bytes. The previous 64 MiB limit rejected
+this set. The Mac ARM64 CLI registered the set in 2.36 seconds with
+123.6 MiB peak resident memory and verified 163 files in 1.46 seconds.
+The output grid was only 39 by 36 samples. These timings do not predict
+performance on a Pi or a full 10 ha grid.
+
+At the measured mean, 560 frames would take about 381 MiB and 1,680
+about 1.12 GiB for the PNGs alone. Budget space for **both** the input
+and its independent archive copy, plus the raw captures, maps, reports
+and free space for the operating system. Measure local imagery first.
+
+Keep the source directory stationary throughout registration. Version 2
+retains file sizes and digests instead of a second in-memory photo set.
+It reopens each regular file, copies it through a 128 KiB buffer, checks
+its length and digest, and syncs each output before publishing the
+manifest. A failed copy can leave an incomplete directory. A missing
+completion manifest means the directory is unusable. Retain the input,
+resolve the failure and retry in a fresh destination. Verification still
+replays the entire survey. A cell trace then reloads only winning photos,
+checks their hashes again and limits the selected originals to 64 MiB.
 
 ### Inspect a scouting cell across two visits
 
@@ -1758,15 +1797,15 @@ One visit supports mapping. Scouting requires at least two visits, and
 a growth crossing requires at least two revisits after the baseline.
 
 Both profiles allow 64 visits. Version 1 allows 64 frames per visit,
-256 total, 64 million decoded pixels and 2 MiB of campaign JSON.
+256 total, 64 million decoded pixels, 64 MiB of input PNGs and 2 MiB of campaign JSON.
 Version 2 allows 640 frames per visit, 1,920 total, 576 million
 decoded pixels and 6 MiB of campaign JSON. Its photo archive can contain
-up to 2,304 entries under the same 128 MiB total publication limit.
+up to 2,304 entries. Up to 2 GiB of original PNGs across all visits
+are copied separately from the 128 MiB map and manifest budget.
 Version 2 limits projection work to each control polygon's bounding
 box padded by one raster pixel and clipped to the map. The same polygon
-test and winner order apply. Both allow 16 million pixels per frame,
-32 MiB per PNG and 64 MiB aggregate input images. The
-route is limited to 32 KiB. Output is limited to 500,000 pixels per
+test and winner order apply. Both allow 16 million pixels per frame
+and 32 MiB per PNG. The route is limited to 32 KiB. Output is limited to 500,000 pixels per
 visit, 2.5 million total, 32 million pixel-to-frame comparisons and the
 [scouting history bounds](agriculture.md#image-and-timing-contract).
 

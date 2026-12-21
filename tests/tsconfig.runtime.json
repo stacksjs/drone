@@ -35,6 +35,7 @@
     "../scripts/qualify-homeos-boot.ts",
     "../scripts/benchmark-cofly.ts",
     "../scripts/benchmark-weedsgalore.ts",
+    "../scripts/benchmark-photo-storage.ts",
     "../scripts/benchmark-scouting.ts",
     "../scripts/benchmark-gartner.ts",
     "../scripts/benchmark-herd-photo.ts",

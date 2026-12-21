@@ -1310,11 +1310,13 @@ assumed. All 4,096 interior and 128 edge samples per half have at least
 two modeled views. The 560 photos exceed the combined simulator limit
 of 54. The camera, altitude and other simulator checks still fail.
 The [seven-strip replay](mapping.md#replay-the-seven-strip-map) now
-combines 560 synthetic images in one map. Real photos must still fit
-the 64 MiB aggregate budget, about 117 KiB each on average at this count.
+combines 560 synthetic images in one map. The
+[storage test](mapping.md#measure-photo-storage-with-published-crop-imagery)
+suggests about 381 MiB per 560 photos at its measured mean. Allow space
+for both the source and archive copies. The Pi camera still needs testing.
 For a [three-visit demonstration](mapping.md#replay-a-growing-patch-over-three-visits),
 open `start.svg` and follow the new patch from 100 to 400 m².
-The aggregate budget spans all visits. Field access, capture quality
+The 2 GiB original PNG budget spans all visits in version 2. Field access, capture quality
 and processing time within the cost allowance remain unverified.
 
 #### Check the joins between survey blocks

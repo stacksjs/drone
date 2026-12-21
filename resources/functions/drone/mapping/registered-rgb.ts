@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
-import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
-import { completedArtifactLimits, writeCompletedArtifact, writePhotoArchive } from '../../artifacts/completed-directory'
+import type { ArchivePhoto, CompletedArtifactEntry } from '../../artifacts/completed-directory'
+import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive } from '../../artifacts/completed-directory'
 import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
@@ -219,7 +219,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   // Hash every regenerated file in publication order. Verification needs
   // the bytes only for the requested trace, never a second full dataset.
   const files: { path: string, bytes: number, sha256: string }[] = []
-  const entries: CompletedArtifactEntry[] = []
+  const entries: CompletedArtifactEntry[] = [], photos: ArchivePhoto[] = []
   function emit(...items: CompletedArtifactEntry[]) {
     for (const { path, contents } of items) {
       files.push({ path, bytes: typeof contents === 'string' ? Buffer.byteLength(contents) : contents.length, sha256: pestHash(contents) })
@@ -269,7 +269,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       log.set(triggerId, { captureId, capturedAtMs, sha256: t.imageSha256 })
     }
     const times = [...log.values()].map(t => t.capturedAtMs), capturedAtMs = Math.max(...times)
-    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? 1920 : 256)) invalid()
+    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? photoArchiveLimits.photos : 256)) invalid()
     previousTime = capturedAtMs
     const inspectVisit = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
     const marks: ReturnType<typeof joinMarks>[] = []
@@ -295,9 +295,12 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       checkpoints.add(plane, results.length, evidence.length)
       if (request?.visitId === visitId) marks.push(joinMarks(plane))
       const { sample, residuals, maxControl } = plane
-      const original = { path: 'images/' + filename, contents: bytes }
-      emit(original)
-      if (inspectVisit) entries.push(original)
+      const original = { path: 'images/' + filename, bytes: bytes.length, sha256: trigger.sha256 }
+      files.push(original)
+      if (mode === 'publish') {
+        if (wide) photos.push({ ...original, source: join(dirname(campaignPath), filename) })
+        else entries.push({ path: original.path, contents: bytes })
+      }
       evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...size, residuals, maxControl })
       // The inverse projection accepts only points inside the four controls.
       // Pad the enclosing box by one pixel for boundary roundoff. Keep v1's
@@ -418,13 +421,13 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   if (selection && !trace) invalid()
   const radiusMm = plan.repeatChecks?.maxDistanceMm
   const coverage = radiusMm === undefined ? undefined : { ...plan, radiusMm }
-  return { joins, entries, manifest, summary, results, routeText, history, files, trace, inspections, checkpoints: checkpoints.report(coverage) }
+  return { joins, entries, photos, manifest, summary, results, routeText, history, files, trace, inspections, checkpoints: checkpoints.report(coverage) }
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
-  const { entries, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish')
-  const publish = summary.profile === 'plane-registration-v2' ? writePhotoArchive : writeCompletedArtifact
-  await publish(destination, entries, manifest)
+  const { entries, photos, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish')
+  if (summary.profile === 'plane-registration-v2') await writePhotoArchive(destination, entries, manifest, photos)
+  else await writeCompletedArtifact(destination, entries, manifest)
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
 
@@ -436,7 +439,7 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   if (!(await lstat(root)).isDirectory() || !(await lstat(images)).isDirectory()) invalid()
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
-  const { joins, manifest, files, summary, results, routeText, history, trace, checkpoints, entries, inspections } = await renderCampaign(
+  const { joins, manifest, files, summary, results, routeText, history, trace, checkpoints, inspections } = await renderCampaign(
     join(root, 'route.json'), join(images, 'campaign.json'), 'verify', inspection)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
@@ -470,7 +473,7 @@ async function verifiedCampaign(directory: string, digest: string, inspection?: 
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
   const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}
   const receipt = { ...summary, ...support, ...losses, manifestSha256: digest, verifiedFiles: files.length, producerAuthenticated: false }
-  return { joins, receipt, routeText, history, trace, checkpoints, entries, inspections }
+  return { joins, receipt, routeText, history, trace, checkpoints, files, inspections }
 }
 
 export async function verifyRgbJoins(directory: string, digest: string, visitId: string, radiusMm: number) {
@@ -505,10 +508,21 @@ export async function traceRgbPixel(directory: string, digest: string, visitId: 
 export async function traceRgbCell(directory: string, digest: string, sample: string) {
   if (typeof sample !== 'string' || !/^cell-(0|[1-9][0-9]{0,3})$/.test(sample)) invalid()
   const cell = Number(sample.slice(5))
-  const { receipt, routeText, entries, inspections } = await verifiedCampaign(directory, digest, { cell })
+  const { receipt, routeText, files, inspections } = await verifiedCampaign(directory, digest, { cell })
   const plan = pestRoute(routeText)
   const paths = new Set(inspections.flatMap(v => v.frames.map(f => 'images/' + f.captureId + '.png')))
-  const images = entries.filter(e => paths.has(e.path))
+  // A cell can have many candidates. Load only the winning originals,
+  // in campaign order, after verifying the whole archive.
+  const images = []
+  let remaining = 64 * MiB
+  for (const file of files) {
+    if (!paths.has(file.path)) continue
+    if (file.bytes > remaining) throw new RangeError('Cell review photo byte limit')
+    const contents = await readBytes(join(directory, file.path), file.bytes, file.bytes)
+    if (pestHash(contents) !== file.sha256) invalid()
+    images.push({ path: file.path, contents })
+    remaining -= contents.length
+  }
   if (images.length !== paths.size || inspections.length !== 2) invalid()
   const eastM = (plan.westMm + (cell % plan.width + .5) * plan.cellMm) / 1000
   const northM = (plan.northMm - (Math.floor(cell / plan.width) + .5) * plan.cellMm) / 1000
