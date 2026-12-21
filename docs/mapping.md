@@ -1252,8 +1252,9 @@ A shift in the photo grid can take samples from one side of a row to
 the other. Even if all centre samples use distinct pixels, thresholding
 them can turn a small colour difference into an apparent loss of cover.
 
-For each centre, register four additional points from its winning photo.
-Move a quarter of the grid pitch along each axis in all four combinations.
+For each centre, register 20 additional points from its winning photo.
+The first four move a quarter of the grid pitch along each axis in all
+four combinations. The next sixteen sample a finer grid.
 These points can share pixels. They check colour direction and never
 increase the count of distinct samples. The check applies to registered
 campaigns, including exact replay, before computing the field score.
@@ -1263,19 +1264,23 @@ compare the cell means of `2G - R - B` at those extra points against
 the baseline. Each 8-bit channel rounded to the nearest integer can
 contribute up to half a unit of rounding error. With weights 2, −1 and −1
 that allows two units per visit. Require a drop **greater than four**
-between visits in both of these measurements.
+between visits in all three measurements.
 
-1. Read the pixel containing each extra point.
+1. Read the pixel containing each of the four quarter-pitch points.
 2. At the same location, interpolate excess green between the adjacent
    pixel centres, weighting linearly along each axis. For the comparison
    only, round the baseline sum down and the follow-up sum up to whole
    units before dividing by the number of points. The preview shows the
    means before this conservative rounding.
+3. Divide each grid square into sixteen equal squares. Read the pixel
+   containing each small square's centre. These offsets are ±1/8 and
+   ±3/8 of the pitch along each axis. A decline must also hold across
+   this finer grid.
 
 Every pixel with positive weight must be available, opaque and free of
 clipping. Never extend the image at an edge or fill from a different
 photo. The interpolated values can veto an apparent loss. They never
-create a new observed centre or add votes. Both checks use the same
+create a new observed centre or add votes. All three checks use the same
 photo, so their agreement is not independent confirmation.
 This margin covers the rounding model only. It cannot
 correct illumination, sensor noise, registration or differences in scale.
@@ -1422,6 +1427,30 @@ qualified. These are correlated placements. Neither an unflagged cell
 nor this experiment establishes absence of damage. See
 [issue 130](https://github.com/stacksjs/drone/issues/130) for field work.
 
+#### A shifted camera over unchanged rows
+
+Run `./buddy test tests/unit/mapping-row-phase.test.ts`. This synthetic
+40 m square has 5 m cells, 100 sample centres per cell and 125 mm
+camera pixels. Each pixel averages its square footprint. Only the camera
+moves over the northern rows, shifting east 95 mm between the baseline
+and first revisit. The rows are 100 mm wide and 500 mm apart, the same
+spacing as the sample centres. All five repeat marks still align.
+
+In cell 19 the 100 distinct centres all appeared to lose green cover.
+The quarter-point mean fell from 48 to 41 and the interpolated mean
+fell from 39.67 to 34.53. Both drops exceeded four. The finer grid
+measured 34 on each visit. The six unchanged row cells that were falsely
+flagged now remain unknown through the blind comparison. In the same
+images a separate simulated removal grew from four to eight cells.
+That patch still produced one alert. All 58 comparable cells matched
+the synthetic labels. Never count the six unknowns as correct.
+
+This is a constructed example. A finer grid can still miss narrow
+features or repeat a different row spacing. More sampling adds work
+at each winning projection. A previously accepted loss may now be
+withheld on replay. Keep the originals and regenerate the map and
+scouting report in new directories if verification differs.
+
 #### Interpolation check across all three splits
 
 The numerical harness compared nearest pixels alone with the additional
@@ -1445,7 +1474,7 @@ field accuracy or identify a cause of damage.
 From the repository root, supply the original WeedsGalore ZIP described
 above. The script verifies its checksum and reads individual planes with
 `unzip`. It generates a numerical grid over the central 480 × 480 pixels,
-then runs the same repeated-pixel, colour, interpolation, brightness and
+then runs the same repeated-pixel, colour, interpolation, fine grid, brightness and
 scouting checks as the application. It skips camera geometry and registration.
 The artificial edits replace each selected pixel with its rounded RGB mean
 before box averaging. Ties for densest cell use the first cell in row order.
@@ -1465,6 +1494,7 @@ done
 | Validation | 6 × 6 | 0 | 50 / 600 | 15 / 600 |
 | Test | 6 × 6 | 12,800 | 1,140 / 1,200 | 1,372 / 1,500 |
 
+Rerunning all three splits with the finer grid preserved every table count.
 Both grids had zero unchanged flags and zero flags outside the edited
 cell. The mixed brightness check marked 38 unchanged cell comparisons
 on the 3 × 3 grid and none on the 6 × 6 grid. Total unknowns and target
@@ -1657,8 +1687,9 @@ the cell. Gold outlines mark repeated or clipped source pixels. Missing
 samples have no photo link. **Nearby excess green** is the mean of
 `2G - R - B` at four quarter-pitch offsets per center in the winning
 photo. **Weighted excess green** uses the same points with bilinear
-interpolation. A measurement is unavailable when its readings or the
-centers lack usable support. A decline of at most four units in either
+interpolation. **Fine grid excess green** uses the sixteen smaller squares
+around each center. A measurement is unavailable when its readings or the
+centers lack usable support. A decline of at most four units in any
 measurement cannot corroborate an apparent
 loss. A withheld visit has a null green count. These are sample checks
 only. They do not establish a pest, a cause of change or a treatment.

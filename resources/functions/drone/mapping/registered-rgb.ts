@@ -16,7 +16,7 @@ import { campaignPhotos, readBytes } from './photo'
 
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
 const MiB = 1024 * 1024
-export const missingColour = -32768 // outside the sum of four 8-bit excess green measurements
+export const missingColour = -32768 // outside the sum of up to 16 8-bit excess green measurements
 
 type Plan = ReturnType<typeof pestRoute>
 function grid(plan: Plan) {
@@ -112,13 +112,17 @@ function brightnessFit(before: Buffer, after: Buffer, start: number, width: numb
   return { fit: !allFit ? null : low <= high ? 'uniform' as const : 'varying' as const, ambiguousLosses }
 }
 
+// Midpoints of a second, finer grid. A row pattern can alias with the
+// centre AND both quarter readings when the route repeats its spacing.
+export const fineOffsets = [-3 / 8, -1 / 8, 1 / 8, 3 / 8] as const
+
 // The four quadrants check the direction of colour change independently of
 // the centre threshold. They never add votes to the original cover grid.
-export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpolated: Float64Array,
-  baseline?: { pixels: Buffer, cover: Int32Array, colour: Float64Array, weighted: Float64Array }) {
+export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpolated: Float64Array, fine: Int16Array,
+  baseline?: { pixels: Buffer, cover: Int32Array, colour: Float64Array, weighted: Float64Array, dense: Float64Array }) {
   const n = plan.samplesPerSide, width = plan.width * n
   const cover = new Int32Array(plan.width * plan.height), colour = new Float64Array(cover.length)
-  const weighted = new Float64Array(cover.length)
+  const weighted = new Float64Array(cover.length), dense = new Float64Array(cover.length)
   const withheld: number[] = []
   const gainAmbiguous = new Map<number, 'uniform' | 'varying'>()
   const partialGain = new Map<number, { ambiguousLosses: number, remainingNetLoss: number, requiredLoss: number }>()
@@ -132,6 +136,7 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
       else if (votes >= 0) votes += sample
       sum += quarters[i] === missingColour ? NaN : quarters[i]!
       weightedSum += interpolated[i]!
+      dense[cell]! += fine[i] === missingColour ? NaN : fine[i]!
     }
     cover[cell] = votes
     colour[cell] = sum
@@ -150,12 +155,13 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
     if (fit) gainAmbiguous.set(cell, fit)
     else if (remainingNetLoss < requiredLoss) partialGain.set(cell, { ambiguousLosses, remainingNetLoss, requiredLoss })
     else if (baseline.colour[cell]! - sum > margin
+      && baseline.dense[cell]! - dense[cell]! > 4 * margin
       && Math.floor(baseline.weighted[cell]!) - Math.ceil(weightedSum) > margin) continue
     withheld.push(cell)
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
       pixels[4 * (start + y * width + x) + 3] = 0
   }
-  return { pixels, cover, colour, weighted, withheld, gainAmbiguous, partialGain }
+  return { pixels, cover, colour, weighted, dense, withheld, gainAmbiguous, partialGain }
 }
 
 // Collect after winner selection and repeated-pixel checks, before the
@@ -228,7 +234,9 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   let baseline: ReturnType<typeof colourSupport> | undefined
   const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
-  // The four working arrays are shared. Missing sources must not carry
+  const detail = fineOffsets.map(fraction => fraction * pitch)
+  const fine = new Int16Array(width * height)
+  // The working arrays are shared. Missing sources must not carry
   // earlier colour or position data into the next visit.
   const margin = new Float64Array(width * height)
   const quarters = new Int16Array(width * height)
@@ -271,6 +279,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     const counts = wide ? new Uint16Array(width * height) : Buffer.alloc(width * height)
     margin.fill(-1)
     quarters.fill(0)
+    fine.fill(missingColour)
     interpolated.fill(0)
     positions.fill(0)
     for (const item of v.images) {
@@ -317,7 +326,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
         if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: point.x, y: point.y, bytes }
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
-        // A replacement winner must replace all four readings as well.
+        // A replacement winner must replace all surrounding readings as well.
         let sum = 0, weightedSum = 0
         quadrant: for (const dx of offsets) for (const dy of offsets) {
           const q = sample(east + dx, north + dy)
@@ -331,6 +340,21 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
           sum += 2 * g - r - b
           weightedSum += weightedGreen(raster.data, size.width, channels, q.u, q.v)
         }
+        // Keep the winning camera for every reading. A missing subpixel
+        // prevents a loss decision, even if an earlier winner was complete.
+        let total = 0
+        dense: for (const dx of detail) for (const dy of detail) {
+          const q = sample(east + dx, north + dy)
+          if (!q) { total = missingColour; break dense }
+          const j = channels * (q.y * size.width + q.x)
+          const r = raster.data[j]!, g = raster.data[j + 1]!, b = raster.data[j + 2]!
+          if ((channels === 4 && raster.data[j + 3] !== 255) || greenSample(r, g, b, plan.excessGreenDn) < 0) {
+            total = missingColour
+            break dense
+          }
+          total += 2 * g - r - b
+        }
+        fine[i] = total
         quarters[i] = sum
         interpolated[i] = sum === missingColour ? NaN : weightedSum
       }
@@ -349,7 +373,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
     const inspect = inspectVisit
       ? cellSources(plan, cell, visitId, evidence, sources, positions, counts, pixels) : undefined
-    const support = colourSupport(plan, pixels, quarters, interpolated, baseline)
+    const support = colourSupport(plan, pixels, quarters, interpolated, fine, baseline)
     if (inspect && cell !== undefined) {
       const withheld = support.withheld.includes(cell)
       const votes = support.cover[cell]!
@@ -357,9 +381,11 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const surroundingMeanDn = votes < 0 || !Number.isFinite(sum) ? null : sum / (4 * plan.samplesPerSide ** 2)
       const weighted = support.weighted[cell]!
       const weightedMeanDn = votes < 0 || !Number.isFinite(weighted) ? null : weighted / (4 * plan.samplesPerSide ** 2)
+      const dense = support.dense[cell]!
+      const fineMeanDn = votes < 0 || !Number.isFinite(dense) ? null : dense / (16 * plan.samplesPerSide ** 2)
       const partialGain = support.partialGain.get(cell)
       inspections.push({ ...inspect, withheld, ...(partialGain && { partialGain }), commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
-        varyingGainOnly: support.gainAmbiguous.get(cell) === 'varying', surroundingMeanDn, weightedMeanDn, green: withheld || votes < 0 ? null : votes })
+        varyingGainOnly: support.gainAmbiguous.get(cell) === 'varying', surroundingMeanDn, weightedMeanDn, fineMeanDn, green: withheld || votes < 0 ? null : votes })
     }
     baseline ??= support
     const unsupportedCells = support.withheld
