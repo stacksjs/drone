@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { farmInstaller } from '../../scripts/farm-installer'
 
 const label = 'drone-farm-linux-arm64-abcdef123456'
@@ -46,9 +47,25 @@ test('the installed operator handbook uses only shipped inputs for offline check
   const section = farmGuide('docs/farm-companion.md', files, 'ab'.repeat(20)).split('## Check the offline examples')[1]!.split('## Present the offline tour')[0]!
   expect(section).toContain('](partner-walkthrough.md)')
   expect(section).toContain('](x500-supplier-request.md)')
-  const commands = section.split('\n').filter(line => line.startsWith('./drone '))
-  expect(commands.length).toBe(6)
-  const paths = new Set(commands.flatMap(line => line.split(' ').slice(2).filter(arg => !/^\d+$/.test(arg))))
+  const commands = section.split('\n').filter(line => line.startsWith('./drone ') || line.startsWith('sha256sum '))
+  const split = './drone farming:herd-split examples/herd/split.csv'
+  const freeze = split + ' --inventory-sha256 "$inventory" --predictions examples/herd/predictions.csv'
+  expect(commands).toEqual([
+    './drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt',
+    './drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02',
+    './drone telemetry:inspect-imu tests/fixtures/px4-imu.csv',
+    './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500',
+    './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499',
+    split, 'sha256sum examples/herd/split-protocol.txt examples/herd/split.csv',
+    freeze, freeze + ' --predictions-sha256 "$predictions" --labels examples/herd/labels.csv',
+    './drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv',
+    './drone farming:costs examples/farming-x500-costs.csv',
+  ])
+  for (const [name, file] of [['inventory', 'split'], ['predictions', 'predictions']] as const) {
+    const bytes = await Bun.file('examples/herd/' + file + '.csv').arrayBuffer()
+    expect(section.split('\n')).toContain(name + '=' + createHash('sha256').update(new Uint8Array(bytes)).digest('hex'))
+  }
+  const paths = new Set(commands.flatMap(line => line.split(' ').filter(arg => arg.includes('/') && arg !== './drone')))
   expect([...paths].sort()).toEqual([...offlineExamples].sort())
   for (const file of paths) expect(await Bun.file(file).exists()).toBe(true)
 })

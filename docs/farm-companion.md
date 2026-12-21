@@ -50,20 +50,39 @@ need no hardware, network, account or checkout. Keep the
 [partner sheet](partner-walkthrough.md) and the
 [supplier questions](x500-supplier-request.md) on this device.
 
-Run each line separately in the installation directory. Two examples
+Run each line separately in the installation directory. Three examples
 intentionally return status 2. Check the reported concern before continuing.
 
 ```sh
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt
+./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02
 ./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
+./drone farming:herd-split examples/herd/split.csv
+sha256sum examples/herd/split-protocol.txt examples/herd/split.csv
+```
+
+Compare the two hashes with `protocolSha256` and `inventorySha256`, in
+that order. Stop if either differs. For this synthetic exercise only,
+the following commands pin the shipped inventory and prediction bytes.
+Confirm the first command returns the prediction digest used in the second
+before opening the labels. For real data, retain the agreed protocol and
+inventory separately and freeze the predictions before scoring.
+
+```sh
+inventory=e67ba068a056b5ce64d297ef09e645d1b1881937b76640013ada9a70116c8770
+predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
+./drone farming:herd-split examples/herd/split.csv --inventory-sha256 "$inventory" --predictions examples/herd/predictions.csv
+./drone farming:herd-split examples/herd/split.csv --inventory-sha256 "$inventory" --predictions examples/herd/predictions.csv --predictions-sha256 "$predictions" --labels examples/herd/labels.csv
 ./drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv
 ./drone farming:costs examples/farming-x500-costs.csv
 ```
 
 - The saved parameter example exits 2 for the pilot source and USB
-  startup policy. The synthetic IMU example has three matching rows.
+  startup policy. Adding `--pm02` also exits 2 and reports eight missing
+  battery parameters. Missing values cannot verify power or usable energy.
+  The synthetic IMU example has three matching rows.
   Neither verifies a physical controller.
 - The synthetic position example peaks at 2,500 microseconds. Lowering
   the limit by one flags the second row and exits 2. Both reports keep

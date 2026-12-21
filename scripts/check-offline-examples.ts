@@ -26,6 +26,14 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(pilot.sha256, hash(source))
   assert.equal(pilot.pilotAuthorityVerified, false)
   assert.deepEqual(pilot.concerns, ['manual-source-is-not-rc-only', 'usb-waits-for-host-bytes'])
+  const power = check(2, 'telemetry:inspect-px4', source, '--pm02')
+  assert.equal(power.sha256, pilot.sha256)
+  assert.deepEqual(power.concerns, [...pilot.concerns, 'missing-BAT1_SOURCE', 'missing-BAT1_V_CHANNEL',
+    'missing-BAT1_N_CELLS', 'missing-BAT1_CAPACITY', 'missing-BAT1_V_DIV', 'missing-BAT1_A_PER_V',
+    'missing-BAT_V_OFFS_CURR', 'missing-BAT1_I_OVERWRITE'])
+  assert.equal(power.battery.powerPathVerified, false)
+  assert.equal(power.battery.usableEnergyVerified, false)
+  assert.equal(power.battery.calibrationVerified, false)
   const imu = 'tests/fixtures/px4-imu.csv'
   const sensors = check(0, 'telemetry:inspect-imu', imu)
   assert.equal(sensors.sha256, hash(imu))
