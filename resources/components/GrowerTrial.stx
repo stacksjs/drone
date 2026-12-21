@@ -1,6 +1,6 @@
 <script client>
 import type { TrialHeader, TrialStep } from '../functions/drone/agriculture/grower-trial'
-import { groundProfile, reviewProfile, surveyProfile, trialExercises, waterProfile } from '../functions/drone/agriculture/grower-trial'
+import { groundProfile, irrigationProfile, reviewProfile, surveyProfile, trialExercises, waterProfile } from '../functions/drone/agriculture/grower-trial'
 import { checkpointText, checkpointUrl, clearTrialForms, exportTrial, releaseTrial, saveStep, startTrial, trialClock } from '../functions/drone/agriculture/trial-client'
 
 const header = state<TrialHeader | null>(null)
@@ -114,6 +114,7 @@ function reset(event: Event) {
         <option value="grower-walkthrough-v1">Survey and water simulation</option><option value="grower-ground-v1">Harvest and ground checks</option>
         <option value="grower-review-v2">Interpret field results</option>
         <option value="grower-water-v1">Aerial water review</option>
+        <option value="grower-irrigation-v1">Soil and irrigation review</option>
       </select></label>
       <p class="text-neutral-300 text-sm">Use the blind kit for ground checks. Keep the completed review kit separate until the walk is finished.</p>
       <label>Session type<select name="mode" id="trial-mode" required class="block mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
@@ -128,7 +129,7 @@ function reset(event: Event) {
       <button :disabled="opening()" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded" type="submit">Open task cards</button>
     </form>
     <div :if="phase() !== 'setup'" class="mt-6">
-      <p class="mb-2 font-semibold">{{ header()?.profile === waterProfile ? 'Aerial water review' : header()?.profile === reviewProfile ? 'Interpret field results' : header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
+      <p class="mb-2 font-semibold">{{ header()?.profile === irrigationProfile ? 'Soil and irrigation review' : header()?.profile === waterProfile ? 'Aerial water review' : header()?.profile === reviewProfile ? 'Interpret field results' : header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
       <p data-trial-progress class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ tasks().length }} recorded</p>
       <div :if="phase() !== 'finish'" class="mt-5">
         <h2 data-trial-task class="font-semibold text-xl">{{ current()?.title }}</h2>

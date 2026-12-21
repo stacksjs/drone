@@ -326,11 +326,11 @@ try {
     const path = join(source, 'manifest.json')
     assert.equal(sha(path), browserDigest)
     const manifest = JSON.parse(readFileSync(path, 'utf8'))
-    assert.equal(manifest.profile, 'browser-rehearsal-v3')
+    assert.equal(manifest.profile, 'browser-rehearsal-v4')
     assert.equal(manifest.revision, revision)
     assert.equal(manifest.synthetic, true)
     assert.equal(manifest.participantVerified, false)
-    const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v2', 'grower-water-v1']
+    const profiles = ['grower-walkthrough-v1', 'grower-ground-v1', 'grower-review-v2', 'grower-water-v1', 'grower-irrigation-v1']
     const answers = ['pests.csv', 'fence.csv', 'herd-marks.json', 'soil/200.json', 'soil/450.json']
     const required = new Set([...profiles.flatMap(name => [name + '.json', 'expected/' + name + '.json']),
       ...answers.map(name => 'returns/' + name), 'expected/paired.json', 'expected/swapped.json',

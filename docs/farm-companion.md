@@ -905,7 +905,9 @@ the directory and digest as the final two arguments to the package test.
 bun scripts/package-farm-companion.ts "$revision" "$receipt" "$output" "$rehearsal" "$digest"
 ```
 
-The test compares four downloaded observer reports through the installed
+The version 4 browser rehearsal includes the separate soil and irrigation
+review. Regenerate earlier rehearsal folders for this builder. The test
+compares five downloaded observer reports through the installed
 CLI against the source command's exact output. It regenerates the blind
 kit and checks all five field downloads together. A separate count
 worksheet must reproduce 12 pests on five plants at a clear site

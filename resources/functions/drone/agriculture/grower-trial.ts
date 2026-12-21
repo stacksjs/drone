@@ -38,6 +38,15 @@ export const waterExercises = [
   { id: 'shutdown', title: 'Landing and shutdown', page: '/application', prompt: 'Select master-stuck and grant this modeled run. What do landing, shutdown and the last independent observation tell you?', check: 'The aircraft landed but closure remains unverified. Look for positive residual flow at the independent tail end, when the host has no observation.' },
 ] as const
 
+export const irrigationExercises = [
+  { id: 'soil-action', title: 'Water decision', page: '/irrigation', prompt: 'Open the three irrigation files at 2026-12-07T11:05:00Z. Compare cells 0 and 1. What action and water quantity can you justify from this screen?', check: 'Cell 0 needs review and cell 1 is below the threshold. Depletion is missing soil water. Neither result authorizes watering or specifies a dose.' },
+  { id: 'soil-layers', title: 'Trace the evidence', page: '/irrigation', prompt: 'At cell 0, show how the readings contribute to the total. Which layer accounts for more of the depletion?', check: 'The 200 mm reading contributes 43.4997 to 49.4997 mm, more than the 25.5 to 31.5 mm from 450 mm. Adding the two lower and two upper bounds gives 68.9997 to 80.9997 mm.' },
+  { id: 'soil-overlap', title: 'Threshold uncertainty', page: '/irrigation', prompt: 'At cell 2, explain the result. What would you measure on a return walk and why?', check: 'The 48 to 60 mm interval crosses the 54 mm threshold. Repeat both 200 and 450 mm readings.' },
+  { id: 'soil-gap', title: 'Incomplete profile', page: '/irrigation', prompt: 'At cell 3, what is still needed? How late could you finish the new measurement and keep the earlier one?', check: 'The 450 mm reading is missing. To retain 200 mm, the new time including clock uncertainty must end by 11:13:09.800 UTC. There is no depletion estimate yet.' },
+  { id: 'soil-return', title: 'Later return', page: '/irrigation', prompt: 'Reload the same files at 2026-12-07T11:14:00Z. At cell 3, which depths would you measure now? Explain what changed.', check: 'Collect both depths. The 200 mm reading is still within its age limit but cannot fit the ten-minute span with a new 450 mm reading.' },
+] as const
+
+export const irrigationProfile = 'grower-irrigation-v1'
 export const waterProfile = 'grower-water-v1'
 const legacyReviewProfile = 'grower-review-v1'
 export const reviewProfile = 'grower-review-v2'
@@ -45,6 +54,7 @@ export const surveyProfile = 'grower-walkthrough-v1'
 export const groundProfile = 'grower-ground-v1'
 
 export function trialExercises(profile: unknown) {
+  if (profile === irrigationProfile) return irrigationExercises
   if (profile === waterProfile) return waterExercises
   if (profile === legacyReviewProfile) return legacyReviewExercises
   if (profile === reviewProfile) return reviewExercises
@@ -64,7 +74,7 @@ function choice(value: unknown, options: readonly string[]) {
 
 export function trialHeader(mode: unknown, revision: unknown, consent: unknown, profile: unknown) {
   if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision) || consent !== true) throw new TypeError('Missing trial declaration')
-  return { profile: choice(profile, [surveyProfile, groundProfile, legacyReviewProfile, reviewProfile, waterProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
+  return { profile: choice(profile, [surveyProfile, groundProfile, legacyReviewProfile, reviewProfile, waterProfile, irrigationProfile]), mode: choice(mode, ['rehearsal', 'grower-observed']), revision, consent: true }
 }
 export type TrialHeader = ReturnType<typeof trialHeader>
 

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { groundPractice } from '../../resources/functions/drone/agriculture/ground-practice'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
-import { exercises, groundExercises, reviewExercises, reviewTrial, waterExercises } from '../../resources/functions/drone/agriculture/grower-trial'
+import { exercises, groundExercises, irrigationExercises, irrigationProfile, reviewExercises, reviewTrial, waterExercises } from '../../resources/functions/drone/agriculture/grower-trial'
 import { checkpointText, restoreCheckpoint } from '../../resources/functions/drone/agriculture/trial-client'
 
 function runTrial(expected: 1 | 2, ...args: string[]) {
@@ -405,3 +405,23 @@ test('private group pairs by exact report stem and separates missing, changed an
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 60000)
+
+test('separate soil decisions from depth reasoning, delayed returns and aerial water trials', () => {
+  const base = example()
+  const steps = irrigationExercises.map(({ id }, i) => ({ ...base.steps[i]!, task: id }))
+  const first = { ...base, profile: irrigationProfile, steps }
+  const second = structuredClone(first)
+  second.steps[0]!.result = 'incomplete'
+  second.steps[0]!.confusion = 'interpretation'
+  second.steps[4]!.hints = 1
+  const report = reviewTrial(second)
+  expect(report).toMatchObject({ completed: 4, unassisted: 3, fieldAcceptanceVerified: false, participantVerified: false })
+  const summary = summarizeTrials([JSON.stringify(first), JSON.stringify(second)])
+  expect(summary.tasks[0]).toMatchObject({ id: 'soil-action', incomplete: 1, confusion: { interpretation: 1 } })
+  expect(summary.tasks[1]).toMatchObject({ id: 'soil-layers', unassisted: 2 })
+  expect(summary.tasks[4]).toMatchObject({ id: 'soil-return', completed: 2, unassisted: 1, hints: 1 })
+  expect(reviewTrial({ ...first, steps: steps.slice(0, 3) }).untouched).toEqual(['soil-gap', 'soil-return'])
+  expect(() => reviewTrial({ ...first, steps: steps.toReversed() })).toThrow()
+  expect(() => reviewTrial({ ...first, profile: 'grower-water-v1' })).toThrow()
+  expect(() => summarizeTrials([JSON.stringify(first), JSON.stringify(base)])).toThrow()
+})

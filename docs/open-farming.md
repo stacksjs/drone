@@ -603,6 +603,36 @@ the length exercise in version 2. This exercise measures how
 participants interpret fictional evidence. It cannot establish field
 accuracy or justify a treatment.
 
+### Observe soil and irrigation decisions
+
+Use this exercise after the blind walk or with a separate group. Record
+prior exposure to the example. Give participants only the irrigation page
+and the three files in the review kit's `irrigation` folder. Keep these
+instructions, the tour and the observer page on a separate device.
+
+Choose **Soil and irrigation review** on the observer page. Obtain consent,
+record the tested revision and use practice mode for a rehearsal. Read
+only the prompt. Stop the timer before checking the response. Record help
+and mistakes separately for each task. Withhold feedback until the end.
+
+1. At `2026-12-07T11:05:00Z`, ask about action and quantity before discussing
+   depth. If the participant interprets a depletion value as a dose, mark
+   the first task incomplete with interpretation confusion, even if they
+   identify both sites correctly.
+2. Ask them to trace cell 0 to both layer contributions.
+3. Ask which readings they would repeat at cell 2 and why.
+4. At cell 3 ask how long they can keep the shallow reading. Check whether
+   their answer accounts for clock uncertainty.
+5. Reload the same files at `2026-12-07T11:14:00Z`. Ask what changed at
+   cell 3. The shallow reading is still fresh, but a new reading would
+   fall outside the permitted span.
+
+Keep each downloaded report private. Run
+`./buddy farming:trial /private/path/grower-walkthrough.json` or use
+`--group` with a directory of distinct `grower-irrigation-v1` reports
+from the same build and mode. Scores reflect observer judgment. They
+cannot establish irrigation need, probe accuracy or field acceptance.
+
 ### Exercise the browser workflows
 
 The browser check uses the same pages through the native frontend. Start `./buddy dev --frontend`
