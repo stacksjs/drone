@@ -1324,6 +1324,10 @@ photos. The three-visit example uses 2,608 synthetic positions and
 25,560 image observations. Those counts describe this example only.
 At even five seconds per observation, 8,520 marks per visit would take
 11 hours and 50 minutes before surveying or checking the results.
+The [shared marker demo](mapping.md#compare-shared-survey-markers)
+reduces that estimate to about eight hours inside the field or six hours
+and 23 minutes with 136 positions beyond the boundary. Check access
+and count time spent placing and surveying markers before comparing costs.
 The [bulk import](mapping.md#import-exposure-times-and-surveyed-points-in-bulk)
 removes repeated data entry. Time the actual survey and marking process
 before using a service quote.

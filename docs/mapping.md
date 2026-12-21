@@ -1751,6 +1751,57 @@ flat terrain and coloured patches are synthetic. This tests registration
 and replay, without demonstrating camera calibration, flight, crop
 diagnosis or a repeat visit.
 
+### Compare shared survey markers
+
+Use fresh directories. The first command makes a small offline presentation.
+Open `markers/inside.svg` and select **Compare**. The other two commands
+generate the full synthetic campaigns for the same seven strips.
+
+```sh
+bun scripts/qualify-control-layout.ts ./markers
+bun scripts/qualify-strip-map.ts ./field-only --repeat inside
+bun scripts/qualify-strip-map.ts ./extended --repeat extended
+```
+
+| Per 10 ha visit | Original | Field only | Extended |
+| --- | ---: | ---: | ---: |
+| Distinct fitted positions | 2,240 | 322 | 312 |
+| Distinct independent checks | 368 | 286 | 276 |
+| Image observations | 8,520 | 5,774 | 4,592 |
+| Marking at an assumed 5 seconds each | 11 h 50 min | 8 h 01 min | 6 h 23 min |
+
+Each ideal image uses the four outer visible grid corners at least 0.5 m
+inside its bounds. Separate checks sit halfway between grid lines inside
+the fit. The field-only grid divides 250 × 400 m into 13 × 22 rectangles.
+The extended grid divides it into 10 × 21 and adds a ring up to 25 m east
+and west and 19.048 m north and south. It needs access to 70 controls and
+66 checks beyond the rectangle. Neither grid accounts for terrain, crops
+hiding markers, setup time or measured ground accuracy.
+
+Both grids cover all 100,000 m² with at least six fitted views. Remove
+one control in the model and every image using it becomes unavailable.
+Eight field-only controls can each leave a gap of up to 349.66 m².
+Orange areas show alternative losses. The extended grid retains at least
+four views everywhere. In separate synthetic campaigns without images
+using the southwest field corner, the field-only replay had 554 images
+and 1,368 unknown half-metre pixels (342 m² by pixel centres). Extended
+had 559 images and zero unknown pixels. The continuous polygon area and
+sampled area differ at edges. Never discard real observations to pass review.
+
+Independently, losing one check can leave up to five field-only or four
+extended 5 m cells without a single check within 20 m of all four corners.
+These loss calculations do not requalify fits, joins or repeat scouting.
+
+With all markers available, each three-visit replay verified 1.2 million
+pixel colours, checked 8,000 repeat cells and flagged one growing patch
+from 100 to 400 m². Of 560 images per visit, 559 and 556 respectively
+contributed winning pixels. The first maps had 93,560 and 94,670 changes
+of source across neighbouring pixels, all within the 20 m reach and
+20 mm agreement limits on ideal data. The generator supplies exact point
+correspondences. Detecting markers in real photographs, timing the work
+with growers and confirming the cause of a patch remain open in
+[issue 135](https://github.com/stacksjs/drone/issues/135) and the field trials.
+
 ### Replay a growing patch over three visits
 
 ```sh
