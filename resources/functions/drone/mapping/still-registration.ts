@@ -3,7 +3,7 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { fullStill } from '../payloads/types'
 import { FieldLogError, loadFieldLog, requestPattern } from './field-log'
-import { verifyFullStill } from './full-still'
+import { fullStillLens, verifyFullStill } from './full-still'
 import { widePixelLimit } from './photo'
 
 export const stillCampaignLimit = Math.floor(widePixelLimit / (fullStill.width * fullStill.height))
@@ -61,13 +61,13 @@ export function stillWorksheet(input: unknown, routeSha256: string) {
 export async function prepareStillRegistration(path: string, input: unknown, routeSha256: string, crs: string) {
   const form = stillWorksheet(input, routeSha256)
   const root = dirname(path), log = await loadFieldLog(root, crs, 'full')
-  const paths = new Map<string, string>()
+  const paths = new Map<string, string>(), lens = fullStillLens()
   const visits = []
   let calibration: string | undefined, lastUtc = 0
   for (const visit of form.visits) {
     const triggers = [], images = []
     for (const frame of visit.frames) {
-      const { metadata } = await verifyFullStill(root, frame)
+      const { metadata } = await verifyFullStill(root, frame, lens)
       const { requestId, imageSha256, calibrationSha256, captureSha256, jpegSha256 } = metadata
       calibration ??= calibrationSha256
       check(calibration === calibrationSha256)

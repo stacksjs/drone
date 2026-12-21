@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,39 +6,55 @@ import { decode } from 'ts-images'
 import base from '../examples/pests/route.json'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { sharedControlPlan } from '../resources/functions/drone/mapping/shared-control'
+import { archiveVisitPlan } from '../resources/functions/drone/mapping/marker-visit'
 import { archiveVisit } from '../resources/functions/drone/mapping/visit-archive'
 import { stripStations } from './qualify-strip-map'
+import { fieldBlue, fieldGreen, fieldRed } from './qualify-distinct-visit'
 import { makeVisit } from './qualify-visit-archive'
 
 const root = mkdtempSync(join(tmpdir(), 'archive-map-'))
 function run(args: string[], expected = 0) {
-  const result = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-  assert.equal(result.status, expected, result.stderr)
-  if (!expected) return JSON.parse(result.stdout)
+  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024 })
+  console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode, maxRSS: result.resourceUsage.maxRSS }))
+  assert.equal(result.exitCode, expected, result.stderr.toString())
+  assert(!result.signalCode && !result.exitedDueToTimeout && !result.exitedDueToMaxBuffer)
+  if (!expected) return JSON.parse(result.stdout.toString())
 }
 
 try {
   const visits = join(root, 'visits'), source = join(root, 'source'), archive = join(visits, 'field')
   mkdirSync(visits)
-  mkdirSync(source)
-  // Each strip has its own encoded scene. Repeated pixels within a strip
-  // isolate the registration math from changing vegetation and camera noise.
+  const distinct = process.argv[2] === '--distinct'
   const frames: { directory: string, manifestSha256: string }[] = []
-  for (let i = 0; i < 7; i++) {
-    const group = join(root, 'group-' + i)
-    const visit = await makeVisit(group, 80, 'strip-' + i, 40 + 25 * i)
-    for (const frame of visit.frames) {
-      const directory = 'photo-' + frames.length
-      renameSync(join(group, frame.directory), join(source, directory))
-      frames.push({ directory, manifestSha256: frame.manifestSha256 })
-    }
-    Bun.gc(true)
-    console.error('Generated', frames.length)
+  let receipt: Awaited<ReturnType<typeof archiveVisit>>
+  if (distinct) {
+    assert(process.argv.length === 5, 'Pass a source plan and its original SHA-256')
+    const path = process.argv[3]!, digest = process.argv[4]!
+    frames.push(...archiveVisitPlan(readFileSync(path, 'utf8'), digest))
+    assert.equal(frames.length, 560)
+    receipt = await archiveVisit(path, digest, archive)
   }
-  const plan = JSON.stringify({ profile: 'imx500-visit-v1', frames })
-  writeFileSync(join(source, 'plan.json'), plan)
-  const receipt = await archiveVisit(join(source, 'plan.json'), pestHash(plan), archive)
-  rmSync(source, { recursive: true })
+  else {
+    assert.equal(process.argv.length, 2)
+    mkdirSync(source)
+    // Each strip has its own encoded scene. Repeated pixels within a strip
+    // isolate the registration math from changing vegetation and camera noise.
+    for (let i = 0; i < 7; i++) {
+      const group = join(root, 'group-' + i)
+      const visit = await makeVisit(group, 80, 'strip-' + i, 40 + 25 * i)
+      for (const frame of visit.frames) {
+        const directory = 'photo-' + frames.length
+        renameSync(join(group, frame.directory), join(source, directory))
+        frames.push({ directory, manifestSha256: frame.manifestSha256 })
+      }
+      Bun.gc(true)
+      console.error('Generated', frames.length)
+    }
+    const plan = JSON.stringify({ profile: 'imx500-visit-v1', frames })
+    writeFileSync(join(source, 'plan.json'), plan)
+    receipt = await archiveVisit(join(source, 'plan.json'), pestHash(plan), archive)
+    rmSync(source, { recursive: true })
+  }
   const route = { ...base, width: 50, height: 80, cellMm: 5000, samplesPerSide: 10 }
   const routeText = JSON.stringify(route), routePath = join(root, 'route.json')
   writeFileSync(routePath, routeText)
@@ -47,9 +62,12 @@ try {
   const layout = sharedControlPlan(stations, 'inside')
   const ground = new Map<string, string>(), marks = ['requestId,imageSha256,pointId,x,y'], utc = ['requestId,exposureUtcMs']
   const best = new Float64Array(400000).fill(-1), winning = new Uint16Array(best.length)
-  const ties = new Set<number>()
+  const ties = new Set<number>(), jpegHashes = new Set<string>(), pngHashes = new Set<string>()
   for (const [i, frame] of frames.entries()) {
-    const { requestId, imageSha256 } = JSON.parse(readFileSync(join(archive, frame.directory, 'corrected/manifest.json'), 'utf8'))
+    const { requestId, imageSha256, jpegSha256 } = JSON.parse(readFileSync(join(archive, frame.directory, 'corrected/manifest.json'), 'utf8'))
+    jpegHashes.add(jpegSha256)
+    pngHashes.add(imageSha256)
+    if (distinct) assert.equal(requestId, 'station-' + i + '-0:1')
     const { west, north, dx, dy } = stations[i]!
     const u = (metres: number) => (metres - west) * 4056 / (640 * dx)
     const v = (metres: number) => (metres - north) * 3040 / (480 * dy)
@@ -79,6 +97,8 @@ try {
   }
   for (const [file, lines] of [['marks', marks], ['exposures', utc], ['ground', ['pointId,role,crs,eastMm,northMm,boundMm', ...ground.values()]]] as const)
     writeFileSync(join(root, file + '.csv'), lines.join('\n') + '\n')
+  assert.equal(jpegHashes.size, distinct ? 560 : 7)
+  assert.equal(pngHashes.size, jpegHashes.size)
   const worksheet = join(root, 'linked.json'), maps = join(root, 'maps')
   writeFileSync(worksheet, JSON.stringify({ profile: 'imx500-archive-log-v1', routeSha256: pestHash(routeText),
     geometry: 'declared-flat-undistorted', independence: 'declared-held-out', toleranceMm: 20, maxVisitSpanMs: 600000,
@@ -94,18 +114,25 @@ try {
   const winners = readFileSync(join(maps, 'field.sources16le'))
   const map = await decode(readFileSync(join(maps, 'field.png')))
   assert.equal(winners.length, 800000)
+  let maximumChannelError = 0
   for (let i = 0; i < winning.length; i++) {
     const actual = winners.readUInt16LE(i * 2)
     assert(actual > 0 && actual <= 560)
     assert.equal(actual, winning[i], 'pixel ' + i)
-    assert(Math.abs(map.data[4 * i]! - (40 + 25 * Math.floor((actual - 1) / 80))) <= 2)
+    const east = (i % 500 + .5) * .5, south = (Math.floor(i / 500) + .5) * .5
+    const expected = distinct ? [fieldRed(east), fieldGreen(east, south), fieldBlue(south)]
+      : Array<number>(3).fill(40 + 25 * Math.floor((actual - 1) / 80))
+    for (let channel = 0; channel < 3; channel++)
+      maximumChannelError = Math.max(maximumChannelError, Math.abs(map.data[4 * i + channel]! - expected[channel]!))
+    assert.equal(map.data[4 * i + 3], 255)
   }
-  console.error('Replaying', ties.size)
+  console.error('Replaying', ties.size, maximumChannelError)
+  assert(maximumChannelError <= (distinct ? 8 : 2))
   const verify = ['mapping:verify', maps, result.manifestSha256]
   const verifying = performance.now()
   assert.equal(run(verify).manifestSha256, result.manifestSha256)
   const replayed = performance.now()
-  const last = join(archive, 'photo-559/corrected/image.png')
+  const last = join(archive, frames[559]!.directory, 'corrected/image.png')
   const bytes = readFileSync(last)
   bytes[100] = bytes[100]! ^ 1
   writeFileSync(last, bytes)
@@ -113,7 +140,8 @@ try {
   const bad = join(root, 'invalid-map')
   run(['mapping:register', routePath, worksheet, bad], 1)
   assert(!existsSync(bad))
-  console.log({ frames: result.images, sourceBytes: receipt.sourceBytes, pixels: best.length, ties: ties.size,
+  console.log({ frames: result.images, sourceBytes: receipt.sourceBytes, jpegBytes: receipt.jpegBytes, pngBytes: receipt.pngBytes,
+    uniqueJpegs: jpegHashes.size, uniquePngs: pngHashes.size, maximumChannelError, pixels: best.length, ties: ties.size,
     registerMs: mapped - start, verifyMs: replayed - verifying, alteredRejected: true })
 }
 finally { rmSync(root, { recursive: true, force: true }) }

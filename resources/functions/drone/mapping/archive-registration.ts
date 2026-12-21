@@ -7,7 +7,7 @@ import { payloadJson } from '../payloads/bench'
 import { matchesCorrection, type prepareStillCorrection } from '../payloads/rectify'
 import { fullStill } from '../payloads/types'
 import { FieldLogError, readFieldLog } from './field-log'
-import { readFullStill } from './full-still'
+import { fullStillLens, readFullStill } from './full-still'
 import { campaignPointRoles } from './photo'
 import { registerPlane } from './registration'
 import { stillIds } from './still-registration'
@@ -92,11 +92,11 @@ export async function prepareArchivedRegistration(path: string, base: string, in
   // mask, PNG and complete correction report. Never cache a decision or fit.
   type Replay = Awaited<ReturnType<ReturnType<typeof prepareStillCorrection>['render']>>
   let cached: Replay | undefined
-  const checkRoles = campaignPointRoles()
+  const checkRoles = campaignPointRoles(), lens = fullStillLens()
   async function readPhoto(name: string, hash: string, registration: unknown) {
     const file = sources.get(name)
     check(file && hash === file.sha256)
-    const { capture, correction, jpeg, png, saved } = await readFullStill(file.root, file)
+    const { capture, correction, jpeg, png, saved } = await readFullStill(file.root, file, lens)
     if (!cached || cached.manifest.jpegSha256 !== capture.sha256 || cached.manifest.calibrationSha256 !== saved.calibrationSha256) {
       cached = undefined
       Bun.gc(true)

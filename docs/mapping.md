@@ -1311,6 +1311,37 @@ bytes. The repeated scenes exercised correction reuse. A real flight
 with 560 different JPEGs requires 560 correction calculations. These
 measurements cannot predict field throughput, Pi memory or accuracy.
 
+#### Distinct full-resolution survey
+
+The [Linux ARM64 qualification](https://github.com/stacksjs/drone/actions/workflows/survey-arm64.yml)
+runs on changes to the two survey scripts or its workflow. To repeat it
+locally use Bun 1.4.4, jq and a private working directory.
+
+```sh
+set -eu
+work=$(mktemp -d)
+export BUN_JSC_forceRAMSize=268435456
+bun --smol scripts/qualify-distinct-visit.ts "$work/visit" > "$work/receipt.json"
+digest=$(jq -er '.sha256' "$work/receipt.json")
+bun --smol scripts/qualify-archive-map.ts --distinct "$work/visit/plan.json" "$digest"
+```
+
+The generator stages each photograph separately. After interruption,
+reuse the same work directory for the unfinished generation step. It
+checks the saved capture hashes, session IDs and uniqueness before
+publishing the plan. Keep the completed receipt with its plan. Only
+use generated fixtures here. The mapping script works on a private copy
+and deliberately damages its last image after replay.
+
+The synthetic field has colour gradients and crop-like bands. All 560
+JPEGs and 560 corrected PNGs must be distinct. The test checks source
+selection, opaque coverage and three colour channels at every half-metre
+sample. The allowed error is eight digital levels per channel after JPEG
+compression. Peak process memory and elapsed time include codec work.
+The memory environment variable guides garbage collection and does not
+cap resident memory. The flat scene uses ideal survey coordinates and
+does not measure plant health, marker detection or physical accuracy.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,

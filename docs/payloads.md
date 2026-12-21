@@ -132,6 +132,12 @@ lack support and must remain masked. JPEG compression, colour response, lighting
 rolling shutter and terrain can still affect comparisons. Correction alone provides
 no geographic coordinates, exposure UTC or physical accuracy guarantee.
 
+Within a visit, consecutive identical calibration files share a table of
+source byte offsets. It uses 49,320,960 bytes for a 4056 by 3040 image,
+with a negative offset for each masked pixel. A changed file rebuilds the
+table even when the camera ID stays the same. The table holds no colours.
+Each distinct JPEG still requires decoding, sampling and lossless encoding.
+
 For a completed series, [generate a registration worksheet](mapping.md#prepare-a-pi-camera-series-for-registration)
 with `mapping:series`. This checks each original JPEG and corrected image
 and preserves the camera request IDs. For individual stills follow the

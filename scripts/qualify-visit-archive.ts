@@ -14,12 +14,18 @@ import { fullStillFixture } from './qualify-full-still'
 
 // One synthetic scene, independent camera session IDs. Reusing encoded
 // pixels tests indexing and storage, never capture timing or scene diversity.
-export async function makeVisit(root: string, count: number, prefix = 'scene', shade = 255) {
+export async function makeVisit(root: string, count: number, prefix = 'scene', shade = 255,
+  scene?: { correction: ReturnType<typeof prepareStillCorrection>, paint: (pixels: Uint8Array) => void }) {
   const lens = JSON.stringify(fullStillFixture())
-  const correction = prepareStillCorrection(lens, true)
+  const correction = scene?.correction ?? prepareStillCorrection(lens, true)
+  assert.equal(correction.text, lens)
   const image = createImageData(4056, 3040, { hasAlpha: true, bitDepth: 8 })
   image.data.fill(shade)
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255
+  if (scene) {
+    assert(image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray)
+    scene.paint(new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength))
+  }
   const jpeg = await encode(image, 'jpeg')
   Bun.gc(true)
   const session = createPayloadCaptureSession({ poses: createPayloadPoseTimeline(), now: () => 1, adapter: {

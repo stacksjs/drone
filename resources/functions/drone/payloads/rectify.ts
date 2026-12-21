@@ -27,6 +27,25 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     if (device.deviceId !== profile.cameraId || device.width !== width || device.height !== height
       || device.driver !== 'pi-ai-camera' || device.evidence !== 'hardware') throw new TypeError('Calibration does not match camera')
   }
+  // Calibration and output geometry are immutable within this closure.
+  // Store byte offsets, never colour data. A negative entry marks a gap.
+  function geometry() {
+    const offsets = new Int32Array(width * height)
+    let masked = 0
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const point = camera.sourcePixel(x + 0.5, y + 0.5)
+        if (!point || point[0] >= width || point[1] >= height) {
+          offsets[y * width + x] = -1
+          masked++
+        }
+        else offsets[y * width + x] = (Math.floor(point[1]) * width + Math.floor(point[0])) * 4
+      }
+    }
+    if (masked === width * height) throw new TypeError('No supported pixels')
+    return { offsets, masked }
+  }
+  let lookup: ReturnType<typeof geometry> | undefined
   async function render(capture: PayloadCaptureResult) {
     const snapshot = structuredClone(capture)
     check(snapshot.camera)
@@ -34,24 +53,19 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
     const source = await decode(snapshot.jpeg)
     if (source.width !== width || source.height !== height || source.bitDepth !== 8 || source.data.length !== width * height * 4)
       throw new TypeError('Decoded image does not match the calibrated still mode')
+    // Release codec temporaries before allocating the next full raster.
+    if (fullResolution) Bun.gc(true)
     const output = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
-    let masked = 0
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const point = camera.sourcePixel(x + 0.5, y + 0.5)
-        const target = (y * width + x) * 4
-        if (!point || point[0] >= width || point[1] >= height) {
-          output.data[target + 3] = 0
-          masked++
-          continue
-        }
-        // Nearest neighbour preserves source codes and clipped channels for downstream screening.
-        const offset = (Math.floor(point[1]) * width + Math.floor(point[0])) * 4
-        // Avoid allocating a typed array view for every sensor pixel.
+    const { offsets, masked } = lookup ??= geometry()
+    for (let pixel = 0; pixel < offsets.length; pixel++) {
+      const offset = offsets[pixel]!, target = pixel * 4
+      if (offset < 0) output.data[target + 3] = 0
+      else {
+        // Nearest neighbour preserves source codes and clipped channels.
         for (let channel = 0; channel < 4; channel++) output.data[target + channel] = source.data[offset + channel]!
       }
     }
-    if (masked === width * height) throw new TypeError('No supported pixels')
+    if (fullResolution) Bun.gc(true)
     const png = await encode(output, 'png')
     checkPng(Buffer.from(png))
     const manifest = {

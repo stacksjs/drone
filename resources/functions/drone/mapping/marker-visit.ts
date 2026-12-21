@@ -5,7 +5,7 @@ import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { fullStill } from '../payloads/types'
 import { createMarkerScanner } from './coded-survey'
-import { verifyFullStill } from './full-still'
+import { fullStillLens, verifyFullStill } from './full-still'
 
 function check(value: unknown): asserts value {
   if (!value) throw new TypeError('Invalid full still visit')
@@ -46,8 +46,8 @@ export function archiveVisitPlan(text: string, sha256: string) {
 
 const textFile = (path: string, maxBytes = 65536) => readMissionFile(path, { maxBytes, preserveBom: true })
 
-async function reviewFrame(root: string, frame: ReturnType<typeof markerVisitPlan>[number], scanner: ReturnType<typeof createMarkerScanner>) {
-  const { data, metadata } = await verifyFullStill(root, frame)
+async function reviewFrame(root: string, frame: ReturnType<typeof markerVisitPlan>[number], scanner: ReturnType<typeof createMarkerScanner>, lens: ReturnType<typeof fullStillLens>) {
+  const { data, metadata } = await verifyFullStill(root, frame, lens)
   const scan = scanner.scan({ width: fullStill.width, height: fullStill.height, data })
   const missing = scan.status === 'overloaded' ? null : frame.expected.filter(code => !scan.readings.some(reading => reading.code === code))
   const unexpected = [...new Set(scan.readings.map(r => r.code).filter(code => !frame.expected.includes(code)))]
@@ -61,11 +61,11 @@ export async function reviewMarkerVisit(path: string, sha256: string, output: st
   const text = await textFile(path, 1024 * 1024)
   const plan = markerVisitPlan(text, sha256)
   const scanner = createMarkerScanner(fullStill.width, fullStill.height, 'field-6-v1')
-  const requests = new Set<string>()
+  const requests = new Set<string>(), lens = fullStillLens()
   const frames = []
   let sourceBytes = 0, readings = 0, discrepancies = 0
   for (const frame of plan) {
-    const row = await reviewFrame(dirname(path), frame, scanner)
+    const row = await reviewFrame(dirname(path), frame, scanner, lens)
     check(!requests.has(row.requestId) && (!frames.length || frames[0]!.calibrationSha256 === row.calibrationSha256))
     requests.add(row.requestId)
     sourceBytes += row.sourceBytes

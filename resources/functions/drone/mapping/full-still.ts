@@ -16,8 +16,18 @@ function check(value: unknown): asserts value {
 
 const textFile = (path: string, maxBytes = 65536) => readMissionFile(path, { maxBytes, preserveBom: true })
 
+// Reuse only within one operation. Compare exact calibration bytes even
+// when two profiles have the same camera ID and declared lens name.
+export function fullStillLens() {
+  let active: ReturnType<typeof prepareStillCorrection> | undefined
+  return (text: string) => {
+    if (active?.text !== text) active = prepareStillCorrection(text, true)
+    return active
+  }
+}
+
 // Read the pinned acquisition without decoding or regenerating the image.
-export async function readFullStill(root: string, frame: { directory: string, manifestSha256: string }) {
+export async function readFullStill(root: string, frame: { directory: string, manifestSha256: string }, lens = fullStillLens()) {
   const directory = join(root, id(frame.directory)), corrected = join(directory, 'corrected')
   check((await lstat(directory)).isDirectory() && (await lstat(corrected)).isDirectory())
   const summary = await textFile(join(corrected, 'manifest.json'))
@@ -33,7 +43,7 @@ export async function readFullStill(root: string, frame: { directory: string, ma
   check(capture.version === 1 && capture.physicalFlightEnabled === false && capture.association.status === 'unavailable'
     && capture.association.georeferenced === false && capture.association.pose === null && command.sequence === 1
     && requestId === camera.sessionId + ':1' && camera.maxImageBytes === fullStill.maxImageBytes)
-  const correction = prepareStillCorrection(calibration, true)
+  const correction = lens(calibration)
   correction.check(camera)
   const jpeg = await readBytes(join(directory, 'capture.jpg'), fullStill.maxImageBytes, 16)
   const png = await readBytes(join(corrected, 'image.png'), photoArchiveLimits.single, 57)
@@ -59,8 +69,8 @@ export async function readFullStill(root: string, frame: { directory: string, ma
 }
 
 // Replay the original correction and check both files before any downstream use.
-export async function verifyFullStill(root: string, frame: { directory: string, manifestSha256: string }) {
-  const { capture, correction, jpeg, saved, png, sourceBytes } = await readFullStill(root, frame)
+export async function verifyFullStill(root: string, frame: { directory: string, manifestSha256: string }, lens = fullStillLens()) {
+  const { capture, correction, jpeg, saved, png, sourceBytes } = await readFullStill(root, frame, lens)
   const { requestId } = capture
   const replay = await correction.render({ ...capture, jpeg })
   check(matchesCorrection(replay, saved, png))

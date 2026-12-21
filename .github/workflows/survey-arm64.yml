@@ -1,0 +1,36 @@
+name: Full survey on Linux ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/survey-arm64.yml
+      - scripts/qualify-distinct-visit.ts
+      - scripts/qualify-archive-map.ts
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    env:
+      BUN_JSC_forceRAMSize: '268435456'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Generate 560 distinct camera fixtures
+        run: |
+          set -eu
+          test "$(uname -m)" = aarch64
+          /usr/bin/time -v bun --smol scripts/qualify-distinct-visit.ts "$RUNNER_TEMP/visit" > "$RUNNER_TEMP/receipt.json"
+          cat "$RUNNER_TEMP/receipt.json"
+      - name: Register all exposures, check the entire map and replay
+        run: |
+          set -eu
+          digest=$(jq -er '.sha256' "$RUNNER_TEMP/receipt.json")
+          /usr/bin/time -v bun --smol scripts/qualify-archive-map.ts --distinct "$RUNNER_TEMP/visit/plan.json" "$digest"

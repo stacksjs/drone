@@ -543,3 +543,65 @@ test('the full image transport allowance cannot be applied to a replay process',
   await expect(openCameraPayloadProcess({ command: peerCommand('none'), evidence: 'fixture', fullResolution: true }))
     .rejects.toThrow('Full still requires IMX500')
 })
+
+import { createImageData, decode, encode } from 'ts-images'
+import { fullStillLens } from '../../resources/functions/drone/mapping/full-still'
+
+test('a visit reuses calibration geometry only for identical lens files and never across readers', () => {
+  const lens = fullStillLens(), calibration = fullStillFixture()
+  const first = JSON.stringify(calibration)
+  const model = lens(first)
+  expect(lens(first)).toBe(model)
+  expect(fullStillLens()(first)).not.toBe(model)
+  calibration.calibration.intrinsics.fx += 1
+  const second = JSON.stringify(calibration)
+  const replacement = lens(second)
+  expect(replacement).not.toBe(model)
+  expect(lens(second)).toBe(replacement)
+  expect(lens(first)).not.toBe(model)
+  calibration.calibration.intrinsics.fx = -1
+  expect(() => lens(JSON.stringify(calibration))).toThrow()
+})
+
+test('repeated corrections match direct Brown5 projection including masked pixels on two different scenes', async () => {
+  const calibration = { ...exampleVisionCalibration(), modeId: 'imx500-rgb888-640x480-15', evidence: 'declared-bench' as const }
+  const heldOut = exampleVisionValidation()
+  const correction = prepareStillCorrection(JSON.stringify({ calibration, heldOut }))
+  const camera = createCalibratedCamera(calibration, heldOut)
+  const template = await rig().session.capture()
+  const device = { ...template.camera, width: 640, height: 480, deviceId: calibration.cameraId,
+    evidence: 'hardware' as const, driver: 'pi-ai-camera' as const }
+  const hashes = new Set<string>()
+  for (const phase of [0, 128]) {
+    const pattern = createImageData(640, 480, { hasAlpha: true, bitDepth: 8 })
+    for (let i = 0; i < 640 * 480; i++) {
+      pattern.data[4 * i] = (i % 640 + phase) % 256
+      pattern.data[4 * i + 1] = (Math.floor(i / 640) + phase) % 256
+      pattern.data[4 * i + 2] = 52 + phase
+      pattern.data[4 * i + 3] = 255
+    }
+    const jpeg = Uint8Array.from(await encode(pattern, 'jpeg'))
+    const source = await decode(jpeg)
+    const output = await correction.render({ ...template, camera: device, jpeg, sha256: pestHash(jpeg), byteLength: jpeg.length })
+    const expected = createImageData(640, 480, { hasAlpha: true, bitDepth: 8 })
+    let masked = 0
+    for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
+      const point = camera.sourcePixel(x + .5, y + .5)
+      const target = (640 * y + x) * 4
+      if (!point || point[0] >= 640 || point[1] >= 480) {
+        expected.data[target + 3] = 0
+        masked++
+      }
+      else {
+        const start = (Math.floor(point[1]) * 640 + Math.floor(point[0])) * 4
+        expected.data.set(source.data.subarray(start, start + 4), target)
+      }
+    }
+    expect(masked).toBeGreaterThan(0)
+    expect(output.manifest.masked).toBe(masked)
+    expect(output.manifest.imageSha256).toBe(pestHash(await encode(expected, 'png')))
+    hashes.add(output.manifest.imageSha256)
+    output.raster.data.fill(0)
+  }
+  expect(hashes.size).toBe(2)
+}, 30000)
