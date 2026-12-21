@@ -66,12 +66,15 @@ test('reject replay, malformed input and nonpositive or fractional gap budgets',
 })
 
 test('offline command separates review from invalid input without echoing private paths', () => {
-  const run = (path: string, limit: string) => spawnSync(process.execPath,
-    ['--no-install', 'bin/drone.ts', 'telemetry:inspect-current', path, limit], { encoding: 'utf8', timeout: 30000 })
+  const run = (path: string, limit: string, ...args: string[]) => spawnSync(process.execPath,
+    ['--no-install', 'bin/drone.ts', 'telemetry:inspect-current', path, limit, ...args], { encoding: 'utf8', timeout: 30000 })
   const review = run(file, '200000')
   expect(review.status).toBe(2)
   expect(JSON.parse(review.stdout)).toEqual(inspectPx4Current(csv, 200000))
-  for (const result of [run(file, '2e5'), run('vendor-private.csv', '1')]) {
+  for (const result of [run(file, '2e5'), run('vendor-private.csv', '1'),
+    run(file, '200000', '--sites', '12'), run(file, '200000', '--capacity-wh', '70'),
+    run(file, '200000', '--survey', 'whole-pack', '--sites', '8'),
+    run(file, '200000', '--survey', 'whole-pack', '--capacity-wh', '7e1')]) {
     expect(result.status).toBe(1)
     expect(result.stdout).toBe('')
     expect(result.stderr.trim()).toBe('Cannot inspect PX4 battery_status CSV')
@@ -232,3 +235,32 @@ test('standalone review distinguishes measured scope, short peaks, missing inter
   }
   finally { rmSync(dir, { recursive: true, force: true }) }
 }, 160000)
+
+test('same measured power can cross the reserve on just one layout and on both at reduced capacity', () => {
+  const series = [0, 713000000].map(offsetUs => ({ offsetUs, watts: 266 }))
+  for (const sites of [7, 12] as const) {
+    const plan = sharedHomeSurvey(sites === 7 ? 'seven-loaded' : 'twelve-loaded')
+    const result = compareSurveyEnergy('whole-pack', series, true, sites)
+    expect(result.model).toMatchObject({ sites: plan.sites, packs: plan.packs, photos: plan.photos,
+      longestSeconds: plan.longestSeconds, hoverW: plan.power.hoverW, availableWh: plan.power.availableWh,
+      reservePercent: plan.power.reservePercent, capacitySource: 'model' })
+    expect(result.model.atBudgetMeanWatts).toBeCloseTo(51.8 * 3600 / plan.longestSeconds, 10)
+    expect(result.result).toBe(sites === 7 ? 'above-budget' : 'below-budget')
+    expect(result.atBudgetCapacityWh).toBeCloseTo(266 * plan.longestSeconds / 3600 / .7, 10)
+    const aged = compareSurveyEnergy('whole-pack', series, true, sites, 73.5)
+    expect(aged).toMatchObject({ result: 'above-budget', capacityVerified: false, missionEquivalenceVerified: false,
+      model: { nominalWh: 74, availableWh: 73.5, capacitySource: 'declared' } })
+    expect(aged.window).toEqual(result.window)
+    expect(aged.marginWh).toBeCloseTo(result.marginWh! - .35, 10)
+  }
+  for (const bad of [NaN, Infinity, -1, 0, 74.001]) expect(() => compareSurveyEnergy('whole-pack', series, true, 12, bad)).toThrow()
+  series[1]!.offsetUs = 697000000
+  const narrow = compareSurveyEnergy('whole-pack', series, true, 12)
+  expect(compareSurveyEnergy('whole-pack', series, true, 12, narrow.atBudgetCapacityWh!).result).toBe('at-budget')
+  expect(compareSurveyEnergy('whole-pack', series, true, 7).result).toBe('insufficient-duration')
+  for (const scope of ['branch', 'unknown'])
+    expect(compareSurveyEnergy(scope, series, true, 12)).toMatchObject({ result: 'scope-unverified', atBudgetCapacityWh: null })
+  expect(compareSurveyEnergy('whole-pack', series, false, 12)).toMatchObject({ result: 'incomplete-trace', atBudgetCapacityWh: null })
+  series[1]!.offsetUs--
+  expect(compareSurveyEnergy('whole-pack', series, true, 12)).toMatchObject({ result: 'insufficient-duration', atBudgetCapacityWh: null })
+})

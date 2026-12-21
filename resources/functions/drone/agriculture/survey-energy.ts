@@ -56,16 +56,26 @@ export function peakEnergyWindow(samples: readonly Sample[], durationUs: number)
   return { startOffsetUs: bestStart, endOffsetUs: bestStart + durationUs, energyWh: best / 3.6e9, meanWatts: best / durationUs }
 }
 
-export function compareSurveyEnergy(scope: string, samples: readonly Sample[], completeSpan: boolean) {
+export function compareSurveyEnergy(scope: string, samples: readonly Sample[], completeSpan: boolean, sites: 7 | 12 = 7, capacityWh?: number) {
   if (scope !== 'whole-pack' && scope !== 'branch' && scope !== 'unknown') throw new TypeError('Invalid measurement scope')
-  const { sites, longestSeconds, hoverW } = seed.capacity.seven
-  const { availableWh, reservePercent } = survey.power
-  const budgetWh = availableWh * (100 - reservePercent) / 100
-  const model = { sites, longestSeconds, hoverW, availableWh, reservePercent, budgetWh }
+  if (sites !== 7 && sites !== 12) throw new TypeError('Invalid survey layout')
+  const plan = sites === 7 ? seed.capacity.seven : seed.capacity.twelve
+  const { longestSeconds, hoverW, packs, photos } = plan
+  const { availableWh: nominalWh, reservePercent } = survey.power
+  // Stress the existing pack model without changing the pack mass or reserve.
+  const availableWh = capacityWh === undefined ? nominalWh : capacityWh
+  if (!Number.isFinite(availableWh) || availableWh <= 0 || availableWh > nominalWh)
+    throw new RangeError('Invalid available energy for the modeled pack')
+  const fraction = (100 - reservePercent) / 100
+  const budgetWh = availableWh * fraction
+  const model = { sites, packs, photos, longestSeconds, hoverW, nominalWh, availableWh, reservePercent, budgetWh,
+    capacitySource: capacityWh === undefined ? 'model' : 'declared', atBudgetMeanWatts: budgetWh * 3600 / longestSeconds }
   const window = scope === 'whole-pack' && completeSpan ? peakEnergyWindow(samples, longestSeconds * 1e6) : null
   const marginWh = window ? budgetWh - window.energyWh : null
   const result = scope !== 'whole-pack' ? 'scope-unverified' : !completeSpan ? 'incomplete-trace'
     : marginWh === null ? 'insufficient-duration' : Math.abs(marginWh) < 1e-6 ? 'at-budget'
       : marginWh < 0 ? 'above-budget' : 'below-budget'
-  return { model, declaredScope: scope, window, marginWh, result, missionEquivalenceVerified: false, physicalFlightEnabled: false }
+  const atBudgetCapacityWh = window ? window.energyWh / fraction : null
+  return { model, declaredScope: scope, window, marginWh, result, atBudgetCapacityWh,
+    capacityVerified: false, missionEquivalenceVerified: false, physicalFlightEnabled: false }
 }

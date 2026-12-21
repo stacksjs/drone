@@ -952,6 +952,50 @@ recording can miss peaks, contain a current override or describe an
 unrelated workload. Neither a low-energy interval nor exit 0 validates
 the route, battery reserve, payload or airworthiness.
 
+### Compare seven and twelve sites on the same current recording
+
+Use the same scope rules as above. Run the first command to compare
+both loaded 10 ha layouts and the second to test a smaller available
+capacity for the existing pack. The capacity is in Wh **before** reserve.
+Do not enter mAh, or reduce the capacity a second time for the reserve.
+
+```sh
+./buddy telemetry:inspect-current "$csv" 200000 --survey whole-pack --sites both
+./buddy telemetry:inspect-current "$csv" 200000 --survey whole-pack --sites 12 --capacity-wh 73.5
+```
+
+With `--sites 7` (default) or `--sites 12`, read `surveyEnergy`. With
+`--sites both`, read `surveyLayouts` in seven then twelve order. Both
+options require `--survey`. Each comparison finds its own highest-energy
+interval. A complete 697-second recording is too short for the seven-site
+case. The two-layout command still reports the twelve-site result and
+returns 2. Any current concern or any requested result other than
+`below-budget` returns 2. Invalid arguments return 1.
+
+The capacity sensitivity accepts a positive decimal up to 74 Wh with
+at most three decimal places. It keeps the same pack model and 30%
+reserve. The default uses the nominal 74 Wh. The command cannot measure
+pack health or account for changing mass, voltage sag or temperature.
+`atBudgetCapacityWh` is the capacity at which the worst observed window
+exactly uses the allowance. It is null without a usable interval.
+`model.atBudgetMeanWatts` divides the allowance by the modeled duration
+in hours. Equality leaves no margin above reserve.
+
+At a synthetic constant 14 V and 19 A, both layouts see 266 W. A change
+of just 0.5 Wh in the assumed capacity changes the twelve-site result.
+
+| Sites | Photos | Packs | Longest flight | Energy at 266 W | Capacity at budget | Margin at 74 Wh | Margin at 73.5 Wh |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 | 560 | 28 | 713 s | 52.683 Wh | 75.261 Wh | -0.883 Wh | -1.233 Wh |
+| 12 | 480 | 24 | 697 s | 51.501 Wh | 73.572 Wh | +0.299 Wh | -0.051 Wh |
+
+The two durations and counts come from the same seeded layouts used
+for [pricing](#refresh-x500-prices-against-the-four-farm-budget). A
+single trace cannot represent 24 or 28 different packs. Keep the
+individual recordings and any uncertainty separate. The comparison
+does not change the price checker's duration assumption or qualify an
+aircraft, a flight schedule or a battery purchase.
+
 ## Assemble one X500 from available parts
 
 Apply the [propeller](#check-the-propeller-revision) and
