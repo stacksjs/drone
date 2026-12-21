@@ -669,6 +669,24 @@ try {
   assert.equal(report.comparable, 4)
   assert.equal(report.misses, 1)
   assert.equal(report.falseAlarms, 1)
+  for (const [draw, status] of [['6,2', 0], ['6,3', 2]] as const) {
+    const issueDraw = (compiled: boolean) => {
+      const path = join(root, 'draw-' + compiled + '-' + draw + '.csv')
+      const result = run(compiled, 'farming:worksheet', survey, path, '--draw', draw)
+      assert.equal(hash(path), receipt.worksheetSha256)
+      return result
+    }
+    const issued = issueDraw(true)
+    assert.deepEqual(issueDraw(false), issued)
+    const plan = join(root, 'plan-' + draw + '.json')
+    writeFileSync(plan, JSON.stringify(issued) + '\n', { flag: 'wx' })
+    const withPlan = [...args, '--draw-plan', plan]
+    const scored = runExpecting(status, true, ...withPlan)
+    assert.deepEqual(runExpecting(status, false, ...withPlan), scored)
+    assert.equal(scored.draw.totals.unchecked, status === 2 ? 1 : 0)
+    assert.equal(scored.draw.totals.bothGroupsChecked, true)
+    assert.equal(scored.draw.extra, 3)
+  }
   const groupedArgs = ['farming:compare', survey, example('farming-pest-checks.csv')]
   const grouped = run(true, ...groupedArgs)
   assert.deepEqual(run(false, ...groupedArgs), grouped)

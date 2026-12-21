@@ -2,7 +2,8 @@
 import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-client'
 import { gapText, measuredGaps } from '../functions/drone/agriculture/fence-gaps'
 import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
-import { blindDraw, fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
+import { blindDraw } from '../functions/drone/agriculture/blind-draw'
+import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import type { CountUnit } from '../functions/drone/agriculture/scouting-input'
 import { pestCount } from '../functions/drone/agriculture/scouting-input'
 

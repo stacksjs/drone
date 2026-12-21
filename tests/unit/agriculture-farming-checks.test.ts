@@ -254,3 +254,52 @@ test('tiller effort includes zero counts and never becomes a whole-plant estimat
     csv.replace(',2,12', ',2,12,plants'), csv.replace(',8,0', ',0,0'), csv.replace(',2,12', ',2,0')])
     expect(() => compareScouting(source, bad)).toThrow()
 })
+
+test('saved draw plan binds the roster and isolates unassessed groups from extra answers', () => {
+  const { csv, receipt } = scoutingWorksheet(source, '1,3')
+  expect(csv).toEqual(scoutingWorksheet(source).csv)
+  const plan = JSON.stringify(receipt) + '\n'
+  expect(plan).not.toMatch(/plot-|present|flagged|clear|visit-/)
+  const result = compareScouting(source, reference, plan)
+  expect(result.bothGroupsChecked).toBe(true)
+  expect(result.draw).toMatchObject({
+    walkNumber: '1', size: 3, extra: 3,
+    totals: { samples: 3, misses: 1, bothGroupsChecked: false, unknownCoverage: 1, unchecked: 1,
+      errorBounds: { falseAlarms: null } },
+  })
+  expect(JSON.stringify(result)).not.toMatch(/plot-|visit-/)
+  for (const bad of ['1,0', '0,1', '1,7', '01,2', '2,2,2', '', '2.1,3'])
+    expect(() => scoutingWorksheet(source, bad)).toThrow()
+  for (const wrong of [plan.replace('"1"', '"2"'), plan.replace('"size":3', '"size":4'),
+    plan.replace(receipt.worksheetSha256, 'a'.repeat(64)), '{}', JSON.stringify(scoutingWorksheet(source).receipt)])
+    expect(() => compareScouting(source, reference, wrong)).toThrow()
+  const changed = source.replace('visit-01', 'visit-02')
+  expect(() => compareScouting(changed, scoutingWorksheet(changed).csv, plan)).toThrow()
+})
+
+test('CLI draw requires completed group coverage and rejects invalid plans without publishing a sheet', () => {
+  const root = mkdtempSync(join(tmpdir(), 'short-walk-'))
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], {
+    encoding: 'utf8', timeout: 30000,
+  })
+  try {
+    const plan = join(root, 'plan.json')
+    const compare = () => run('farming:compare', survey, checks, '--draw-plan', plan)
+    for (const [draw, status] of [['6,2', 0], ['6,3', 2], ['1,3', 2]] as const) {
+      const sheet = join(root, draw + '.csv')
+      const issued = run('farming:worksheet', survey, sheet, '--draw', draw)
+      expect(issued.status).toBe(0)
+      expect(readFileSync(sheet, 'utf8')).toBe(scoutingWorksheet(source).csv)
+      writeFileSync(plan, issued.stdout)
+      const result = compare()
+      expect(result.status).toBe(status)
+      expect(JSON.parse(result.stdout)).toEqual(compareScouting(source, reference, issued.stdout))
+    }
+    writeFileSync(plan, 'x'.repeat(1025))
+    expect(compare().status).toBe(1)
+    const refused = run('farming:worksheet', survey, join(root, 'invalid.csv'), '--draw', '1,7')
+    expect(refused.status).toBe(1)
+    expect(() => statSync(join(root, 'invalid.csv'))).toThrow()
+  }
+  finally { rmSync(root, { force: true, recursive: true }) }
+}, 60000)

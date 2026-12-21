@@ -7,10 +7,11 @@ import { readMissionFile } from '../../resources/functions/drone/missions/files'
 export default defineCommand({
   name: 'farming:worksheet <survey> <destination>',
   description: 'Create a private ground-check CSV without scouting predictions',
-  async handle(_options, survey, destination) {
+  options: { '--draw <number,size>': 'Add a fixed blind draw to the private receipt, for example 42,2' },
+  async handle(options, survey, destination) {
     try {
       const input = await readMissionFile(survey, { maxBytes: scoutingByteLimit, preserveBom: true })
-      const { csv, receipt } = scoutingWorksheet(input)
+      const { csv, receipt } = scoutingWorksheet(input, options.draw)
       const file = await open(destination, 'wx', 0o600)
       try { await file.writeFile(csv); await file.sync() }
       finally { await file.close() }
@@ -19,7 +20,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Worksheet unavailable. Check survey format, size and unused destination.') }
+      try { await printErrorAsync('Worksheet unavailable. Check survey format, draw, size and unused destination.') }
       catch { /* Preserve the failure status on a closed diagnostic stream. */ }
     }
   },

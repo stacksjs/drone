@@ -1957,6 +1957,23 @@ sites you have time to check. Choose the walk number independently of the
 survey and keep the same plan throughout. The checks CSV contains all sites
 and answers. It does not store these two numbers or authenticate the draw.
 
+The operator can save a plan with Buddy or the compiled `drone` command.
+In a new private directory, use the original survey and unused output names.
+Keep the receipt separate from the scout's files. These sample numbers
+select two sites for walk 42.
+
+```sh
+./buddy farming:worksheet survey.csv checks.csv --draw 42,2 > plan.json
+```
+
+Pass the two numbers, original blind map and blank CSV to the scout.
+The CSV stays identical to the full worksheet. The receipt records the
+survey and blank worksheet digests, walk number, size and a digest over
+the survey digest, walk number and ordered selected IDs. Save the original
+one-line output without reformatting it. Keep an independent dated copy
+before sharing the worksheet. The receipt cannot prove when the operator
+made the draw or prevent someone replacing it with a new valid plan.
+
 Open **Draw sites for a shorter walk** in Ground checks. Enter the agreed
 numbers. Check the selected site's rank before starting. **Next drawn site**
 cycles through unchecked members from the current selection. Leave an
@@ -1970,6 +1987,23 @@ numbers. Inspect the pending locations and answers outside the draw. A group
 with no answers stays unassessed. Unknown imagery is separate even if an
 observer finds damage. The main totals and `farming:compare` still cover the
 whole worksheet.
+
+To reproduce the selected results from the returned file, run this in the
+operator's private directory.
+
+```sh
+./buddy farming:compare survey.csv ground-checks.csv --draw-plan plan.json
+```
+
+The command rebuilds the original receipt and rejects any mismatch. Read
+`draw.totals` for the selected sites and `draw.extra` for answers outside
+the draw. A zero error count needs context. If no flagged sites were
+checked, false alarms remain unassessed. Exit 2 indicates an unfinished
+draw or missing checked flagged or clear sites. Exit 1 indicates invalid
+input or a processing failure. Whole-roster results stay available.
+Measured fence returns still require `--fence-manifest-sha256` and the
+original inspection directory. The draw scores span findings only. The
+stricter coverage, gap and follow-up checks still apply to the whole fence.
 
 For a synthetic rehearsal, use the `farming:practice` pest files with walk
 number 42 and two sites. Mark cell-63 present and cell-78 absent. Both

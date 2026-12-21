@@ -1322,6 +1322,15 @@ try {
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     await openMap(fence, sheet(pest))
     await waitForText('[data-ground-error]', 'matching checks CSV')
+    function freezeDraw(dir: string) {
+      const blank = join(dir, 'draw.csv')
+      const plan = join(dir, 'plan.json')
+      const receipt = issue(['farming:worksheet', join(dir, 'survey.csv'), blank, '--draw', '42,2'], 0)
+      assert.deepEqual(readFileSync(blank), readFileSync(sheet(dir)))
+      writeFileSync(plan, JSON.stringify(receipt) + '\n', { flag: 'wx' })
+      return plan
+    }
+    const pestPlan = freezeDraw(pest), fencePlan = freezeDraw(fence)
     const drawFolder = join(groundRoot, 'draw')
     mkdirSync(drawFolder)
     const drawReturn = join(drawFolder, 'ground-checks.csv')
@@ -1356,7 +1365,12 @@ try {
       await checkPage()
       await clearWalk()
     }
-    console.log('PASS blind draw, full worksheet download and fixed membership on resume')
+    const drawn = issue(['farming:compare', join(pest, 'survey.csv'), drawReturn, '--draw-plan', pestPlan], 2)
+    assert.equal(drawn.draw.extra, 0)
+    assert.equal(drawn.draw.totals.unchecked, 1)
+    assert.equal(drawn.draw.totals.misses, 1)
+    assert.equal(drawn.draw.totals.errorBounds.falseAlarms, null)
+    console.log('PASS blind draw, full worksheet download, native comparison and fixed membership on resume')
     const wheat = join(groundRoot, 'wheat')
     mkdirSync(wheat)
     const tillerSheet = join(wheat, 'ground-checks.csv')
@@ -1529,6 +1543,13 @@ try {
         assert.doesNotMatch(readFileSync(measuredFile, 'utf8'), /stable|loss|unknown|flagged/)
         const compared = issue(['farming:compare', join(dir, 'survey.csv'), measuredFile, '--fence-manifest-sha256', fenceReceipt.manifestSha256], 2)
         assert.deepEqual(compared.measured, { gaps: 1, measuredMm: 25, lossMm: 0, stableMm: 25, unknownMm: 0 })
+        const planned = issue(['farming:compare', join(dir, 'survey.csv'), measuredFile,
+          '--fence-manifest-sha256', fenceReceipt.manifestSha256, '--draw-plan', fencePlan], 2)
+        const { draw, ...full } = planned
+        assert.deepEqual(full, compared)
+        assert.equal(draw.totals.unknownCoverage, 1)
+        assert.equal(draw.totals.samples, 2)
+        assert.equal(draw.extra, 1)
         await clearWalk()
         await openMap(dir, measuredFile)
         await waitForText('[data-rail-measure]', '40 to 65 mm')

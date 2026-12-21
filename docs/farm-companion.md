@@ -690,6 +690,22 @@ in an offline GIS. Leave uncertain cells unchecked and record only
 to review the result. Exit 2 means the checks lack either flagged or
 clear samples. These synthetic points are not real farm destinations.
 
+For a planned subset, follow the [shorter blind walk procedure](open-farming.md#draw-sites-for-a-shorter-blind-walk).
+Before sharing any files, create a new private directory and save the
+original one-line receipt there. For example, in the installed folder
+with a new `walk` subdirectory, use the following commands before and
+after the walk respectively.
+
+```sh
+./drone farming:worksheet "$install_dir/trial/scouting/survey.csv" walk/checks.csv --draw 42,2 > walk/plan.json
+./drone farming:compare "$install_dir/trial/scouting/survey.csv" walk/ground-checks.csv --draw-plan walk/plan.json
+```
+
+Use the original blind map with the blank CSV. Keep the plan private.
+Save the returned worksheet as `walk/ground-checks.csv`. Exit 2 also
+covers an unfinished draw or a draw without both clear and flagged
+answers even when the full sheet contains both.
+
 ### Check what an unfinished walk can tell you
 
 On the private review screen, open **Compare ground checks**. Keep
