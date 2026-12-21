@@ -1510,7 +1510,12 @@ original files on the operator device.
    Numbers correspond to the zone list. Use **Fit selected zone** for small
    plots. White circles show original samples and yellow squares show
    independent samples in that zone. Check their timestamps, coordinates
-   and uncertainty in the detail panel. Symbols may overlap and their size
+   and uncertainty in the detail panel. Each site shows the measurement
+   interval against the approved range and whether the site met the age limit at the original cutoff.
+   A sample exactly at the age limit still counts. A second later it is
+   stale. The time shown is a sampling limit, never a harvest deadline.
+   On plot-03 in the example, s5 is within range and s6 is above it, so
+   the zone remains unknown. Symbols may overlap and their size
    does not represent position error. The dimensions cover the bounding
    rectangle of the displayed zones, including any gaps.
 5. A red zone marks a false or missed ready call. Grey preserves an unknown

@@ -97,9 +97,21 @@ function parsePlan(text: string) {
   return { source, criteria, visit: id(visit), field: id(field), revision: id(revision), crs, standard, zones }
 }
 
-// The approved age limit is inclusive. Both callers validate the UTC values first.
+export function harvestAgeLimit(collectedUtc: string, maxAgeMinutes: number) {
+  return Date.parse(collectedUtc) + maxAgeMinutes * 60000
+}
+
+// The approved age limit is inclusive. Callers validate the UTC values first.
 export function olderThanHarvestWindow(collectedUtc: string, cutoff: string, maxAgeMinutes: number) {
-  return Date.parse(cutoff) - Date.parse(collectedUtc) > maxAgeMinutes * 60000
+  return Date.parse(cutoff) > harvestAgeLimit(collectedUtc, maxAgeMinutes)
+}
+
+export function harvestInterval({ valueBp, errorBp }: Sample, standard: ReturnType<typeof parsePlan>['standard']) {
+  const low = valueBp - errorBp, high = valueBp + errorBp
+  const band = low > standard.maxBp ? 'above'
+    : high < standard.minBp ? 'below'
+      : low >= standard.minBp && high <= standard.maxBp ? 'within' : 'uncertain'
+  return { low, high, band }
 }
 
 function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard'], asOf: string) {
@@ -107,13 +119,7 @@ function classify(zone: Zone, standard: ReturnType<typeof parsePlan>['standard']
   const reasons: string[] = []
   if (samples.length < standard.minSites) reasons.push(samples.length ? 'insufficient-sites' : 'unsampled')
   if (samples.some(s => olderThanHarvestWindow(s.collectedUtc, asOf, standard.maxAgeMinutes))) reasons.push('stale')
-  const bands = new Set(samples.map(({ valueBp, errorBp }) => {
-    const low = valueBp - errorBp, high = valueBp + errorBp
-    if (low > standard.maxBp) return 'above'
-    if (high < standard.minBp) return 'below'
-    if (low >= standard.minBp && high <= standard.maxBp) return 'within'
-    return 'uncertain'
-  }))
+  const bands = new Set(samples.map(sample => harvestInterval(sample, standard).band))
   if (bands.has('uncertain')) reasons.push('threshold-overlap')
   if (bands.size > 1) reasons.push('conflicting-samples')
   const candidate = reasons.length ? 'unknown' : bands.has('within') ? 'ready' : 'hold'

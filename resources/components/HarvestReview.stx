@@ -142,11 +142,11 @@ async function openFiles(event: Event) {
             <p class="text-amber-200">{{ map()?.reasons }}</p>
             <h5 class="mt-5 font-semibold">Original samples · White circles</h5>
             <p :if="!map()?.original.length" class="mt-2">No original samples</p>
-            <p :for="site in map()?.original ?? []" class="mt-2">{{ site.text }}<br><span class="font-mono text-neutral-300 text-xs">{{ site.location }}</span></p>
+            <p :for="site in map()?.original ?? []" class="mt-2">{{ site.text }}<br>{{ site.evidence }}<br><span class="font-mono text-neutral-300 text-xs">{{ site.location }}</span></p>
             <h5 class="mt-5 font-semibold">Independent samples · Yellow squares</h5>
             <p :if="!map()?.independent.length" class="mt-2">No independent samples</p>
             <p class="text-amber-200">{{ map()?.referenceReasons }}</p>
-            <p :for="site in map()?.independent ?? []" class="mt-2">{{ site.text }}<br><span class="font-mono text-neutral-300 text-xs">{{ site.location }}</span></p>
+            <p :for="site in map()?.independent ?? []" class="mt-2">{{ site.text }}<br>{{ site.evidence }}<br><span class="font-mono text-neutral-300 text-xs">{{ site.location }}</span></p>
             <p :if="map()?.outcome" class="mt-5">Later action {{ map()?.outcome?.disposition }} · {{ map()?.outcome?.recordedUtc }}</p>
           </div>
         </div>

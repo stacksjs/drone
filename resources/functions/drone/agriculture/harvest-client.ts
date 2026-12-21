@@ -1,4 +1,4 @@
-import { harvestAssessment, harvestByteLimit, harvestMoisture } from './harvest'
+import { harvestAgeLimit, harvestAssessment, harvestByteLimit, harvestInterval, harvestMoisture, olderThanHarvestWindow } from './harvest'
 
 export function harvestArea(value?: number) {
   if (value === undefined) return ''
@@ -76,9 +76,18 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
     }
   })
   const index = zones.indexOf(selected), reference = validation?.zones[index]
+  const evidence = (sample: typeof selected.samples[number]) => {
+    const { low, high, band } = harvestInterval(sample, report.standard)
+    const comparison = band === 'uncertain' ? 'overlaps a limit' : band + ' range'
+    const stale = olderThanHarvestWindow(sample.collectedUtc, report.asOfUtc, report.standard.maxAgeMinutes)
+    const limit = new Date(harvestAgeLimit(sample.collectedUtc, report.standard.maxAgeMinutes)).toISOString().replace('.000Z', 'Z')
+    return low / 100 + '% to ' + high / 100 + '% · ' + comparison
+      + (stale ? ' · Stale at cutoff' : ' · Within age limit at cutoff') + ' · Last included time ' + limit
+  }
   const locations = (samples: typeof selected.samples) => samples.map(s => ({
     x: x(s.eastMm), y: y(s.northMm), sample: s.sample,
     text: s.sample + ' · ' + s.valueBp / 100 + '% ± ' + s.errorBp / 100 + ' pp · ' + s.collectedUtc,
+    evidence: evidence(s),
     location: s.eastMm / 1000 + ' E / ' + s.northMm / 1000 + ' N · ± ' + s.errorMm / 1000 + ' m',
   }))
   return {

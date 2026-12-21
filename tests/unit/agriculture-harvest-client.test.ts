@@ -70,3 +70,23 @@ test('keep a small positive harvest area distinct from zero', () => {
   expect(harvestArea(0.001)).toBe('0.001 ha')
   expect(harvestArea(1.2358)).toBe('1.236 ha')
 })
+
+test('site ages use the frozen cutoff and expire separately even in the same zone', async () => {
+  const inspect = async (time: string) => harvestMap(await readHarvestVisit([plan, samples, review], '2026-09-02T' + time + 'Z'), 'plot-01', true)!
+  const boundary = await inspect('15:00:00')
+  expect(boundary.decision).toBe('ready')
+  expect(boundary.original[0]!.evidence).toBe('66.5% to 67.5% · within range · Within age limit at cutoff · Last included time 2026-09-02T15:00:00Z')
+  const expired = await inspect('15:00:01')
+  expect(expired.decision).toBe('unknown')
+  expect(expired.original[0]!.evidence).toContain('Stale at cutoff')
+  expect(expired.original[1]!.evidence).toContain('Within age limit at cutoff')
+})
+
+test('site intervals distinguish exact limits, partial overlap and wholly dry samples', async () => {
+  for (const [reading, label] of [['6550', 'within range'], ['6450', 'overlaps a limit'], ['6449', 'below range']] as const) {
+    const changed = new File([(await samples.text()).replace('6700,50', reading + ',50')], 'samples.csv')
+    const zone = harvestMap(await readHarvestVisit([plan, changed], at), 'plot-01', false)!
+    expect(zone.original[0]!.evidence).toContain(label)
+    expect(zone.decision).toBe('unknown')
+  }
+})
