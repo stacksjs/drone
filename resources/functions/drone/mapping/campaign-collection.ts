@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import type { SurveyCapture } from './types'
+import type { SimulatedFlightObservation } from './simulated-visit'
+import { simulatedVisit, visitInventory } from './simulated-visit'
 import { campaignMap } from './campaign-map'
 import { combinedCaptureLimit } from './capture-limits'
 import { createSurveyCampaign } from './planner'
@@ -16,8 +18,10 @@ function digest(text: string) {
 
 /** Run complete raw-camera flights in order. Each flight has its own
  * monotonic clock. Never join traces or extrapolate across a pack change. */
-export async function collectSurveyCampaign(config: unknown, seconds: number, readoutUs?: number, output?: string) {
+export async function collectSurveyCampaign(config: unknown, seconds: number, readoutUs?: number, output?: string, packs?: unknown) {
   const campaign = createSurveyCampaign(config)
+  const inventory = packs === undefined ? undefined : visitInventory(campaign, packs)
+  const observations: SimulatedFlightObservation[] = []
   for (const [i, flight] of campaign.flights.entries()) {
     if (flight.ownedSimulator.blockers.length)
       throw new RangeError(`Sortie ${i + 1} simulator blockers: ${flight.ownedSimulator.blockers.join(', ')}`)
@@ -37,6 +41,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     // at a time even when no files will be retained.
     const data = await encodeSurveyDataset(run)
     const { quality } = data
+    if (inventory) observations.push({ endMs: run.trace.rows.at(-1)!.observation.nowMs, observed: quality.observed })
     metadataBytes += Buffer.byteLength(data.manifestJson) + Buffer.byteLength(data.qualityJson)
     if (metadataBytes > surveyDatasetLimits.metadataBytes)
       throw new RangeError(`Campaign exceeds combined metadata budget at flight ${number} (${metadataBytes} > ${surveyDatasetLimits.metadataBytes} bytes)`)
@@ -62,12 +67,14 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     if (run.status !== 'completed' || !run.boardNeutral) break
   }
   const complete = flights.length === campaign.flights.length && flights.every(f => f.status === 'completed' && f.boardNeutral)
+  const coverage = footprintCoverage(campaign.config, footprints)
   const report = {
     version: 1, evidence: 'owned-mapping-campaign-simulation', physicalFlightEnabled: false,
     reconstructionPerformed: false, physicalAccuracyVerified: false, flightsCompleted: complete,
     plannedFlights: campaign.flights.length, flights, captures: footprints.length,
     flightMetadataBytes: metadataBytes, photoPngBytes: imageBytes,
-    coverage: footprintCoverage(campaign.config, footprints),
+    coverage,
+    ...(inventory && { visit: simulatedVisit(campaign, inventory, complete, observations, map.summary(), coverage) }),
   }
   if (output === undefined) return { ...report, map: map.summary() }
   const preview = await map.exportMap(complete)

@@ -844,6 +844,10 @@ coverage, a usable route or an acceptable visit window.
 
 #### Check the mapping workload
 
+For a [complete simulator visit with a priced schedule](mapping.md#price-a-simulated-visit),
+compare the two 36.105 m² examples. One finishes its flights but misses
+edge samples and has no eligible price.
+
 The Costs scene illustrates a price comparison. Do not use its 10 ha per
 visit assumption as a fleet capacity estimate. During demo generation,
 the planner checks a 400 by 250 m rectangle at 15 degree increments.

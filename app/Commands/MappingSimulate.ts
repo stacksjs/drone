@@ -15,6 +15,7 @@ export default defineCommand({
     '--scenario <name>': { description: surveyScenarios.join(', '), default: 'nominal' },
     '--seconds <n>': { description: 'Maximum virtual duration, 8..120 integer seconds', default: '100' },
     '--readout-us <n>': 'Integrate synthetic exposure with first-to-last row delay in microseconds, zero for global shutter',
+    '--packs <path>': 'Check a whole visit with survey-packs-v3 and --sorties',
     '--sorties': 'Simulate the raw campaign in order with a fresh pack for each flight',
     '--sortie <n>': 'Simulate one flight of the raw campaign for --config, numbered from 1',
     '--config <path>': 'Optional bounded survey JSON',
@@ -36,12 +37,15 @@ export default defineCommand({
       }
       if (options.readoutUs !== undefined && !/^(0|[1-9][0-9]{0,4})$/.test(options.readoutUs)) throw new RangeError('Invalid row readout in microseconds')
       const readoutUs = options.readoutUs === undefined ? undefined : Number(options.readoutUs)
+      if (options.packs !== undefined && !options.sorties) throw new TypeError('Supply --sorties with --packs')
       if (options.sorties) {
         if (!options.config || options.sortie !== undefined || options.scenario !== 'nominal')
           throw new RangeError('Campaign requires --config, nominal scenario and no individual sortie')
-        const report = await collectSurveyCampaign(config, Number(options.seconds), readoutUs, options.output)
+        const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
+        const report = await collectSurveyCampaign(config, Number(options.seconds), readoutUs, options.output, packs)
         await printAsync(JSON.stringify(report, null, 2))
         if (!report.flightsCompleted) process.exitCode = 1
+        else if (report.visit && !report.visit.selected) process.exitCode = 2
         return
       }
       if (options.sortie !== undefined && (!options.config || !/^[1-9][0-9]{0,2}$/.test(options.sortie)))

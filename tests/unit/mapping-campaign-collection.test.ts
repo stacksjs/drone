@@ -7,6 +7,7 @@ import { decode } from 'ts-images'
 import { command } from '@stacksjs/testing'
 import { geodeticToNed } from '../../resources/functions/drone/estimation/frames'
 import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
+import { simulatedVisit } from '../../resources/functions/drone/mapping/simulated-visit'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
@@ -333,7 +334,10 @@ test('an unseen strip between grid columns stays visible in edge evidence until 
     const plan = createSurveyCampaign(config)
     expect(plan.coverage.edge.missingM).toHaveLength(69)
     const dir = join(root, 'north')
-    const report = await collectSurveyCampaign(config, 120, undefined, dir)
+    const packs = await Bun.file('examples/survey-strip-packs.json').json()
+    const report = await collectSurveyCampaign(config, 120, undefined, dir, packs)
+    expect(report.visit).toMatchObject({ selected: null, blockers: ['planned-edge', 'simulated-edge'] })
+    expect((await Bun.file(join(dir, 'manifest.json')).json()).visit).toEqual(report.visit)
     expect(report).toMatchObject({ flightsCompleted: true, captures: 154, physicalFlightEnabled: false,
       map: { missing: 0, single: 0, multiple: 2560, edge: { missing: 67, single: 2, multiple: 187, samples: 256 } } })
     expect(report.flights.map(row => row.mapAfterFlight.edge.missing)).toEqual([127, 116, 67])
@@ -348,7 +352,9 @@ test('an unseen strip between grid columns stays visible in edge evidence until 
     }
     // Neighbouring edge points can share the same exposure and pixel.
     expect(singles).toEqual([[2, 2, 'sortie-2-photo-0001.png', 47, 70], [4, 2, 'sortie-2-photo-0001.png', 47, 70]])
-    const rotated = await collectSurveyCampaign({ ...config, headingDeg: 90 }, 120)
+    const rotated = await collectSurveyCampaign({ ...config, headingDeg: 90 }, 120, undefined, undefined, packs)
+    expect(rotated.visit).toMatchObject({ blockers: [], fieldAcceptanceVerified: false,
+      selected: { packs: 3, visit: { totalSeconds: 4886, travelCents: 12000 }, inventoryCents: 16500, crewCents: 40717, totalCents: 69217 } })
     expect(rotated).toMatchObject({ flightsCompleted: true, captures: 160,
       map: { multiple: 2560, edge: { missing: 0, single: 0, multiple: 256 } } })
   }
@@ -366,3 +372,51 @@ test('rehearsal and export both reject excess aggregate flight metadata before p
   }
   finally { await rm(root, { recursive: true, force: true }) }
 }, 90000)
+
+test('simulated visit prices the full clock and charged inventory or withholds the comparison', async () => {
+  const config = smallPack()
+  const packs = { ...await Bun.file('examples/survey-strip-packs.json').json(), packWh: 6.7, windowSeconds: 4480, chargedPackLimit: 2 }
+  const collect = (input: unknown, seconds = 120) => collectSurveyCampaign(config, seconds, undefined, undefined, input)
+  const visit = (await collect(packs)).visit!
+  expect(visit).toMatchObject({ blockers: [], fastestSeconds: 4480, minimumPacksInWindow: 2,
+    selected: { packs: 2, visit: { totalSeconds: 4480 } } })
+  expect(visit.timing.map(t => Math.ceil(t.seconds))).toEqual([54, 46])
+  expect((await collect({ ...packs, windowSeconds: 4479 })).visit).toMatchObject({
+    selected: null, minimumPacksInWindow: null, fastestSeconds: 4480, blockers: ['visit-window'],
+  })
+  expect((await collect({ ...packs, chargedPackLimit: 1 })).visit).toMatchObject({
+    selected: null, minimumPacksInWindow: 2, blockers: ['charged-inventory'],
+  })
+  const short = await collect(packs, 8)
+  expect(short.visit?.blockers).toContain('incomplete-campaign')
+  expect(short.visit).toMatchObject({ selected: null, minimumPacksInWindow: null, fastestSeconds: null })
+  await expect(collect({ ...packs, packWh: 74 })).rejects.toThrow()
+  const { chargedPackLimit, ...withoutInventory } = packs
+  expect(chargedPackLimit).toBe(2)
+  await expect(collect({ ...withoutInventory, profile: 'survey-packs-v2' })).rejects.toThrow('charged inventory')
+  expect(await collect(undefined)).not.toHaveProperty('visit')
+}, 30000)
+
+test('simulator evidence can veto a clean plan independently of modeled costs', async () => {
+  const config = smallPack(), plan = createSurveyCampaign(config)
+  const inventory = { ...await Bun.file('examples/survey-strip-packs.json').json(), packWh: 6.7 }
+  const { map, coverage } = await collectSurveyCampaign(config, 120)
+  const flights = plan.flights.map((_, i) => {
+    const run = simulateSurvey({ config, seconds: 120, sortie: i + 1 })
+    return { endMs: run.trace.rows.at(-1)!.observation.nowMs, observed: surveyQuality(run).observed }
+  })
+  const check = (clock: number) => simulatedVisit(plan, inventory, true,
+    flights.with(0, { ...flights[0]!, endMs: clock }), map, coverage)
+  expect(check(54001).selected?.visit?.totalSeconds).toBe(4481)
+  expect(check(71000)).toMatchObject({ blockers: ['energy-reserve'], selected: null })
+  const gap = { ...map, edge: { ...map.edge, multiple: map.edge.multiple - 1, single: 1 } }
+  expect(simulatedVisit(plan, inventory, true, flights, gap, coverage)).toMatchObject({
+    blockers: ['simulated-edge'], selected: null,
+  })
+  flights[0]!.observed.missingFromEstimate = 1
+  flights[0]!.observed.lanes[0]!.plannedSpacingExceeded = true
+  flights[0]!.observed.maximumTranslationMotionAtPlannedGsdPx = 1.001
+  expect(simulatedVisit(plan, inventory, true, flights, map, coverage)).toMatchObject({
+    blockers: ['capture-shortfall', 'lane-spacing', 'image-motion'], selected: null,
+  })
+})

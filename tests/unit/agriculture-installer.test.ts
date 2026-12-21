@@ -67,8 +67,8 @@ test('the installed operator handbook uses only shipped inputs for offline check
     freeze, freeze + ' --predictions-sha256 "$predictions" --labels examples/herd/labels.csv',
     './drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv',
     './drone farming:costs examples/farming-x500-costs.csv',
-    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json',
-    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json',
+    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json --packs examples/survey-strip-packs.json',
+    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json --packs examples/survey-strip-packs.json',
     './drone mapping:simulate --sorties --seconds 120 --field examples/field-simulation.geojson --config examples/field-diagonal.json --output "$install_dir/diagonal"',
   ])
   for (const [name, file] of [['inventory', 'split'], ['predictions', 'predictions']] as const) {

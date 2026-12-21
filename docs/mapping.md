@@ -571,6 +571,55 @@ landing through readiness when recharging for reuse. This includes
 preparation and queue time. Labour rounds up separately for crew and
 supervisor across all visits. A visit starts with fully charged packs.
 
+### Price a simulated visit
+
+Use `--packs` with `mapping:simulate --sorties` to check a whole visit
+against the images actually produced by the owned simulator. The pack file
+must use `survey-packs-v3` and match the survey energy. This example uses
+a fictional 15 Wh pack and a 36.105 m² shape. These figures cannot be
+extrapolated to a 10 ha farm or a loaded aircraft.
+
+```sh
+./buddy mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json --packs examples/survey-strip-packs.json
+./buddy mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json --packs examples/survey-strip-packs.json
+```
+
+The first command exits 2. All three flights finished. All 2,560 included
+grid centres had multiple views, but 67 edge samples were missed and two
+had just one view. Both the planned and simulated edge checks failed.
+The second command exits 0. At 90 degrees all 256 edge samples also had
+multiple views. Read `visit.selected` for the modeled schedule and price.
+
+| Ten visits with the east sweep | USD |
+| --- | ---: |
+| Three charged packs bought once | 165.00 |
+| Crew for 4,886 seconds per visit at $30/hour | 407.17 |
+| Ten round trips | 120.00 |
+| Independent charging supervision during visits | 0.00 |
+| Total | 692.17 |
+
+For each flight, `visit.timing` compares the planned duration with the
+last simulator observation in milliseconds from that flight's own zero.
+The longer duration drives both the constant-power reserve check and
+the pack schedule. Each flight rounds up to whole seconds for scheduling.
+Crew time includes travel both ways, setup, swaps, packing and processing.
+The model excludes aircraft, charger, electricity, wear and recovery
+between visits. No recharge is needed on site in this example.
+
+Review `visit.blockers` before comparing prices. Pricing requires a complete
+neutral finish, multiple planned and simulated views across sampled interior
+and edges, no missing planned images per flight, no empty lanes or observed
+spacing violations, and at most one pixel of modeled translation during
+exposure. The schedule must fit the visit window and departure inventory.
+A completed but blocked visit exits 2 with a null selection. Interrupted
+campaigns exit 1 and never price the completed portion. Invalid requests
+also exit 1. Add `--output` with a fresh directory to retain the assessment
+in the same manifest as the simulated photos and map. Omitting `--packs`
+preserves the original collection and exit behavior.
+
+A priced simulation cannot establish reconstruction accuracy, acceptance
+by a grower, real camera throughput, loaded endurance or permission to fly.
+
 ### Check the charged packs available at departure
 
 Use [the one-pack visit](../examples/limited-visit/survey-packs.json) in

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
-  'examples/survey-strip.json', 'examples/survey-strip-east.json',
+  'examples/survey-strip.json', 'examples/survey-strip-east.json', 'examples/survey-strip-packs.json',
   'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
@@ -127,12 +127,21 @@ export function checkOfflineExamples(installed: string) {
       const digest = (path: string) => createHash('sha256').update(read(path)).digest('hex')
       const json = (path: string) => JSON.parse(read(path).toString())
       const config = east ? 'examples/survey-strip-east.json' : 'examples/survey-strip.json'
-      const report = check(0, 'mapping:simulate', '--sorties', '--seconds', '120', '--config', config, '--output', dir)
+      const report = check(east ? 0 : 2, 'mapping:simulate', '--sorties', '--seconds', '120', '--config', config,
+        '--packs', 'examples/survey-strip-packs.json', '--output', dir)
       assert.equal(report.dataset.manifestSha256, digest('manifest.json'))
       const manifest = json('manifest.json')
       assert.equal(manifest.physicalFlightEnabled, false)
       assert.equal(manifest.physicalAccuracyVerified, false)
       assert.equal(manifest.flightsCompleted, true)
+      assert.deepEqual(manifest.visit, report.visit)
+      assert.equal(report.visit.fieldAcceptanceVerified, false)
+      assert.deepEqual(report.visit.blockers, east ? [] : ['planned-edge', 'simulated-edge'])
+      if (east) {
+        assert.equal(report.visit.selected.totalCents, 69217)
+        assert.equal(report.visit.selected.visit.totalSeconds, 4886)
+      }
+      else assert.equal(report.visit.selected, null)
       assert.equal(manifest.flights.length, 3)
       for (const flight of manifest.flights) assert.equal(flight.boardNeutral, true)
       assert.equal(manifest.captures, east ? 160 : 154)
