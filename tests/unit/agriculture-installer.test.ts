@@ -67,6 +67,7 @@ test('the installed operator handbook uses only shipped inputs for offline check
     './drone farming:costs examples/farming-x500-costs.csv',
     './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json',
     './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json',
+    './drone mapping:simulate --sorties --seconds 120 --field examples/field-simulation.geojson --config examples/field-diagonal.json --output "$install_dir/diagonal"',
   ])
   for (const [name, file] of [['inventory', 'split'], ['predictions', 'predictions']] as const) {
     const bytes = await Bun.file('examples/herd/' + file + '.csv').arrayBuffer()
@@ -76,6 +77,9 @@ test('the installed operator handbook uses only shipped inputs for offline check
   expect(north.headingDeg).toBe(0)
   expect(await Bun.file('examples/survey-strip-east.json').json()).toEqual({ ...north, headingDeg: 90 })
   const paths = new Set(commands.flatMap(line => line.split(' ').filter(arg => arg.includes('/') && arg !== './drone')))
-  expect([...paths].sort()).toEqual([...offlineExamples].sort())
+  expect(paths.delete('"$install_dir/diagonal"')).toBe(true)
+  expect([...paths].sort()).toEqual([...offlineExamples, 'examples/field-simulation.geojson', 'examples/field-diagonal.json'].sort())
+  const diagonal = await Bun.file('examples/field-diagonal.json').json()
+  expect(diagonal).toEqual({ ...await Bun.file('examples/field-vga.json').json(), altitudeAglM: 2.6, headingDeg: 45, deadlineModel: 'ground-settle' })
   for (const file of paths) expect(await Bun.file(file).exists()).toBe(true)
 })
