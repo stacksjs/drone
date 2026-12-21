@@ -2,6 +2,7 @@ import type { SurveyConfig } from './types'
 import { SurveyDirectionError } from './sorties'
 import { budgetSurveyPacks, surveyPackInputs } from './packs'
 import { createSurveyCampaign } from './planner'
+import { combinedCaptureLimit } from './capture-limits'
 
 type Campaign = ReturnType<typeof createSurveyCampaign>
 
@@ -10,6 +11,8 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
   const { areaSamples, coveredSamples, overlappingSamples, edge } = plan.coverage
   const missed = areaSamples - coveredSamples
   const singleView = coveredSamples - overlappingSamples
+  const blockers = new Set(plan.flights.flatMap(flight => flight.ownedSimulator.blockers))
+  if (plan.estimatedPhotos > combinedCaptureLimit(plan.config.calibration.output)) blockers.add('combined-image-budget')
   return {
     ...(plan.series && { series: plan.series }),
     ...(budget?.inputs.visit && {
@@ -21,7 +24,7 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
       fastestSeconds: Math.min(...budget.alternatives.map(a => a.visit!.totalSeconds)),
     }),
     headingDeg: plan.config.headingDeg, lanes: plan.lanes.length, photos: plan.estimatedPhotos,
-    simulatorBlockers: [...new Set(plan.flights.flatMap(flight => flight.ownedSimulator.blockers))],
+    simulatorBlockers: [...blockers],
     flights: plan.flights.length, estimatedSeconds: plan.estimatedSeconds, requiredWh: plan.requiredWh,
     samples: areaSamples, missed, singleView,
     edgeSamples: edge.samples, edgeMissed: edge.missingM.length, edgeSingleView: edge.singleM.length,

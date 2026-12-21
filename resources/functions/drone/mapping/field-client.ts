@@ -14,7 +14,15 @@ export async function planFieldFiles(files: File[]) {
   const config = JSON.parse(decode.decode(await settings.arrayBuffer()))
   const series = disk ? JSON.parse(decode.decode(await disk.arrayBuffer())) : undefined
   const packs = costs ? JSON.parse(decode.decode(await costs.arrayBuffer())) : undefined
-  const plan = prepareDirections(importSurveyField(config, decode.decode(await field.arrayBuffer())), series, packs)
+  const input = importSurveyField(config, decode.decode(await field.arrayBuffer()))
+  return {
+    ...fieldSource(input, series, packs),
+    split: (headingDeg: number) => fieldSource({ ...input, headingDeg, simulatorSplit: true }, series, packs),
+  }
+}
+
+function fieldSource(input: unknown, series: unknown, packs: unknown) {
+  const plan = prepareDirections(input, series, packs)
   return {
     original: plan.original && displayField(plan.original, packs),
     rejection: plan.rejection, requested: plan.requested, priced: packs !== undefined,
@@ -47,6 +55,9 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
       + (summary.visit ? ' for packs, travel, crew and supervision across ' : ' for packs and crew across ') + visits + (visits === 1 ? ' visit' : ' visits')
   return {
     ...summary, cost, reservePercent: settings.power.reservePercent,
+    simulatorSplit: !!settings.simulatorSplit,
+    canSplit: !settings.simulatorSplit && !plan.series && summary.simulatorBlockers.length > 0
+      && summary.simulatorBlockers.every(reason => ['mission-duration', 'task-count', 'task-timeout', 'mission-validation'].includes(reason)),
     flightRows: plan.flights.map((flight, index) => {
       const { firstLane, lastLane, marginAboveReserveWh: margin, estimatedPhotos } = flight
       const lanes = firstLane === lastLane ? firstLane : firstLane + ' to ' + lastLane

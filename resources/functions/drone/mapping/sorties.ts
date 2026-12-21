@@ -7,7 +7,7 @@ import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
-import { surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
+import { combinedCaptureLimit, surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
 
 /** Only these failures can change when the same survey rotates. */
 export class SurveyDirectionError extends RangeError {}
@@ -66,6 +66,8 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
   if (estimatedPhotos > 2048) throw new SurveyDirectionError('Campaign exceeds 2048 planned images')
+  if (config.simulatorSplit && estimatedPhotos > combinedCaptureLimit(calibration.output))
+    throw new SurveyDirectionError('Campaign exceeds combined image budget')
   if (timing && (timing.spacingM !== spacingM || timing.passes.length !== lanes.length || calibration.evidence !== 'synthetic'
     || config.origin.latitudeDeg !== 1 || config.origin.longitudeDeg !== 1 || config.origin.ellipsoidHeightM !== 100))
     throw new TypeError('Recorded timing requires the synthetic crosshatch geometry')
@@ -83,6 +85,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
       maxOvershootM: Math.max(...stations.map(s => s.progressM - s.stationM)), stations }
   })
   const best: { requiredWh: number, flights: Sortie[] }[] = [{ requiredWh: 0, flights: [] }]
+  const rejected = new Set<string>()
   for (let end = 0; end < lanes.length; end++) {
     const last = lanes[end]!
     let path = altitudeAglM + distance(last.toM, overhead), photos = 0, extraSeconds = 0
@@ -99,16 +102,30 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
         if (start === end) throw new SurveyLaneBudgetError(last.id, requiredWh, usableWh, photos, photoLimit, storage ? 'series' : 'raw')
         break
       }
-      const prefix = best[start]!, current = best[end + 1]
+      const prefix = best[start], current = best[end + 1]
+      // A prefix may fail its return deadline while a longer flight ends closer to home.
+      if (!prefix) continue
       const total = prefix.requiredWh + requiredWh
       if (current && (current.flights.length < prefix.flights.length + 1
         || (current.flights.length === prefix.flights.length + 1 && current.requiredWh <= total))) continue
+      if (config.simulatorSplit) {
+        const { blockers } = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) })
+        if (blockers.length) {
+          for (const reason of blockers) rejected.add(reason)
+          // Adding lanes can only increase the task count. Other blockers
+          // may change with the first lane, especially the outbound leg.
+          if (blockers.includes('task-count')) break
+          continue
+        }
+      }
       const flight = { firstLane: first.id, lastLane: last.id, distanceM, estimatedSeconds, requiredWh,
         marginAboveReserveWh: usableWh - requiredWh, estimatedPhotos: photos }
       best[end + 1] = { requiredWh: total, flights: [...prefix.flights, flight] }
     }
   }
-  const { flights, requiredWh } = best[lanes.length]!
+  const solution = best[lanes.length]
+  if (!solution) throw new SurveyDirectionError('No complete simulator split. Rejected segments include ' + [...rejected].join(', '))
+  const { flights, requiredWh } = solution
   const positions: SensorVector[] = []
   for (const [index, lane] of lanes.entries()) {
     if (recorded) {

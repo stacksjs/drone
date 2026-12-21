@@ -208,3 +208,56 @@ test('saved field preview runs the best simulator candidate without changing the
   }
   finally { await rm(root, { recursive: true, force: true }) }
 }, 120000)
+
+test('split for simulation keeps the requested sweep and recomputes each flight at replay', async () => {
+  const files = await Promise.all(['field-simulation.json', 'field-simulation.geojson'].map(async name =>
+    new File([await readFile(join('examples', name))], name)))
+  const source = await planFieldFiles(files)
+  expect(source.original).toMatchObject({ canSplit: true, simulatorSplit: false, flights: 1, photos: 138 })
+  const split = source.split(0)
+  expect(split.original).toMatchObject({ canSplit: false, simulatorSplit: true, headingDeg: 0, flights: 2, photos: 138, simulatorBlockers: [] })
+  expect(JSON.parse(split.original!.settings)).toEqual({ ...JSON.parse(source.original!.settings), simulatorSplit: true })
+  const reopened = await planFieldFiles([new File([split.original!.settings], 'saved.json'), files[1]!])
+  expect(reopened.original).toEqual(split.original)
+  const comparison = await reopened.compare()
+  expect(comparison.best).toEqual(comparison.simulatorCandidate)
+  expect(comparison.best).toMatchObject({ headingDeg: 0, flights: 2, simulatorBlockers: [] })
+  const inventory = await Bun.file('examples/limited-visit/survey-packs.json').json()
+  const priced = await planFieldFiles([...files, new File([JSON.stringify({ ...inventory, packWh: 15 })], 'survey-packs.json')])
+  expect(priced.original).toMatchObject({ flights: 1, eligible: true, totalCents: 53817 })
+  const constrained = priced.split(0)
+  expect(constrained.original).toMatchObject({ flights: 2, eligible: false, totalCents: null, minimumPacksInWindow: 2,
+    chargedPackLimit: 1, simulatorBlockers: [] })
+  expect(constrained.original!.cost).not.toContain('$')
+  expect((await constrained.compare()).simulatorCandidate).toBeNull()
+
+  const base = exampleSurveyConfig()
+  base.boundary = [[-3, -1], [3, -1], [3, 1], [-3, 1]]
+  base.power.availableWh = 15
+  const config = { ...base, simulatorSplit: true as const }
+  const original = createSurveyCampaign(base), proposed = createSurveyCampaign(config)
+  expect(proposed.lanes).toEqual(original.lanes)
+  expect(proposed.requiredWh).toBeGreaterThan(original.requiredWh)
+  expect(proposed.flights.map(f => [f.firstLane, f.lastLane])).toEqual([['lane-1', 'lane-3'], ['lane-4', 'lane-6']])
+  for (const flight of proposed.flights) {
+    expect(flight.ownedSimulator.blockers).toEqual([])
+    expect(flight.marginAboveReserveWh).toBeGreaterThan(0)
+  }
+  const run = simulateSurvey({ config, seconds: 120, sortie: 1 })
+  expect(run.status).toBe('completed')
+  expect(surveyQuality(run).status).toBe('partial-collection')
+  delete run.plan.config.simulatorSplit
+  expect(() => compileSurveyMission(run.plan)).toThrow()
+  expect(() => surveyQuality(run)).toThrow()
+}, 30000)
+
+test('simulator splits cannot bypass mission, configuration or reserve checks', () => {
+  const config = { ...exampleSurveyConfig(), simulatorSplit: true }
+  expect(() => simulateSurvey({ config })).toThrow('simulatorSplit')
+  expect(() => createSurveyCampaign(config, {})).toThrow('simulatorSplit')
+  for (const value of [false, 'true', 1, null, undefined])
+    expect(() => createSurveyCampaign({ ...config, simulatorSplit: value })).toThrow('simulatorSplit')
+  expect(() => createSurveyCampaign({ ...config, power: { ...config.power, availableWh: 1 } })).toThrow('single-flight budget')
+  expect(() => createSurveyCampaign({ ...config, origin: { ...config.origin, latitudeDeg: 1 } })).toThrow('physics-origin')
+  expect(() => createSurveyCampaign({ ...config, boundary: [[-4, -1], [4, -1], [4, 1], [-4, 1]] })).toThrow('task-timeout')
+})

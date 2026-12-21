@@ -4,6 +4,7 @@ import type { CompletedArtifactEntry } from '../../artifacts/completed-directory
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import type { SurveyCapture } from './types'
 import { campaignMap } from './campaign-map'
+import { combinedCaptureLimit } from './capture-limits'
 import { createSurveyCampaign } from './planner'
 import { simulateSurvey } from './runtime'
 import { footprintCoverage, surveyDatasetLimits, surveyQuality } from './quality'
@@ -21,8 +22,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     if (flight.ownedSimulator.blockers.length)
       throw new RangeError(`Sortie ${i + 1} simulator blockers: ${flight.ownedSimulator.blockers.join(', ')}`)
   }
-  const { width, height } = campaign.config.calibration.output
-  const limit = Math.min(surveyDatasetLimits.images, Math.floor(surveyDatasetLimits.rawBytes / (width * height * 4)))
+  const limit = combinedCaptureLimit(campaign.config.calibration.output)
   if (campaign.estimatedPhotos > limit) throw new RangeError('Campaign exceeds combined image budget')
   const footprints: Pick<SurveyCapture, 'footprintM'>[] = []
   const map = campaignMap(campaign.config)

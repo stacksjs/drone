@@ -204,3 +204,17 @@ test('a single charged pack blocks the field visit until two are available', asy
   expect(limited.preview(15)).toMatchObject({ chargedPackLimit: 1, minimumPacksInWindow: 2, visitTime: 'Short by 1 pack within the visit window' })
   expect((await (await plan(2)).compare()).best).toMatchObject({ headingDeg: 15, packs: 2, totalCents: 67759 })
 }, 30000)
+
+test('a complete raw campaign must fit the combined image budget even when every flight passes', async () => {
+  const settings = await Bun.file('examples/field-simulation.json').json()
+  const input = { ...settings, power: { ...settings.power, availableWh: 7 },
+    boundary: [[-2, -7], [2, -7], [2, 7], [-2, 7]], holes: [] }
+  const plan = createSurveyCampaign(input)
+  expect(plan.estimatedPhotos).toBe(630)
+  expect(plan.flights.every(flight => !flight.ownedSimulator.blockers.length)).toBe(true)
+  expect(headingSummary(plan)).toMatchObject({ eligible: true, simulatorBlockers: ['combined-image-budget'] })
+  expect(() => createSurveyCampaign({ ...input, simulatorSplit: true })).toThrow('combined image budget')
+  const comparison = await compareHeadings(plan)
+  expect(comparison.simulatorCandidate).toBeNull()
+  expect(comparison.best).not.toBeNull()
+}, 30000)

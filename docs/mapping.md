@@ -362,6 +362,51 @@ can show gaps because they evaluate one pass over part of the field.
 This checks synthetic imagery only. No real-world accuracy or flight
 readiness follows from a clear simulator check.
 
+#### Keep the requested heading for rehearsal
+
+On the same tiny plot, return to the original 0° preview and select
+**Try shorter flights at 0° for simulation**. This clears the previous
+ranking and recalculates the flights at that heading. **Save settings**
+retains `"simulatorSplit": true`. Select the original files again to
+restore the standard ranking. For a command-line comparison use a fresh
+directory and the original polygon.
+
+```sh
+trial=$(mktemp -d)
+jq '.simulatorSplit = true' examples/field-simulation.json > "$trial/settings.json"
+./buddy mapping:plan --sorties --compare-headings --field examples/field-simulation.geojson --config "$trial/settings.json"
+./buddy mapping:simulate --sorties --seconds 120 --field examples/field-simulation.geojson --config "$trial/settings.json" --output "$trial/map"
+```
+
+The standard 0° plan exceeds the mission deadline. The rehearsal keeps
+the same six lanes and 138 planned pictures. Each flight has nine tasks
+with deadlines totalling 87,468 ms and an estimated 6.50 Wh draw against
+10.50 Wh available after reserve. Both simulated flights completed.
+
+| Flights included | Captures | No views | One view | Multiple views |
+| --- | ---: | ---: | ---: | ---: |
+| Lanes 1 through 3 | 69 | 52 | 2 | 4,042 |
+| Both flights, lanes 1 through 6 | 138 | 0 | 0 | 4,096 |
+
+This option is for raw campaigns only. Omit it for a single mission,
+recorded timing or disk series. Each proposed flight must pass the
+existing simulator checks, including launch, connectors, return and
+landing, before it can enter the minimum-flight comparison. A lane
+that takes too long on its own cannot be shortened by changing packs.
+The planner also checks the combined image budget of 512 images and
+64 MiB of raw pixels across all flights. A direction exceeding either
+limit cannot be a simulation candidate, even if every flight fits alone.
+Actual captures, encoded size and metadata still have separate checks.
+
+To see why a feasible rehearsal can still miss a visit, copy
+[the one-pack budget](../examples/limited-visit/survey-packs.json) and
+set `packWh` to 15 for this synthetic camera exercise. Keep the name
+`survey-packs.json`. At 0° the original one-flight estimate takes 4,358 s.
+The two-flight rehearsal takes 9,076 s with one pack or 4,576 s with two.
+Only one is available in this example. The 5,400 s window therefore
+excludes the rehearsal from pricing. The declared pack price and charging
+times are illustrative.
+
 ### Price the whole visit
 
 Select the same polygon, camera and disk profile as above with

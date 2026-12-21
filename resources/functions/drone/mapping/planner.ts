@@ -133,7 +133,10 @@ export function campaignDirection(degrees: number): SurveyPoint {
 }
 
 function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown, vertical = false): SurveyPlan {
-  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut'], 'config')
+  const split = input && typeof input === 'object' && Object.hasOwn(input, 'simulatorSplit')
+  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : [])], 'config')
+  if (split && (input.simulatorSplit !== true || projection !== 'campaign' || series !== undefined))
+    fail('simulatorSplit requires true and a raw campaign without recorded timing')
   const c = input as unknown as SurveyConfig
   if (c.version !== 1 || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(c.id)) fail('version or identifier')
   record(c.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'], 'origin'); geodeticToEcef(c.origin)

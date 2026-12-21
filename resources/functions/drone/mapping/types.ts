@@ -7,6 +7,7 @@ import type { MissionTrace } from '../missions/engine'
 export type SurveyPoint = [number, number]
 export interface SurveyConfig {
   version: 1
+  simulatorSplit?: true
   id: string
   origin: GeodeticOrigin
   boundary: SurveyPoint[]

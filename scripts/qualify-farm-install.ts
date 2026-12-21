@@ -156,6 +156,17 @@ try {
     return result.dataset.manifestSha256
   }
   assert.equal(splitSurvey(true), splitSurvey(false))
+  const rehearsal = join(root, 'rehearsal.json')
+  const settings = JSON.parse(readFileSync(example('field-simulation.json'), 'utf8'))
+  writeFileSync(rehearsal, JSON.stringify({ ...settings, simulatorSplit: true }))
+  const rehearse = ['mapping:simulate', '--sorties', '--seconds', '120', '--field', example('field-simulation.geojson'), '--config', rehearsal]
+  const combined = run(false, ...rehearse)
+  assert.deepEqual(run(true, ...rehearse), combined)
+  assert.equal(combined.flightsCompleted, true)
+  assert.equal(combined.physicalFlightEnabled, false)
+  assert.equal(combined.plannedFlights, 2)
+  assert.equal(combined.captures, 138)
+  assert.equal(combined.map.multiple, 4096)
   const issued = run(false, 'farming:practice', resolve('examples'), join(root, 'practice-source'))
   assert.equal(issued.files, 14)
   assert.deepEqual(issued, run(true, 'farming:practice', resolve('examples'), join(root, 'practice-compiled')))
