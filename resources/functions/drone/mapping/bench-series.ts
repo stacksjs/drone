@@ -1,3 +1,4 @@
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { int } from '../agriculture/patrol-input'
@@ -19,11 +20,22 @@ function requireMatch(ok: boolean): asserts ok {
 
 const read = (path: string, maxBytes: number) => readMissionFile(path, { preserveBom: true, maxBytes })
 
-/** Local, unsigned bench data. Derive timing from acknowledged frames in acquisition order. */
-export async function compareBenchSeries(campaign: ReturnType<typeof createSurveyCampaign>, directory: string, digest: string) {
-  const budget = campaign.series
-  requireMatch(!!budget && !!directory && /^[a-f0-9]{64}$/.test(digest))
-  const source = await read(join(directory, 'index/manifest.json'), budget.indexBytes)
+export interface CheckedFrame {
+  name: string
+  requestId: string
+  manifestSha256: string
+  imageSha256: string
+  capturedAtMs: number
+  uncertaintyMs: number
+}
+
+/** Local, unsigned bench data. Require the externally retained index digest. */
+export async function verifyBenchSeries(directory: string, digest: string, reproduceImages = false) {
+  requireMatch(!!directory && /^[a-f0-9]{64}$/.test(digest))
+  requireMatch((await lstat(directory)).isDirectory() && (await lstat(join(directory, 'index'))).isDirectory())
+  const frames: CheckedFrame[] = []
+  let correction: ReturnType<typeof prepareStillCorrection> | undefined
+  const source = await read(join(directory, 'index/manifest.json'), 1024 * 1024)
   requireMatch(pestHash(source) === digest)
   const index = JSON.parse(source)
   const storage = seriesCapacity({ profile: index.storage.profile, perSeriesMiB: index.storage.perSeriesMiB, maxCycleMs: index.storage.maxCycleMs })
@@ -41,6 +53,7 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
     const name = 'frame-' + String(sequence).padStart(3, '0')
     requireMatch(row.name === name && row.sequence === sequence)
     const root = join(directory, name)
+    requireMatch((await lstat(root)).isDirectory())
     const metadata = await read(join(root, 'manifest.json'), 65536)
     requireMatch(row.manifestSha256 === pestHash(metadata))
     const manifest = JSON.parse(metadata)
@@ -60,7 +73,8 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
     const { command, camera, capturedAtMs, clockUncertaintyMs, receivedAtMs, acknowledgedAtMs, exposureTimeUs } = capture
     validateCameraDescriptor(camera)
     if (!last) {
-      prepareStillCorrection(calibration).check(camera)
+      correction = prepareStillCorrection(calibration)
+      correction.check(camera)
       calibrationSha256 = manifest.calibrationSha256
     }
     else requireMatch(manifest.calibrationSha256 === calibrationSha256 && isDeepStrictEqual(camera, last.camera))
@@ -72,6 +86,22 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
       && capture.byteLength === jpeg.length && capture.requestId === camera.sessionId + ':' + sequence && capture.requestId === manifest.requestId
       && command.sequence === sequence && row.capturedAtMs === capturedAtMs && row.uncertaintyMs === clockUncertaintyMs
       && Number.isFinite(row.cycleMs) && row.cycleMs >= receivedAtMs - command.issuedAtMs && row.cycleMs <= storage.maxCycleMs)
+    if (reproduceImages) {
+      requireMatch(!!correction)
+      const replay = await correction.render({ ...capture, jpeg })
+      // Linux and macOS can differ in the last bit of a residual norm.
+      // Both runs must pass calibration. Keep all pixels, hashes, counts
+      // and other report fields exact, including zero residuals.
+      const report = { ...manifest.report }
+      for (const key of ['maxErrorM', 'rmsErrorM'] as const) {
+        const expected = replay.manifest.report[key], saved = report[key]
+        requireMatch(Number.isFinite(saved) && saved >= 0 && Math.abs(saved - expected) <= 2 * Number.EPSILON * expected)
+        report[key] = expected
+      }
+      requireMatch(isDeepStrictEqual(replay.manifest, { ...manifest, report }) && png.equals(replay.png))
+    }
+    frames.push({ name, requestId: capture.requestId, manifestSha256: row.manifestSha256,
+      imageSha256: manifest.imageSha256, capturedAtMs, uncertaintyMs: clockUncertaintyMs })
     if (!last) firstLatestMs = capturedAtMs + clockUncertaintyMs
     lastEarliestMs = capturedAtMs - clockUncertaintyMs
     const gap = last ? capturedAtMs - last.capturedAtMs + last.clockUncertaintyMs + clockUncertaintyMs : 0
@@ -105,6 +135,15 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
     for (let i = 0; i <= count; i++) monitor.sample(i)
     requireMatch(isDeepStrictEqual(health, { ...monitor.finish(count), kernel: health.kernel }))
   }
+  return { frames, count, calibrationSha256, health, lastEarliestMs, firstLatestMs, maxCycleMs,
+    maxRequestIntervalMs, maxExposureGapMs, maxExposureUs, maxFirstRowDelayMs }
+}
+
+export async function compareBenchSeries(campaign: ReturnType<typeof createSurveyCampaign>, directory: string, digest: string) {
+  const budget = campaign.series
+  requireMatch(!!budget)
+  const { count, calibrationSha256, health, lastEarliestMs, firstLatestMs, maxCycleMs, maxRequestIntervalMs,
+    maxExposureGapMs, maxExposureUs, maxFirstRowDelayMs } = await verifyBenchSeries(directory, digest)
   const requiredFrames = Math.max(...campaign.flights.map(f => f.estimatedPhotos))
   // An unpaced throughput run can meet the frame count long before a sortie would end.
   const exposureSpanLowerBoundMs = Math.max(0, lastEarliestMs - firstLatestMs)

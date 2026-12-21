@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open, opendir } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import type { ArchivePhoto, CompletedArtifactEntry } from '../../artifacts/completed-directory'
 import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive } from '../../artifacts/completed-directory'
@@ -11,6 +11,7 @@ import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { registeredGeoTiff } from './geotiff'
 import { joinMarks, reviewJoins } from './joins'
+import { prepareSeriesRegistration, seriesIds } from './series-registration'
 import { campaignCheckpoints } from './registration'
 import { campaignPhotos, readBytes } from './photo'
 
@@ -31,6 +32,7 @@ interface FrameEvidence {
   triggerId: string
   capturedAtMs: number
   imageSha256: string
+  origin?: unknown
   width: number
   height: number
   maxControl: number
@@ -200,8 +202,12 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     int(selection.column, 0, width - 1)
     int(selection.row, 0, height - 1)
   }
-  const text = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
-  const input = record(JSON.parse(text), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
+  const raw = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
+  const parsed = JSON.parse(raw)
+  const series = mode === 'publish' && parsed?.profile === 'imx500-registration-v1'
+    ? await prepareSeriesRegistration(campaignPath, parsed, plan.routeSha256) : undefined
+  const text = series?.text ?? raw
+  const input = record(series ? JSON.parse(text) : parsed, 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   const wide = input.profile === 'plane-registration-v2'
   if (!wide && Buffer.byteLength(text) > 2 * MiB) invalid()
   if ((input.profile !== 'plane-registration-v1' && input.profile !== 'plane-registration-v2') || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
@@ -230,7 +236,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   const visits = [], results = []
   let joins: ReturnType<typeof reviewJoins> | undefined
   const checkpoints = campaignCheckpoints(toleranceMm)
-  const readPhoto = campaignPhotos(campaignPath, toleranceMm, input.profile)
+  const readPhoto = campaignPhotos(campaignPath, toleranceMm, input.profile, series?.paths)
   let baseline: ReturnType<typeof colourSupport> | undefined
   const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
@@ -258,15 +264,20 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       || !Array.isArray(v.triggers) || !Array.isArray(v.images) || !v.images.length || v.images.length > (wide ? 640 : 64) || v.images.length !== v.triggers.length) invalid()
     seenVisits.add(visitId)
     previousSequence = sequence
-    const log = new Map<string, { captureId: string, capturedAtMs: number, sha256: string }>()
+    const log = new Map<string, { captureId: string, capturedAtMs: number, sha256: string, origin?: unknown }>()
     for (const event of v.triggers) {
-      const t = record(event, 'triggerId captureId capturedAtMs imageSha256')
+      const linked = wide && event && Object.hasOwn(event, 'origin')
+      const t = record(event, 'triggerId captureId capturedAtMs imageSha256' + (linked ? ' origin' : ''))
+      if (linked) {
+        const ids = seriesIds(t.origin)
+        if (ids.captureId !== t.captureId || ids.triggerId !== t.triggerId || ids.calibrationId !== calibrationId) invalid()
+      }
       const triggerId = id(t.triggerId), captureId = id(t.captureId)
       const capturedAtMs = int(t.capturedAtMs, 0, 8640000000000000)
       if (triggers.has(triggerId) || frames.has(captureId) || capturedAtMs <= previousTime || typeof t.imageSha256 !== 'string') invalid()
       triggers.add(triggerId)
       frames.add(captureId)
-      log.set(triggerId, { captureId, capturedAtMs, sha256: t.imageSha256 })
+      log.set(triggerId, { captureId, capturedAtMs, sha256: t.imageSha256, origin: t.origin })
     }
     const times = [...log.values()].map(t => t.capturedAtMs), capturedAtMs = Math.max(...times)
     if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? photoArchiveLimits.photos : 256)) invalid()
@@ -290,7 +301,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       log.delete(triggerId)
       const filename = captureId + '.png'
       releasePhotos()
-      const { bytes, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
+      const { bytes, source, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
       decodedBytes += raster.data.byteLength
       checkpoints.add(plane, results.length, evidence.length)
       if (request?.visitId === visitId) marks.push(joinMarks(plane))
@@ -298,10 +309,10 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const original = { path: 'images/' + filename, bytes: bytes.length, sha256: trigger.sha256 }
       files.push(original)
       if (mode === 'publish') {
-        if (wide) photos.push({ ...original, source: join(dirname(campaignPath), filename) })
+        if (wide) photos.push({ ...original, source })
         else entries.push({ path: original.path, contents: bytes })
       }
-      evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...size, residuals, maxControl })
+      evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...(trigger.origin ? { origin: trigger.origin } : {}), ...size, residuals, maxControl })
       // The inverse projection accepts only points inside the four controls.
       // Pad the enclosing box by one pixel for boundary roundoff. Keep v1's
       // original full-frame work accounting and winner order unchanged.

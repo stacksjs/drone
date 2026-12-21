@@ -465,7 +465,9 @@ This test does not establish mapping quality, animal detection or crop health.
 
 After measuring your lens, see [prepare a still for survey registration](payloads.md#prepare-a-still-for-survey-registration)
 for the optional corrected PNG. Keep the raw files. The map still needs independent
-ground and time measurements.
+ground and time measurements. For a completed corrected series,
+[prepare the registration worksheet](mapping.md#prepare-a-pi-camera-series-for-registration)
+before producing a map.
 
 ## Budget a survey offline
 

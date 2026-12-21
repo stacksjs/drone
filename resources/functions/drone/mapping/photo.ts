@@ -96,12 +96,13 @@ function unpack({ width, height, channels, scanlines }: ReturnType<typeof readSc
   return { width, height, data: scanlines.subarray(0, output) }
 }
 
-export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1') {
+export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1', paths?: ReadonlyMap<string, string>) {
   const roles = new Map<string, string>(), locations = new Map<string, string>()
   let remaining = profile === 'plane-registration-v2' ? photoArchiveLimits.bytes : 64 * MiB, decoded = 0
   return async (filename: string, sha256: string, registration: unknown) => {
     if (!/^[a-z][a-z0-9-]{0,63}\.png$/.test(filename)) invalid()
-    const bytes = await readBytes(join(dirname(campaignPath), filename), Math.min(remaining, photoArchiveLimits.single), 57)
+    const source = paths ? paths.get(filename) ?? invalid() : join(dirname(campaignPath), filename)
+    const bytes = await readBytes(source, Math.min(remaining, photoArchiveLimits.single), 57)
     remaining -= bytes.length
     if (pestHash(bytes) !== sha256) invalid()
     const image = readScanlines(bytes)
@@ -119,6 +120,6 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number, profil
         locations.set(point.key, position)
       }
     }
-    return { bytes, size, plane, raster: unpack(image), channels: image.channels }
+    return { bytes, source, size, plane, raster: unpack(image), channels: image.channels }
   }
 }

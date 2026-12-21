@@ -252,6 +252,8 @@ reconstruction, physical accuracy and measured RTK/PPK/GCP evidence remain unver
 ./buddy mapping:simulate --scenario crosshatch
 ```
 
+For corrected Pi camera series, [prepare a registration worksheet](docs/mapping.md#prepare-a-pi-camera-series-for-registration)
+with `mapping:series` to check the original photographs and calibration.
 Use `mapping:register` to [register overlapping flat-field photographs](docs/mapping.md#register-photographs-of-a-flat-field)
 with surveyed controls and prepare an RGB history for pest scouting.
 

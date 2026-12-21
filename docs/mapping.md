@@ -1030,6 +1030,75 @@ uploaded mission was executed. Simulated coverage does not measure real
 terrain, blur, camera synchronization, reconstruction quality or farm
 outcomes.
 
+## Prepare a Pi camera series for registration
+
+Use a completed [corrected bench series](payloads.md#measure-a-series-on-the-bench)
+and the `manifestSha256` from the original successful capture receipt.
+The example below assumes the session folder is `../test-series`.
+Keep the worksheet alongside that folder. The folder name must start
+with a lowercase letter and contain only lowercase letters, digits
+and hyphens, up to 64 characters. Use a fresh file for each worksheet.
+
+```sh
+umask 077
+./drone mapping:series route.json ../test-series "$INDEX_DIGEST" > ../survey.json
+```
+
+Use `./buddy` in the Drone checkout. This offline command never requests
+a new exposure. It checks the saved index, files, timing and optional
+health observations. It decodes each JPEG and reapplies the recorded
+lens correction. Every corrected PNG must match byte for byte. The
+maximum and RMS calibration errors can differ by up to twice machine
+epsilon times the recomputed value to allow for floating-point rounding
+on different systems. Other manifest fields must match exactly.
+
+The generated form is deliberately incomplete. Fill these fields only
+when you have the evidence.
+
+1. Set `geometry` to `declared-flat-undistorted` and `independence` to
+   `declared-held-out` only if those assumptions hold. Supply the agreed
+   integer `toleranceMm` and `maxVisitSpanMs` for the survey.
+2. For each frame, match its request ID with an independent exposure log.
+   Enter the first-row exposure time as `exposureUtcMs` in 13-digit Unix
+   milliseconds. Never use the file time, command issue time or local
+   monotonic clock as UTC. Within one session the timestamps must admit
+   a common offset from the acquisition clock, allowing the recorded
+   uncertainty plus half a millisecond for rounding. This consistency
+   check cannot establish the absolute epoch.
+3. Enter `registration` with four surveyed controls and separate checks
+   measured on the **corrected** PNG. Use the same object format as
+   [the flat-field example](../examples/registration/campaign.json).
+   Preserve the generated identifiers, hashes and `healthReview`. A true
+   value calls for reviewing the Pi warnings. Null means no health log.
+4. For additional sessions generate one worksheet each against the same
+   route. Append each session object to the visit's `series` array in
+   acquisition order. For another visit append a new visit with a unique
+   `visitId` and increasing `sequence`, beginning at zero. Use every frame
+   exactly once. All sessions must use the identical calibration file.
+
+```sh
+./drone mapping:register route.json ../survey.json ../registered
+# Use the registration receipt's manifestSha256 as MAP_DIGEST.
+./drone mapping:verify ../registered "$MAP_DIGEST"
+./drone mapping:trace ../registered "$MAP_DIGEST" visit-0 0 0 ../trace
+```
+
+Registration rechecks the series and correction before publishing a
+version 2 map. The pixel trace's `point.photo.origin` identifies the
+series index, frame manifest, frame number, camera request, calibration
+and health review state. A gap has no source photo. The archived
+`images/campaign.json` records those links on its triggers. Keep the
+original session folders, completed form and independently saved
+digests. Map replay uses the archived PNGs without opening the source
+folders. It cannot authenticate who supplied the originals, timestamps
+or controls. To recheck those files, register the completed worksheet
+again into a fresh destination.
+
+The ARM64 Linux rehearsal uses a simulated camera, simulated UTC and
+three two-frame visits. It exercises the installed commands through
+registration, a trace and a single growing-patch alert. It does not
+establish flight timing, field accuracy or Pi camera compatibility.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,

@@ -28,7 +28,7 @@ export async function qualifyStillScout(installed: string, root: string) {
       x: 80 + 40 * x, y: 80 + 40 * y, boundMm: 2 }
   }
   const registration = { control: [point(0, 0), point(12, 0), point(12, 8), point(0, 8)], checks: [point(2, 2), point(10, 2), point(6, 6)] }
-  const visits = []
+  const visits = [], linkedVisits = []
   for (const sequence of [0, 1, 2]) {
     const scene = createImageData(640, 480, { bitDepth: 8, hasAlpha: true })
     // Grid columns 4..7 and rows 3..4. The first loss affects only columns 4..5.
@@ -49,10 +49,38 @@ export async function qualifyStillScout(installed: string, root: string) {
     assert.equal(c.georeferenced, false)
     assert.equal(c.report.physicalCalibrationVerified, false)
     assert.equal(c.imageSha256, pestHash(readFileSync(c.image)))
+    const folder = 'session-' + sequence
+    const acquisition = run('payloads:capture', '--driver', 'imx500', '--project', installed, '--output', folder,
+      '--rectify', lens, '--series', join(installed, 'examples/survey-series.json'), '--frames', '2')
+    const sheet = run('mapping:series', route, folder, acquisition.manifestSha256)
+    const segment = sheet.visits[0].series[0]
+    assert.equal(segment.frames.length, 2)
+    const log = JSON.parse(readFileSync(acquisition.manifest, 'utf8'))
+    for (const [i, answer] of segment.frames.entries()) {
+      assert.equal(answer.exposureUtcMs, null)
+      assert.equal(answer.registration, null)
+      assert.equal(answer.frameSha256, log.frames[i].manifestSha256)
+      // Simulated UTC for this fixture only. Real forms need independent timing.
+      answer.exposureUtcMs = capturedAtMs + Math.round(log.frames[i].capturedAtMs - log.frames[0].capturedAtMs)
+      answer.registration = registration
+    }
+    linkedVisits.push({ sequence, visitId: 'visit-' + sequence, series: [segment] })
     copyFileSync(c.image, join(root, captureId + '.png'))
     visits.push({ sequence, visitId: 'visit-' + sequence, triggers: [{ captureId, triggerId, capturedAtMs, imageSha256: c.imageSha256 }],
       images: [{ captureId, triggerId, capturedAtMs, registration }] })
   }
+  const linked = { profile: 'imx500-registration-v1', routeSha256: pestHash(readFileSync(route)),
+    geometry: 'declared-flat-undistorted', independence: 'declared-held-out', toleranceMm: 20, maxVisitSpanMs: 60000, visits: linkedVisits }
+  writeFileSync(join(root, 'linked.json'), JSON.stringify(linked))
+  const registered = run('mapping:register', route, 'linked.json', 'series-maps')
+  assert.equal(registered.images, 6)
+  assert.equal(registered.unknownPixels, 0)
+  const traced = run('mapping:trace', 'series-maps', registered.manifestSha256, 'visit-2', '13', '10', 'source')
+  assert.equal(traced.point.photo.origin.indexSha256, linkedVisits[2]!.series[0].indexSha256)
+  assert.equal(traced.point.photo.origin.requestId, linkedVisits[2]!.series[0].frames[0].requestId)
+  const linkedReview = run('farming:scout', 'series-maps', registered.manifestSha256, '1796172860000', 'linked-scout')
+  assert.equal(linkedReview.currentAlerts, 1)
+  assert.equal(linkedReview.treatmentAuthorized, false)
   const series = run('payloads:capture', '--driver', 'imx500', '--project', installed, '--output', 'series',
     '--rectify', lens, '--series', join(installed, 'examples/survey-series.json'), '--frames', '3')
   assert.equal(series.count, 3)

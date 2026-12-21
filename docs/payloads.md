@@ -100,6 +100,11 @@ lack support and must remain masked. JPEG compression, colour response, lighting
 rolling shutter and terrain can still affect comparisons. Correction alone provides
 no geographic coordinates, exposure UTC or physical accuracy guarantee.
 
+For a completed series, [generate a registration worksheet](mapping.md#prepare-a-pi-camera-series-for-registration)
+with `mapping:series`. This checks each original JPEG and corrected image
+and preserves the camera request IDs. For individual stills follow the
+manual procedure below.
+
 For a flat plot, measure controls and independent checkpoints on each corrected
 PNG. Refer to the [campaign example](https://github.com/stacksjs/drone/blob/main/examples/registration/campaign.json)
 for the trigger and image records. Copy each unchanged PNG beside the campaign
