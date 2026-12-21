@@ -49,8 +49,11 @@ from the basic bench subtotal and the existing aircraft estimate.
 ## Recommended base: Holybro X500 v2 development kit
 
 Shortlist the **Pixhawk 6C + M10 GPS** bundle. Hold the aircraft purchase until
-the supplier [confirms both motion sensors](#confirm-both-pixhawk-6c-motion-sensors)
-and [resolves the power question](#verify-the-x500-power-path).
+the supplier [confirms both motion sensors](#confirm-both-pixhawk-6c-motion-sensors),
+[identifies the propeller limits](#check-the-propeller-revision) and
+[resolves the power question](#verify-the-x500-power-path).
+Use the [supplier request](x500-supplier-request.md) for the boxed kit
+or a separate parts quote.
 If the direct kit is sold out, [compare the available X500 parts](#assemble-one-x500-from-available-parts)
 before paying a dealer premium.
 The [manufacturer listing](https://holybro.com/products/px4-development-kit-x500-v2) showed **$609**
@@ -557,6 +560,28 @@ probe symbols for Invensensev3, LSM6DSV, BMI055 and BMI088.
 | arducopter.elf | `ca54a1887e6729581e888d6b2cc7ff3786d3ab933f7a18ccc5ccdfe1b1b0f1a4` |
 | Decoded APJ image | `79032d8075f071703e4abde7d678fdb182a778a9ee6de46740e96f2c50b3e428` |
 
+## Check the propeller revision
+
+The [ARF](https://holybro.com/products/x500-v2-kits) and
+[spare 530084](https://holybro.com/products/spare-parts-x500-v2-kit)
+say 1045. The [16 V AIR2216II chart](https://cdn.shopify.com/s/files/1/0604/5905/7341/files/X500MotorSpec.png?v=1678791632)
+specifies T1045II and gives a thrust limitation of 1.2 kg per propeller.
+The two highest static measurements exceed that figure. The chart calls
+6,000 to 7,000 rpm optimal and gives no explicit maximum speed.
+
+| Static row | Thrust per propeller | Above 1,200 g | Four times single motor current | Above 60 A lead burst rating |
+| --- | ---: | ---: | ---: | ---: |
+| 95% | 1,289 g | 89 g | 4 × 15.68 A = 62.72 A | 2.72 A |
+| 100% | 1,332 g | 132 g | 4 × 16.37 A = 65.48 A | 5.48 A |
+
+These are reference comparisons before accessories. Exclude both rows
+from payload estimates. A lower row alone cannot establish a safe load
+either. The chart's 80 °C observation concerns the motor surface after
+ten minutes. It provides no temperature evidence for the connectors or
+the installed harness. Request the actual part revision and written limits
+for the kit and replacement propellers before committing to either.
+Track this alongside the electrical checks in [#126](https://github.com/stacksjs/drone/issues/126).
+
 ## Verify the X500 power path
 
 Before ordering a kit or separate parts, ask for written evidence covering the
@@ -576,6 +601,11 @@ overload nor a safe throttle or payload limit.
 | [PM02 V3](https://holybro.com/products/pm02-v3-12s-power-module) | The board is rated for 60 A continuous. Holybro rates the supplied XT60 and wire at 30 A continuous and 60 A for under 60 seconds. |
 | [PM06 V2](https://holybro.com/products/micro-power-module-pm06-v2) or [PM07](https://holybro.com/products/pixhawk-4-power-module-pm07) | Both carry the same lead limits and integrate distribution. A higher board rating alone leaves the question open. |
 | [PM08-CAN](https://holybro.com/products/dronecan-pm08-power-module-14s-200a) | The XT90 version differs from the ARF's XT60 input. Verify the complete electrical path, mounting, mass and DroneCAN support before pricing a redesign. |
+
+Holybro's [connector table](https://docs.holybro.com/power-module-and-pdb/power-module/connector-and-wire-rating)
+describes a four-hour continuous test with a temperature rise below 60 °C.
+This rise is relative to the starting temperature. Keep the module's
+stricter sub-minute burst duration and obtain installed thermal limits.
 
 The [18069A distribution board](https://holybro.com/products/power-distribution-board-pdb?variant=41590962716861)
 has its own 60 A rating and 120 A maximum for less than 60 seconds.
@@ -599,7 +629,8 @@ the limits of every installed component before accepting a loaded mission.
 
 ## Assemble one X500 from available parts
 
-Apply the [power check](#verify-the-x500-power-path) to every option below.
+Apply the [propeller](#check-the-propeller-revision) and
+[power](#verify-the-x500-power-path) checks to every option below.
 For the GPS, confirm 12040 with its safety switch and buzzer. The ten-pin
 12086 M10 V2 [omits both features](https://docs.holybro.com/gps-and-rtk-system/m8n-m9n-m10-gps/standard-m10-m9n-m8n-gps/overview).
 
