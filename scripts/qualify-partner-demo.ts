@@ -26,6 +26,20 @@ async function checkSharing() {
   assert((await label('#mapping-capacity')).includes('6 exceeded the image limit and 18 exceeded the lane limit'))
   assert((await label('#mapping-capacity')).includes('500 m² · 96 photos · 2 packs · 13 min'))
   assert((await label('#mapping-capacity')).includes('$677.59 for packs, crew and travel over 10 visits'))
+  await press('#detail-field')
+  await see('#detail-minimum', '10 ha needs at least 12 fresh packs and 176 billed minutes per visit.')
+  for (const [mm, packs, minutes, area, price] of [[10, 28, 438, '2.7744', '1847.10'], [35, 8, 123, '9.7104', '917.10'],
+    [50, 6, 87, '', '815.10'], [25, 12, 176, '6.9360', '1083.10']] as const) {
+    await press('#detail-' + mm)
+    await see('#detail-minimum', '10 ha needs at least ' + packs + ' fresh packs and ' + minutes + ' billed minutes per visit.')
+    const result = await label('#detail-result')
+    assert(result.includes('$' + price + ' versus $832.00'))
+    assert.equal(result.includes('At most'), !!area)
+    if (area) assert(result.includes(area + ' ha') && result.includes('Too little time'))
+    else assert(result.includes('inconclusive') && result.includes('No route verified'))
+    assert.equal(await cdp.evaluate('document.querySelector("#detail-' + mm + '").getAttribute("aria-pressed")'), 'true')
+  }
+  await press('#detail-field')
   const splitState = () => cdp.evaluate<{ open: boolean, visible: boolean }>(`({
     open: document.querySelector('#split-field').closest('details').open,
     visible: document.querySelector('#split-result').checkVisibility()

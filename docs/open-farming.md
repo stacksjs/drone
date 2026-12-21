@@ -784,6 +784,55 @@ launch, transit and recovery against 51.80 Wh usable. Carrying spare packs
 for swaps cannot fix that flight. The counts classify only the first
 failure per heading. These heights are model inputs, not flight guidance.
 
+#### Would more batteries cover 10 ha in two hours?
+
+In the **Costs** scene, expand **Would more batteries cover 10 ha in two
+hours?** Ask the grower how much ground one pixel can represent for the
+specific task. Select 10, 25, 35 or 50 mm. These are hypothetical requirements.
+A pixel size alone cannot establish whether an insect, animal or gap will
+be recognizable. Keep this discussion separate from blind field scoring.
+
+| Maximum ground spacing per pixel | Two-hour coverage ceiling | Minimum fresh packs for 10 ha | Minimum billed minutes for 10 ha | Seasonal cost floor |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 mm | 2.7744 ha | 28 | 438 | $1,847.10 |
+| 25 mm | 6.9360 ha | 12 | 176 | $1,083.10 |
+| 35 mm | 9.7104 ha | 8 | 123 | $917.10 |
+| 50 mm | Inconclusive | 6 | 87 | $815.10 |
+
+At 25 mm the time limit rules out the visit even with free launch site
+moves and unlimited charged packs. The $1,083.10 floor assumes a longer
+appointment and already exceeds the $832 example service. At 50 mm the
+bound leaves $16.90 before reaching that service price. Nine more paid
+minutes on each of five attempts cost $18. No actual saving or route has
+been demonstrated.
+
+Run `bun scripts/qualify-farm-optics.ts --sites` for the geometry and time
+bounds in `detail`. The demo then uses the four-farm ledger, replacing
+crew minutes for all five full attempts and adding $60 for each pack
+beyond the two included. Packs are recharged between appointments.
+Other charges stay fixed. Crew minutes round up per attempt. The service
+quote and editable prices remain independent.
+
+**Why these are limits.** Use the flat, ideal nadir AI Camera model below
+with a 640 × 480 output. Its diagonal is 800 pixels. At 25 mm per pixel
+the footprint fits in a disc of diameter at most 20 m. For a flight at
+height `h` the disc radius `r` is less than `h`. For total path length
+`L`, ascent and descent consume at least `2h`. Sweeping the disc over
+the remaining path gives at most `πr² + 2r(L - 2h) ≤ 2rL` square metres.
+This grants continuous imaging and ignores overlap losses, stops beyond
+the minimum, camera throughput and storage. The inequality holds separately
+for each flight, including when the launch site or height changes.
+
+With `n` flights, travel is bounded by both `454.2n` metres of usable
+pack range and `0.6 × (7200 - 20n - 180(n - 1))` metres of remaining
+time. The first bound increases and the second decreases. The largest
+feasible upper bound for whole flights occurs at eight, giving 3,468 m.
+Multiply by the diameter to bound area. Conversely, divide 100,000 m² by
+the diameter for a minimum distance. Count whole packs at 454.2 m each,
+then add 20 seconds per flight and 180 seconds per swap to travel time.
+The four rows use the same 240 W, 74 Wh and 30% reserve assumptions.
+Actual loaded consumption and accepted coverage still need measurement.
+
 #### Can moving the launch point cover 10 ha?
 
 Run `bun scripts/qualify-farm-optics.ts --sites` for a separate flat-field

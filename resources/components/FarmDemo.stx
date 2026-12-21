@@ -49,6 +49,8 @@ function selectGap(index: number) {
   player.set({ ...startDemo(player().index, false), tick: Math.ceil(index * duration / fenceWalk.length) })
 }
 const later = derived(() => player().tick >= duration / 2)
+const detailMm = state(25)
+const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm === detailMm())!)
 const moveMinutes = state(0)
 const trip = derived(() => seed.capacity.transfers.find(row => row.delay === moveMinutes())!)
 const spreading = state(false)
@@ -56,6 +58,7 @@ function selectScene(index: number) {
   profileOpen.set(false)
   walking.set(false)
   moveMinutes.set(0)
+  detailMm.set(25)
   spreading.set(false)
   player.set(startDemo(index, false))
 }
@@ -98,6 +101,7 @@ function restartTour() {
   profileOpen.set(false)
   walking.set(false)
   moveMinutes.set(0)
+  detailMm.set(25)
   spreading.set(false)
   sharing.set(false)
   resetPrices()
@@ -248,6 +252,22 @@ useInterval(() => {
         <section :if="costScene()" id="mapping-capacity" class="mt-4 p-4 text-emerald-50 text-sm bg-emerald-900 rounded-xl">
           <h3 class="font-semibold text-lime-200">Can one visit cover 10 ha?</h3>
           <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
+          <details class="mt-2">
+            <summary id="detail-field" class="py-2 underline cursor-pointer">Would more batteries cover 10 ha in two hours?</summary>
+            <div class="space-y-2">
+              <p>Choose the most ground each pixel may cover. Smaller numbers show finer detail. Ask the grower what needs to be visible.</p>
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Maximum millimetres per pixel">
+                <button :for="option in seed.capacity.detail" type="button" :id="'detail-' + option.detailMm" :aria-pressed="detailMm() === option.detailMm" @click="detailMm.set(option.detailMm)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ option.detailMm }} mm</button>
+              </div>
+              <div id="detail-result" aria-live="polite" class="space-y-2">
+                <p id="detail-verdict" class="font-semibold text-lime-200">{{ detailLimit().exceedsWindow ? 'Too little time even with unlimited fresh packs.' : 'The time bound is inconclusive. No route verified.' }}</p>
+                <p :if="detailLimit().exceedsWindow">At most {{ (detailLimit().ceilingM2 / 10000).toFixed(4) }} ha in two hours.</p>
+                <p id="detail-minimum">10 ha needs at least {{ detailLimit().packs }} fresh packs and {{ detailLimit().minutes }} billed minutes per visit.</p>
+                <p>Seasonal cost floor for four farms with five full attempts is ${{ (detailLimit().seasonalCents / 100).toFixed(2) }} versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. A lower floor cannot prove savings.</p>
+              </div>
+              <p>Fixed example with a 640 × 480 AI Camera model, 0.6 m/s, 74 Wh packs, 30% reserve and three-minute swaps. Assumes free moves between sites and continuous imaging. Actual coverage can be lower. This does not change your quotes.</p>
+            </div>
+          </details>
           <details class="mt-2">
             <summary id="split-field" class="py-2 underline cursor-pointer">What if we move the launch point?</summary>
             <div id="split-result" class="space-y-2">

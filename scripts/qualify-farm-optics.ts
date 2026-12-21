@@ -94,6 +94,38 @@ function limits() {
     maxDepthM: depthM, perFlightM2, twoPacksM2: 2 * perFlightM2 }
 }
 
+// Optimistic necessary conditions for the flat 10 ha example. No route or
+// flight approval follows, even if the area fits this upper bound.
+export function farmDetailLimits() {
+  const { distanceM } = limits()
+  const overhead = surveyFlightSeconds(0, 1, base.minTriggerIntervalMs)
+  const { swapSeconds } = inventory
+  const { speedMps } = base
+  // Each pack must pay for vertical travel too. For the nadir AI Camera,
+  // r < h, so pi*r² + 2r*(distance - 2h) <= 2r*distance at every height.
+  // Sum over flights, allowing different heights and free home relocation.
+  const diagonalPx = Math.hypot(diskMode.width, diskMode.height)
+  let windowDistanceM = 0
+  assert(overhead > 0 && swapSeconds >= 0 && speedMps > 0)
+  for (let flights = 1; ; flights++) {
+    const seconds = windowSeconds - flights * overhead - (flights - 1) * swapSeconds
+    if (seconds <= 0) break
+    windowDistanceM = Math.max(windowDistanceM, Math.min(flights * distanceM, seconds * speedMps))
+  }
+  const areaM2 = 400 * 250
+  return [10, 25, 35, 50].map((detailMm) => {
+    // A rectangular 640x480 frame at this maximum ground sample distance
+    // has diameter at most its pixel diagonal times the allowed spacing.
+    const diameterM = diagonalPx * detailMm / 1000
+    const minimumDistanceM = areaM2 / diameterM
+    const packs = Math.ceil(minimumDistanceM / distanceM)
+    const seconds = minimumDistanceM / speedMps + packs * overhead + (packs - 1) * swapSeconds
+    const ceilingM2 = windowDistanceM * diameterM
+    return { detailMm, ceilingM2: Math.ceil(ceilingM2), packs, minutes: Math.ceil(seconds / 60),
+      exceedsWindow: ceilingM2 < areaM2 }
+  })
+}
+
 function grid(rows: number, columns: number, altitudeAglM: number, direction?: number) {
   // Congruent flat blocks with independent local homes at their centres.
   // Reuse the identical local geometry. Never treat a partial block as covered.
@@ -129,7 +161,7 @@ export function compareFarmSites() {
   const layouts = [[1, 1], [2, 2], [4, 2], [4, 4]] as const
   return { evidence: 'synthetic', physicalFlightEnabled: false, sensor: 'ideal AI Camera 640x480 series',
     excluded: ['relocation', 'setup', 'travel', 'processing', 'map stitching', 'recharge'],
-    limits: limits(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
+    limits: limits(), detail: farmDetailLimits(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
 }
 
 export function compareFarmOptics() {

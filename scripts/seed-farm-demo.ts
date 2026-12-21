@@ -15,7 +15,7 @@ import { createSurveyCampaign } from '../resources/functions/drone/mapping/plann
 import { importSurveyField } from '../resources/functions/drone/mapping/field'
 import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
-import { farmSiteExample } from './qualify-farm-optics'
+import { farmDetailLimits, farmSiteExample } from './qualify-farm-optics'
 
 // Re-run the planning limits at seed time. Never turn a price scenario into flight evidence.
 function mappingCapacity(camera: string, inventory: string, shared: string) {
@@ -61,12 +61,15 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     }
     return { delay, standard: price(split), dense: price(dense) }
   })
-  return { imageLimit, laneLimit, plots, split, pricing: splitCosts(shared, split), dense, transfers }
+  const detail = farmDetailLimits().map(row => ({
+    ...row, seasonalCents: splitCosts(shared, row).seasonalCents,
+  }))
+  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits
 // with one inventory of packs replenished between farms, never during a visit.
-function splitCosts(shared: string, split: ReturnType<typeof farmSiteExample>) {
+function splitCosts(shared: string, split: Pick<ReturnType<typeof farmSiteExample>, 'packs' | 'minutes'>) {
   const baseline = compareFarmCosts(shared)
   const original = baseline.results.find(row => row.name === 'shared-x500')
   const service = baseline.results.find(row => row.name === 'service')

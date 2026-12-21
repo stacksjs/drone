@@ -1346,6 +1346,40 @@
         "seconds": 1764
       }
     ],
+    "detail": [
+      {
+        "detailMm": 10,
+        "ceilingM2": 27744,
+        "packs": 28,
+        "minutes": 438,
+        "exceedsWindow": true,
+        "seasonalCents": 184710
+      },
+      {
+        "detailMm": 25,
+        "ceilingM2": 69360,
+        "packs": 12,
+        "minutes": 176,
+        "exceedsWindow": true,
+        "seasonalCents": 108310
+      },
+      {
+        "detailMm": 35,
+        "ceilingM2": 97104,
+        "packs": 8,
+        "minutes": 123,
+        "exceedsWindow": true,
+        "seasonalCents": 91710
+      },
+      {
+        "detailMm": 50,
+        "ceilingM2": 138720,
+        "packs": 6,
+        "minutes": 87,
+        "exceedsWindow": false,
+        "seasonalCents": 81510
+      }
+    ],
     "split": {
       "sites": 16,
       "altitudeAglM": 60,

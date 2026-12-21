@@ -185,7 +185,24 @@ test('maize review keeps the denominator and zero maize subset distinct on every
 })
 
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
-  const { transfers, dense, ...baseline } = seed.capacity
+  const { transfers, dense, detail, ...baseline } = seed.capacity
+  // Seven full returns leave range unused in the window. Eight flights
+  // reach the time cap after 7 swaps and 8 minimum launch/settle allowances.
+  const rangeM = (7200 - 7 * 180 - 8 * 20) * .6
+  expect(rangeM).toBe(3468)
+  expect(detail.map(row => row.detailMm)).toEqual([10, 25, 35, 50])
+  for (const row of detail) {
+    const diameterM = .8 * row.detailMm
+    expect(row.ceilingM2).toBe(rangeM * diameterM)
+    expect(row.exceedsWindow).toBe(row.detailMm !== 50)
+    const distanceM = 100000 / diameterM
+    expect((row.packs - 1) * 454.2).toBeLessThan(distanceM)
+    expect(row.packs * 454.2).toBeGreaterThanOrEqual(distanceM)
+    const seconds = distanceM / .6 + row.packs * 20 + (row.packs - 1) * 180
+    expect(row.minutes).toBe(Math.ceil(seconds / 60))
+    // Two packs already included. Four seasons, five visits, one crew member.
+    expect(row.seasonalCents).toBe(Math.round((133239 + 6000 * (row.packs - 2)) / 4 + 15000 + 9800 + row.minutes * 40 * 5))
+  }
   expect(dense).toMatchObject({ sites: 30, packs: 30, minutes: 458, photos: 450 })
   expect(transfers.map(row => row.delay)).toEqual([0, 2, 3, 4, 5])
   for (const row of transfers) {
