@@ -201,7 +201,15 @@ function rectangles(plan: ReturnType<typeof createSurveyCampaign>) {
   assert(config.calibration.intrinsics.distortion.every(d => d === 0))
   assert(config.terrain.gradient.every(g => g === 0))
   let flight = 0
-  const photos = plan.lanes.flatMap(lane => {
+  let travelM = 0, lanes = 0
+  const photos = plan.lanes.flatMap((lane, index) => {
+    const previous = plan.lanes[index - 1]
+    if (lane.id === plan.flights[flight]!.firstLane) {
+      travelM = config.altitudeAglM + Math.hypot(lane.fromM[0], lane.fromM[1])
+      lanes = 0
+    }
+    else travelM += Math.hypot(lane.fromM[0] - previous!.toM[0], lane.fromM[1] - previous!.toM[1])
+    lanes++
     const length = 1 + Math.floor(lane.lengthM / plan.spacingM)
     assert.equal(length, lane.estimatedPhotos)
     const frames = Array.from({ length }, (_, i) => {
@@ -213,9 +221,18 @@ function rectangles(plan: ReturnType<typeof createSurveyCampaign>) {
       const [n, e] = [bounds[0]!, bounds[1]!]
       for (const north of [n.low, n.high]) for (const east of [e.low, e.high])
         assert(corners.some(([a, b]) => Math.abs(a - north) < 1e-8 && Math.abs(b - east) < 1e-8))
-      return { bounds, flight }
+      // Split the model's 16 fixed seconds evenly across launch and
+      // recovery. Include the per-lane overhead before the first trigger.
+      const elapsed = surveyFlightSeconds((travelM + i * plan.spacingM) / config.speedMps, lanes, config.minTriggerIntervalMs) - 8
+      assert(elapsed > 0 && elapsed < plan.flights[flight]!.estimatedSeconds)
+      return { bounds, flight, offsetMs: Math.round(elapsed * 1000) }
     })
-    if (lane.id === plan.flights[flight]!.lastLane) flight++
+    travelM += lane.lengthM
+    if (lane.id === plan.flights[flight]!.lastLane) {
+      const distanceM = travelM + Math.hypot(lane.toM[0], lane.toM[1]) + config.altitudeAglM
+      assert(Math.abs(distanceM - plan.flights[flight]!.distanceM) < 1e-6)
+      flight++
+    }
     return frames
   })
   assert(flight === plan.flights.length && photos.length === plan.estimatedPhotos)

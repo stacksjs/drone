@@ -2066,6 +2066,38 @@ camera capture, physical accuracy, image alignment in crops or pest
 diagnosis. Simulator limits still block the campaign. The separate
 full-resolution archive benchmark used the seven-site layout.
 
+### Repeat one missed flight at the same launch site
+
+```sh
+bun scripts/qualify-strip-map.ts ./retry-survey --twelve --repeat inside --recover 16
+```
+
+Choose a fresh folder and one flight from 1 to 24. The last visit loses
+every photo on that flight. In the example, flight 16 at site 8 uses a
+pack and returns without any images. After review and a battery change,
+a second simulated pass covers the same 20 locations with new capture
+and trigger IDs. The original 20 triggers have null capture IDs in
+`attempts.json`. This journal includes the SHA-256 of the exact campaign
+input. Keep both alongside the output receipt. Only received pairs go
+into registration. The fixture knows which photos failed. It cannot
+detect or diagnose a camera fault in the field.
+
+The timing model uses planned travel at nominal speed, half the fixed
+16 seconds before departure and lane overhead before shooting. It adds
+60 seconds after each landing, 180 seconds between packs and three
+minutes between sites. A regular visit uses 24,288 seconds. The retry
+adds 937 seconds. The 545-minute net window allows the resulting
+24,910,420 ms between first and last photo. The script verifies that
+removing the 20 replacement photos while retaining their triggers, or
+shortening the permitted capture span by one millisecond below that
+observed span, produces no map.
+
+For flight 16 the three synthetic map PNGs and source-index files matched
+the ordinary twelve-site replay byte for byte. This assumes identical
+ideal views after the delay. Field lighting, wind, battery reserve,
+operator checks and actual shutter timing remain untested. See the
+[trip cost comparison](hardware.md#can-a-spare-pack-save-a-return-trip).
+
 ### Replay a growing patch over three visits
 
 ```sh

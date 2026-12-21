@@ -5,6 +5,7 @@ import { stripMarkerPlans } from './qualify-strip-map'
 import seed from '../resources/functions/drone/agriculture/demo-seed.json'
 import inventory from '../examples/survey-packs.json'
 import { fieldRecharge, priceFieldRecharge } from '../resources/functions/drone/agriculture/field-recharge'
+import { compareFieldRepeat } from '../resources/functions/drone/agriculture/field-repeat'
 import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../resources/functions/drone/agriculture/farm-sourcing'
 
 async function read(url: string) {
@@ -17,12 +18,20 @@ const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true
   options: { 'pack-seconds': { type: 'string', default: modeledPackSeconds },
     'bay-walk-minutes': { type: 'string', default: '3' }, 'bay-stock': { type: 'string', default: '28' },
     'bay-window': { type: 'string', default: '545' },
+    'repeat-flight': { type: 'string', default: '16' }, 'review-seconds': { type: 'string', default: '60' },
+    'repeat-stock': { type: 'string', default: '25' }, 'repeat-window': { type: 'string', default: '545' },
     'mark-seconds': { type: 'string', default: '5' }, 'position-seconds': { type: 'string', default: '0' },
     'outside-markers': { type: 'boolean', default: false } } })
 const marking = { plans: seed.markerPlans, observationSeconds: values['mark-seconds'],
   positionSeconds: values['position-seconds'], outside: values['outside-markers'] }
 const packSeconds = values['pack-seconds']
 const bayInputs = [values['bay-walk-minutes'], values['bay-stock'], values['bay-window']]
+const repeatInputs = [values['repeat-flight'], values['review-seconds'], values['repeat-stock'], values['repeat-window']]
+if (repeatInputs.some(value => !/^(0|[1-9][0-9]{0,3})$/.test(value))
+  || Number(values['repeat-flight']) < 1 || Number(values['repeat-flight']) > 24
+  || Number(values['review-seconds']) < 1 || Number(values['review-seconds']) > 3600
+  || Number(values['repeat-window']) > 1440)
+  throw new Error('Expected --repeat-flight 1..24, --review-seconds 1..3600, --repeat-stock 0..9999 and --repeat-window 0..1440')
 const options = tokens.filter(token => token.kind === 'option')
 if (new Set(options.map(option => option.name)).size !== options.length
   || bayInputs.some(value => !/^(0|[1-9][0-9]{0,3})$/.test(value) || Number(value) > 1440)
@@ -66,4 +75,9 @@ const rechargeForecast = { ...rotation, bands: surveyForecast.bands.map(bid => (
   band: bid.band, source: bid.source,
   prices: bid.twoPackCents ? priceFieldRecharge(seed.sharedLedger, rotation, bid.twoPackCents) : [],
 })) }
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, sharedHome, seven, twelve }, null, 2))
+const repeatForecast = compareFieldRepeat(twelve, {
+  swapSeconds: inventory.swapSeconds, reviewSeconds: Number(values['review-seconds']), moveMinutes: inputs.moveMinutes,
+  fieldMinutes: Number(values['repeat-window']), chargedPacks: Number(values['repeat-stock']), packSeconds: Number(packSeconds),
+}, Number(values['repeat-flight']), seed.sharedLedger, Number(inputs.travelMinutes) + Number(inputs.setupMinutes) + Number(inputs.processingMinutes),
+  surveyForecast.bands)
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, repeatForecast, sharedHome, seven, twelve }, null, 2))

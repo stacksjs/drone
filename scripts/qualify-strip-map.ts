@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { decode } from 'ts-images'
@@ -11,6 +11,8 @@ import { stripReview } from './strip-review'
 import { sharedControlPlan } from '../resources/functions/drone/mapping/shared-control'
 import type { MarkerLayout } from '../resources/functions/drone/mapping/shared-control'
 import { sharedHomeSurvey } from './qualify-farm-optics'
+import { planFieldRepeat } from '../resources/functions/drone/agriculture/field-repeat'
+import inventory from '../examples/survey-packs.json'
 import base from '../examples/pests/route.json'
 
 // A piecewise constant field on a metre lattice. No output centre at 0.5 m
@@ -75,7 +77,30 @@ export function stripMarkerPlans(profile: 'seven-loaded' | 'twelve-loaded') {
   })
 }
 
-export async function qualifyStripMap(root: string, repeat = false, layout?: MarkerLayout, twelve = false) {
+export function timedStripVisit(failed: number) {
+  const offsets: number[] = []
+  const strips = sharedHomeSurvey('twelve-loaded', frames => offsets.push(...frames.map(frame => frame.offsetMs)))
+  const schedule = planFieldRepeat(strips, { swapSeconds: inventory.swapSeconds, reviewSeconds: 60,
+    moveMinutes: 3, fieldMinutes: 545, chargedPacks: 25, packSeconds: 720 }, failed)
+  assert(schedule.fitsForecast)
+  const slots = schedule.attempts.flatMap(attempt => Array.from({ length: attempt.frames }, (_, i) => {
+    const slot = attempt.firstSlot + i
+    const offsetMs = attempt.startSeconds * 1000 + offsets[slot % offsets.length]!
+    assert(offsetMs < attempt.landedSeconds * 1000)
+    return { slot, offsetMs, attempt: attempt.attempt, missing: attempt.missing }
+  }))
+  const received = slots.filter(item => !item.missing)
+  assert.equal(received.length, strips.photos)
+  for (const [i, item] of received.entries()) {
+    assert.equal(item.slot, i)
+    if (i) assert(item.offsetMs > received[i - 1]!.offsetMs)
+  }
+  return { schedule, slots, received }
+}
+
+export async function qualifyStripMap(root: string, repeat = false, layout?: MarkerLayout, twelve = false, failed = 0) {
+  if (failed && !(twelve && repeat && layout)) throw new Error('Recovery needs a three-visit twelve-site marker survey')
+  const timing = failed ? [timedStripVisit(0), timedStripVisit(0), timedStripVisit(failed)] : null
   mkdirSync(root, { mode: 0o700 })
   const route = { ...base, ...(repeat ? { repeatChecks: { minLocations: 200, maxShiftMm: 20, maxDistanceMm: 20000 } } : {}), width: 50, height: 80, cellMm: 5000, samplesPerSide: 10 }
   const text = JSON.stringify(route)
@@ -88,11 +113,13 @@ export async function qualifyStripMap(root: string, repeat = false, layout?: Mar
     let index = sequence * stations.length
     for (const [slot, station] of stations.entries()) {
       const { west, north, dx, dy, left, right, top, bottom } = station
-      const captureId = 'image-' + index, triggerId = 'event-' + index
+      const timed = timing?.[sequence]!.received[slot]
+      const retry = timed?.attempt === 2
+      const captureId = (retry ? 'retry-image-' : 'image-') + index, triggerId = (retry ? 'retry-event-' : 'event-') + index
       const png = photo(west, north, dx, dy, sequence)
       writeFileSync(join(root, captureId + '.png'), png)
       // Timestamps only order the fixture. No claim about real shutter cadence.
-      const capturedAtMs = 1796000000000 + sequence * 86400000 + index * 1000
+      const capturedAtMs = 1796000000000 + sequence * 86400000 + (timed?.offsetMs ?? index * 1000)
       index++
       triggers.push({ triggerId, captureId, capturedAtMs, imageSha256: pestHash(png) })
       function mark(a: number, b: number) {
@@ -112,9 +139,35 @@ export async function qualifyStripMap(root: string, repeat = false, layout?: Mar
     }
     return { sequence, visitId: sequence ? 'day-' + sequence : 'field', triggers, images }
   })
-  writeFileSync(campaign, JSON.stringify({ profile: 'plane-registration-v2', routeSha256: pestHash(text),
+  const maxVisitSpanMs = timing ? timing[0]!.schedule.limits.fieldMinutes * 60000 : 600000
+  const input = { profile: 'plane-registration-v2', routeSha256: pestHash(text),
     geometry: 'declared-flat-undistorted', independence: 'declared-held-out', calibrationId: 'ideal-strip',
-    toleranceMm: 20, maxVisitSpanMs: 600000, visits }))
+    toleranceMm: 20, maxVisitSpanMs, visits }
+  const contents = JSON.stringify(input)
+  writeFileSync(campaign, contents)
+  const spansMs = visits.map(v => v.images.at(-1)!.capturedAtMs - v.images[0]!.capturedAtMs)
+  const recovery = timing && { failed, campaignSha256: pestHash(contents), visits: timing.map(({ schedule, slots }, sequence) => ({
+    schedule, frames: slots.map(item => {
+      const image = visits[sequence]!.images[item.slot]!
+      const id = sequence * stations.length + item.slot
+      return { ...item, triggerId: item.missing ? 'event-' + id : image.triggerId, captureId: item.missing ? null : image.captureId }
+    }),
+  })) }
+  if (recovery) {
+    writeFileSync(join(root, 'attempts.json'), JSON.stringify(recovery))
+    const last = visits[2]!
+    const images = last.images.filter(image => !image.captureId.startsWith('retry-'))
+    assert.equal(last.triggers.length - images.length, 20)
+    for (const [name, invalid] of [
+      ['missing', { ...input, visits: [...visits.slice(0, 2), { ...last, images }] }],
+      ['overrun', { ...input, maxVisitSpanMs: spansMs[2]! - 1 }],
+    ] as const) {
+      const path = join(root, name + '.json'), rejected = join(root, name + '-maps')
+      writeFileSync(path, JSON.stringify(invalid))
+      await assert.rejects(registerRgbCampaign(routePath, path, rejected), /Invalid registered RGB campaign/)
+      assert(!existsSync(rejected))
+    }
+  }
   const maps = join(root, 'maps')
   const receipt = await registerRgbCampaign(routePath, campaign, maps)
   assert.equal(receipt.unknownPixels, 0)
@@ -180,17 +233,26 @@ export async function qualifyStripMap(root: string, repeat = false, layout?: Mar
       currentAlerts: review.currentAlerts, beforeCells: report.crossings[0].beforeCells, afterCells: report.crossings[0].afterCells,
       pestVerified: review.pestVerified, treatmentAuthorized: review.treatmentAuthorized }
   }
-  return { source: 'synthetic', scouting, images: receipt.images, winners: winnerCount, controlPlan: plan?.summary, checkedPixels: 400000 * visits.length,
+  return { source: 'synthetic', ...(recovery && { failed, attemptSha256: pestHash(JSON.stringify(recovery)), maxVisitSpanMs,
+    spansMs, campaignSha256: recovery.campaignSha256 }),
+    scouting, images: receipt.images, winners: winnerCount, controlPlan: plan?.summary, checkedPixels: 400000 * visits.length,
     manifestSha256: receipt.manifestSha256, edges: joins.edges, beyondReach: joins.beyondReach,
     pairsOverTolerance: joins.pairsOverTolerance, physicalAccuracyVerified: false }
 }
 
 if (import.meta.main) {
   const [, , path, ...options] = process.argv
+  const retry = options.indexOf('--recover')
+  let failed = 0
+  if (retry >= 0) {
+    const value = options.splice(retry, 2)[1]
+    assert(value && /^([1-9]|1[0-9]|2[0-4])$/.test(value), 'Expected a flight from 1 to 24')
+    failed = Number(value)
+  }
   const layout = options.find(value => value === 'inside' || value === 'extended')
   const repeat = options.includes('--repeat')
   const twelve = options.includes('--twelve')
   assert(path && options.length === Number(repeat) + Number(!!layout) + Number(twelve),
     'Supply a fresh output directory, optionally --repeat, --twelve and inside or extended')
-  console.log(JSON.stringify(await qualifyStripMap(resolve(path), repeat, layout, twelve)))
+  console.log(JSON.stringify(await qualifyStripMap(resolve(path), repeat, layout, twelve, failed)))
 }

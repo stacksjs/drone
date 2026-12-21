@@ -36,6 +36,7 @@
     "./unit/survey-math.test.ts",
     "../scripts/check-farm-prices.ts",
     "./unit/farm-sourcing.test.ts",
+    "./unit/agriculture-field-repeat.test.ts",
     "../scripts/qualify-homeos-heartbeat.ts",
     "../scripts/qualify-homeos-dtb.ts",
     "../scripts/qualify-homeos-boot.ts",

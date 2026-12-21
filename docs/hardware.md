@@ -1186,6 +1186,36 @@ forecasts. None of the five layouts passed simulation. Charging labour, delivery
 field performance are unverified. Do not transfer these X500 schedules to
 another airframe without a separate energy and coverage check.
 
+### Can a spare pack save a return trip?
+
+```sh
+bun scripts/check-farm-prices.ts --pack-seconds 720 --repeat-flight 16 --review-seconds 60 --repeat-stock 25 --repeat-window 545
+```
+
+`repeatForecast` compares four farms with one rejected map in the
+[twelve-site simulation](mapping.md#repeat-one-missed-flight-at-the-same-launch-site).
+Each ordinary trip includes 405 field minutes rounded up once and 100
+other paid minutes. Both options pay for every landing check, including
+the failed attempt. Repeating immediately adds 16 paid minutes to one
+trip, keeps the $3 repeat expense and avoids a second journey. The
+example uses the $1,434.35 two-pack bid and $60 per extra pack.
+
+| Forecast | Trips | Packs | Paid minutes | First season | Per season over four seasons |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Return for a complete survey | 5 | 24 | 2,525 | $4,012.35 | $1,946.59 |
+| Repeat immediately | 4 | 25 | 2,036 | $3,861.75 | $1,750.99 |
+
+The $195.60 seasonal saving compares schedules with identical review
+rules. The earlier $1,898.59 return estimate excludes the checks.
+Immediate recovery still costs $918.99 more per season than the $832
+service example. Pricing assumes the cause is resolved during review.
+Add actual repair, marker and handover work before using this forecast.
+
+A 420-minute net window falls short by 25 seconds. With 24 packs or
+that shorter window, only the full return qualifies. Below 697 seconds
+of usable endurance neither option qualifies. A missing bid produces no
+prices. Simulator blockers still apply even when the numbers fit.
+
 ### Does charging during a visit save money?
 
 The December 21, 2026 price refresh still gave $1,434.35 for the

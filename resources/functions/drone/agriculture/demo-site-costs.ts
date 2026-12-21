@@ -3,7 +3,7 @@ import { calculateFarmCosts } from './cost-ledger'
 // The shared X500 seed includes two packs. Every additional pack is bought
 // once and replenished between visits. A failed map consumes a full visit.
 const demoTwoPackCents = 133239
-export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[], twoPackCents = demoTwoPackCents) {
+export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number, sameTripMinutes?: number }[], twoPackCents = demoTwoPackCents) {
   if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0) throw new RangeError('Invalid two-pack price')
   return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
     const fields = line.split(',')
@@ -16,8 +16,14 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
       })
     }
     if (option === 'shared-x500') {
-      return plans.map(({ name, minutes }) =>
-        [key!.replace('shared-x500', name), name, fields[2], fields[3], minutes, ...fields.slice(5)].join(','))
+      return plans.map(({ name, minutes, sameTripMinutes }) => {
+        const repeat = key === 'shared-x500-repeat' && sameTripMinutes !== undefined
+        if (repeat && (fields[2] !== 'farm-4' || fields[3] !== 'accepted'
+          || !Number.isSafeInteger(sameTripMinutes) || sameTripMinutes < 1))
+          throw new TypeError('Unexpected same-trip repeat')
+        return [key!.replace('shared-x500', name), name, fields[2], fields[3],
+          repeat ? sameTripMinutes : minutes, repeat ? 0 : fields[5], ...fields.slice(6)].join(',')
+      })
     }
     // Keep the service and workload. Other aircraft have no corresponding schedule.
     return fields.length === 2 || ['farm-costs-v1', 'option', 'attempt', 'service'].includes(key!) || option === 'service' ? [line] : []
