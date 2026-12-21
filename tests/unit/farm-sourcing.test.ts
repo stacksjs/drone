@@ -104,7 +104,7 @@ test('reprice the 10 ha schedules with listed two-pack hardware, one inventory a
     { sites: 16, packs: 32, longestSeconds: 737, crewMinutesPerVisit: 632, attempts: 5, purchaseCents: 323435, firstSeasonCents: 474635, seasonalPremiumCents: 148859 },
     { sites: 30, packs: 30, longestSeconds: 742, crewMinutesPerVisit: 645, attempts: 5, purchaseCents: 311435, firstSeasonCents: 465235, seasonalPremiumCents: 148459 },
   ])
-  expect(report.bands[1]).toEqual({ band: 915, source: null, layouts: [] })
+  expect(report.bands[1]).toEqual({ band: 915, source: null, layouts: [], markerScenarios: [] })
   inputs.get('directArf')!.available = true
   expect(compare().bands[0]!.layouts[1]!.firstSeasonCents).toBe(465235 - 5099)
   expect(() => compare(seed.sharedLedger.replace('USD', 'EUR'))).toThrow()
@@ -165,4 +165,34 @@ test('repartition both halves under the same 12 minute energy limit before costi
   const report = priceListedSurveys(compareFarmListings(offers(), ledger), seed.sharedLedger, [six, seven], '720')
   for (const band of report.bands)
     expect(band.layouts).toMatchObject([{ sites: 7, packs: 28, crewMinutesPerVisit: 532, seasonalCents: 206059 }])
+})
+
+test('separate marker labour from aircraft repricing, route fit and permission for off-field targets', () => {
+  const inputs = offers()
+  const compare = (positionSeconds: string, outside = false, pack = '720') =>
+    priceListedSurveys(compareFarmListings(inputs, ledger), seed.sharedLedger, [seed.capacity.seven], pack,
+      { plans: seed.markerPlans, observationSeconds: '5', positionSeconds, outside })
+  expect(() => compare('3001')).toThrow()
+  expect(compare('0', true, '712').bands.every(row => !row.markerScenarios.length)).toBe(true)
+  const fieldOnly = compare('0').bands[0]!
+  expect(fieldOnly.markerScenarios).toHaveLength(1)
+  expect(fieldOnly.markerScenarios[0]).toMatchObject({ layout: 'inside', lostM2: 350, reviewSeconds: 28870,
+    purchaseCents: 299435, seasonalCents: 302459, addedSeasonalCents: 96400, fieldOverrunMinutes: 0 })
+  expect(compare('11', true).bands[0]!.markerScenarios.map(row => row.fieldOverrunMinutes)).toEqual([0, 0])
+  expect(compare('12', true).bands[0]!.markerScenarios.map(row => row.fieldOverrunMinutes)).toEqual([9, 5])
+  const full = compare('60', true)
+  for (const band of full.bands) {
+    expect(band.markerScenarios).toMatchObject([
+      { layout: 'inside', maxWholeSecondsPerPosition: 11, crewMinutesPerVisit: 1622, sequentialFieldMinutes: 1040,
+        fieldOverrunMinutes: 495, seasonalCents: 424059, firstSeasonCents: 648635, seasonalPremiumCents: 340859 },
+      { layout: 'extended', outside: 136, maxWholeSecondsPerPosition: 11, crewMinutesPerVisit: 1503,
+        fieldOverrunMinutes: 475, seasonalCents: 400259, addedSeasonalCents: 194200 },
+    ])
+  }
+  inputs.get('radio915')!.available = false
+  inputs.get('arf')!.cents += 4000
+  const changed = compare('60', true)
+  expect(changed.bands[1]!.markerScenarios).toEqual([])
+  expect(changed.bands[0]!.markerScenarios[0]).toMatchObject({ purchaseCents: 303435, firstSeasonCents: 652635,
+    seasonalCents: 425059, addedSeasonalCents: 218000 })
 })

@@ -2,7 +2,8 @@ import { calculateFarmCosts } from './cost-ledger'
 
 // The shared X500 seed includes two packs. Every additional pack is bought
 // once and replenished between visits. A failed map consumes a full visit.
-export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[], twoPackCents = 133239) {
+const demoTwoPackCents = 133239
+export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[], twoPackCents = demoTwoPackCents) {
   if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0) throw new RangeError('Invalid two-pack price')
   return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
     const fields = line.split(',')
@@ -51,7 +52,7 @@ export function siteShortfalls(layouts: readonly SiteLayout[], move: number, win
 }
 
 export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
-  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents?: number, packSeconds = modeledPackSeconds) {
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents = demoTwoPackCents, packSeconds = modeledPackSeconds) {
   const gaps = siteShortfalls(layouts, move, windowMinutes, charged, packSeconds)
   if (!gaps) return null
   const inputs = [travel, setup, processing]
@@ -59,7 +60,7 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
   const extra = inputs.reduce((sum, value) => sum + Number(value), 0)
   // Filter before building the ledger so excluded bids cannot enter the CSV or ranking.
   const plans = gaps.filter(gap => !gap.extraMinutes && !gap.extraPacks && !gap.extraSeconds).map(gap => ({
-    name: 'sites-' + gap.sites, longestSeconds: gap.longestSeconds, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
+    fieldMinutes: gap.minutes, name: 'sites-' + gap.sites, longestSeconds: gap.longestSeconds, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
   }))
   if (!plans.length) return null
   const ledger = siteLedger(shared, plans, twoPackCents)
@@ -68,11 +69,11 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
     const row = report.results.find(item => item.name === plan.name)
     if (!row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
       throw new Error('Expected five complete X500 visits per layout')
-    return { ...row, longestSeconds: plan.longestSeconds, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
+    return { ...row, fieldMinutes: plan.fieldMinutes, windowMinutes: Number(windowMinutes), longestSeconds: plan.longestSeconds, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
   })
   const service = report.results.find(row => row.name === 'service')
   if (!service) throw new Error('Expected the shared service forecast')
-  return { ledger, plans, prices, serviceCents: service.seasonalCents }
+  return { ledger, plans, prices, twoPackCents, serviceCents: service.seasonalCents }
 }
 
 export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
@@ -93,37 +94,60 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
   const prefix = 'forecast-x500' + (layouts.some(row => row.sites === 6) ? '-shared' : '')
     + (layouts.some(row => row.sites === 7) ? '-seven' : '')
   return {
-    prices, comparison, service, ledger, plans,
+    prices, comparison, service, ledger, plans, twoPackCents: visit.twoPackCents,
     filename: [prefix, move, travel, setup, processing, windowMinutes + 'min', charged + 'packs', packSeconds + 's'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }
 
-type MarkerPlan = { layout: string, observations: number, positions: number, outside: number, lostM2: number }
+export type MarkerPlan = { layout: string, observations: number, positions: number, outside: number, lostM2: number }
 
 // Only the 560-photo, seven-site survey has measured synthetic mark counts.
 // Keep these bids separate from layouts where the same work is unknown.
-export function markerCosts(shared: string, visit: ReturnType<typeof priceSiteVisits>, markers: readonly MarkerPlan[],
+export function validMarkerTimes(perObservation: string, perPosition: string) {
+  return /^[1-9][0-9]{0,2}$/.test(perObservation) && Number(perObservation) <= 300
+    && /^(0|[1-9][0-9]{0,3})$/.test(perPosition) && Number(perPosition) <= 3000
+}
+
+type Visit = Pick<NonNullable<ReturnType<typeof priceSiteLayouts>>, 'prices' | 'twoPackCents'>
+
+export function priceMarkerLayouts(shared: string, visit: Visit | null, markers: readonly MarkerPlan[],
   perObservation: string, perPosition: string, outside: boolean) {
   const plan = visit?.prices.find(p => p.sites === 7)
-  if (!visit || !plan || !/^[1-9][0-9]{0,2}$/.test(perObservation) || Number(perObservation) > 300
-    || !/^(0|[1-9][0-9]{0,3})$/.test(perPosition) || Number(perPosition) > 3000) return null
+  if (!visit || !plan || !validMarkerTimes(perObservation, perPosition)) return null
   const options = markers.filter(m => !m.outside || outside).map((m) => {
-    const seconds = m.observations * Number(perObservation) + m.positions * Number(perPosition)
+    if (!Number.isSafeInteger(m.positions) || m.positions < 1) throw new RangeError('Invalid marker count')
+    const placementSeconds = m.positions * Number(perPosition)
+    const reviewSeconds = m.observations * Number(perObservation)
+    const seconds = reviewSeconds + placementSeconds
+    const sequentialFieldMinutes = plan.fieldMinutes + Math.ceil(placementSeconds / 60)
+    const maxWholeSecondsPerPosition = Math.floor((plan.windowMinutes - plan.fieldMinutes) * 60 / m.positions)
+    const fieldOverrunMinutes = Math.max(0, sequentialFieldMinutes - plan.windowMinutes)
     const extra = Math.ceil(seconds / 60)
-    return { ...m, name: 'seven-' + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
+    return { ...m, placementSeconds, reviewSeconds, sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes,
+      name: 'seven-' + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
   })
-  const ledger = siteLedger(shared, options)
+  if (!options.length) return null
+  const ledger = siteLedger(shared, options, visit.twoPackCents)
   const report = calculateFarmCosts(ledger)
   const service = report.results.find(row => row.name === 'service')
   if (!service || report.status !== 'complete') throw new Error('Expected complete marker comparison')
   const prices = options.map((m) => {
     const row = report.results.find(r => r.name === m.name)
     if (!row || row.attempts !== 5 || row.crewMinutes !== 5 * m.minutes) throw new Error('Expected five marked attempts')
-    return { ...m, total: m.minutes, label: m.outside ? 'Extended' : 'Field only',
+    if (row.eachCents !== plan.eachCents) throw new Error('Marker work changed the aircraft price')
+    return { ...m, seasonalCents: row.seasonalCents, firstSeasonCents: row.firstSeasonCents, total: m.minutes, label: m.outside ? 'Extended' : 'Field only',
       dollars: (row.seasonalCents / 100).toFixed(2), added: ((row.seasonalCents - plan.seasonalCents) / 100).toFixed(2) }
   })
-  return { ledger, prices, service: (service.seasonalCents / 100).toFixed(2),
+  return { ledger, prices, service: (service.seasonalCents / 100).toFixed(2) }
+}
+
+export function markerCosts(shared: string, visit: ReturnType<typeof priceSiteVisits>, markers: readonly MarkerPlan[],
+  perObservation: string, perPosition: string, outside: boolean) {
+  const priced = priceMarkerLayouts(shared, visit, markers, perObservation, perPosition, outside)
+  if (!priced || !visit) return null
+  const { ledger } = priced
+  return { ...priced,
     filename: 'markers-' + perObservation + 's-' + perPosition + 's-' + (outside ? 'extended-' : '') + visit.filename,
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger) }
 }

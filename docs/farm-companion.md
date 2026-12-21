@@ -351,10 +351,13 @@ open **What does marking 560 photos cost?** and choose **Load seven-site
 example**. This replaces the layout inputs. To enter them manually,
 try three minutes per move, 545 field minutes, 32 packs and 720 seconds
 per pack. Allow seven centres. Set travel, setup and processing to 40,
-15 and 45 minutes. Keep
-marker work out of those three entries. Set seconds per ground position
-to zero only to exclude that work. Subtract any time it consumes on site
-from the available field window. Paid crew time can span multiple days.
+15 and 45 minutes. Keep marker work out of those three entries.
+Set seconds per ground position to zero only to exclude that work.
+The marker comparison adds placement to the field time automatically.
+Leave the full window in place. Try 60 seconds per position. The field-only
+case exceeds the window by 495 minutes. With outside access the extended
+case exceeds it by 475 minutes. Paid crew time includes off-site review.
+For current hardware prices use the [listing comparison](hardware.md#include-ground-markers-in-the-seven-site-estimate).
 
 The marker CSV covers the seven-site case and the same service bid.
 It counts every photo observation and each distinct position once per

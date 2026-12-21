@@ -1131,6 +1131,39 @@ forecasts. None of the four layouts passed simulation. Charging labour, delivery
 field performance are unverified. Do not transfer these X500 schedules to
 another airframe without a separate energy and coverage check.
 
+### Include ground markers in the seven-site estimate
+
+```sh
+bun scripts/check-farm-prices.ts --pack-seconds 720 --mark-seconds 5 --position-seconds 60 --outside-markers
+```
+
+Check `surveyForecast.bands[].markerScenarios` separately from the basic
+flight layouts. No available matched build or no fitting seven-site route
+leaves that list empty. Both scenarios reuse the listed hardware and price
+all five visits including the retry. The default is five seconds per image
+observation and zero per ground position, which omits placement. Remove
+`--outside-markers` unless you want to model access beyond the field.
+The flag cannot establish permission.
+
+With the December 21 split build above and the illustrative times in the
+command, one crew spends 432 minutes flying, swapping packs and moving
+between sites. That leaves 113 minutes out of 545 to place and survey
+markers. Either layout allows at most 11 whole seconds per position.
+The following scenarios exceed the window. Their costs show the effect
+of the extra work even when the schedule fails.
+
+| Layout | Ground positions | Photo observations | Field minutes | Minutes over | Crew minutes per visit | Average per season |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Field only | 608 | 5,774 | 1,040 | 495 | 1,622 | $4,240.59 |
+| Extended | 588 including 136 outside | 4,592 | 1,020 | 475 | 1,503 | $4,002.59 |
+
+The model charges photo review off site. It rounds combined marker work
+up to a whole paid minute once per visit. Exclude this work from the other
+setup and processing allowances. On a trial, time placement, surveying,
+review and corrections separately. Record access refusals and missing
+coverage. The offline tour keeps its fixed aircraft price and uses the
+same time calculation. These synthetic counts do not establish map accuracy.
+
 ### Compare the S500 and X500 with the same electronics
 
 On December 21, 2026 UTC the [S500 30062](https://holybro.com/products/s500-v2-kit?variant=42675892191421)

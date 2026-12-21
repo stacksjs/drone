@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { modeledPackSeconds, priceSiteLayouts, siteShortfalls } from './demo-site-costs'
+import { type MarkerPlan, modeledPackSeconds, priceMarkerLayouts, priceSiteLayouts, siteShortfalls, validMarkerTimes } from './demo-site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.
@@ -115,7 +115,10 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
 
 // Keep the demo's visit constraints and rejected attempt when refreshing the aircraft price.
 export function priceListedSurveys(report: ReturnType<typeof compareFarmListings>, shared: string,
-  layouts: Parameters<typeof priceSiteLayouts>[1], packSeconds = modeledPackSeconds) {
+  layouts: Parameters<typeof priceSiteLayouts>[1], packSeconds = modeledPackSeconds,
+  marking?: { plans: readonly MarkerPlan[], observationSeconds: string, positionSeconds: string, outside: boolean }) {
+  if (marking && !validMarkerTimes(marking.observationSeconds, marking.positionSeconds))
+    throw new RangeError('Invalid marker times')
   const baseline = calculateFarmCosts(shared)
   const service = baseline.results.find(row => row.name === 'service')
   if (baseline.currency !== 'USD' || baseline.evidence !== 'forecast' || baseline.task !== 'mapping'
@@ -127,17 +130,33 @@ export function priceListedSurveys(report: ReturnType<typeof compareFarmListings
   if (!limits) throw new RangeError('Expected 0 to 777 whole usable seconds per pack and fixed flight durations')
   const bands = report.airframeComparisons.map(({ band, x500 }) => {
     const bid = report.options.find(row => row.band === band && row.name === x500)
-    if (!bid?.estimate) return { band, source: null, layouts: [] }
+    if (!bid?.estimate) return { band, source: null, layouts: [], markerScenarios: [] }
     const twoPackCents = bid.estimate.repeatCents
     const visit = priceSiteLayouts(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
       inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents, inputs.packSeconds)
-    return { band, source: x500, twoPackCents, layouts: visit?.prices.map(row => ({
+    const marked = marking && priceMarkerLayouts(shared, visit, marking.plans, marking.observationSeconds,
+      marking.positionSeconds, marking.outside)
+    const base = visit?.prices.find(row => row.sites === 7)
+    const markerScenarios = marked && base ? marked.prices.map((row) => {
+      const { placementSeconds, reviewSeconds, sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes } = row
+      return {
+        sites: base.sites, layout: row.layout, positions: row.positions, outside: row.outside, observations: row.observations,
+        lostM2: row.lostM2, placementSeconds, reviewSeconds,
+        sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes,
+        crewMinutesPerVisit: row.total, addedMinutesPerVisit: row.extra, purchaseCents: base.eachCents,
+        firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
+        addedSeasonalCents: row.seasonalCents - base.seasonalCents, seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
+      }
+    }) : []
+    return { band, source: x500, twoPackCents, markerScenarios, layouts: visit?.prices.map(row => ({
       sites: row.sites, packs: row.packs, longestSeconds: row.longestSeconds,
       crewMinutesPerVisit: row.minutes, attempts: row.attempts, seasons: row.seasons,
       purchaseCents: row.eachCents, firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
       seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
     })) ?? [] }
   })
-  return { inputs, limits, bands, serviceSeasonalCents: service.seasonalCents, evidence: 'forecast',
+  const markerInputs = marking ? { observationSeconds: marking.observationSeconds, positionSeconds: marking.positionSeconds,
+    outside: marking.outside } : null
+  return { inputs, markerInputs, limits, bands, serviceSeasonalCents: service.seasonalCents, evidence: 'forecast',
     simulationPassed: false, physicalPerformanceVerified: false, growerAcceptanceVerified: false }
 }

@@ -176,11 +176,16 @@ async function checkSharing() {
       [['seven-inside', 5070, 299910], ['seven-extended', 4575, 280110], ['service', 80, 83200]])
     await enterPrice('place-seconds', '60')
     await see('#markers-inside h5', 'Field only · $4215.10 per season')
+    assert((await label('#markers-inside')).includes('up to 11 whole seconds per position'))
+    assert((await label('#markers-inside')).includes('Over the field window by 495 minutes'))
+    assert((await label('#markers-extended')).includes('Over the field window by 475 minutes'))
     await enterPrice('mark-seconds', '0')
     await see('#marker-invalid', 'Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.')
     assert.equal(await label('#save-markers'), undefined)
     await enterPrice('mark-seconds', '5')
     await enterPrice('place-seconds', '0')
+    await waitFor(async () => !(await label('#markers-inside')).includes('Over the field window'),
+      budget.remaining(5000), { label: 'placement overrun cleared' })
     await press('#outside-markers')
     await waitFor(async () => await cdp.evaluate('!document.querySelector("#markers-extended") && !decodeURIComponent(document.querySelector("#save-markers").href).includes("extended")'),
       budget.remaining(5000), { label: 'remove outside marker access' })

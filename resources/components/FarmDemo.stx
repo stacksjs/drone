@@ -538,7 +538,7 @@ useInterval(() => {
                 <summary id="marker-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What does marking 560 photos cost?</summary>
                 <button id="marker-example" type="button" @click="loadMarkerExample()" class="mb-2 px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Load seven-site example</button>
                 <p>Loading replaces the layout inputs above. It assumes seven accessible centres and keeps all markers inside the field.</p>
-                <p>Seven sites only. The forecast above excludes marker work. Count it here once, outside processing and setup. Reduce the field window if preparation uses survey time.</p>
+                <p>Seven sites only. The forecast above excludes marker work. Count it here once, outside processing and setup. The same crew places markers before flying and reviews photos off site.</p>
                 <label class="flex gap-2 items-center justify-between my-3">Seconds to mark one point in one photo<input id="mark-seconds" x-model="markSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
                 <label class="flex gap-2 items-center justify-between my-3">Seconds per ground position each visit<input id="place-seconds" x-model="placeSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
                 <p>Zero leaves out placing and surveying the markers. Try 60 seconds to see the effect. These are illustrative times.</p>
@@ -550,6 +550,8 @@ useInterval(() => {
                     <h5 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h5>
                     <p>{{ plan.positions }} positions, {{ plan.outside }} outside the field. {{ plan.observations }} image observations.</p>
                     <p>{{ plan.extra }} extra paid minutes per visit, rounded up. {{ plan.total }} total crew minutes per visit.</p>
+                    <p>{{ plan.sequentialFieldMinutes }} field minutes including placement. The window allows up to {{ plan.maxWholeSecondsPerPosition }} whole seconds per position.</p>
+                    <p :if="plan.fieldOverrunMinutes > 0" class="font-semibold text-amber-200">Over the field window by {{ plan.fieldOverrunMinutes }} minutes. This schedule does not fit.</p>
                     <p>Marker work adds ${{ plan.added }} across five attempts.</p>
                     <p>Largest modeled gap after losing one control · {{ plan.lostM2 }} m², rounded up.</p>
                   </div>
