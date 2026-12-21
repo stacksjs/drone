@@ -724,6 +724,15 @@ motor. The [ARF listing](https://holybro.com/products/x500-v2-kits) and
 say XT30 on the motor. A photo of the distribution board alone cannot resolve
 the motor connection. Check both mating ends before pricing replacements.
 
+On December 21, 2026 UTC the German [520081 replacement ESC listing](https://www.premium-modellbau.de/holybro-blheli-s-esc-20a-fuer-x500-v2-mit-fertig-verloeteten-kabeln-520081)
+explicitly identified XT30 for power and MR30 for the motor. This supports
+the development kit description for that spare. It cannot identify the ESC
+or motor connectors shipped in a particular 30125 ARF. Ask the seller to
+match the spare against the shipped lot and identify both ends in the
+photos. The listed €21.90 each including VAT (€87.60 for four before
+shipping) was marked sold out despite a two-week estimate. Exclude this
+lower price from available options.
+
 Require qualified measurements of current, duration and temperature against
 the limits of every installed component before accepting a loaded mission.
 
