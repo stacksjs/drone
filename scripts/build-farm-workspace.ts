@@ -27,7 +27,7 @@ export function buildFarmWorkspace(participantOnly = false) {
   return gzipSync(JSON.stringify(files)).toString('base64')
 }
 
-export function buildFarmPages(pages: ('farm' | typeof farmPages[number])[]) {
+export function buildFarmPages(pages: ('farm' | 'marking' | typeof farmPages[number])[]) {
   const root = mkdtempSync(join(tmpdir(), 'farm-views-'))
   const out = join(root, 'dist'), assets = join(root, 'public')
   try {

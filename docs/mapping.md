@@ -3532,6 +3532,49 @@ sessions or prove a map. They contain private acquisition identifiers.
 Keep the originals alongside the report. The checker verifies a frame
 when read. Keep source directories unchanged throughout the review.
 
+#### Prepare an offline folder for a second reviewer
+
+Use the Field 6 visit plan above, its independently saved digest and a
+new output directory. Keep the plan, field answers and scanner output
+away from the reviewer.
+
+```sh
+bun scripts/export-marker-review.ts ../visit/plan.json "$plan_sha256" ../reviewer
+```
+
+Wait for success and the completion manifest in the root. The exporter
+replays each correction, checks calibration consistency, rejects repeated
+requests and PNGs, then checks each copy against its original digest.
+Allow space for another copy of all corrected PNGs and manifests. Share
+only the completed reviewer folder with an authorized reviewer. The
+numbered subfolders omit source directory names, original JPEGs, plans
+and predictions. Camera metadata and the images are still private.
+
+1. Open `Review.html` in Chrome and choose the `photos` folder. Check its
+   count against the operator's visit count. On browsers without folder
+   selection, open each pair together. Keep one visit per session.
+2. Inspect the full image and enlarge to pan. Tap a target to open a
+   96 × 96 pixel crop. Tap its actual centre in the crop and adjust in
+   half-pixel steps. Use independent field notes to identify the marker.
+   Never assume the middle of a crop coincides with the target.
+3. Record all marks, explicitly confirm a blank photo or confirm unsure
+   to omit all marks on that photo. An unsure photo remains in the visit.
+   Discarding edits leaves the pending photo in the queue.
+4. Download annotations between photos. Closing the tab loses unsaved
+   work. To resume, first load the latest download, then reopen the
+   same folder. Completed pairs are checked and skipped. To correct one,
+   close the folder in the page and select that pair separately.
+5. Save the last download and its SHA-256 before revealing results.
+   The comparison below requires every planned capture, even if an entire
+   folder was missing from the transfer. A progress download alone cannot
+   establish completeness.
+
+Run `bun scripts/qualify-marker-worksheet.ts storage/runtime-build/cli/drone ../practice`
+with a built CLI and a new destination for the synthetic Chrome exercise.
+The practice materials are `Practice/` and `Read me.txt`. The two-frame
+fixture tests the download, review and correction workflow. It provides
+no measured farmer labour rate or evidence of camera accuracy.
+
 #### Compare marker IDs and centres against a separate review
 
 Before showing any scan or expected IDs, have a second person inspect
@@ -3543,7 +3586,8 @@ checks that the files agree. It cannot prove the reviewer worked blind.
 ./drone mapping:marker-visit ../visit/plan.json "$plan_sha256" ../visit/scored --annotations ../visit/annotations.json
 ```
 
-Use the same frame order as the plan. For each frame take the digest of
+Include every planned capture exactly once in any order. The comparison
+restores plan order by manifest digest. For each frame take the digest of
 `corrected/manifest.json` and the digest of `corrected/image.png` from the
 capture. Replace both example values with the actual 64 lowercase hex
 digits. The file limit is 8 MiB. Reusing the same PNG across frames is

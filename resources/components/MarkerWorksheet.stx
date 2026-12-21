@@ -1,0 +1,241 @@
+<script client>
+import { releaseHerdFile } from '../functions/drone/agriculture/herd-client'
+import type { MarkerPoint } from '../functions/drone/mapping/marker-labels'
+import { frameLabels, labelDownload, labelQueue, labelPosition, markerDetail, openLabelPhoto, resumeLabels, type LabelFrame, type LabelPhoto } from '../functions/drone/mapping/marker-client'
+
+const frames = state<LabelFrame[]>([])
+const photo = state<LabelPhoto | null>(null)
+const marks = state<MarkerPoint[]>([])
+const crop = state<ReturnType<typeof markerDetail> | null>(null)
+const centre = state<{ x: number, y: number } | null>(null)
+const busy = state(false)
+const ready = state(false)
+const message = state('')
+const download = state('')
+const enlarged = state(false)
+const uncertain = state(false)
+const prior = derived(() => frames().find(f => f.manifestSha256 === photo()?.manifestSha256))
+const remaining = state(0)
+let pending: Awaited<ReturnType<typeof labelQueue>> = []
+let closed = false
+
+async function folder(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length || busy() || photo()) return
+  busy.set(true)
+  message.set('')
+  try {
+    pending = await labelQueue(files, frames())
+    remaining.set(pending.length)
+    if (!pending.length) message.set('All photos in this folder are already recorded.')
+  }
+  catch { message.set('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
+  finally { busy.set(false) }
+}
+
+async function nextPhoto() {
+  const next = pending[0]
+  if (!next || busy() || photo()) return
+  busy.set(true)
+  message.set('')
+  try {
+    const image = await openLabelPhoto(next.pair)
+    if (closed || image.manifestSha256 !== next.digest) {
+      releaseHerdFile(image.url)
+      throw new Error()
+    }
+    photo.set(image)
+  }
+  catch { message.set('Could not verify ' + next.name + '. Save your progress and check this pair before continuing.') }
+  finally { busy.set(false) }
+}
+
+function unload() {
+  pending = []
+  remaining.set(0)
+  message.set('')
+}
+onDestroy(() => { closed = true; releaseHerdFile(photo()?.url ?? ''); releaseHerdFile(download()) })
+
+function publish(rows: LabelFrame[]) {
+  const link = labelDownload(rows)
+  releaseHerdFile(download())
+  download.set(link)
+  frames.set(rows)
+}
+
+async function load(event: Event, resume: boolean) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (!files.length || busy() || photo()) return
+  busy.set(true)
+  message.set('')
+  try {
+    if (resume) {
+      if (frames().length || files.length !== 1) throw new Error()
+      const rows = await resumeLabels(files[0]!)
+      if (!closed) publish(rows)
+      return
+    }
+    const image = await openLabelPhoto(files)
+    const saved = frames().find(f => f.imageSha256 === image.imageSha256)
+    const conflict = frames().some(f => f.manifestSha256 === image.manifestSha256 && f.imageSha256 !== image.imageSha256)
+    if (closed || conflict || (saved && saved.manifestSha256 !== image.manifestSha256) || (!saved && frames().length >= 640)) {
+      releaseHerdFile(image.url)
+      throw new Error()
+    }
+    photo.set(image)
+    marks.set(saved?.marks ?? [])
+  }
+  catch { message.set(resume ? 'Choose one saved annotations file.' : 'Choose the matching corrected image.png and manifest.json. Use each image only once per visit of up to 640 photos.') }
+  finally { busy.set(false) }
+}
+
+function resetDetail() {
+  centre.set(null)
+  crop.set(null)
+  uncertain.set(false)
+  message.set('')
+}
+
+function zoom(event: MouseEvent) {
+  resetDetail()
+  try { crop.set(markerDetail(photo()!.url, event)) }
+  catch { message.set('Wait for the photo to load, then tap again.') }
+}
+
+function locate(event: MouseEvent) {
+  centre.set(null)
+  message.set('')
+  try { centre.set(labelPosition(crop()!, event)) }
+  catch { message.set('Tap inside the detail after it loads.') }
+}
+
+function shift(dx: number, dy: number) {
+  const current = centre(), box = crop()
+  if (!current || !box) return
+  const x = current.x + dx, y = current.y + dy
+  if (x >= box.left + .5 && x <= box.left + 95.5 && y >= box.top + .5 && y <= box.top + 95.5)
+    centre.set({ x, y })
+}
+
+function add(event: Event) {
+  const form = event.target as HTMLFormElement
+  const code = new FormData(form).get('code')
+  if (!centre() || typeof code !== 'string' || !/^(0|[1-9][0-9]{0,2})$/.test(code)) {
+    message.set('Tap the centre and enter a whole ID from 0 to 607.')
+    return
+  }
+  try {
+    const next = [...marks(), { code: Number(code), ...centre()! }]
+    frameLabels(photo()!, next)
+    marks.set(next)
+    form.reset()
+    resetDetail()
+  }
+  catch { message.set('Use distinct IDs from 0 to 607, at most 132 per photo. Separate centres by more than two pixels.') }
+}
+
+function loaded(event: Event) {
+  const image = event.target as HTMLImageElement
+  ready.set(image.currentSrc === photo()?.url && image.naturalWidth === 4056 && image.naturalHeight === 3040)
+}
+
+function leave() {
+  ready.set(false)
+  releaseHerdFile(photo()?.url ?? '')
+  enlarged.set(false)
+  photo.set(null)
+  marks.set([])
+  resetDetail()
+}
+
+function finish(unknown: boolean) {
+  if (!photo() || crop() || !ready()) return
+  if (unknown && !uncertain()) { uncertain.set(true); return }
+  try {
+    const frame = frameLabels(photo()!, unknown ? null : marks())
+    publish([...frames().filter(f => f.manifestSha256 !== frame.manifestSha256), frame])
+    leave()
+    if (pending.length) { pending.shift(); remaining.set(pending.length) }
+  }
+  catch { message.set('The visit exceeds the file limit. Download your earlier progress before continuing.') }
+}
+</script>
+<template>
+<section>
+  <header class="flex flex-wrap gap-3 items-center justify-between pb-4 border-b border-neutral-700">
+    <div><p class="text-emerald-200 text-sm">Field 6 · Independent review</p><h1 class="mt-1 font-semibold text-3xl">Survey marks</h1></div>
+    <p id="count" class="text-sm" role="status">{{ frames().length }} {{ frames().length === 1 ? 'photo' : 'photos' }} recorded · {{ frames().filter(f => f.marks === null).length }} unsure</p>
+  </header>
+  <p :if="message()" role="alert" class="py-3 text-amber-200">{{ message() }}</p>
+  <div :if="!photo()" class="grid gap-6 mt-6 max-w-2xl">
+    <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
+    <div :if="remaining()" class="grid gap-3">
+      <button id="next" type="button" :disabled="busy()" @click="nextPhoto()" class="p-3 text-neutral-950 bg-emerald-200 rounded">Open next photo · {{ remaining() }} remaining</button>
+      <button type="button" :disabled="busy()" class="py-2 underline" @click="unload()">Close folder and keep recorded labels</button>
+    </div>
+    <label :if="!remaining()" class="grid gap-2">Open a review folder with one subfolder per photo, each containing only image.png and manifest.json
+      <input type="file" id="folder" webkitdirectory multiple :disabled="busy()" @change="folder($event)" class="p-3 w-full border border-neutral-600 rounded">
+    </label>
+    <label :if="!remaining()" class="grid gap-2">Select image.png and manifest.json together from one corrected folder
+      <input id="pair" type="file" multiple accept=".png,.json" :disabled="busy()" @change="load($event, false)" class="p-3 w-full border border-neutral-600 rounded">
+    </label>
+    <label :if="!frames().length && !remaining()" class="grid gap-2 text-neutral-300">Resume from a saved annotations file
+      <input id="resume" type="file" accept=".json" :disabled="busy()" @change="load($event, true)" class="p-3 w-full border border-neutral-600 rounded">
+    </label>
+    <p :if="busy()" role="status">Checking files locally…</p>
+    <a :if="download() && !busy()" id="save" :href="download()" download="annotations.json" class="p-3 font-semibold text-center text-neutral-950 bg-emerald-200 rounded">Download annotations</a>
+    <p class="text-neutral-300 text-sm">Only the labels and file hashes are saved. Download before closing. Reopen the same pair to change a record. Keep each visit separate.</p>
+  </div>
+  <div :if="photo()" class="grid gap-5 lg:grid-cols-[1fr_340px] mt-4">
+    <div class="min-w-0">
+      <p class="mb-3">Tap a marker to inspect it. Use the detail view to set its centre.</p>
+      <button type="button" @click="enlarged.set(!enlarged())" class="py-2 underline">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
+      <div class="overflow-auto max-h-[60vh]">
+      <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
+        <img id="full" @load="loaded($event)" :src="photo()?.url" @click="zoom($event)" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
+        <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
+          <circle :for="p in marks()" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
+        </svg>
+      </div>
+      </div>
+    </div>
+    <div class="min-w-0">
+      <form :if="crop()" @submit.prevent="add($event)" autocomplete="off" class="grid gap-3">
+        <label for="code">Tap the centre, then enter its ID</label>
+        <div class="relative max-w-sm">
+          <img id="detail" :src="crop()?.url" @click="locate($event)" alt="Magnified 96 pixel square" draggable="false" class="block w-full cursor-crosshair">
+          <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
+            <circle :if="centre()" :cx="centre()?.x - crop()?.left" :cy="centre()?.y - crop()?.top" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
+          </svg>
+        </div>
+        <p id="position" role="status">{{ centre() ? 'Centre · ' + centre()?.x + ', ' + centre()?.y : 'No centre selected' }}</p>
+        <div :if="centre()" class="grid gap-1 grid-cols-4">
+          <p class="col-span-4 text-neutral-300 text-sm">Move by half a pixel</p>
+          <button type="button" id="west" @click="shift(-0.5, 0)" class="py-3 bg-neutral-800 rounded">Left</button>
+          <button type="button" id="east" @click="shift(0.5, 0)" class="py-3 bg-neutral-800 rounded">Right</button>
+          <button type="button" @click="shift(0, -0.5)" class="py-3 bg-neutral-800 rounded">Up</button>
+          <button type="button" @click="shift(0, 0.5)" class="py-3 bg-neutral-800 rounded">Down</button>
+        </div>
+        <div class="flex gap-2">
+          <input id="code" name="code" inputmode="numeric" required placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
+          <button id="add" :disabled="!centre()" type="submit" class="px-5 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
+        </div>
+        <button type="button" @click="resetDetail()" class="py-2 underline">Cancel detail</button>
+      </form>
+      <div :if="!crop()" class="grid gap-3">
+        <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
+        <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
+        <button :for="p in marks()" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
+        <button id="record" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
+        <button id="unknown" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
+        <button @click="leave()" class="py-3 underline">Discard edits</button>
+      </div>
+    </div>
+  </div>
+</section>
+</template>

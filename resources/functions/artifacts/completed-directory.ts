@@ -54,8 +54,21 @@ export async function writeVisitArchive(directory: string, plan: string, manifes
     1 + visitArchiveLimits.frames * 5, files, true)
 }
 
+// Independent marker review only exposes numbered corrected image pairs.
+export async function writeMarkerReview(directory: string, html: string, manifest: string, files: readonly ArchivePhoto[]) {
+  if (!files.length || files.length % 2 || files.length > visitArchiveLimits.frames * 2)
+    throw new RangeError('Incomplete review')
+  for (const [i, file] of files.entries()) {
+    const name = 'photos/field-' + String(1 + Math.floor(i / 2)).padStart(3, '0')
+    if (file.path !== name + (i % 2 ? '/manifest.json' : '/image.png') || (i % 2 && file.bytes > 65536))
+      throw new RangeError('Invalid review member')
+  }
+  return publishDirectory(directory, [{ path: 'Review.html', contents: html }], manifest, {},
+    1 + visitArchiveLimits.frames * 2, files, 'review')
+}
+
 async function publishDirectory(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
-  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = [], visit = false) {
+  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = [], visit: boolean | 'review' = false) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid artifact directory')
   if (!Array.isArray(entries) || !Array.isArray(photos) || photos.length > (visit ? visitArchiveLimits.frames * 5 : photoArchiveLimits.photos) || entries.length + photos.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
@@ -88,9 +101,11 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     return { path: entry.path, contents: entry.contents }
   })
   let photoBytes = 0
-  const allowed = visit
-    ? /^[a-z][a-z0-9-]{0,63}\/(capture\.(jpg|json)|corrected\/(image\.png|calibration\.json|manifest\.json))$/
-    : /^images\/[a-z][a-z0-9-]{0,63}\.png$/
+  const allowed = visit === 'review'
+    ? /^photos\/field-[0-9]{3}\/(image\.png|manifest\.json)$/
+    : visit
+      ? /^[a-z][a-z0-9-]{0,63}\/(capture\.(jpg|json)|corrected\/(image\.png|calibration\.json|manifest\.json))$/
+      : /^images\/[a-z][a-z0-9-]{0,63}\.png$/
   const originals = photos.map(({ path, source, bytes, sha256 }) => {
     validatePath(path)
     if (!allowed.test(path) || paths.has(path)

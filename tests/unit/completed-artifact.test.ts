@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive, writeVisitArchive } from '../../resources/functions/artifacts/completed-directory'
+import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive, writeVisitArchive, writeMarkerReview } from '../../resources/functions/artifacts/completed-directory'
 
 test('completed artifacts snapshot bytes, publish private complete files and never overwrite another artifact', async () => {
   const root = await mkdtemp(join(tmpdir(), 'completed-artifact-'))
@@ -198,6 +198,24 @@ test('visit storage requires five bounded members per frame and refuses an incom
     await expect(writeVisitArchive(target, '{}', '{}', altered)).rejects.toThrow('changed')
     await expect(stat(join(target, 'manifest.json'))).rejects.toThrow('ENOENT')
     await expect(writeVisitArchive(target, '{}', '{}', set)).rejects.toThrow('EEXIST')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('blind review publishes only complete ordered pairs and fails closed on changed bytes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'marker-review-'))
+  try {
+    const target = join(root, 'review'), source = join(root, 'sample')
+    await writeFile(source, 'a')
+    const member = { path: 'photos/field-001/image.png', bytes: 1, source, sha256: createHash('sha256').update('a').digest('hex') }
+    const info = { ...member, path: 'photos/field-001/manifest.json' }
+    for (const files of [[], [member], [info, member], [member, { ...info, path: 'photos/field-001/plan.json' }],
+      [member, { ...info, bytes: 65537 }], [member, info, member, info]])
+      await expect(writeMarkerReview(target, 'page', '{}', files)).rejects.toThrow()
+    await expect(stat(target)).rejects.toThrow()
+    await writeFile(source, 'b')
+    await expect(writeMarkerReview(target, 'page', '{}', [member, info])).rejects.toThrow()
+    await expect(stat(join(target, 'manifest.json'))).rejects.toThrow()
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

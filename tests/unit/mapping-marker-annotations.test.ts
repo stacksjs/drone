@@ -41,3 +41,13 @@ test('confirmed negatives count false positives while unknown and overloaded fra
   expect(summarizeMarkers('fixture', [empty, scoreMarkers(frame, { ...scan, readings: [first] }), unknown, overloaded]))
     .toMatchObject({ scoredFrames: 2, matches: 1, missed: 1, unmatchedReadings: 2, recall: .5, precision: 1 / 3, maxErrorPx: 0 })
 })
+
+test('independent reviewers can open photos in any order but cannot substitute or omit captures', () => {
+  const other = { manifestSha256: 'c'.repeat(64), imageSha256: 'd'.repeat(64), marks: null }
+  const reversed = file([other, frame])
+  expect(markerAnnotations(reversed, [frame, other]).frames).toEqual([frame, other])
+  expect(() => markerAnnotations(reversed, [frame])).toThrow()
+  expect(() => markerAnnotations(reversed, [other, other])).toThrow()
+  expect(() => markerAnnotations(file([frame]), [frame, other])).toThrow()
+  expect(() => markerAnnotations(file([frame, { ...other, manifestSha256 }]), [frame, other])).toThrow()
+})
