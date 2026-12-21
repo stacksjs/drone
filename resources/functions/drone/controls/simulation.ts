@@ -39,6 +39,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     const loadedBody = cargo ? createRigidBody({ carriedPointLoad: { id: 'cargo-point-100g', massKg: 0.1, forwardM: cargo === 'centered-carried' ? 0 : 0.08 } }) : null
     const sensorErrors = cargo ? undefined : (options as MultirotorSimulationOptions).sensorErrors
     const gnssOutage = cargo ? undefined : captureGnssOutage((options as MultirotorSimulationOptions).gnssOutage, seconds)
+    const declaredWind = cargo ? undefined : captureDeclaredWind((options as MultirotorSimulationOptions).wind, scenario, seconds)
     const plantMismatch = cargo ? undefined : (options as MultirotorSimulationOptions).plantMismatch
     const payloadRelease = cargo ? undefined : (options as MultirotorSimulationOptions).payloadRelease
     if (payloadRelease !== undefined && (!payloadRelease || !Number.isFinite(payloadRelease.massKg) || payloadRelease.massKg <= 0 || payloadRelease.massKg > 0.25 || !Number.isFinite(payloadRelease.forwardM) || Math.abs(payloadRelease.forwardM) > 0.1
@@ -97,7 +98,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
       const cargoApplied = cargo ? cargoMotors(command) : null
       const cargoPriorRates = cargo ? cargoVector(state.angularRateRadS) : null
       let cargoBeforeSequence = 0
-      if (nowMs > 600) state = body.step(command, stepMs / 1000, { windMps: scenario === 'wind' && nowMs >= 5000 ? [4, -2, 0] : [0, 0, 0], torqueNm: (scenario === 'wind' && nowMs >= 7000 && nowMs < 7400 ? [0.03, -0.02, 0.01] : [0, 0, 0]).map((n, i) => n + (torqueStep !== undefined && nowMs >= torqueStep.fromMs ? torqueStep.torqueNm[i]! : 0)) as [number, number, number] })
+      if (nowMs > 600) state = body.step(command, stepMs / 1000, { windMps: declaredWind ? declaredWind.at(nowMs) : scenario === 'wind' && nowMs >= 5000 ? [4, -2, 0] : [0, 0, 0], torqueNm: (scenario === 'wind' && nowMs >= 7000 && nowMs < 7400 ? [0.03, -0.02, 0.01] : [0, 0, 0]).map((n, i) => n + (torqueStep !== undefined && nowMs >= torqueStep.fromMs ? torqueStep.torqueNm[i]! : 0)) as [number, number, number] })
       if (!authority || authority.alive(nowMs)) {
         feed.capture(state, nowMs, (scenario === 'imu-loss' || options.authorityScenario === 'estimator-loss') && nowMs >= 3000 && nowMs < 3400, gnssOutage !== undefined && nowMs >= gnssOutage.fromMs && nowMs < gnssOutage.toMs)
         sensors = feed.advanceTo(nowMs)
@@ -174,7 +175,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const finalTarget = targetAt(seconds * 1000)
     const result = {
-      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(identification === undefined ? {} : { identification: identificationReport() }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
+      evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(declaredWind === undefined ? {} : { wind: declaredWind.declared }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(identification === undefined ? {} : { identification: identificationReport() }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       ...(payloadRelease ? { payload: { massKg: payloadRelease.massKg, forwardM: payloadRelease.forwardM, schedule: payloadRelease.schedule ?? 'none', acknowledged: payloadRelease.acknowledged ?? true, releasedAtMs: payloadReleasedAtMs, acknowledgeMs: payloadAcknowledgeMs, peakPositionErrorAfterReleaseM: payloadPeakErrorM, peakClimbAfterReleaseM: payloadPeakClimbM } } : {}),
       model: multirotorModel, response: {
@@ -230,6 +231,29 @@ interface MultirotorSimulationOptions {
   estimatorAiding?: 'gnss-acceleration'
   /** Declared GNSS outage window in simulation milliseconds. Omitted means GNSS throughout. */
   gnssOutage?: { fromMs: number, toMs: number }
+  /**
+   * Declared wind that builds linearly over 3 s from `fromMs` to a steady mean, with deterministic
+   * gusts along it: two sines of 3.1 s and 1.3 s period weighted 0.6 and 0.4, so the gust speed swings
+   * within plus or minus `gustMps`. Not with the `wind` scenario. Omitted means the scenario's wind.
+   */
+  wind?: { meanMps: SensorVector, gustMps: number, fromMs: number }
+}
+
+function captureDeclaredWind(input: MultirotorSimulationOptions['wind'], scenario: ControlScenario, seconds: number) {
+  if (input === undefined) return undefined
+  if (!input || typeof input !== 'object' || scenario === 'wind' || !Array.isArray(input.meanMps) || input.meanMps.length !== 3 || !input.meanMps.every(n => Number.isFinite(n)) || Math.hypot(...input.meanMps) > 20
+    || !Number.isFinite(input.gustMps) || input.gustMps < 0 || input.gustMps > 10 || !Number.isSafeInteger(input.fromMs) || input.fromMs < 600 || input.fromMs >= seconds * 1000) throw new RangeError('Invalid declared wind: mean up to 20 m/s, gusts up to 10 m/s, from 600 ms within the run, not with the wind scenario')
+  const meanMps = [...input.meanMps] as SensorVector, speed = Math.hypot(...meanMps)
+  const along = speed > 0 ? meanMps.map(n => n / speed) as SensorVector : [1, 0, 0] as SensorVector
+  return {
+    declared: { meanMps, gustMps: input.gustMps, fromMs: input.fromMs },
+    at(nowMs: number): SensorVector {
+      if (nowMs < input.fromMs) return [0, 0, 0]
+      const t = (nowMs - input.fromMs) / 1000, build = Math.min(1, t / 3)
+      const gust = input.gustMps * (0.6 * Math.sin(2 * Math.PI * t / 3.1) + 0.4 * Math.sin(2 * Math.PI * t / 1.3))
+      return meanMps.map((n, i) => build * (n + gust * along[i]!)) as SensorVector
+    },
+  }
 }
 
 function captureGnssOutage(input: { fromMs: number, toMs: number } | undefined, seconds: number) {
