@@ -131,14 +131,29 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Check HomeOS startup on a separate Pi 5 card
 
-The [HomeOS serial build](https://github.com/home-lang/home-os/blob/e70d8e0ba7eb42009d4791370937abd70252c37f/docs/RASPBERRY_PI_5.md#build-serial-media)
+The [HomeOS serial build](https://github.com/home-lang/home-os/blob/0dc9f13750264727542bdf1df3894440eddcc8ee/docs/RASPBERRY_PI_5.md#build-a-serial-disk-image)
 is a standalone Model B boot diagnostic. Keep the Linux farm card separate
 and leave the aircraft disconnected. Use the matching
-[host checker](https://github.com/home-lang/home-os/blob/e70d8e0ba7eb42009d4791370937abd70252c37f/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
+[host checker](https://github.com/home-lang/home-os/blob/0dc9f13750264727542bdf1df3894440eddcc8ee/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
 The five-line sequence reports kernel entry, receipt of a device tree
 address, debug RX configuration, counter frequency and counter progress.
 The kernel stops after this output. The host rejects a missing RX line,
 a second boot, a stalled counter or an incomplete final line.
+
+In that HomeOS checkout, use a fresh private build directory and run
+`./scripts/build.sh pi-image --target=rpi5 --profile=serial` with the
+linked toolchain. The 513 MiB disk image contains a single FAT32 partition.
+Writing it erases the selected drive. Use only a blank spare microSD.
+With Home 9724bc1 Debug, Zig 0.17.1 and the default timestamp, two builds
+produced the same SHA-256 for `home-os-rpi5-serial.img`:
+
+```text
+8e64fc08170f39687644d04de9a8a59c934efadab1f98cfe0f6b2b87b0b5bae0
+```
+
+All five files matched after independent extraction. The recovered kernel
+passed 13 emulated tests. Physical boot is pending. This image provides
+no farm application, aircraft telemetry or command path.
 
 When the checker exits with code 5, keep the full capture private. A
 missing device tree message means the kernel received a zero address.
