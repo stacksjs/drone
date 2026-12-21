@@ -101,7 +101,23 @@ const setupTime = state('0')
 const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense],
   moveMinutes(), driveTime(), setupTime(), processingTime()))
+const onePack = state(false)
+const delayedDrive = state(false)
+const visitCase = derived(() => seed.visit.cases.find(row =>
+  row.chargedPackLimit === (onePack() ? 1 : 2) && row.delay === (delayedDrive() ? 60 : 0))!)
+const visitMargin = derived(() => {
+  const seconds = Math.abs(visitCase().marginSeconds)
+  const minutes = Math.floor(seconds / 60)
+  return (minutes ? minutes + ' min ' : '') + (seconds % 60) + ' seconds ' + (visitCase().marginSeconds < 0 ? 'over' : 'spare')
+})
+function changeVisit(pack: boolean) {
+  player.set({ ...player(), playing: false })
+  if (pack) onePack.set(!onePack())
+  else delayedDrive.set(!delayedDrive())
+}
 function resetTrip() {
+  onePack.set(false)
+  delayedDrive.set(false)
   moveMinutes.set(0)
   fieldWindow.set('120')
   chargedPacks.set('2')
@@ -415,12 +431,19 @@ useInterval(() => {
           <p class="mt-3 font-semibold">Smaller plots with no recharging</p>
           <p :for="plot in seed.capacity.plots" class="mt-1">{{ plot.squareMetres }} m² · {{ plot.photos }} photos · {{ plot.packs }} packs · {{ Math.ceil(plot.seconds / 60) }} min</p>
           <p class="mt-3 font-semibold">Can the 0.1 ha visit fit in 90 minutes?</p>
-          <p class="mt-1">With disk storage at {{ seed.visit.headingDeg }}°, {{ seed.visit.photos }} photos need {{ seed.visit.packs }} packs. Allow ${{ (seed.visit.totalCents / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
-          <details class="mt-2">
-            <summary id="visit-delay" class="py-2 underline cursor-pointer">What if the drive home takes one extra minute?</summary>
-            <p id="visit-result">Travel, setup, packing and processing leave just {{ seed.visit.spare }} seconds spare after the survey. With the delay, no direction fits. This excludes the aircraft, charging equipment, electricity and wear.</p>
-          </details>
-          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. Verify coverage and crew time before buying.</p>
+          <p class="mt-1">Try the {{ seed.visit.headingDeg }}° route with {{ seed.visit.photos }} photos saved to disk. Start with two charged packs and a 20 minute drive home.</p>
+          <div class="flex flex-wrap gap-2 my-3 text-sm" role="group" aria-label="Change the small plot visit">
+            <button id="visit-pack" type="button" :aria-pressed="onePack()" @click="changeVisit(true)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Only one charged pack</button>
+            <button id="visit-delay" type="button" :aria-pressed="delayedDrive()" @click="changeVisit(false)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">Extra minute driving home</button>
+          </div>
+          <div id="visit-result" aria-live="polite" class="p-3 bg-emerald-950 rounded-lg">
+            <p class="font-semibold text-lime-200">{{ seed.visit.headingDeg }}° · {{ visitMargin() }}</p>
+            <p>{{ visitCase().eligible }} of 24 directions qualify for pricing.</p>
+            <p :if="visitCase().waitSeconds">Reusing the pack adds {{ visitCase().waitSeconds / 60 }} minutes for preparation and supervised charging.</p>
+            <p :if="visitCase().totalCents !== null">Allow ${{ ((visitCase().totalCents ?? 0) / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
+            <p :if="visitCase().totalCents === null">No price available within 90 minutes.</p>
+          </div>
+          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. Costs exclude the aircraft, charger, electricity and wear. No direction passes simulator checks.</p>
         </section>
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">

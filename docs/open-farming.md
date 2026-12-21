@@ -839,10 +839,25 @@ physical flight checks. These are examples, not maximum plot sizes.
 Do not multiply small plots to infer coverage on a larger farm.
 
 For a separate 0.1 ha [disk-backed visit](mapping.md#price-the-whole-visit),
-the partner demo compares all 24 directions twice. A one minute drive
-delay uses up the 29 second margin and leaves no qualifying plan. This
-example uses a fixed crew rate and stays separate from the adjustable
-10 ha price scenarios.
+open **Costs** and scroll to the small plot question. Ask a partner to
+predict whether losing one charged pack or an extra minute on the road
+matters more. Toggle each change separately and together. Each pauses
+playback. The time shown is for the 15° route. The count checks all 24
+directions against the coverage, time and [charged pack limit](mapping.md#check-the-charged-packs-available-at-departure).
+
+| Charged packs | Drive home | Margin on the 15° route | Directions eligible for pricing |
+| --- | --- | --- | --- |
+| 2 | 20 min | 29 s spare | 8 |
+| 2 | 21 min | 31 s over | 0 |
+| 1 | 20 min | 74 min 31 s over | 0 |
+| 1 | 21 min | 75 min 31 s over | 0 |
+
+The one-pack case includes 15 minutes of preparation and 60 minutes of
+supervised charging before the second flight. Switch both changes off to
+restore the modeled $677.59 across ten visits. Ask which conditions the
+farm could meet and how long a real recharge takes. None of these routes
+passes simulator checks. This example uses a fixed crew rate and stays
+separate from the adjustable 10 ha price scenarios.
 
 Before pricing a real service, verify the required image detail with the
 grower, plan the actual polygon with measured camera and power inputs,

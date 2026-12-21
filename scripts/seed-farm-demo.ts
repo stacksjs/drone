@@ -283,8 +283,33 @@ export async function seedFarmDemo() {
   const visit = JSON.parse(read('visit/survey-packs.json'))
   const { best } = await compareHeadings(createSurveyCampaign(field, disk), visit)
   assert(best?.visit && best.totalCents && best.windowSeconds && best.visits && best.packs)
-  const late = { ...visit, visit: { ...visit.visit, returnSeconds: visit.visit.returnSeconds + 60 } }
-  assert.equal((await compareHeadings(createSurveyCampaign(field, disk), late)).best, null)
+  const limited = JSON.parse(read('limited-visit/survey-packs.json'))
+  const visitRoute = createSurveyCampaign({ ...field, headingDeg: best.headingDeg }, disk)
+  const cases = []
+  for (const chargedPackLimit of [best.packs, limited.chargedPackLimit]) {
+    for (const delay of [0, 60]) {
+      const inputs = { ...limited, chargedPackLimit, visit: { ...limited.visit, returnSeconds: limited.visit.returnSeconds + delay } }
+      const comparison = await compareHeadings(createSurveyCampaign(field, disk), inputs)
+      assert.equal(comparison.options.length, 24)
+      assert.equal(comparison.simulatorCandidate, null)
+      const budget = budgetSurveyPacks(visitRoute, inputs)
+      const schedule = budget.alternatives.find(row => row.packs === chargedPackLimit)
+      assert(schedule?.visit && schedule.withinInventory)
+      if (chargedPackLimit === best.packs && delay === 0) {
+        assert.equal(comparison.best?.headingDeg, best.headingDeg)
+        assert.equal(budget.selected?.totalCents, best.totalCents)
+      }
+      else {
+        assert.equal(comparison.best, null)
+        assert.equal(budget.selected, null)
+      }
+      cases.push({
+        chargedPackLimit, delay, eligible: comparison.options.filter(row => row.eligible).length,
+        waitSeconds: schedule.waitSeconds, marginSeconds: budget.inputs.windowSeconds - schedule.visit.totalSeconds,
+        totalCents: budget.selected?.totalCents ?? null,
+      })
+    }
+  }
   const ledger = read('farming-costs.csv')
   const sharedLedger = read('farming-shared-costs.csv')
   const comparison = compareFarmCosts(ledger)
@@ -313,7 +338,7 @@ export async function seedFarmDemo() {
     ledger,
     visit: {
       headingDeg: best.headingDeg, visits: best.visits, packs: best.packs, photos: best.photos,
-      seconds: best.visit.totalSeconds, spare: best.windowSeconds - best.visit.totalSeconds, totalCents: best.totalCents,
+      cases,
     },
     capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json'), sharedLedger),
     sharedLedger,

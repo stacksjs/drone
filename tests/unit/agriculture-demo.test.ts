@@ -415,3 +415,12 @@ test('site comparison formats both valid bids and never awards a tie to the seco
   expect(price(dense, 4).comparison).toBe('16 sites cost less.')
   expect(price({ ...split, sites: dense.sites }, 0).comparison).toBe('Both layouts cost the same.')
 })
+
+test('visit replay separates a one minute delay from pack reuse and withholds infeasible prices', () => {
+  expect(seed.visit.cases).toEqual([
+    { chargedPackLimit: 2, delay: 0, eligible: 8, waitSeconds: 0, marginSeconds: 29, totalCents: 67759 },
+    { chargedPackLimit: 2, delay: 60, eligible: 0, waitSeconds: 0, marginSeconds: -31, totalCents: null },
+    { chargedPackLimit: 1, delay: 0, eligible: 0, waitSeconds: 4500, marginSeconds: -4471, totalCents: null },
+    { chargedPackLimit: 1, delay: 60, eligible: 0, waitSeconds: 4500, marginSeconds: -4531, totalCents: null },
+  ])
+})
