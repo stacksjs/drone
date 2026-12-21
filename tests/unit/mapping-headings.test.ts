@@ -190,3 +190,17 @@ test('the 120 degree field preview separates a pack just below the lane 12 cutof
   expect(exact.flightRows[1]).toContain('lane-13 to lane-20')
   expect(exact.simulatorBlockers).toContain('mission-validation')
 })
+
+test('a single charged pack blocks the field visit until two are available', async () => {
+  const files = await Promise.all(['field-camera.json', 'field-plot.geojson', 'survey-series.json'].map(async name =>
+    new File([await Bun.file('examples/' + name).text()], name)))
+  const input = await Bun.file('examples/limited-visit/survey-packs.json').json()
+  const plan = (chargedPackLimit: number) => planFieldFiles([...files, new File([JSON.stringify({ ...input, chargedPackLimit })], 'survey-packs.json')])
+  const limited = await plan(1)
+  const comparison = await limited.compare()
+  expect(comparison.best).toBeNull()
+  expect(comparison.simulatorCandidate).toBeNull()
+  expect(comparison.options.every(row => !row.eligible && row.totalCents === null)).toBe(true)
+  expect(limited.preview(15)).toMatchObject({ chargedPackLimit: 1, minimumPacksInWindow: 2, visitTime: 'Short by 1 pack within the visit window' })
+  expect((await (await plan(2)).compare()).best).toMatchObject({ headingDeg: 15, packs: 2, totalCents: 67759 })
+}, 30000)

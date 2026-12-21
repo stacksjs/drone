@@ -392,8 +392,33 @@ landing through readiness when recharging for reuse. This includes
 preparation and queue time. Labour rounds up separately for crew and
 supervisor across all visits. A visit starts with fully charged packs.
 
+### Check the charged packs available at departure
+
+Use [the one-pack visit](../examples/limited-visit/survey-packs.json) in
+place of the visit budget above. In the field planner select it with the
+same polygon, camera and disk profile. Compare all 24 directions.
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-plot.geojson --config examples/field-camera.json --series examples/survey-series.json --packs examples/limited-visit/survey-packs.json
+```
+
+Eight directions would fit the time window with two charged packs.
+One pack and the declared charging bay leave no eligible direction.
+The planner exits 2 and withholds the best heading and price. In a copy
+set `chargedPackLimit` to 2 to recover the 15° forecast. The simulator
+still rejects every direction.
+
+`survey-packs-v3` adds a required nonnegative whole-number limit to v2.
+Count charged packs available to this aircraft at departure, excluding
+packs assigned elsewhere. Each visit starts with the same inventory.
+`minimumPacksInWindow` is the time requirement before applying the limit.
+A null minimum means even one pack per flight misses the deadline.
+Compare `meetsWindow` and `withinInventory` for each option. Recharging
+allows reuse during a visit. Costs include the modeled purchase of the
+packs used once across all visits, even if already owned.
+
 The original `survey-packs-v1` window only covers the survey, waits and
-swaps. Neither profile includes the aircraft, charger, electricity, wear,
+swaps. No profile includes the aircraft, charger, electricity, wear,
 maintenance, downtime or recharging between visits. Check those costs
 and compare accepted work before deciding whether ownership pays.
 

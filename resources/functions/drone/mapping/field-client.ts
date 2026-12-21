@@ -23,6 +23,11 @@ export async function planFieldFiles(files: File[]) {
   }
 }
 
+function inventoryShortfall(row: ReturnType<typeof headingSummary>) {
+  return row.chargedPackLimit !== undefined && row.minimumPacksInWindow != null && row.minimumPacksInWindow > row.chargedPackLimit
+    ? row.minimumPacksInWindow - row.chargedPackLimit : 0
+}
+
 function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unknown) {
   const { boundary, holes, ...settings } = plan.config
   const north = boundary.map(p => p[0]), east = boundary.map(p => p[1])
@@ -35,7 +40,9 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
   const dots = (points: number[][]) => points.map(p => 'M' + point(p) + ' h0').join(' ')
   const gaps = surveyFieldGaps(plan)
   const { totalCents, packs: count, visits } = summary
-  const cost = totalCents === null ? 'No pack schedule meets the time window.'
+  const shortage = inventoryShortfall(summary)
+  const cost = shortage ? 'The visit needs at least ' + summary.minimumPacksInWindow + (summary.minimumPacksInWindow === 1 ? ' charged pack.' : ' charged packs.') + ' Available at departure · ' + summary.chargedPackLimit
+    : totalCents === null ? 'No pack schedule meets the time window.'
     : count + (count === 1 ? ' pack' : ' packs') + ' · $' + (totalCents / 100).toFixed(2)
       + (summary.visit ? ' for packs, travel, crew and supervision across ' : ' for packs and crew across ') + visits + (visits === 1 ? ' visit' : ' visits')
   return {
@@ -48,7 +55,8 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
       return 'Flight ' + (index + 1) + ' · ' + lanes + ' · ' + estimatedPhotos
         + (estimatedPhotos === 1 ? ' photo' : ' photos') + ' · ' + remaining
     }),
-    visitTime: summary.visit
+    visitTime: shortage ? 'Short by ' + shortage + (shortage === 1 ? ' pack' : ' packs') + ' within the visit window'
+      : summary.visit
       ? summary.visit.onSiteSeconds + ' s on site · ' + summary.visit.totalSeconds + ' s including travel and processing · '
         + (summary.windowSeconds! - summary.visit.totalSeconds) + ' s spare'
       : summary.fastestSeconds ? 'Fastest visit exceeds the window by ' + (summary.fastestSeconds - summary.windowSeconds!) + ' s' : '',
@@ -73,7 +81,7 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
   })
   const priced = source.priced
   const choices = options.map(row => {
-    const cost = !priced ? '' : row.totalCents === null ? ' · Outside window' : ' · $' + (row.totalCents / 100).toFixed(2)
+    const cost = !priced ? '' : inventoryShortfall(row) ? ' · Insufficient packs' : row.totalCents === null ? ' · Outside window' : ' · $' + (row.totalCents / 100).toFixed(2)
     const caption = row.headingDeg === source.requested ? ' · Original' : ''
     const status = row === best ? ' · Best' : row.eligible ? '' : ' · Unranked'
     return {

@@ -219,3 +219,22 @@ test('nominal optics cannot authorize the 10 ha forecast or erase simulator bloc
   expect(north[2]).toMatchObject({ eligible: true, photos: 114, flights: 3 })
   expect(north[3]).toMatchObject({ eligible: true, photos: 114, flights: 1, simulatorBlockersByFlight: [expect.arrayContaining(['camera'])] })
 }, 30000)
+
+test('inventory limits exclude cheaper schedules but keep the time and pack requirements distinct', async () => {
+  const campaign = createSurveyCampaign(await Bun.file('examples/survey-74wh.json').json())
+  const base = await Bun.file('examples/limited-visit/survey-packs.json').json()
+  const input = { ...base, windowSeconds: 14000, visits: 1, visit: { ...base.visit, supervisorCentsPerHour: 6000 } }
+  const report = (chargedPackLimit: number) => budgetSurveyPacks(campaign, { ...input, chargedPackLimit })
+  expect(report(8).selected?.packs).toBe(8)
+  const limited = report(6)
+  expect(limited.selected).toMatchObject({ packs: 6, recharges: 2, withinInventory: true, meetsWindow: true })
+  expect(limited.alternatives[7]).toMatchObject({ packs: 8, withinInventory: false, meetsWindow: true })
+  expect(limited.selected!.totalCents).toBeGreaterThan(limited.alternatives[7]!.totalCents)
+  expect(report(5)).toMatchObject({ selected: null, minimumPacksInWindow: 6 })
+  expect(report(0).selected).toBeNull()
+  expect(budgetSurveyPacks(campaign, { ...input, supervisedRecharge: null })).toMatchObject({ selected: null, minimumPacksInWindow: 8 })
+  expect(budgetSurveyPacks(campaign, { ...input, windowSeconds: 1 })).toMatchObject({ selected: null, minimumPacksInWindow: null })
+  for (const chargedPackLimit of [undefined, null, -1, 1.5, '1', Number.MAX_SAFE_INTEGER + 1])
+    expect(() => budgetSurveyPacks(campaign, { ...input, chargedPackLimit })).toThrow()
+  expect(() => budgetSurveyPacks(campaign, { ...input, profile: 'survey-packs-v2' })).toThrow()
+})

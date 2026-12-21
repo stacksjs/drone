@@ -14,8 +14,12 @@ function visitInputs(input: unknown) {
 }
 
 export function surveyPackInputs(availableWh: number, input: unknown) {
-  const extended = !!input && typeof input === 'object' && 'profile' in input && input.profile === 'survey-packs-v2'
-  const raw = record(input, 'profile packWh windowSeconds swapSeconds supervisedRecharge packCents crewCentsPerHour visits' + (extended ? ' visit' : ''))
+  const profile = input && typeof input === 'object' && 'profile' in input ? input.profile : null
+  const limited = profile === 'survey-packs-v3'
+  const extended = limited || profile === 'survey-packs-v2'
+  const raw = record(input, 'profile packWh windowSeconds swapSeconds supervisedRecharge packCents crewCentsPerHour visits' + (extended ? ' visit' : '')
+    + (limited ? ' chargedPackLimit' : ''))
+  const chargedPackLimit = limited ? int(raw.chargedPackLimit, 0, Number.MAX_SAFE_INTEGER) : null
   const visit = extended ? visitInputs(raw.visit) : null
   if ((!extended && raw.profile !== 'survey-packs-v1') || raw.packWh !== availableWh)
     throw new TypeError('Pack profile or declared energy does not match the campaign')
@@ -25,12 +29,12 @@ export function surveyPackInputs(availableWh: number, input: unknown) {
   const bay = raw.supervisedRecharge === null ? null : record(raw.supervisedRecharge, 'preparationSeconds chargerSeconds')
   const preparationSeconds = bay ? int(bay.preparationSeconds, 1, 86400) : 0
   const chargerSeconds = bay ? int(bay.chargerSeconds, 1, 86400) : 0
-  return { raw, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
+  return { raw, chargedPackLimit, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
 }
 
 /** One aircraft and optionally one independently supervised charging bay. No charger control. */
 export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
-  const { raw, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
+  const { raw, chargedPackLimit, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
     = surveyPackInputs(campaign.config.power.availableWh, input)
   const count = campaign.flights.length
   function schedule(packs: number) {
@@ -60,6 +64,7 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
     const travelCents = visit ? visit.roundTripCents * visits : 0
     const supervisionCents = visit ? Math.ceil(visit.supervisorCentsPerHour * supervisionSeconds * visits / 3600) : 0
     return { packs, recharges: count - packs, waitSeconds: waiting, elapsedSeconds: landed, meetsWindow: totalSeconds <= windowSeconds,
+      ...(chargedPackLimit !== null && { withinInventory: packs <= chargedPackLimit }),
       ...(visit && { visit: { onSiteSeconds, totalSeconds, supervisionSeconds, supervisionCents, travelCents } }),
       inventoryCents, crewCents, totalCents: inventoryCents + crewCents + travelCents + supervisionCents, timeline }
   }
@@ -69,14 +74,15 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
     const result = schedule(packs)
     const { timeline: _timeline, ...summary } = result
     alternatives.push(summary)
-    if (result.meetsWindow && (!selected || result.totalCents < selected.totalCents)) selected = result
+    if (result.meetsWindow && result.withinInventory !== false && (!selected || result.totalCents < selected.totalCents)) selected = result
   }
   return {
     profile: raw.profile, evidence: 'planned-only', physicalFlightEnabled: false,
-    inputs: { packWh: raw.packWh, windowSeconds, swapSeconds, supervisedRecharge: bay ? { preparationSeconds, chargerSeconds } : null,
+    inputs: { ...(chargedPackLimit !== null && { chargedPackLimit }), packWh: raw.packWh, windowSeconds, swapSeconds, supervisedRecharge: bay ? { preparationSeconds, chargerSeconds } : null,
       packCents, crewCentsPerHour, visits, ...(visit && { visit }) },
     minimumPacksInWindow: alternatives.find(a => a.meetsWindow)?.packs ?? null, alternatives, selected,
     assumptions: [
+      ...(chargedPackLimit !== null ? ['Selection is limited to charged packs available at departure. The minimum for the window ignores this limit. Pack costs still count the inventory used once.'] : []),
       'Each visit starts with all packs full. A fresh pack is fitted after it becomes available. Each flight duration rounds up to whole seconds.',
       'Recharge requires independent supervision. Preparation can overlap other work. One bay serves packs in landing order.',
       visit
