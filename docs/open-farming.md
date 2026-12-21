@@ -1041,6 +1041,29 @@ already counted for each swap. The comparison assumes 15 or 29 moves,
 with no return walk after the last site. Driving time, initial setup,
 processing and joining maps still need separate estimates.
 
+**Include the rest of the visit.** Under **Other paid minutes per visit**,
+try 40 minutes for the round trip, 15 for setup and packing and 45 for
+processing and joining maps. Enter crew minutes, including the return walk
+once. For two paid people working 15 minutes each, enter 30 minutes.
+The example keeps a separate $15 travel expense per attempt and a $24
+hourly rate. Count travel labour once even if the operator also drives.
+
+With three minutes per move, the 16-site layout now needs 632 crew minutes
+per visit and the 30-site layout needs 645. Five full attempts add $200
+per season to either layout. The first season costs $4,644.39 and
+$4,550.39 respectively. The four-season averages are $2,295.10 and
+$2,291.10 versus the same $832 example service. The default zeroes
+reproduce the table above. These examples exclude charging labour and
+access delays. Neither layout has passed the simulator checks.
+
+Select **Save both layouts and service forecast CSV** and run
+`./buddy farming:costs forecast-x500-3-40-15-45.csv` from the repository
+with the path to the downloaded file. The filename records minutes per
+move, drive, setup and processing in that order. The CSV records total
+crew minutes per attempt. The rejected map and its replacement both count.
+The service covers the same requested area. Confirm equivalent resolution,
+quality, lead time and repeat terms before comparing real quotes.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain

@@ -1,0 +1,43 @@
+import { calculateFarmCosts } from './cost-ledger'
+
+// The shared X500 seed includes two packs. Every additional pack is bought
+// once and replenished between visits. A failed map consumes a full visit.
+export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[]) {
+  return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
+    const fields = line.split(',')
+    const [key, option] = fields
+    if (key === 'shared-x500') {
+      if (option !== '1' || fields[2] !== '133239') throw new Error('Unexpected shared X500 bid')
+      return plans.map(({ name, packs }) => {
+        if (!Number.isSafeInteger(packs) || packs < 2) throw new RangeError('Expected at least two packs')
+        return [name, option, Number(fields[2]) + (packs - 2) * 6000, ...fields.slice(3)].join(',')
+      })
+    }
+    if (option === 'shared-x500') {
+      return plans.map(({ name, minutes }) =>
+        [key!.replace('shared-x500', name), name, fields[2], fields[3], minutes, ...fields.slice(5)].join(','))
+    }
+    // Keep the service and workload. Other aircraft have no corresponding schedule.
+    return fields.length === 2 || ['farm-costs-v1', 'option', 'attempt', 'service'].includes(key!) || option === 'service' ? [line] : []
+  }).join('\n') + '\n'
+}
+
+export function priceSiteVisits(shared: string, layouts: { sites: number, packs: number, minutes: number }[],
+  move: number, travel: string, setup: string, processing: string) {
+  const inputs = [travel, setup, processing]
+  if (!inputs.every(value => /^(0|[1-9][0-9]{0,3})$/.test(value) && Number(value) <= 1440)) return null
+  const extra = inputs.reduce((sum, value) => sum + Number(value), 0)
+  const plans = layouts.map(({ sites, packs, minutes }) => ({
+    name: 'sites-' + sites, packs, minutes: minutes + (sites - 1) * move + extra,
+  }))
+  const ledger = siteLedger(shared, plans)
+  const report = calculateFarmCosts(ledger)
+  const prices = plans.map(plan => report.results.find(row => row.name === plan.name)!)
+  if (report.status !== 'complete' || prices.some((row, i) => row.attempts !== 5 || row.crewMinutes !== 5 * plans[i]!.minutes))
+    throw new Error('Expected five complete X500 visits per layout')
+  return {
+    prices, ledger, plans,
+    filename: ['forecast-x500', move, ...inputs].join('-') + '.csv',
+    csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
+  }
+}

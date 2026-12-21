@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { processApplication } from '../resources/functions/drone/application/coverage'
 import { simulateAerialApplication } from '../resources/functions/drone/application/runtime'
+import { siteLedger } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { compareFarmCosts } from '../resources/functions/drone/agriculture/costs'
 import { planFarmingObservation } from '../resources/functions/drone/agriculture/farming-plan'
 import { compareFence } from '../resources/functions/drone/agriculture/fence'
@@ -78,12 +79,7 @@ function splitCosts(shared: string, split: Pick<ReturnType<typeof farmSiteExampl
   assert(baseline.requested === 400000 && baseline.workItems === 4 && split.packs >= 2)
   const extraPacks = split.packs - 2
   const extraCents = extraPacks * 6000
-  const revised = shared.split('\n').map(line => {
-    const fields = line.split(',')
-    if (fields[0] === 'shared-x500') fields[2] = String(original.eachCents + extraCents)
-    if (fields[1] === 'shared-x500') fields[4] = String(split.minutes)
-    return fields.join(',')
-  }).join('\n')
+  const revised = siteLedger(shared, [{ name: 'shared-x500', ...split }])
   const report = compareFarmCosts(revised)
   const result = report.results.find(row => row.name === 'shared-x500')
   assert(result && report.status === 'complete' && result.crewMinutes === original.attempts * split.minutes)

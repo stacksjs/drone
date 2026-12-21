@@ -1,3 +1,4 @@
+import { priceSiteVisits } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
@@ -324,4 +325,26 @@ test('Colorado replay preserves the profile scale and withholds every contributi
   ])
   expect(depthReplay[1]!.tiles.every(t => t.fill === '#aec0bf')).toBe(true)
   expect(JSON.stringify(depthReplay[1])).not.toContain('24.9')
+})
+
+test('site forecasts include return labour on five attempts and retain only comparable bids', () => {
+  const price = (move: number, drive: string, setup: string, process: string) =>
+    priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense], move, drive, setup, process)
+  for (const row of seed.capacity.transfers) {
+    const original = price(row.delay, '0', '0', '0')!
+    expect(original.prices.map(p => p.seasonalCents)).toEqual([row.standard.cents, row.dense.cents])
+    const changed = price(row.delay, '40', '15', '45')!
+    expect(decodeURIComponent(changed.csv.split(',')[1]!)).toBe(changed.ledger)
+    const result = compareFarmCosts(changed.ledger)
+    expect(result.results.map(p => p.name)).toEqual(['sites-16', 'sites-30', 'service'])
+    expect(result.results[2]!.seasonalCents).toBe(83200)
+    for (const [i, plan] of [row.standard, row.dense].entries()) {
+      expect(result.results[i]).toMatchObject({
+        seasonalCents: plan.cents + 20000, crewMinutes: 5 * (plan.minutes + 100),
+        attempts: 5, travelCents: 7500, rejected: 1, purchaseCents: original.prices[i]!.purchaseCents,
+      })
+    }
+  }
+  for (const bad of ['-1', '1441', '1.5', '1e2', '03', '', ' ']) expect(price(0, '0', bad, '0')).toBeNull()
+  expect(price(0, '1440', '1440', '1440')!.plans[0]!.minutes).toBe(487 + 4320)
 })
