@@ -19,7 +19,7 @@ type Registration = { mapErrorM: number } | { maxOffsetM: number }
 
 // Use the decimal values that survive JSON round trips. Subtracting metre
 // coordinates first can put an exact touch on either side of a cell edge.
-function commonScale<T extends (string | number)[]>(...values: T) {
+function commonScale<T extends Array<string | number>>(...values: T) {
   const parts = values.map(value => {
     const [digits, power = '0'] = value.toString().split('e')
     const [whole, fraction = ''] = digits!.split('.')
