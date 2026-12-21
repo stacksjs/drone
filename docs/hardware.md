@@ -1011,6 +1011,37 @@ result. Check delivered quotes and rerun the ledger with actual operating
 costs. A listing cannot resolve the [sensor](#confirm-both-pixhawk-6c-motion-sensors)
 or [power](#verify-the-x500-power-path) questions.
 
+The December 21 refresh uses listed prices only. No applicable Black Friday
+offer was verified. Holybro's [volume discount table for Pixhawk 4, 5X and X650](https://holybro.com/pages/volume-discount-exclusions)
+starts at ten units for the named products. It does not establish a discount
+for these 6C builds. Request written prices by SKU before budgeting a fleet.
+
+#### What does the same aircraft cost on the demo routes?
+
+Use `surveyForecast` for the [10 ha layout exercise](open-farming.md#check-the-mapping-workload).
+The $37.65 margin above assumes much shorter visits. The route comparison
+uses the least expensive available X500 propulsion kit with matched aluminum
+electronics in each band. A missing component leaves that band's layouts
+empty. The offline demo retains its $1,332.39 boxed build for reproducibility.
+
+On December 21, 2026 the split build cost $1,434.35 with two packs in either
+band. Each additional pack costs an assumed $60 once. The example allows
+545 field minutes and 32 charged packs per visit, three minutes per move
+and 100 other paid minutes (40 travel, 15 setup, 45 processing). Four farms
+and one rejected map require five full visits each season.
+
+| Layout | Packs | Crew minutes per visit | Purchase | First season | Four-season average | Above $832 service per season |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 sites | 32 | 632 | $3,234.35 | $4,746.35 | $2,320.59 | $1,488.59 |
+| 30 sites | 30 | 645 | $3,114.35 | $4,652.35 | $2,316.59 | $1,484.59 |
+
+For the 30-site example, the $1,538 seasonal operating cost alone exceeds
+the service by $706. Even a free aircraft and packs would leave that gap.
+Obtain a comparable local quote before purchasing. These are synthetic
+forecasts. Neither layout passed simulation. Charging labour, delivery and
+field performance are unverified. Do not transfer these X500 schedules to
+another airframe without a separate energy and coverage check.
+
 ### Compare the S500 and X500 with the same electronics
 
 On December 21, 2026 UTC the [S500 30062](https://holybro.com/products/s500-v2-kit?variant=42675892191421)

@@ -1,4 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
+import { priceSiteVisits } from './demo-site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.
@@ -110,4 +111,31 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
     firstSeasonMaxEachCents: cashCeiling, seasonalMaxEachCents: ceiling,
     reference: 'split-aluminum vs service', evidence: 'forecast', deliveredCostVerified: false, hardwareVerified: false,
     listings: [...listings.values()], options: bands.flatMap(row => row.options), airframeComparisons: bands.map(row => row.comparison) }
+}
+
+// Keep the demo's visit constraints and rejected attempt when refreshing the aircraft price.
+export function priceListedSurveys(report: ReturnType<typeof compareFarmListings>, shared: string,
+  layouts: Parameters<typeof priceSiteVisits>[1]) {
+  const baseline = calculateFarmCosts(shared)
+  const service = baseline.results.find(row => row.name === 'service')
+  if (baseline.currency !== 'USD' || baseline.evidence !== 'forecast' || baseline.task !== 'mapping'
+    || baseline.workItems !== 4 || baseline.requested !== 400000 || !service || service.aircraft !== 0)
+    throw new TypeError('Expected the shared mapping forecast')
+  const inputs = { moveMinutes: 3, travelMinutes: '40', setupMinutes: '15', processingMinutes: '45',
+    fieldMinutes: '545', chargedPacks: '32' }
+  const bands = report.airframeComparisons.map(({ band, x500 }) => {
+    const bid = report.options.find(row => row.band === band && row.name === x500)
+    if (!bid?.estimate) return { band, source: null, layouts: [] }
+    const twoPackCents = bid.estimate.repeatCents
+    const visit = priceSiteVisits(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
+      inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents)
+    return { band, source: x500, twoPackCents, layouts: visit?.prices.map(row => ({
+      sites: row.sites, packs: row.packs,
+      crewMinutesPerVisit: row.minutes, attempts: row.attempts, seasons: row.seasons,
+      purchaseCents: row.eachCents, firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
+      seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
+    })) ?? [] }
+  })
+  return { inputs, bands, serviceSeasonalCents: service.seasonalCents, evidence: 'forecast',
+    simulationPassed: false, physicalPerformanceVerified: false, growerAcceptanceVerified: false }
 }

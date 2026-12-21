@@ -2,7 +2,8 @@ import { calculateFarmCosts } from './cost-ledger'
 
 // The shared X500 seed includes two packs. Every additional pack is bought
 // once and replenished between visits. A failed map consumes a full visit.
-export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[]) {
+export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number }[], twoPackCents = 133239) {
+  if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0) throw new RangeError('Invalid two-pack price')
   return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
     const fields = line.split(',')
     const [key, option] = fields
@@ -10,7 +11,7 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
       if (option !== '1' || fields[2] !== '133239') throw new Error('Unexpected shared X500 bid')
       return plans.map(({ name, packs }) => {
         if (!Number.isSafeInteger(packs) || packs < 2) throw new RangeError('Expected at least two packs')
-        return [name, option, Number(fields[2]) + (packs - 2) * 6000, ...fields.slice(3)].join(',')
+        return [name, option, twoPackCents + (packs - 2) * 6000, ...fields.slice(3)].join(',')
       })
     }
     if (option === 'shared-x500') {
@@ -44,7 +45,7 @@ export function siteShortfalls(layouts: [SiteLayout, SiteLayout], move: number, 
 }
 
 export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
-  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string) {
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents?: number) {
   const gaps = siteShortfalls(layouts, move, windowMinutes, charged)
   if (!gaps) return null
   const inputs = [travel, setup, processing]
@@ -55,13 +56,13 @@ export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout
     name: 'sites-' + gap.sites, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
   }))
   if (!plans.length) return null
-  const ledger = siteLedger(shared, plans)
+  const ledger = siteLedger(shared, plans, twoPackCents)
   const report = calculateFarmCosts(ledger)
   const prices = plans.map((plan) => {
     const row = report.results.find(item => item.name === plan.name)
     if (!row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
       throw new Error('Expected five complete X500 visits per layout')
-    return { ...row, sites: plan.sites, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
+    return { ...row, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
   })
   const [first, second] = prices
   if (!first) throw new Error('Expected a priced layout')

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { compareFarmListings, farmListing, farmParts } from '../../resources/functions/drone/agriculture/farm-sourcing'
+import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
+import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../../resources/functions/drone/agriculture/farm-sourcing'
 
 const ledger = readFileSync('examples/farming-x500-costs.csv', 'utf8')
 const arf = { id: 41459695583315, sku: '06AF03', barcode: '30125', title: 'Almost-Ready-to-Fly (ARF) Kit', price: 37999, available: true }
@@ -88,4 +89,22 @@ test('compare only available ARFs, retaining cent precision at the extra crew ti
   expect(compare()).toMatchObject({ s500SavingsCents: -1, extraWholeMinutesPerAttempt: null })
   inputs.get('s500Arf')!.available = false
   expect(compare().s500SavingsCents).toBeNull()
+})
+
+test('reprice the 10 ha schedules with listed two-pack hardware, one inventory and five full visits', () => {
+  const inputs = offers()
+  const { split, dense } = seed.capacity
+  const compare = (shared = seed.sharedLedger) => priceListedSurveys(compareFarmListings(inputs, ledger), shared, [split, dense])
+  inputs.get('radio915')!.available = false
+  const report = compare()
+  expect(report).toMatchObject({ serviceSeasonalCents: 83200, simulationPassed: false, physicalPerformanceVerified: false })
+  expect(report.bands[0]).toMatchObject({ band: 433, source: 'split-aluminum', twoPackCents: 143435 })
+  expect(report.bands[0]!.layouts).toMatchObject([
+    { sites: 16, packs: 32, crewMinutesPerVisit: 632, attempts: 5, purchaseCents: 323435, firstSeasonCents: 474635, seasonalPremiumCents: 148859 },
+    { sites: 30, packs: 30, crewMinutesPerVisit: 645, attempts: 5, purchaseCents: 311435, firstSeasonCents: 465235, seasonalPremiumCents: 148459 },
+  ])
+  expect(report.bands[1]).toEqual({ band: 915, source: null, layouts: [] })
+  inputs.get('directArf')!.available = true
+  expect(compare().bands[0]!.layouts[1]!.firstSeasonCents).toBe(465235 - 5099)
+  expect(() => compare(seed.sharedLedger.replace('USD', 'EUR'))).toThrow()
 })

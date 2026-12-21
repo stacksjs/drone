@@ -1,4 +1,5 @@
-import { compareFarmListings, farmListing, farmParts } from '../resources/functions/drone/agriculture/farm-sourcing'
+import seed from '../resources/functions/drone/agriculture/demo-seed.json'
+import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../resources/functions/drone/agriculture/farm-sourcing'
 
 async function read(url: string) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15000), credentials: 'omit' })
@@ -21,4 +22,6 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
   return [key, farmListing(key, currencies.get(host), products.get(url))]
 }))
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
-console.log(JSON.stringify({ checkedAt, ...compareFarmListings(listings, ledger) }, null, 2))
+const report = compareFarmListings(listings, ledger)
+const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense])
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast }, null, 2))
