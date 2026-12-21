@@ -93,6 +93,13 @@ try {
   assert.equal(pilot.physicalFlightEnabled, false)
   assert.deepEqual(pilot.concerns, ['manual-source-is-not-rc-only'])
   assert.deepEqual(runExpecting(2, true, 'telemetry:inspect-px4', pilotFile), pilot)
+  const imuFile = resolve('tests/fixtures/px4-imu.csv')
+  const imu = run(false, 'telemetry:inspect-imu', imuFile)
+  assert.equal(imu.sha256, hash(imuFile))
+  assert.equal(imu.matchingRows, 3)
+  assert.equal(imu.boardVerified, false)
+  assert.equal(imu.physicalFlightEnabled, false)
+  assert.deepEqual(run(true, 'telemetry:inspect-imu', imuFile), imu)
   function rollingSurvey(standalone: boolean) {
     const output = join(root, standalone ? 'rolling-compiled' : 'rolling-source')
     const result = run(standalone, 'mapping:simulate', '--readout-us', '12000', '--output', output)

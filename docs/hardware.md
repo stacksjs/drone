@@ -560,6 +560,58 @@ probe symbols for Invensensev3, LSM6DSV, BMI055 and BMI088.
 | arducopter.elf | `ca54a1887e6729581e888d6b2cc7ff3786d3ab933f7a18ccc5ccdfe1b1b0f1a4` |
 | Decoded APJ image | `79032d8075f071703e4abde7d678fdb182a778a9ee6de46740e96f2c50b3e428` |
 
+### Review a supplier's PX4 motion sensor export
+
+Use an existing disarmed bench recording for the proposed lot. Request only
+the `sensors_status_imu` CSV in the [supplier checklist](x500-supplier-request.md).
+The log owner can extract this one topic locally with
+[pyulog](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/pyulog/ulog2csv.py).
+Keep recordings and supplier files outside the checkout. No controller
+connection is used.
+
+```sh
+ulog2csv -m sensors_status_imu /private/bench.ulg
+./buddy telemetry:inspect-imu /private/bench_sensors_status_imu_0.csv
+# A standalone build that includes this command also accepts the same file.
+./drone telemetry:inspect-imu /private/bench_sensors_status_imu_0.csv
+```
+
+This compares a narrow PX4 v1.18.0 FMUv6C profile. The
+[board SPI table](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/src/spi.cpp#L62-L66)
+places both parts on SPI1. The [driver types](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/drv_sensor.h),
+[device layout](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/lib/drivers/device/Device.hpp#L146-L172)
+and [SPI addressing](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/lib/drivers/device/nuttx/SPI.cpp#L62-L67)
+give ICM42688P ID 2490378 for both channels, BMI088 accelerometer 6946826
+and gyroscope 6684682. These IDs describe drivers and buses. They are
+shared across boards and cannot identify a unit.
+
+- Exit 0 means every recorded row matches. Each expected ID occurs once
+  per channel, paired by slot with positive priority and a healthy flag.
+  Primary IDs must be present. Slot assignments and primary IDs must stay
+  stable throughout the export.
+- Exit 2 requests review. Inspect each concern's first data row (one-based)
+  and affected row count. Compare `uniqueRows` and `healthyRows` for each
+  channel. A later recovery cannot erase a missing or unhealthy sample.
+  A different device or a primary change warrants checking the build and
+  recording with the supplier. A mismatch alone cannot diagnose a defect.
+- Exit 1 means the export could not be checked. Use a complete, unedited
+  comma-delimited topic export with its original header, up to 1 MiB and
+  10,000 records, with strictly increasing microsecond timestamps.
+
+The [PX4 voter](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/sensors/voted_sensors_update.cpp#L436-L463)
+publishes enabled channels. Its flags cover the recorded instants only.
+Check `spanUs` and `maxGapUs` separately. One row has no measurable gap.
+No minimum duration, continuity or calibration quality is established.
+The file digest ties a review to the bytes received. The file cannot prove
+its origin, board revision, firmware, disarmed state or flight readiness.
+Keep the purchase on hold until the lot and power questions are resolved.
+
+Try `./buddy telemetry:inspect-imu tests/fixtures/px4-imu.csv` for a
+synthetic three-row match. As a negative control, pyulog 1.4.0 extracted
+157 rows from the [public PX4 events example](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/test/sample_px4_events.ulg).
+It reports one simulated device with healthy flags. Buddy and the compiled
+Mac CLI both returned exit 2 with zero matching rows.
+
 ## Check the propeller revision
 
 The [ARF](https://holybro.com/products/x500-v2-kits) and

@@ -18,6 +18,10 @@ This is a request for information only.
   BMI088. Include the board revision, firmware target and version, and
   any available disarmed diagnostic showing both IMUs healthy. Omit
   serial numbers, coordinates and personal data.
+  For PX4, if an existing disarmed bench log is available, could you
+  provide just the unedited `sensors_status_imu` CSV from `ulog2csv`?
+  Please confirm it represents the proposed revision and identify the
+  firmware build separately. Please keep the original log private.
 - Confirm the M10 GPS part number, connector, safety switch and buzzer.
   Identify the telemetry pair and any separate receiver included.
 - List motor, ESC, propeller, power module and distribution board part

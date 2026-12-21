@@ -15,6 +15,7 @@
     "./unit/driver-tcp.test.ts",
     "./unit/udp.test.ts",
     "./unit/px4.test.ts",
+    "./unit/px4-imu.test.ts",
     "./unit/serial-telemetry.test.ts",
     "./unit/serial-timing.test.ts",
     "./unit/agriculture-pi-health.test.ts",
