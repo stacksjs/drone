@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { command } from '@stacksjs/testing'
+import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
@@ -158,3 +159,28 @@ test('interrupted mapping leaves gaps and exclusions transparent and preserves t
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test('saved field preview runs the best simulator candidate without changing the original ranking', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'simulation-preview-'))
+  try {
+    const files = await Promise.all(['field-simulation.json', 'field-simulation.geojson'].map(async name =>
+      new File([await Bun.file('examples/' + name).text()], name)))
+    const source = await planFieldFiles(files)
+    const { best, simulatorCandidate } = await source.compare()
+    expect(best).toMatchObject({ headingDeg: 0, flights: 1, simulatorBlockers: ['mission-duration', 'mission-validation'] })
+    expect(simulatorCandidate).toMatchObject({ headingDeg: 165, flights: 2, simulatorBlockers: [], eligible: true })
+    const config = join(root, 'survey-settings.json')
+    await writeFile(config, source.preview(simulatorCandidate!.headingDeg).settings)
+    expect(source.original?.headingDeg).toBe(0)
+    const args = ['mapping:simulate', '--field', 'examples/field-simulation.geojson', '--config', config]
+    const result = await command([...args, '--sorties', '--seconds', '120']).withTimeout(60000)
+    expect(result.exitCode).toBe(0)
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      flightsCompleted: true, plannedFlights: 2, physicalFlightEnabled: false, physicalAccuracyVerified: false,
+      map: { multiple: 4096, missing: 0 },
+    })
+    expect((await command(args).withTimeout(60000)).exitCode).toBe(1)
+    expect((await command([...args.slice(0, 3), '--sorties', '--config', 'examples/survey-two-packs.json']).withTimeout(60000)).exitCode).toBe(1)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+}, 120000)

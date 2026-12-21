@@ -65,6 +65,7 @@ async function rankDirections(config: SurveyConfig, original: Campaign | null, s
   const options: Option[] = []
   const rejected: { headingDeg: number, reason: string }[] = []
   let best: Option | null = null
+  let simulatorCandidate: Option | null = null
   for (let i = 0; i < 24; i++) {
     if (i && progress) await progress(i)
     const angle = config.headingDeg + i * 15
@@ -80,7 +81,10 @@ async function rankDirections(config: SurveyConfig, original: Campaign | null, s
     }
     const row = headingSummary(plan, packs)
     options.push(row)
-    if (row.eligible && (!best || compare(row, best) < 0)) best = row
+    if (!row.eligible) continue
+    if (!best || compare(row, best) < 0) best = row
+    if (!row.simulatorBlockers.length && (!simulatorCandidate || compare(row, simulatorCandidate) < 0))
+      simulatorCandidate = row
   }
-  return { evidence: 'planned-only', physicalFlightEnabled: false, options, rejected, best }
+  return { evidence: 'planned-only', physicalFlightEnabled: false, options, rejected, best, simulatorCandidate }
 }

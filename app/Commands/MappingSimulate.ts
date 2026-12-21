@@ -1,4 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
+import { importSurveyField } from '../../resources/functions/drone/mapping/field'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import type { SurveyScenario } from '../../resources/functions/drone/mapping/runtime'
@@ -17,6 +18,7 @@ export default defineCommand({
     '--sorties': 'Simulate the raw campaign in order with a fresh pack for each flight',
     '--sortie <n>': 'Simulate one flight of the raw campaign for --config, numbered from 1',
     '--config <path>': 'Optional bounded survey JSON',
+    '--field <path>': 'GeoJSON field paired with --config for a raw survey campaign',
     '--output <directory>': 'New private ODM input directory; reconstruction is separate',
   },
   async handle(options) {
@@ -26,6 +28,11 @@ export default defineCommand({
       if (options.config) {
         try { config = JSON.parse(await readMissionFile(options.config)) }
         catch { throw new TypeError('Invalid survey configuration JSON or file') }
+      }
+      if (options.field !== undefined) {
+        if (!options.config || (!options.sorties && options.sortie === undefined))
+          throw new TypeError('Provide --config and --sorties or --sortie with --field')
+        config = importSurveyField(config, await readMissionFile(options.field, { maxBytes: 262144, preserveBom: true }))
       }
       if (options.readoutUs !== undefined && !/^(0|[1-9][0-9]{0,4})$/.test(options.readoutUs)) throw new RangeError('Invalid row readout in microseconds')
       const readoutUs = options.readoutUs === undefined ? undefined : Number(options.readoutUs)

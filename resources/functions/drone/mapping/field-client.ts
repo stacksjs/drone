@@ -67,7 +67,7 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
 }
 
 export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFiles>>, progress: (done: number) => void) {
-  const { options, best, rejected } = await source.compare(async done => {
+  const { options, best, rejected, simulatorCandidate } = await source.compare(async done => {
     await new Promise(resolve => setTimeout(resolve, 0))
     progress(done)
   })
@@ -82,7 +82,11 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
         + ' · ' + row.requiredWh.toFixed(1) + ' Wh' + cost + caption + status,
     }
   })
-  return { choices, priced, best: best ? String(best.headingDeg) : '', rejected: rejected.map(r => r.headingDeg + '° · ' + r.reason) }
+  return {
+    choices, priced, best: best ? String(best.headingDeg) : '',
+    simulation: simulatorCandidate ? String(simulatorCandidate.headingDeg) : '',
+    rejected: rejected.map(r => r.headingDeg + '° · ' + r.reason),
+  }
 }
 
 export function fieldDownloads(plan: ReturnType<typeof displayField>) {

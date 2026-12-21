@@ -321,6 +321,34 @@ Keep the budget files and polygon with saved settings for a repeat run.
 Allow extra filesystem space. A plan cannot verify write speed, sustained
 capture timing or usable battery energy. Measure these before field use.
 
+### Rehearse a direction in the simulator
+
+Open the offline planner with [the tiny synthetic plot](../examples/field-simulation.geojson)
+and [its settings](../examples/field-simulation.json). Choose **Compare 24 directions**.
+The one-flight 0° plan ranks first but exceeds the simulator duration limit.
+Choose **Preview simulation candidate** to inspect the 165° split, then
+**Save settings**. Keep the original field polygon alongside the download.
+The exported lane map cannot replace the polygon.
+
+```sh
+./buddy mapping:plan --sorties --compare-headings --field examples/field-simulation.geojson --config examples/field-simulation.json
+./buddy mapping:simulate --sorties --seconds 120 --field examples/field-simulation.geojson --config survey-settings.json --output rehearsal
+```
+
+The CLI reports `headings.best` and `headings.simulatorCandidate` separately.
+The latter applies the same ranking to eligible directions with zero
+simulator blockers on every flight. A null candidate leaves the original
+selection intact. The simulator takes raw campaigns only. Its optional
+`--field` requires boundary-free settings and `--sorties` or `--sortie N`.
+
+Open `rehearsal/map.svg` with its images folder in place. Inspect
+`manifest.json` for completed flights, actual simulated captures and
+combined overlap. This example produced 147 captures against 148 planned
+and multiple views at all 4,096 sampled cells. Individual flight reports
+can show gaps because they evaluate one pass over part of the field.
+This checks synthetic imagery only. No real-world accuracy or flight
+readiness follows from a clear simulator check.
+
 ### Price the whole visit
 
 Select the same polygon, camera and disk profile as above with

@@ -88,6 +88,9 @@ onDestroy(() => clearField())
       <p class="mt-2 text-neutral-300 text-sm">Ranking requires two modelled views at every sampled point. {{ comparison()?.priced ? 'Compare eligible costs first, then flights and energy.' : 'Fewer flights rank first, then lower energy.' }}</p>
       <button :if="comparison()?.best" id="field-best" type="button" @click="showHeading(comparison()?.best ?? '')" class="mt-3 px-4 py-3 font-semibold text-neutral-950 bg-lime-300 rounded">Preview best · {{ comparison()?.best }}°</button>
       <p :if="!comparison()?.best" class="mt-2 text-amber-200">No direction met all ranking conditions.</p>
+      <p :if="comparison()?.best && !comparison()?.simulation" data-field-no-simulation class="mt-2 text-amber-200">No ranked direction clears every simulator check.</p>
+      <p :if="comparison()?.simulation" class="mt-2 text-neutral-300 text-sm">The first ranked direction within simulator limits is {{ comparison()?.simulation }}°. Preview only. Run the simulation separately to check captures and overlap.</p>
+      <button :if="comparison()?.simulation && comparison()?.simulation !== comparison()?.best" id="field-simulation" type="button" @click="showHeading(comparison()?.simulation ?? '')" class="mt-3 px-4 py-3 border border-neutral-600 rounded">Preview simulation candidate · {{ comparison()?.simulation }}°</button>
       <details :if="comparison()?.rejected.length" class="mt-2 text-sm">
         <summary>Unavailable directions ({{ comparison()?.rejected.length }})</summary>
         <p :for="reason in comparison()?.rejected ?? []">{{ reason }}</p>

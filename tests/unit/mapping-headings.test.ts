@@ -80,6 +80,7 @@ test('recompute the disk series and pack cost for each candidate including rever
   const original = createSurveyCampaign(config, storage)
   const result = await compareHeadings(original, inventory)
   expect(result.options.length).toBe(24)
+  expect(result.simulatorCandidate).toBeNull()
   expect(result.best?.eligible).toBe(true)
   const totals = new Set<number>()
   for (const row of result.options) {
