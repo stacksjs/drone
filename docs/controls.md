@@ -318,6 +318,27 @@ tail error and no inhibition. A 1 s or 2 s outage inhibits at 8.9 s. The coast i
 for every vehicle wrapper of the lift cascade; no recorded scenario reaches it, and the retained
 evidence is byte-identical. A degraded attitude-only descent after the coast is not implemented.
 
+### Declared wind
+
+`simulateMultirotor({ wind: { meanMps, gustMps, fromMs } })` replaces the scenario's wind with a
+declared one. It builds linearly over 3 s from `fromMs` to the mean, with deterministic gusts along
+the mean direction: two sines of 3.1 s and 1.3 s period weighted 0.6 and 0.4, within plus or minus
+`gustMps`. The mean is limited to 20 m/s and gusts to 10 m/s, and the `wind` scenario refuses it.
+A zero declared wind gives the calm run exactly, and with the option omitted the retained
+evidence is byte-identical. It is a declared profile, not a measured gust spectrum.
+
+At hover, wind from the east with gusts of 30% of the mean, the largest horizontal excursion is:
+
+| Mean wind | While building (2 to 10 s) | Settled (15 to 40 s) | Peak tilt |
+| --- | --- | --- | --- |
+| 5 m/s | 0.70 m | 0.24 m | 11.0 deg |
+| 8 m/s | 1.12 m | 0.55 m | 17.4 deg |
+| 10 m/s | 1.73 m | 1.05 m | 19.1 deg |
+| 12 m/s | 4.83 m | 27.8 m | 18.3 deg |
+
+The nominal airframe cannot hold 12 m/s: it drifts downwind for the whole run. The
+[power-line station hold check](inspection.md#station-hold-beside-the-line) uses this option.
+
 ### Plant parameter mismatch
 
 `createRigidBody({ plantMismatch })` and `simulateMultirotor({ plantMismatch })` scale the simulated

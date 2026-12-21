@@ -51,8 +51,10 @@ after body radius. It is not the policy range or a physical clearance measuremen
 ## Power-line span planning
 
 `planPowerLineInspection(config)` in `inspection/power-line.ts` plans a stand-off pass along one
-overhead line span and checks its clearances. It is a planning model only: it is not wired to the
-mission engine, simulator or capture pipeline that run the bridge face.
+overhead line span and checks its clearances. It is a planning model: it is not wired to the
+mission engine or capture pipeline that run the bridge face. The owned mission authority fences
+flight within 20 m of the origin and 10 m up, which a 250 m span at 20 m conductor height does not
+fit. The [station hold check](#station-hold-beside-the-line) flies the controller at one station.
 
 - **Span:** two towers in LOCAL_NED, modelled as vertical cylinders, and up to eight conductors. Each
   conductor has a lateral offset, an attachment height, a diameter and a weight per metre, and all
@@ -94,6 +96,36 @@ The model leaves out several things:
 - **Rules and procedures:** the minimum approach distance is operator-declared for the voltage; no
   regulatory table is applied, and nothing here authorises live-line work.
 - **Inputs:** every number is declared, not surveyed.
+
+### Station hold beside the line
+
+The clearance budget takes a declared position bound for tracking error. The station hold check,
+`checkPowerLineStationHold(plan)` in `inspection/power-line-hold.ts`, tests that bound. It flies the
+nominal owned multirotor at hover with the plan's design wind blowing straight toward the conductors,
+the worst direction, with gusts of 30% of the wind speed. It reports the largest excursion toward the
+line while the wind builds and once it has settled. Any excess over the bound is taken off the
+conductor clearance the plan had to spare.
+
+For the fixture span, with its 1 m position bound:
+
+| Design wind | Excursion building | Settled | Clearance spare after excess | Result |
+| --- | --- | --- | --- | --- |
+| 5 m/s | 0.70 m | 0.15 m | 1.37 m | holds |
+| 8 m/s | 1.12 m | 0.55 m | 1.03 m | position bound exceeded |
+| 10 m/s | 1.73 m | 1.04 m | 0.24 m | position bound exceeded |
+| 12 m/s | 4.82 m | 27.8 m | none | cannot hold the wind |
+
+The fixture's own 10 m/s plan is geometrically clear and still breaks its declared bound, so its
+bound should be about 1.8 m or its design wind lower. Turning the span through 90 degrees changes the
+excursions by under 5 cm, since the quadcopter is symmetric.
+
+With a GNSS outage the controller coasts on its prediction for up to 1 s, then inhibits its outputs
+(`stale-control-observation`): a 3 s outage at a 5 m/s station inhibits 0.9 s in. There is no
+GNSS-denied hold to plan with, so the check reports `gnss-outage-inhibits` rather than an
+excursion.
+
+The airframe is the nominal owned model, not a measured inspection vehicle, and the wind is a declared
+profile. Neither result is flight evidence.
 
 ## Captures and image quality
 
