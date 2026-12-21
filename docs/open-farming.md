@@ -1331,7 +1331,10 @@ and count time spent placing and surveying markers before comparing costs.
 Keep manual review in the estimate. On 28 held-out survey photos the
 [checker search](mapping.md#can-a-checker-identify-a-surveyed-point-automatically)
 ranked a candidate within 10 pixels of the published mark first in only
-12 photos. It cannot identify the surveyed point.
+12 photos. It cannot identify the surveyed point. The
+[coded marker replay](mapping.md#test-coded-survey-markers) shows how
+covering part of a marker can produce another valid ID. Play both scenes
+before discussing marker costs with a grower.
 The [bulk import](mapping.md#import-exposure-times-and-surveyed-points-in-bulk)
 removes repeated data entry. Time the actual survey and marking process
 before using a service quote.

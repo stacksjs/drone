@@ -24,7 +24,7 @@ function normalize(points: VolumeXY[]) {
 
 // Map a convex quadrilateral to its corresponding image quadrilateral.
 // Both frames have positive y down. Solve in dimensionless centred coordinates.
-function fit(source: VolumeXY[], target: VolumeXY[]) {
+export function fitQuadrilateral(source: VolumeXY[], target: VolumeXY[]) {
   const a = normalize(source), b = normalize(target)
   if (a.sign !== b.sign) invalid()
   const rows = a.values.flatMap(([x, y], i) => {
@@ -80,7 +80,7 @@ export function measurePlanarOffsets(control: PlanarMark[], checks: PlanarMark[]
   }
   const corners = control.map(mark)
   const ground = corners.map(p => p.position), image = corners.map(p => p.pixel)
-  const reverse = fit(image, ground)
+  const reverse = fitQuadrilateral(image, ground)
   return checks.map(p => checkOffset(mark(p), ground, image, reverse))
 }
 
@@ -110,7 +110,7 @@ export function registerPlane(input: unknown, width: number, height: number, tol
   }
   const control = evidence.control.map(read), checks = evidence.checks.map(read)
   const ground = control.map(p => p.position), image = control.map(p => p.pixel)
-  const forward = fit(ground, image), reverse = fit(image, ground)
+  const forward = fitQuadrilateral(ground, image), reverse = fitQuadrilateral(image, ground)
   const maxControl = Math.max(...control.map(p => p.boundMm))
   // Require a check triangle spanning at least 1% of the fitted footprint.
   let first = checks[0]!.position, second = checks[1]!.position, longest = 0

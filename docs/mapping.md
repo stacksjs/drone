@@ -2567,6 +2567,65 @@ pixels, motion blur and usable edges after lens correction at the planned
 height. Compare coded targets with known IDs and keep independent checks
 out of fitting. No service labour reduction is credited by this experiment.
 
+### Test coded survey markers
+
+Keep the [Find-GCP samples](https://github.com/zsiki/Find-GCP/tree/7763b73b0e1b0ed924a322df611b9c7549e88927)
+in a private directory outside this checkout. The photos may contain
+locations. The offline partner exercise uses only synthetic pixels.
+
+```sh
+bun scripts/qualify-coded-review.ts ./marker-review
+# Open marker-review/start.svg and select Cover the left half.
+work=$(mktemp -d)
+base=https://raw.githubusercontent.com/zsiki/Find-GCP/7763b73b0e1b0ed924a322df611b9c7549e88927
+mkdir -p "$work/samples/bme"
+for file in README.md LICENSE samples/DJI_0172.JPG samples/DJI_0173.JPG samples/DJI_0174.JPG samples/bme/DJI_0180.jpg samples/bme/DJI_0181.jpg
+do
+  curl -fsSL "$base/$file" -o "$work/$file" || exit 1
+done
+bun scripts/benchmark-coded-survey.ts "$work"
+```
+
+The scanner uses 32 codes from OpenCV 4.10's seeded 3 × 3 dictionary
+with one black border cell. Each component must have four plausible
+corners. The existing planar transform projects nine samples per cell
+into the photo. The scanner requires consistent polarity, contrast and
+an exact rotated match. It rejects masked support and reports repeated
+codes and possible single-cell substitutions. No reading supplies a
+survey assignment. The search targets small markers with roughly 20 to
+80 pixels per side and uses a fixed brightness threshold.
+
+The benchmark checks photo digests, scans the five full frames and then
+compares the readings to the pinned README for samples 2 and 4. Require
+the same code within three pixels and count each reading at most once.
+The publisher explicitly labels one location in 0180 as a false match.
+We exclude it from the positive counts and test it separately.
+
+| Photo | Published observations | Matching readings | Readings one cell from another ID |
+| --- | ---: | ---: | ---: |
+| 0172 (development) | 6 | 5 | 3 |
+| 0173 | 5 | 5 | 3 |
+| 0174 | 7 | 5 | 3 |
+| 0180 | 9 | 3 | 1 |
+| 0181 | 12 | 2 | 1 |
+
+All 20 readings matched a listed code within 1.81 pixels. The scanner
+missed the second occurrence of ID 9 in 0172. It reported nothing near
+the documented false match. These are agreements with another detector.
+Unlisted codes, duplicate locations and missed observations still need
+independent annotation. No physical accuracy follows from these results.
+
+The synthetic suite rotates all 32 codes in 15 degree increments.
+Of 288 single-cell inversions, 42 changed the reported ID to another
+valid code. Covering the left half of ID 3 hid two white cells and
+produced ID 23. A valid code alone cannot establish marker identity.
+
+For the [shared marker layouts](#compare-shared-survey-markers), 32 codes
+cannot uniquely label 588 or 608 positions. Even 20 pixels span about
+2.49 m at the planned preview scale. Keep the cost of manual review
+until a larger dictionary with better code separation and measured
+full-resolution optics pass independent farm trials.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and

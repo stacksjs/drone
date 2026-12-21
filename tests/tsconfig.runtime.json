@@ -48,6 +48,8 @@
     "../scripts/benchmark-sheffield.ts",
     "../scripts/benchmark-helenenschacht.ts",
     "../scripts/benchmark-checker-centres.ts",
+    "../scripts/benchmark-coded-survey.ts",
+    "../scripts/qualify-coded-review.ts",
     "../scripts/benchmark-farm-memory.ts",
     "./unit/farm-memory-survey.test.ts",
     "../scripts/qualify-pi-pages.ts",
