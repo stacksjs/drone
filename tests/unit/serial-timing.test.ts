@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { modelSerialBudget } from '../../resources/functions/drone/drivers/serial-budget'
 import { createSerialStream } from '../../resources/functions/drone/drivers/serial-stream'
 import { encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 
@@ -67,4 +68,44 @@ test('the same packet sequence expires when the modelled wire cannot keep up', (
   expect(replay({ baud: 57600 })).toMatchObject({
     reason: 'stopped', heartbeats: 4, batteries: 20, positions: 400, recoveredGaps: 0,
   })
+})
+
+function burst(extraByte: number) {
+  const beat = (seq: number) => encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), seq, 1, 1)
+  // Foreign traffic consumes the same FIFO. Its final position has a
+  // trimmed payload, giving 431 * 40 + 19 + 21 = 17,280 bytes between beats.
+  const foreign = (bytes: number) => {
+    const payload = new Uint8Array(28)
+    payload[bytes - 1] = 1
+    return encodeFrameV2(32, payload, 0, 2, 1)
+  }
+  return [beat(1), ...Array.from({ length: 431 }, () => foreign(28)), foreign(7 + extraByte), beat(2)]
+    .map(packet => ({ at: 0, packet }))
+}
+
+test('8N1 counts other systems and preserves the exact heartbeat deadline across a burst', () => {
+  const packets = burst(0)
+  const rates = modelSerialBudget(packets)
+  expect(rates.map(row => row.baud)).toEqual([57600, 115200, 230400, 460800, 921600])
+  expect(rates[0]).toMatchObject({ reason: 'heartbeat-expired', heartbeats: 1 })
+  expect(rates[1]).toMatchObject({ reason: 'stopped', packetsRead: packets.length, heartbeats: 2, maxHeartbeatGapMs: 1500 })
+  expect(rates[1]!.maxWaitMs).toBe(1500)
+  expect(rates[1]!.drainMs).toBeCloseTo(1500 + 21 * 10000 / 115200, 9)
+  expect(modelSerialBudget(burst(1))[1]).toMatchObject({ reason: 'heartbeat-expired', heartbeats: 1 })
+  for (const rate of rates) {
+    expect(rate.positionTiming.sourceAgeUpperBoundMs).toBeNull()
+    expect(rate.physicalCommands || rate.positionHealthy).toBe(false)
+  }
+})
+
+test('idle time clears the queue without saving credit or reopening a timed-out stream', () => {
+  const packets = burst(1)
+  packets.push({ at: 4000, packet: packets[0]!.packet })
+  const rate = modelSerialBudget(packets)[1]!
+  expect(rate.heartbeats).toBe(1)
+  expect(rate.drainMs).toBeCloseTo(21 * 10000 / rate.baud, 9)
+  expect(rate.maxWaitMs).toBeGreaterThan(1500)
+  expect(() => modelSerialBudget(packets.reverse())).toThrow()
+  expect(() => modelSerialBudget([{ ...packets[0]!, at: NaN }])).toThrow()
+  expect(() => modelSerialBudget([])).toThrow()
 })

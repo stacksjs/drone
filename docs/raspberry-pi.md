@@ -339,6 +339,49 @@ about 205 kbit/s on average on a physical UART, beyond 115200 baud.
 The virtual pipe does not enforce that wire budget. Measure the actual
 controller stream and transport independently, including USB behavior.
 
+#### Would the recorded stream fit a serial link?
+
+The optional mixed replay loads one capture for all comparisons. Read
+the `model-8n1` JSON line before the two guest results. It runs the
+receive-only PX4 reader on a simulated UART at each supported baud rate.
+Each packet joins one queue at the recorded arrival time. It waits for
+earlier packets, including unrelated traffic. Ten bits per byte account
+for the start bit, eight data bits and one stop bit. Each read completes
+at the final stop bit. There is no flow control, capacity limit or loss.
+Packets arriving together queue in file order.
+
+For the disarmed [issue 123 recording](https://github.com/stacksjs/drone/issues/123)
+the model gave these results. Times are rounded to the nearest millisecond.
+
+| Baud | Longest queue wait (ms) | Drain after final arrival (ms) | Packets read of 8,780 | Accepted heartbeats | Reader outcome |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 57,600 | 65,443 | 65,485 | 358 | 1 | Expired |
+| 115,200 | 20,257 | 20,272 | 497 | 1 | Expired |
+| 230,400 | 51 | 12 | 8,780 | 20 | End of recording |
+| 460,800 | 22 | 6 | 8,780 | 20 | End of recording |
+| 921,600 | 11 | 3 | 8,780 | 20 | End of recording |
+
+`maxWaitMs` excludes the packet's own transmission. `drainMs` includes
+the last packet. Both describe the entire queue even when the reader
+expires. The reader stays closed after expiry. A `stopped` result means
+the recording ended while the reader was active. All three such runs
+still had 19 recovered gaps in joint freshness. Completing the stream
+does not establish continuous coverage. At those three rates, position
+lag still grew by about 3,957 ms relative to the simulator boot clock
+even as the longest queue wait fell from 51 to 11 ms. This measures
+the changing offset between two clocks. It cannot establish how old
+an individual position was when the receiver read it.
+
+For this workload, the default 115200 setting warrants a bench check
+before selecting a UART. Check both endpoints and measure the intended
+message mix. The first rate to finish here, 230400, is a test candidate
+only. The model cannot infer actual sender timing, USB buffering, clock
+drift, cable reliability or the absolute source age. It does not change
+the device settings, pace the QEMU guest, extend the 1,500 ms heartbeat
+limit or enable physical commands.
+
+#### Check the native monitor
+
 A separate boot tests the native Home monitor with 24 sets of scalar
 arguments. These include unknown links, invalid clocks, future receipts,
 the exact one-second limit and a valid empty battery. The host writes

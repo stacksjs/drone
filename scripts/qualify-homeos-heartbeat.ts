@@ -8,6 +8,7 @@ import { readMissionFile } from '../resources/functions/drone/missions/files'
 import { decodeDatagram, encodeFrame, encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSerialStream } from '../resources/functions/drone/drivers/serial-stream'
+import { modelSerialBudget } from '../resources/functions/drone/drivers/serial-budget'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { buildVirt } from './homeos-virt'
@@ -49,7 +50,32 @@ const cases = [
   [highBit + 1n, 2, 10, 1000, 1, 2, 3, 54, 0],
 ] as const
 
-async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps', hz: number) {
+async function readReplay(path: string) {
+  let now = 0
+  // Private simulator recording. Preserve packet order, unknown traffic
+  // and interarrival times. Never open a network or physical serial port.
+  const data = await readMissionFile(path, { maxBytes: 1048576 })
+  const packets: unknown = JSON.parse(data)
+  assert(Array.isArray(packets) && packets.length > 0 && packets.length <= 12000)
+  let supported = 0
+  const replay = packets.map((row) => {
+    assert(Array.isArray(row) && row.length === 2)
+    const [at, encoded] = row
+    assert(typeof at === 'number' && at >= now && at <= 30000 && typeof encoded === 'string')
+    now = at
+    const packet = Buffer.from(encoded, 'base64')
+    assert.equal(packet.toString('base64'), encoded)
+    assert(packet.length >= 13 && packet[0] === 253 && packet[2] === 0 && packet.length === packet[1]! + 12)
+    if ([0, 1, 32].includes(packet.readUIntLE(7, 3))) {
+      assert.equal(decodeDatagram(packet).length, 1)
+      supported++
+    }
+    return { at, packet }
+  })
+  return { replay, supported }
+}
+
+async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps', hz: number, capture?: Awaited<ReturnType<typeof readReplay>>) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -298,32 +324,17 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       return
     }
     if (mode === 'sih') {
-      // Private simulator recording. Preserve packet order, unknown traffic
-      // and interarrival times. Never open a network or physical serial port.
-      const data = await readMissionFile(process.argv[3]!, { maxBytes: 1048576 })
-      const packets: unknown = JSON.parse(data)
-      assert(Array.isArray(packets) && packets.length > 0 && packets.length <= 12000)
+      assert(capture)
+      const { replay, supported } = capture
       const heartbeats: { endByte: number, scheduledMs: number, submittedMs: number | null }[] = []
-      let supported = 0
-      const replay = packets.map((row) => {
-        assert(Array.isArray(row) && row.length === 2)
-        const [at, encoded] = row
-        assert(typeof at === 'number' && at >= now && at <= 30000 && typeof encoded === 'string')
+      for (const { at, packet } of replay) {
         now = at
-        const packet = Buffer.from(encoded, 'base64')
-        assert.equal(packet.toString('base64'), encoded)
-        assert(packet.length >= 13 && packet[0] === 253 && packet[2] === 0 && packet.length === packet[1]! + 12)
-        if ([0, 1, 32].includes(packet.readUIntLE(7, 3))) {
-          assert.equal(decodeDatagram(packet).length, 1)
-          supported++
-        }
         assert(stream.push(packet))
         bytes += packet.length
         // Track only heartbeats actually accepted by the reference reader.
         if (stream.counters().heartbeats > heartbeats.length)
           heartbeats.push({ endByte: bytes, scheduledMs: at, submittedMs: null })
-        return { at, packet }
-      })
+      }
       const sample = stream.read()!
       stream.close()
       const reference = stream.report()
@@ -688,9 +699,11 @@ try {
   // Nonintegral ticks per millisecond expose per-fix rounding.
   await probe(elf, 'timing', 1000000001)
   if (process.argv[3]) {
+    const capture = await readReplay(process.argv[3])
+    console.log(JSON.stringify({ mode: 'model-8n1', rates: modelSerialBudget(capture.replay) }))
     const failures: unknown[] = []
     for (const hz of [54000000, 62500000]) {
-      try { await probe(elf, 'sih', hz) }
+      try { await probe(elf, 'sih', hz, capture) }
       catch (error) { failures.push(error) }
     }
     if (failures.length) throw new AggregateError(failures, 'Mixed simulator replay failed')
