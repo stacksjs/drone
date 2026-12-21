@@ -135,7 +135,7 @@ test('weed and damage observations remain independent of the pest check through 
   expect(() => compareScouting(fence.survey, bad)).toThrow()
 })
 
-import { cropShortcuts, pestCountRows, pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
+import { cropShortcuts, pestCountRows, pixelReuseBySite, reviewGround, surveyFollowUp } from '../../resources/functions/drone/agriculture/ground-review'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('operator comparison binds both location and survey bytes and matches native totals', async () => {
@@ -148,6 +148,16 @@ test('operator comparison binds both location and survey bytes and matches nativ
       new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')]
     const report = await reviewGround(selected.toReversed(), digest)
     expect(compareScouting(survey, checks)).toMatchObject(report.totals)
+    const pendingGroups = surveyFollowUp(report, '')
+    expect(pendingGroups.reduce((total, group) => total + group.pending, 0)).toBe(report.totals.unchecked)
+    for (const group of pendingGroups) {
+      const pending = report.sites.filter(site => site.prediction === group.prediction && site.finding === 'unchecked')
+      expect(group.next).toBe(pending[0]?.sample ?? '')
+      for (const [i, site] of pending.entries()) {
+        const navigation = surveyFollowUp(report, site.sample).find(row => row.prediction === group.prediction)
+        expect(navigation).toMatchObject({ position: i + 1, next: pending[(i + 1) % pending.length]!.sample })
+      }
+    }
     expect(pestCountRows(report)).toEqual([])
     expect(report.checksSha256).toBe(pestHash(checks))
     if (crop) {

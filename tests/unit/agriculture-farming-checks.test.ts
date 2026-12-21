@@ -24,7 +24,27 @@ test('scouting joins by sample, separates coverage gaps from misses and keeps th
   expect(result.falseAlarms).toBe(1)
   expect(result.unchecked).toBe(1)
   expect(result.unknownCoverage).toBe(1)
+  expect(result.errorBounds).toEqual({
+    misses: { samples: 3, min: 1, max: 2 },
+    falseAlarms: { samples: 2, min: 1, max: 1 },
+  })
   expect(JSON.stringify(result)).not.toMatch(/plot-|visit-/)
+})
+
+test('worksheet error bounds match the extremes across every possible completion', () => {
+  const blank = scoutingWorksheet(source).csv
+  const complete = Array.from({ length: 64 }, (_, mask) => {
+    let i = 0
+    return compareScouting(source, blank.replaceAll(',unchecked', () => mask & (1 << i++) ? ',present' : ',absent'))
+  })
+  expect(compareScouting(source, blank).errorBounds).toEqual({
+    misses: { samples: 3, min: Math.min(...complete.map(r => r.misses)), max: Math.max(...complete.map(r => r.misses)) },
+    falseAlarms: { samples: 2, min: Math.min(...complete.map(r => r.falseAlarms)), max: Math.max(...complete.map(r => r.falseAlarms)) },
+  })
+  const unknown = source.replaceAll(',clear', ',unknown').replaceAll(',flagged', ',unknown')
+  const result = compareScouting(unknown, scoutingWorksheet(unknown).csv)
+  expect(result.errorBounds).toEqual({ misses: null, falseAlarms: null })
+  expect(result.unknownCoverage).toBe(6)
 })
 
 test('refuse changed survey bytes, duplicate, missing, unmatched, or malformed rows', () => {

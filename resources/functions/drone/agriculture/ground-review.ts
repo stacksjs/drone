@@ -101,6 +101,27 @@ export async function reviewGround(files: File[], expected: string) {
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>
 
+export function surveyFollowUp(review: GroundReview | null, selected: string) {
+  if (!review) return []
+  const { totals, sites } = review
+  return (['clear', 'flagged', 'unknown'] as const).map((prediction) => {
+    const pending = sites.filter(site => site.prediction === prediction && site.finding === 'unchecked')
+    const position = pending.findIndex(site => site.sample === selected) + 1
+    const next = pending[position] ?? pending[0]
+    const label = { clear: 'Clear', flagged: 'Flagged', unknown: 'Unknown' }[prediction]
+    const bound = prediction === 'clear' ? totals.errorBounds.misses : totals.errorBounds.falseAlarms
+    let detail = 'No predictions in this group'
+    if (prediction === 'unknown') {
+      detail = totals.unknownCoverage + ' outside both ranges'
+    }
+    else if (bound) {
+      const quantity = bound.min === bound.max ? String(bound.min) : bound.min + ' to ' + bound.max
+      detail = (prediction === 'clear' ? 'Misses' : 'False alarms') + ' · ' + quantity + ' of ' + bound.samples
+    }
+    return { prediction, label, detail, position, pending: pending.length, next: next?.sample ?? '' }
+  })
+}
+
 export function pestCountRows(review: GroundReview | null) {
   if (!review?.counts) return []
   const { counts, totals } = review

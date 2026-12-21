@@ -642,6 +642,31 @@ in an offline GIS. Leave uncertain cells unchecked and record only
 to review the result. Exit 2 means the checks lack either flagged or
 clear samples. These synthetic points are not real farm destinations.
 
+### Check what an unfinished walk can tell you
+
+On the private review screen, open **Compare ground checks**. Keep
+predictions away from anyone doing a blind walk. Use **Next unchecked
+site** in each group to find unfinished locations on the map. Selecting
+a point leaves its finding unchanged. Unknown imagery stays outside both
+error ranges even when a ground check finds damage there.
+
+For example, the pest return from `./drone farming:practice examples review --review`
+has one confirmed miss among 86 clear predictions. The other 85 are
+unchecked. The final number of misses on that sheet could be anywhere
+from 1 to 86. The analogous range for false alarms is 1 to 10. With
+only flagged locations checked, misses are unassessed. In the fence
+exercise the two comparable spans agree, while two spans have unknown
+imagery. Zero observed errors cannot establish that the whole fence is intact.
+
+The `farming:compare` JSON reports `errorBounds.misses` for clear samples
+and `errorBounds.falseAlarms` for flagged samples. Each group gives its
+total `samples`, the observed errors as `min`, and that count plus the
+group's unchecked samples as `max`. A group with no predictions returns
+`null`. An inspected site with a finding but no pest count still supplies
+evidence about presence. These are possible totals on the recorded
+roster. They do not estimate field prevalence, assign probabilities or
+authorize treatment.
+
 To verify the original files again, set `digest` to the saved
 `mapSha256` from the bench receipt. Keep the original directory free
 of added files, including GIS sidecars. The last command repeats
