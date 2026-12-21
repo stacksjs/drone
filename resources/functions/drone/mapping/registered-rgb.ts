@@ -1,4 +1,6 @@
-import { lstat, opendir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { constants } from 'node:fs'
+import { lstat, open, opendir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
@@ -327,9 +329,26 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
     }
   }
   if (expected.size) invalid()
+  // The regenerated entries already occupy memory. Recheck the saved
+  // files in bounded chunks and read one byte beyond each expected end.
+  const scratch = Buffer.alloc(128 * 1024)
   for (const file of files) {
-    const bytes = await readBytes(join(root, file.path), file.bytes, file.bytes)
-    if (pestHash(bytes) !== file.sha256) invalid()
+    const handle = await open(join(root, file.path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.size !== file.bytes) invalid()
+      const hash = createHash('sha256')
+      let total = 0
+      while (total <= file.bytes) {
+        const limit = Math.min(scratch.length, file.bytes + 1 - total)
+        const { bytesRead } = await handle.read(scratch, 0, limit, null)
+        if (!bytesRead) break
+        hash.update(scratch.subarray(0, bytesRead))
+        total += bytesRead
+      }
+      if (total !== file.bytes || hash.digest('hex') !== file.sha256) invalid()
+    }
+    finally { await handle.close() }
   }
   const support = summary.reusedPixelCells ? { reusedCellsByVisit: results.map(row => row.reusedCells ?? []) } : {}
   const losses = summary.unsupportedLossCells ? { unsupportedCellsByVisit: results.map(row => row.unsupportedCells ?? []) } : {}

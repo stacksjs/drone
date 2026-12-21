@@ -62,3 +62,17 @@ test('invalid filters and short or oversized inflated rows are refused even with
   expect(() => checkPng(fixture(4, 3, false, -1))).toThrow()
   expect(() => checkPng(fixture(3, 4, true, 1))).toThrow()
 })
+
+test('a tiny PNG uses the minimum decoder chunk without accepting padding or truncated rows', () => {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(2)
+  header.writeUInt32BE(2, 4)
+  header[8] = 8
+  header[9] = 2
+  const make = (length: number) => Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.alloc(length))), chunk('IEND', Buffer.alloc(0)),
+  ])
+  expect(checkPng(make(14))).toEqual({ width: 2, height: 2 })
+  for (const size of [13, 15, 64, 65]) expect(() => checkPng(make(size))).toThrow()
+})

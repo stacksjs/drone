@@ -1117,6 +1117,38 @@ at the limit cannot tell us how much memory the workload would use
 without the cap. These figures include charged file cache and the
 synthetic generator, and exclude the Pi operating system and camera.
 
+### How much memory did the whole mapping exercise use?
+
+On December 21, 2026 UTC, an ARM64 build of `16929e4f` and two builds
+with the same inputs ran three times each at four limits. Use the command
+above with both Docker limits set to the same value (`1024m`, `768m`,
+`640m` or `512m`). Each run needs a new container. The intermediate build
+sized the PNG output chunk from the validated scanline dimensions. The
+final build also verified the retained map files in 128 KiB chunks.
+Both keep the exact decoded length, file sizes and hashes mandatory.
+
+| App limit | Original peak MiB | PNG change alone | Both changes | Final runs with memory limit events |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 MiB | 715.8 to 718.5 | 631.2 to 698.6 | 631.3 to 657.4 | 0 of 3 |
+| 768 MiB | 715.4 to 720.6 | 690.6 to 701.8 | 626.3 to 651.0 | 0 of 3 |
+| 640 MiB | 640 in all three | 628.5 to 640 | 626.1 to 640 | 1 of 3 |
+| 512 MiB | All killed | All killed | All killed | 3 of 3 |
+
+The 27 completed runs had identical map and survey hashes. All nine
+512 MiB containers recorded an out-of-memory kill. The final three
+lost `mapping:register`. A failed child emits a diagnostic on stderr
+with its stage, signal, preceding stages and memory counters when the
+parent survives. A missing success receipt is incomplete evidence.
+
+`maxEvents` reports the Linux [memory.events max counter](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory).
+A positive count means an allocation was about to exceed the limit.
+A completed run can still have these events. Compare successive
+`cumulativeMaxEvents` to locate pressure in the bench, photo generator,
+registration or scouting. The final 640 MiB run recorded 52 events
+during registration. The cumulative peaks include charged file cache
+and the fixture process. The app limit is a sensitivity test. It cannot
+predict available memory on a 1 GB Pi with the OS and camera running.
+
 ## Record Raspberry Pi 5 health during the farm bench
 
 Run this optional check on a Raspberry Pi 5 Model B under 64-bit Raspberry

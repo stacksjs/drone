@@ -311,19 +311,30 @@ Do not order expensive gimbals, RTK receivers or depth cameras for the first bui
 
 ### Price the companion for each additional aircraft
 
-PiShop US listed the [2 GB Pi 5](https://www.pishop.us/product/raspberry-pi-5-2gb/)
-at $77.50 and the [4 GB Pi 5](https://www.pishop.us/product/raspberry-pi-5-4gb/)
-at $110 on December 14, 2026. Its [AI Camera bundle](https://www.pishop.us/product/raspberry-pi-ai-camera/)
-includes both 200 mm cables. With one new board added to the table, an
-independent setup comes to $1,113.89-1,233.89 for 2 GB or
-$1,146.39-1,266.39 for 4 GB. These figures use the out-of-stock $609
-kit price. They include a separate charger, radio and tool allowance
-per setup. Assign shared gear once when comparing fleet options.
+PiShop US listed these board-only prices on December 21, 2026 UTC. Stock
+is the retailer's page status at that check. Prices exclude tax and
+delivery. The reference build uses the $710.96 X500 core, upper accessory
+allowance with ER6 and a second $60 pack from the
+[parts comparison](#assemble-one-x500-from-available-parts).
 
-Use the existing Pi first. The 2 GB board saves $32.50 per unit and
-merits a [constrained workload test](farm-companion.md#measure-companion-memory)
-before buying several. Check total available memory with the camera,
-OS services and other required processes running on a real board.
+| Pi 5 board | USD | Stock | Repeat build | Saving per four boards vs 4 GB |
+| --- | ---: | --- | ---: | ---: |
+| [1 GB](https://www.pishop.us/product/raspberry-pi-5-1gb/) | $45.00 | In stock | $1,369.35 | $260 |
+| [2 GB](https://www.pishop.us/product/raspberry-pi-5-2gb/) | $77.50 | Out of stock | $1,401.85 | $130 |
+| [4 GB](https://www.pishop.us/product/raspberry-pi-5-4gb/) | $110.00 | In stock | $1,434.35 | $0 |
+
+Each repeat estimate includes a separate charger, radio and tool allowance.
+Assign shared equipment once in a fleet comparison. These are planning
+totals and do not confirm the airframe, power path or receiver.
+
+Use the existing Pi first. If buying a development board, budget for 4 GB.
+Test 2 GB for the fleet when available. Hold the 1 GB option until the
+[constrained mapping workload](farm-companion.md#how-much-memory-did-the-whole-mapping-exercise-use)
+and concurrent camera and serial checks pass on the actual board. All
+three updated Linux ARM64 runs passed with 768 MiB available to the
+exercise. All three failed at 512 MiB. Measure the memory left by the
+OS, camera and other services, power, temperature and missed deadlines
+before counting the board saving.
 
 ## Camera choice
 

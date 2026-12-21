@@ -526,3 +526,33 @@ test('a discarded coarse view cannot invalidate the distinct winning pixels in a
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('saved map verification checks the partial final chunk and exact file length', async () => {
+  const root = temp(), maps = join(root, 'maps')
+  try {
+    const plan = JSON.stringify({ ...JSON.parse(read(route)), samplesPerSide: 20 })
+    const input = fresh()
+    input.routeSha256 = pestRoute(plan).routeSha256
+    const planPath = join(root, 'route.json'), path = join(root, 'campaign.json')
+    writeFileSync(planPath, plan)
+    writeFileSync(path, JSON.stringify(input))
+    for (const visit of input.visits) {
+      for (const image of visit.images) {
+        const file = image.captureId + '.png'
+        copyFileSync(join(dir, file), join(root, file))
+      }
+    }
+    const { manifestSha256 } = await registerRgbCampaign(planPath, path, maps)
+    const verify = () => verifyRgbCampaign(maps, manifestSha256)
+    const file = join(maps, 'visit-1.tif'), original = readFileSync(file)
+    expect(original.length).toBeGreaterThan(128 * 1024)
+    expect((await verify()).receipt.verifiedFiles).toBe(21)
+    const changed = Buffer.from(original)
+    changed[changed.length - 1] = changed.at(-1)! ^ 1
+    for (const bytes of [changed, original.subarray(0, -1), Buffer.concat([original, Buffer.from([0])])]) {
+      writeFileSync(file, bytes)
+      await expect(verify()).rejects.toThrow()
+    }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

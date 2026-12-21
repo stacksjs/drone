@@ -79,21 +79,39 @@ const limitBytes = memory('max')
 assert(limitBytes > 0 && limitBytes <= 1024 ** 3)
 assert.equal(memory('swap.max'), 0)
 const root = mkdtempSync(join(tmpdir(), 'farm-memory-'))
-const stages: { name: string, elapsedMs: number, cumulativePeakBytes: number }[] = []
+function snapshot(name: string, start: number) {
+  const events = readFileSync('/sys/fs/cgroup/memory.events', 'utf8')
+  const max = /^max (\d+)$/m.exec(events)
+  assert(max, 'Missing cgroup memory.max event counter')
+  assert.match(events, /^oom 0$/m)
+  assert.match(events, /^oom_kill 0$/m)
+  return {
+    name, elapsedMs: Math.round(performance.now() - start), cumulativePeakBytes: memory('peak'),
+    cumulativeMaxEvents: Number(max[1]),
+  }
+}
+const stages: ReturnType<typeof snapshot>[] = []
 function run(name: string, ...args: string[]) {
   const start = performance.now()
   const child = spawnSync(command, [name, ...args], { cwd: root, timeout: 120000, encoding: 'utf8' })
+  if (child.status !== 0) {
+    console.error(JSON.stringify({ kind: 'synthetic-farm-memory-failure-v1', name, limitBytes,
+      stages, signal: child.signal, exitCode: child.status, peakBytes: memory('peak'),
+      memoryEvents: readFileSync('/sys/fs/cgroup/memory.events', 'utf8').trim() }))
+  }
   if (child.error) throw child.error
   assert.equal(child.status, 0, child.signal ?? child.stderr)
   assert.equal(child.stderr, '')
-  stages.push({ name, elapsedMs: Math.round(performance.now() - start), cumulativePeakBytes: memory('peak') })
+  stages.push(snapshot(name, start))
   return JSON.parse(child.stdout)
 }
 
 try {
   const bench = run('farming:bench', examples, 'bench')
   assert(bench.synthetic && bench.standalone && bench.hardwareVerified === false && bench.waterEmitted === 0)
+  const start = performance.now()
   const pngBytes = survey(root, examples)
+  stages.push(snapshot('synthetic-photos', start))
   const maps = run('mapping:register', 'route.json', 'campaign.json', 'maps')
   assert.equal(maps.unknownPixels, 0)
   assert.equal(maps.checkpoints.repeatedLocations, 3)
@@ -105,10 +123,8 @@ try {
   assert.deepEqual(report.timeline.map((visit: { patches: { cells: number[] }[] }) => visit.patches.map(p => p.cells)), [
     [[40, 41, 52, 53]], [[40, 41, 42, 43, 52, 53, 54, 55]],
   ])
-  const events = readFileSync('/sys/fs/cgroup/memory.events', 'utf8')
-  assert.match(events, /^oom 0$/m)
-  assert.match(events, /^oom_kill 0$/m)
-  console.log(JSON.stringify({ kind: 'synthetic-farm-memory-v1', limitBytes, swapLimitBytes: 0, peakBytes: memory('peak'),
+  const final = snapshot('complete', start)
+  console.log(JSON.stringify({ kind: 'synthetic-farm-memory-v1', limitBytes, swapLimitBytes: 0, peakBytes: final.cumulativePeakBytes, maxEvents: final.cumulativeMaxEvents,
     stages, pngBytes, width, height, frames: 3, binarySha256: bench.executableSha256, mapSha256: maps.manifestSha256,
     surveySha256: review.surveySha256, hardwareVerified: false, cameraOpened: false }))
 }
