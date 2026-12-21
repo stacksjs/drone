@@ -86,7 +86,8 @@ Open `two-packs/map.svg` in a browser with the `images/` directory beside
 it. Select a mapped cell to open the photo that supplied its color. Use
 Back to return. Tab visits one link per contributing photo. The blue and
 red targets in this example are synthetic landmarks. Orange marks missing
-views. Gray covers points outside the field and inside holes.
+views. Yellow marks single views. Select a yellow cell to inspect the only
+source photo. Gray covers points outside the field and inside holes.
 
 The command samples the same 64 × 64 grid twice. The coverage report
 counts four-corner footprints. The map separately projects each included
@@ -105,11 +106,23 @@ flight. Adjacent cells can sample the same source pixel.
 - `map.csv` gives the status, projection count and local coordinates for
   every cell, including gaps. Map and source pixel addresses start at zero
   at the upper left. Flight numbers start at one.
-- `manifest.json` contains map counts and file hashes. Sample spacing is a
+- `map-gaps.geojson` contains one WGS84 point per included sample centre
+  with zero or one projected view. Match `row` and `column` to `map.csv`.
+  Only single views have a source flight and photo. An empty collection
+  means every included centre has multiple views. These synthetic points
+  use the same origin tangent plane as the planner. They are distinct
+  from its predicted edge and grid gaps. Never navigate to these points.
+- `manifest.json` contains map counts and file hashes. Each flight's
+  `mapAfterFlight` includes projections from all flights so far, including
+  partial captures if collection stopped. Sample spacing is a
   display choice. It does not establish ground resolution or positional accuracy.
 
 A failed sequence can still have a useful map. Read `flightsCompleted`
-and each flight status before comparing coverage. To check links in both
+and each flight status before comparing coverage. A running or paused
+mission cut short by `--seconds` reports `simulation-time-limit` unless
+a camera or other collection issue already explains the stop. Neutral
+outputs at the end of simulation do not establish a landing.
+To check links in both
 the complete and interrupted examples offline on desktop and mobile, run
 `bun scripts/qualify-campaign-map.ts` in the checkout.
 

@@ -143,6 +143,9 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   try {
     const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, routeDistance(model))
     if (pending) reason ??= 'uncertain-pending-capture'
+    if ((run.mission.state === 'running' || run.mission.state === 'paused')
+      && run.trace.rows.at(-1)?.observation.nowMs === seconds * 1000)
+      reason ??= 'simulation-time-limit'
     const status = run.mission.state === 'completed' && !reason ? 'completed' : run.mission.state === 'blocked' ? 'blocked' : run.mission.state === 'aborted' ? 'aborted' : 'incomplete'
     const format = readoutUs === undefined ? { version: 1 as const } : { version: 2 as const, readoutUs }
     return { ...format, evidence: 'owned-mapping-physics-simulation', physicalFlightEnabled: false, collectionOnly: true, reconstructionPerformed: false, plan, mission, trace: run.trace, status, reason: reason ?? run.mission.reason, captures, boardNeutral: run.board.motorsN.every(n => n === 0), path: run.path.map(row => ({ atMs: row.atMs, positionM: row.estimatedPositionM as SensorVector | null, targetM: row.targetM as SensorVector | null, taskId: row.taskId, state: row.state })) }

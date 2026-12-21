@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createImageData, encode } from 'ts-images'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nearestView } from './nearest-view'
+import { surveyCoordinate } from './field'
 import { surveyGrid } from './quality'
 import type { SurveyConfig, SurveyRun } from './types'
 
@@ -70,6 +71,7 @@ export function campaignMap(config: SurveyConfig) {
     const world = [stepE, 0, 0, -stepN, west, north].join('\n') + '\n'
     const csv = ['row,column,northM,eastM,projectionCount,status,flight,filename,pixelX,pixelY']
     const links = []
+    const gaps = []
     const focusable = new Set<string>()
     const counts = summary()
     const { mapped, missing, single } = counts
@@ -77,6 +79,16 @@ export function campaignMap(config: SurveyConfig) {
       const status = !included ? 'excluded' : !source ? 'missing' : count === 1 ? 'single' : 'multiple'
       csv.push([row, column, ...point, count, status, source?.flight, source?.filename, source?.x, source?.y].join(','))
       if (!included) continue
+      if (count < 2) {
+        gaps.push({
+          type: 'Feature',
+          properties: {
+            evidence: 'simulated-projections', flightsCompleted: complete, row, column, status, views: count,
+            flight: source?.flight ?? null, photo: source?.filename ?? null,
+          },
+          geometry: { type: 'Point', coordinates: surveyCoordinate(point[0], point[1], config.origin) },
+        })
+      }
       const rect = `x="${column}" y="${row}" width="1" height="1"`
       if (!source) {
         links.push(`<rect ${rect} fill="#dc672d"><title>No view at row ${row}, column ${column}</title></rect>`)
@@ -84,7 +96,8 @@ export function campaignMap(config: SurveyConfig) {
       }
       const { filename, x, y, flight } = source
       if (!/^[a-z][a-z0-9-]{0,63}\.png$/.test(filename)) throw new TypeError('Invalid map photo reference')
-      links.push(`<a href="images/${filename}" tabindex="${focusable.has(filename) ? -1 : 0}"><title>Row ${row}, column ${column} · ${count} views · Flight ${flight} · ${filename} (${x}, ${y})</title><rect ${rect} fill="transparent"/></a>`)
+      const fill = count === 1 ? '#ffe35a' : 'transparent'
+      links.push(`<a href="images/${filename}" tabindex="${focusable.has(filename) ? -1 : 0}"><title>Row ${row}, column ${column} · ${count} ${count === 1 ? 'view' : 'views'} · Flight ${flight} · ${filename} (${x}, ${y})</title><rect ${rect} fill="${fill}"/></a>`)
       focusable.add(filename)
     }
     const w = 720 * stepE / Math.max(stepE, stepN), h = 720 * stepN / Math.max(stepE, stepN)
@@ -94,7 +107,7 @@ export function campaignMap(config: SurveyConfig) {
 <rect width="100%" height="100%" fill="#fafaf6"/>
 <text x="40" y="44" font-size="22" font-weight="bold">SIMULATION · ${complete ? 'FLIGHTS COMPLETED' : 'INCOMPLETE FLIGHTS'} · NORTH UP</text>
 <text x="40" y="104" font-size="46" font-weight="bold">Photo coverage</text>
-<text x="40" y="153" font-size="26">${mapped} mapped · ${single} with one view</text>
+<text x="40" y="153" font-size="26">${mapped} mapped · ${single} with one view in yellow</text>
 <text x="40" y="190" font-size="26">${missing} missing in orange · ${counts.excluded} excluded in gray</text>
 <svg x="${(800 - w) / 2}" y="215" width="${w}" height="${h}" viewBox="0 0 ${grid} ${grid}" preserveAspectRatio="none">
 <rect width="${grid}" height="${grid}" fill="#d9dedb"/>
@@ -107,6 +120,7 @@ ${links.join('\n')}
     const entries = [
       { path: 'map.png', contents: png }, { path: 'map.pgw', contents: world },
       { path: 'map.csv', contents: csv.join('\n') + '\n' }, { path: 'map.svg', contents: svg },
+      { path: 'map-gaps.geojson', contents: JSON.stringify({ type: 'FeatureCollection', features: gaps }) + '\n' },
     ]
     const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
     return { entries, report: { ...counts, files } }

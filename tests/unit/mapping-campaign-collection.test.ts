@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
 import { command } from '@stacksjs/testing'
+import { geodeticToNed } from '../../resources/functions/drone/estimation/frames'
 import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
@@ -82,7 +83,8 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
     expect(await digest('geo.txt')).toBe(manifest.geoSha256)
     expect(manifest.map).toMatchObject({ mapped: 4096, multiple: 4096, missing: 0, excluded: 0 })
     expect(manifest.map).toEqual(report.map)
-    expect(manifest.map.files.map((f: { path: string }) => f.path)).toEqual(['map.png', 'map.pgw', 'map.csv', 'map.svg'])
+    expect(manifest.map.files.map((f: { path: string }) => f.path)).toEqual(['map.png', 'map.pgw', 'map.csv', 'map.svg', 'map-gaps.geojson'])
+    expect(JSON.parse(await readFile(join(dir, 'map-gaps.geojson'), 'utf8'))).toEqual({ type: 'FeatureCollection', features: [] })
     for (const file of manifest.map.files) expect(await digest(file.path)).toBe(file.sha256)
     const names = new Set<string>()
     for (const flight of manifest.flights) {
@@ -142,6 +144,7 @@ test('interrupted mapping leaves gaps and exclusions transparent and preserves t
     expect(result.flightsCompleted).toBe(false)
     expect(result.flights).toHaveLength(1)
     expect(result.map).toMatchObject({ mapped: 2826, missing: 1206, excluded: 64, single: 731 })
+    expect(result.flights[0]).toMatchObject({ status: 'incomplete', reason: 'simulation-time-limit', boardNeutral: true })
     const grid = (await readFile(join(dir, 'map.pgw'), 'utf8')).trim().split('\n').map(Number)
     expect(grid.slice(0, 4)).toEqual([.025, 0, 0, -.025])
     expect(grid[4]).toBeCloseTo(-.7875, 10)
@@ -152,6 +155,23 @@ test('interrupted mapping leaves gaps and exclusions transparent and preserves t
     expect(transparent.length).toBe(1270)
     expect(transparent.filter(row => row.endsWith(',0,excluded,,,,'))).toHaveLength(64)
     expect(transparent.filter(row => row.endsWith(',0,missing,,,,'))).toHaveLength(1206)
+    const gaps = JSON.parse(await readFile(join(dir, 'map-gaps.geojson'), 'utf8'))
+    expect(gaps.type).toBe('FeatureCollection')
+    const weak = rows.filter(row => /,(missing|single),/.test(row))
+    expect(gaps.features).toHaveLength(1937)
+    expect(gaps.features).toHaveLength(weak.length)
+    for (const [index, line] of weak.entries()) {
+      const [row, column, north, east, views, status, flight, photo] = line.split(',')
+      const { geometry, properties } = gaps.features[index]
+      const [longitudeDeg, latitudeDeg] = geometry.coordinates
+      const [n, e] = geodeticToNed({ ...c.origin, longitudeDeg, latitudeDeg }, c.origin)
+      if (geometry.type !== 'Point' || Math.hypot(n - Number(north), e - Number(east)) > .0001
+        || properties.row !== Number(row) || properties.column !== Number(column)
+        || properties.views !== Number(views) || properties.status !== status
+        || properties.photo !== (photo || null) || properties.flight !== (flight ? Number(flight) : null)
+        || properties.flightsCompleted !== false || properties.evidence !== 'simulated-projections')
+        throw new Error('Wrong simulated gap at ' + row + ',' + column)
+    }
     const svg = await readFile(join(dir, 'map.svg'), 'utf8')
     expect(svg).toContain('INCOMPLETE FLIGHTS')
     expect(svg.match(/<a href=/g)).toHaveLength(2826)
@@ -178,6 +198,10 @@ test('saved field preview runs the best simulator candidate without changing the
     expect(JSON.parse(result.stdout)).toMatchObject({
       flightsCompleted: true, plannedFlights: 2, physicalFlightEnabled: false, physicalAccuracyVerified: false,
       map: { multiple: 4096, missing: 0 },
+      flights: [
+        { mapAfterFlight: { multiple: 3908, missing: 146, single: 42 } },
+        { mapAfterFlight: { multiple: 4096, missing: 0, single: 0 } },
+      ],
     })
     expect((await command(args).withTimeout(60000)).exitCode).toBe(1)
     expect((await command([...args.slice(0, 3), '--sorties', '--config', 'examples/survey-two-packs.json']).withTimeout(60000)).exitCode).toBe(1)

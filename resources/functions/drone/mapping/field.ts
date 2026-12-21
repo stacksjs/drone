@@ -51,7 +51,7 @@ export function importSurveyField(config: unknown, text: string, projection: 'ca
   return { ...settings, boundary: rings[0]!, holes: rings.slice(1) }
 }
 
-function coordinate(north: number, east: number, origin: GeodeticOrigin) {
+export function surveyCoordinate(north: number, east: number, origin: GeodeticOrigin) {
   const point = nedToGeodetic([north, east, 0], origin)
   return [Number(point.longitudeDeg.toFixed(9)), Number(point.latitudeDeg.toFixed(9))] as const
 }
@@ -59,7 +59,7 @@ function coordinate(north: number, east: number, origin: GeodeticOrigin) {
 /** Independent 2D transects on the origin tangent plane. No connectors or commands. */
 export function surveyFieldPreview(plan: Pick<SurveyPlan, 'config' | 'lanes'>) {
   const features = plan.lanes.map(lane => {
-    const coordinates = [lane.fromM, lane.toM].map(([north, east]) => coordinate(north, east, plan.config.origin))
+    const coordinates = [lane.fromM, lane.toM].map(([north, east]) => surveyCoordinate(north, east, plan.config.origin))
     if (Math.abs(coordinates[0]![0] - coordinates[1]![0]) >= 180)
       throw new RangeError('Lane crosses the date line')
     return {
@@ -82,7 +82,7 @@ export function surveyFieldGaps({ coverage, config }: ReturnType<typeof createSu
     features: groups.flatMap(([sample, views, points]) => points.length ? [{
       type: 'Feature',
       properties: { evidence: 'planned-only', headingDeg: config.headingDeg, sample, views, count: points.length },
-      geometry: { type: 'MultiPoint', coordinates: points.map(([n, e]) => coordinate(n, e, config.origin)) },
+      geometry: { type: 'MultiPoint', coordinates: points.map(([n, e]) => surveyCoordinate(n, e, config.origin)) },
     }] : []),
   }
 }

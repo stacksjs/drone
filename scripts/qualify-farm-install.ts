@@ -136,7 +136,8 @@ try {
     assert.equal(result.captures, 32)
     assert.equal(result.coverage.overlappingSamples, 4096)
     assert.equal(result.map.multiple, 4096)
-    assert.equal(result.map.files.length, 4)
+    assert.equal(result.map.files.length, 5)
+    assert.deepEqual(JSON.parse(readFileSync(join(output, 'map-gaps.geojson'), 'utf8')), { type: 'FeatureCollection', features: [] })
     for (const file of result.map.files) assert.equal(hash(join(output, file.path)), file.sha256)
     assert.equal(result.flights.length, 2)
     for (const flight of result.flights) {

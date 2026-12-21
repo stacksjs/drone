@@ -27,8 +27,12 @@ try {
       assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'),
         photos.map(file => 'images/' + file))
       assert.equal(await cdp.evaluate(`document.querySelectorAll('a[tabindex="0"]').length`), new Set(photos).size)
+      assert.equal(await cdp.evaluate(`document.querySelectorAll('a rect[fill="#ffe35a"]').length`),
+        sources.filter(row => row.includes(',single,')).length)
+      assert.equal(await cdp.evaluate(`document.querySelectorAll('rect[fill="#dc672d"]').length`),
+        sources.filter(row => row.includes(',missing,')).length)
       assert(await cdp.evaluate('Array.from(document.querySelectorAll("text")).every(t => t.getComputedTextLength() <= 720)'))
-      const index = mobile ? 2400 : 1023
+      const index = name === 'interrupted' ? sources.filter(row => row.split(',')[7]).findIndex(row => row.includes(',single,')) : mobile ? 2400 : 1023
       await click(cdp, { selector: 'a:nth-of-type(' + (index + 1) + ') rect' })
       const expected = pathToFileURL(join(dir, 'images', photos[index]!)).href
       await waitFor(async () => await cdp.evaluate('location.href') === expected, 5000)
