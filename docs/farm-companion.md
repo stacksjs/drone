@@ -540,7 +540,13 @@ For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration
 worksheet separate. A clean exit cannot verify all targets were found.
-To catch a missing batch, [pin a schedule before the first exposure](mapping.md#check-expected-captures-before-leaving-a-site)
+For a new visit, [prepare a fresh schedule](mapping.md#prepare-and-capture-one-scheduled-full-still)
+with `./drone mapping:prepare-captures`. Collect one scheduled bench
+still with `./drone mapping:capture-slot`. The camera session carries
+the visit and slot identity. Keep the original digest to verify the
+archive against the same schedule after transfer.
+
+For independent captures, [pin a schedule before the first exposure](mapping.md#check-expected-captures-before-leaving-a-site)
 and retain each camera command's JSON output. Run
 `./drone mapping:check-captures ../visit/schedule.json "$SCHEDULE_SHA256"`
 on the original host. Add `--archive ../backup` to copy only a complete

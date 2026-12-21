@@ -1,4 +1,5 @@
-import type { PayloadCaptureResult } from './capture'
+import type { prepareStillCorrection } from './rectify'
+import type { createPayloadCaptureSession, PayloadCaptureResult } from './capture'
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
@@ -13,4 +14,17 @@ export async function savePayloadCapture(capture: PayloadCaptureResult, director
   await writeFile(join(target, 'capture.jpg'), jpeg, { flag: 'wx', mode: 0o600 })
   await writeFile(join(target, 'capture.json'), `${payloadJson(snapshot)}\n`, { flag: 'wx', mode: 0o600 })
   return { directory: target, image: join(target, 'capture.jpg'), manifest: join(target, 'capture.json'), sha256: snapshot.sha256 }
+}
+
+export async function captureSingleStill(session: ReturnType<typeof createPayloadCaptureSession>, output: string,
+  correction?: ReturnType<typeof prepareStillCorrection> | null) {
+  try {
+    correction?.check(session.describe())
+    const capture = await session.capture()
+    session.close()
+    const files = await savePayloadCapture(capture, output)
+    const corrected = await correction?.save(capture, files.directory)
+    return { ...files, corrected }
+  }
+  finally { session.close() }
 }

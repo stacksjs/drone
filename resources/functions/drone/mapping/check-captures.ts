@@ -5,7 +5,7 @@ import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { readFullStill } from './full-still'
-import { archiveCheckedFrames } from './visit-archive'
+import { archiveCheckedFrames, verifiedVisitIndex } from './visit-archive'
 
 function check(value: unknown): asserts value {
   if (!value) throw new TypeError('Invalid capture schedule or receipt')
@@ -16,11 +16,24 @@ function hash(value: unknown) {
   return value
 }
 
+const visitIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export function slotPrefix(digest: string, directory: string) {
+  return 'scheduled-' + pestHash(digest + '/' + directory) + '-'
+}
+
+function matchesScheduledSession(session: string, digest: string, directory: string) {
+  const prefix = slotPrefix(digest, directory)
+  return session.startsWith(prefix) && visitIdPattern.test(session.slice(prefix.length))
+}
+
 // Flight and slot are operator labels. The camera does not establish a pose.
 export function captureSchedule(text: string, digest: string) {
   check(pestHash(text) === hash(digest))
-  const schedule = record(JSON.parse(text), 'profile calibrationSha256 flights')
-  check(schedule.profile === 'imx500-schedule-v1' && Array.isArray(schedule.flights) && schedule.flights.length > 0)
+  const input = JSON.parse(text)
+  const bound = input?.profile === 'imx500-schedule-v2'
+  const schedule = record(input, bound ? 'profile visitId calibrationSha256 flights' : 'profile calibrationSha256 flights')
+  if (bound) check(typeof schedule.visitId === 'string' && visitIdPattern.test(schedule.visitId))
+  check((bound || schedule.profile === 'imx500-schedule-v1') && Array.isArray(schedule.flights) && schedule.flights.length > 0)
   const calibrationSha256 = hash(schedule.calibrationSha256)
   const names = new Set<string>()
   let previous = 0
@@ -36,7 +49,7 @@ export function captureSchedule(text: string, digest: string) {
       return { flight, slot: index + 1, directory }
     })
   })
-  return { calibrationSha256, slots }
+  return { calibrationSha256, slots, bound }
 }
 
 async function exists(path: string) {
@@ -48,10 +61,12 @@ async function exists(path: string) {
 }
 
 // Inspect on the original host. Never follow any path printed in a receipt.
-async function inspect(root: string, directory: string, calibration: string) {
+async function inspect(root: string, directory: string, calibration: string, scheduleDigest?: string) {
   const target = join(root, directory), path = target + '.receipt.json'
   if (!await exists(path)) return { status: await exists(target) ? 'no-receipt' : 'absent' } as const
-  const receipt = JSON.parse(await readMissionFile(path, { maxBytes: 65536, preserveBom: true }))
+  const text = await readMissionFile(path, { maxBytes: 65536, preserveBom: true })
+  if (!text && scheduleDigest) return { status: 'uncertain' } as const
+  const receipt = JSON.parse(text)
   const manifestSha256 = hash(receipt.corrected.manifestSha256)
   if (!await exists(target)) return { status: 'no-directory' } as const
   const { capture, saved, sourceBytes } = await readFullStill(root, { directory, manifestSha256 })
@@ -63,6 +78,9 @@ async function inspect(root: string, directory: string, calibration: string) {
       image: join(corrected, 'image.png'), ...saved },
   }))
   if (saved.calibrationSha256 !== calibration) return { status: 'wrong-calibration' } as const
+  const session = capture.camera.sessionId
+  if (scheduleDigest ? !matchesScheduledSession(session, scheduleDigest, directory) : session.startsWith('scheduled-'))
+    return { status: 'wrong-slot' } as const
   return { status: 'verified', requestId: capture.requestId, manifestSha256, sourceBytes } as const
 }
 
@@ -72,14 +90,14 @@ export async function checkCaptures(path: string, digest: string, destination?: 
   const rows = [], requests = new Set<string>(), repeated = new Set<string>()
   let bytes = 0
   for (const slot of schedule.slots) {
-    const result = await inspect(root, slot.directory, schedule.calibrationSha256).catch(() => ({ status: 'invalid' as const }))
+    const result = await inspect(root, slot.directory, schedule.calibrationSha256, schedule.bound ? digest : undefined).catch(() => ({ status: 'invalid' as const }))
     if (result.status === 'verified') {
       if (requests.has(result.requestId)) repeated.add(result.requestId)
       requests.add(result.requestId)
       bytes += result.sourceBytes
     }
     rows.push({ ...slot, ...result })
-    if (result.status === 'invalid' || result.status === 'wrong-calibration' || bytes >= 16 * 1024 * 1024 || rows.length % 16 === 0) {
+    if (result.status === 'invalid' || result.status === 'wrong-calibration' || result.status === 'wrong-slot' || bytes >= 16 * 1024 * 1024 || rows.length % 16 === 0) {
       Bun.gc(true)
       bytes = 0
     }
@@ -93,6 +111,19 @@ export async function checkCaptures(path: string, digest: string, destination?: 
   }
   const complete = !problems.length
   const archive = complete && destination !== undefined ? await archiveCheckedFrames(root, frames, destination) : null
-  return { kind: 'imx500-capture-check-v1', scheduleSha256: digest, expected: rows.length, verified: frames.length,
+  return { kind: 'imx500-capture-check-v1', scheduleSha256: digest, scheduledSessions: schedule.bound, expected: rows.length, verified: frames.length,
     complete, problems, archive, correctionReplayed: false, registrationAllowed: false, physicalFlightEnabled: false }
+}
+
+// Verify the complete visit after transfer without depending on source paths.
+export async function verifyScheduledVisit(directory: string, manifest: string, path: string, digest: string) {
+  const plan = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  check(plan.bound)
+  const { receipt, frames } = await verifiedVisitIndex(directory, manifest)
+  check(frames.length === plan.slots.length)
+  for (const [i, frame] of frames.entries()) {
+    check(frame.directory === plan.slots[i]!.directory && frame.calibrationSha256 === plan.calibrationSha256)
+    check(frame.requestId.endsWith(':1') && matchesScheduledSession(frame.requestId.slice(0, -2), digest, frame.directory))
+  }
+  return { ...receipt, scheduledSessions: true, scheduleSha256: digest }
 }

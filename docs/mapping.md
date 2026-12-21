@@ -3050,9 +3050,75 @@ heading between exposures or include perspective, lens distortion or
 motion blur. Compare bench images with independent measurements before
 using any centre for survey work.
 
+### Prepare and capture one scheduled full still
+
+Use a fresh visit for each bench session. A new schedule has its own
+random visit ID. The camera process receives a session ID tied to the
+exact schedule digest and slot name, with a separate random suffix.
+The response and saved request must agree. Reusing the same counts
+and lens in another visit produces a different schedule.
+
+Run these commands from the installed companion directory. For a
+checkout use `./buddy` in place of `./drone`. Supply a measured
+4056 by 3040 calibration with held-out measurements. The example
+prepares two batches of 20 photos labelled flights 15 and 16.
+
+```sh
+umask 077
+./drone mapping:prepare-captures ../lens.json 15 20,20 ../visit
+```
+
+Save the returned `scheduleSha256` separately as `SCHEDULE_SHA256`.
+Preparation validates and copies the lens, creates `schedule.json`
+and records the visit receipt in `manifest.json`. This step opens no
+camera. Flight numbers and the total photo count must each be between
+1 and 640. Use a single count for a single batch. Confirm counts
+against the survey plan before collection.
+
+```sh
+./drone mapping:capture-slot ../visit/schedule.json "$SCHEDULE_SHA256" 15 1 --project "$PWD"
+./drone mapping:check-captures ../visit/schedule.json "$SCHEDULE_SHA256"
+```
+
+The first command requests **one bench exposure** at slot 1 of flight
+15. The camera worker must have exclusive use of the Pi AI Camera.
+The CLI stores the full receipt beside the capture folder. A check at
+this point lists 39 absent slots and exits 1. Use the appropriate
+flight and one-based slot number for each remaining acquisition. The
+command never advances to another slot by itself. It cannot control
+the aircraft or place a photo on the ground.
+
+The command reserves a receipt before opening the camera. Concurrent
+calls cannot both acquire the slot. If the command stops or returns
+an error, keep the folder intact and inspect the check result. Never
+delete a reservation to retry an uncertain exposure. A missing response
+does not establish whether the camera triggered. Use a fresh schedule
+for any new collection after review.
+
+When the set is complete, add `--archive ../backup` to the check.
+Retain `archive.manifestSha256` as `ARCHIVE_SHA256`. Transfer the
+original schedule separately from the archive. Verify on the receiving
+host with both original digests.
+
+```sh
+./drone mapping:verify-visit ../backup "$ARCHIVE_SHA256" \
+  --schedule ../survey-copy/schedule.json --schedule-sha256 "$SCHEDULE_SHA256"
+```
+
+Check for `scheduledSessions: true` in the verification result. This
+requires the complete list in order, the expected calibration and a
+matching camera request in each slot. Omitting both schedule options
+performs only archive verification. The schedule helps catch accidental
+mix-ups across visits. These unsigned files cannot establish scene
+freshness, physical location, image quality or operator identity.
+Preparing a visit again requires a new folder even for identical counts.
+
 ### Check expected captures before leaving a site
 
-A plan assembled from successful captures alone can omit a whole batch.
+For new collections use [scheduled capture](#prepare-and-capture-one-scheduled-full-still).
+The following version 1 format supports independent camera receipts.
+It does not bind a camera session to a visit. A plan assembled from
+successful captures alone can omit a whole batch.
 Before the bench session, prepare a fresh private folder for the site.
 Save `schedule.json` there and retain its SHA-256 separately. Use the
 exact SHA-256 of your full-resolution lens file, including whitespace.
@@ -3104,6 +3170,8 @@ An invalid schedule or failed archive operation exits 1 with a diagnostic.
 
 | Status | What to inspect |
 | --- | --- |
+| wrong-slot | The camera request does not match this schedule and slot |
+| uncertain | A prepared slot was reserved but no receipt was written |
 | absent | Neither directory nor receipt found |
 | no-receipt | Capture directory entry present without a receipt |
 | no-directory | Receipt present but the capture directory is missing |

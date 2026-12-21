@@ -5,7 +5,7 @@ import { runPayloadBench, payloadJson } from '../../resources/functions/drone/pa
 import { openPiAiCameraPayload } from '../../resources/functions/drone/payloads/pi-camera'
 import { createPayloadCaptureSession } from '../../resources/functions/drone/payloads/capture'
 import { createPayloadPoseTimeline } from '../../resources/functions/drone/payloads/pose'
-import { savePayloadCapture } from '../../resources/functions/drone/payloads/artifact'
+import { captureSingleStill, savePayloadCapture } from '../../resources/functions/drone/payloads/artifact'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { captureStillSeries } from '../../resources/functions/drone/payloads/series'
 import { prepareStillCorrection } from '../../resources/functions/drone/payloads/rectify'
@@ -53,12 +53,7 @@ export default defineCommand({
             if (result.piHealth?.reviewRequired) process.exitCode = 2
             return
           }
-          correction?.check(session.describe())
-          const capture = await session.capture()
-          session.close()
-          const files = await savePayloadCapture(capture, options.output)
-          const corrected = await correction?.save(capture, files.directory)
-          await printAsync(payloadJson({ ...files, corrected }))
+          await printAsync(payloadJson(await captureSingleStill(session, options.output, correction)))
         }
         finally { session.close() }
       }

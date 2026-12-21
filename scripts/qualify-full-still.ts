@@ -63,6 +63,16 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.equal(files.corrected.captureSha256, pestHash(readFileSync(files.manifest)))
     assert.equal(files.corrected.calibrationSha256, pestHash(readFileSync(lens)))
     assert.equal(files.corrected.physicalAccuracyVerified, false)
+    const prepared = run(['mapping:prepare-captures', lens, '16', '1', 'visit'])
+    const slot = ['mapping:capture-slot', 'visit/schedule.json', prepared.scheduleSha256, '16', '1', '--project', project]
+    const collected = run(slot)
+    assert.equal(collected.physicalFlightEnabled, false)
+    run(slot, 1)
+    const copy = run(['mapping:check-captures', 'visit/schedule.json', prepared.scheduleSha256, '--archive', 'scheduled'])
+    assert.equal(copy.verified, 1)
+    const verifyArgs = ['mapping:verify-visit', 'scheduled', copy.archive.manifestSha256, '--schedule', 'visit/schedule.json']
+    run(verifyArgs, 1)
+    assert.equal(run([...verifyArgs, '--schedule-sha256', prepared.scheduleSha256]).scheduledSessions, true)
     const review = run(['mapping:markers', files.corrected.image])
     assert.equal(review.sha256, files.corrected.imageSha256)
     assert.equal(review.registrationAllowed, false)

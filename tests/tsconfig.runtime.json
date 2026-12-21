@@ -185,6 +185,7 @@
     "./unit/volumes-*.test.ts",
     "./unit/completed-artifact.test.ts",
     "./unit/mapping-check-captures.test.ts",
+    "./unit/mapping-scheduled-capture.test.ts",
     "./unit/mapping-visit-archive.test.ts",
     "./unit/mapping-archive-registration.test.ts",
     "../scripts/qualify-archive-map.ts",
