@@ -68,6 +68,24 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
   const dense = farmSiteExample('6x5')
   const loaded = sharedHomeSurvey('seven-loaded')
   assert(loaded.simulatorBlockers.length && loaded.longestSeconds <= loaded.usableSeconds)
+  const { seams, blockNorthM, blockEastM } = loaded
+  assert.equal(seams.unsupportedM, 0)
+  // Map local seam coordinates to the north-up 250 by 400 metre field.
+  function path(segment: typeof seams.segments[number], start: number, end: number) {
+    const bottom = 400 - (segment.strip - 1) * blockNorthM
+    const x = segment.join === 'north-west' ? 0 : blockEastM
+    const point = (at: number) => segment.join === 'centre'
+      ? blockEastM + ' ' + (bottom - at).toFixed(3)
+      : (x + at).toFixed(3) + ' ' + (bottom - blockNorthM).toFixed(3)
+    return 'M' + point(start) + 'L' + point(end)
+  }
+  const joins = { lengthM: Math.round(seams.lengthM), minViews: seams.minViews,
+    path: seams.segments.map(s => path(s, 0, s.lengthM)).join(''),
+    frames: [{ flight: 0, metres: '0.00', path: '' }, ...seams.flightLosses.map(({ flight, additionalUnsupportedM }) => ({
+      flight, metres: additionalUnsupportedM.toFixed(2),
+      path: seams.segments.flatMap(s => s.losses.filter(loss => loss.flight === flight)
+        .flatMap(loss => loss.gaps.map(g => path(s, g.startM, g.endM)))).join(''),
+    }))] }
   const seven = { sites: loaded.sites, packs: loaded.packs, minutes: loaded.minutes, photos: loaded.photos,
     longestSeconds: loaded.longestSeconds, hoverW: loaded.power.hoverW, usableSeconds: loaded.usableSeconds }
   const paired = sharedHomeSurvey()
@@ -85,7 +103,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     const { seasonalCents, extraCents } = splitCosts(shared, row.lanes)
     return { ...row, seasonalCents: splitCosts(shared, row).seasonalCents, lanes: { ...row.lanes, seasonalCents, extraCents } }
   })
-  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, transfers }
+  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, joins, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits

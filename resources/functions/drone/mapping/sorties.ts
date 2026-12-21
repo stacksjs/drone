@@ -1,6 +1,6 @@
 import { surveyEdges } from './edge-samples'
 import type { SurveyTiming } from './stations'
-import { recordedStations, stationSpacing } from './stations'
+import { idealStation, recordedStations, stationSpacing } from './stations'
 import { seriesCapacity } from '../payloads/series-budget'
 import { landingDwellMs, surveyMissionBudget } from './mission-budget'
 import type { SurveyPlan } from './types'
@@ -132,10 +132,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
       for (const station of recorded[index]!.stations) positions.push(station.positionM)
       continue
     }
-    for (let i = 0; i < counts[index]!; i++) {
-      const fraction = i * spacingM / lane.lengthM
-      positions.push(lane.fromM.map((n, axis) => n + (lane.toM[axis]! - n) * fraction) as SensorVector)
-    }
+    for (let i = 0; i < counts[index]!; i++) positions.push(idealStation(lane, spacingM, i))
   }
   return {
     version: 1, evidence: 'planned-only', physicalFlightEnabled: false, config, areaM2: plan.areaM2,

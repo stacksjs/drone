@@ -151,6 +151,15 @@ async function checkSharing() {
     await press('#shared-access')
     await press('#seven-access')
     await see('#transfer-7', '7 sites · 532 min per visit · $2035.10 per season')
+    await press('#join-review')
+    await see('#join-reading', 'All photos · 0.00 m below two views')
+    for (const [index, metres, width] of [[1, '5.91', 0], [2, '130.91', 125], [3, '130.91', 125], [0, '0.00', 0]] as const) {
+      await cdp.evaluate(`(() => { const s = document.querySelector('#join-flight'); s.value = ${index}; s.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+      await see('#join-reading', (index ? 'Missing flight ' + index : 'All photos') + ' · ' + metres + ' m below two views')
+      const box = await cdp.evaluate('(() => { const b = document.querySelector("#join-gaps").getBBox(); return [b.x, b.width] })()')
+      assert.deepEqual(box, [index === 1 || index === 3 ? 125 : 0, width])
+    }
+    await press('#join-review')
     await download(545, 32, [7], 720)
     await enterPrice('pack-seconds', '712')
     await noOffer()

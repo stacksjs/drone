@@ -304,7 +304,12 @@ test('midpoint lanes bound rectangular work at every sampled heading and detail 
 }, 30000)
 
 test('keep the ten hectare cost assumption separate from modeled mapping capacity', () => {
-  const { transfers, dense, detail, ...baseline } = seed.capacity
+  const { transfers, dense, detail, joins, ...baseline } = seed.capacity
+  expect(joins).toMatchObject({ lengthM: 1900, minViews: 6 })
+  expect(joins.frames).toHaveLength(29)
+  expect(joins.frames.filter(frame => frame.metres === '5.91').map(f => f.flight)).toEqual([1, 4, 26, 27])
+  expect(joins.frames.filter(frame => frame.metres === '130.91')).toHaveLength(24)
+  expect(joins.frames[0]).toEqual({ flight: 0, metres: '0.00', path: '' })
   // Seven full returns leave range unused in the window. Eight flights
   // reach the time cap after 7 swaps and 8 minimum launch/settle allowances.
   const rangeM = (7200 - 7 * 180 - 8 * 20) * .6

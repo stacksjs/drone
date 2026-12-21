@@ -9,6 +9,11 @@ export interface SurveyTiming {
   passes: { lane: SurveyLane & { speedMps: number }, pair: number, elapsedMs: number, trace: SurveySample[] }[]
 }
 
+export function idealStation(lane: SurveyLane, spacingM: number, index: number): SensorVector {
+  const fraction = index * spacingM / lane.lengthM
+  return lane.fromM.map((n, axis) => n + (lane.toM[axis]! - n) * fraction) as SensorVector
+}
+
 export function stationSpacing(plan: Pick<SurveyPlan, 'captureSpacingM' | 'config'>) {
   return Math.max(plan.captureSpacingM * surveyTriggerFraction, plan.config.speedMps * plan.config.minTriggerIntervalMs / 1000)
 }

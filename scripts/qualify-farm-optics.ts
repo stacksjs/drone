@@ -1,5 +1,8 @@
 // Synthetic sensitivity study only. No calibration files or executable flight plans are exported.
 import assert from 'node:assert/strict'
+import { seamSupport } from '../resources/functions/drone/mapping/seam'
+import { idealStation } from '../resources/functions/drone/mapping/stations'
+import { projectSurveyFootprint } from '../resources/functions/drone/mapping/geometry'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
 import { SurveyLaneBudgetError, surveyFlightSeconds } from '../resources/functions/drone/mapping/sorties'
 import { combinedCaptureLimit, surveyTriggerFraction } from '../resources/functions/drone/mapping/capture-limits'
@@ -189,6 +192,72 @@ export function farmSiteExample(layout: '4x4' | '6x5' = '4x4') {
     reachCeilingM: Math.ceil(reachCeilingM * 10) / 10, cornerM: Math.floor(fieldRadiusM * 10) / 10 }
 }
 
+// Only the synthetic flat, level, north-aligned pinhole model has rectangular
+// footprints here. Inset every edge by 1 mm to exclude pixel boundaries and
+// absorb the much smaller rotation roundoff checked below.
+function rectangles(plan: ReturnType<typeof createSurveyCampaign>) {
+  const { config } = plan
+  assert(!plan.replay && config.calibration.evidence === 'synthetic')
+  assert(config.calibration.intrinsics.distortion.every(d => d === 0))
+  assert(config.terrain.gradient.every(g => g === 0))
+  let flight = 0
+  const photos = plan.lanes.flatMap(lane => {
+    const length = 1 + Math.floor(lane.lengthM / plan.spacingM)
+    assert.equal(length, lane.estimatedPhotos)
+    const frames = Array.from({ length }, (_, i) => {
+      const corners = projectSurveyFootprint(plan, idealStation(lane, plan.spacingM, i), [1, 0, 0, 0])
+      const bounds = ([0, 1] as const).map(axis => {
+        const values = corners.map(p => p[axis])
+        return { low: Math.min(...values), high: Math.max(...values) }
+      })
+      const [n, e] = [bounds[0]!, bounds[1]!]
+      for (const north of [n.low, n.high]) for (const east of [e.low, e.high])
+        assert(corners.some(([a, b]) => Math.abs(a - north) < 1e-8 && Math.abs(b - east) < 1e-8))
+      return { bounds, flight }
+    })
+    if (lane.id === plan.flights[flight]!.lastLane) flight++
+    return frames
+  })
+  assert(flight === plan.flights.length && photos.length === plan.estimatedPhotos)
+  return photos
+}
+
+function stripSeams(sites: number, north: number, east: number, halves: {
+  photos: ReturnType<typeof rectangles>, flights: number
+}[]) {
+  const perSite = halves[0]!.flights + halves[1]!.flights
+  const losses = Array<number>(sites * perSite).fill(0)
+  function side(site: number, half: number, axis: 0 | 1, start: number, length: number, cross: number) {
+    const first = site * perSite + (half === 0 ? 0 : halves[0]!.flights) + 1
+    return halves[half]!.photos.flatMap(({ bounds, flight }) => {
+      const along = bounds[axis]!, across = bounds[1 - axis]!
+      const startM = Math.max(0, along.low + .001 - start)
+      const endM = Math.min(length, along.high - .001 - start)
+      const marginM = Math.min(cross - across.low, across.high - cross) - .001
+      return startM < endM && marginM > 0 ? [{ startM, endM, marginM, flight: first + flight }] : []
+    })
+  }
+  const segments = []
+  for (let site = 0; site < sites; site++) {
+    segments.push({ strip: site + 1, join: 'centre', ...seamSupport(north,
+      side(site, 0, 0, -north / 2, north, 0), side(site, 1, 0, -north / 2, north, 0)) })
+    if (site + 1 === sites) continue
+    for (const half of [0, 1]) {
+      const start = half === 0 ? -east : 0
+      segments.push({ strip: site + 1, join: half === 0 ? 'north-west' : 'north-east', ...seamSupport(east,
+        side(site, half, 1, start, east, north / 2), side(site + 1, half, 1, start, east, -north / 2)) })
+    }
+  }
+  for (const segment of segments) for (const loss of segment.losses)
+    losses[loss.flight - 1] = losses[loss.flight - 1]! + loss.additionalUnsupportedM
+  return { segments, minViews: Math.min(...segments.map(s => s.minViews)),
+    radiusM: Math.min(...segments.map(s => s.radiusM)),
+    lengthM: segments.reduce((sum, s) => sum + s.lengthM, 0),
+    unsupportedM: segments.reduce((sum, s) => sum + s.unsupportedM, 0),
+    flightLosses: losses.map((additionalUnsupportedM, i) => ({ flight: i + 1, additionalUnsupportedM })),
+    alignmentVerified: false, stitchingVerified: false }
+}
+
 // Divide the field into equal bands. Both halves of a band share a local
 // origin on the seam. Plan each half independently, including its return.
 export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' = 'baseline') {
@@ -199,6 +268,7 @@ export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loa
   const usableSeconds = power.availableWh * (100 - power.reservePercent) * 36 / power.hoverW
   const blockNorthM = 400 / sites, blockEastM = 250 / 2, altitudeAglM = 60
   const { name, calibration, heldOut } = cameraModel(diskMode)
+  const blocks: Parameters<typeof stripSeams>[3] = []
   const halves = ([-90, 90] as const).map(headingDeg => {
     const x = blockNorthM / 2
     const west = headingDeg < 0 ? -blockEastM : 0
@@ -208,6 +278,7 @@ export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loa
       altitudeAglM, power, crosshatch: false }, series)
     const row = headingSummary(plan)
     assert(row.eligible && row.edgeSamples > 0, 'Both halves require two views at every sample')
+    blocks.push({ photos: rectangles(plan), flights: plan.flights.length })
     return { headingDeg, west, east, samples: row.samples, edgeSamples: row.edgeSamples,
       missed: row.missed, singleView: row.singleView, edgeMissed: row.edgeMissed, edgeSingleView: row.edgeSingleView,
       photos: row.photos, simulatorBlockers: row.simulatorBlockers,
@@ -224,6 +295,7 @@ export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loa
   if (photos > combinedImageLimit) blockers.add('combined-image-budget')
   const nominalGsdM = (altitudeAglM - .04) * Math.max(ai.width / diskMode.width, ai.height / diskMode.height) / calibration.intrinsics.fx
   return { evidence: 'synthetic', physicalFlightEnabled: false, profile, power, usableSeconds, sites, blockNorthM, blockEastM, altitudeAglM,
+    seams: stripSeams(sites, blockNorthM, blockEastM, blocks),
     nominalGsdM, halves, packs, photos, combinedImageLimit, longestSeconds: Math.max(...flights.map(f => f.seconds)),
     airborneSeconds, swapsSeconds, surveySeconds, minutes: Math.ceil(surveySeconds / 60),
     withinTwoHours: surveySeconds <= windowSeconds, simulatorBlockers: [...blockers] }

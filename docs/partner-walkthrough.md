@@ -177,7 +177,10 @@ Raise the limit to 725 and then 737. Ask which flights now fit and
 what evidence would justify using that limit on a loaded aircraft.
 Return to 720 seconds. Can the crew reach seven different strip centres?
 Try **Assume access to all seven centres** and inspect the new cost.
-Remove the seven centres and restore 777 seconds before continuing.
+Open **What if one flight loses its photos?** Try flights 2 and 3.
+The affected lengths match. Ask which side of the field needs a check
+in each case. Why might even a complete set fail to align? Return the
+slider to zero. Remove the seven centres and restore 777 seconds.
 
 Find the 0.1 ha plot. For ten accepted maps, which option costs less
 in year one? Ask for a prediction before choosing **One rejected map

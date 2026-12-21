@@ -1312,6 +1312,48 @@ of 54. The camera, altitude and other simulator checks still fail.
 Joining maps, working at these sites and processing 80 additional photos
 within the same allowance remain unverified.
 
+#### Check the joins between survey blocks
+
+In **Costs**, open **What if we move the launch point?** and then **What
+if one flight loses its photos?** This separate rehearsal always uses the
+seven-centre example. Set the slider to 2 and then 3. Both losses affect
+130.91 m, but the long orange section moves from west to east. Flight 1
+affects only 5.91 m. Restore 0 for the complete set. This replay leaves
+the price forecast unchanged. It does not estimate a partial return trip.
+
+Run `bun scripts/qualify-farm-optics.ts --sites`. Inspect `sharedHome.seams`
+and both `loaded[].seams` entries. Number strips from south to north,
+starting at 1. Within each strip number the west flights first, then east,
+in planner order. The centre join runs south to north. The north-west
+and north-east joins run west to east on the boundary with the next
+strip. Gap offsets are metres from the start of each segment. Only the
+two adjacent blocks contribute to each check.
+
+For the ideal flat field, the script projects every planned station
+using the calibrated lever arm, a level north-aligned body and a
+distortion-free pinhole model. Each projected rectangle is inset by
+1 mm on every edge. Split the join wherever an image starts or ends.
+Within each interval, count views separately from the two blocks.
+For each side take the second largest distance that one photo extends
+in **both** directions across the join. The smallest such distance
+over both sides and all intervals is `radiusM`. This gives a lower
+bound on the half-width with at least two views from each block.
+
+| Plan | Internal joins | Minimum views per side | Half-width rounded down | Most additional length below two views after losing one flight |
+| --- | ---: | ---: | ---: | ---: |
+| 6 centres, 240 W | 1,650 m | 6 | 21.46 m | 136.86 m |
+| 6 centres, 259 W | 1,650 m | 6 | 21.46 m | 0 m |
+| 7 centres, 259 W | 1,900 m | 6 | 22.65 m | 130.91 m |
+
+The two six-centre campaigns take the same planned photos but partition
+them across different flights. Losing a shorter flight can preserve
+two views on the joins while still leaving holes elsewhere. The check
+assumes exact placement of every local origin. It does not measure
+image texture, blur, timestamp error, misregistration, terrain relief
+or alignment. Inspect actual common landmarks and independent check
+points before accepting a joined map. Never infer a successful survey
+from a zero on the slider.
+
 #### Prepare a seasonal ledger
 
 Use the exact headings and section order shown in the files. Supply plain
