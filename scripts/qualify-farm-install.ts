@@ -523,6 +523,12 @@ try {
   const measureArgs = [example('fence/ground-checks.csv'), '--fence-manifest-sha256', patrol.manifestSha256]
   const measuredRail = runExpecting(2, false, 'farming:compare', join(fenceA, 'survey.csv'), ...measureArgs)
   assert.deepEqual(measuredRail.measured, { gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
+  assert.deepEqual(measuredRail.gapReview, {
+    minSpanMm: 1000,
+    shorter: { fullyFlagged: 0, partlyFlagged: 1, stable: 2, unknown: 0 },
+    atLeastMinimum: { fullyFlagged: 0, partlyFlagged: 0, stable: 0, unknown: 1 },
+    longestStable: { sample: 'span-01', fromMm: 5000, toMm: 5100, lengthMm: 100 },
+  })
   assert.deepEqual(runExpecting(2, true, 'farming:compare', join(fenceB, 'survey.csv'), ...measureArgs), measuredRail)
   assert.equal(patrol.damageVerified, false)
   for (const folder of [fenceA, fenceB]) {

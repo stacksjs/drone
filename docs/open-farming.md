@@ -1801,6 +1801,30 @@ stable contrast and 8000 mm unknown. These are scripted measurements.
 Retain unknowns for follow-up. A contrast change does not prove a defect
 and unmeasured stretches cannot establish specificity.
 
+Use **Did the flags cover the measured gaps?** in Scout review or
+`gapReview` in the command output. Each recorded gap counts once, even
+if several gaps share a single span marked **Found**. Compare the measured
+length in millimetres with the survey's configured minimum loss run.
+Equality goes into `atLeastMinimum`. The `shorter` group includes all
+smaller gaps, including breaks that fit between samples. The camera
+setting does not define which defects matter to a grower.
+
+| Count | Imagery along the measured gap |
+| --- | --- |
+| `unknown` | Any portion lacks a usable comparison, including a loss run too short to qualify |
+| `fullyFlagged` | Contrast loss covers the entire gap |
+| `partlyFlagged` | Both stable contrast and loss, with no unknown portion |
+| `stable` | Stable contrast throughout, a possible miss |
+
+In the example above, two short gaps are stable throughout and one
+is partly flagged. The only gap at least 1 m long remains unknown.
+Choose **Show possible miss on map** to select span-01. The longest
+fully stable gap starts at 5000 mm and ends at 5100 mm from the first
+endpoint. `longestStable` gives these distances or null if none qualifies.
+Ties keep the first gap in report order. Check the shorter gaps too.
+These counts describe overlap using the reported endpoints without an
+error allowance. They do not measure field sensitivity or safe passage.
+
 For separate single-file pages, export to new files and open in Chrome.
 
 ```sh

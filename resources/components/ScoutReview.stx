@@ -6,6 +6,15 @@ const digest = state('')
 const result = state<GroundReview | null>(null)
 const selected = state('')
 const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
+const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
+const gapGroups = derived(() => {
+  const review = result()?.coverage?.gapReview
+  if (!review) return []
+  return [
+    { label: 'At least ' + review.minSpanMm + ' mm', ...review.atLeastMinimum },
+    { label: 'Under ' + review.minSpanMm + ' mm', ...review.shorter },
+  ]
+})
 const busy = state(false)
 const error = state(false)
 let generation = 0
@@ -88,7 +97,18 @@ async function openFiles(event: Event) {
       <div :if="result()?.coverage?.measured.gaps" data-rail-result class="mt-3 text-sm">
         <p class="font-semibold">Measured damage {{ result()?.coverage?.measured.measuredMm }} mm · {{ result()?.coverage?.measured.gaps }} recorded gaps</p>
         <p>Contrast loss {{ result()?.coverage?.measured.lossMm }} mm · Stable {{ result()?.coverage?.measured.stableMm }} mm · Unknown {{ result()?.coverage?.measured.unknownMm }} mm</p>
+        <h3 class="mt-3 font-semibold">Did the flags cover the measured gaps?</h3>
+        <div :for="group in gapGroups()" class="mt-2" data-gap-group>
+          <p class="font-semibold">{{ group.label }}</p>
+          <p>Fully flagged {{ group.fullyFlagged }} · Partly flagged {{ group.partlyFlagged }} · Stable throughout {{ group.stable }} · Unknown {{ group.unknown }}</p>
+        </div>
+        <p class="mt-2 text-neutral-300">Groups use the minimum camera run. A gap counts as unknown if any part lacks usable imagery.</p>
         <p class="mt-1 text-amber-200">Found means agreement on the span. Stable imagery over a measured gap can indicate a miss. Unmeasured rail remains unverified.</p>
+        <div :if="longestStable()" data-gap-miss class="mt-2">
+          <p>Longest gap with no visible change · {{ longestStable()?.sample }} · {{ longestStable()?.lengthMm }} mm</p>
+          <p>From {{ longestStable()?.fromMm }} to {{ longestStable()?.toMm }} mm from the first endpoint.</p>
+          <button type="button" @click="selected.set(longestStable()?.sample ?? '')" class="py-3 text-emerald-200 underline">Show possible miss on map</button>
+        </div>
       </div>
       <p :if="result()?.coverage" data-fence-lengths class="mt-3 text-sm">Fence {{ result()?.coverage?.totalM }} m · Contrast loss {{ result()?.coverage?.flaggedM }} m · Stable {{ result()?.coverage?.stableM }} m · Unknown {{ result()?.coverage?.unknownM }} m</p>
       <p :if="!result()?.crop && !result()?.coverage" class="mt-2 text-amber-200">Image coverage unavailable. Include report.json to check for gaps within spans.</p>

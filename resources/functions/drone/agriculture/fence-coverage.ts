@@ -6,6 +6,10 @@ import { invalid, label } from './scouting-input'
 const states = ['stable', 'loss', 'short-loss', 'masked', 'missing-current', 'missing-reference', 'invalid-time',
   'stale-reference', 'stale-current', 'weak-reference', 'calibration', 'alignment', 'flat-image', 'uncertain'] as const
 
+function gapCounts() {
+  return { fullyFlagged: 0, partlyFlagged: 0, stable: 0, unknown: 0 }
+}
+
 // Reconcile the operator's interval report with the blind route and original survey.
 // The returned ground finding describes a whole segment and cannot resolve a coverage gap.
 export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<string, string>) {
@@ -21,6 +25,8 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     flaggedM: number, unknownM: number, intervals: string[],
   }>()
   const measured = { gaps: 0, measuredMm: 0, lossMm: 0, stableMm: 0, unknownMm: 0 }
+  const shorter = gapCounts(), atLeastMinimum = gapCounts()
+  let longestStable: { sample: string, fromMm: number, toMm: number, lengthMm: number } | null = null
   let total = 0, flagged = 0, unknown = 0
   let pendingLength = 0, pendingLoss = 0, pendingGap = 0, largest = 0
   let largestGap: string | null = null
@@ -65,8 +71,20 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     unknown += gap
     const measurements = splitGaps(site.gaps, spans)
     for (const gap of measurements) {
+      const lengthMm = gap.toMm - gap.fromMm
+      // Count each ground interval once. A flag elsewhere on this span
+      // cannot cover it, and even a partial blind spot prevents scoring.
+      const group = lengthMm < minSpanMm ? shorter : atLeastMinimum
+      if (gap.unknownMm) group.unknown++
+      else if (!gap.stableMm) group.fullyFlagged++
+      else if (gap.lossMm) group.partlyFlagged++
+      else {
+        group.stable++
+        if (!longestStable || lengthMm > longestStable.lengthMm)
+          longestStable = { sample: segment, fromMm: gap.fromMm, toMm: gap.toMm, lengthMm }
+      }
       measured.gaps++
-      measured.measuredMm += gap.toMm - gap.fromMm
+      measured.measuredMm += lengthMm
       measured.lossMm += gap.lossMm
       measured.stableMm += gap.stableMm
       measured.unknownMm += gap.unknownMm
@@ -84,5 +102,6 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     stableM: (pendingLength - pendingLoss - pendingGap) / 1000,
     largestGap,
   }
-  return { sections, pending, measured, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
+  const gapReview = { minSpanMm, shorter, atLeastMinimum, longestStable }
+  return { sections, pending, measured, gapReview, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
 }

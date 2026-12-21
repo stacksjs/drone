@@ -20,6 +20,6 @@ export async function reviewFenceWalk(survey: string, checks: string, manifestSh
   const gaps = result.sites.flatMap(site => site.section!.measurements.map(gap => ({ sample: site.sample, ...gap })))
   return {
     kind: 'fence-gap-comparison', source, manifestSha256, surveySha256, checksSha256, damageVerified: false,
-    wholeSpans: totals, unknownImageM: coverage.unknownM, measured: coverage.measured, gaps,
+    wholeSpans: totals, unknownImageM: coverage.unknownM, measured: coverage.measured, gapReview: coverage.gapReview, gaps,
   }
 }

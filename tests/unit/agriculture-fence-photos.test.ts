@@ -54,6 +54,12 @@ test('oblique rail photos extract the two-metre loss, independent masked metre a
     writeFileSync(measured, checks)
     const walk = await reviewFenceWalk(survey, measured, result.manifestSha256)
     expect(walk.measured).toEqual({ gaps: 3, measuredMm: 3125, lossMm: 2000, stableMm: 125, unknownMm: 1000 })
+    expect(walk.gapReview).toEqual({
+      minSpanMm: 1000,
+      shorter: { fullyFlagged: 0, partlyFlagged: 0, stable: 1, unknown: 0 },
+      atLeastMinimum: { fullyFlagged: 1, partlyFlagged: 0, stable: 0, unknown: 1 },
+      longestStable: { sample: 'span-02', fromMm: 0, toMm: 25, lengthMm: 25 },
+    })
     expect(walk.wholeSpans.misses).toBe(1)
     expect(walk.gaps.find(g => g.sample === 'span-03')).toMatchObject({ lossMm: 0, stableMm: 100, unknownMm: 1000 })
     await expect(reviewFenceWalk(survey, measured, '0'.repeat(64))).rejects.toThrow()

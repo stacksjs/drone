@@ -271,6 +271,22 @@ test('measured fence damage can miss a flag on the same span or cross an image b
     const reviewed = await reviewGround(input, receipt.manifestSha256)
     expect(reviewed.totals.flagged.present).toBe(1)
     expect(reviewed.coverage?.measured).toEqual({ gaps: 4, measuredMm: 8225, lossMm: 50, stableMm: 175, unknownMm: 8000 })
+    expect(reviewed.coverage?.gapReview).toEqual({
+      minSpanMm: 1000,
+      shorter: { fullyFlagged: 0, partlyFlagged: 1, stable: 2, unknown: 0 },
+      atLeastMinimum: { fullyFlagged: 0, partlyFlagged: 0, stable: 0, unknown: 1 },
+      longestStable: { sample: 'span-01', fromMm: 5000, toMm: 5100, lengthMm: 100 },
+    })
+    // All three 1 m gaps meet the minimum exactly. The 999 mm gaps do not.
+    const boundary = checks.replace('40-65|2950-3050|5000-5100', '1-1000|2001-3001|3100-4100')
+      .replace('span-02,absent,', 'span-02,present,0-1000').replace('0-8000', '0-999')
+    const compared = await reviewGround(input.with(4, new File([boundary], 'ground-checks.csv')), receipt.manifestSha256)
+    expect(compared.coverage?.gapReview).toEqual({
+      minSpanMm: 1000,
+      shorter: { fullyFlagged: 0, partlyFlagged: 0, stable: 1, unknown: 1 },
+      atLeastMinimum: { fullyFlagged: 1, partlyFlagged: 1, stable: 1, unknown: 0 },
+      longestStable: { sample: 'span-02', fromMm: 0, toMm: 1000, lengthMm: 1000 },
+    })
     expect(reviewed.coverage?.sections.get('span-01')?.measurements).toEqual([
       { fromMm: 40, toMm: 65, lossMm: 0, stableMm: 25, unknownMm: 0 },
       { fromMm: 2950, toMm: 3050, lossMm: 50, stableMm: 50, unknownMm: 0 },
