@@ -1,4 +1,4 @@
 timestamp,accel_device_id_primary,accel_device_ids[0],accel_device_ids[1],accel_device_ids[2],accel_device_ids[3],accel_inconsistency_m_s_s[0],accel_inconsistency_m_s_s[1],accel_inconsistency_m_s_s[2],accel_inconsistency_m_s_s[3],gyro_device_id_primary,gyro_device_ids[0],gyro_device_ids[1],gyro_device_ids[2],gyro_device_ids[3],gyro_inconsistency_rad_s[0],gyro_inconsistency_rad_s[1],gyro_inconsistency_rad_s[2],gyro_inconsistency_rad_s[3],accel_healthy[0],accel_healthy[1],accel_healthy[2],accel_healthy[3],accel_priority[0],accel_priority[1],accel_priority[2],accel_priority[3],gyro_healthy[0],gyro_healthy[1],gyro_healthy[2],gyro_healthy[3],gyro_priority[0],gyro_priority[1],gyro_priority[2],gyro_priority[3]
-1000000,2490378,2490378,6946826,0,0,0.01,0.02,0,0,2490378,2490378,6684682,0,0,0.001,0.002,0,0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
-1200000,2490378,2490378,6946826,0,0,0.01,0.02,0,0,2490378,2490378,6684682,0,0,0.001,0.002,0,0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
-1400000,2490378,2490378,6946826,0,0,0.01,0.02,0,0,2490378,2490378,6684682,0,0,0.001,0.002,0,0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
+1000000,2490378,2490378,6946826,0,0,0.01,0.02,0.0,0.0,2490378,2490378,6684682,0,0,0.001,0.002,0.0,0.0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
+1200000,2490378,2490378,6946826,0,0,0.01,0.02,0.0,0.0,2490378,2490378,6684682,0,0,0.001,0.002,0.0,0.0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
+1400000,2490378,2490378,6946826,0,0,0.01,0.02,0.0,0.0,2490378,2490378,6684682,0,0,0.001,0.002,0.0,0.0,1,1,0,0,50,50,0,0,1,1,0,0,50,50,0,0
