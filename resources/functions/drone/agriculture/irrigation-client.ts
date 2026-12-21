@@ -1,3 +1,4 @@
+import type { RootTiming } from './root-input'
 import { canopyByteLimit, invalid } from './canopy-input'
 import { assessRoots, rootInputs } from './root-input'
 
@@ -33,10 +34,19 @@ function waterRange({ lowMm, highMm }: { lowMm: number, highMm: number }) {
   return (lowMm === highMm ? String(lowMm) : lowMm + ' to ' + highMm) + ' mm'
 }
 
+function timingText(window: RootTiming | undefined, reasons: string[]) {
+  if (reasons.includes('time-skew')) return 'Readings too far apart. Repeat the profile within the allowed time span.'
+  if (!window) return 'Timing window unavailable until all depths are recorded.'
+  const { startMs, endMs, limitingDepths } = window
+  if (startMs > endMs || endMs > Date.parse('9999-12-31T23:59:59.999Z')) return 'Timing window outside supported dates.'
+  return 'Timing only · ' + new Date(startMs).toISOString() + ' through ' + new Date(endMs).toISOString()
+    + ' inclusive. First to expire · ' + limitingDepths.join(', ') + ' mm.'
+}
+
 export async function irrigationReview(files: File[], utc: string) {
   const asOf = Date.parse(utc)
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(utc)
-    || new Date(asOf).toISOString() !== utc.replace('Z', '.000Z') || !files.length || files.length > 13) invalid()
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(utc) || !Number.isFinite(asOf)
+    || new Date(asOf).toISOString() !== utc.replace(/(:\d\d)Z$/, '$1.000Z') || !files.length || files.length > 13) invalid()
   const source = files.find(file => file.name === 'plan.json')
   if (!source || files.filter(file => file.name === 'plan.json').length !== 1) invalid()
   const text = await read(source, 65536)
@@ -49,11 +59,12 @@ export async function irrigationReview(files: File[], utc: string) {
     if (!depth || checks.has(depth)) invalid()
     checks.set(depth, await read(file, canopyByteLimit))
   }
-  const { comparison, readings } = assessRoots(plan, checks, asOf)
+  const { comparison, readings, windows } = assessRoots(plan, checks, asOf)
   const { grid, evidence, visitId, crop, stage, crs, soilId } = plan
   const size = 288 / Math.max(grid.width, grid.height)
   const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
   const sites = comparison.sites.map(site => ({
+    timing: timingText(windows.get(site.index), site.reasons),
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
     x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,
     number: size >= 12 + String(site.index).length * 8 ? String(site.index) : '',

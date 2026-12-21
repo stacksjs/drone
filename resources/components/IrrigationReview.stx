@@ -55,7 +55,7 @@ async function openFiles(event: Event) {
       <div>
         <label for="irrigation-time" class="block text-sm">Assessment time in UTC</label>
         <input id="irrigation-time" type="text" autocomplete="off" spellcheck="false" placeholder="2026-12-07T11:05:00Z" x-model="cutoff" @input="forget()" class="mt-2 p-3 w-full font-mono text-sm bg-neutral-900 border border-neutral-600 rounded">
-        <p class="mt-2 text-neutral-400 text-sm">Changing the cutoff clears the review.</p>
+        <p class="mt-2 text-neutral-400 text-sm">Optional milliseconds use three digits. Changing the cutoff clears the review.</p>
       </div>
       <div class="min-w-0">
         <label for="irrigation-files" class="block text-sm">Choose the plan and depth files together</label>
@@ -94,6 +94,7 @@ async function openFiles(event: Event) {
           <p class="mt-2 font-mono text-xs">Centre {{ focus()?.eastM }} E / {{ focus()?.northM }} N (m)</p>
           <p class="mt-4 text-lg">Depletion range · {{ focus()?.range }}</p>
           <p class="mt-2 text-amber-200">{{ focus()?.reasonsText }}</p>
+          <p class="mt-2 break-words text-neutral-300">{{ focus()?.timing }}</p>
           <p :if="focus()?.decision === 'recheck'" class="mt-2">The measurement range crosses the threshold. Repeat the readings.</p>
           <p class="mt-4 text-neutral-400">Water content uncertainty is in percentage points (pp).</p>
           <p :if="focus()?.interval" class="mt-2 text-neutral-300">The total adds each layer’s depletion. Extra water in one layer does not reduce the deficit in another.</p>

@@ -1237,6 +1237,17 @@ page separate from the blind collection exercise.
    each site's `rechecks` by depth and reason. The point map includes the
    same depths in `recheckDepthsMm`. Keep these results with the operator
    so they do not influence the blind walk.
+   The timing window includes both endpoints. It starts when the latest
+   possible measurement has occurred and ends when the oldest possible
+   measurement reaches the age limit. Clock uncertainty counts at both
+   ends. Missing depths or excessive time spread prevent a window. Position
+   checks and the moisture threshold still apply inside the window.
+
+   To rehearse expiry, reload the synthetic files at
+   `2026-12-07T12:00:09.800Z` and then at `2026-12-07T12:00:09.801Z`.
+   Cell 0 loses its estimate because the 200 mm reading expires first.
+   For actual assessments enter the true cutoff, never an earlier time to
+   recover an expired estimate.
 6. Change the time or choose **Clear irrigation review** to discard the
    display. The browser calculates in memory. Use the CLI above to retain
    the private evidence and export the point map.

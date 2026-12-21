@@ -49,6 +49,12 @@ function bindPlan(p: Record<string, unknown>, planSha256: string, hashes: string
   }
 }
 
+export interface RootTiming {
+  startMs: number
+  endMs: number
+  limitingDepths: number[]
+}
+
 export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<number, string>, asOfMs: number) {
   if (time(asOfMs) <= plan.grid.approvedAtMs) invalid()
   const ids = new Set<string>()
@@ -73,6 +79,7 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
   const threshold = BigInt(plan.capacity) * BigInt(plan.limit)
   const meets = (deficit: number) => BigInt(deficit) * 1000000n >= threshold
   const bounds = (low: number, high: number) => ({ lowMm: low / 1e7, highMm: high / 1e7 })
+  const windows = new Map<number, RootTiming>()
   const sites = plan.indices.map(index => {
     const contributions = []
     let low = 0, high = 0, first = Infinity, last = -Infinity
@@ -108,6 +115,13 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
     }
     const reasons = new Set(depths.flatMap(depth => depth.reasons))
     if (last - first > plan.maxSpanMs) reasons.add('time-skew')
+    else if (!missingDepthsMm.length) {
+      const limitingDepths = plan.layers.flatMap(({ sheet }, i) => {
+        const sample = readings[i]!.get(index)!
+        return sample.measuredAtMs - sample.clockBoundMs === first ? [sheet.depthMm] : []
+      })
+      windows.set(index, { startMs: last, endMs: first + plan.maxAgeMs, limitingDepths })
+    }
     const interval = reasons.size ? null : bounds(low, high)
     const decision = !interval ? 'unavailable' : meets(low) ? 'review-irrigation' : meets(high) ? 'recheck' : 'below-trigger'
     for (const depth of depths) {
@@ -124,5 +138,5 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
     unresolved: sites.filter(s => s.decision === 'unavailable' || s.decision === 'recheck').length,
     irrigationNeedVerified: false, prescriptionCreated: false,
   }
-  return { comparison, readings }
+  return { comparison, readings, windows }
 }

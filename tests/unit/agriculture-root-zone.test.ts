@@ -122,6 +122,21 @@ test('offline map matches native review and preserves north-up sample centres, u
   expect(stale.sites.every(site => site.interval === null && site.reasons.includes('stale'))).toBe(true)
 })
 
+test('profile timing includes both clock bounds and expires at the first limiting depth', async () => {
+  const review = async (utc: string, data = checks()) =>
+    (await irrigationReview([planFile, ...Array.from(data, ([depth, json]) => new File([json], depth + '.json'))], utc)).sites[0]!
+  const first = '2026-12-07T11:00:40.200Z', last = '2026-12-07T12:00:09.800Z'
+  expect((await review(first)).timing).toContain(first + ' through ' + last + ' inclusive. First to expire · 200 mm.')
+  for (const time of [first, last]) expect((await review(time)).decision).toBe('review-irrigation')
+  expect((await review('2026-12-07T11:00:40.199Z')).reasons).toEqual(['future'])
+  const expired = await review('2026-12-07T12:00:09.801Z')
+  expect(expired.interval).toBeNull()
+  expect(expired.rechecks).toEqual([{ depthMm: 200, reasons: ['stale'] }])
+  expect((await review(utc, changed({ measuredAtMs: 1796641210000 }))).timing).toContain('200, 450 mm')
+  expect((await review(utc, changed({ measuredAtMs: 1796640610000 }))).timing).toContain('too far apart')
+  expect((await review(utc, new Map())).timing).toContain('unavailable')
+})
+
 test('offline review rejects mixed plans, misnamed returns, duplicates, malformed files and normalized calendar dates', async () => {
   for (const files of [[], [depthFile(200)], [planFile, planFile], [planFile, depthFile(200), depthFile(200)],
     [planFile, new File([depthFile(200)], '450.json')], [planFile, new File([depthFile(450)], 'other.json')],
