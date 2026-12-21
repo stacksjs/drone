@@ -3,19 +3,36 @@ import { photoArchiveLimits } from '../../artifacts/completed-directory'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
+import { loadFieldLog, requestPattern } from './field-log'
 import { verifyBenchSeries } from './bench-series'
 
 function invalid(): never { throw new TypeError('Invalid camera series registration') }
 
-export async function seriesWorksheet(route: string, directory: string, digest: string) {
+async function checkedSeries(route: string, directory: string, digest: string) {
   const { routeSha256 } = pestRoute(await readMissionFile(route, { maxBytes: 32768, preserveBom: true }))
   const name = id(basename(resolve(directory)))
   const checked = await verifyBenchSeries(directory, digest, true)
+  return { name, routeSha256, checked }
+}
+
+export async function seriesCatalog(route: string, directory: string, digest: string) {
+  const { name, checked } = await checkedSeries(route, directory, digest)
+  const lines = ['requestId,imageSha256,photo']
+  for (const frame of checked.frames) {
+    if (!requestPattern.test(frame.requestId)) invalid()
+    lines.push([frame.requestId, frame.imageSha256, name + '/' + frame.name + '/image.png'].join(','))
+  }
+  return lines.join('\n')
+}
+
+export async function seriesWorksheet(route: string, directory: string, digest: string, bulk = false) {
+  const { name, routeSha256, checked } = await checkedSeries(route, directory, digest)
+  if (bulk && checked.frames.some(frame => !requestPattern.test(frame.requestId))) invalid()
   const frames = checked.frames.map(frame => ({
     requestId: frame.requestId, frameSha256: frame.manifestSha256, exposureUtcMs: null, registration: null,
   }))
-  const series = { directory: name, indexSha256: digest, healthReview: checked.health?.reviewRequired ?? null, frames }
-  return { profile: 'imx500-registration-v1', routeSha256, geometry: null, independence: null,
+  const series = { directory: name, indexSha256: digest, healthReview: checked.health?.reviewRequired ?? null, ...(bulk ? {} : { frames }) }
+  return { profile: bulk ? 'imx500-field-log-v1' : 'imx500-registration-v1', routeSha256, geometry: null, independence: null,
     toleranceMm: null, maxVisitSpanMs: null, visits: [{ sequence: 0, visitId: 'visit-0', series: [series] }] }
 }
 
@@ -36,12 +53,20 @@ export function seriesIds(value: unknown) {
     triggerId: 's-' + pestHash(JSON.stringify([index, sequence, origin.requestId])).slice(0, 62) }
 }
 
-export async function prepareSeriesRegistration(path: string, input: unknown, routeSha256: string) {
+function worksheetEntry(raw: unknown, requestId: string, frameSha256: string) {
+  const answer = record(raw, 'requestId frameSha256 exposureUtcMs registration')
+  if (answer.requestId !== requestId || answer.frameSha256 !== frameSha256) invalid()
+  return answer
+}
+
+export async function prepareSeriesRegistration(path: string, input: unknown, routeSha256: string, crs: string) {
   const form = record(input, 'profile routeSha256 geometry independence toleranceMm maxVisitSpanMs visits')
-  if (form.profile !== 'imx500-registration-v1' || form.routeSha256 !== routeSha256
+  const bulk = form.profile === 'imx500-field-log-v1'
+  if ((!bulk && form.profile !== 'imx500-registration-v1') || form.routeSha256 !== routeSha256
     || form.geometry !== 'declared-flat-undistorted' || form.independence !== 'declared-held-out'
     || !Array.isArray(form.visits) || !form.visits.length || form.visits.length > 64) invalid()
   const toleranceMm = int(form.toleranceMm, 1, 1000000), maxVisitSpanMs = int(form.maxVisitSpanMs, 0, 86400000)
+  const log = bulk ? await loadFieldLog(dirname(path), crs) : undefined
   const paths = new Map<string, string>(), requests = new Set<string>(), indices = new Set<string>()
   const visits = []
   let calibration: string | undefined, lastUtc = 0
@@ -51,22 +76,26 @@ export async function prepareSeriesRegistration(path: string, input: unknown, ro
     if (!Array.isArray(visit.series) || !visit.series.length) invalid()
     const triggers = [], images = []
     for (const segment of visit.series) {
-      const row = record(segment, 'directory indexSha256 healthReview frames')
+      const row = record(segment, log ? 'directory indexSha256 healthReview' : 'directory indexSha256 healthReview frames')
       const directory = join(dirname(path), id(row.directory)), indexSha256 = digest(row.indexSha256)
-      if (indices.has(indexSha256) || !Array.isArray(row.frames) || row.frames.length < 2
-        || images.length + row.frames.length > 640 || paths.size + row.frames.length > photoArchiveLimits.photos) invalid()
+      if (indices.has(indexSha256) || images.length >= 640 || paths.size >= photoArchiveLimits.photos) invalid()
+      const answers = row.frames
+      if (!log && (!Array.isArray(answers) || answers.length < 2 || answers.length > 256)) invalid()
       indices.add(indexSha256)
       const checked = await verifyBenchSeries(directory, indexSha256, true)
       calibration ??= checked.calibrationSha256
       const healthReview = checked.health?.reviewRequired ?? null
-      if (row.frames.length !== checked.count || calibration !== checked.calibrationSha256 || row.healthReview !== healthReview) invalid()
+      if (images.length + checked.count > 640 || paths.size + checked.count > photoArchiveLimits.photos
+        || (Array.isArray(answers) && answers.length !== checked.count)
+        || calibration !== checked.calibrationSha256 || row.healthReview !== healthReview) invalid()
       // The declared UTC samples must admit one local-to-UTC translation
       // per session, allowing measured uncertainty and millisecond rounding.
       let low = -Infinity, high = Infinity
       for (const [i, frame] of checked.frames.entries()) {
-        const answer = record(row.frames[i], 'requestId frameSha256 exposureUtcMs registration')
-        if (answer.requestId !== frame.requestId || answer.frameSha256 !== frame.manifestSha256
-          || requests.has(frame.requestId) || !answer.registration) invalid()
+        const answer = log
+          ? log.take(frame.requestId, frame.imageSha256)
+          : worksheetEntry(Array.isArray(answers) && answers[i], frame.requestId, frame.manifestSha256)
+        if (requests.has(frame.requestId) || !answer.registration) invalid()
         requests.add(frame.requestId)
         const capturedAtMs = int(answer.exposureUtcMs, 1000000000000, 9999999999999)
         const shift = capturedAtMs - frame.capturedAtMs, allowance = frame.uncertaintyMs + 0.5
@@ -86,6 +115,7 @@ export async function prepareSeriesRegistration(path: string, input: unknown, ro
     }
     visits.push({ sequence, visitId, triggers, images })
   }
+  log?.finish()
   if (!calibration) invalid()
   const text = JSON.stringify({ profile: 'plane-registration-v2', routeSha256, geometry: form.geometry, independence: form.independence,
     calibrationId: 'c-' + calibration.slice(0, 62), toleranceMm, maxVisitSpanMs, visits }) + '\n'

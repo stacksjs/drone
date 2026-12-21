@@ -1,13 +1,24 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
-import { seriesWorksheet } from '../../resources/functions/drone/mapping/series-registration'
+import { seriesCatalog, seriesWorksheet } from '../../resources/functions/drone/mapping/series-registration'
 
 export default defineCommand({
   name: 'mapping:series <route> <series> <digest>',
   description: 'Verify a corrected camera series and prepare a registration worksheet for independent UTC and ground observations',
-  async handle(_options, route, series, digest) {
+  options: {
+    '--catalog': 'List verified corrected photos and request IDs as CSV for bulk registration',
+    '--bulk': 'Prepare a campaign using separate exposure, ground and image observation tables',
+  },
+  async handle(options, route, series, digest) {
     try {
-      await printAsync(JSON.stringify(await seriesWorksheet(route, series, digest), null, 2))
+      if (options.bulk && options.catalog) {
+        process.exitCode = 1
+        await printErrorAsync('Select one output format per command.')
+        return
+      }
+      const text = options.catalog ? await seriesCatalog(route, series, digest)
+        : JSON.stringify(await seriesWorksheet(route, series, digest, !!options.bulk), null, 2)
+      await printAsync(text)
     }
     catch {
       process.exitCode = 1

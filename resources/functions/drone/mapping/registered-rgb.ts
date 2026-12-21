@@ -204,8 +204,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   }
   const raw = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
   const parsed = JSON.parse(raw)
-  const series = mode === 'publish' && parsed?.profile === 'imx500-registration-v1'
-    ? await prepareSeriesRegistration(campaignPath, parsed, plan.routeSha256) : undefined
+  const series = mode === 'publish' && (parsed?.profile === 'imx500-registration-v1' || parsed?.profile === 'imx500-field-log-v1')
+    ? await prepareSeriesRegistration(campaignPath, parsed, plan.routeSha256, plan.crs) : undefined
   const text = series?.text ?? raw
   const input = record(series ? JSON.parse(text) : parsed, 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   const wide = input.profile === 'plane-registration-v2'

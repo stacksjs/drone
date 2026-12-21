@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { FieldLogError } from '../../resources/functions/drone/mapping/field-log'
 import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 
 export default defineCommand({
@@ -11,9 +12,11 @@ export default defineCommand({
       await printAsync(JSON.stringify(result))
       process.exitCode = result.unknownPixels || result.reusedPixelCells || result.unsupportedLossCells ? 2 : 0
     }
-    catch {
+    catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync('Registration unavailable. Check the route, trigger log, PNGs, calibration, control points, checks and destination.') }
+      const reason = error instanceof FieldLogError ? error.message
+        : 'Check the route, trigger log, PNGs, calibration, control points, checks and destination.'
+      try { await printErrorAsync('Registration unavailable. ' + reason) }
       catch { /* Keep failure status if the diagnostic stream closes. */ }
     }
   },

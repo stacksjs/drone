@@ -1099,6 +1099,61 @@ three two-frame visits. It exercises the installed commands through
 registration, a trace and a single growing-patch alert. It does not
 establish flight timing, field accuracy or Pi camera compatibility.
 
+### Import exposure times and surveyed points in bulk
+
+Use this path when camera requests, UTC observations and measured photo
+coordinates are already available as tables. You can reuse each surveyed
+point across many photos. It has one role throughout the campaign.
+
+From the private parent folder of a completed series named `session-0`,
+run the installed CLI with the index digest saved at capture. In a source
+checkout use `./buddy` with the same arguments.
+
+```sh
+umask 077
+./drone mapping:series route.json session-0 "$INDEX_DIGEST" --bulk > field-log.json
+./drone mapping:series route.json session-0 "$INDEX_DIGEST" --catalog > catalog-0.csv
+```
+
+The first command generates an `imx500-field-log-v1` worksheet without
+frame entries. Fill in geometry, independence, tolerance and visit span
+as above. For more sessions, use new output files and add the generated
+series objects in capture order. Group sessions by visit. Do not change
+the recorded health state. The second command lists request IDs, corrected
+image digests and relative photo paths. Join the catalog with your marking
+tool's export by photo path. The catalog contains no UTC estimates.
+
+Place these three files beside `field-log.json`. Use the exact headers
+shown. The format accepts printable ASCII fields without spaces, quotes
+or embedded commas. Use LF or CRLF, one row per observation, ordinary
+decimal notation and no blank rows. Row order is immaterial.
+
+| File | Header | Required evidence |
+| --- | --- | --- |
+| `exposures.csv` | `requestId,exposureUtcMs` | One independent first-row UTC observation per request. Use 13-digit Unix milliseconds. |
+| `ground.csv` | `pointId,role,crs,eastMm,northMm,boundMm` | One surveyed position per ID. Use `control` or `check`, the exact route CRS such as `EPSG:32611`, and nonnegative integer millimetres including the error bound. |
+| `marks.csv` | `requestId,imageSha256,pointId,x,y` | One measurement per visible point and request, bound to the catalog digest. Measure pixels on the corrected PNG from the upper left outer edge. The first pixel centre is (0.5, 0.5). |
+
+Point IDs are lowercase letters, digits and hyphens, beginning with a
+letter, up to 64 characters. Use the recorded camera request ID exactly.
+For each photo supply four controls and 3 to 128 independent checks.
+The importer orders controls clockwise around their ground centroid
+and keeps each image observation paired with its point. Registration
+still tests the polygon, orientation, residuals and check distribution.
+The CSV limits are 384 KiB for exposures, 8 MiB for ground points and
+16 MiB for marks. The expanded campaign must also fit the 6 MiB limit.
+
+```sh
+./drone mapping:register route.json field-log.json registered
+./drone mapping:verify registered "$MAP_DIGEST"
+```
+
+Set `MAP_DIGEST` to the receipt's manifest SHA-256. Duplicate positions,
+unmatched requests, inconsistent digests, unused survey points and
+unobserved photos stop publication. Preserve the original tables, logs
+and series separately. The map retains normalized evidence. It does
+not certify the field measurements or identify markers automatically.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,
