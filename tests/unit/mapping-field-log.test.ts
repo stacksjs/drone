@@ -61,3 +61,16 @@ test('join three 560-frame logs by request even when identical images repeat acr
   }
   log.finish()
 })
+
+test('only full still logs accept native coordinates beyond the preview bounds', () => {
+  const table = header + points.map(([name, x, y]) => ['session:1', hash, name, 1056 + .6 * x, 1040 + .4 * y].join(',')).join('\n')
+  expect(() => readFieldLog(crs, utc, ground, table)).toThrow()
+  const log = readFieldLog(crs, utc, ground, table, 'full')
+  const { registration } = log.take('session:1', hash)
+  log.finish()
+  const plane = registerPlane(registration, 4056, 3040, 20)
+  expect(plane.residuals).toHaveLength(3)
+  expect(plane.residuals.every(row => row.errorMm < .001)).toBe(true)
+  for (const bad of [table.replace('4056', '4056.1'), table.replace('3040', '3041')])
+    expect(() => readFieldLog(crs, utc, ground, bad, 'full')).toThrow()
+})

@@ -9,6 +9,7 @@ import { registerPlane } from './registration'
 
 function invalid(): never { throw new TypeError('Invalid registered photograph') }
 const MiB = 1024 * 1024
+export const widePixelLimit = 576000000
 
 export async function readBytes(path: string, maximum: number, minimum: number) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -124,7 +125,7 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number, profil
     const image = readScanlines(bytes)
     const size = { width: image.width, height: image.height }
     decoded += size.width * size.height
-    if (decoded > (profile === 'plane-registration-v2' ? 576000000 : 64000000)) invalid()
+    if (decoded > (profile === 'plane-registration-v2' ? widePixelLimit : 64000000)) invalid()
     const plane = registerPlane(registration, size.width, size.height, toleranceMm)
     // A held-out point may recur on multiple photos, never as a fit point.
     for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {

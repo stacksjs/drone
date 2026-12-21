@@ -1154,6 +1154,59 @@ unobserved photos stop publication. Preserve the original tables, logs
 and series separately. The map retains normalized evidence. It does
 not certify the field measurements or identify markers automatically.
 
+### Register corrected full stills
+
+Use this path for small flat plots photographed with the IMX500 in
+`--full-still --rectify lens.json` mode. Keep each complete capture directory beside
+`stills.json`. Give each directory a unique lowercase ID such as `still-a`.
+Use a single calibration for the whole campaign. Replace both placeholders
+with the route file SHA-256 and the original `corrected.manifestSha256`
+from the capture receipt. Add a frame entry for each additional exposure.
+
+```json
+{
+  "profile": "imx500-still-log-v1",
+  "routeSha256": "<route digest>",
+  "geometry": "declared-flat-undistorted",
+  "independence": "declared-held-out",
+  "toleranceMm": 20,
+  "maxVisitSpanMs": 3000,
+  "visits": [{
+    "visitId": "field",
+    "sequence": 0,
+    "frames": [{"directory": "still-a", "manifestSha256": "<corrected manifest digest>"}]
+  }]
+}
+```
+
+Choose tolerance and visit duration from the survey requirements. Put
+`exposures.csv`, `ground.csv` and `marks.csv` beside the worksheet using
+[the headers above](#import-exposure-times-and-surveyed-points-in-bulk).
+For each request use the corrected manifest's `imageSha256` and measure
+four controls and at least three independent checks on the 4056 by 3040
+corrected image. Exclude transparent areas. Marker review candidates
+cannot supply independent survey evidence. Order frames and visits by
+strictly increasing observed UTC. Single captures start separate sessions,
+so their monotonic clocks cannot establish this order.
+
+```sh
+./drone mapping:register route.json stills.json new-map
+./drone mapping:verify new-map "$MAP_DIGEST"
+```
+
+Save the returned manifest SHA-256 as `MAP_DIGEST` before verification.
+Registration replays correction from each JPEG and checks the saved mask
+and pixels. The portable map keeps corrected images and links to the
+request, frame, calibration, capture and JPEG digests. Keep the original
+capture folders and tables separately to repeat acquisition checks.
+
+The 576 million pixel budget allows **46 full stills across all visits**.
+The 32 MiB per PNG and 2 GiB archive limits also apply. Separate maps
+cannot establish a single campaign. The ARM64 Linux simulation checked
+two overlapping stills against 864 expected source selections, verified
+the archive and traced one sample. The 560-photo survey, camera hardware
+and field accuracy remain unverified.
+
 ## Register photographs of a flat field
 
 Use `mapping:register` to make a north-up RGB map from overlapping,

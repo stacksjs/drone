@@ -258,6 +258,10 @@ use `mapping:markers` for a corrected PNG or
 to replay corrections and check expected IDs across a visit. These commands
 produce review candidates only.
 
+For small plots, [register corrected IMX500 full stills](docs/mapping.md#register-corrected-full-stills)
+with surveyed points and independent UTC observations. The limit is
+46 images across all visits.
+
 For corrected Pi camera series, [prepare a registration worksheet](docs/mapping.md#prepare-a-pi-camera-series-for-registration)
 with `mapping:series` to check the original photographs and calibration.
 Use `mapping:register` to [register overlapping flat-field photographs](docs/mapping.md#register-photographs-of-a-flat-field)

@@ -11,6 +11,8 @@ import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { registeredGeoTiff } from './geotiff'
 import { joinMarks, reviewJoins } from './joins'
+import { fullStill } from '../payloads/types'
+import { prepareStillRegistration, stillIds } from './still-registration'
 import { prepareSeriesRegistration, seriesIds } from './series-registration'
 import { campaignCheckpoints } from './registration'
 import { campaignPhotos, readBytes } from './photo'
@@ -204,8 +206,9 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   }
   const raw = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
   const parsed = JSON.parse(raw)
-  const series = mode === 'publish' && (parsed?.profile === 'imx500-registration-v1' || parsed?.profile === 'imx500-field-log-v1')
-    ? await prepareSeriesRegistration(campaignPath, parsed, plan.routeSha256, plan.crs) : undefined
+  const prepare = parsed?.profile === 'imx500-still-log-v1' ? prepareStillRegistration
+    : parsed?.profile === 'imx500-registration-v1' || parsed?.profile === 'imx500-field-log-v1' ? prepareSeriesRegistration : null
+  const series = mode === 'publish' && prepare ? await prepare(campaignPath, parsed, plan.routeSha256, plan.crs) : undefined
   const text = series?.text ?? raw
   const input = record(series ? JSON.parse(text) : parsed, 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   const wide = input.profile === 'plane-registration-v2'
@@ -269,7 +272,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const linked = wide && event && Object.hasOwn(event, 'origin')
       const t = record(event, 'triggerId captureId capturedAtMs imageSha256' + (linked ? ' origin' : ''))
       if (linked) {
-        const ids = seriesIds(t.origin)
+        const ids = event.origin?.profile === 'imx500-full-still-v1' ? stillIds(t.origin, t.imageSha256) : seriesIds(t.origin)
         if (ids.captureId !== t.captureId || ids.triggerId !== t.triggerId || ids.calibrationId !== calibrationId) invalid()
       }
       const triggerId = id(t.triggerId), captureId = id(t.captureId)
@@ -302,6 +305,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const filename = captureId + '.png'
       releasePhotos()
       const { bytes, source, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
+      if (trigger.origin && Object.hasOwn(trigger.origin, 'profile')
+        && (size.width !== fullStill.width || size.height !== fullStill.height || channels !== 4)) invalid()
       decodedBytes += raster.data.byteLength
       checkpoints.add(plane, results.length, evidence.length)
       if (request?.visitId === visitId) marks.push(joinMarks(plane))

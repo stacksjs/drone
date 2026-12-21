@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { photoArchiveLimits } from '../../artifacts/completed-directory'
+import { fullStill } from '../payloads/types'
 import { readMissionFile } from '../missions/files'
 
 type Ground = { id: string, eastMm: number, northMm: number, boundMm: number }
@@ -35,9 +36,10 @@ function *rows(text: string, file: string, header: string, limit: number) {
 export const requestPattern = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,127}:[1-9]\d{0,2}$/
 const pointPattern = /^[a-z][a-z0-9-]{0,63}$/
 const integer = /^(0|[1-9]\d{0,10})$/
-const coordinate = /^(0|[1-9]\d{0,2})(\.\d{1,18})?$/
+const coordinate = /^(0|[1-9]\d{0,3})(\.\d{1,18})?$/
 
-export function readFieldLog(crs: string, exposures: string, ground: string, marks: string) {
+export function readFieldLog(crs: string, exposures: string, ground: string, marks: string, mode: 'preview' | 'full' = 'preview') {
+  const { width, height } = mode === 'full' ? fullStill : { width: 640, height: 480 }
   const frames = new Map<string, Exposure>()
   for (const { fields, at } of rows(exposures, 'exposures.csv', 'requestId,exposureUtcMs', photoArchiveLimits.photos)) {
     const [request, utc] = fields as [string, string]
@@ -60,7 +62,7 @@ export function readFieldLog(crs: string, exposures: string, ground: string, mar
     const frame = frames.get(request), point = points.get(id)
     check(frame && point && !frame.marks.has(id) && /^[a-f0-9]{64}$/.test(hash)
       && (!frame.imageSha256 || hash === frame.imageSha256) && coordinate.test(x) && coordinate.test(y)
-      && Number(x) <= 640 && Number(y) <= 480, at)
+      && Number(x) <= width && Number(y) <= height, at)
     frame.imageSha256 = hash
     frame.marks.add(id)
     unused.delete(id)
@@ -95,8 +97,8 @@ export function readFieldLog(crs: string, exposures: string, ground: string, mar
   }
 }
 
-export async function loadFieldLog(directory: string, crs: string) {
+export async function loadFieldLog(directory: string, crs: string, mode: 'preview' | 'full' = 'preview') {
   const read = (name: string, maxBytes: number) => readMissionFile(join(directory, name), { maxBytes, preserveBom: true })
   return readFieldLog(crs, await read('exposures.csv', 384 * 1024), await read('ground.csv', 8 * 1024 * 1024),
-    await read('marks.csv', 16 * 1024 * 1024))
+    await read('marks.csv', 16 * 1024 * 1024), mode)
 }

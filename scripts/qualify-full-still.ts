@@ -80,7 +80,47 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.deepEqual(report.frames[0].readings, review.readings)
     assert.deepEqual(report.frames[1].missing, [42])
     assert.equal(report.frames[1].imageSha256, blank.corrected.imageSha256)
+    // Ground measurements here are synthetic and independent of the marker
+    // reader. The same ground rectangle lies at different sensor columns.
+    const route = resolve(project, 'examples/pests/route.json')
+    const corners = [[0, 0], [12, 0], [12, 8], [0, 8], [2, 2], [6, 6], [10, 2]] as const
+    const ground = ['pointId,role,crs,eastMm,northMm,boundMm']
+    const marks = ['requestId,imageSha256,pointId,x,y']
+    const exposures = ['requestId,exposureUtcMs']
+    for (const [i, [x, y]] of corners.entries())
+      ground.push(['mark-' + i, i < 4 ? 'control' : 'check', 'EPSG:32611', 500000000 + x * 1000, 4100000000 - y * 1000, 1].join(','))
+    for (const [n, source] of [files.corrected, blank.corrected].entries()) {
+      exposures.push([source.requestId, 1796000000000 + n * 3000].join(','))
+      for (const [i, [x, y]] of corners.entries())
+        marks.push([source.requestId, source.imageSha256, 'mark-' + i, 128 + n * 800 + x * 250, 520 + y * 250].join(','))
+    }
+    for (const [name, rows] of Object.entries({ marks, exposures, ground }))
+      writeFileSync(join(root, name + '.csv'), rows.join('\n') + '\n')
+    const worksheet = { profile: 'imx500-still-log-v1', routeSha256: pestHash(readFileSync(route)),
+      geometry: 'declared-flat-undistorted', independence: 'declared-held-out', toleranceMm: 20, maxVisitSpanMs: 3000,
+      visits: [{ visitId: 'field', sequence: 0, frames: frames.map(({ directory, manifestSha256 }) => ({ directory, manifestSha256 })) }] }
+    writeFileSync(join(root, 'worksheet.json'), JSON.stringify(worksheet))
+    const register = ['mapping:register', route, 'worksheet.json']
+    const maps = run([...register, 'maps'])
+    assert.equal(maps.images, 2)
+    assert.equal(maps.unknownPixels, 0)
+    assert.equal(maps.physicalAccuracyVerified, false)
+    const sources = readFileSync(join(root, 'maps/field.sources16le'))
+    assert.equal(sources.length, 36 * 24 * 2)
+    for (let row = 0; row < 24; row++) for (let column = 0; column < 36; column++) {
+      const x = (column + .5) * 250 / 3, y = 520 + (row + .5) * 250 / 3
+      const margin = (left: number) => Math.min(x + left, 4056 - left - x, y, 3040 - y)
+      assert.equal(sources.readUInt16LE(2 * (row * 36 + column)), margin(928) > margin(128) ? 2 : 1)
+    }
+    const verified = run(['mapping:verify', 'maps', maps.manifestSha256])
+    assert.equal(verified.manifestSha256, maps.manifestSha256)
+    const traced = run(['mapping:trace', 'maps', maps.manifestSha256, 'field', '0', '12', 'trace'])
+    assert.equal(traced.point.photo.origin.frameSha256, blank.corrected.manifestSha256)
+    assert.equal(traced.point.photo.origin.jpegSha256, blank.sha256)
+    assert.equal(traced.point.photo.origin.requestId, blank.corrected.requestId)
     writeFileSync(blank.corrected.image, readFileSync(files.corrected.image))
+    run([...register, 'invalid-maps'], 1)
+    assert.equal(existsSync(join(root, 'invalid-maps')), false)
     run([...visitArgs, 'altered'], 1)
     assert.equal(existsSync(join(root, 'altered')), false)
     const failed = join(root, 'rejected')
@@ -91,7 +131,7 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.match(run([...capture.filter(arg => arg !== '--full-still'), '--output', failed], 1), /Expected measured calibration/)
     assert.equal(existsSync(failed), false)
     return { synthetic: true, jpegBytes: jpeg.length, width: review.width, height: review.height,
-      readings: review.readings, visitSourceBytes: report.sourceBytes, visitDiscrepancies: report.discrepancies, binnedRejected: true, registrationAllowed: review.registrationAllowed }
+      readings: review.readings, mappedImages: maps.images, visitSourceBytes: report.sourceBytes, visitDiscrepancies: report.discrepancies, binnedRejected: true, registrationAllowed: review.registrationAllowed }
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }

@@ -509,6 +509,11 @@ retain each capture's `corrected.manifestSha256` and prepare an independent
 expected ID list per photograph. Run `./drone mapping:marker-visit` with
 the plan path, original plan digest and new output directory.
 
+To [map corrected full stills](mapping.md#register-corrected-full-stills),
+keep the original capture folders and collect independent exposure times,
+surveyed controls and held-out checks. Registration accepts up to 46 full
+stills across all visits. Marker review alone cannot produce a map.
+
 ## Budget a survey offline
 
 To try a camera mounted forward of the aircraft reference, run the small
