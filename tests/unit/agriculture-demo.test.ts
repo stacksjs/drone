@@ -385,7 +385,7 @@ test('net field time and fresh pack gaps are independent of paid crew time and s
 
 test('site forecasts include return labour on five attempts and retain only comparable bids', () => {
   const price = (move: number, drive: string, setup: string, process: string) =>
-    priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense], move, drive, setup, process)
+    priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense], move, drive, setup, process, '1440', '32')
   for (const row of seed.capacity.transfers) {
     const original = price(row.delay, '0', '0', '0')!
     expect(original.prices.map(p => p.seasonalCents)).toEqual([row.standard.cents, row.dense.cents])
@@ -408,7 +408,7 @@ test('site forecasts include return labour on five attempts and retain only comp
 test('site comparison formats both valid bids and never awards a tie to the second layout', () => {
   const { split, dense } = seed.capacity
   const price = (second: typeof dense, delay: number) =>
-    priceSiteVisits(seed.sharedLedger, [split, second], delay, '40', '15', '45')!
+    priceSiteVisits(seed.sharedLedger, [split, second], delay, '40', '15', '45', '1440', '32')!
   const lower = price(dense, 3)
   expect(lower.prices.map(row => row.dollars)).toEqual(['2295.10', '2291.10'])
   expect(lower.comparison).toBe('30 sites cost less.')
@@ -423,4 +423,25 @@ test('visit replay separates a one minute delay from pack reuse and withholds in
     { chargedPackLimit: 1, delay: 0, eligible: 0, waitSeconds: 4500, marginSeconds: -4471, totalCents: null },
     { chargedPackLimit: 1, delay: 60, eligible: 0, waitSeconds: 4500, marginSeconds: -4531, totalCents: null },
   ])
+})
+
+test('site forecasts exclude unsupported layouts from prices, attempts, purchase limits and downloads', () => {
+  const { split, dense } = seed.capacity
+  const price = (window: string, packs: string) =>
+    priceSiteVisits(seed.sharedLedger, [split, dense], 3, '40', '15', '45', window, packs)
+  for (const [window, packs] of [['540', '30'], ['531', '32'], ['545', '29'], ['1441', '32'], ['545', ''], ['545', '032']] as const)
+    expect(price(window, packs)).toBeNull()
+  for (const [window, packs, sites, seasonal, minutes] of [['532', '32', 16, 229510, 3160], ['545', '30', 30, 229110, 3225]] as const) {
+    const trip = price(window, packs)!
+    expect(trip.filename).toBe('forecast-x500-3-40-15-45-' + window + 'min-' + packs + 'packs.csv')
+    expect(trip.comparison).toBe('Only the ' + sites + '-site layout fits the time and pack limits.')
+    expect(trip.prices).toHaveLength(1)
+    expect(trip.prices[0]).toMatchObject({ sites, seasonalCents: seasonal, crewMinutes: minutes, attempts: 5, rejected: 1 })
+    const ledger = decodeURIComponent(trip.csv.split(',')[1]!)
+    expect(ledger).not.toContain(sites === 16 ? 'sites-30' : 'sites-16')
+    const report = compareFarmCosts(ledger)
+    expect(report.results.map(item => item.name)).toEqual(['sites-' + sites, 'service'])
+    expect(report.purchaseLimits.map(item => item.fleet)).toEqual(['sites-' + sites])
+  }
+  expect(price('545', '32')!.prices.map(item => item.sites)).toEqual([16, 30])
 })

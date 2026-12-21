@@ -44,29 +44,33 @@ export function siteShortfalls(layouts: [SiteLayout, SiteLayout], move: number, 
 }
 
 export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
-  move: number, travel: string, setup: string, processing: string) {
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string) {
+  const gaps = siteShortfalls(layouts, move, windowMinutes, charged)
+  if (!gaps) return null
   const inputs = [travel, setup, processing]
   if (!inputs.every(value => /^(0|[1-9][0-9]{0,3})$/.test(value) && Number(value) <= 1440)) return null
   const extra = inputs.reduce((sum, value) => sum + Number(value), 0)
-  const plans = layouts.map(layout => ({
-    name: 'sites-' + layout.sites, packs: layout.packs, minutes: fieldMinutes(layout, move) + extra,
+  // Filter before building the ledger so excluded bids cannot enter the CSV or ranking.
+  const plans = gaps.filter(gap => !gap.extraMinutes && !gap.extraPacks).map(gap => ({
+    name: 'sites-' + gap.sites, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
   }))
+  if (!plans.length) return null
   const ledger = siteLedger(shared, plans)
   const report = calculateFarmCosts(ledger)
-  function price(index: 0 | 1) {
-    const plan = plans[index]
-    const row = report.results.find(item => item.name === plan?.name)
-    if (!plan || !row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
+  const prices = plans.map((plan) => {
+    const row = report.results.find(item => item.name === plan.name)
+    if (!row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
       throw new Error('Expected five complete X500 visits per layout')
-    return { ...row, dollars: (row.seasonalCents / 100).toFixed(2) }
-  }
-  const standard = price(0), dense = price(1)
-  const difference = standard.seasonalCents - dense.seasonalCents
-  const comparison = difference === 0 ? 'Both layouts cost the same.'
-    : (difference < 0 ? layouts[0] : layouts[1]).sites + ' sites cost less.'
+    return { ...row, sites: plan.sites, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
+  })
+  const [first, second] = prices
+  if (!first) throw new Error('Expected a priced layout')
+  const comparison = !second ? 'Only the ' + first.sites + '-site layout fits the time and pack limits.'
+    : first.seasonalCents === second.seasonalCents ? 'Both layouts cost the same.'
+    : (first.seasonalCents < second.seasonalCents ? first : second).sites + ' sites cost less.'
   return {
-    prices: [standard, dense] as const, comparison, ledger, plans,
-    filename: ['forecast-x500', move, ...inputs].join('-') + '.csv',
+    prices, comparison, ledger, plans,
+    filename: ['forecast-x500', move, ...inputs, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }

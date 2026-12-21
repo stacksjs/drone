@@ -100,7 +100,8 @@ const driveTime = state('0')
 const setupTime = state('0')
 const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense],
-  moveMinutes(), driveTime(), setupTime(), processingTime()))
+  moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks()))
+const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0))
 const onePack = state(false)
 const delayedDrive = state(false)
 const visitCase = derived(() => seed.visit.cases.find(row =>
@@ -397,8 +398,8 @@ useInterval(() => {
               <p>With {{ seed.capacity.split.sites }} launch sites and a modeled flight height of {{ seed.capacity.split.altitudeAglM }} m, {{ seed.capacity.split.photos }} photos need {{ seed.capacity.split.packs }} fresh packs and {{ seed.capacity.split.minutes }} minutes rounded up for flying and swaps alone. Each pixel spans about {{ seed.capacity.split.detailMm }} mm on the ground.</p>
               <p>This exceeds the shared farm budget of two hours before moving between sites or joining maps. These flights do not pass simulator checks.</p>
               <p class="font-semibold text-lime-200">Four farms with one shared X500</p>
-              <p>Start with the fixed list price. Add {{ seed.capacity.pricing.extraPacks }} packs for ${{ seed.capacity.pricing.extraCents / 100 }} once. Assume a full survey on each of {{ seed.capacity.pricing.attempts }} visits, including one repeat, with all packs recharged between visits.</p>
-              <p>That costs ${{ (seed.capacity.pricing.seasonalCents / 100).toFixed(2) }} per season versus ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} for the example service. This comparison stays separate from your quotes.</p>
+              <p>For 16 sites, start with the fixed list price. Add {{ seed.capacity.pricing.extraPacks }} packs for ${{ seed.capacity.pricing.extraCents / 100 }} once. Assume a full survey on each of {{ seed.capacity.pricing.attempts }} visits, including one repeat, with all packs recharged between visits.</p>
+              <p>The example service costs ${{ (seed.capacity.pricing.serviceCents / 100).toFixed(2) }} per season. Only layouts within your field time and pack limits enter the forecast.</p>
               <p class="font-semibold text-lime-200">How long does each move take?</p>
               <p>Try a 6 × 5 grid with {{ seed.capacity.dense.packs }} packs. It saves two packs but adds 14 moves per visit. Count only time beyond battery swaps.</p>
               <div class="flex flex-wrap gap-2">
@@ -412,19 +413,19 @@ useInterval(() => {
                 <p :for="gap in shortfalls() ?? []" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}.</p>
                 <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs.</p>
               </div>
-              <p>Both layouts still fail simulator checks even with enough time and packs. This check leaves forecast prices unchanged.</p>
+              <p>Both layouts still fail simulator checks even with enough time and packs.</p>
               <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
               <p>Enter whole crew minutes at $24 per hour. The $15 travel expense stays separate. Include the walk back after the last site once.</p>
               <label class="flex gap-2 items-center justify-between">Round trip<input id="drive-time" x-model="driveTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
-              <div :if="trip()" aria-live="polite">
-                <p id="standard-transfer">16 sites · {{ trip()?.plans[0].minutes }} min per visit · ${{ trip()?.prices[0].dollars }} per season</p>
-                <p id="dense-transfer">30 sites · {{ trip()?.plans[1].minutes }} min per visit · ${{ trip()?.prices[1].dollars }} per season</p>
-                <p class="font-semibold text-lime-200">{{ trip()?.comparison }} Both exceed the example service price.</p>
-                <a id="save-sites" :href="trip()?.csv" :download="trip()?.filename" class="inline-block py-2 underline">Save both layouts and service forecast CSV</a>
+              <div aria-live="polite">
+                <p :if="blockedVisit()" id="blocked-visit">Neither layout fits. Check the extra minutes and packs above before comparing costs.</p>
+                <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
+                <p :for="bid in trip()?.prices ?? []" :id="'transfer-' + bid.sites">{{ bid.sites }} sites · {{ bid.minutes }} min per visit · ${{ bid.dollars }} per season</p>
+                <p id="trip-comparison" class="font-semibold text-lime-200">{{ trip()?.comparison ?? '' }}</p>
+                <a :for="offer in trip() ? [trip()] : []" id="save-sites" :href="offer.csv" :download="offer.filename" class="inline-block py-2 underline">Save layout and service forecasts as CSV</a>
               </div>
-              <p :if="!trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
               <p>Both layouts fail simulator checks. Charging labour and access delays are excluded.</p>
             </div>
           </details>

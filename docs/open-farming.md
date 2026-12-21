@@ -1078,6 +1078,9 @@ fixed four-farm example independently of the quote inputs. Both layouts
 use the fastest sampled direction at 60 m from 24 headings. The second
 layout divides the same field into six rows and five columns, with 450
 photos and 30 fresh packs. Both still have simulator blockers.
+To reproduce all prices below, set 574 field minutes, 32 charged packs
+and zero other paid minutes. The initial two-hour visit with two packs
+cannot support either layout.
 
 | Extra minutes per move | 16 sites per visit | 30 sites per visit | 16 sites per season | 30 sites per season |
 | ---: | ---: | ---: | ---: | ---: |
@@ -1104,9 +1107,20 @@ It keeps elapsed time separate from paid minutes for multiple people.
 
 Try 540 available minutes, 30 packs and three minutes per move. The 16
 sites need 532 minutes and 32 packs. The 30 sites need 545 minutes and
-30 packs. Each misses a different limit. At 545 minutes the second layout
-meets both numbers, but the simulator still rejects it. The check does
-not change the equipment purchase assumed in the forecast CSV.
+30 packs. Each misses a different limit. The seasonal layout prices,
+ranking and download disappear. Try each change separately.
+
+| Net field minutes | Charged packs | Layouts included alongside service |
+| ---: | ---: | --- |
+| 540 | 30 | None, no CSV |
+| 540 | 32 | 16 sites only |
+| 545 | 30 | 30 sites only |
+| 545 | 32 | Both |
+
+These limits apply to every visit. Each forecast retains the cost of
+buying the packs required by that layout, even if the crew already owns
+them. Neither layout passes simulation. The unfiltered examples above
+are for exploring costs only.
 
 **Include the rest of the visit.** Under **Other paid minutes per visit**,
 try 40 minutes for the round trip, 15 for setup and packing and 45 for
@@ -1115,6 +1129,7 @@ once. For two paid people working 15 minutes each, enter 30 minutes.
 The example keeps a separate $15 travel expense per attempt and a $24
 hourly rate. Count travel labour once even if the operator also drives.
 
+Set 545 available field minutes and 32 packs to compare both layouts.
 With three minutes per move, the 16-site layout now needs 632 crew minutes
 per visit and the 30-site layout needs 645. Five full attempts add $200
 per season to either layout. The first season costs $4,644.39 and
@@ -1123,10 +1138,13 @@ $2,291.10 versus the same $832 example service. The default zeroes
 reproduce the table above. These examples exclude charging labour and
 access delays. Neither layout has passed the simulator checks.
 
-Select **Save both layouts and service forecast CSV** and run
-`./buddy farming:costs forecast-x500-3-40-15-45.csv` from the repository
+Select **Save layout and service forecasts as CSV** and run
+`./buddy farming:costs forecast-x500-3-40-15-45-545min-32packs.csv` from the repository
 with the path to the downloaded file. The filename records minutes per
-move, drive, setup and processing in that order. The CSV records total
+move, drive, setup and processing, then the field window and charged pack count.
+The ledger carries only the included bids. The command cannot reconstruct
+the field limits from the rows. Keep the original filename with the forecast.
+The CSV records total
 crew minutes per attempt. The rejected map and its replacement both count.
 The service covers the same requested area. Confirm equivalent resolution,
 quality, lead time and repeat terms before comparing real quotes.

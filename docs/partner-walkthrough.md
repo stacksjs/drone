@@ -144,6 +144,8 @@ Open **What if we move the launch point?** Which costs and tasks would
 the partner add before quoting the larger field?
 Try three minutes per move, 540 available field minutes and 30 charged
 packs. What prevents each visit? What changes with five more minutes?
+Return to 540 minutes and try 32 packs. Which option appears in the
+download now? What still prevents the crew from promising the map?
 
 Follow-up _________________________________________________________
 
@@ -206,9 +208,10 @@ Follow-up _________________________________________________________
   $2,005.10 per season. Ask whether the farmer would accept 125 mm pixels
   and how the crew would move between sites and verify the joined map.
   At three minutes per move, 16 sites need two more packs and 30 sites
-  need five more minutes. Adding five minutes clears the second time
-  shortfall. Both layouts still fail simulation. The exercise keeps the
-  same equipment purchase in the price comparison.
+  need five more minutes. Neither gets a price or download. Adding five
+  minutes restores only the 30-site forecast. Adding two packs instead
+  restores only the 16-site forecast. The example service accompanies
+  each download. Both layouts still fail simulation.
 
 Control or wording to improve _______________________________________
 
