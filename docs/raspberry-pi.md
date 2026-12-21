@@ -131,14 +131,35 @@ need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
 ## Check HomeOS startup on a separate Pi 5 card
 
-The [HomeOS serial build](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#build-serial-media)
+The [HomeOS serial build](https://github.com/home-lang/home-os/blob/e70d8e0ba7eb42009d4791370937abd70252c37f/docs/RASPBERRY_PI_5.md#build-serial-media)
 is a standalone Model B boot diagnostic. Keep the Linux farm card separate
 and leave the aircraft disconnected. Use the matching
-[host checker](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
+[host checker](https://github.com/home-lang/home-os/blob/e70d8e0ba7eb42009d4791370937abd70252c37f/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
 The five-line sequence reports kernel entry, receipt of a device tree
 address, debug RX configuration, counter frequency and counter progress.
 The kernel stops after this output. The host rejects a missing RX line,
 a second boot, a stalled counter or an incomplete final line.
+
+When the checker exits with code 5, keep the full capture private. A
+missing device tree message means the kernel received a zero address.
+A frequency below 1000 Hz or a counter that failed to advance prevents
+the timing check from passing. A later banner in the same capture cannot
+clear an earlier failure. Check the first diagnostic before repeating.
+
+For a host rehearsal, build the serial profile in that HomeOS checkout.
+Use the same `PROJECT_BUILD_DIR` for the build and the first command below.
+Install Unicorn 2.1.4 and LLVM tools on the host.
+
+```sh
+python3 -B scripts/pi/test-pl011.py
+python3 -B scripts/pi/test-serial.py
+```
+
+The first test runs the staged Pi kernel against emulated registers and
+passes its output to the boot reader. It also checks a disabled transmitter
+and a transmitter interrupted before the final newline. The second runs
+the capture command on a pseudo-terminal and checks that a later valid
+banner leaves the first failure visible. Neither test needs a controller.
 
 Both `debug RX enabled` and `debug RX unavailable` are valid observations.
 The check reads the UART10 control register without consuming queued data.
@@ -149,7 +170,7 @@ the farm application on HomeOS or authority to fly.
 
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 2183c6f](https://github.com/home-lang/home-os/commit/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd)
+[HomeOS revision e70d8e0](https://github.com/home-lang/home-os/commit/e70d8e0ba7eb42009d4791370937abd70252c37f)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
