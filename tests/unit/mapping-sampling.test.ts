@@ -57,13 +57,13 @@ test('two grids of one maize image withhold cell 43 through registration, trace 
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed') {
+async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed' | 'dimming') {
   const { files, screen, blank } = await samplingReview(grid, scene)
   expect(screen).toMatchObject({ currentAlerts: 0, pestVerified: false, treatmentAuthorized: false })
   expect(screen.registration.unknownPixels).toBe(0)
   expect(screen.registration.reusedPixelCells).toBeUndefined()
   expect(screen.alignment?.passed).toBe(true)
-  const withheld = scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
+  const withheld = scene === 'dimming' || scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
   expect(screen.registration.unsupportedLossCells).toBe(withheld ? 12 : undefined)
   expect(screen.registration.unsupportedCellsByVisit).toEqual(withheld ? [[], patch, patch] : undefined)
   expect(blank.match(/,unchecked\n/g)).toHaveLength(64)
@@ -85,6 +85,14 @@ for (const grid of [3, 6]) {
     expect(flat.unsupportedLossCells).toBeUndefined()
     expect(flat.sites.every(s => s.status === 'Unknown survey')).toBe(true)
   }, 15000)
+
+  test('registered ' + grid + 'x' + grid + ' withholds unchanged dimmed cells but keeps a separate removal', async () => {
+    const review = await compare(grid, 'dimming')
+    expect(review.totals).toMatchObject({ comparable: 58, unknownCoverage: 6, falseAlarms: 0, misses: 0,
+      flagged: { present: 6 }, clear: { absent: 52 }, unknown: { absent: 6 } })
+    expect(review.sites.filter(s => s.unsupportedLoss).map(s => s.sample)).toEqual(patch.map(i => 'cell-' + i))
+    expect(review.sites.filter(s => s.status === 'Found').map(s => s.sample)).toEqual(patch.map(i => 'cell-' + (i + 24)))
+  })
 
   test('registered ' + grid + 'x' + grid + ' separates a known removal from unchanged stripes within one field', async () => {
     const mixed = await compare(grid, 'mixed')
@@ -150,6 +158,33 @@ test('four units of colour difference stay uncertain and clipped quadrant data c
     const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
     expect(visits[1].unsupportedCells).toHaveLength(64)
     expect(visits[2].unsupportedCells).toEqual([0])
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('one gain must explain all three channels with rounding uncertainty on both visits', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'gain-interval-'))
+  try {
+    await samplingInputs(root, 3, 'dimming')
+    const path = join(root, 'campaign.json')
+    const campaign = JSON.parse(readFileSync(path, 'utf8'))
+    // 101 and 130 can both round from values scaled by 0.502 to 50 and 66.
+    // Dropping only blue to 49 rules out the common factor.
+    const colours = [[101, 130, 101, 255], [50, 66, 50, 255], [50, 66, 49, 255]]
+    for (const visit of campaign.visits) {
+      const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
+      for (let i = 0; i < 3600; i++) image.data.set(colours[visit.sequence]!, i * 4)
+      const bytes = await encode(image, 'png')
+      visit.triggers[0].imageSha256 = pestHash(bytes)
+      writeFileSync(join(root, visit.images[0].captureId + '.png'), bytes)
+    }
+    writeFileSync(path, JSON.stringify(campaign))
+    const maps = join(root, 'maps')
+    const receipt = await registerRgbCampaign(join(root, 'route.json'), path, maps)
+    expect(receipt.unsupportedLossCells).toBe(64)
+    const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
+    expect(visits[1].unsupportedCells).toHaveLength(64)
+    expect(visits[2].unsupportedCells).toBeUndefined()
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

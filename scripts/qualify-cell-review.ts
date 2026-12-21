@@ -18,6 +18,8 @@ async function register(route: string, campaign: string, name: string) {
 async function review() {
   await samplingInputs(root, 3, 'mixed')
   const mixed = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'mixed')
+  await samplingInputs(root, 3, 'dimming')
+  const dimmed = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'dimmed')
   const base = 'tests/fixtures/agriculture/unchanged-stripes/'
   const repeated = await register(base + 'route.json', base + 'campaign.json', 'repeated')
   const maize = 'tests/fixtures/agriculture/maize-offsets/'
@@ -28,6 +30,8 @@ async function review() {
     await cdp.send('Network.enable')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     for (const [source, name, cell, label] of [
+      [dimmed, 'brightness', 'cell-18', 'Brightness change fits'],
+      [dimmed, 'changed', 'cell-42', '0 of 9 green'],
       [mixed, 'unchanged', 'cell-18', 'Loss lacks color support'],
       [mixed, 'removal', 'cell-42', '0 of 9 green'],
       [repeated, 'reused', 'cell-0', 'Unknown cover'],
@@ -61,6 +65,6 @@ async function review() {
 
 try {
   await review()
-  console.log('Five offline cell reviews and source photo links passed at desktop and mobile widths.')
+  console.log('Seven offline cell reviews and source photo links passed at desktop and mobile widths.')
 }
 finally { await rm(root, { recursive: true, force: true }) }

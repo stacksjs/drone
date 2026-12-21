@@ -993,6 +993,34 @@ visit from `registration.json`. Keep it separate from the blind walk.
 Re-register older affected campaigns from the originals into a new folder.
 Standalone histories without the original images cannot run this check.
 
+#### Check whether brightness alone fits a loss
+
+For each registered cell that reaches the minimum cover decline, compare
+all unclipped RGB channels at the original sample centres. A single
+multiplier may explain a drop in both excess green measurements. For
+baseline channel value `a` and later value `b`, allow half a digital unit
+of rounding uncertainty on each visit. The possible factors range from
+`(2b - 1) / (2a + 1)` through `(2b + 1) / (2a - 1)`. If those intervals
+overlap across **every channel and centre in the cell**, keep it unknown.
+No pixel values are corrected. An empty intersection alone cannot
+establish a loss. The surrounding samples and the survey checks still apply.
+
+In the operator exercise below open `dimming-3x3` or `dimming-6x6`.
+Both use a fixed grid. The later images halve the channel values and
+remove a separate patch. At cell-18, a solid interior sample changes
+from (100, 130, 100) to (50, 65, 50). Excess green falls from 60 to 30
+and crosses the threshold of 35. The cell trace shows **Brightness change
+fits** and `commonGainPossible` is true. At cell-42 the patch disappears
+and the later sample is grey. With both grids the six unchanged cells
+previously flagged become unknown, six known removals remain flagged and
+52 cells remain clear. No patch alert is issued.
+
+This synthetic control tests digital scaling. It cannot identify the cause
+of a change, handle all shadows, camera processing or channel-specific
+shifts, or exclude true changes with proportional colours. Check both
+photos and compare independent field observations. Preserve original
+receipts and re-register affected older campaigns in a fresh directory.
+
 #### Test a shift in the photo grid
 
 Run `./buddy test tests/unit/mapping-sampling.test.ts` to generate synthetic
@@ -1007,7 +1035,7 @@ receipt for each folder with that folder's five files. Keep this completed
 exercise separate from blind walks.
 
 The [fixture](../scripts/seed-scouting-review.ts) averages a 25 mm
-square per pixel. Across visits the pixel origin moves 21 mm east. Within
+square per pixel. Except in the dimming exercise the pixel origin moves 21 mm east. Within
 a six-cell rectangle, each green stripe is 15 mm wide with a 50 mm period.
 Only the starting position within that period differs between the first
 two scenes. Each route covers 64 cells of 150 mm per side.
@@ -1142,8 +1170,8 @@ photos per visit. The first and last visits each have nine green samples.
 A green sample can represent crop, weeds or other vegetation.
 
 Run `bun scripts/qualify-cell-review.ts` from the checkout to regenerate
-five reviews. It opens the exports offline at desktop and phone
-widths, checks the labels for unchanged stripes, removal, repeated samples
+seven reviews. It opens the exports offline at desktop and phone
+widths, checks the labels for dimming, unchanged stripes, removal, repeated samples
 and overlapping photos, checks both weighted means on the maize image,
 and follows links to the original images.
 

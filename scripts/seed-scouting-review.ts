@@ -13,7 +13,7 @@ const read = (file: string) => readFileSync(file, 'utf8')
 
 // Integrate a continuous patch over each 25 mm square sensor footprint.
 // Coordinates are millimetres east and south of the route's NW corner.
-async function photo(origin: number, pattern: 10 | 20 | 'solid' | 'removed', secondPatch: boolean) {
+async function photo(origin: number, pattern: 10 | 20 | 'solid' | 'removed', secondPatch: boolean, dimming = false) {
   const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
   const overlap = (a: number, b: number, c: number, d: number) => Math.max(0, Math.min(b, d) - Math.max(a, c))
   for (let row = 0; row < 60; row++) {
@@ -28,19 +28,21 @@ async function photo(origin: number, pattern: 10 | 20 | 'solid' | 'removed', sec
       }
       const second = secondPatch ? overlap(x, x + 25, 300, 750) * overlap(y, y + 25, 750, 1050) : 0
       const area = width * overlap(y, y + 25, 300, 600) + second
-      image.data.set([100, 100 + Math.round(85 * area / 625), 100, 255], (row * 60 + col) * 4)
+      const base = dimming && !secondPatch ? 50 : 100
+      const gain = dimming ? base * 0.3 : 85
+      image.data.set([base, base + Math.round(gain * area / 625), base, 255], (row * 60 + col) * 4)
     }
   }
   return encode(image, 'png')
 }
 
-type Scene = 10 | 20 | 'loss' | 'mixed'
+type Scene = 10 | 20 | 'loss' | 'mixed' | 'dimming'
 
 export async function samplingInputs(root: string, samplesPerSide: number, scene: Scene) {
   const changed = scene === 'loss'
   const route = JSON.parse(read(join(source, 'route.json')))
-  route.field = scene === 'mixed' ? 'mixed' : changed ? 'removal' : 'unchanged'
-  route.crop = changed ? 'solid' : 'stripes'
+  route.field = scene === 'mixed' || scene === 'dimming' ? scene : changed ? 'removal' : 'unchanged'
+  route.crop = changed || scene === 'dimming' ? 'solid' : 'stripes'
   route.samplesPerSide = samplesPerSide
   const plan = JSON.stringify(route)
   const campaign = JSON.parse(read(join(source, 'campaign.json')))
@@ -48,9 +50,10 @@ export async function samplingInputs(root: string, samplesPerSide: number, scene
   campaign.calibrationId = 'box-25mm'
   for (const visit of campaign.visits) {
     const first = visit.sequence === 0
-    const origin = first ? -148 : -127
+    const origin = first || scene === 'dimming' ? -148 : -127
     const pattern = scene === 'mixed' ? samplesPerSide === 3 ? 10 : 20 : scene
-    const photoBytes = await photo(origin, pattern === 'loss' ? first ? 'solid' : 'removed' : pattern, first && scene === 'mixed')
+    const photoBytes = pattern === 'dimming' ? await photo(origin, 'solid', first, true)
+      : await photo(origin, pattern === 'loss' ? first ? 'solid' : 'removed' : pattern, first && scene === 'mixed')
     const image = visit.images[0]
     for (const p of [...image.registration.control, ...image.registration.checks]) {
       p.x = (p.eastMm - route.westMm - origin) / 25
@@ -73,7 +76,7 @@ export async function samplingReview(samplesPerSide: number, scene: Scene) {
     const screen = await scoutRegisteredMaps(maps, receipt.manifestSha256, 3000, scout)
     const blank = read(join(scout, 'blind/checks.csv'))
     const checks = blank.replace(/cell-(\d+),unchecked/g, (_, id) =>
-      'cell-' + id + ((changed && patch.includes(Number(id))) || (scene === 'mixed' && patch.includes(Number(id) - 24)) ? ',present' : ',absent'))
+      'cell-' + id + ((changed && patch.includes(Number(id))) || ((scene === 'mixed' || scene === 'dimming') && patch.includes(Number(id) - 24)) ? ',present' : ',absent'))
     const files = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'registration.json'].map(path =>
       ({ path: path.replace('blind/', ''), contents: read(join(scout, path)) }))
     files.push({ path: 'ground-checks.csv', contents: checks })
@@ -91,12 +94,13 @@ if (import.meta.main) {
     'Open scouting.html offline. Paste the receipt below for one folder and choose all five files inside it together.',
     'Compare each scene at both sampling densities. Clear the review before switching folders.',
     'The stripes never change. In the removed and mixed scenes a solid patch loses six cells. No pests were measured.',
+    'In dimming scenes all channels halve. Compare cell-18 (unchanged) with cell-42 (known removal).',
     'In mixed scenes compare cell-18 (uncertain stripes) with cell-42 (known removal).',
     '',
   ]
-  for (const scene of [10, 20, 'loss', 'mixed'] as const) {
+  for (const scene of [10, 20, 'loss', 'mixed', 'dimming'] as const) {
     for (const grid of [3, 6]) {
-      const name = (scene === 'loss' ? 'removed' : scene === 'mixed' ? 'mixed' : 'stripes-' + scene) + '-' + grid + 'x' + grid
+      const name = (scene === 'loss' ? 'removed' : typeof scene === 'number' ? 'stripes-' + scene : scene) + '-' + grid + 'x' + grid
       const { files, screen } = await samplingReview(grid, scene)
       lines.push(name, screen.manifestSha256, '')
       for (const file of files) entries.push({ path: name + '/' + file.path, contents: file.contents })

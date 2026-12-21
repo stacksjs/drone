@@ -98,7 +98,7 @@ async function openFiles(event: Event) {
         <p class="mt-2">Sites without counts · {{ result()?.counts?.uncountedSites }}</p>
         <p class="text-neutral-300">Rates include inspected zeroes and exclude missing counts. They describe only the plants or tillers checked. Unknown imagery stays outside the score.</p>
       </section>
-      <p :if="result()?.unsupportedLossCells" data-scout-colour class="mt-2 text-amber-200">Loss withheld in {{ result()?.unsupportedLossCells }} cells on the latest visit. Nearby colour samples were missing or inconclusive. Check the original photos and walk these cells.</p>
+      <p :if="result()?.unsupportedLossCells" data-scout-colour class="mt-2 text-amber-200">Loss withheld in {{ result()?.unsupportedLossCells }} cells on the latest visit. Colour evidence was inconclusive. A change in brightness alone can look like a loss. Check the original photos and walk these cells.</p>
       <p :if="result()?.repeatedCells" data-scout-reuse class="mt-2 text-amber-200">Repeated photo pixels in {{ result()?.repeatedCells }} cells across the baseline and latest visit. Each affected cell counts once. Too few comparable cells can leave the whole survey unknown.</p>
       <div :if="result()?.progress" class="mt-4">
         <h3 class="font-semibold">Fence ground checks</h3>
