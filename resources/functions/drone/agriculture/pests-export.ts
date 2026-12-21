@@ -1,3 +1,4 @@
+import type { ScoutStage } from './scout-diagnostics'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { verifyRgbCampaign } from '../mapping/registered-rgb'
 import { utmPoint } from '../mapping/utm'
@@ -65,15 +66,19 @@ export async function writePestReview(directory: string, route: string, history:
   return publishReview(directory, route, history, asOfMs, review)
 }
 
-export async function scoutRegisteredMaps(maps: string, digest: string, asOfMs: number, directory: string, review?: string) {
+type ScoutProgress = (stage: Extract<ScoutStage, 'map-replay' | 'assessment' | 'publication'>) => void
+
+export async function scoutRegisteredMaps(maps: string, digest: string, asOfMs: number, directory: string, review?: string, progress?: ScoutProgress) {
+  progress?.('map-replay')
   const replay = await verifyRgbCampaign(maps, digest)
   const { receipt, routeText, history } = replay
-  const result = await publishReview(directory, routeText, history, asOfMs, review, replay)
+  progress?.('assessment')
+  const result = await publishReview(directory, routeText, history, asOfMs, review, replay, progress)
   return { ...result, registration: receipt }
 }
 
 async function publishReview(directory: string, route: string, history: string, asOfMs: number, review?: string,
-  replay?: Awaited<ReturnType<typeof verifyRgbCampaign>>) {
+  replay?: Awaited<ReturnType<typeof verifyRgbCampaign>>, progress?: ScoutProgress) {
   const registration = replay?.receipt
   const { report, summary, survey } = analyzePests(route, history, asOfMs, replay)
   const reviews = pestReviews(report, review)
@@ -94,6 +99,7 @@ async function publishReview(directory: string, route: string, history: string, 
   }
   const files = entries.map(entry => ({ path: entry.path, sha256: pestHash(entry.contents), bytes: Buffer.byteLength(entry.contents) }))
   const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
+  progress?.('publication')
   await writeCompletedArtifact(directory, entries, manifest)
   return { kind: 'canopy-loss-review', ...summary, pending: pending.length, manifestSha256: pestHash(manifest) }
 }

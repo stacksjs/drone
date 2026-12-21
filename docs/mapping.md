@@ -1503,6 +1503,26 @@ route is limited to 32 KiB. Output is limited to 500,000 pixels per
 visit, 2.5 million total, 32 million pixel-to-frame comparisons and the
 [scouting history bounds](agriculture.md#image-and-timing-contract).
 
+#### When scouting stops
+
+Exit 1 from `farming:scout` reports the operation and a short reason on
+standard error. For example, `[publication/ENOSPC]` means the filesystem
+reported insufficient space while writing the review. Keep any partial
+directory separate. Choose a fresh destination once the problem is fixed.
+
+| Operation | What to check |
+| --- | --- |
+| assessment-time | Timestamp syntax in milliseconds |
+| review-input | Read access to the optional decisions file |
+| map-replay | Original receipt, retained photos, map files and `mapping:verify` result |
+| assessment | Survey history, assessment time and decisions |
+| publication | Destination, disk space and sync support |
+| receipt-output | The review was already written. Inspect the saved manifest and check the output pipe before planning another run. |
+
+The diagnostic omits farm paths and raw exceptions. A category alone cannot
+identify which input failed. Exit 2 still returns a review. Inspect the
+coverage, timing, alignment and sample support before using the result.
+
 ## Plan and geometric contract
 
 A version 1 configuration declares an unclosed simple polygon and optional disjoint holes in
