@@ -1053,7 +1053,14 @@ A refresh requires access to the frontend again.
    class, visit ID, UTM zone and sampling depth against the agreed plan.
    The roster omits thermal labels, cutoffs and the grower ID.
 2. Choose an unrecorded cell. Read the actual probe position and bounds
-   independently. Use the same projected grid and enter depth in millimetres.
+   independently. Enter UTM easting, northing and the full position
+   error in metres. Choose **Check probe position** before sampling.
+   The entire error bound must fit strictly inside the selected cell.
+   Recheck the cell and receiver if it touches an edge. Never reduce the
+   reported uncertainty to make a reading fit. This check saves nothing
+   and clears when the form changes. The operator checks map registration,
+   timing and any tighter profile limit after the walk.
+   Use the same projected grid and enter depth in millimetres.
    Use UTC such as `2026-12-07T10:00:00Z`, optionally with three fractional
    digits before Z. Enter clock uncertainty in milliseconds.
 3. Enter the meter value as a percentage with a decimal point and at most
@@ -1112,6 +1119,15 @@ declared probe error only. It assumes each reading represents its whole layer.
 | 1 | 15 to 27 | Below trigger at the review time. |
 | 2 | 48 to 60 | Recheck because the interval spans the trigger. |
 | 3 | Unknown | Collect the missing 450 mm reading. |
+
+For a root profile, distance from the planned centre plus the receiver
+error may equal the declared `maxOffsetM`. The cell boundary remains
+strict. A point 0.2 m from the centre with 0.2 m receiver error meets
+a 0.4 m radial limit if the full bound is also inside the cell. The
+comparison uses squared distances in common decimal units derived from
+the stored JSON numbers. The phone refuses decimal entries that would
+change value on a JSON round trip. These rules preserve the recorded
+precision and cannot improve receiver accuracy.
 
 Missing layers, excessive offset including location error, stale or future observations and
 excessive time span including clock error give no estimate. Exit 2 means the review contains

@@ -952,18 +952,39 @@ try {
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     await openRoster()
     await waitForText('[data-soil-progress]', '0 of 7 recorded')
+    await click(cdp, { selector: '[data-soil-check]' })
+    await waitForText('[data-soil-position]', 'Choose a cell')
     assert.equal(await visibleText('[data-soil-download]'), null)
     for (const [name, value] of Object.entries({
       index: '0', readingId: 'first', probeId: 'probe-a', calibrationId: 'meter-a', depthMm: '200',
       eastM: '500001', northM: '4100005', positionBoundM: '1', utc: new Date(1796641210000).toISOString(),
       clockBoundMs: '200', water: '14.5001', error: '1',
     })) await setField('#soil-' + name, value)
+    await setField('#soil-eastM', '500001.1')
+    await setField('#soil-positionBoundM', '0.9')
+    await click(cdp, { selector: '[data-soil-check]' })
+    await waitForText('[data-soil-position]', 'touches its edge')
+    await checkPage()
     await click(cdp, { selector: 'button', text: 'Record reading' })
     await waitForText('[data-soil-error]', 'Reading not saved')
     assert.equal(await visibleText('[data-soil-download]'), null)
+    await setField('#soil-positionBoundM', '0.899999999')
+    assert.equal(await visibleText('[data-soil-position]'), null)
+    await click(cdp, { selector: '[data-soil-check]' })
+    await waitForText('[data-soil-position]', 'fit inside cell 0')
+    await setField('#soil-index', '1')
+    assert.equal(await visibleText('[data-soil-position]'), null)
+    await click(cdp, { selector: '[data-soil-check]' })
+    await waitForText('[data-soil-position]', 'outside cell 1')
+    await setField('#soil-index', '0')
+    await setField('#soil-eastM', '500001')
     await setField('#soil-positionBoundM', '0.15')
+    await click(cdp, { selector: '[data-soil-check]' })
+    await waitForText('[data-soil-position]', 'fit inside cell 0')
+    assert.equal(await visibleText('[data-soil-download]'), null)
     await click(cdp, { selector: 'button', text: 'Record reading' })
     await waitForText('[data-soil-progress]', '1 of 7 recorded')
+    assert.equal(await visibleText('[data-soil-position]'), null)
     await checkPage()
     const path = join(soilRoot, 'soil-checks.json')
     await saveDownload(path, 'Download recorded readings')
@@ -1044,6 +1065,18 @@ try {
   await waitForText('[data-irrigation-summary]', '1 of 4 sites · 3 unresolved')
   await waitForText('[data-irrigation-detail]', '200 mm depth · 14.5001%')
   await waitForText('[data-irrigation-detail]', '450 mm depth · 18.5%')
+  const edgeProfile = JSON.parse(readFileSync(join(returns, 'soil/450.json'), 'utf8'))
+  const edgeFiles = [
+    ['200.json', readFileSync(join(returns, 'soil/200.json'), 'utf8')],
+    ['plan.json', readFileSync(join(reviewKit, 'irrigation/plan.json'), 'utf8')],
+  ]
+  Object.assign(edgeProfile.readings[0], { eastM: 500001.2, positionBoundM: 0.200000001 })
+  await selectRoots([...edgeFiles, ['450.json', JSON.stringify(edgeProfile)]])
+  await waitForText('[data-irrigation-detail]', 'Repeat closer to the planned centre')
+  await waitForText('[data-irrigation-detail]', 'Depletion range · Unavailable')
+  edgeProfile.readings[0].positionBoundM = 0.2
+  await selectRoots([...edgeFiles, ['450.json', JSON.stringify(edgeProfile)]])
+  await waitForText('[data-irrigation-detail]', 'Cell 0 · Review irrigation')
   await openRoots(join(reviewKit, 'irrigation'))
   await waitForText('[data-irrigation-summary]', '1 of 4 sites · 2 unresolved')
   await waitForText('[data-irrigation-detail]', 'Cell 0 · Review irrigation')

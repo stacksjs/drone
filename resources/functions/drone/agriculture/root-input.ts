@@ -67,7 +67,7 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
     if (input.version !== 1 || input.planSha256 !== plan.planSha256 || input.visitSha256 !== walk.visitSha256
       || !Array.isArray(input.readings) || input.readings.length > pending.size) invalid()
     for (const raw of input.readings) {
-      const reading = soilReading(raw, walk.grid, pending)
+      const reading = soilReading(raw, walk.grid, pending, { maxOffsetM: plan.maxOffsetM })
       if (ids.has(reading.readingId)) invalid()
       ids.add(reading.readingId)
       pending.delete(reading.index)
@@ -92,11 +92,8 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
         depths[i]!.reasons.push('missing')
         continue
       }
-      const { waterPpm, errorPpm, measuredAtMs, clockBoundMs, eastM, northM, positionBoundM } = sample
-      const target = soilCentre(plan.grid, index)
-      if (Math.hypot(eastM - target.eastM, northM - target.northM) + positionBoundM > plan.maxOffsetM) {
-        depths[i]!.reasons.push('registration')
-      }
+      const { waterPpm, errorPpm, measuredAtMs, clockBoundMs } = sample
+      if (!sample.registered) depths[i]!.reasons.push('registration')
       if (measuredAtMs + clockBoundMs > asOfMs) depths[i]!.reasons.push('future')
       if (asOfMs - (measuredAtMs - clockBoundMs) > plan.maxAgeMs) depths[i]!.reasons.push('stale')
       first = Math.min(first, measuredAtMs - clockBoundMs)

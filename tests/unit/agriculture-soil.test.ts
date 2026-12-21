@@ -90,3 +90,13 @@ test('require comparable samples from both groups and preserve probe evidence wi
   expect(noImage.status).toBe('partial')
   expect(noImage.comparison).toMatchObject({ comparable: 0, unknownCoverage: 4, unknown: { present: 2, absent: 2 } })
 })
+
+test('exact touches on the receiver or map uncertainty boundary never count as interior points', () => {
+  const first = (patch: Record<string, unknown>) => compareCanopySoil(report, plan, changed(patch)).sites[0]!
+  for (const patch of [{ eastM: 500001.1 }, { eastM: 500000.9 }, { northM: 4100005.1 }, { northM: 4100004.9 }]) {
+    expect(() => first({ ...patch, positionBoundM: 0.9 })).toThrow()
+    expect(first({ ...patch, positionBoundM: 0.899999999 }).reading?.reason).toBe('registration')
+    expect(first({ ...patch, positionBoundM: 0.8 }).reading?.reason).toBe('registration')
+    expect(first({ ...patch, positionBoundM: 0.799999999 }).reading?.reason).toBe('below')
+  }
+})

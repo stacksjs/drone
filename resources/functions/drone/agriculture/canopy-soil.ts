@@ -29,11 +29,11 @@ export function compareCanopySoil(report: Report, plan: string, measurements?: s
   if (planned.size !== p.indices.length) invalid()
   const grid = { westM, southM, width, height, cellSizeM, depthMm, approvedAtMs }
   function observation(input: unknown) {
-    const reading = soilReading(input, grid, planned)
-    const { offset, ...item } = reading
-    const { measuredAtMs, clockBoundMs, positionBoundM, waterPpm, errorPpm } = item
+    const reading = soilReading(input, grid, planned, { mapErrorM: visit.positionBoundM })
+    const { registered, ...item } = reading
+    const { measuredAtMs, clockBoundMs, waterPpm, errorPpm } = item
     const skewMs = Math.abs(visit.capturedAtMs - measuredAtMs) + clockBoundMs + visit.clockBoundMs
-    const reason = offset + positionBoundM + visit.positionBoundM >= cellSizeM / 2 ? 'registration'
+    const reason = !registered ? 'registration'
       : skewMs > maxSkewMs ? 'time-skew'
         : waterPpm + errorPpm < thresholdPpm ? 'below'
           : waterPpm - errorPpm >= thresholdPpm ? 'at-or-above' : 'threshold-overlap'

@@ -1061,7 +1061,9 @@ For an independent rehearsal, use the same issued files and a fresh destination 
    `issued/blind/locations.geojson` privately to find planned points.
 2. Open `issued/blind/200/soil-walk.json`. Record actual positions, UTC times, instrument
    and calibration IDs, bounded errors and a different reading ID for every observation across
-   depths. Save `soil-checks.json` as `200.json` in a clean private checks directory.
+   depths. Use **Check probe position** to check the selected cell before
+   recording. A fit only establishes that the reported position and its
+   uncertainty stay inside the cell. Save `soil-checks.json` as `200.json` in a clean private checks directory.
 3. Verify the download before clearing the walk. Repeat with the 450 mm worksheet and
    save as `450.json`. To resume, reopen a depth sheet with its saved readings.
 4. Use that checks directory alone with `--checks` and supply the actual UTC review time in

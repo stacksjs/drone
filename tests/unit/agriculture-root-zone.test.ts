@@ -212,3 +212,19 @@ test('the operator sees possible excess separately from confirmed excess', async
   const partial = await irrigationReview([planFile, file], utc)
   expect(partial.sites[0]?.layers[1]).toMatchObject({ depletion: '', excess: '' })
 })
+
+test('root registration includes the exact radial limit and rejects any excess after receiver uncertainty', () => {
+  const site = (patch: Record<string, unknown>) => compareRoots(plan, changed(patch), now).sites[0]!
+  for (const eastM of [500001.2, 500000.8]) {
+    expect(site({ eastM, positionBoundM: 0.2 }).decision).toBe('review-irrigation')
+    expect(site({ eastM, positionBoundM: 0.200000001 }).decision).toBe('unavailable')
+  }
+  // A 15 cm by 20 cm displacement is exactly 25 cm from the centre.
+  expect(site({ eastM: 500001.15, northM: 4100005.2, positionBoundM: 0.15 }).decision).toBe('review-irrigation')
+  for (const patch of [{ eastM: 500001.1, positionBoundM: 0.30000000001 },
+    { northM: 4100005.2, eastM: 500001.15, positionBoundM: 0.150000001 },
+    { positionBoundM: 0.400000001 }]) {
+    expect(site(patch)).toMatchObject({ decision: 'unavailable', contributions: null, interval: null,
+      rechecks: [{ depthMm: 450, reasons: ['registration'] }] })
+  }
+})

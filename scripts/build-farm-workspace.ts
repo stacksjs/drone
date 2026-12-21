@@ -40,7 +40,8 @@ export function buildFarmPages(pages: ('farm' | typeof farmPages[number])[]) {
       encoding: 'utf8', timeout: 180000, env: { ...process.env, DRONE_FARM_BUILD: '1' },
     })
     if (build.error) throw build.error
-    if (build.status !== 0) throw new Error(build.stderr + build.stdout)
+    if (build.status !== 0 || build.signal)
+      throw new Error('Farm stx build failed with status=' + build.status + ' signal=' + (build.signal ?? 'none') + '\n' + build.stderr + build.stdout)
     const files: Record<string, string> = { [farmIcon]: readFileSync('public' + farmIcon, 'utf8') }
     for (const page of pages) {
       const html = readFileSync(join(out, page + '.html'), 'utf8')
