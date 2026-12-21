@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { planFieldFiles } from '../../resources/functions/drone/mapping/field-client'
-import { compareHeadings, headingSummary, prepareDirections } from '../../resources/functions/drone/mapping/headings'
+import { compareHeadingScenarios, compareHeadings, headingSummary, prepareDirections } from '../../resources/functions/drone/mapping/headings'
 import { campaignDirection, createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
 
@@ -51,7 +51,11 @@ test('cost ranking replays the selected heading with the same battery and crew l
   const campaign = createSurveyCampaign({ ...field, headingDeg: best.headingDeg })
   expect(best.totalCents).toBe(budgetSurveyPacks(campaign, packs).selected!.totalCents)
   expect(best.totalCents).toBe(Math.min(...result.options.filter(o => o.eligible).map(o => o.totalCents!)))
-  expect((await compareHeadings(original, { ...packs, windowSeconds: 1 })).best).toBeNull()
+  const tight = { ...packs, windowSeconds: 1 }
+  const late = await compareHeadings(original, tight)
+  expect(late.best).toBeNull()
+  expect(await compareHeadingScenarios(original, [packs, tight])).toEqual([result, late])
+  await expect(compareHeadingScenarios(original, [packs, { ...packs, packWh: 1 }])).rejects.toThrow()
   await expect(compareHeadings(original, { ...packs, packWh: 1 })).rejects.toThrow()
 }, 20000)
 

@@ -2406,6 +2406,19 @@ stable contrast and 8000 mm unknown. These are scripted measurements.
 Retain unknowns for follow-up. A contrast change does not prove a defect
 and unmeasured stretches cannot establish specificity.
 
+Select a span in Scout review and read **Measured breaks outside the
+flags**. In the command output, `unflagged` lists the same portions by
+sample, start and end in millimetres from the span origin, and image state.
+For the 2950 to 3050 mm break, recheck 2950 to 3000 mm. The remaining
+50 mm already overlaps a flag. A state of `stable` means the comparison
+showed no change. All other listed states mean unknown. If a mask splits
+a break, each portion keeps its own state. Do not count portions as separate
+defects. Use `gaps` for that count.
+
+The list includes small breaks below the grower's threshold. It excludes
+unmeasured findings, so check the whole-span and follow-up results too.
+Only share this comparison after collecting the independent walk.
+
 Use **Did the flags cover the measured gaps?** in Scout review or
 `gapReview` in the command output. Each recorded gap counts once, even
 if several gaps share a single span marked **Found**. Compare the measured

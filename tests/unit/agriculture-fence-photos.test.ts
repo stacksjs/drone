@@ -60,6 +60,12 @@ test('oblique rail photos extract the two-metre loss, independent masked metre a
       atLeastMinimum: { fullyFlagged: 1, partlyFlagged: 0, stable: 0, unknown: 1 },
       longestStable: { sample: 'span-02', fromMm: 0, toMm: 25, lengthMm: 25 },
     })
+    expect(walk.unflagged).toEqual([
+      { sample: 'span-02', fromMm: 0, toMm: 25, state: 'stable' },
+      { sample: 'span-03', fromMm: 1950, toMm: 2000, state: 'stable' },
+      { sample: 'span-03', fromMm: 2000, toMm: 3000, state: 'masked' },
+      { sample: 'span-03', fromMm: 3000, toMm: 3050, state: 'stable' },
+    ])
     expect(walk.wholeSpans.misses).toBe(1)
     expect(walk.gaps.find(g => g.sample === 'span-03')).toMatchObject({ lossMm: 0, stableMm: 100, unknownMm: 1000 })
     await expect(reviewFenceWalk(survey, measured, '0'.repeat(64))).rejects.toThrow()
@@ -173,6 +179,13 @@ test('the agreed walk minimum is bound before capture and keeps unmeasured findi
       minimumMm: 100, fullyFlagged: 1, partlyFlagged: 1, stable: 1, unknown: 2,
       belowMinimum: 1, unmeasuredPresent: 1, followUp: ['span-01', 'span-02', 'span-03', 'span-04'],
     })
+    expect(walk.unflagged.filter(part => part.sample === 'span-01')).toEqual([
+      { sample: 'span-01', fromMm: 0, toMm: 99, state: 'stable' },
+      { sample: 'span-01', fromMm: 2950, toMm: 3000, state: 'stable' },
+      { sample: 'span-01', fromMm: 5000, toMm: 5100, state: 'stable' },
+    ])
+    expect(walk.unflagged.some(part => part.sample === 'span-02')).toBe(false)
+    expect(walk.unflagged.at(-1)).toEqual({ sample: 'span-04', fromMm: 0, toMm: 8000, state: 'missing-current' })
     expect(walk.gapReview.minSpanMm).toBe(1000)
   }
   finally { rmSync(root, { recursive: true, force: true }) }

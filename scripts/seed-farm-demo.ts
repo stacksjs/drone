@@ -27,7 +27,7 @@ import { simulateSurvey } from '../resources/functions/drone/mapping/runtime'
 import { Buffer } from 'node:buffer'
 import { createImageData, encode } from 'ts-images'
 import { importSurveyField } from '../resources/functions/drone/mapping/field'
-import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
+import { compareHeadingScenarios, compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
 import { farmDetailLimits, farmSiteExample, sharedHomeSurvey } from './qualify-farm-optics'
 
@@ -221,7 +221,11 @@ function spreadingVisits(route: string) {
   })
 }
 
-function edgeRehearsal(read: (path: string) => string) {
+function read(path: string) {
+  return readFileSync('examples/' + path, 'utf8')
+}
+
+export function edgeRehearsal() {
   const north = JSON.parse(read('survey-strip.json'))
   const east = JSON.parse(read('survey-strip-east.json'))
   assert.deepEqual(east, { ...north, headingDeg: 90 })
@@ -251,7 +255,7 @@ function edgeRehearsal(read: (path: string) => string) {
   })
 }
 
-async function mapRehearsal(read: (path: string) => string) {
+export async function mapRehearsal() {
   const config = importSurveyField(JSON.parse(read('field-simulation.json')), read('field-simulation.geojson'))
   const { best, simulatorCandidate } = await compareHeadings(createSurveyCampaign(config))
   assert(best && best.simulatorBlockers.includes('mission-duration'))
@@ -320,7 +324,11 @@ async function pestWalk() {
 
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
-  const read = (path: string) => readFileSync('examples/' + path, 'utf8')
+  const { flights, ...workflows } = await seedFarmWorkflows()
+  return { flights, rehearsal: await mapRehearsal(), perimeter: edgeRehearsal(), ...workflows }
+}
+
+export async function seedFarmWorkflows() {
   const plan = await planFarmingObservation(read('farming-plan.json'))
   const { lanes, estimatedPhotos, areaM2 } = plan.plan.survey
   const roots = rootPlan(read('roots/plan.json'))
@@ -379,7 +387,7 @@ export async function seedFarmDemo() {
   const gaps = fence.report.segments.flatMap(({ segment, lengthMm, spans }, index) => {
     const raw = ranges.get(segment) ?? '', finding = truth.get(segment)
     assert(finding)
-    return splitGaps(measuredGaps(raw, lengthMm, finding), spans).map(gap => ({ section: index + 1, ...gap }))
+    return splitGaps(measuredGaps(raw, lengthMm, finding), spans).measurements.map(gap => ({ section: index + 1, ...gap }))
   })
   const config = JSON.parse(read('application-aerial-water.json'))
   const grant = { testMode: false, authorizeImplement: true }
@@ -413,29 +421,32 @@ export async function seedFarmDemo() {
     }
   })
   const cases = []
-  for (const chargedPackLimit of [best.packs, limited.chargedPackLimit]) {
-    for (const delay of [0, 60]) {
-      const inputs = { ...limited, chargedPackLimit, visit: { ...limited.visit, returnSeconds: limited.visit.returnSeconds + delay } }
-      const comparison = await compareHeadings(createSurveyCampaign(field, disk), inputs)
-      assert.equal(comparison.options.length, 24)
-      assert.equal(comparison.simulatorCandidate, null)
-      const budget = budgetSurveyPacks(visitRoute, inputs)
-      const schedule = budget.alternatives.find(row => row.packs === chargedPackLimit)
-      assert(schedule?.visit && schedule.withinInventory)
-      if (chargedPackLimit === best.packs && delay === 0) {
-        assert.equal(comparison.best?.headingDeg, best.headingDeg)
-        assert.equal(budget.selected?.totalCents, best.totalCents)
-      }
-      else {
-        assert.equal(comparison.best, null)
-        assert.equal(budget.selected, null)
-      }
-      cases.push({
-        chargedPackLimit, delay, eligible: comparison.options.filter(row => row.eligible).length,
-        waitSeconds: schedule.waitSeconds, marginSeconds: budget.inputs.windowSeconds - schedule.visit.totalSeconds,
-        totalCents: budget.selected?.totalCents ?? null,
-      })
+  const scenarios = [best.packs, limited.chargedPackLimit].flatMap(chargedPackLimit =>
+    [0, 60].map(delay => ({
+      chargedPackLimit, delay,
+      inputs: { ...limited, chargedPackLimit, visit: { ...limited.visit, returnSeconds: limited.visit.returnSeconds + delay } },
+    })))
+  const rankings = await compareHeadingScenarios(createSurveyCampaign(field, disk), scenarios.map(row => row.inputs))
+  for (const [index, { chargedPackLimit, delay, inputs }] of scenarios.entries()) {
+    const comparison = rankings[index]!
+    assert.equal(comparison.options.length, 24)
+    assert.equal(comparison.simulatorCandidate, null)
+    const budget = budgetSurveyPacks(visitRoute, inputs)
+    const schedule = budget.alternatives.find(row => row.packs === chargedPackLimit)
+    assert(schedule?.visit && schedule.withinInventory)
+    if (chargedPackLimit === best.packs && delay === 0) {
+      assert.equal(comparison.best?.headingDeg, best.headingDeg)
+      assert.equal(budget.selected?.totalCents, best.totalCents)
     }
+    else {
+      assert.equal(comparison.best, null)
+      assert.equal(budget.selected, null)
+    }
+    cases.push({
+      chargedPackLimit, delay, eligible: comparison.options.filter(row => row.eligible).length,
+      waitSeconds: schedule.waitSeconds, marginSeconds: budget.inputs.windowSeconds - schedule.visit.totalSeconds,
+      totalCents: budget.selected?.totalCents ?? null,
+    })
   }
   const ledger = read('farming-costs.csv')
   const sharedLedger = read('farming-shared-costs.csv')
@@ -447,8 +458,6 @@ export async function seedFarmDemo() {
   assert(!dry.physicalFlightEnabled && dry.status === 'dry-completed' && water.emittedAmount === 0)
   return {
     flights: surveyReplay(),
-    rehearsal: await mapRehearsal(read),
-    perimeter: edgeRehearsal(read),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { profile, trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map((s, i) => ({
@@ -478,10 +487,17 @@ export async function seedFarmDemo() {
 }
 
 if (import.meta.main) {
+  const check = process.argv.length === 3 && process.argv[2] === '--check'
+  assert(check || process.argv.length === 2, 'Use --check to compare or no arguments to regenerate')
   const seed = await seedFarmDemo()
   const json = JSON.stringify(seed, null, 2)
     .replace(/\[\s*[0-9.]+,\s*[0-9.]+,\s*[0-9]+,\s*"[A-Z]+"\s*\]/g, row => row.replace(/\s+/g, ''))
     .replace(/"tail": \[[\d.,\s\[\]]+\]/g, rows => rows.replace(/\s+/g, ''))
     .replace(/"grid": \[[-\d,\s]+\]/g, grid => grid.replace(/\s+/g, ''))
-  await Bun.write('resources/functions/drone/agriculture/demo-seed.json', json + '\n')
+  const target = 'resources/functions/drone/agriculture/demo-seed.json'
+  if (check) {
+    assert(readFileSync(target, 'utf8') === json + '\n', 'The generated farm demo differs from the saved file')
+    console.log('Farm demo matches the saved seed byte for byte.')
+  }
+  else await Bun.write(target, json + '\n')
 }

@@ -27,7 +27,8 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
   }
   const sites = new Map(walk.sites.map(site => [site.sample, site]))
   const sections = new Map<string, {
-    measurements: ReturnType<typeof splitGaps>, pitchMm: number, minSpanMm: number, requiredColumns: number,
+    measurements: ReturnType<typeof splitGaps>['measurements'], unflagged: ReturnType<typeof splitGaps>['unflagged'],
+    pitchMm: number, minSpanMm: number, requiredColumns: number,
     flaggedM: number, unknownM: number, intervals: string[],
   }>()
   const measured = { gaps: 0, measuredMm: 0, lossMm: 0, stableMm: 0, unknownMm: 0 }
@@ -76,7 +77,7 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     total += length
     flagged += loss
     unknown += gap
-    const measurements = splitGaps(site.gaps, spans)
+    const { measurements, unflagged } = splitGaps(site.gaps, spans)
     let revisit = false
     if (grower && site.finding === 'present' && !measurements.length) {
       grower.unmeasuredPresent++
@@ -108,7 +109,7 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     }
     if (revisit) grower?.followUp.push(segment)
     sections.set(segment, {
-      measurements,
+      measurements, unflagged,
       pitchMm: Number((length / width).toFixed(2)), minSpanMm, requiredColumns,
       flaggedM: loss / 1000, unknownM: gap / 1000, intervals,
     })

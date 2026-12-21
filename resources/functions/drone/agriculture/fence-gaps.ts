@@ -43,17 +43,24 @@ export function walkChecks(text: string) {
 
 export function splitGaps(gaps: FenceGap[], spans: (FenceGap & { state: string })[]) {
   let index = 0
-  return gaps.map(({ fromMm, toMm }) => {
+  const unflagged: (FenceGap & { state: string })[] = []
+  const measurements = gaps.map(({ fromMm, toMm }) => {
     let lossMm = 0, stableMm = 0, unknownMm = 0
     while (index < spans.length && spans[index]!.toMm <= fromMm) index++
     for (let i = index; i < spans.length && spans[i]!.fromMm < toMm; i++) {
       const span = spans[i]!
-      const length = Math.min(toMm, span.toMm) - Math.max(fromMm, span.fromMm)
-      if (span.state === 'loss') lossMm += length
-      else if (span.state === 'stable') stableMm += length
+      const start = Math.max(fromMm, span.fromMm), end = Math.min(toMm, span.toMm)
+      const length = end - start
+      if (span.state === 'loss') {
+        lossMm += length
+        continue
+      }
+      unflagged.push({ fromMm: start, toMm: end, state: span.state })
+      if (span.state === 'stable') stableMm += length
       else unknownMm += length
     }
     if (lossMm + stableMm + unknownMm !== toMm - fromMm) invalid()
     return { fromMm, toMm, lossMm, stableMm, unknownMm }
   })
+  return { measurements, unflagged }
 }

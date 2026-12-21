@@ -14,7 +14,7 @@ export function headingSummary(plan: Campaign, packs?: unknown) {
   const blockers = new Set(plan.flights.flatMap(flight => flight.ownedSimulator.blockers))
   if (plan.estimatedPhotos > combinedCaptureLimit(plan.config.calibration.output)) blockers.add('combined-image-budget')
   return {
-    ...(plan.series && { series: plan.series }),
+    ...(plan.series && { series: structuredClone(plan.series) }),
     ...(budget?.inputs.visit && {
       visit: budget.selected?.visit ?? null, windowSeconds: budget.inputs.windowSeconds,
       ...(budget.inputs.chargedPackLimit !== undefined && {
@@ -42,11 +42,16 @@ function compare(a: Option, b: Option) {
 
 /** Compare whole ordered sweeps, including reverse starts. Never change the input campaign. */
 export async function compareHeadings(original: Campaign, packs?: unknown, progress?: (done: number) => Promise<void>) {
+  return (await compareHeadingScenarios(original, [packs], progress))[0]!
+}
+
+/** Reuse each geometric sweep across pack and crew scenarios. Only retain summaries. */
+export async function compareHeadingScenarios(original: Campaign, scenarios: readonly unknown[], progress?: (done: number) => Promise<void>) {
   if (original.replay) throw new TypeError('Use a geometric campaign without recorded timing')
   // Only declared constraints transfer. Recompute counts, storage and timing for each geometry.
   const storage = original.series
   const series = storage && { profile: storage.profile, perSeriesMiB: storage.perSeriesMiB, maxCycleMs: storage.maxCycleMs }
-  return rankDirections(original.config, original, series, packs, progress)
+  return rankDirections(original.config, original, series, scenarios, progress)
 }
 
 /** A failed sweep leaves the requested direction unselected. Never silently substitute a different map. */
@@ -63,16 +68,15 @@ export function prepareDirections(input: unknown, series?: unknown, packs?: unkn
   if (packs !== undefined) surveyPackInputs(config.power.availableWh, packs)
   return {
     original, rejection, requested: config.headingDeg,
-    compare: (progress?: (done: number) => Promise<void>) => rankDirections(config, original, series, packs, progress),
+    compare: async (progress?: (done: number) => Promise<void>) => (await rankDirections(config, original, series, [packs], progress))[0]!,
     preview: (headingDeg: number) => createSurveyCampaign({ ...config, headingDeg }, series),
   }
 }
 
-async function rankDirections(config: SurveyConfig, original: Campaign | null, series?: unknown, packs?: unknown, progress?: (done: number) => Promise<void>) {
-  const options: Option[] = []
+async function rankDirections(config: SurveyConfig, original: Campaign | null, series: unknown, scenarios: readonly unknown[], progress?: (done: number) => Promise<void>) {
+  if (!scenarios.length || scenarios.length > 24) throw new RangeError('Supply 1 to 24 survey scenarios')
+  const runs = Array.from(scenarios, packs => ({ packs, options: [] as Option[] }))
   const rejected: { headingDeg: number, reason: string }[] = []
-  let best: Option | null = null
-  let simulatorCandidate: Option | null = null
   for (let i = 0; i < 24; i++) {
     if (i && progress) await progress(i)
     const angle = config.headingDeg + i * 15
@@ -86,12 +90,19 @@ async function rankDirections(config: SurveyConfig, original: Campaign | null, s
         continue
       }
     }
-    const row = headingSummary(plan, packs)
-    options.push(row)
+    for (const run of runs) run.options.push(headingSummary(plan, run.packs))
+  }
+  return runs.map(({ options }) => rankOptions(options, rejected))
+}
+
+function rankOptions(options: Option[], rejected: { headingDeg: number, reason: string }[]) {
+  let best: Option | null = null
+  let simulatorCandidate: Option | null = null
+  for (const row of options) {
     if (!row.eligible) continue
     if (!best || compare(row, best) < 0) best = row
     if (!row.simulatorBlockers.length && (!simulatorCandidate || compare(row, simulatorCandidate) < 0))
       simulatorCandidate = row
   }
-  return { evidence: 'planned-only', physicalFlightEnabled: false, options, rejected, best, simulatorCandidate }
+  return { evidence: 'planned-only', physicalFlightEnabled: false, options, rejected: structuredClone(rejected), best, simulatorCandidate }
 }

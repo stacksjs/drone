@@ -14,10 +14,19 @@ import { compareFarmCosts } from '../../resources/functions/drone/agriculture/co
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { farmDetailPlot } from '../../scripts/qualify-farm-optics'
 import series from '../../examples/survey-series.json'
-import { seedFarmDemo } from '../../scripts/seed-farm-demo'
+import { edgeRehearsal, mapRehearsal, seedFarmWorkflows } from '../../scripts/seed-farm-demo'
+
+test('the saved map and overlap frames match the simulated sorties', async () => {
+  expect(await mapRehearsal()).toEqual(seed.rehearsal)
+}, 30000)
+
+test('the saved perimeter rows match both complete simulated sweeps', () => {
+  expect(edgeRehearsal()).toEqual(seed.perimeter)
+}, 30000)
 
 test('presentation matches all eight synthetic workflows with the dry run as default', async () => {
-  expect(seed).toEqual(await seedFarmDemo())
+  const { rehearsal: _rehearsal, perimeter: _perimeter, ...workflows } = seed
+  expect(await seedFarmWorkflows()).toEqual(workflows)
   expect(seed.water.emitted).toBe(0)
   expect(seed.roots.sites.map(site => site.decision)).toEqual(['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   expect(seed.harvest.map(plot => plot.decision)).toEqual(['ready', 'hold', 'unknown', 'unknown'])

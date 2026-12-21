@@ -407,6 +407,11 @@ Only the list-price X500 changes. The other bids assume complete coverage.
 **Try prices** returns to the previous editable comparison. **Restart tour**
 restores the original 10 ha scene and default prices.
 
+Run `bun scripts/seed-farm-demo.ts --check` to rebuild the entire presentation
+in memory and compare it byte for byte with the saved file. This leaves the
+file untouched. The unit tests check the simulated map frames, perimeter
+sweeps and remaining workflows separately to locate drift.
+
 For a fixture update, regenerate with `bun scripts/seed-farm-demo.ts`, review the
 numbers and captions together, then run `bun test tests/unit/agriculture-demo.test.ts`.
 The presentation does not read participant responses, connect to hardware or store answers.
