@@ -40,6 +40,13 @@ async function loadGroup(event: Event) {
     <h3 class="text-emerald-200 text-lg">{{ group()?.mode }} · {{ group()?.sessions }} sessions · {{ group()?.partial }} partial</h3>
     <p class="break-all text-sm">{{ group()?.profile }} / {{ group()?.revision }}</p>
     <p class="mt-2 text-amber-200">Synthetic tasks. Sessions may include repeat participants. Identity and field acceptance remain unverified.</p>
+    <div data-group-outcomes class="mt-4 p-4 border border-neutral-700 rounded-lg">
+      <h4 class="font-semibold">Across the whole walkthrough</h4>
+      <p class="mt-2">All tasks completed without hints · {{ group()?.taskOutcomes.allWithoutHints }}</p>
+      <p>All tasks completed with at least one hint · {{ group()?.taskOutcomes.allWithHints }}</p>
+      <p>One or more tasks unfinished · {{ group()?.taskOutcomes.notAllCompleted }}</p>
+      <p class="mt-2 text-neutral-300 text-sm">These counts use observer ratings. A complete report can include unfinished tasks. Check saved answers separately.</p>
+    </div>
     <p class="my-4">Responses / {{ describeCounts(group()?.responses || {}) }}</p>
     <ul class="grid gap-4 sm:grid-cols-2">
       <li :for="item in group()?.tasks || []" class="p-4 text-sm border border-neutral-700 rounded-lg">

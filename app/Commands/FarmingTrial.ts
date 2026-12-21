@@ -1,9 +1,8 @@
 import { defineCommand } from '@stacksjs/cli'
 import { reviewTrialFolder } from '../../resources/functions/drone/agriculture/trial-folder'
-import { reportBytes } from '../../resources/functions/drone/agriculture/trial-summary'
+import { parseTrialReport, reportBytes } from '../../resources/functions/drone/agriculture/trial-summary'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
-import { reviewTrial } from '../../resources/functions/drone/agriculture/grower-trial'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
 export default defineCommand({
@@ -18,7 +17,7 @@ export default defineCommand({
         process.exitCode = reviewComplete ? 0 : 2
         return
       }
-      const result = reviewTrial(JSON.parse(await readMissionFile(report, { maxBytes: reportBytes, preserveBom: true })))
+      const result = parseTrialReport(await readMissionFile(report, { maxBytes: reportBytes, preserveBom: true }))
       const returns = options.kit === undefined && options.returns === undefined
         ? undefined
         : await reviewGroundReturns(result, options.kit, options.returns)

@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { readMissionFile } from '../missions/files'
 import { groundProfile } from './grower-trial'
 import { prepareGroundReview } from './ground-returns'
-import { groupLimit, reportBytes, trialGroup } from './trial-summary'
+import { groupLimit, reportBytes, sessionOutcomes, trialGroup } from './trial-summary'
 
 function invalid(): never { throw new Error('Invalid private trial folder') }
 
@@ -73,7 +73,11 @@ export async function reviewTrialFolder(path: string, kit?: string, returns?: st
     }
     return { task, completedWithMatch, completedWithoutMatch, matchedWithoutCompletion }
   })
-  const sessionsWithAllFilesMatched = reviews.filter(review => review.allFilesMatch).length
-  const evidence = { sessionsWithAllFilesMatched, files, tasks, sessionLinkVerified: false, observerOnly: reviews[0]!.observerOnly }
+  const matchedReports = reports.filter((_, index) => reviews[index]!.allFilesMatch)
+  const sessionsWithAllFilesMatched = matchedReports.length
+  const evidence = {
+    sessionsWithAllFilesMatched, taskOutcomesWithAllFilesMatched: sessionOutcomes(matchedReports),
+    files, tasks, sessionLinkVerified: false, observerOnly: reviews[0]!.observerOnly,
+  }
   return { summary: { ...summary, returns: evidence }, reviewComplete: summary.complete && sessionsWithAllFilesMatched === reports.length }
 }

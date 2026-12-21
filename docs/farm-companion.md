@@ -783,6 +783,11 @@ Keep rehearsal and observed sessions separate. To include saved answers,
 use the [paired ground comparison](open-farming.md#check-saved-answers-across-ground-sessions)
 with `./drone farming:trial "$visit/sessions" --group --kit "$visit/ground" --returns "$visit/returns"`.
 Use the individual check below to investigate discrepancies.
+The observer's **Across the whole walkthrough** section counts sessions
+that finished every task without hints, finished with help or left work
+unfinished. The paired command also reports those counts for sessions
+with all five saved answers matched. Check both before drawing a conclusion
+from a complete report.
 
 For a separate [independent harvest walk](open-farming.md#record-independent-harvest-moisture-on-a-phone),
 give the sampler `moisture.html` and the agreed blank plan. Keep original

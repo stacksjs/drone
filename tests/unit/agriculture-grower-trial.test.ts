@@ -87,6 +87,8 @@ test('early finish reports unattempted tasks and stays incomplete through Buddy'
     record.steps.splice(2)
     writeFileSync(path, JSON.stringify(record))
     expect(runTrial(2, path)).toMatchObject({ untouched: ['photo', 'animal', 'water'], elapsedMs: 3000, complete: false })
+    writeFileSync(path, JSON.stringify(record).replace('{', '{"consent":false,'))
+    expect(runTrial(1, path).stdout).toBe('')
     writeFileSync(path, JSON.stringify({ ...record, name: 'private-name' }))
     const bad = runTrial(1, path)
     expect(bad.stderr.includes('private-name')).toBe(false)
@@ -288,6 +290,7 @@ test('group reviews retain setbacks, count sessions and time only unassisted com
   const summary = summarizeTrials([pack(first), pack(second)])
   expect(summary).toMatchObject({ sessions: 2, complete: true, partial: 0, participantVerified: false, fieldAcceptanceVerified: false })
   expect(summary.responses['would-decline']).toBe(1)
+  expect(summary.taskOutcomes).toEqual({ allWithoutHints: 1, allWithHints: 0, notAllCompleted: 1 })
   expect(summary.tasks[0]).toMatchObject({ medianUnassistedMs: 1000.5, unassisted: 2 })
   expect(summary.tasks[1]).toMatchObject({ hints: 2, unassisted: 1 })
   expect(summary.tasks[2]).toMatchObject({ incomplete: 1, confusion: { language: 1 } })
@@ -299,6 +302,23 @@ test('group reviews retain setbacks, count sessions and time only unassisted com
   for (const bad of [[], [one], [one, JSON.stringify(Object.fromEntries(Object.entries(first).reverse()), null, 2)],
     [one, pack(second).replace('{', '{"consent":false,')], [one, pack(second).replace('1001', '1001.00000000000001')]])
     expect(() => summarizeTrials(bad)).toThrow()
+})
+
+test('whole-session results cannot be inferred from the best individual task counts', () => {
+  const first = example(), second = example(), stopped = example(), finished = example()
+  first.steps[1]!.hints = 1
+  second.steps[0]!.hints = 1
+  stopped.steps[2]!.result = 'interrupted'
+  finished.steps[0]!.requests = 1
+  finished.steps[0]!.corrections = 1
+  finished.disposition = 'not-asked'
+  const pair = summarizeTrials([JSON.stringify(first), JSON.stringify(second)])
+  expect(pair.tasks.every(task => task.unassisted > 0)).toBe(true)
+  expect(pair.taskOutcomes).toEqual({ allWithoutHints: 0, allWithHints: 2, notAllCompleted: 0 })
+  const partial = { ...first, steps: first.steps.slice(0, 1) }
+  const mixed = summarizeTrials([first, second, stopped, finished, partial].map(row => JSON.stringify(row)))
+  expect(mixed.partial).toBe(3)
+  expect(mixed.taskOutcomes).toEqual({ allWithoutHints: 1, allWithHints: 2, notAllCompleted: 2 })
 })
 
 function withPartialSessions(check: (dir: string) => void) {
@@ -362,6 +382,8 @@ test('private group pairs by exact report stem and separates missing, changed an
     expect(result).toMatchObject({ sessions: 2, complete: false, partial: 1, participantVerified: false,
       fieldAcceptanceVerified: false, returns: { sessionsWithAllFilesMatched: 0, sessionLinkVerified: false } })
     expect(result.returns.files[0]).toMatchObject({ path: 'pests.csv', missing: 1, invalid: 1 })
+    expect(result.taskOutcomes).toEqual({ allWithoutHints: 1, allWithHints: 0, notAllCompleted: 1 })
+    expect(result.returns.taskOutcomesWithAllFilesMatched).toEqual({ allWithoutHints: 0, allWithHints: 0, notAllCompleted: 0 })
     expect(result.returns.files[1]).toMatchObject({ path: 'fence.csv', matched: 1, different: 1 })
     expect(result.returns.tasks[1]).toEqual({ task: 'fence', completedWithMatch: 0, completedWithoutMatch: 1, matchedWithoutCompletion: 1 })
     expect(JSON.stringify(result)).not.toMatch(/private|sha256|span-01|observer-b/)

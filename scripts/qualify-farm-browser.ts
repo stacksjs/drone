@@ -301,6 +301,7 @@ try {
         await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
         await waitForText('[data-group-summary]', '2 incomplete')
         await waitForText('[data-group-summary]', 'interpretation 2')
+        await waitForText('[data-group-outcomes]', 'One or more tasks unfinished · 2')
         const summary = join(trialRoot, 'grower-summary.json')
         await saveDownload(summary, 'Download private summary')
         assert.deepEqual(JSON.parse(readFileSync(summary, 'utf8')), JSON.parse(combined.stdout))
@@ -362,6 +363,16 @@ try {
     const session = (name: string) => JSON.parse(readFileSync(join(trialRoot, 'sessions', name + '.json'), 'utf8'))
     await selectGroup(session('first'), session('second'))
     await waitForText('[data-group-summary]', 'rehearsal · 2 sessions · 1 partial')
+    const assisted = session('first'), unaided = session('first')
+    for (const step of assisted.steps) step.result = 'completed'
+    for (const step of unaided.steps) {
+      step.result = 'completed'
+      step.hints = 0
+    }
+    await selectGroup(assisted, unaided)
+    await waitForText('[data-group-outcomes]', 'All tasks completed without hints · 1')
+    await waitForText('[data-group-outcomes]', 'All tasks completed with at least one hint · 1')
+    await waitForText('[data-group-outcomes]', 'One or more tasks unfinished · 0')
     await checkPage()
     console.log('PASS private group summary in both observer sessions, Buddy parity, mixed and duplicate refusal')
     console.log('PASS offline aerial water observer cards, exported ratings and native review')
@@ -1434,10 +1445,20 @@ try {
     assert.equal(group.responses['would-decline'], 1)
     assert.equal(group.returns.tasks[0].matchedWithoutCompletion, 2)
     assert.equal(group.returns.sessionLinkVerified, false)
+    assert.deepEqual(group.returns.taskOutcomesWithAllFilesMatched, { allWithoutHints: 0, allWithHints: 0, notAllCompleted: 2 })
+    for (const step of second.steps) {
+      step.result = 'completed'
+      step.hints = 0
+    }
+    writeFileSync(join(reports, 'second.json'), JSON.stringify(second))
+    const finished = JSON.parse(trialResult(0, groupArgs, 30000).stdout)
+    assert.deepEqual(finished.returns.taskOutcomesWithAllFilesMatched, { allWithoutHints: 1, allWithHints: 0, notAllCompleted: 1 })
     copyFileSync(join(saved, 'second/soil/200.json'), join(saved, 'second/soil/450.json'))
     const mismatch = JSON.parse(trialResult(2, groupArgs, 30000).stdout)
     assert.equal(mismatch.complete, true)
     assert.equal(mismatch.returns.sessionsWithAllFilesMatched, 1)
+    assert.deepEqual(mismatch.taskOutcomes, finished.taskOutcomes)
+    assert.deepEqual(mismatch.returns.taskOutcomesWithAllFilesMatched, { allWithoutHints: 0, allWithHints: 0, notAllCompleted: 1 })
     assert.equal(mismatch.returns.files[4].invalid, 1)
     assert.equal(mismatch.returns.files[4].otherDepth, 1)
     assert.equal(mismatch.returns.files[3].otherDepth, 0)

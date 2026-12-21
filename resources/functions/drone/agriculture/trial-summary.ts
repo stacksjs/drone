@@ -18,15 +18,31 @@ export function summarizeTrials(texts: string[]) {
   return trialGroup(texts).summary
 }
 
+export function parseTrialReport(text: string) {
+  if (new TextEncoder().encode(text).length > reportBytes) throw new RangeError('Oversize report')
+  const input = JSON.parse(text)
+  const report = reviewTrial(input)
+  // Exported strings contain no whitespace or escapes. Reject repeated keys and lossy numbers.
+  if (JSON.stringify(input) !== text.replace(/[ \t\r\n]/g, '')) throw new Error('Unexpected report encoding')
+  return report
+}
+
+/** Count entire sessions. Different people can finish different tasks without hints. */
+export function sessionOutcomes(reports: ReturnType<typeof reviewTrial>[]) {
+  let allWithoutHints = 0, allWithHints = 0, notAllCompleted = 0
+  for (const report of reports) {
+    if (report.untouched.length || report.completed !== report.steps.length) notAllCompleted++
+    else if (report.unassisted === report.completed) allWithoutHints++
+    else allWithHints++
+  }
+  return { allWithoutHints, allWithHints, notAllCompleted }
+}
+
 export function trialGroup(texts: string[]) {
   if (texts.length < 2 || texts.length > groupLimit) throw new RangeError('Invalid session count')
   const seen = new Set<string>()
   const reports = texts.map((text) => {
-    if (new TextEncoder().encode(text).length > reportBytes) throw new RangeError('Oversize report')
-    const input = JSON.parse(text)
-    const report = reviewTrial(input)
-    // Exported strings contain no whitespace or escapes. Reject repeated keys and lossy numbers.
-    if (JSON.stringify(input) !== text.replace(/[ \t\r\n]/g, '')) throw new Error('Unexpected report encoding')
+    const report = parseTrialReport(text)
     const key = JSON.stringify(report)
     if (seen.has(key)) throw new Error('Repeated report')
     seen.add(key)
@@ -53,6 +69,7 @@ export function trialGroup(texts: string[]) {
   })
   const summary = {
     mode, profile, revision, sessions: reports.length, partial, complete: !partial,
+    taskOutcomes: sessionOutcomes(reports),
     syntheticTasks: true, participantVerified: false, fieldAcceptanceVerified: false,
     responses: tally(trialResponses, reports.map(row => row.disposition)), tasks,
   }

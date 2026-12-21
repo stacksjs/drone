@@ -369,6 +369,23 @@ sessions have identical records, review them individually. Never edit
 timings to force a match. The observer page and the command above summarize
 reports alone. Use the paired check below to compare saved answers.
 
+Read **Across the whole walkthrough** before comparing tasks. Each session
+contributes once to `taskOutcomes` in the downloaded summary.
+
+| Count | What happened in one session |
+| --- | --- |
+| `allWithoutHints` | Every task was completed and the observer recorded zero hints. |
+| `allWithHints` | Every task was completed and at least one hint was given. |
+| `notAllCompleted` | At least one task was incomplete, interrupted or never attempted. |
+
+For instance, two growers may each finish every task but need help on
+different steps. Every step then has an unaided completion, while
+`allWithoutHints` is zero. A request alone does not count as a hint.
+A missing final response makes a report partial without changing the
+task results. Read responses alongside outcomes, including refusals.
+The individual and group commands both reject repeated JSON keys,
+including conflicting consent declarations. Keep the original exports.
+
 Exit 2 means at least one partial report. Exit 0 means all sessions have
 complete records. Both include failed attempts and negative feedback.
 Each task's median covers only completions without hints, with the sample
@@ -405,6 +422,15 @@ A correctly saved file with an incomplete or unattempted task contributes
 to `matchedWithoutCompletion`. Neither changes the original ratings.
 Harvest and verbal interpretation remain observer assessments. Identical
 answers can be expected from the same practice cards.
+
+Compare `taskOutcomes` with `returns.taskOutcomesWithAllFilesMatched`.
+The latter counts only sessions where all five saved files matched.
+For example, if one session completed every task without hints but
+saved the shallow soil file twice, it counts in the first total only.
+If both depths and the other three files match but the observer marked
+the harvest explanation incomplete, the session counts under
+`notAllCompleted` in both summaries. A missing file cannot identify
+which step failed or who saved it.
 
 Exit 0 requires complete observer records and five matching downloads
 per session. Exit 2 retains the summary for partial reports or missing,
