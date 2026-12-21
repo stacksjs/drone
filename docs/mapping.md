@@ -3519,7 +3519,8 @@ visit at 65,536 candidate readings. It retains the plan and a completion
 manifest with per-frame hashes, source byte counts, candidates, missing,
 unexpected and duplicate IDs. It does not copy the photographs.
 
-- Exit 0 means each observed ID set matched the declared list.
+- Exit 0 means each observed ID set matched the declared list and any
+  supplied annotations also matched.
 - Exit 2 retains discrepancies for review. An overloaded scan reports
   null for missing IDs because no candidate list survived.
 - Exit 1 means the review failed. Never use incomplete output. Check
@@ -3530,6 +3531,70 @@ cannot supply registration points, infer exposure order across camera
 sessions or prove a map. They contain private acquisition identifiers.
 Keep the originals alongside the report. The checker verifies a frame
 when read. Keep source directories unchanged throughout the review.
+
+#### Compare marker IDs and centres against a separate review
+
+Before showing any scan or expected IDs, have a second person inspect
+every corrected PNG. Record their labels and save the file digest before
+running the comparison. Keep the photos and labels private. This command
+checks that the files agree. It cannot prove the reviewer worked blind.
+
+```sh
+./drone mapping:marker-visit ../visit/plan.json "$plan_sha256" ../visit/scored --annotations ../visit/annotations.json
+```
+
+Use the same frame order as the plan. For each frame take the digest of
+`corrected/manifest.json` and the digest of `corrected/image.png` from the
+capture. Replace both example values with the actual 64 lowercase hex
+digits. The file limit is 8 MiB. Reusing the same PNG across frames is
+invalid for a comparison, even with different capture IDs.
+
+```json
+{
+  "profile": "field-6-annotations-v1",
+  "frames": [
+    {
+      "manifestSha256": "replace with the corrected manifest digest",
+      "imageSha256": "replace with the corrected PNG digest",
+      "marks": [{"code": 607, "x": 2028, "y": 1520}]
+    }
+  ]
+}
+```
+
+Measure centres in corrected pixels from the upper left, with the first
+pixel centred at (0.5, 0.5), x increasing right and y down. Record up to
+132 distinct IDs per image. Reference centres must be more than two pixels
+apart. Use an empty list only if the reviewer confirms no markers are
+present. Use `"marks": null` if any mark is uncertain, obscured or has
+an ambiguous identity. Keep those frames in the plan.
+
+A match needs exactly one reading with the right ID and no competing
+reading within one pixel of the reference centre. A unique ID farther
+away counts as both missed and unmatched. Per-frame `score` lists the
+reference IDs missed, misplaced and found with a different ID at their
+centre. These lists can overlap. Maximum error includes all unique
+same-ID pairs, even misplaced ones. The one-pixel threshold matches the
+synthetic replay. It sets no survey tolerance in metres.
+
+`comparison` counts matches, missed reference marks and unmatched readings
+across scored frames. Precision divides matches by readings and recall
+divides matches by reference marks. An empty denominator gives null.
+Uncertain frames and overloaded scans are counted separately and excluded
+from both rates. Check `scoredFrames` against the visit count before
+interpreting either rate. An uncertain frame can also be overloaded.
+Either condition or any mismatch returns exit 2, including when the
+expected ID list alone would pass. A changed image digest returns exit 1.
+The completed review retains the exact annotations and their digest.
+No score authorizes automatic registration.
+
+Run `bun scripts/qualify-marker-annotations.ts storage/runtime-build/cli/drone`
+after building the CLI. The synthetic 4056 × 3040 replay places two marks
+72 pixels apart. Swapping the reference IDs preserves the expected ID set
+but changes two matches to two misses and two unmatched readings. The
+separate 32-pixel face exercise matches all 608 clean targets. Its fixed
+glare spot, clipped corner and masked centre each suppress all 608 readings.
+These constructed failures give no estimate of real farm recall.
 
 #### Resource measurements for review
 

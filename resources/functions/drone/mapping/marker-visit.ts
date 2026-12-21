@@ -5,6 +5,7 @@ import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { fullStill } from '../payloads/types'
 import { createMarkerScanner } from './coded-survey'
+import { markerAnnotations, scoreMarkers, summarizeMarkers } from './marker-annotations'
 import { fullStillLens, verifyFullStill } from './full-still'
 
 function check(value: unknown): asserts value {
@@ -57,9 +58,12 @@ async function reviewFrame(root: string, frame: ReturnType<typeof markerVisitPla
 
 // Separate still sessions have independent clocks. Never infer a route,
 // exposure order, survey correspondence or cadence from the review order.
-export async function reviewMarkerVisit(path: string, sha256: string, output: string) {
+export async function reviewMarkerVisit(path: string, sha256: string, output: string, annotationsPath?: string) {
   const text = await textFile(path, 1024 * 1024)
   const plan = markerVisitPlan(text, sha256)
+  const annotations = annotationsPath === undefined ? undefined : await textFile(annotationsPath, 8 * 1024 * 1024)
+  const reference = annotations === undefined ? undefined : markerAnnotations(annotations, plan)
+  const scores: ReturnType<typeof scoreMarkers>[] = []
   const scanner = createMarkerScanner(fullStill.width, fullStill.height, 'field-6-v1')
   const requests = new Set<string>(), lens = fullStillLens()
   const frames = []
@@ -72,15 +76,23 @@ export async function reviewMarkerVisit(path: string, sha256: string, output: st
     readings += row.readings.length
     // Reserve room for all metadata and diagnostics in the completion manifest.
     check(readings <= 65536)
+    if (reference) {
+      const score = scoreMarkers(reference.frames[frames.length]!, row)
+      scores.push(score)
+      if (!score.scored || score.missed.length || score.unmatchedReadings) row.discrepancy = true
+    }
     if (row.discrepancy) discrepancies++
-    frames.push(row)
+    frames.push(reference ? { ...row, score: scores.at(-1) } : row)
     // Drop the large decoded rasters before allocating for the next capture.
     Bun.gc(true)
   }
   const report = { kind: 'field-6-visit-review-v1', planSha256: sha256, count: frames.length, sourceBytes, readings,
+    ...(reference ? { comparison: summarizeMarkers(reference.sourceSha256, scores) } : {}),
     discrepancies, scannerScratchBytes: scanner.scratchBytes, registrationAllowed: false, physicalAccuracyVerified: false,
     georeferenced: false, physicalFlightEnabled: false }
   const manifest = JSON.stringify({ ...report, frames }) + '\n'
-  const files = await writeCompletedArtifact(output, [{ path: 'plan.json', contents: text }], manifest)
+  const entries = [{ path: 'plan.json', contents: text }]
+  if (annotations !== undefined) entries.push({ path: 'annotations.json', contents: annotations })
+  const files = await writeCompletedArtifact(output, entries, manifest)
   return { ...report, ...files, manifestSha256: pestHash(manifest) }
 }

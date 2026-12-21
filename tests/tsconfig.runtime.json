@@ -61,6 +61,7 @@
     "./unit/mapping-field-markers.test.ts",
     "../scripts/qualify-field-markers.ts",
     "../scripts/qualify-full-still.ts",
+    "../scripts/qualify-marker-annotations.ts",
     "../scripts/qualify-capture-check.ts",
     "../scripts/qualify-coded-review.ts",
     "../scripts/benchmark-farm-memory.ts",
