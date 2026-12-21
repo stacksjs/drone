@@ -192,5 +192,6 @@
       ]
     }
   ],
-  "simulatorSplit": true
+  "simulatorSplit": true,
+  "simulationMath": "scaled-tilt-v1"
 }

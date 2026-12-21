@@ -1,3 +1,4 @@
+import type { SimulationMath } from '../estimation/simulation-math'
 import { types as nodeTypes } from 'node:util'
 import type { SensorVector, ImuMeasurement } from '../sensors/types'
 import type { Motors } from '../controls/model'
@@ -129,7 +130,7 @@ interface CapturedTaskMotionInstrument {
   observe(context: TaskMotionMissionSimulationContext): unknown
   observation?: (nowMs: number) => unknown
 }
-type WorldArm = { kind: 'legacy', engine: MissionEngine, mission: MissionSnapshot, scenario: MissionScenario, recovered: boolean, options: { instrument?: MissionSimulationInstrument } } | { kind: 'task-motion', engine: TaskMotionMissionEngine, mission: TaskMotionMissionSnapshot, instrument: CapturedTaskMotionInstrument | undefined }
+type WorldArm = { kind: 'legacy', engine: MissionEngine, mission: MissionSnapshot, scenario: MissionScenario, recovered: boolean, options: { simulationMath?: SimulationMath, instrument?: MissionSimulationInstrument } } | { kind: 'task-motion', engine: TaskMotionMissionEngine, mission: TaskMotionMissionSnapshot, instrument: CapturedTaskMotionInstrument | undefined }
 type WorldResult = { kind: 'legacy', run: LegacySimulationRun } | { kind: 'task-motion', run: TaskMotionMissionSimulationRun }
 const intrinsicThen = Promise.prototype.then
 function taskMotionUnavailable(): never { throw new RangeError('task-motion-mission-simulation-unavailable') }
@@ -206,7 +207,7 @@ export function assertMissionSimulationOrigin(origin: MissionPlan['origin']): vo
 }
 
 /** Actual owned raw-sensor/estimator/control pipeline, with a separately ticking modeled board. */
-export function simulateMission(options: { plan?: unknown, scenario?: MissionScenario, seconds?: number, instrument?: MissionSimulationInstrument } = {}, model: DistanceModel = 'scaled'): LegacySimulationRun {
+export function simulateMission(options: { simulationMath?: SimulationMath, plan?: unknown, scenario?: MissionScenario, seconds?: number, instrument?: MissionSimulationInstrument } = {}, model: DistanceModel = 'scaled'): LegacySimulationRun {
   const scenario = options.scenario ?? 'nominal'
   const seconds = options.seconds ?? 45
   if (!missionScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120) throw new RangeError('Invalid mission scenario or duration (8..120 seconds)')
@@ -223,10 +224,12 @@ function runWorld(plan: MissionPlan | TaskMotionMissionPlan, budget: { worstCase
   const scenario = arm.kind === 'legacy' ? arm.scenario : 'nominal'
   const supervisor = createAuthoritySupervisor({ sessionId: 123n, bootId: 55n })
   const board = createSimulatedOutputWatchdog({ sessionId: 123n, bootId: 55n })
-  const body = createRigidBody({ positionM: [0, 0, -0.1], groundDownM: -0.1 })
+  const simulationMath = arm.kind === 'legacy' ? arm.options.simulationMath : undefined
+  if (simulationMath !== undefined && simulationMath !== 'scaled-tilt-v1') throw new RangeError('Invalid simulation arithmetic')
+  const body = createRigidBody({ simulationMath, positionM: [0, 0, -0.1], groundDownM: -0.1 })
   const feed = createPhysicsSensorFeed(0)
-  const estimator = createEstimator({ origin: plan.origin, gravityCorrection: 'initialization-only' })
-  const controller = createSimulatedMultirotorController({ headingAlignment: 'initial-simulation-north' })
+  const estimator = createEstimator({ simulationMath, origin: plan.origin, gravityCorrection: 'initialization-only' })
+  const controller = createSimulatedMultirotorController({ simulationMath, headingAlignment: 'initial-simulation-north' })
   let truth = body.snapshot()
   let estimate = estimator.snapshot(0)
   let sensors = feed.advanceTo(0)

@@ -1,3 +1,4 @@
+import { simulationLength } from '../estimation/simulation-math'
 import { exposureModel } from './exposure'
 import { flightCaptureLimit, supportsSurveyRaster } from './capture-limits'
 import type { SurveyModel } from './planner'
@@ -72,6 +73,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   if (options.config === undefined && scenario === 'terrain') (config as ReturnType<typeof exampleSurveyConfig>).terrain.gradient = [0.04, -0.03]
   const plan = sortie === undefined ? createSurveyPlan(config, model) : createSurveySortie(config, sortie)
   const mission = compileSurveyMission(plan, model)
+  const { simulationMath } = plan.config
   const ownedMidpoint = options.readoutUs === undefined && !options.cameraFactory
   if (plan.config.calibration.evidence !== 'synthetic' || !supportsSurveyRaster(plan.config.calibration.output, ownedMidpoint))
     throw new RangeError('Owned mapping fixture requires synthetic calibration and a supported raster size')
@@ -118,7 +120,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
           else if (nowMs >= pending.issuedAtMs + 80) return fail('camera-ack-deadline')
         }
         const imu = sensors.sensors.find(sensor => sensor.kind === 'imu')?.observation
-        const pose = predictVehicleMeasurementPose(estimate, imu, nowMs)
+        const pose = predictVehicleMeasurementPose(estimate, imu, nowMs, { simulationMath })
         if (!pose || (lastReference && lastReference !== pose.reference)) return fail('capture-pose-unqualified')
         lastReference = pose.reference
         const lane = plan.lanes.find(item => `${item.id}-end` === state.taskId)
@@ -131,8 +133,8 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
         const p = estimate.localPosition!
         const clockSeconds = plan.config.calibration.timing.clockUncertaintyMs / 1000
         const attitudeSigmaRad = 0.003 + nowMs / 1000000 + 35 * clockSeconds
-        const positionSigmaM = Math.sqrt(Math.max(...p.covarianceBlocks.map(block => block.positionM2))) + plan.config.calibration.uncertainty.translationSigmaM + Math.hypot(...p.velocityMps) * clockSeconds + Math.hypot(...plan.config.calibration.extrinsics.translationM) * attitudeSigmaRad
-        const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
+        const positionSigmaM = Math.sqrt(Math.max(...p.covarianceBlocks.map(block => block.positionM2))) + plan.config.calibration.uncertainty.translationSigmaM + simulationLength(p.velocityMps, simulationMath) * clockSeconds + simulationLength(plan.config.calibration.extrinsics.translationM, simulationMath) * attitudeSigmaRad
+        const surveyPose: SurveyPose = { capturedAtMs: nowMs, reference: pose.reference, positionM: pose.positionM, quaternionWxyz: pose.quaternionWxyz, cameraPositionM, geodetic: nedToGeodetic(cameraPositionM, plan.config.origin, simulationMath), positionSigmaM, attitudeSigmaRad, headingAlignment: 'initial-simulation-north', positionCapturedAtMs: pose.positionCapturedAtMs, attitudeCapturedAtMs: pose.attitudeCapturedAtMs, attitudePrediction: 'qualified-gyro-hold' }
         const id = `${sortie ? 'sortie-' + sortie + '-' : ''}photo-${String(++sequence).padStart(4, '0')}`
         pending = { id, filename: `${id}.png`, laneId: lane.id, sessionId, sequence, issuedAtMs: nowMs, capturedAtMs: nowMs, exposureTimeUs: plan.config.exposureTimeUs, timestampReference: 'synthetic-exposure-midpoint', clockDomain: 'fixture-monotonic-ms', clockUncertaintyMs: plan.config.calibration.timing.clockUncertaintyMs, calibrationId: plan.config.calibration.id, pose: surveyPose, width, height, footprintM: projectSurveyFootprint(plan, pose.positionM, pose.quaternionWxyz), rtk: { status: 'unavailable', reason: 'Synthetic GNSS has no RTK correction solution' }, ppk: { status: 'unavailable', reason: 'No raw carrier-phase observations or base station' }, gcps: { status: 'unavailable', reason: 'No independently surveyed ground control observations' } }
         if (readoutUs !== undefined) pending.readoutUs = readoutUs
@@ -144,7 +146,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
     },
   }
   try {
-    const run = simulateMission({ plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, routeDistance(model))
+    const run = simulateMission({ simulationMath, plan: mission, seconds, scenario: scenario === 'rc-override' ? 'rc-override' : scenario === 'abort' ? 'abort' : 'nominal', instrument }, routeDistance(model))
     if (pending) reason ??= 'uncertain-pending-capture'
     if ((run.mission.state === 'running' || run.mission.state === 'paused')
       && run.trace.rows.at(-1)?.observation.nowMs === seconds * 1000)

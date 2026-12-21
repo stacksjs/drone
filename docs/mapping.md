@@ -504,6 +504,33 @@ Omitting it retains the original deadlines and energy calculation for
 replay. Both models require the same ground contact and still enforce
 the 20 s task and 120 s mission limits.
 
+### Reproduce the same export on macOS and Linux
+
+The two VGA examples select `simulationMath: "scaled-tilt-v1"` for raw
+campaigns. Keep that field when creating the 11.66 Wh variant. Omission
+selects the original arithmetic so earlier inputs retain their meaning.
+Do not change a recorded configuration or round a saved pose to compare
+two exports.
+
+At 1,720 ms in the original diagonal simulation, the controller computed
+the length of `[-0.001707035045797889, 0, 10.235942978494283]`. Bun
+1.4.4 on macOS and Linux ARM64 gave different last bits with native
+`Math.hypot`. This changed the requested collective thrust. The new
+profile scales components by the largest absolute value, accumulates
+their squares in order and restores the scale after the square root.
+It computes the desired tilt by composing pitch and roll half-angle
+quaternions directly. The geotag calculation uses a bounded arctangent
+series only in the fixed equatorial simulation world.
+
+Run `./buddy test tests/unit/survey-math.test.ts` for the numerical
+checks. The [installer check](../scripts/check-survey-replay.ts)
+compares all three manifest hashes with the same Bun 1.4.4 references
+and checks the files they name. These checks cover the three example
+exports. Derived Euler angles displayed during estimation may still
+differ in their last bits. The controller and exported poses use
+quaternions. Other processors, camera modes and fields need separate
+verification.
+
 Only the built-in synthetic midpoint renderer supports this larger frame.
 It caches calibrated body rays and projects them again at each pose. The
 36 raw frames use 44,236,800 bytes. The 64 MiB raw image budget allows 54

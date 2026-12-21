@@ -1,3 +1,5 @@
+import type { SimulationMath } from '../estimation/simulation-math'
+import { simulationLength } from '../estimation/simulation-math'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { SensorVector } from '../sensors/types'
 import type { Motors, Wrench } from './model'
@@ -64,8 +66,18 @@ export function so3AttitudeError(current: readonly number[], desired: readonly n
   const e = (i: number, j: number) => [0, 1, 2].reduce((sum, k) => sum + d[k]![i]! * r[k]![j]! - r[k]![i]! * d[k]![j]!, 0)
   return [e(2, 1) / 2, e(0, 2) / 2, e(1, 0) / 2]
 }
-/** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation; no vehicle IO. */
-export function createSimulatedLiftController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
+/** Half-angle vectors for roll and pitch, in the existing roll-then-pitch convention.
+ * Positive vertical thrust keeps both half angles away from the antipodal case. */
+export function scaledTilt(ax: number, ay: number, vertical: number) {
+  if (!(vertical > 0)) throw new RangeError('Positive vertical thrust required')
+  const pitchLength = simulationLength([ax, vertical], 'scaled-tilt-v1')
+  const rollLength = simulationLength([ay, pitchLength], 'scaled-tilt-v1')
+  return normalizeQuaternion(multiplyQuaternion([pitchLength + vertical, 0, -ax, 0], [rollLength + pitchLength, ay, 0, 0]), 'scaled-tilt-v1')
+}
+
+/** Shared simulated lift cascade. Vehicle wrappers own mass, tuning and allocation. */
+export function createSimulatedLiftController(options: { simulationMath?: SimulationMath, headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number }, profile: LiftProfile) {
+  const math = options.simulationMath
   if (options.headingAlignment !== 'initial-simulation-north') throw new TypeError('An explicit simulation heading alignment is required')
   const horizontalSpeedLimitMps = options.horizontalSpeedLimitMps ?? 3
   if (!Number.isFinite(horizontalSpeedLimitMps) || horizontalSpeedLimitMps <= 0 || horizontalSpeedLimitMps > 3) throw new RangeError('Invalid simulated horizontal speed limit')
@@ -117,13 +129,13 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       reference = identity
       const velocity = target.positionM.map((n, i) => n - position.positionM[i]!) as SensorVector
       if (target.velocityMps) for (let i = 0; i < 3; i++) velocity[i]! += target.velocityMps[i]!
-      const horizontal = Math.hypot(velocity[0], velocity[1])
+      const horizontal = simulationLength([velocity[0], velocity[1]], math)
       if (horizontal > horizontalSpeedLimitMps) { velocity[0] *= horizontalSpeedLimitMps / horizontal; velocity[1] *= horizontalSpeedLimitMps / horizontal }
       velocity[2] = clampControl(velocity[2], 2)
       const acceleration = velocity.map((n, i) => velocityPid[i]!.step(n - position.velocityMps[i]!, position.velocityMps[i]!, dt)) as SensorVector
       if (target.accelerationMps2) for (let i = 0; i < 3; i++) acceleration[i]! += target.accelerationMps2[i]!
       const beforeLimit = [...acceleration]
-      const horizontalAcceleration = Math.hypot(acceleration[0], acceleration[1]), tiltBound = Math.tan(25 * Math.PI / 180) * (model.gravityMps2 - acceleration[2])
+      const horizontalAcceleration = simulationLength([acceleration[0], acceleration[1]], math), tiltBound = Math.tan(25 * Math.PI / 180) * (model.gravityMps2 - acceleration[2])
       if (horizontalAcceleration > Math.min(3, tiltBound)) {
         const scale = Math.min(3, tiltBound) / horizontalAcceleration
         acceleration[0] *= scale; acceleration[1] *= scale
@@ -131,7 +143,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       for (let i = 0; i < 3; i++) velocityPid[i]!.track(acceleration[i]! - beforeLimit[i]!, dt)
       const yaw = target.yawRad, ax = Math.cos(yaw) * acceleration[0] + Math.sin(yaw) * acceleration[1], ay = -Math.sin(yaw) * acceleration[0] + Math.cos(yaw) * acceleration[1]
       const vertical = model.gravityMps2 - acceleration[2]
-      const desired = multiplyQuaternion([Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], quaternionFromTilt(Math.atan2(ay, Math.hypot(ax, vertical)), Math.atan2(-ax, vertical)))
+      const desired = multiplyQuaternion([Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], math ? scaledTilt(ax, ay, vertical) : quaternionFromTilt(Math.atan2(ay, Math.hypot(ax, vertical)), Math.atan2(-ax, vertical)))
       let rates: SensorVector
       let lqrAngle: SensorVector | null = null
       if (attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') {
@@ -197,7 +209,7 @@ export function createSimulatedLiftController(options: { headingAlignment: 'init
       }
       const trimmed = scheduled?.torqueTrimNm ? feedback.map((n, i) => n + scheduled.torqueTrimNm![i]!) as SensorVector : feedback
       const torque = observer ? trimmed.map((n, i) => n - clampControl(disturbance[i]!, observer.limitNm)) as SensorVector : trimmed
-      const desiredWrench = { thrustN: massKg * Math.hypot(...[acceleration[0], acceleration[1], vertical]), torqueNm: torque }
+      const desiredWrench = { thrustN: massKg * simulationLength([acceleration[0], acceleration[1], vertical], math), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
       if (lqrAngle && law) {
         // The torque model follows the achieved torque; the integral holds while the allocation clips,

@@ -1,3 +1,5 @@
+import type { SimulationMath } from './simulation-math'
+import { simulationLength } from './simulation-math'
 import type { SensorSnapshot } from '../sensors/pipeline'
 import type { GnssMeasurement, ImuMeasurement, PressureMeasurement, SensorKind, SensorObservation, SensorVector } from '../sensors/types'
 import type { GeodeticOrigin, Quaternion } from './frames'
@@ -22,7 +24,8 @@ interface Source { sequence: number, capturedUs: bigint, deviceId: string, calib
  */
 export const gnssAccelerationAiding = Object.freeze({ minimumBaselineS: 0.45, maximumBaselineS: 0.55, minimumSampleFraction: 0.8, historySamples: 64, proportional: 0.05, integral: 0.05, rejectRad: 0.2, maximumBiasRadS: 0.2 })
 
-export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorrection?: 'norm-gated' | 'initialization-only' | 'gnss-acceleration', positionPrediction?: 'constant-velocity' | 'fixture-imu' } = {}) {
+export function createEstimator(options: { simulationMath?: SimulationMath, origin?: GeodeticOrigin, gravityCorrection?: 'norm-gated' | 'initialization-only' | 'gnss-acceleration', positionPrediction?: 'constant-velocity' | 'fixture-imu' } = {}) {
+  const math = options.simulationMath
   const gravityMode = options.gravityCorrection ?? 'norm-gated'
   if (!['norm-gated', 'initialization-only', 'gnss-acceleration'].includes(gravityMode)) throw new TypeError('Invalid gravity correction mode')
   const predictionMode = options.positionPrediction === undefined ? 'constant-velocity' : options.positionPrediction
@@ -113,8 +116,8 @@ export function createEstimator(options: { origin?: GeodeticOrigin, gravityCorre
         const error = [measured[1]! * down[2]! - measured[2]! * down[1]!, measured[2]! * down[0]! - measured[0]! * down[2]!, measured[0]! * down[1]! - measured[1]! * down[0]!]
         rates = rates.map((n, i) => n + 2 * error[i]!) as SensorVector
       }
-      const angle = Math.hypot(...rates) * dt, scale = angle < 1e-10 ? dt / 2 : Math.sin(angle / 2) * dt / angle
-      q = normalizeQuaternion(multiplyQuaternion(q, [Math.cos(angle / 2), rates[0] * scale, rates[1] * scale, rates[2] * scale]))
+      const angle = simulationLength(rates, math) * dt, scale = angle < 1e-10 ? dt / 2 : Math.sin(angle / 2) * dt / angle
+      q = normalizeQuaternion(multiplyQuaternion(q, [Math.cos(angle / 2), rates[0] * scale, rates[1] * scale, rates[2] * scale]), math)
       imuFault = ''
       if (aiding) {
         forceHistory.push({ atUs: o.capturedUs, forceNed: rotateBodyToNed(q, f) })

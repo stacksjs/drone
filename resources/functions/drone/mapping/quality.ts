@@ -1,3 +1,4 @@
+import { simulationLength } from '../estimation/simulation-math'
 import { surveyGrid, surveyGridSize } from './survey-grid'
 import { exposureModel } from './exposure'
 import { surveyDatasetImageLimit, surveyRawByteLimit } from './capture-limits'
@@ -127,7 +128,7 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
     if (pose.capturedAtMs !== capture.capturedAtMs || pose.reference !== observation.reference || !vector(pose.positionM, 3) || !vector(pose.cameraPositionM, 3) || !vector(pose.quaternionWxyz, 4) || Math.abs(Math.hypot(...pose.quaternionWxyz) - 1) > 1e-6 || !finite(pose.positionSigmaM, Number.MIN_VALUE, 100) || !finite(pose.attitudeSigmaRad, Number.MIN_VALUE, 0.5) || pose.headingAlignment !== 'initial-simulation-north' || pose.attitudePrediction !== 'qualified-gyro-hold' || !Number.isSafeInteger(pose.positionCapturedAtMs) || !Number.isSafeInteger(pose.attitudeCapturedAtMs) || pose.positionCapturedAtMs < 0 || pose.attitudeCapturedAtMs < 0 || pose.positionCapturedAtMs > pose.capturedAtMs || pose.attitudeCapturedAtMs > pose.capturedAtMs || pose.capturedAtMs - pose.positionCapturedAtMs > 200 || pose.capturedAtMs - pose.attitudeCapturedAtMs > 80 || !near(pose.positionM, observation.positionM)) fail('capture pose is stale, unqualified or in another reference')
     const clockSeconds = capture.clockUncertaintyMs / 1000
     const minimumAttitudeSigma = 0.003 + pose.capturedAtMs / 1000000 + 35 * clockSeconds
-    const minimumPositionSigma = calibration.uncertainty.translationSigmaM + Math.hypot(...observation.velocityMps) * clockSeconds + Math.hypot(...calibration.extrinsics.translationM) * pose.attitudeSigmaRad
+    const minimumPositionSigma = calibration.uncertainty.translationSigmaM + simulationLength(observation.velocityMps, run.plan.config.simulationMath) * clockSeconds + simulationLength(calibration.extrinsics.translationM, run.plan.config.simulationMath) * pose.attitudeSigmaRad
     if (pose.positionSigmaM < minimumPositionSigma || pose.attitudeSigmaRad < minimumAttitudeSigma) fail('uncertainty undercuts declared fixture bounds')
     fields(pose.geodetic, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM'])
     const offset = rotateBodyToNed(pose.quaternionWxyz, calibration.extrinsics.translationM)
@@ -162,7 +163,7 @@ export function surveyQuality(input: SurveyRun) {
     return { laneId: lane.id, captures: selected.length, maximumGapM: maxGapM, startGapM: distances[0] ?? lane.lengthM, endGapM: distances.length ? lane.lengthM - distances.at(-1)! : lane.lengthM, plannedSpacingExceeded: maxGapM !== null && maxGapM > plan.captureSpacingM + 0.05 }
   })
   const rows = new Map(input.trace.rows.map(row => [row.observation.nowMs, row.observation]))
-  const translationMotionPx = captures.map(c => Math.hypot(...rows.get(c.capturedAtMs)!.velocityMps) * c.exposureTimeUs / 1000000 / plan.gsdM)
+  const translationMotionPx = captures.map(c => simulationLength(rows.get(c.capturedAtMs)!.velocityMps, plan.config.simulationMath) * c.exposureTimeUs / 1000000 / plan.gsdM)
   const issues: string[] = []
   if (plan.sortie && plan.sortie.total > 1) issues.push('One sortie only. Other campaign flights are excluded.')
   if (input.status !== 'completed') issues.push(`Mission collection ended ${input.status}: ${input.reason}`)

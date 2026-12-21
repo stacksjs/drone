@@ -3,6 +3,13 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+// Exact Bun 1.4.4 macOS and Linux ARM64 reference exports for scaled-tilt-v1.
+const reference = {
+  straight: 'c8da3bbbaa9396fa520271fe6390b0edbc040c1f06f5970ce135ab4543fc2337',
+  diagonal: '9a3548513ed2d6267f90bdcb08f7839f96d2d05d09d963cd9a771d3bcfc78ff3',
+  split: 'c2fa303e4287bc132773e03cb0ac677233dc2140070008763bafaaff827c5710',
+}
+
 /** Rehearse the same plot after each transfer, including an actual pack change. */
 export function checkSurveyReplay(root: string, examples: string, run: (...args: string[]) => unknown) {
   mkdirSync(root)
@@ -12,13 +19,14 @@ export function checkSurveyReplay(root: string, examples: string, run: (...args:
   const settings = JSON.parse(readFileSync(diagonal, 'utf8'))
   settings.power.availableWh = 11.66
   writeFileSync(small, JSON.stringify(settings))
-  function collect(name: string, config: string, counts: number[]) {
+  function collect(name: keyof typeof reference, config: string, counts: number[]) {
     const output = join(root, name)
     const report = run('mapping:simulate', '--sorties', '--seconds', '120', '--field', field, '--config', config, '--output', output)
     const read = (path: string) => readFileSync(join(output, path))
     const sha = (path: string) => createHash('sha256').update(read(path)).digest('hex')
     const manifest = JSON.parse(read('manifest.json').toString())
     const manifestSha256 = sha('manifest.json')
+    assert.equal(manifestSha256, reference[name], name + ' survey differs from the cross-platform reference')
     const { geoSha256, ...summary } = manifest
     assert.deepEqual(report, { ...summary, dataset: { directory: output, manifest: join(output, 'manifest.json'), manifestSha256 } })
     assert.equal(sha('geo.txt'), geoSha256)

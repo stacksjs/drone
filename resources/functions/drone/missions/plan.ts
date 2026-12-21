@@ -1,3 +1,4 @@
+import { scaledLength } from '../estimation/simulation-math'
 import { types as nodeTypes } from 'node:util'
 import type { SensorVector } from '../sensors/types'
 import type { GeodeticOrigin } from '../estimation/frames'
@@ -10,14 +11,10 @@ import { missionGraphBudget } from './graph'
 export const distanceModels = Object.freeze(['scaled', 'direct'] as const)
 export type DistanceModel = typeof distanceModels[number]
 export function missionDistance(vector: readonly number[], model: DistanceModel): number {
-  const scale = model === 'scaled' ? Math.max(...vector.map(Math.abs)) : 1
-  if (scale === 0) return 0
+  if (model === 'scaled') return scaledLength(vector)
   let sum = 0
-  for (const value of vector) {
-    const component = value / scale
-    sum += component * component
-  }
-  return scale * Math.sqrt(sum)
+  for (const value of vector) sum += value * value
+  return Math.sqrt(sum)
 }
 
 export type MissionTask =

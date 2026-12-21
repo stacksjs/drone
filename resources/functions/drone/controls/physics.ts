@@ -1,3 +1,5 @@
+import type { SimulationMath } from '../estimation/simulation-math'
+import { simulationLength } from '../estimation/simulation-math'
 import type { SensorVector } from '../sensors/types'
 import type { Quaternion } from '../estimation/frames'
 import type { Motors } from './model'
@@ -11,7 +13,7 @@ export { rotateBodyToNed, rotateNedToBody } from '../estimation/frames'
  */
 export interface PlantMismatch { massScale?: number, inertiaScale?: number, motorTimeConstantScale?: number, thrustScale?: number }
 export const plantMismatchLimits = Object.freeze({ massScale: [0.5, 2], inertiaScale: [0.5, 2], motorTimeConstantScale: [0.25, 4], thrustScale: [0.5, 1.5] } as const)
-interface RigidBodyInput { positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number], plantMismatch?: PlantMismatch }
+interface RigidBodyInput { simulationMath?: SimulationMath, positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number], plantMismatch?: PlantMismatch }
 interface CarriedPointLoad { id: string, massKg: number, forwardM: number }
 interface BodySnapshot { positionM: SensorVector, velocityMps: SensorVector, angularRateRadS: SensorVector, accelerationMps2: SensorVector, quaternionWxyz: Quaternion, motorsN: Motors, groundContact: boolean }
 type PointLoadPhase = 'awaiting' | 'attached' | 'separated'
@@ -122,6 +124,7 @@ function capturePlantMismatch(input: PlantMismatch | undefined, carried: boolean
 
 function createBody(input: RigidBodyInput, configured: ReturnType<typeof captureCarriedPointLoad>, receiving: boolean): RigidBody | LoadedRigidBody | ReceivingRigidBody {
 
+  const math = input.simulationMath
   const groundDownM = input.groundDownM ?? 0
   const groundGradient = [...(input.groundGradient ?? [0, 0])]
   if (!Array.isArray(groundGradient) || groundGradient.length !== 2 || !groundGradient.every(Number.isFinite) || Math.hypot(...groundGradient) > 0.1) throw new RangeError('Invalid modeled ground gradient')
@@ -167,8 +170,8 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
         const cross = [angularRateRadS[1] * momentum[2]! - angularRateRadS[2] * momentum[1]!, angularRateRadS[2] * momentum[0]! - angularRateRadS[0] * momentum[2]!, angularRateRadS[0] * momentum[1]! - angularRateRadS[1] * momentum[0]!]
         angularRateRadS = angularRateRadS.map((n, i) => n + dtS * (wrench.torqueNm[i]! + torque[i]! - cross[i]! - model.angularDragNms * n) / plant.inertiaKgM2[i]!) as SensorVector
       }
-      const angle = Math.hypot(...angularRateRadS) * dtS, scale = angle < 1e-10 ? dtS / 2 : Math.sin(angle / 2) * dtS / angle
-      quaternionWxyz = normalizeQuaternion(multiplyQuaternion(quaternionWxyz, [Math.cos(angle / 2), angularRateRadS[0] * scale, angularRateRadS[1] * scale, angularRateRadS[2] * scale]))
+      const angle = simulationLength(angularRateRadS, math) * dtS, scale = angle < 1e-10 ? dtS / 2 : Math.sin(angle / 2) * dtS / angle
+      quaternionWxyz = normalizeQuaternion(multiplyQuaternion(quaternionWxyz, [Math.cos(angle / 2), angularRateRadS[0] * scale, angularRateRadS[1] * scale, angularRateRadS[2] * scale]), math)
       const thrust = rotateBodyToNed(quaternionWxyz, [0, 0, -wrench.thrustN])
       if (configured) {
         const load = properties(), c = load.cgBodyM

@@ -1,3 +1,5 @@
+import type { SimulationMath } from './simulation-math'
+import { simulationLength } from './simulation-math'
 import type { SensorVector } from '../sensors/types'
 export interface GeodeticOrigin { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number }
 
@@ -53,8 +55,8 @@ export function multiplyQuaternion(a: Quaternion, b: Quaternion): Quaternion {
   const [w, x, y, z] = a, [v, i, j, k] = b
   return [w * v - x * i - y * j - z * k, w * i + x * v + y * k - z * j, w * j - x * k + y * v + z * i, w * k + x * j - y * i + z * v]
 }
-export function normalizeQuaternion(q: Quaternion): Quaternion {
-  const length = Math.hypot(...q)
+export function normalizeQuaternion(q: Quaternion, model?: SimulationMath): Quaternion {
+  const length = simulationLength(q, model)
   if (!Number.isFinite(length) || length < 1e-12) throw new RangeError('Invalid attitude quaternion')
   return q.map(v => v / length) as Quaternion
 }
@@ -66,26 +68,36 @@ export function quaternionEuler(q: Quaternion): SensorVector {
   return [Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))), Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))]
 }
 
+// The owned physics world is centred on the equator and prime meridian.
+// At |y/x| <= 1e-4 the omitted atan term is bounded by 1e-28 / 7 radians.
+function fixtureAngle(y: number, x: number) {
+  const t = y / x
+  if (!(x > 0 && Math.abs(t) <= 1e-4)) throw new RangeError('Outside simulation angle domain')
+  return t * (1 + t * t * (-1 / 3 + t * t / 5))
+}
+
 /** Invert the fixed WGS84 tangent frame through ECEF, preserving ellipsoidal height. */
-export function nedToGeodetic(positionM: SensorVector, origin: GeodeticOrigin): GeodeticOrigin {
+export function nedToGeodetic(positionM: SensorVector, origin: GeodeticOrigin, model?: SimulationMath): GeodeticOrigin {
+  if (model && (origin.latitudeDeg !== 0 || origin.longitudeDeg !== 0)) throw new RangeError('Expected simulation origin')
+  const angle = model ? fixtureAngle : Math.atan2
   if (!Array.isArray(positionM) || positionM.length !== 3 || positionM.some(n => !Number.isFinite(n) || Math.abs(n) > 100000)) throw new RangeError('Invalid fixed NED coordinates')
   const base = geodeticToEcef(origin), p = origin.latitudeDeg * Math.PI / 180, l = origin.longitudeDeg * Math.PI / 180
   const [north, east, down] = positionM
   const x = base[0] - Math.sin(p) * Math.cos(l) * north - Math.sin(l) * east - Math.cos(p) * Math.cos(l) * down
   const y = base[1] - Math.sin(p) * Math.sin(l) * north + Math.cos(l) * east - Math.cos(p) * Math.sin(l) * down
   const z = base[2] + Math.cos(p) * north - Math.sin(p) * down
-  const a = 6378137, flattening = 1 / 298.257223563, e2 = flattening * (2 - flattening), horizontal = Math.hypot(x, y)
+  const a = 6378137, flattening = 1 / 298.257223563, e2 = flattening * (2 - flattening), horizontal = simulationLength([x, y], model)
   if (horizontal < 1e-8) return { latitudeDeg: z >= 0 ? 90 : -90, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: Math.abs(z) - a * (1 - flattening) }
-  let latitude = Math.atan2(z, horizontal * (1 - e2))
+  let latitude = angle(z, horizontal * (1 - e2))
   for (let iteration = 0; iteration < 12; iteration++) {
     const n = a / Math.sqrt(1 - e2 * Math.sin(latitude) ** 2)
-    const next = Math.atan2(z + e2 * n * Math.sin(latitude), horizontal)
+    const next = angle(z + e2 * n * Math.sin(latitude), horizontal)
     if (Math.abs(next - latitude) < 1e-15) { latitude = next; break }
     latitude = next
   }
   const n = a / Math.sqrt(1 - e2 * Math.sin(latitude) ** 2)
   const height = horizontal * Math.cos(latitude) + z * Math.sin(latitude) - n * (1 - e2 * Math.sin(latitude) ** 2)
-  return { latitudeDeg: latitude * 180 / Math.PI, longitudeDeg: Math.atan2(y, x) * 180 / Math.PI, ellipsoidHeightM: height }
+  return { latitudeDeg: latitude * 180 / Math.PI, longitudeDeg: angle(y, x) * 180 / Math.PI, ellipsoidHeightM: height }
 }
 
 export function rotateBodyToNed(q: Quaternion, v: SensorVector): SensorVector {

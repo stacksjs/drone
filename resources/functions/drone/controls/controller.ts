@@ -1,3 +1,4 @@
+import type { SimulationMath } from '../estimation/simulation-math'
 import { createSimulatedLiftController } from './lift-controller'
 import { allocateQuadX, allocateQuadXPriority } from './allocation'
 import { multirotorModel as model } from './model'
@@ -16,7 +17,7 @@ export type MultirotorAllocationProfile = typeof multirotorAllocationProfiles[nu
 export const rateDisturbanceObserver = Object.freeze({ cutoffHz: 2, limitNm: 0.15 })
 
 /** Original quad-X model and tuning, on the shared simulation-only lift cascade. */
-export function createSimulatedMultirotorController(options: { headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number], gainSchedule?: (nowMs: number) => { massKg: number, rateScale: [number, number, number], torqueTrimNm?: [number, number, number] }, attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1' | 'lqr-v1' | 'mpc-v1' }, nominalMassKg: number = model.massKg) {
+export function createSimulatedMultirotorController(options: { simulationMath?: SimulationMath, headingAlignment: 'initial-simulation-north', horizontalSpeedLimitMps?: number, rateGainScale?: number | readonly [number, number, number], allocation?: MultirotorAllocationProfile, disturbanceObserver?: 'rate-dob-v1', rateExcitation?: (nowMs: number) => [number, number, number], gainSchedule?: (nowMs: number) => { massKg: number, rateScale: [number, number, number], torqueTrimNm?: [number, number, number] }, attitudeControl?: 'quaternion-error-v1' | 'geometric-so3-v1' | 'lqr-v1' | 'mpc-v1' }, nominalMassKg: number = model.massKg) {
   // A rate gain scale exists for declared margin sweeps and recorded tuning; the recorded profile is 1.
   // A vector scales roll, pitch and yaw separately.
   const requested = options.rateGainScale ?? 1

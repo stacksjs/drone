@@ -1,3 +1,4 @@
+import type { SimulationMath } from '../estimation/simulation-math'
 import type { GeodeticOrigin, Quaternion } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
 import type { VisionCalibration, VisionValidationSample } from '../vision/types'
@@ -7,6 +8,7 @@ import type { MissionTrace } from '../missions/engine'
 export type SurveyPoint = [number, number]
 export interface SurveyConfig {
   version: 1
+  simulationMath?: SimulationMath
   simulatorSplit?: true
   deadlineModel?: 'ground-settle'
   id: string

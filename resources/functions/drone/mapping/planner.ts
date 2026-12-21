@@ -133,9 +133,12 @@ export function campaignDirection(degrees: number): SurveyPoint {
 }
 
 function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown, vertical = false): SurveyPlan {
+  const arithmetic = input && typeof input === 'object' && Object.hasOwn(input, 'simulationMath')
   const deadline = input && typeof input === 'object' && Object.hasOwn(input, 'deadlineModel')
   const split = input && typeof input === 'object' && Object.hasOwn(input, 'simulatorSplit')
-  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : []), ...(deadline ? ['deadlineModel'] : [])], 'config')
+  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : []), ...(deadline ? ['deadlineModel'] : []), ...(arithmetic ? ['simulationMath'] : [])], 'config')
+  if (arithmetic && (input.simulationMath !== 'scaled-tilt-v1' || projection !== 'campaign' || series !== undefined))
+    fail('simulationMath requires scaled-tilt-v1 and a raw campaign')
   if (deadline && (input.deadlineModel !== 'ground-settle' || projection !== 'campaign' || series !== undefined))
     fail('deadlineModel requires ground-settle and a raw campaign')
   if (split && (input.simulatorSplit !== true || projection !== 'campaign' || series !== undefined))

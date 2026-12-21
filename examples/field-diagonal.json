@@ -193,5 +193,6 @@
     }
   ],
   "simulatorSplit": true,
-  "deadlineModel": "ground-settle"
+  "deadlineModel": "ground-settle",
+  "simulationMath": "scaled-tilt-v1"
 }
