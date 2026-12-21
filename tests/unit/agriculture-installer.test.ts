@@ -53,6 +53,7 @@ test('the installed operator handbook uses only shipped inputs for offline check
   expect(commands).toEqual([
     './drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt',
     './drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02',
+    './drone payloads:inspect-mass tests/fixtures/installed-mass.csv',
     './drone telemetry:inspect-current tests/fixtures/px4-current.csv 200000',
     './drone telemetry:inspect-imu tests/fixtures/px4-imu.csv',
     './drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12040',

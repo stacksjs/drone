@@ -56,6 +56,7 @@ intentionally return status 2. Check the reported concern before continuing.
 ```sh
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02
+./drone payloads:inspect-mass tests/fixtures/installed-mass.csv
 ./drone telemetry:inspect-current tests/fixtures/px4-current.csv 200000
 ./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
 ./drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12040
@@ -104,6 +105,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   installation. Open each `map.svg` offline. Orange dots mark missing
   views and yellow dots mark single views. These simulated samples
   cannot establish real field coverage or accuracy.
+- The [installed mass](hardware.md#cross-check-the-installed-mass) example
+  exits 2. The increase exceeds the module by 7,500 to 11,500 mg. The
+  inputs are fictional and do not establish payload capacity.
 - The saved parameter example exits 2 for the pilot source and USB
   startup policy. Adding `--pm02` also exits 2 and reports eight missing
   battery parameters. Missing values cannot verify power or usable energy.

@@ -8,7 +8,7 @@ import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
   'examples/survey-strip.json', 'examples/survey-strip-east.json', 'examples/survey-strip-packs.json',
-  'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
+  'tests/fixtures/installed-mass.csv', 'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
   'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
@@ -37,6 +37,13 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(power.battery.powerPathVerified, false)
   assert.equal(power.battery.usableEnergyVerified, false)
   assert.equal(power.battery.calibrationVerified, false)
+  const mass = 'tests/fixtures/installed-mass.csv'
+  const weighed = check(2, 'payloads:inspect-mass', mass)
+  assert.equal(weighed.sha256, hash(mass))
+  assert.equal(weighed.source, 'synthetic')
+  assert.deepEqual(weighed.concerns, ['increase-exceeds-module'])
+  assert.deepEqual(weighed.residual, { minMg: 7500, maxMg: 11500 })
+  assert.equal(weighed.physicalFlightEnabled, false)
   const current = 'tests/fixtures/px4-current.csv'
   const load = check(2, 'telemetry:inspect-current', current, '200000')
   assert.equal(load.sha256, hash(current))

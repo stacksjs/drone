@@ -176,6 +176,52 @@ the aircraft mass with its flight battery before and after installation
 to cross-check the increase. Check balance and [power limits](#verify-the-x500-power-path)
 before evaluating endurance. Keep water and pest treatment simulated.
 
+### Cross-check the installed mass
+
+Use three static weighings on the same unpowered setup. Keep the battery
+disconnected and propellers removed throughout. These are bench masses.
+They do not establish takeoff mass. This comparison assumes an additive
+installation. If components are removed, put them back for both aircraft
+weighings or leave them out of both. Never infer their mass from a catalogue.
+
+1. Weigh the aircraft with its disconnected pack and all unchanged equipment
+   for `before`. Keep that exact pack and configuration throughout.
+2. Weigh the complete removable assembly for `module`, including all added
+   fasteners, brackets, power hardware and cables.
+3. Weigh the same aircraft with that assembly fitted for `installed`.
+   Check that nothing is resting off the scale or hanging from an external support.
+
+Start with the [synthetic worksheet](../tests/fixtures/installed-mass.csv).
+For a real worksheet use `installed-mass-v1,bench` on line one. Keep the
+column header. Enter positive integer milligrams for both the reading and
+its absolute error bound. Multiply grams by 1,000. Use documented bounds
+for the actual scale, load and conditions, including rounding. Display
+resolution alone cannot establish this bound. If unknown, leave the review
+open. Record the build, scale and battery identities privately alongside
+the worksheet. Never combine builds. Use one or more readings for each
+configuration, at most 96 rows total, with both numbers below 1,000,000,000
+and the bound smaller than its reading.
+
+```sh
+./buddy payloads:inspect-mass tests/fixtures/installed-mass.csv
+```
+
+Each reading defines a closed interval from reading minus bound to reading
+plus bound. Repeats for the same configuration must overlap jointly.
+The smallest possible increase subtracts the largest before mass from
+the smallest installed mass. The largest increase uses the opposite ends.
+`common` is the overlap with the module interval. `residual` subtracts
+the module interval from the increase. The example has an increase of
+159 to 162 g and a separate module of 150.5 to 151.5 g. At least 7.5 g
+and at most 11.5 g remain unexplained. Check for missing hardware, a
+different pack, tare changes or an incorrect error bound before proceeding.
+
+Exit 2 flags conflicting repeats, an increase that could be zero or
+negative, or a mismatch in either direction. Exit 1 means missing or
+invalid input. Exit 0 indicates arithmetic consistency only. The source
+label is self-declared. No result verifies the scale, balance, aircraft
+limits, loaded endurance or flight readiness.
+
 ### What fits on the Pixhawk 6C
 
 The [PX4 v1.18.0 release](https://github.com/PX4/PX4-Autopilot/releases/tag/v1.18.0)

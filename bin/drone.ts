@@ -23,6 +23,7 @@ import CargoMission from '../app/Commands/CargoMission'
 import CargoFleet from '../app/Commands/CargoFleet'
 import CargoFleetControl from '../app/Commands/CargoFleetControl'
 
+import PayloadsInspectMass from '../app/Commands/PayloadsInspectMass'
 import PayloadsBench from '../app/Commands/PayloadsBench'
 import PayloadsCapture from '../app/Commands/PayloadsCapture'
 
@@ -142,6 +143,7 @@ TelemetryInspectCompass(app)
 TelemetryInspectImu(app)
 TelemetryInspectPosition(app)
 TelemetryInspectPx4(app)
+PayloadsInspectMass(app)
 PayloadsBench(app)
 PayloadsCapture(app)
 DiagnosticsRecord(app)
