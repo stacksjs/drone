@@ -1041,6 +1041,20 @@ already counted for each swap. The comparison assumes 15 or 29 moves,
 with no return walk after the last site. Driving time, initial setup,
 processing and joining maps still need separate estimates.
 
+**Check field access and charged packs.** For one uninterrupted visit,
+subtract setup, packing, the return walk and any other time unavailable
+for the survey from the field access window. Enter the remaining whole
+minutes and the number of charged packs available on arrival. Assume
+one pack per sortie and no charging in the field. The comparison uses
+rounded survey and swap minutes plus the selected delay for each move.
+It keeps elapsed time separate from paid minutes for multiple people.
+
+Try 540 available minutes, 30 packs and three minutes per move. The 16
+sites need 532 minutes and 32 packs. The 30 sites need 545 minutes and
+30 packs. Each misses a different limit. At 545 minutes the second layout
+meets both numbers, but the simulator still rejects it. The check does
+not change the equipment purchase assumed in the forecast CSV.
+
 **Include the rest of the visit.** Under **Other paid minutes per visit**,
 try 40 minutes for the round trip, 15 for setup and packing and 45 for
 processing and joining maps. Enter crew minutes, including the return walk

@@ -1,4 +1,4 @@
-import { priceSiteVisits } from '../../resources/functions/drone/agriculture/demo-site-costs'
+import { priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
@@ -325,6 +325,31 @@ test('Colorado replay preserves the profile scale and withholds every contributi
   ])
   expect(depthReplay[1]!.tiles.every(t => t.fill === '#aec0bf')).toBe(true)
   expect(JSON.stringify(depthReplay[1])).not.toContain('24.9')
+})
+
+test('net field time and fresh pack gaps are independent of paid crew time and seasonal repeats', () => {
+  const { split, dense, transfers } = seed.capacity
+  const check = (minutes: string, packs: string, move = 3) => siteShortfalls([split, dense], move, minutes, packs)
+  expect(check('540', '30')).toEqual([
+    { sites: 16, minutes: 532, packs: 32, extraMinutes: 0, extraPacks: 2 },
+    { sites: 30, minutes: 545, packs: 30, extraMinutes: 5, extraPacks: 0 },
+  ])
+  for (const { delay, standard, dense: second } of transfers) {
+    const empty = check('0', '0', delay)!
+    expect(empty.map(row => row.extraMinutes)).toEqual([standard.minutes, second.minutes])
+    expect(empty.map(row => row.extraPacks)).toEqual([32, 30])
+    for (const row of empty) {
+      const exact = check(String(row.minutes), String(row.packs), delay)!
+      expect(exact.find(item => item.sites === row.sites)).toMatchObject({ extraMinutes: 0, extraPacks: 0 })
+    }
+  }
+  for (const bad of ['', ' ', '01', '-1', '0.1', '1e2', '10000']) {
+    expect(check(bad, '30')).toBeNull()
+    expect(check('540', bad)).toBeNull()
+  }
+  expect(check('1441', '32')).toBeNull()
+  expect(check('1440', '9999')).toHaveLength(2)
+  expect(check('120', '2', -1)).toBeNull()
 })
 
 test('site forecasts include return labour on five attempts and retain only comparable bids', () => {

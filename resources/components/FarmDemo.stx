@@ -2,7 +2,7 @@
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
-import { priceSiteVisits } from '../functions/drone/agriculture/demo-site-costs'
+import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
@@ -53,6 +53,10 @@ const later = derived(() => player().tick >= duration / 2)
 const detailMm = state(25)
 const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm === detailMm())!)
 const moveMinutes = state(0)
+const fieldWindow = state('120')
+const chargedPacks = state('2')
+const shortfalls = derived(() => siteShortfalls([seed.capacity.split, seed.capacity.dense],
+  moveMinutes(), fieldWindow(), chargedPacks()))
 const driveTime = state('0')
 const setupTime = state('0')
 const processingTime = state('0')
@@ -60,6 +64,8 @@ const trip = derived(() => priceSiteVisits(seed.sharedLedger, [seed.capacity.spl
   moveMinutes(), driveTime(), setupTime(), processingTime()))
 function resetTrip() {
   moveMinutes.set(0)
+  fieldWindow.set('120')
+  chargedPacks.set('2')
   driveTime.set('0')
   setupTime.set('0')
   processingTime.set('0')
@@ -307,6 +313,15 @@ useInterval(() => {
               <div class="flex flex-wrap gap-2">
                 <button :for="move in seed.capacity.transfers" type="button" :id="'move-' + move.delay" :aria-pressed="moveMinutes() === move.delay" @click="moveMinutes.set(move.delay)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ move.delay }} min</button>
               </div>
+              <p class="font-semibold text-lime-200">What is missing for one visit?</p>
+              <p>Enter time left for flying, swaps and moves after allowing for setup, the walk back and packing. Count fully charged packs at arrival. Assume no recharging.</p>
+              <label class="flex gap-2 items-center justify-between">Available field minutes<input id="field-window" x-model="fieldWindow" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+              <label class="flex gap-2 items-center justify-between">Charged packs<input id="charged-packs" x-model="chargedPacks" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+              <div aria-live="polite">
+                <p :for="gap in shortfalls() ?? []" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}.</p>
+                <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs.</p>
+              </div>
+              <p>Both layouts still fail simulator checks even with enough time and packs. This check leaves forecast prices unchanged.</p>
               <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
               <p>Enter whole crew minutes at $24 per hour. The $15 travel expense stays separate. Include the walk back after the last site once.</p>
               <label class="flex gap-2 items-center justify-between">Round trip<input id="drive-time" x-model="driveTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>

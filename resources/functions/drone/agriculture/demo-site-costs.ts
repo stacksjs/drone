@@ -24,13 +24,32 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
 
 type SiteLayout = { sites: number, packs: number, minutes: number }
 
+function fieldMinutes(layout: SiteLayout, move: number) {
+  return layout.minutes + (layout.sites - 1) * move
+}
+
+// Paid crew minutes can overlap. Only the survey, swaps and moves use this net window.
+export function siteShortfalls(layouts: [SiteLayout, SiteLayout], move: number, windowMinutes: string, charged: string) {
+  if (!Number.isSafeInteger(move) || move < 0 || move > 1440
+    || !/^(0|[1-9][0-9]{0,3})$/.test(windowMinutes) || Number(windowMinutes) > 1440
+    || !/^(0|[1-9][0-9]{0,3})$/.test(charged)) return null
+  return layouts.map((layout) => {
+    const minutes = fieldMinutes(layout, move)
+    return {
+      sites: layout.sites, minutes, packs: layout.packs,
+      extraMinutes: Math.max(0, minutes - Number(windowMinutes)),
+      extraPacks: Math.max(0, layout.packs - Number(charged)),
+    }
+  })
+}
+
 export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
   move: number, travel: string, setup: string, processing: string) {
   const inputs = [travel, setup, processing]
   if (!inputs.every(value => /^(0|[1-9][0-9]{0,3})$/.test(value) && Number(value) <= 1440)) return null
   const extra = inputs.reduce((sum, value) => sum + Number(value), 0)
-  const plans = layouts.map(({ sites, packs, minutes }) => ({
-    name: 'sites-' + sites, packs, minutes: minutes + (sites - 1) * move + extra,
+  const plans = layouts.map(layout => ({
+    name: 'sites-' + layout.sites, packs: layout.packs, minutes: fieldMinutes(layout, move) + extra,
   }))
   const ledger = siteLedger(shared, plans)
   const report = calculateFarmCosts(ledger)

@@ -142,6 +142,8 @@ and **Extra visit**. Would a cheaper aircraft close the gap? What changes at
 **10 mm**?
 Open **What if we move the launch point?** Which costs and tasks would
 the partner add before quoting the larger field?
+Try three minutes per move, 540 available field minutes and 30 charged
+packs. What prevents each visit? What changes with five more minutes?
 
 Follow-up _________________________________________________________
 
@@ -203,6 +205,10 @@ Follow-up _________________________________________________________
   and budgeting five full visits changes the shared X500 estimate to
   $2,005.10 per season. Ask whether the farmer would accept 125 mm pixels
   and how the crew would move between sites and verify the joined map.
+  At three minutes per move, 16 sites need two more packs and 30 sites
+  need five more minutes. Adding five minutes clears the second time
+  shortfall. Both layouts still fail simulation. The exercise keeps the
+  same equipment purchase in the price comparison.
 
 Control or wording to improve _______________________________________
 
