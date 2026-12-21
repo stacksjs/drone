@@ -784,7 +784,12 @@ RAM filesystem on QEMU virt with no network interface. The guest must
 report 16,384 bytes per page and install as UID 1000. The private JSON
 result binds the archive, installer, executable and build revision. It
 requires an exact match with the original synthetic bench receipt,
-including 32 captures and the dataset and map hashes. It recomputes the
+including 32 captures and the dataset and map hashes. On a disposable
+copy it verifies 134 files, changes one byte of a raw band without changing
+its length, then requires exit 1, empty stdout and the fixed refusal message.
+Restoring the band must reproduce the first summary byte for byte. Both
+the attempt and dataset digests must match the original bench receipt.
+The check leaves the installed trial intact. It recomputes the
 repeat-visit map below and checks all seven file hashes against the installed
 package test, including the GeoTIFF, SVG and manifest. It also checks
 zero water discharge and the four irrigation decisions. The missing
@@ -1136,3 +1141,10 @@ files. Omit `--summary` to view individual cells. A failed check requires
 investigation at the source. Preserve the failed copy and its receipt.
 Never remove unexpected files to make a check pass. Use a separate copy
 for GIS annotations. These checks establish file consistency only.
+
+Keep the original collection and its attempt digest together when moving
+between macOS and Linux ARM64. A fresh synthetic flight on another platform
+can produce slightly different pose values even when every sensor band is
+byte-identical. Those differences change the recording and manifest hashes.
+Verify the transferred files against their original receipt. Never substitute
+a digest from a new run or round stored values to force a match.

@@ -46,6 +46,33 @@ cd /transfer
 cd "$HOME"/drone-bench.*/drone-farm-linux-arm64-*
 tr -d "\\n" < build.json
 echo
+# Exercise retained evidence on a separate copy. Preserve the installed trial.
+original=../trial/collection
+copy="$HOME/replay"
+cp -R "$original" "$copy"
+set -- $(sha256sum "$original/attempt/manifest.json")
+attempt=$1
+./drone farming:verify "$copy" "$attempt" --summary > "$HOME/before.json"
+set -- "$copy"/dataset/bands/*.uint16le
+band=$1
+test -s "$band"
+first=$(od -An -N1 -tu1 "$band")
+replacement=A
+if test "$first" -eq 65; then replacement=B; fi
+printf "%s" "$replacement" | dd of="$band" bs=1 count=1 conv=notrunc status=none
+source="$original/dataset/bands/$(basename "$band")"
+test "$(stat -c %s "$band")" = "$(stat -c %s "$source")"
+if cmp -s "$band" "$source"; then exit 1; fi
+result=0
+./drone farming:verify "$copy" "$attempt" --summary > "$HOME/damaged.out" 2> "$HOME/damaged.err" || result=$?
+test "$result" = 1
+test ! -s "$HOME/damaged.out"
+printf "%s\\n" "Farming collection verification unavailable: invalid retained evidence or output failure" | cmp - "$HOME/damaged.err"
+cp "$source" "$band"
+./drone farming:verify "$copy" "$attempt" --summary > "$HOME/restored.json"
+cmp "$HOME/before.json" "$HOME/restored.json"
+cat "$HOME/restored.json"
+echo PI-BAND-REFUSAL-VERIFIED
 result=0
 ./drone farming:roots examples/roots/plan.json "$HOME/roots" --checks examples/roots/checks --as-of 1796641500000 || result=$?
 test "$result" = 2
@@ -119,8 +146,9 @@ try {
   assert.deepEqual(hashes, [...replayFiles.map((name, i) => original.indexReplay[i] + '  ' + name),
     original.offsetPlanSha256 + '  offset-plan.json', map + '  manifest.json', survey + '  survey.csv', blank + '  blind/checks.csv'])
   const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
-  assert.equal(results.length, 4)
-  const [bench, build, walk, review] = results
+  assert(lines.includes('PI-BAND-REFUSAL-VERIFIED'))
+  assert.equal(results.length, 5)
+  const [bench, build, replay, walk, review] = results
   assert.deepEqual(build, original.build)
   assert.deepEqual(bench, original.bench, 'The installed bench must reproduce the original package receipt')
   assert.equal(build.kind, 'farm-companion-bench-v1')
@@ -134,10 +162,18 @@ try {
   assert.equal(bench.executableSha256, build.executableSha256)
   assert(bench.standalone && bench.synthetic && bench.captures === 32 && bench.physicalFlightEnabled === false
     && bench.hardwareVerified === false && bench.waterEmitted === 0 && bench.verifiedFiles === 134 && bench.verifiedMapFiles === 21)
+  assert.equal(replay.kind, 'farming-synthetic-collection-verification-summary')
+  assert.equal(replay.attempt.manifestSha256, bench.attemptSha256)
+  assert.equal(replay.record.dataset.manifestSha256, bench.datasetSha256)
+  assert.equal(replay.verifiedDatasetFiles, bench.verifiedFiles)
+  assert.equal(replay.record.outcome.captures, bench.captures)
+  assert.equal(replay.record.outcome.status, 'completed')
+  assert(replay.record.synthetic === true && replay.producerAuthenticated === false
+    && replay.record.physicalFlightEnabled === false && replay.record.dispatchPerformed === false)
   assert(walk.status === 'partial' && walk.unresolved === 2 && review.prescriptionCreated === false)
   assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
-  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
+  console.log(JSON.stringify({ platform, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, damagedBandRefused: true, restoredFiles: replay.verifiedDatasetFiles, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
