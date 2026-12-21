@@ -360,6 +360,10 @@ Keep the official 27 W supply for the first bench session. The
 explains why the specific 5 V at 5 A profile matters. A higher wattage
 rating alone tells us little about that profile. The default USB peripheral
 budget drops from 1.6 A to 600 mA without a detected 5 A supply.
+In a version 3 bench receipt, compare `piHealth.bootPower.usbPd.advertised5VMa`
+and `reportedMaxMa`. A 5 A offer at a higher voltage does not meet the
+5 V reference. Check the cable and supply combination before paying for
+additional units.
 Run the [boot and workload checks](farm-companion.md#record-raspberry-pi-5-health-during-the-farm-bench)
 with the bench reference and repeat for each candidate. Keep firmware
 overrides out of the comparison.

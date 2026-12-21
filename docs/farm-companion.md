@@ -1006,7 +1006,7 @@ run_dir=$(mktemp -d "$HOME/pi-health.XXXXXXXX")
 ./drone farming:bench examples "$run_dir/trial" --pi-health
 ```
 
-The private receipt adds `piHealth` (`pi5-bench-snapshots-v2`) with board
+The private receipt adds `piHealth` (`pi5-bench-snapshots-v3`) with board
 model, kernel release, boot power declarations and
 three sequential snapshots. They bracket the workload and include one
 after image registration. Each records elapsed milliseconds, SoC temperature
@@ -1016,8 +1016,8 @@ to interpret the mask. The synthetic farm inputs remain synthetic.
 
 Read `piHealth.bootPower` separately from the three measurements. The
 [Pi firmware](https://www.raspberrypi.com/documentation/computers/configuration.html)
-publishes these properties under `/proc/device-tree/chosen/power`. Each
-selected property is a single [big-endian 32-bit cell](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html).
+publishes these properties under `/proc/device-tree/chosen/power`. The
+first four are individual [big-endian 32-bit cells](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html).
 
 | Receipt field | Boot property | Interpretation |
 | --- | --- | --- |
@@ -1025,10 +1025,21 @@ selected property is a single [big-endian 32-bit cell](https://devicetree-specif
 | `highUsbLimit` | `usb_max_current_enable` | High USB peripheral limit selected at boot. This can be forced independently. |
 | `usbBootOverCurrent` | `usb_over_current_detected` | Overcurrent reported during USB boot. Later events are outside this check. |
 | `resetMask` | `power_reset` | Power management reset reasons. Keep `resetReasons` and `unknownResetBits` with the mask. |
+| `usbPd` | `usbpd_power_data_objects` | Fixed USB Power Delivery source offers received at boot. Compare `advertised5VMa` with `reportedMaxMa`. |
+
+The [published Pi 5 capture](https://forums.raspberrypi.com/viewtopic.php?p=2286558)
+for a 27 W supply starts with `0a 01 91 f4`. This encodes 5000 mV and
+5000 mA. The reader retains the unsigned `words` and decodes the
+[fixed voltage and current fields](https://github.com/torvalds/linux/blob/master/include/linux/usb/pd.h)
+in 50 mV and 10 mA units. The bench comparison accepts increasing fixed
+voltages starting at 5 V through 20 V with positive current up to 5 A and
+optional trailing zero slots. Only the 5 V entry counts toward the reference.
+An unsupported list gives `fixed: null`. An all-zero list gives `fixed: []`.
+Both leave `advertised5VMa` unknown and require review.
 
 - Exit 0 means the software checks completed, all three masks were zero,
   and boot evidence matched the planned 5 A bench reference. That means
-  5000 mA reported, high USB limit, no USB boot overcurrent and either a
+  5000 mA offered at 5 V, 5000 mA reported, high USB limit, no USB boot overcurrent and either a
   zero reset mask or only the enable signal (bit 3).
 - Exit 2 retains the receipt for review. A missing boot property is
   `null` and requires review, as does any difference from that reference.
@@ -1037,13 +1048,16 @@ selected property is a single [big-endian 32-bit cell](https://devicetree-specif
   warnings and unknown bits at every checkpoint. History can predate the
   test. A warning clearing later does not erase the earlier sample.
 - Exit 1 means the check failed. Verify the board model, account permissions,
-  boot property lengths (four bytes each when present),
+  boot property lengths (one to seven four-byte words for the PD list
+  and four bytes each for other properties when present),
   output directory and responses from `vcgencmd measure_temp`,
   `vcgencmd pmic_read_adc EXT5V_V` and `vcgencmd get_throttled`.
   Discard partial evidence and use a new directory for a new test.
 
-Earlier v1 receipts have no boot evidence. Neither the USB limit nor a
-5000 mA declaration proves a negotiated PD contract or measured current.
+Earlier v1 receipts have no boot evidence. Version 2 omits the source offers.
+An advertised profile, USB limit or current declaration cannot prove
+the selected PD contract or measured current. A GPIO supply lacks USB PD
+evidence and requires independent review even with a 5000 mA override.
 These snapshots can miss short events. The recorded extrema cover only
 three readings. Measure supply current and voltage under the actual camera
 and compute load separately. Record cooling, mounting and ambient conditions.

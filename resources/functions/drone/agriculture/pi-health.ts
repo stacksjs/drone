@@ -75,10 +75,36 @@ function boardModel() {
 }
 
 type PowerCell = 'max_current' | 'usb_max_current_enable' | 'usb_over_current_detected' | 'power_reset'
+type PowerProperty = PowerCell | 'usbpd_power_data_objects'
 const resetFlags = ['over-voltage', 'under-voltage', 'over-temperature', 'enable-signal', 'watchdog']
 
+// Pi boot firmware publishes fixed source PDOs as big-endian cells, with
+// optional trailing zero slots. Keep the raw words even for unfamiliar offers.
+function pdOffers(data: Uint8Array | null) {
+  if (data === null) return null
+  if (!data.byteLength || data.byteLength > 28 || data.byteLength % 4) invalid()
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  const words = Array.from({ length: data.byteLength / 4 }, (_, i) => view.getUint32(i * 4, false))
+  const fixed: { millivolts: number, milliamps: number }[] = []
+  let padding = false
+  for (const word of words) {
+    if (!word) {
+      padding = true
+      continue
+    }
+    const millivolts = ((word >>> 10) & 1023) * 50
+    const milliamps = (word & 1023) * 10
+    const previous = fixed.at(-1)
+    if (padding || word >>> 30 || !milliamps || milliamps > 5000 || millivolts > 20000
+      || (previous ? millivolts <= previous.millivolts : millivolts !== 5000))
+      return { words, fixed: null, advertised5VMa: null }
+    fixed.push({ millivolts, milliamps })
+  }
+  return { words, fixed, advertised5VMa: fixed[0]?.milliamps ?? null }
+}
+
 // Boot declarations can include overrides. They never measure delivered current.
-export function piBootPower(read: (key: PowerCell) => Uint8Array | null) {
+export function piBootPower(read: (key: PowerProperty) => Uint8Array | null) {
   function cell(key: PowerCell) {
     const data = read(key)
     if (data === null) return null
@@ -90,6 +116,7 @@ export function piBootPower(read: (key: PowerCell) => Uint8Array | null) {
   const overCurrent = cell('usb_over_current_detected')
   const resetMask = cell('power_reset')
   return {
+    usbPd: pdOffers(read('usbpd_power_data_objects')),
     reportedMaxMa, highUsbLimit: limit === null ? null : limit !== 0,
     usbBootOverCurrent: overCurrent === null ? null : overCurrent !== 0,
     resetMask, resetReasons: resetMask === null ? null : resetFlags.filter((_, bit) => resetMask & (1 << bit)),
@@ -107,9 +134,10 @@ export function piBenchMonitor(model: string, bootPower: ReturnType<typeof piBoo
       const summary = snapshots.finish()
       // Compare with the planned 5 A bench supply. Bit 3 alone is the enable signal.
       const reviewRequired = summary.reviewRequired || bootPower.reportedMaxMa !== 5000
+        || bootPower.usbPd?.advertised5VMa !== 5000
         || bootPower.highUsbLimit !== true || bootPower.usbBootOverCurrent !== false
         || (bootPower.resetMask !== 0 && bootPower.resetMask !== 8)
-      return { kind: 'pi5-bench-snapshots-v2', model, kernel: release(), bootPower, ...summary, reviewRequired }
+      return { kind: 'pi5-bench-snapshots-v3', model, kernel: release(), bootPower, ...summary, reviewRequired }
     },
   }
 }

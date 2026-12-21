@@ -48,6 +48,9 @@ test('a failed probe or regressing local clock cannot complete a report', () => 
 const powerCells = {
   max_current: '00001388', usb_max_current_enable: '00000001',
   usb_over_current_detected: '00000000', power_reset: '00000000',
+  // Published Pi 5 boot capture with the 27 W supply, including three blank slots.
+  // https://forums.raspberrypi.com/viewtopic.php?p=2286558
+  usbpd_power_data_objects: '0a0191f40002d12c0003c0e10004b0b4000000000000000000000000',
 }
 
 function bench(overrides: Partial<Record<keyof typeof powerCells, string | null>>, mask = '0') {
@@ -63,7 +66,7 @@ function bench(overrides: Partial<Record<keyof typeof powerCells, string | null>
 
 test('boot current and USB policy stay distinct even when all workload samples are clean', () => {
   expect(bench({})).toMatchObject({
-    kind: 'pi5-bench-snapshots-v2', reviewRequired: false,
+    kind: 'pi5-bench-snapshots-v3', reviewRequired: false,
     bootPower: { reportedMaxMa: 5000, highUsbLimit: true, usbBootOverCurrent: false, resetMask: 0, resetReasons: [], unknownResetBits: 0 },
   })
   expect(bench({ max_current: '00000bb8' })).toMatchObject({
@@ -74,6 +77,38 @@ test('boot current and USB policy stay distinct even when all workload samples a
     reviewRequired: true, bootPower: { usbBootOverCurrent: true },
   })
   expect(bench({}, '10000').reviewRequired).toBe(true)
+})
+
+test('Pi source offers distinguish a 5 V advertisement from boot overrides and higher voltage ratings', () => {
+  const usbPd = bench({}).bootPower.usbPd
+  expect(usbPd?.fixed).toEqual([
+    { millivolts: 5000, milliamps: 5000 },
+    { millivolts: 9000, milliamps: 3000 },
+    { millivolts: 12000, milliamps: 2250 },
+    { millivolts: 15000, milliamps: 1800 },
+  ])
+  expect(usbPd?.words).toEqual([0x0a0191f4, 0x0002d12c, 0x0003c0e1, 0x0004b0b4, 0, 0, 0])
+  expect(bench({ usbpd_power_data_objects: '000191f4' }).reviewRequired).toBe(false)
+  expect(bench({ usbpd_power_data_objects: '0001912c0002d1f4' })).toMatchObject({
+    reviewRequired: true, bootPower: { reportedMaxMa: 5000, highUsbLimit: true, usbPd: { advertised5VMa: 3000 } },
+  })
+  expect(bench({ usbpd_power_data_objects: null }).bootPower.usbPd).toBeNull()
+  expect(bench({ usbpd_power_data_objects: '00000000'.repeat(7) })).toMatchObject({
+    reviewRequired: true, bootPower: { usbPd: { fixed: [], advertised5VMa: null } },
+  })
+})
+
+test('inconsistent or unsupported PDOs withhold the whole interpretation and preserve the raw words', () => {
+  for (const data of [
+    'f491010a', '0002d1f4', '000191f5', '00019000', '000191f4c002d12c',
+    '000191f4000000000002d12c', '000191f4000191f4', '000191f40003c0e10002d12c', '000191f40006912c',
+  ]) {
+    const result = bench({ usbpd_power_data_objects: data })
+    expect(result.reviewRequired).toBe(true)
+    expect(result.bootPower.usbPd).toMatchObject({ fixed: null, advertised5VMa: null })
+    expect(result.bootPower.usbPd?.words.map(w => w.toString(16).padStart(8, '0')).join('')).toBe(data)
+  }
+  expect(() => bench({ usbpd_power_data_objects: '000191f4' + '00000000'.repeat(7) })).toThrow()
 })
 
 test('boot reset evidence preserves unknown bits and separates the enable signal from faults', () => {
