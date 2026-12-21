@@ -8,6 +8,9 @@ async function read(url: string) {
   return response.json()
 }
 
+const args = process.argv.slice(2)
+if (args.length && (args.length !== 2 || args[0] !== '--pack-seconds'))
+  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-seconds 0..777]')
 const checkedAt = new Date().toISOString()
 const products = new Map<string, unknown>()
 const currencies = new Map<string, unknown>()
@@ -25,5 +28,5 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
 const report = compareFarmListings(listings, ledger)
 const sharedHome = sharedHomeSurvey()
-const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome])
+const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome], args[1])
 console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, sharedHome }, null, 2))

@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { priceSiteLayouts } from './demo-site-costs'
+import { modeledPackSeconds, priceSiteLayouts, siteShortfalls } from './demo-site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.
@@ -115,27 +115,29 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
 
 // Keep the demo's visit constraints and rejected attempt when refreshing the aircraft price.
 export function priceListedSurveys(report: ReturnType<typeof compareFarmListings>, shared: string,
-  layouts: Parameters<typeof priceSiteLayouts>[1]) {
+  layouts: Parameters<typeof priceSiteLayouts>[1], packSeconds = modeledPackSeconds) {
   const baseline = calculateFarmCosts(shared)
   const service = baseline.results.find(row => row.name === 'service')
   if (baseline.currency !== 'USD' || baseline.evidence !== 'forecast' || baseline.task !== 'mapping'
     || baseline.workItems !== 4 || baseline.requested !== 400000 || !service || service.aircraft !== 0)
     throw new TypeError('Expected the shared mapping forecast')
   const inputs = { moveMinutes: 3, travelMinutes: '40', setupMinutes: '15', processingMinutes: '45',
-    fieldMinutes: '545', chargedPacks: '32' }
+    fieldMinutes: '545', chargedPacks: '32', packSeconds }
+  const limits = siteShortfalls(layouts, inputs.moveMinutes, inputs.fieldMinutes, inputs.chargedPacks, packSeconds)
+  if (!limits) throw new RangeError('Expected 0 to 777 whole usable seconds per pack and fixed flight durations')
   const bands = report.airframeComparisons.map(({ band, x500 }) => {
     const bid = report.options.find(row => row.band === band && row.name === x500)
     if (!bid?.estimate) return { band, source: null, layouts: [] }
     const twoPackCents = bid.estimate.repeatCents
     const visit = priceSiteLayouts(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
-      inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents)
+      inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents, inputs.packSeconds)
     return { band, source: x500, twoPackCents, layouts: visit?.prices.map(row => ({
-      sites: row.sites, packs: row.packs,
+      sites: row.sites, packs: row.packs, longestSeconds: row.longestSeconds,
       crewMinutesPerVisit: row.minutes, attempts: row.attempts, seasons: row.seasons,
       purchaseCents: row.eachCents, firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
       seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
     })) ?? [] }
   })
-  return { inputs, bands, serviceSeasonalCents: service.seasonalCents, evidence: 'forecast',
+  return { inputs, limits, bands, serviceSeasonalCents: service.seasonalCents, evidence: 'forecast',
     simulationPassed: false, physicalPerformanceVerified: false, growerAcceptanceVerified: false }
 }

@@ -2,7 +2,7 @@
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
-import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
+import { modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
@@ -96,18 +96,19 @@ const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm 
 const moveMinutes = state(0)
 const fieldWindow = state('120')
 const chargedPacks = state('2')
+const packSeconds = state(modeledPackSeconds)
 const sharedAccess = state(false)
 const layouts = derived(() => sharedAccess()
   ? [seed.capacity.split, seed.capacity.dense, seed.capacity.sharedHome]
   : [seed.capacity.split, seed.capacity.dense])
 const shortfalls = derived(() => siteShortfalls(layouts(),
-  moveMinutes(), fieldWindow(), chargedPacks()))
+  moveMinutes(), fieldWindow(), chargedPacks(), packSeconds()))
 const driveTime = state('0')
 const setupTime = state('0')
 const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
-  moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks()))
-const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0))
+  moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks(), packSeconds()))
+const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0 || gap.extraSeconds > 0))
 const onePack = state(false)
 const delayedDrive = state(false)
 const plotRetry = state(false)
@@ -139,6 +140,7 @@ function resetTrip() {
   moveMinutes.set(0)
   fieldWindow.set('120')
   chargedPacks.set('2')
+  packSeconds.set(modeledPackSeconds)
   driveTime.set('0')
   setupTime.set('0')
   processingTime.set('0')
@@ -457,9 +459,11 @@ useInterval(() => {
               <p>Enter time left for flying, swaps and moves after allowing for setup, the walk back and packing. Count fully charged packs at arrival. Assume no recharging.</p>
               <label class="flex gap-2 items-center justify-between">Available field minutes<input id="field-window" x-model="fieldWindow" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Charged packs<input id="charged-packs" x-model="chargedPacks" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+              <label class="flex gap-2 items-center justify-between">Usable seconds per pack<input id="pack-seconds" x-model="packSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+              <p>Try 720 seconds for 12 minutes with the camera fitted and reserve already set aside. The model allows up to 777 seconds. Extra packs cannot shorten a flight in these fixed routes.</p>
               <div aria-live="polite">
-                <p :for="gap in shortfalls() ?? []" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}.</p>
-                <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs.</p>
+                <p :for="gap in shortfalls() ?? []" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}. Longest flight · {{ gap.longestSeconds }} s. Time over limit · {{ gap.extraSeconds }} s.</p>
+                <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs. Use 0 to 777 whole seconds per pack.</p>
               </div>
               <p>All layouts still fail simulator checks even with enough time and packs.</p>
               <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
@@ -468,7 +472,7 @@ useInterval(() => {
               <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <div aria-live="polite">
-                <p :if="blockedVisit()" id="blocked-visit">No layout fits. Check the extra minutes and packs above before comparing costs.</p>
+                <p :if="blockedVisit()" id="blocked-visit">No layout fits. Check field time, charged packs and usable seconds per pack.</p>
                 <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
                 <p :for="bid in trip()?.prices ?? []" :id="'transfer-' + bid.sites">{{ bid.sites }} sites · {{ bid.minutes }} min per visit · ${{ bid.dollars }} per season</p>
                 <p id="trip-comparison" class="font-semibold text-lime-200">{{ trip()?.comparison ?? '' }}</p>

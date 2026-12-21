@@ -1,4 +1,5 @@
-import { priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
+import surveyModel from '../../examples/survey-74wh.json'
+import { modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
 import { Buffer } from 'node:buffer'
 import { decode } from 'ts-images'
@@ -331,8 +332,8 @@ test('keep the ten hectare cost assumption separate from modeled mapping capacit
   }
   expect(baseline).toEqual({
     imageLimit: 6, laneLimit: 18,
-    sharedHome: { sites: 6, packs: 24, minutes: 359, photos: 480 },
-    split: { sites: 16, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
+    sharedHome: { sites: 6, packs: 24, minutes: 359, photos: 480, longestSeconds: 725 },
+    split: { sites: 16, longestSeconds: 737, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
     pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },
     plots: [
       { squareMetres: 500, headingDeg: 0, photos: 96, packs: 2, seconds: 776 },
@@ -372,8 +373,8 @@ test('net field time and fresh pack gaps are independent of paid crew time and s
   const { split, dense, transfers } = seed.capacity
   const check = (minutes: string, packs: string, move = 3) => siteShortfalls([split, dense], move, minutes, packs)
   expect(check('540', '30')).toEqual([
-    { sites: 16, minutes: 532, packs: 32, extraMinutes: 0, extraPacks: 2 },
-    { sites: 30, minutes: 545, packs: 30, extraMinutes: 5, extraPacks: 0 },
+    { sites: 16, minutes: 532, packs: 32, longestSeconds: 737, extraSeconds: 0, extraMinutes: 0, extraPacks: 2 },
+    { sites: 30, minutes: 545, packs: 30, longestSeconds: 742, extraSeconds: 0, extraMinutes: 5, extraPacks: 0 },
   ])
   for (const { delay, standard, dense: second } of transfers) {
     const empty = check('0', '0', delay)!
@@ -466,7 +467,7 @@ test('site forecasts exclude unsupported layouts from prices, attempts, purchase
     expect(price(window, packs)).toBeNull()
   for (const [window, packs, sites, seasonal, minutes] of [['532', '32', 16, 229510, 3160], ['545', '30', 30, 229110, 3225]] as const) {
     const trip = price(window, packs)!
-    expect(trip.filename).toBe('forecast-x500-3-40-15-45-' + window + 'min-' + packs + 'packs.csv')
+    expect(trip.filename).toBe('forecast-x500-3-40-15-45-' + window + 'min-' + packs + 'packs-777s.csv')
     expect(trip.comparison).toBe('Only the ' + sites + '-site layout fits the time and pack limits.')
     expect(trip.prices).toHaveLength(1)
     expect(trip.prices[0]).toMatchObject({ sites, seasonalCents: seasonal, crewMinutes: minutes, attempts: 5, rejected: 1 })
@@ -506,7 +507,7 @@ test('shared access includes a third layout only within both limits and compares
   expect(price('373', '24')).toBeNull()
   expect(price('374', '23')).toBeNull()
   const only = price('374', '24')!
-  expect(only.filename).toBe('forecast-x500-shared-3-40-15-45-374min-24packs.csv')
+  expect(only.filename).toBe('forecast-x500-shared-3-40-15-45-374min-24packs-777s.csv')
   expect(only.prices).toHaveLength(1)
   expect(only.prices[0]).toMatchObject({ sites: 6, minutes: 474, crewMinutes: 2370, seasonalCents: 185910 })
   expect(only.service).toBe('Service costs $1027.10 less per season than the cheapest included layout.')
@@ -521,4 +522,25 @@ test('strip replay discloses sub-microlitre contact and rewinds without carrying
   expect(waterFrames(lastWaterStep).map(row => row.strip)).toEqual(['0.000', '0.000', '3.848'])
   expect(waterFrames(firstStripStep)[2]).toMatchObject({ time: '2.26', reached: true, strip: 'Under 0.001' })
   expect(waterFrames(firstStripStep - 1).every(row => !row.reached)).toBe(true)
+})
+
+test('each fixed route needs its longest flight after reserve even with spare packs and extra field time', () => {
+  const { availableWh, reservePercent, hoverW } = surveyModel.power
+  expect(Number(modeledPackSeconds)).toBe(availableWh * (100 - reservePercent) * 36 / hoverW)
+  const { split, dense, sharedHome } = seed.capacity
+  const layouts = [split, dense, sharedHome]
+  const offer = (seconds: string) => priceSiteVisits(seed.sharedLedger, layouts, 3, '40', '15', '45', '1440', '9999', seconds)
+  for (const bad of ['', '0725', '725.5', '778', '-1', '1e2']) {
+    expect(siteShortfalls(layouts, 3, '1440', '9999', bad)).toBeNull()
+    expect(offer(bad)).toBeNull()
+  }
+  expect(siteShortfalls([{ ...dense, longestSeconds: NaN }], 3, '1440', '9999')).toBeNull()
+  for (let seconds = 0; seconds <= 777; seconds++) {
+    const included = [737, 742, 725].flatMap((limit, index) => seconds >= limit ? [layouts[index]!.sites] : [])
+    const trip = offer(String(seconds))
+    expect(trip?.prices.map(row => row.sites) ?? []).toEqual(included)
+    if (!trip) continue
+    expect(trip.filename.endsWith('-' + seconds + 's.csv')).toBe(true)
+    expect(calculateFarmCosts(trip.ledger).results.map(row => row.name)).toEqual([...included.map(n => 'sites-' + n), 'service'])
+  }
 })

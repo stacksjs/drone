@@ -2169,6 +2169,7 @@
       "altitudeAglM": 60,
       "detailMm": 125,
       "packs": 32,
+      "longestSeconds": 737,
       "photos": 480,
       "minutes": 487,
       "reachCeilingM": 227.1,
@@ -2186,6 +2187,7 @@
       "altitudeAglM": 60,
       "detailMm": 125,
       "packs": 30,
+      "longestSeconds": 742,
       "photos": 450,
       "minutes": 458,
       "reachCeilingM": 227.1,
@@ -2195,7 +2197,8 @@
       "sites": 6,
       "packs": 24,
       "minutes": 359,
-      "photos": 480
+      "photos": 480,
+      "longestSeconds": 725
     },
     "transfers": [
       {

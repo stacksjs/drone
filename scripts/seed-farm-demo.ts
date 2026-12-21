@@ -68,7 +68,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
   const dense = farmSiteExample('6x5')
   const paired = sharedHomeSurvey()
   assert(paired.simulatorBlockers.length && paired.photos === split.photos && paired.sites === 6)
-  const sharedHome = { sites: paired.sites, packs: paired.packs, minutes: paired.minutes, photos: paired.photos }
+  const sharedHome = { sites: paired.sites, packs: paired.packs, minutes: paired.minutes, photos: paired.photos, longestSeconds: paired.longestSeconds }
   // Whole minutes per move commute with rounding the full survey up once.
   const transfers = [0, 2, 3, 4, 5].map((delay) => {
     const price = (plan: typeof split) => {

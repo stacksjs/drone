@@ -1227,7 +1227,7 @@ reproduce the table above. These examples exclude charging labour and
 access delays. Neither layout has passed the simulator checks.
 
 Select **Save layout and service forecasts as CSV** and run
-`./buddy farming:costs forecast-x500-3-40-15-45-545min-32packs.csv` from the repository
+`./buddy farming:costs forecast-x500-3-40-15-45-545min-32packs-777s.csv` from the repository
 with the path to the downloaded file. The filename records minutes per
 move, drive, setup and processing, then the field window and charged pack count.
 The ledger carries only the included bids. The command cannot reconstruct
@@ -1246,11 +1246,34 @@ The fixed two-pack price here is $1,332.39. The connected price check
 substitutes the available parts price and can give a different total.
 
 Set 545 minutes and 32 packs to compare all three layouts and save
-`forecast-x500-shared-3-40-15-45-545min-32packs.csv`. The shared filename
+`forecast-x500-shared-3-40-15-45-545min-32packs-777s.csv`. The shared filename
 marks the access assumption. Select **Remove shared sites** to exclude that
 route from the displayed prices, comparison and new downloads. Prior files
 remain unchanged. Ask the grower about access and the cost of verifying
 the joined map. All three layouts still fail simulation.
+
+**Check the longest flight.** Keep all six centres available, three minutes
+per move, 545 field minutes and 32 charged packs. Adjust **Usable seconds
+per pack**. Enter a hypothetical whole number after setting aside reserve.
+The default ceiling of 777 s comes from 74 Wh with 30% held back at a
+constant 240 W. This is a model assumption. Neither an empty-aircraft
+hover time nor a weighed payload establishes loaded endurance.
+
+| Seconds available per flight | Layouts in the forecast |
+| ---: | --- |
+| 0 to 724 | None, no CSV |
+| 725 to 736 | 6 sites |
+| 737 to 741 | 6 and 16 sites |
+| 742 to 777 | All three |
+
+Each fixed schedule uses its longest planned flight rounded up to a
+whole second, including launch, recovery and timing allowances. For
+example, 720 seconds leaves the six-site route five seconds short.
+Buying spare packs cannot shorten that flight. A shorter route requires
+fresh planning and coverage checks. The screen does not search for a
+different heading or divide lanes again. The filename records the selected
+limit. The CSV itself contains only the cost inputs for included layouts
+and service. Keep the original filename with the visit assumptions.
 
 #### Prepare a seasonal ledger
 

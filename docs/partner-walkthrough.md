@@ -171,6 +171,12 @@ packs. What prevents each visit? What changes with five more minutes?
 Return to 540 minutes and try 32 packs. Which option appears in the
 download now? What still prevents the crew from promising the map?
 
+Allow access to all six centres, set 545 minutes and 32 packs, then
+try 720 usable seconds per pack. Would more packs change the result?
+Raise the limit to 725 and then 737. Ask which flights now fit and
+what evidence would justify using that limit on a loaded aircraft.
+Restore 777 seconds before continuing.
+
 Find the 0.1 ha plot. For ten accepted maps, which option costs less
 in year one? Ask for a prediction before choosing **One rejected map
 and a full repeat**. Which costs changed? Try the partner's own service
@@ -259,6 +265,9 @@ Follow-up _________________________________________________________
   cost still exceeds service. Select **Remove shared sites** and check
   that the download disappears. None of the layouts passes simulation.
 
+- The longest flights require 725 seconds for six sites, 737 for 16
+  and 742 for 30. At 720 seconds none fits. These are planning times.
+  Actual loaded endurance with reserve remains unknown.
 - On the 0.1 ha plot, buying starts $8.06 below the fictional $2,150
   service total. A repeat adds $44.76 in crew time and $12 in travel.
   Service now costs $48.70 less. The two batteries can be recharged

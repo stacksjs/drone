@@ -101,8 +101,8 @@ test('reprice the 10 ha schedules with listed two-pack hardware, one inventory a
   expect(report).toMatchObject({ serviceSeasonalCents: 83200, simulationPassed: false, physicalPerformanceVerified: false })
   expect(report.bands[0]).toMatchObject({ band: 433, source: 'split-aluminum', twoPackCents: 143435 })
   expect(report.bands[0]!.layouts).toMatchObject([
-    { sites: 16, packs: 32, crewMinutesPerVisit: 632, attempts: 5, purchaseCents: 323435, firstSeasonCents: 474635, seasonalPremiumCents: 148859 },
-    { sites: 30, packs: 30, crewMinutesPerVisit: 645, attempts: 5, purchaseCents: 311435, firstSeasonCents: 465235, seasonalPremiumCents: 148459 },
+    { sites: 16, packs: 32, longestSeconds: 737, crewMinutesPerVisit: 632, attempts: 5, purchaseCents: 323435, firstSeasonCents: 474635, seasonalPremiumCents: 148859 },
+    { sites: 30, packs: 30, longestSeconds: 742, crewMinutesPerVisit: 645, attempts: 5, purchaseCents: 311435, firstSeasonCents: 465235, seasonalPremiumCents: 148459 },
   ])
   expect(report.bands[1]).toEqual({ band: 915, source: null, layouts: [] })
   inputs.get('directArf')!.available = true
@@ -130,4 +130,14 @@ test('shared launch sites cover both halves independently and charge one swap ac
     [seed.capacity.split, seed.capacity.dense, shared])
   expect(bids.bands[0]!.layouts[2]).toMatchObject({ sites: 6, packs: 24, crewMinutesPerVisit: 474,
     attempts: 5, purchaseCents: 275435, firstSeasonCents: 395035, seasonalPremiumCents: 105259 })
+})
+
+test('loaded pack limits filter both radio offers before ranking and retain shortfalls for unavailable routes', () => {
+  const { split, dense, sharedHome } = seed.capacity
+  const report = compareFarmListings(offers(), ledger)
+  const price = (seconds: string) => priceListedSurveys(report, seed.sharedLedger, [split, dense, sharedHome], seconds)
+  expect(price('720').limits.map(row => row.extraSeconds)).toEqual([17, 22, 5])
+  for (const band of price('720').bands) expect(band.layouts).toEqual([])
+  for (const band of price('737').bands) expect(band.layouts.map(row => row.sites)).toEqual([16, 6])
+  expect(() => price('778')).toThrow()
 })

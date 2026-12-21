@@ -1082,6 +1082,14 @@ and one rejected map require five full visits each season.
 | 16 sites | 32 | 632 | $3,234.35 | $4,746.35 | $2,320.59 | $1,488.59 |
 | 30 sites | 30 | 645 | $3,114.35 | $4,652.35 | $2,316.59 | $1,484.59 |
 
+The default `surveyForecast.inputs.packSeconds` is 777 usable seconds after
+reserve. Try `bun scripts/check-farm-prices.ts --pack-seconds 737` to
+screen both bands against a lower assumed limit. Check `surveyForecast.limits`
+even when no bid fits. Each fixed route needs its longest flight to fit.
+At 737 seconds the 16-site route fits exactly, the six-site route needs
+725 seconds and the 30-site route exceeds the limit by five seconds.
+At 720 seconds none fits. This comparison cannot validate loaded endurance.
+
 Sharing six launch sites saves $436 per season against 16 sites. Eight
 fewer packs save $120 per season over four seasons. The other $316 comes
 from saving 158 paid minutes on each of five visits. Operating costs alone

@@ -23,21 +23,27 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
   }).join('\n') + '\n'
 }
 
-type SiteLayout = { sites: number, packs: number, minutes: number }
+// Fixed 74 Wh campaign, 30% reserve and 240 W. A lower ceiling only screens
+// these schedules. It cannot repartition a route or extend the seeded budget.
+export const modeledPackSeconds = '777'
+type SiteLayout = { longestSeconds: number, sites: number, packs: number, minutes: number }
 
 function fieldMinutes(layout: SiteLayout, move: number) {
   return layout.minutes + (layout.sites - 1) * move
 }
 
 // Paid crew minutes can overlap. Only the survey, swaps and moves use this net window.
-export function siteShortfalls(layouts: readonly SiteLayout[], move: number, windowMinutes: string, charged: string) {
-  if (!Number.isSafeInteger(move) || move < 0 || move > 1440
+export function siteShortfalls(layouts: readonly SiteLayout[], move: number, windowMinutes: string, charged: string, packSeconds = modeledPackSeconds) {
+  if (!/^(0|[1-9][0-9]{0,2})$/.test(packSeconds) || Number(packSeconds) > Number(modeledPackSeconds)
+    || layouts.some(layout => !Number.isSafeInteger(layout.longestSeconds) || layout.longestSeconds < 1)
+    || !Number.isSafeInteger(move) || move < 0 || move > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(windowMinutes) || Number(windowMinutes) > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(charged)) return null
   return layouts.map((layout) => {
     const minutes = fieldMinutes(layout, move)
     return {
       sites: layout.sites, minutes, packs: layout.packs,
+      longestSeconds: layout.longestSeconds, extraSeconds: Math.max(0, layout.longestSeconds - Number(packSeconds)),
       extraMinutes: Math.max(0, minutes - Number(windowMinutes)),
       extraPacks: Math.max(0, layout.packs - Number(charged)),
     }
@@ -45,15 +51,15 @@ export function siteShortfalls(layouts: readonly SiteLayout[], move: number, win
 }
 
 export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
-  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents?: number) {
-  const gaps = siteShortfalls(layouts, move, windowMinutes, charged)
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents?: number, packSeconds = modeledPackSeconds) {
+  const gaps = siteShortfalls(layouts, move, windowMinutes, charged, packSeconds)
   if (!gaps) return null
   const inputs = [travel, setup, processing]
   if (!inputs.every(value => /^(0|[1-9][0-9]{0,3})$/.test(value) && Number(value) <= 1440)) return null
   const extra = inputs.reduce((sum, value) => sum + Number(value), 0)
   // Filter before building the ledger so excluded bids cannot enter the CSV or ranking.
-  const plans = gaps.filter(gap => !gap.extraMinutes && !gap.extraPacks).map(gap => ({
-    name: 'sites-' + gap.sites, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
+  const plans = gaps.filter(gap => !gap.extraMinutes && !gap.extraPacks && !gap.extraSeconds).map(gap => ({
+    name: 'sites-' + gap.sites, longestSeconds: gap.longestSeconds, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
   }))
   if (!plans.length) return null
   const ledger = siteLedger(shared, plans, twoPackCents)
@@ -62,7 +68,7 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
     const row = report.results.find(item => item.name === plan.name)
     if (!row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
       throw new Error('Expected five complete X500 visits per layout')
-    return { ...row, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
+    return { ...row, longestSeconds: plan.longestSeconds, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
   })
   const service = report.results.find(row => row.name === 'service')
   if (!service) throw new Error('Expected the shared service forecast')
@@ -70,8 +76,8 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
 }
 
 export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
-  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string) {
-  const visit = priceSiteLayouts(shared, layouts, move, travel, setup, processing, windowMinutes, charged)
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, packSeconds = modeledPackSeconds) {
+  const visit = priceSiteLayouts(shared, layouts, move, travel, setup, processing, windowMinutes, charged, undefined, packSeconds)
   if (!visit) return null
   const { ledger, plans, prices } = visit
   const lowest = Math.min(...prices.map(row => row.seasonalCents))
@@ -86,7 +92,7 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
     : 'Service costs ' + amount + (difference > 0 ? ' less' : ' more') + ' per season than the cheapest included layout.'
   return {
     prices, comparison, service, ledger, plans,
-    filename: [layouts.some(layout => layout.sites === 6) ? 'forecast-x500-shared' : 'forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
+    filename: [layouts.some(layout => layout.sites === 6) ? 'forecast-x500-shared' : 'forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs', packSeconds + 's'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }

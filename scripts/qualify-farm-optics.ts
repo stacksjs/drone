@@ -67,7 +67,8 @@ function scenario({ sensor, width, height, disk }: typeof modes[number], north: 
       const row = headingSummary(plan, packs)
       counts.planned++
       if (row.eligible) counts.eligible++
-      results.push({ ...row, airborneSeconds: plan.flights.reduce((sum, flight) => sum + Math.ceil(flight.estimatedSeconds), 0),
+      results.push({ ...row, longestSeconds: Math.max(...plan.flights.map(f => Math.ceil(f.estimatedSeconds))),
+        airborneSeconds: plan.flights.reduce((sum, flight) => sum + Math.ceil(flight.estimatedSeconds), 0),
         simulatorBlockersByFlight: plan.flights.map(flight => flight.ownedSimulator.blockers) })
     }
     catch (error) {
@@ -168,7 +169,7 @@ function grid(rows: number, columns: number, altitudeAglM: number, direction?: n
     const packs = sites * row.flights
     const airborneSeconds = sites * row.airborneSeconds
     const swapsSeconds = (packs - 1) * inventory.swapSeconds
-    return [{ headingDeg: row.headingDeg, packs, airborneSeconds, swapsSeconds,
+    return [{ headingDeg: row.headingDeg, packs, airborneSeconds, swapsSeconds, longestSeconds: row.longestSeconds,
       surveySeconds: airborneSeconds + swapsSeconds, photos: sites * row.photos,
       simulatorBlockers: row.simulatorBlockers }]
   })
@@ -184,7 +185,7 @@ export function farmSiteExample(layout: '4x4' | '6x5' = '4x4') {
   const { reachCeilingM, fieldRadiusM } = limits()
   assert(reachCeilingM < fieldRadiusM)
   return { sites, altitudeAglM, detailMm: Math.ceil(nominalGsdM * 1000), packs: fastest.packs,
-    photos: fastest.photos, minutes: Math.ceil(fastest.surveySeconds / 60),
+    longestSeconds: fastest.longestSeconds, photos: fastest.photos, minutes: Math.ceil(fastest.surveySeconds / 60),
     reachCeilingM: Math.ceil(reachCeilingM * 10) / 10, cornerM: Math.floor(fieldRadiusM * 10) / 10 }
 }
 
@@ -218,7 +219,7 @@ export function sharedHomeSurvey() {
   if (photos > combinedImageLimit) blockers.add('combined-image-budget')
   const nominalGsdM = (altitudeAglM - .04) * Math.max(ai.width / diskMode.width, ai.height / diskMode.height) / calibration.intrinsics.fx
   return { evidence: 'synthetic', physicalFlightEnabled: false, sites, blockNorthM, blockEastM, altitudeAglM,
-    nominalGsdM, halves, packs, photos, combinedImageLimit,
+    nominalGsdM, halves, packs, photos, combinedImageLimit, longestSeconds: Math.max(...flights.map(f => f.seconds)),
     airborneSeconds, swapsSeconds, surveySeconds, minutes: Math.ceil(surveySeconds / 60),
     withinTwoHours: surveySeconds <= windowSeconds, simulatorBlockers: [...blockers] }
 }
