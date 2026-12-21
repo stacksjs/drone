@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
@@ -144,4 +144,42 @@ test('recorded timing rejects altered traces, geometry, speed and late cameras d
   const slow = { ...storage, maxCycleMs: 3422 }
   expect(createSurveyCampaign(config, slow).estimatedPhotos).toBe(336)
   expect(() => createSurveyCampaign(config, slow, timing)).toThrow('recorded trigger interval')
+})
+
+test('paired flight receipts require numeric landing, reserve, cadence and trace evidence', async () => {
+  const runs = await recorded()
+  for (const fault of ['landing', 'back', 'approach', 'altitude', 'leg-time', 'charge', 'fraction', 'duration', 'gap', 'rate', 'frames', 'width', 'cross-track']) {
+    const first = structuredClone(runs[0])
+    if (fault === 'landing') first.landed.position.north = null
+    if (fault === 'back') first.back.end.east = null
+    if (fault === 'approach') first.passes[0].approach.maxCrossTrackM = false
+    if (fault === 'altitude') first.passes[1].pass.maxAltitudeErrorM = null
+    if (fault === 'leg-time') first.back.elapsedMs = String(first.back.elapsedMs)
+    if (fault === 'charge') {
+      first.minimumBatteryPercent = '30'
+      first.landed.batteryPercent = '5'
+    }
+    if (fault === 'fraction') first.minimumBatteryPercent = 30.5
+    if (fault === 'duration') first.cadence.elapsedMs = String(first.cadence.elapsedMs)
+    if (fault === 'gap') first.cadence.systemStatus.maxGapMs = true
+    if (fault === 'rate') first.cadence.heartbeat.hz = 0
+    if (fault === 'frames') first.cadence.localPosition.frames = 2.5
+    if (fault === 'width') first.passes[0].observations.trace[0].push(null)
+    if (fault === 'cross-track') first.passes[1].observations.maxCrossTrackM = String(first.passes[1].observations.maxCrossTrackM)
+    expect(() => verifySurveyPairs([first, ...runs.slice(1)])).toThrow()
+  }
+})
+
+test('a bad reserve in the final pair stops export before any map or photo is written', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'crosshatch-reserve-'))
+  try {
+    const runs = await recorded()
+    runs[11].minimumBatteryPercent = '30'
+    runs[11].landed.batteryPercent = '5'
+    for (const run of runs) await Bun.write(join(root, 'pair-' + run.pair + '.json'), JSON.stringify(run))
+    const target = join(root, 'result')
+    await expect(exportSurveyReplay(target, true, root)).rejects.toThrow('Invalid survey battery readings')
+    expect(await readdir(root)).toHaveLength(12)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
 })

@@ -182,12 +182,13 @@ test('a missing east coordinate cannot fill the one metre PX4 gap on lane 5', as
 
 test('PX4 replay requires typed timing, complete plan metadata and matching return evidence', async () => {
   const recorded = await recordedFlights()
-  for (const fault of ['timing', 'freshness', 'gap', 'duration', 'report-time', 'report-width', 'charge', 'home', 'last-frame', 'energy', 'blockers']) {
+  for (const fault of ['timing', 'freshness', 'gap', 'rate', 'duration', 'report-time', 'report-width', 'charge', 'home', 'last-frame', 'energy', 'blockers']) {
     const flights = structuredClone(recorded)
     const first = flights[0]!
     if (fault === 'timing') Reflect.set(first.trace[0]!, 1, null)
     if (fault === 'freshness') Reflect.set(first.cadence, 'withinFreshnessBudget', 'false')
     if (fault === 'gap') Reflect.set(first.cadence.cadence.heartbeat, 'maxGapMs', '1')
+    if (fault === 'rate') first.cadence.cadence.localPosition.hz = null
     if (fault === 'duration') Reflect.set(first.cadence.cadence, 'elapsedMs', String(first.cadence.cadence.elapsedMs))
     if (fault === 'report-time') Reflect.set(first.reports[0]!, 0, false)
     if (fault === 'report-width') first.reports[0]!.push(0)

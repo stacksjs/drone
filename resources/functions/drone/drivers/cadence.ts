@@ -30,3 +30,15 @@ export function createCadenceWindow(start: number) {
     },
   }
 }
+
+export type CadenceReport = ReturnType<ReturnType<typeof createCadenceWindow>['snapshot']>
+
+/** Check a recorded snapshot using the same unrounded rate as its producer. */
+export function validSurveyCadence(report: CadenceReport, gapLimitMs: number) {
+  const { elapsedMs, heartbeat, localPosition, systemStatus } = report
+  return Number.isFinite(elapsedMs) && elapsedMs > 0
+    && [heartbeat, localPosition, systemStatus].every(stream =>
+      Number.isSafeInteger(stream.frames) && stream.frames > 1
+      && Number.isFinite(stream.maxGapMs) && stream.maxGapMs > 0 && stream.maxGapMs <= gapLimitMs
+      && stream.maxGapMs <= elapsedMs && stream.hz === stream.frames * 1000 / elapsedMs)
+}

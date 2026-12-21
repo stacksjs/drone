@@ -634,6 +634,18 @@ cover 720 m of imaging lanes, excluding connectors, climbs and returns.
 The simulator captured no pictures. The offline camera uses recorded
 positions and assumes a level body aligned with north throughout.
 
+All twelve pair records must pass before the exporter renders the first
+image. Landing and return coordinates must be finite numbers. The minimum
+and final battery readings must be whole percentages, with the minimum
+at least 30 and no higher than the final reading. Numeric strings are
+invalid. A trace row has exactly five entries giving the frame, lane
+elapsed time in milliseconds, north, east and down in metres.
+
+Both the paired ArduCopter replay and the PX4 replay check the reported
+heartbeat, local position and system status rates against their frame
+counts and elapsed milliseconds. Keep the original unrounded values.
+These checks cannot establish how old a position was before receipt.
+
 Use `pair` and `frame` together to look up a position. The model clock
 restarts on each lane. Each image has a lane-scoped session and
 `shutterSequence`. The dataset-wide `sequence` links each source row to

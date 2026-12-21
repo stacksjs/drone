@@ -1,3 +1,6 @@
+import { defaultLimits } from '../safety'
+import { finiteVector } from '../geometry'
+import { validSurveyCadence, type CadenceReport } from './cadence'
 import { createHash } from 'node:crypto'
 import { stationSpacing, type SurveyTiming } from '../mapping/stations'
 import assert from 'node:assert/strict'
@@ -13,7 +16,7 @@ interface Pair {
   pair: number
   firmware: string
   defaults: string
-  cadence: { elapsedMs: number } & Record<'localPosition' | 'heartbeat' | 'systemStatus', { frames: number, maxGapMs: number }>
+  cadence: CadenceReport
   minimumBatteryPercent: number
   photosCaptured: number
   hardwareValidated: boolean
@@ -23,6 +26,7 @@ interface Pair {
 }
 
 function legEnd(leg: Leg, expected: number[], deadline: number) {
+  assert(finiteVector(leg.end) && [leg.elapsedMs, leg.maxAltitudeErrorM, leg.maxCrossTrackM].every(Number.isFinite))
   assert(leg.elapsedMs > 0 && leg.elapsedMs <= deadline)
   assert(leg.maxAltitudeErrorM >= 0 && leg.maxAltitudeErrorM < 1 && leg.maxCrossTrackM >= 0 && leg.maxCrossTrackM < 1)
   assert(Math.hypot(leg.end.north - expected[0]!, leg.end.east - expected[1]!) < 0.25 && Math.abs(leg.end.down + 12) < 0.25)
@@ -39,18 +43,18 @@ export function verifySurveyPairs(runs: Pair[]) {
     assert.equal(run.pair, i + 1)
     assert.equal(run.photosCaptured, 0)
     assert.equal(run.hardwareValidated, false)
+    assert(Number.isInteger(run.minimumBatteryPercent) && Number.isInteger(run.landed.batteryPercent), 'Invalid survey battery readings')
     assert(run.minimumBatteryPercent >= 30 && run.minimumBatteryPercent <= run.landed.batteryPercent && run.landed.batteryPercent <= 100)
     assert.equal(run.landed.positionHealthy, true)
-    assert(run.cadence.elapsedMs >= 10000)
-    for (const stream of [run.cadence.heartbeat, run.cadence.localPosition, run.cadence.systemStatus])
-      assert(stream.frames > 1 && stream.maxGapMs > 0 && stream.maxGapMs <= 1000)
+    assert(validSurveyCadence(run.cadence, defaultLimits.maxTelemetryAgeMs) && run.cadence.elapsedMs >= 10000)
+    assert(finiteVector(run.landed.position))
     assert.equal(run.landed.armed, false)
     assert.equal(run.landed.mode, 'land')
     const { north, east, down } = run.landed.position
     assert(Math.hypot(north, east) < 1 && Math.abs(down) < 1)
     legEnd(run.back, [0, 0, -12], 30000)
     const lanes = syntheticSurveyPair(run.pair)
-    assert.equal(run.passes.length, 2)
+    assert(Array.isArray(run.passes) && run.passes.length === 2)
     let previous = 0
     for (const [index, { lane, approach, pass, observations }] of run.passes.entries()) {
       assert.deepEqual(lane, lanes[index])
@@ -60,7 +64,9 @@ export function verifySurveyPairs(runs: Pair[]) {
       let time = -1
       assert(Array.isArray(observations.trace) && observations.trace.length <= 512)
       assert.equal(observations.samples, observations.trace.length)
-      for (const [frame, ms, north, east, down] of observations.trace) {
+      for (const row of observations.trace) {
+        assert(Array.isArray(row) && row.length === 5)
+        const [frame, ms, north, east, down] = row
         assert(frame > previous && ms > time && ms <= pass.elapsedMs)
         track.record(frame, ms, { north, east, down })
         previous = frame
@@ -70,6 +76,7 @@ export function verifySurveyPairs(runs: Pair[]) {
       assert.deepEqual(checked.metres, observations.metres)
       assert.equal(checked.maxGapMs, observations.maxGapMs)
       assert.equal(checked.maxAltitudeErrorM, observations.maxAltitudeErrorM)
+      assert(Number.isFinite(observations.maxCrossTrackM))
       assert(Math.abs(checked.maxCrossTrackM - observations.maxCrossTrackM) < 1e-12)
       assert.deepEqual(checked.trace.at(-1)!.slice(2), [pass.end.north, pass.end.east, pass.end.down])
       passes.push({ lane, pair: run.pair, elapsedMs: pass.elapsedMs, trace: checked.trace })

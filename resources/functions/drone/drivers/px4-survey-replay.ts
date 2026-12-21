@@ -1,3 +1,5 @@
+import { finiteVector } from '../geometry'
+import { validSurveyCadence, type CadenceReport } from './cadence'
 import assert from 'node:assert/strict'
 import type { Telemetry } from '../types'
 import { partitionSurvey } from '../mapping/sorties'
@@ -14,7 +16,7 @@ interface Flight {
   min: number
   end: Telemetry
   finished: boolean
-  cadence: { cadence: { elapsedMs: number } & Record<'heartbeat' | 'localPosition' | 'systemStatus', { frames: number, maxGapMs: number }>, withinFreshnessBudget: boolean }
+  cadence: { cadence: CadenceReport, withinFreshnessBudget: boolean }
 }
 
 /** Replay the fixed Linux SIH campaign. Position support is independent of mission completion. */
@@ -34,15 +36,13 @@ export function replayPx4Survey(flights: Flight[]) {
     assert.equal(end.armed, false)
     assert.equal(end.mode, 'auto')
     assert.equal(end.positionHealthy, true)
-    assert([end.position.north, end.position.east, end.position.down].every(Number.isFinite))
+    assert(finiteVector(end.position))
     assert(Number.isInteger(end.batteryPercent))
     assert(Math.hypot(end.position.north, end.position.east) < 1 && Math.abs(end.position.down) < 1)
     assert(Number.isInteger(min) && min >= reserve && min <= end.batteryPercent && end.batteryPercent <= 100)
     const { cadence } = flight.cadence
     assert.equal(flight.cadence.withinFreshnessBudget, true)
-    assert(Number.isFinite(cadence.elapsedMs) && cadence.elapsedMs > 0 && cadence.elapsedMs <= 3400000)
-    for (const s of [cadence.heartbeat, cadence.localPosition, cadence.systemStatus])
-      assert(Number.isSafeInteger(s.frames) && s.frames > 1 && Number.isFinite(s.maxGapMs) && s.maxGapMs > 0 && s.maxGapMs <= defaultLimits.maxTelemetryAgeMs)
+    assert(validSurveyCadence(cadence, defaultLimits.maxTelemetryAgeMs) && cadence.elapsedMs <= 3400000)
 
     assert(Array.isArray(trace) && trace.length > 1 && trace.length <= 16000)
     let frame = -1, ms = -1, returned = false
