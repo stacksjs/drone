@@ -24,7 +24,7 @@ to 9. The synchronous packer uses 8-bit RGBA, a single filter byte per row,
 node:zlib deflateSync with strategy 3, no gamma, dictionary or custom metadata,
 and exactly one IHDR, IDAT and IEND chunk. PNG framing contributes 57 bytes
 per image. The qualification checks module resolution and hashes and verifies
-the chunk layout and inflated length of every sampled PNG under both models.
+the chunk layout and inflated length of every sampled PNG across all three survey models.
 
 With Bun 1.4.4 on macOS ARM64, the SHA-256 values of 206 rendered files and
 four manifests matched a frozen installation of 160884b for 10 and 100
@@ -71,6 +71,15 @@ distance models produced 1 and 32 captures respectively. Comparing
 `135e125` and `39b0cca` by path and SHA-256 matched all 206 files and
 four manifests. The executable proof reproduced the 26,995,930-byte
 upper bound including the manifest.
+
+The climb and descent budget introduced a third survey model. To check
+compatibility, replay 10 and 100 second nominal recordings made with
+`fca54cff` (untagged scaled and direct) and `a95589ed` (scaled with vertical
+travel). Before `fe6c8706`, interrupted runs stored the last mission event
+instead of `simulation-time-limit`. Replay derives that event from the
+simulated trace and still requires canonical equality of the entire run.
+All six comparisons matched 309 files by path and SHA-256 plus six manifests.
+The three models retain the same capture limit and 26,995,930-byte bound.
 
 Run `bun scripts/qualify-public-safety-managed-budget.ts` from the checkout. The
 script renders a real valid collection, verifies the manifest shape and conservative

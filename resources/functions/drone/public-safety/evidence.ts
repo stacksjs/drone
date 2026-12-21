@@ -79,6 +79,13 @@ export function replayPublicSafetyRecording(input: unknown): { run: PublicSafety
   for (const model of routeModels(source.plan.survey)) {
     if (publicSafetyRecordingData(planPublicSafetyMission(source.plan.config, model)) !== plan) continue
     const replayed = simulatePublicSafety({ config: source.plan.config, scenario: source.scenario, seconds: source.seconds }, model)
+    // Before fe6c8706, a time-limited v1 survey recorded the final mission event.
+    // Derive that event from the new simulation. Never copy a submitted reason
+    // or replace a camera fault, landing or abort with the historical label.
+    if (replayed.survey.status === 'incomplete' && replayed.survey.reason === 'simulation-time-limit'
+      && source.survey?.reason !== 'simulation-time-limit') {
+      replayed.survey.reason = replayed.survey.trace.rows.at(-1)!.result.reason
+    }
     // Keep the exact bytes that passed full replay comparison. Callers can
     // compare them to the wire representation without a third traversal.
     if (publicSafetyRecordingData(replayed) === canonical) return { run: replayed, canonical }

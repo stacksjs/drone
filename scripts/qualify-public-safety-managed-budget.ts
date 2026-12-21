@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { surveyCaptureLimit } from '../resources/functions/drone/mapping/capture-limits'
+import { routeModels } from '../resources/functions/drone/mapping/planner'
+import { distanceModels } from '../resources/functions/drone/missions/plan'
 import { publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../resources/functions/drone/public-safety/evidence'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
@@ -24,15 +26,17 @@ const qualifiedSources = {
   'node_modules/ts-images/dist/chunk-927azahd.js': 'ca85fd5321bcdcf22c691ba8c1c9cc9871e851cbe46e34097b2f7781581e0627',
   'node_modules/@stacksjs/ts-png/dist/index.js': '098e5404d7aeaec5596696195c5ef9c3a29cb8ba4a55fc3207f80773ec7b0407',
   'resources/functions/drone/public-safety/export.ts': '89f9bca35bf92c55cd34325fdacd439b5739c8e3f20c983b028a678fa7fc0a45',
-  'resources/functions/drone/public-safety/evidence.ts': 'ace645925e3ac87e400470a7c6bad064d5b7f03f1961eae844c6373c13b1de54',
+  'resources/functions/drone/public-safety/evidence.ts': 'ca59b0df1db2ad112a88db643129af2998198824c98336e016d02ddfef0db78c',
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
-  'resources/functions/drone/public-safety/planner.ts': '7fd13821ba4578471d6956b08c63a0bc2065772fdb0b830db48495bd432b4fad',
-  'resources/functions/drone/public-safety/runtime.ts': 'c3fe04c044cfcc7243df5a086d4b8efb42f7ffb8794e52c193aeeb75d0d15f7c',
-  'resources/functions/drone/mapping/runtime.ts': '3a2142dd992a7f9d4bc921b3df724e33e4d3242508b343334a4e7a06eb543f4c',
+  'resources/functions/drone/public-safety/planner.ts': '1abefe65c82dc875539fea39d0365d8cc1a33c38e96a8ee20cfd70621337d04f',
+  'resources/functions/drone/public-safety/runtime.ts': 'e843ad8f5706d8aa2da6da45d6866ec7b9e1d30da4ee9175712c6cc6353b0c7c',
+  'resources/functions/drone/missions/plan.ts': '515187b2a58b5e7f398543b964da704bae425477cda98bbe9b468259b43fa0be',
+  'resources/functions/drone/mapping/planner.ts': '3b3a6c214c3f2db60bb9a5b2cfe755f7d3eeba21b9127f1d332c4b65cc470b3d',
+  'resources/functions/drone/mapping/runtime.ts': '05f2f081dd880eab89b1a128eece32fe527cb34703fb9a8d234608baf0087f22',
   'resources/functions/drone/mapping/capture-limits.ts': 'e8c7e7b380136fbd3da5228d87ce4f6240dc0340129cce32d3cff485943ee26a',
   'resources/functions/drone/mapping/camera.ts': '0e03bc0fdbc4c540e7c915d0d2fb830f3bc1a201bb758aaa19dbc8f5807725e6',
   'resources/functions/drone/mapping/exposure.ts': '5052213f8464f45ef2690af7b34d7dc7dd2f1223a08d3c6dfb1b79b4b0723c5b',
-  'resources/functions/drone/mapping/mission-budget.ts': 'e7b659bd115832ae055520e56e14b6a1d882ebe222e999545548ff90eeefea13',
+  'resources/functions/drone/mapping/mission-budget.ts': '94d8a4b38f19a9b654a707ed60d3269cc94044372335f5d9a031e0f8595039ac',
 } as const
 for (const [path, expected] of Object.entries(qualifiedSources)) assert.equal(hash(path), expected, `Requalify changed source: ${path}`)
 const text = 'a'.repeat(256)
@@ -64,10 +68,13 @@ const upperManifest = {
   hardwarePowerLossTested: false,
 }
 let readmeBytes = 0
-const models = ['scaled', 'direct'] as const
+const models = ['scaled', 'legacy-scaled', 'direct'] as const
 for (const model of models) {
   const run = simulatePublicSafety({ seconds: 10 }, model)
   const data = await renderPublicSafetyDataset(run)
+  assert.equal(run.plan.survey.routeModel, model === 'scaled' ? 'vertical' : undefined)
+  assert.deepEqual(routeModels(run.plan.survey), model === 'scaled' ? ['scaled'] : ['legacy-scaled', 'direct'])
+  assert(!Object.hasOwn(run.survey.plan, 'sortie'))
   assert.equal(run.survey.version, 1)
   assert(!Object.hasOwn(run.survey, 'readoutUs'))
   assert(run.survey.captures.every(frame => !Object.hasOwn(frame, 'readoutUs')))
@@ -76,6 +83,17 @@ for (const model of models) {
   assert.equal(data.files.length, 3 * run.captures.length + 2)
   for (const [index, frame] of run.survey.captures.entries()) {
     assert.equal(frame.id, `photo-${String(index + 1).padStart(4, '0')}`)
+    const pixels = frame.width * frame.height
+    const numeric = run.captures[index]!
+    assert(frame.width >= 16 && numeric.width === frame.width && numeric.height === frame.height)
+    assert.equal(frame.rgba.length, 4 * pixels)
+    assert(frame.rgba.every((value, i) => i % 4 !== 3 || value === 255))
+    assert.equal(numeric.thermalCentiKelvin.length, pixels)
+    assert.equal(numeric.support.length, pixels)
+    for (const [suffix, size] of [['thermal-u16le', 2 * pixels], ['support-u8', pixels]] as const) {
+      const plane = data.files.find(item => item.path === `images/${frame.id}.${suffix}`)
+      assert(plane?.contents instanceof Uint8Array && plane.contents.byteLength === size)
+    }
     const file = data.files.find(item => item.path === `images/${frame.id}.png`)
     assert(file && typeof file.contents !== 'string')
     const encoded = Buffer.from(file.contents)
@@ -116,7 +134,8 @@ const derivatives = png + 3 * pixels
 const upper = source + 1 + 4096 + 1024 * 1024 + derivatives
 assert(upper < 32 * 1024 * 1024)
 console.log(JSON.stringify({
-  distanceModels: models,
+  distanceModels,
+  surveyModels: models,
   sourceCap: source,
   minimumCanonicalPixelBytes: 14,
   pixelBound: pixels,

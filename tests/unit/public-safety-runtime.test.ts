@@ -104,6 +104,30 @@ describe('owned public-safety collection', () => {
     expect(() => replayPublicSafetyRecording(input)).toThrow('replay')
   }, 30000)
 
+  test('interrupted v1 surveys preserve the exact final mission reason from before the cutoff label', () => {
+    for (const model of ['legacy-scaled', 'direct', 'scaled'] as const) {
+      const run = simulatePublicSafety({ seconds: 10 }, model)
+      expect(run.survey.status).toBe('incomplete')
+      expect(run.survey.reason).toBe('simulation-time-limit')
+      expect(run.survey.trace.rows.at(-1)!.result.reason).toBe('task-entered')
+      const current = publicSafetyRecordingData(run)
+      expect(publicSafetyRecordingJson(run) === current).toBe(true)
+      const old = JSON.parse(current)
+      old.survey.reason = 'task-entered'
+      const legacy = publicSafetyRecordingData(old)
+      const replay = replayPublicSafetyRecording(old)
+      expect(replay.canonical === legacy && publicSafetyRecordingData(replay.run) === legacy).toBe(true)
+      old.survey.reason = 'landed'
+      expect(() => replayPublicSafetyRecording(old)).toThrow('replay')
+      old.survey.trace.rows.at(-1).result.reason = 'landed'
+      expect(() => replayPublicSafetyRecording(old)).toThrow('replay')
+      old.survey.reason = 'task-entered'
+      old.survey.trace.rows.at(-1).result.reason = 'task-entered'
+      old.survey.captures[0].rgba[0] ^= 1
+      expect(() => replayPublicSafetyRecording(old)).toThrow('replay')
+    }
+  }, 30000)
+
   test('recording boundaries reject hooks, shared memory and hidden data before execution', () => {
     expect(publicSafetyRecordingData({ text: 'é中🙂', numbers: [-1, 2.5, 1e21], truth: true, empty: null })).toBe('{"empty":null,"numbers":[-1,2.5,1e+21],"text":"é中🙂","truth":true}')
     let called = 0
