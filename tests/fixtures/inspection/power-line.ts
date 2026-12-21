@@ -5,6 +5,7 @@
  */
 import type { PowerLineInspectionConfig } from '../../../resources/functions/drone/inspection/power-line'
 import { planPowerLineInspection, powerLineStandOffWindow } from '../../../resources/functions/drone/inspection/power-line'
+import { checkPowerLineStationHold } from '../../../resources/functions/drone/inspection/power-line-hold'
 
 export function powerLineSpan(overrides: Partial<PowerLineInspectionConfig> = {}): PowerLineInspectionConfig {
   return {
@@ -38,4 +39,11 @@ if (import.meta.main) {
     const plan = planPowerLineInspection(config), window = powerLineStandOffWindow(config)
     console.log(`wind ${wind} m/s: sag ${plan.sagM['phase-3']!.toFixed(2)} m, blowout ${(plan.blowoutRad['phase-3']! * 180 / Math.PI).toFixed(1)} deg, need ${plan.requiredConductorClearanceM.toFixed(2)} m, at 9 m stand-off min clearance ${plan.minimumConductorClearanceM.toFixed(2)} m ${plan.feasible ? 'feasible' : plan.reasons.join(',')}; window ${window.minimumStandOffM?.toFixed(2)} to ${window.maximumStandOffM?.toFixed(2)} m`)
   }
+  for (const wind of [5, 8, 10, 12]) {
+    const plan = planPowerLineInspection(powerLineSpan({ wind: { speedMps: wind, airDensityKgM3: 1.225, dragCoefficient: 1 } }))
+    const hold = checkPowerLineStationHold(plan)
+    console.log(`hold at ${wind} m/s: building ${hold.onsetExcursionM.toFixed(2)} m, settled ${hold.settledExcursionM.toFixed(2)} m, spare ${hold.spareClearanceM.toFixed(2)} m ${hold.holds ? 'holds' : hold.reasons.join(',')}`)
+  }
+  const outage = checkPowerLineStationHold(planPowerLineInspection(powerLineSpan({ wind: { speedMps: 5, airDensityKgM3: 1.225, dragCoefficient: 1 } })), { gnssOutageMs: 3000 })
+  console.log(`3 s GNSS outage at 5 m/s: inhibited at ${outage.inhibitedAtMs} ms (${outage.inhibitReason})`)
 }
