@@ -1012,6 +1012,41 @@ with a lower-case letter, followed by lower-case letters, digits or hyphens
   Undefined precision or recall stays null. Never sum overlapping frames
   to estimate unique animals or treat a blank return as proof of absence.
 
+#### Find misses and competing suggestions in a photo
+
+After both returns are locked, open `images` in the box comparison or
+`comparison.images` in the split report. Match the photo digest first.
+Inspect `centre.review` and `iou50.review` separately. Within each,
+`labels` lists possible misses and `predictions` lists possible extras.
+The zero-based `index` refers to the corresponding input frame.
+Divide each `boxMilliPx` value by 1,000 for left, top, right and bottom
+pixel edges from the upper left of the original image.
+
+- **no-partner** means no box on the other side satisfies that metric.
+  Every maximum matching leaves this box unmatched.
+- **contested** means some maximum matchings leave the box unmatched
+  and others use it. Review all the competing locations. Do not select
+  one animal solely because of its place in the CSV.
+- Boxes absent from the list have a match in every maximum matching.
+  Their partner can still change. The lists describe possible locations,
+  so use `missed` and `extra` for counts, never the lengths of the lists.
+
+The check starts at unmatched boxes on each side of the assignment and
+follows alternating candidate and assigned links. Swapping those links
+can move the unmatched box without changing the score. A unit test
+enumerates every assignment for 4,096 small scenes and compares both
+sets of possible locations against the reported ones.
+
+For example, a development replay on six previously examined Derval
+photos from [Helary and Lebreton](https://zenodo.org/records/11048412),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), had 16 labels
+and seven suggestions. Six centres matched. In the 12-label frame, seven
+labels had no possible partner and one further miss could fall on either
+label 7 or 8. In the three-label frame, three suggestions still left
+label 0 without a centre and suggestions 0 and 1 competed for one label.
+This replay uses the original annotations converted to pixel edges and a
+frozen detector return. It does not establish performance on a new farm.
+
 ### Reproduce a tiled cattle detection failure
 
 Keep this research check separate from the blind count. These three

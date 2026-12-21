@@ -55,6 +55,28 @@ function overlap([x, y, u, v]: Box, [l, t, r, b]: Box) {
   return intersection * 2 >= (u - x) * (v - y) + (r - l) * (b - t) - intersection
 }
 
+// Starting from unmatched boxes on one side, follow candidate edges and
+// return through the other side's assigned partner. Flipping such a path
+// moves the unmatched endpoint without changing the maximum match count.
+// Conversely the difference between two maximum assignments decomposes
+// into cycles and even paths, so every possible unmatched endpoint is reached.
+function reviewLocations(boxes: Box[], edges: number[][], partner: number[], opposite: number[]) {
+  const pending = partner.flatMap((peer, index) => peer < 0 ? [index] : [])
+  const reached = new Set(pending)
+  for (let cursor = 0; cursor < pending.length; cursor++) {
+    for (const peer of edges[pending[cursor]!]!) {
+      const next = opposite[peer]!
+      if (next >= 0 && !reached.has(next)) {
+        reached.add(next)
+        pending.push(next)
+      }
+    }
+  }
+  return boxes.flatMap((box, index) => reached.has(index)
+    ? [{ index, boxMilliPx: box, reason: edges[index]!.length ? 'contested' : 'no-partner' }]
+    : [])
+}
+
 // Reassign previous suggestions along augmenting paths so crowded boxes cannot
 // lose a match just because a more flexible suggestion happened to appear first.
 function match(predictions: Box[], labels: Box[], accepts: (prediction: Box, label: Box) => boolean) {
@@ -72,9 +94,17 @@ function match(predictions: Box[], labels: Box[], accepts: (prediction: Box, lab
     return false
   }
   predictions.forEach((_, i) => assign(i, new Set()))
+  const reverse = labels.map(() => [] as number[])
+  edges.forEach((candidates, i) => candidates.forEach(j => reverse[j]!.push(i)))
+  const assigned = predictions.map(() => -1)
+  owner.forEach((i, j) => { if (i >= 0) assigned[i] = j })
   const matched = owner.filter(i => i >= 0).length
   return { matched, missed: labels.length - matched, extra: predictions.length - matched,
-    predictionByLabel: owner.map(i => i === -1 ? null : i) }
+    predictionByLabel: owner.map(i => i === -1 ? null : i),
+    review: {
+      labels: reviewLocations(labels, reverse, owner, assigned),
+      predictions: reviewLocations(predictions, edges, assigned, owner),
+    } }
 }
 
 export function scoreHerdBoxes(labelsCsv: string, predictionsCsv: string) {
