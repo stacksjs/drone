@@ -38,7 +38,9 @@ describe('sector responsibility', () => {
     const ledger = createSectorLedger(config)
     const sortie = planSearchSortie(sectors, [drone('quad-visible', 'visible'), drone('quad-thermal', 'thermal')])
     let t = 0, n = 0
-    const ev = (e: Omit<SectorLedgerEvent, 'eventId' | 'atMs'>) => ({ ...e, eventId: `e${++n}`, atMs: (t += 1000) }) as SectorLedgerEvent
+    // Remove the generated fields from each variant so offer and report retain their required data.
+    type Unstamped<T> = T extends SectorLedgerEvent ? Omit<T, 'eventId' | 'atMs'> : never
+    const ev = (e: Unstamped<SectorLedgerEvent>): SectorLedgerEvent => ({ ...e, eventId: `e${++n}`, atMs: (t += 1000) })
     run(ledger, sortie.assignments.map(a => ev({ kind: 'offer', actor: 'coordinator', sectorId: a.sectorId, teamId: a.resourceId })))
     // Offered is not assigned: nobody is responsible until they accept.
     expect(ledger.view(t).sectors.map(s => s.status)).toEqual(['offered', 'offered', 'unassigned'])
