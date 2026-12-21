@@ -2190,6 +2190,34 @@ local files while disconnected. A reload needs the frontend again.
    option described below. The returned CSV retains all unvisited rows.
    A pest observation does not prove what caused canopy loss.
 
+### Combine pest or fence walks from several phones
+
+Agree on the target and divide the planned sites before leaving. Give
+each team the same blind map and full blank roster. Assign each cell
+or whole fence span to one team. Keep any agreed draw plan separately.
+Use the same counting unit on every phone.
+
+1. Retain the latest download from each team. Name copies
+   `checks-a.csv`, `checks-b.csv` and so on. Team labels start with a
+   lowercase letter and use up to 32 lowercase letters, digits or hyphens.
+2. Open **Ground checks** and select `locations.geojson` with 2 to 32
+   named copies together, up to 8 MiB of CSV files in total. Keep the
+   original roster intact in every copy. A team with no observations
+   cannot contribute a file. Account for unvisited assignments separately.
+3. Compare each team's counts against the assignment list. Weed or
+   damage observations alone keep a pest finding unchecked. Any recorded
+   observation reserves the whole site for that team. If two files
+   cover one site, even with identical answers, review the named site
+   and source files with both teams. Keep repeat visits separate.
+4. Choose **Download checks** for the combined `ground-checks.csv`.
+   The combined view is read-only. The output retains counts, measured
+   gaps and unchecked rows, without team names. Keep the originals for
+   tracing observations. The operator uses the same survey comparison
+   as for one phone, including the original draw plan when applicable.
+
+The page checks file consistency. It cannot establish that every team
+returned a file or that a whole fence span was inspected.
+
 ### Draw sites for a shorter blind walk
 
 Before anyone sees predictions or findings, freeze the sample IDs and

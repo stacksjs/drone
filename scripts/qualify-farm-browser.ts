@@ -1,3 +1,4 @@
+import { groundWalk, serializeGround } from '../resources/functions/drone/agriculture/ground-client'
 import { readMissionFile } from '../resources/functions/drone/missions/files'
 import { verifyVisitFolder } from '../resources/functions/drone/agriculture/visit-kit'
 import { checkFarmExit, farmCommandResult } from './farm-command-result'
@@ -1390,13 +1391,18 @@ try {
         await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 })
     }
     const mappedAnswers = () => cdp.evaluate<number>(`(document.querySelector('[data-ground-answered]').getAttribute('d') || '').split('M').length - 1`)
-    async function openMap(dir: string, checks: string) {
+    async function openMap(dir: string, checks: string, teams?: string[]) {
       const map = readFileSync(join(material(dir), 'locations.geojson'), 'utf8')
       const csv = readFileSync(checks, 'utf8')
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
         transfer.items.add(new File([${JSON.stringify(map)}], 'locations.geojson'))
-        transfer.items.add(new File([${JSON.stringify(csv)}], 'checks.csv'))
+        const teams = ${JSON.stringify(teams ?? [])}
+        if (teams.length) {
+          transfer.items.add(new File([teams[1]], 'checks-b.csv'))
+          transfer.items.add(new File([teams[0]], 'checks-a.csv'))
+        }
+        else transfer.items.add(new File([${JSON.stringify(csv)}], 'checks.csv'))
         const input = document.querySelector('#ground-files')
         input.files = transfer.files
         input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -1648,7 +1654,36 @@ try {
       await waitForText('[data-ground-progress]', '1 of ' + count + ' checked')
       if (!crop) await waitForText('[data-ground-length]', '24 m unchecked · 8 of 32 m with a response')
       await clearWalk()
+      const original = readFileSync(crop ? saved : measuredFile, 'utf8')
+      const split = (omit: string) => {
+        const walk = groundWalk(original, readFileSync(join(material(dir), 'locations.geojson'), 'utf8'))
+        for (const site of walk.sites) {
+          if (site.finding !== omit) continue
+          site.finding = site.weeds = site.damage = 'unchecked'
+          site.gaps = []
+          site.count = null
+        }
+        return serializeGround(walk)
+      }
+      const a = split('absent'), b = split('present')
+      await openMap(dir, saved, [a, a])
+      await waitForText('[data-ground-error]', 'Both checks-a.csv and checks-b.csv record')
+      assert.equal(await visibleText('[data-ground-save]'), null)
+      await openMap(dir, saved, [a, b])
+      await waitForText('[data-ground-teams]', 'Combined walks · 2 of ' + count + ' checked')
+      await waitForText('[data-ground-teams]', crop ? 'Count unit · plants' : '16 m unchecked')
+      await checkPage()
+      const destination = join(dir, 'combined')
+      mkdirSync(destination)
+      await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: destination })
+      const combined = join(destination, 'ground-checks.csv')
+      await saveDownload(combined, 'Download checks')
+      assert.equal(readFileSync(combined, 'utf8'), original)
+      if (crop) assert.deepEqual(issue(['farming:compare', join(dir, 'survey.csv'), combined], 0), report)
+      else assert.equal(issue(['farming:compare', join(dir, 'survey.csv'), combined, '--fence-manifest-sha256', fenceReceipt.manifestSha256], 2).measured.measuredMm, 25)
+      await clearWalk()
     }
+    console.log('PASS two-team crop counts and measured fence gaps with overlap rejection and Buddy comparison')
     const review = (expected: 0 | 2) => trialResult(expected, [observer, '--kit', practice, '--returns', returns])
     const matched = review(0)
     const summary = JSON.parse(matched.stdout)

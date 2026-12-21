@@ -3,6 +3,7 @@ import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
 import { countFormats, invalid, label, pestChecksColumns, pestChecksLimit, pestCount, scoutingByteLimit, sources } from './scouting-input'
+import { teamWalkFiles } from './team-walk'
 
 export type Finding = 'present' | 'absent' | 'unchecked'
 export type GroundWalk = Awaited<ReturnType<typeof openGroundWalk>>
@@ -45,7 +46,9 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
 
 async function read(file: File, limit: number) {
   if (file.size < 1 || file.size > limit) invalid()
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
+  const bytes = await file.arrayBuffer()
+  if (bytes.byteLength !== file.size) invalid()
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
 }
 
 /** The operator retains survey.csv. Accept only its blind point or span export and a complete reference roster. */
@@ -56,27 +59,73 @@ export async function openGroundWalk(files: File[]) {
   return groundWalk(await read(sheet, pestChecksLimit), await read(map, 8 * 1024 * 1024))
 }
 
+export class GroundOverlap extends Error {}
+
+/** Each team returns the whole roster. An unchecked row with no context
+ * leaves the site available. Never splice observations from two people. */
+export async function openTeamGroundWalk(files: File[]) {
+  const map = files.find(file => file.name === 'locations.geojson')
+  if (!map || files.length > 33) invalid()
+  const parts = teamWalkFiles(files.filter(file => file !== map), /^checks-[a-z][a-z0-9-]{0,31}\.csv$/, 8 * 1024 * 1024)
+  const locations = groundMap(await read(map, 8 * 1024 * 1024))
+  const teams = [], owners = new Map<string, string>()
+  let merged: GroundWalk | undefined
+  for (const file of parts) {
+    const current = applyWalk(await read(file, pestChecksLimit), locations)
+    merged ??= current
+    if (merged.countUnit && current.countUnit && merged.countUnit !== current.countUnit) invalid()
+    merged.countUnit ??= current.countUnit
+    merged.detailed ||= current.detailed
+    let checked = 0, contextOnly = 0
+    for (const [index, site] of current.sites.entries()) {
+      if (site.finding !== 'unchecked') checked++
+      else if (site.weeds !== 'unchecked' || site.damage !== 'unchecked') contextOnly++
+      else continue
+      const previous = owners.get(site.sample)
+      if (previous) throw new GroundOverlap('Both ' + previous + ' and ' + file.name + ' record ' + site.sample + '. Review the original walks before combining.')
+      owners.set(site.sample, file.name)
+      // Every input was checked against the same ordered map.
+      merged.sites[index] = site
+    }
+    if (!checked && !contextOnly) invalid()
+    teams.push({ file: file.name, checked, contextOnly })
+  }
+  // Reopen the actual output to enforce format and size limits after merging.
+  return { walk: applyWalk(serializeGround(merged ?? invalid()), locations), teams }
+}
+
 export function groundWalk(csv: string, locations: string) {
-  const { surveySha256, truth, context, counts, countUnit, ranges } = walkChecks(csv)
+  return applyWalk(csv, groundMap(locations))
+}
+
+function groundMap(locations: string) {
   const collection = fields(JSON.parse(locations), 'type features')
   const features = collection.features
-  if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || features.length !== truth.size) invalid()
+  if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || !features.length || features.length > 10000) invalid()
   const sites = features.map(raw => {
     const feature = fields(raw, 'type id geometry properties')
     const geometry = fields(feature.geometry, 'type coordinates')
     const sample = feature.id
     if (feature.type !== 'Feature' || typeof sample !== 'string' || !feature.properties || typeof feature.properties !== 'object') invalid()
     const props = feature.properties as Record<string, unknown>
-    const finding = truth.get(sample)
-    if (!finding || props.sample !== sample || props.surveySha256 !== surveySha256 || typeof props.source !== 'string') invalid()
-    truth.delete(sample)
-    const { weeds, damage } = context?.get(sample) ?? { weeds: 'unchecked', damage: 'unchecked' } as const
-    const description = describe(geometry.type, geometry.coordinates, props)
-    if (ranges && !description.lengthMm) invalid()
-    const gaps = measuredGaps(ranges?.get(sample) ?? '', description.lengthMm ?? 0, finding)
-    return { sample, finding, weeds, damage, gaps, count: counts?.get(sample) ?? null, source: label(props.source, sources), ...description }
+    if (props.sample !== sample || typeof props.source !== 'string') invalid()
+    return { sample, survey: props.surveySha256, source: label(props.source, sources), ...describe(geometry.type, geometry.coordinates, props) }
   })
   if (sites.some(site => site.source !== sites[0]!.source || site.task !== sites[0]!.task)) invalid()
+  return sites
+}
+
+function applyWalk(csv: string, locations: ReturnType<typeof groundMap>) {
+  const { surveySha256, truth, context, counts, countUnit, ranges } = walkChecks(csv)
+  if (locations.length !== truth.size) invalid()
+  const sites = locations.map(({ sample, survey, ...description }) => {
+    const finding = truth.get(sample)
+    if (!finding || survey !== surveySha256 || (ranges && !description.lengthMm)) invalid()
+    truth.delete(sample)
+    const { weeds, damage } = context?.get(sample) ?? { weeds: 'unchecked', damage: 'unchecked' } as const
+    const gaps = measuredGaps(ranges?.get(sample) ?? '', description.lengthMm ?? 0, finding)
+    return { sample, finding, weeds, damage, gaps, count: counts?.get(sample) ?? null, ...description }
+  })
   const crop = sites[0]!.task === 'Pest inspection'
   if (!crop && (context || sites.length > 256)) invalid()
   const walk = { surveySha256, sites, detailed: !!context, countUnit }

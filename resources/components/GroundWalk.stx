@@ -3,7 +3,7 @@ import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-
 import { gapText, measuredGaps } from '../functions/drone/agriculture/fence-gaps'
 import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
 import { blindDraw } from '../functions/drone/agriculture/blind-draw'
-import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
+import { fenceProgress, GroundOverlap, groundDownload, openGroundWalk, openTeamGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import type { CountUnit } from '../functions/drone/agriculture/scouting-input'
 import { pestCount } from '../functions/drone/agriculture/scouting-input'
 
@@ -13,6 +13,7 @@ const gapFrom = state('')
 const gapTo = state('')
 const gapDraft = derived(() => !!gapFrom() || !!gapTo())
 const draft = derived(() => !!checked() || !!pests() || gapDraft())
+const teams = state<{ file: string, checked: number, contextOnly: number }[]>([])
 const walk = state<GroundWalk | null>(null)
 const choice = state<CountUnit>('plants')
 const unit = derived(() => walk()?.countUnit ?? choice())
@@ -88,6 +89,7 @@ function clear() {
   checked.set('')
   choice.set('plants')
   pests.set('')
+  teams.set([])
   walk.set(null)
   index.set(0)
   query.set('')
@@ -157,13 +159,20 @@ async function loadFiles(event: Event) {
   busy.set(true)
   message.set('')
   try {
-    const result = await openGroundWalk(files)
+    const { walk: result, teams: sources } = files.length > 2
+      ? await openTeamGroundWalk(files)
+      : { walk: await openGroundWalk(files), teams: [] }
     if (token === generation) {
-      plot.set(fieldPlot(result.sites))
+      if (!sources.length) plot.set(fieldPlot(result.sites))
+      teams.set(sources)
       show(result)
     }
   }
-  catch { if (token === generation) message.set('Choose locations.geojson and one matching checks CSV from the same pest or fence survey.') }
+  catch (error) {
+    if (token === generation) message.set(error instanceof GroundOverlap ? error.message : files.length > 2
+      ? 'Could not combine walks. Check team filenames, survey, count units and complete rosters. Each team needs at least one observation.'
+      : 'Choose locations.geojson and one matching checks CSV from the same pest or fence survey.')
+  }
   finally { if (token === generation) busy.set(false) }
 }
 onDestroy(() => { generation++; release() })
@@ -174,10 +183,27 @@ onDestroy(() => { generation++; release() })
     <h1 id="ground-title" class="mt-3 font-semibold text-3xl">Check crops or fences</h1>
     <p class="mt-3 text-neutral-300">Choose locations.geojson and checks.csv from the blind folder. To resume, use your last saved CSV with the original map. Files stay in this tab.</p>
     <div :if="!walk()" class="mt-6">
+      <details class="mb-4 text-neutral-300 text-sm">
+        <summary class="py-2 font-semibold cursor-pointer">Combine walks from several phones</summary>
+        <p>Use different sites for each team. Keep the full roster on each phone. Name copies checks-a.csv, checks-b.csv and so on.</p>
+        <p class="mt-2">Select locations.geojson and 2 to 32 team copies together. Use the same survey and counting unit. Leave unvisited sites unchecked.</p>
+      </details>
       <label for="ground-files" class="block mb-2 text-sm">Map and checks</label>
       <input id="ground-files" type="file" multiple accept=".csv,.geojson" @change="loadFiles($event)" :disabled="busy()" class="w-full text-sm">
     </div>
-    <div :if="walk() && site()" class="mt-6">
+    <div :if="walk() && teams().length" data-ground-teams class="mt-6 break-words">
+      <p class="font-mono text-emerald-200 text-sm">{{ site()?.source }} / {{ site()?.task }}</p>
+      <h2 class="mt-2 font-semibold text-xl">Combined walks · {{ completed() }} of {{ walk()?.sites.length }} checked</h2>
+      <p :if="progress()" class="mt-2">{{ progress()?.pendingM }} m unchecked · {{ progress()?.answeredM }} m with a response</p>
+      <p :if="walk()?.countUnit" class="mt-2">Count unit · {{ walk()?.countUnit }}</p>
+      <ul class="mt-3 divide-neutral-800 divide-y">
+        <li :for="team in teams()" class="py-2">{{ team.file }} · {{ team.checked }} checked
+          <span :if="team.contextOnly"> · {{ team.contextOnly }} with only weeds or damage recorded</span>
+        </li>
+      </ul>
+      <p class="mt-2 text-neutral-300 text-sm">Check each total against the original walk. Make corrections separately and combine again.</p>
+    </div>
+    <div :if="walk() && site() && !teams().length" class="mt-6">
       <p data-ground-task class="font-mono text-emerald-200 text-sm">{{ site()?.source }} / {{ site()?.task }}</p>
       <p data-ground-progress class="mt-2 font-semibold text-lg">{{ completed() }} of {{ walk()?.sites.length }} checked</p>
       <div :if="progress()" class="mt-2 text-sm">

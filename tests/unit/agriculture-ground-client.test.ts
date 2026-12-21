@@ -6,7 +6,7 @@ import { writeFenceReview } from '../../resources/functions/drone/agriculture/fe
 import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
 import { blindDraw } from '../../resources/functions/drone/agriculture/blind-draw'
-import { fenceProgress, groundDownload, openGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
+import { fenceProgress, GroundOverlap, groundDownload, openGroundWalk, openTeamGroundWalk, releaseGroundDownload, serializeGround } from '../../resources/functions/drone/agriculture/ground-client'
 import { compareScouting, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture/field-plot'
 
@@ -446,4 +446,49 @@ test('blind draw keeps fixed membership across reordered maps, saved answers and
     expect(blindDraw(sites, '1', invalid)).toBeNull()
   }
   expect(blindDraw(sites, '1', '97')).toBeNull()
+})
+
+function teamFiles(map: string, a: string, b: string) {
+  return [new File([b], 'checks-b.csv'), new File([map], 'locations.geojson'), new File([a], 'checks-a.csv')]
+}
+
+test('team scouting distinguishes context from pest checks and never splices one site across observers', async () => {
+  const { map, sheet, survey } = await fixture(true)
+  const a = await openGroundWalk(files(map, sheet)), b = await openGroundWalk(files(map, sheet))
+  a.sites[0]!.weeds = 'present'
+  b.sites[1]!.finding = 'absent'
+  b.sites[1]!.count = { unit: 'plants', checked: 12, pests: 0 }
+  b.countUnit = 'plants'
+  const input = teamFiles(map, serializeGround(a), serializeGround(b))
+  const combined = await openTeamGroundWalk(input)
+  expect(await openTeamGroundWalk(input.reverse())).toEqual(combined)
+  expect(combined.teams).toEqual([
+    { file: 'checks-a.csv', checked: 0, contextOnly: 1 },
+    { file: 'checks-b.csv', checked: 1, contextOnly: 0 },
+  ])
+  const csv = serializeGround(combined.walk)
+  expect(csv).toContain('cell-0,unchecked,present,unchecked,,\n')
+  expect(csv).toContain('cell-1,absent,unchecked,unchecked,12,0\n')
+  expect(compareScouting(survey, csv).unchecked).toBe(95)
+  a.countUnit = 'tillers'
+  await expect(openTeamGroundWalk(teamFiles(map, serializeGround(a), serializeGround(b)))).rejects.toThrow()
+  a.countUnit = null
+  b.sites[0]!.finding = 'present'
+  await expect(openTeamGroundWalk(teamFiles(map, serializeGround(a), serializeGround(b)))).rejects.toThrow(GroundOverlap)
+})
+
+test('combine whole spans, keep gap lengths, reject double visits and mismatched returns', async () => {
+  const { map, sheet } = await fixture(false)
+  const a = await openGroundWalk(files(map, sheet)), b = await openGroundWalk(files(map, sheet))
+  a.sites[0]!.finding = 'present'
+  a.sites[0]!.gaps = [{ fromMm: 40, toMm: 65 }]
+  b.sites[1]!.finding = 'absent'
+  const first = serializeGround(a), second = serializeGround(b)
+  const { walk } = await openTeamGroundWalk(teamFiles(map, first, second))
+  expect(fenceProgress(walk)).toEqual({ totalM: 32, answeredM: 16, pendingM: 16 })
+  expect(walk.sites[0]!.gaps).toEqual(a.sites[0]!.gaps)
+  expect(walk.sites[1]!.finding).toBe('absent')
+  await expect(openTeamGroundWalk(teamFiles(map, first, first))).rejects.toThrow(GroundOverlap)
+  for (const bad of [sheet, second.replace(b.surveySha256, '0'.repeat(64)), second.replace('span-02,absent\n', '')])
+    await expect(openTeamGroundWalk(teamFiles(map, first, bad))).rejects.toThrow()
 })
