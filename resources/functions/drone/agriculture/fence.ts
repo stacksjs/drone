@@ -23,18 +23,22 @@ export interface FenceSegment {
 }
 
 export function fenceRoute(text: string) {
-  const r = record(parse(text), 'profile source routeId revision crs maxReferenceAgeMs maxCurrentAgeMs minContrastDn minLossDn minSpanMm segments')
+  const input = parse(text)
+  const review = input && typeof input === 'object' && Object.hasOwn(input, 'reviewGapMm')
+  const fields = 'profile source routeId revision crs maxReferenceAgeMs maxCurrentAgeMs minContrastDn minLossDn minSpanMm segments'
+  const r = record(input, review ? fields + ' reviewGapMm' : fields)
   if (r.profile !== 'rail-contrast-v1' || (r.source !== 'field' && r.source !== 'benchmark' && r.source !== 'synthetic')
     || typeof r.crs !== 'string' || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(r.crs)
     || !Array.isArray(r.segments) || !r.segments.length || r.segments.length > 256) invalid()
   const segments = new Map<string, FenceSegment>()
   const minSpanMm = int(r.minSpanMm, 1, 1000000)
+  const reviewGapMm = review ? int(r.reviewGapMm, 1, 1000000) : undefined
   let last: ReturnType<typeof point> | undefined
   for (const item of r.segments) {
     const s = record(item, 'segment from to width')
     const segment = id(s.segment), from = point(s.from), to = point(s.to), width = int(s.width, 8, 1024)
     const lengthMm = Math.round(Math.hypot(to.eastMm - from.eastMm, to.northMm - from.northMm))
-    if (segments.has(segment) || lengthMm < Math.max(minSpanMm, width) || lengthMm > 1000000
+    if (segments.has(segment) || lengthMm < Math.max(minSpanMm, width, reviewGapMm ?? 0) || lengthMm > 1000000
       || (last && (last.eastMm !== from.eastMm || last.northMm !== from.northMm))) invalid()
     // Collinear retracing would count the same fence length twice.
     for (const edge of segments.values()) {
@@ -53,6 +57,7 @@ export function fenceRoute(text: string) {
     profile: r.profile, source: r.source, routeId: id(r.routeId), revision: id(r.revision), crs: r.crs, routeSha256: fenceDigest(text),
     maxReferenceAgeMs: int(r.maxReferenceAgeMs, 1, 31536000000), maxCurrentAgeMs: int(r.maxCurrentAgeMs, 1, 31536000000),
     minContrastDn: int(r.minContrastDn, 1, 253), minLossDn: int(r.minLossDn, 1, 253), minSpanMm, segments,
+    ...(reviewGapMm !== undefined && { reviewGapMm }),
   }
 }
 type Route = ReturnType<typeof fenceRoute>

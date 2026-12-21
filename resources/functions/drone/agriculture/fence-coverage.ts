@@ -1,6 +1,7 @@
 import { splitGaps } from './fence-gaps'
 import { minimumLossColumns } from './fence-sampling'
 import type { GroundWalk } from './ground-client'
+import { int } from './patrol-input'
 import { invalid, label } from './scouting-input'
 
 const states = ['stable', 'loss', 'short-loss', 'masked', 'missing-current', 'missing-reference', 'invalid-time',
@@ -19,6 +20,11 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     || !Array.isArray(report.segments) || report.segments.length !== walk.sites.length || report.segments.length > 256) invalid()
   const { minSpanMm } = report
   if (!Number.isSafeInteger(minSpanMm) || minSpanMm < 1) invalid()
+  const reviewGapMm = report.reviewGapMm === undefined ? undefined : int(report.reviewGapMm, 1, 1000000)
+  const grower = reviewGapMm === undefined ? undefined : {
+    minimumMm: reviewGapMm, ...gapCounts(), belowMinimum: 0, unmeasuredPresent: 0,
+    followUp: [] as string[],
+  }
   const sites = new Map(walk.sites.map(site => [site.sample, site]))
   const sections = new Map<string, {
     measurements: ReturnType<typeof splitGaps>, pitchMm: number, minSpanMm: number, requiredColumns: number,
@@ -34,6 +40,7 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     const { segment, width, spans } = section
     const site = sites.get(segment) ?? invalid()
     const length = site.lengthMm ?? invalid()
+    if (grower && grower.minimumMm > length) invalid()
     if (sections.has(segment) || length !== section.lengthMm || length > 1000000 || length < minSpanMm
       || !Number.isSafeInteger(width) || width < 8 || width > 1024 || width > length
       || !Array.isArray(spans) || spans.length > width) invalid()
@@ -70,16 +77,26 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     flagged += loss
     unknown += gap
     const measurements = splitGaps(site.gaps, spans)
+    let revisit = false
+    if (grower && site.finding === 'present' && !measurements.length) {
+      grower.unmeasuredPresent++
+      revisit = true
+    }
     for (const gap of measurements) {
       const lengthMm = gap.toMm - gap.fromMm
       // Count each ground interval once. A flag elsewhere on this span
       // cannot cover it, and even a partial blind spot prevents scoring.
       const group = lengthMm < minSpanMm ? shorter : atLeastMinimum
-      if (gap.unknownMm) group.unknown++
-      else if (!gap.stableMm) group.fullyFlagged++
-      else if (gap.lossMm) group.partlyFlagged++
-      else {
-        group.stable++
+      const category = gap.unknownMm ? 'unknown' : !gap.stableMm ? 'fullyFlagged' : gap.lossMm ? 'partlyFlagged' : 'stable'
+      group[category]++
+      if (grower) {
+        if (lengthMm < grower.minimumMm) grower.belowMinimum++
+        else {
+          grower[category]++
+          if (category !== 'fullyFlagged') revisit = true
+        }
+      }
+      if (category === 'stable') {
         if (!longestStable || lengthMm > longestStable.lengthMm)
           longestStable = { sample: segment, fromMm: gap.fromMm, toMm: gap.toMm, lengthMm }
       }
@@ -89,6 +106,7 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
       measured.stableMm += gap.stableMm
       measured.unknownMm += gap.unknownMm
     }
+    if (revisit) grower?.followUp.push(segment)
     sections.set(segment, {
       measurements,
       pitchMm: Number((length / width).toFixed(2)), minSpanMm, requiredColumns,
@@ -102,6 +120,6 @@ export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<
     stableM: (pendingLength - pendingLoss - pendingGap) / 1000,
     largestGap,
   }
-  const gapReview = { minSpanMm, shorter, atLeastMinimum, longestStable }
+  const gapReview = { minSpanMm, shorter, atLeastMinimum, longestStable, ...(grower && { grower }) }
   return { sections, pending, measured, gapReview, totalM: total / 1000, flaggedM: flagged / 1000, unknownM: unknown / 1000, stableM: (total - flagged - unknown) / 1000 }
 }

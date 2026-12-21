@@ -1841,7 +1841,8 @@ The command checks the manifest, original map, survey and intervals. It
 does not authenticate the person, their measurements or capture geometry.
 Exit 1 indicates invalid evidence. Exit 2 retains the comparison when
 either prediction group lacks a checked span, any spans are unchecked or
-any imagery is unknown. Exit 0 describes comparison coverage only.
+any imagery is unknown. It also applies when the optional grower review
+below lists spans for follow-up. Exit 0 describes comparison coverage only.
 
 Read `wholeSpans` separately from `measured` and `gaps`. The synthetic
 worksheet marks span-01 present. Its 40 to 65 mm gap falls entirely in
@@ -1860,6 +1861,23 @@ length in millimetres with the survey's configured minimum loss run.
 Equality goes into `atLeastMinimum`. The `shorter` group includes all
 smaller gaps, including breaks that fit between samples. The camera
 setting does not define which defects matter to a grower.
+
+Before capture, agree with the grower which gap lengths to review.
+Optionally include `reviewGapMm` in the route as a positive integer in
+millimetres up to the shortest span length. Generate the campaign with
+that route digest. Changing the value requires a new survey. Leave it
+out if no size was agreed. It has no effect on camera sampling, loss
+flags or the blind walk instructions. Measure smaller gaps too.
+
+In Scout review, **Walked gaps** counts gaps at or above the agreed
+size using the table below. Use **Review** to locate spans for another
+walk. In the measured comparison, `gapReview.grower.followUp` lists
+each affected span once if any qualifying gap is partly flagged, stable
+or unknown, or a present finding lacks measurements. `belowMinimum`
+counts smaller measured gaps and `unmeasuredPresent` counts spans.
+For example, a 100 mm review size includes the 5000 to 5100 mm gap
+even with a 1000 mm camera setting. This example is synthetic. An
+empty follow-up list cannot certify a fence.
 
 | Count | Imagery along the measured gap |
 | --- | --- |

@@ -14,7 +14,8 @@ export default defineCommand({
         const report = await reviewFenceWalk(survey, checks, options.fenceManifestSha256)
         await printAsync(JSON.stringify(report))
         const spans = report.wholeSpans
-        process.exitCode = spans.bothGroupsChecked && !spans.unchecked && !spans.unknownCoverage && !report.unknownImageM ? 0 : 2
+        process.exitCode = spans.bothGroupsChecked && !spans.unchecked && !spans.unknownCoverage
+          && !report.unknownImageM && !report.gapReview.grower?.followUp.length ? 0 : 2
         return
       }
       const limits = { maxBytes: scoutingByteLimit, preserveBom: true }

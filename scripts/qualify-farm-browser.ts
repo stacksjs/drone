@@ -1581,6 +1581,43 @@ try {
     await press('Clear scout review')
     assert.equal(await visibleText('[data-rail-result]'), null)
     assert.equal(await visibleText('[data-gap-miss]'), null)
+    assert.equal(await visibleText('[data-grower-gaps]'), null)
+    // Both spans have complete imagery. Only the agreed gap size changes the review outcome.
+    const agreed = join(groundRoot, 'agreed')
+    const inputFence = (name: string) => JSON.parse(readFileSync('examples/fence/' + name + '.json', 'utf8'))
+    const plan = inputFence('route')
+    plan.reviewGapMm = 100
+    plan.segments = plan.segments.slice(0, 2)
+    const routeFile = join(groundRoot, 'agreed.json')
+    writeFileSync(routeFile, JSON.stringify(plan))
+    const visits = ['prior', 'today'].map((name) => {
+      const visit = inputFence(name)
+      visit.routeSha256 = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+      visit.views = visit.views.slice(0, 2)
+      const path = join(groundRoot, name + '.json')
+      writeFileSync(path, JSON.stringify(visit))
+      return path
+    })
+    const agreedReceipt = issue(['farming:fence', routeFile, ...visits, '1796631300000', agreed], 0)
+    const returnFile = join(agreed, 'ground-checks.csv')
+    const assessGap = (end: number, code: number) => {
+      writeFileSync(returnFile, ['fence-gaps-v1,' + agreedReceipt.surveySha256, 'sample,reference,gapsMm',
+        'span-01,present,3000-5000', 'span-02,present,0-' + end, ''].join('\n'))
+      return issue(['farming:compare', join(agreed, 'survey.csv'), returnFile, '--fence-manifest-sha256', agreedReceipt.manifestSha256], code)
+    }
+    assert.equal(assessGap(99, 0).gapReview.grower.belowMinimum, 1)
+    assert.deepEqual(assessGap(100, 2).gapReview.grower.followUp, ['span-02'])
+    copyFileSync(join(agreed, 'blind/locations.geojson'), join(agreed, 'locations.geojson'))
+    await setField('#scout-digest', agreedReceipt.manifestSha256)
+    await compareFiles(agreed, 'report.json')
+    await waitForText('[data-grower-gaps]', 'Walked gaps of 100 mm or longer')
+    await waitForText('[data-grower-gaps]', 'Fully flagged 1 · Partly flagged 0 · Stable throughout 1 · Unknown 0')
+    await press('Review span-02')
+    await waitForText('[data-rail-detail]', 'Walk 0 to 100 mm')
+    await checkPage()
+    await press('Clear scout review')
+    assert.equal(await visibleText('[data-grower-gaps]'), null)
+    console.log('PASS agreed gap size on fully imaged fence, native exit status and offline map follow-up')
     console.log('PASS blind measured gap, resume, removal, native and offline review of a miss on a flagged span')
     console.log('PASS offline fence distances, masked rail and missing current image')
     assert.equal(await visibleText('[data-scout-detail]'), null)

@@ -7,6 +7,7 @@ const result = state<GroundReview | null>(null)
 const selected = state('')
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
+const grower = derived(() => result()?.coverage?.gapReview.grower)
 const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
 const gapGroups = derived(() => {
   const review = result()?.coverage?.gapReview
@@ -94,6 +95,13 @@ async function openFiles(event: Event) {
           <p data-fence-pending>On unchecked spans · Unknown imagery {{ result()?.coverage?.pending.unknownM }} m · Contrast loss {{ result()?.coverage?.pending.flaggedM }} m · Stable {{ result()?.coverage?.pending.stableM }} m</p>
           <button :if="result()?.coverage?.pending.largestGap" type="button" @click="selected.set(result()?.coverage?.pending.largestGap ?? '')" class="py-3 text-emerald-200 underline">Show unchecked span with the most unknown imagery</button>
         </div>
+      </div>
+      <div :if="grower()" data-grower-gaps class="mt-3 text-sm">
+        <h3 class="font-semibold">Walked gaps of {{ grower()?.minimumMm }} mm or longer</h3>
+        <p>Fully flagged {{ grower()?.fullyFlagged }} · Partly flagged {{ grower()?.partlyFlagged }} · Stable throughout {{ grower()?.stable }} · Unknown {{ grower()?.unknown }}</p>
+        <p>Smaller gaps {{ grower()?.belowMinimum }} · Spans with a reported problem but no measurements {{ grower()?.unmeasuredPresent }}</p>
+        <p :if="grower()?.followUp.length">Check these spans on foot. Some gaps lack full camera coverage or a measured length.</p>
+        <button :for="sample in grower()?.followUp ?? []" type="button" @click="selected.set(sample)" class="p-3 text-emerald-200 underline">Review {{ sample }}</button>
       </div>
       <div :if="result()?.coverage?.measured.gaps" data-rail-result class="mt-3 text-sm">
         <p class="font-semibold">Measured damage {{ result()?.coverage?.measured.measuredMm }} mm · {{ result()?.coverage?.measured.gaps }} recorded gaps</p>

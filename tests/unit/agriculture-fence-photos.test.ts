@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateFencePhotos } from '../../examples/fence/photos/generate'
-import { compareFence, fenceDigest } from '../../resources/functions/drone/agriculture/fence'
+import { compareFence, fenceDigest, fenceRoute } from '../../resources/functions/drone/agriculture/fence'
 import { writeFencePhotos } from '../../resources/functions/drone/agriculture/fence-export'
 import { reviewFenceWalk } from '../../resources/functions/drone/agriculture/fence-walk'
 import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
@@ -146,6 +146,34 @@ test('sample spacing and offset bound what a clear fence prediction can mean', a
       expect(report.segments[2].unknownMm).toBe(1000)
       expect(read(join(output, 'blind/locations.geojson'))).not.toMatch(/minSpanMm|pitchMm|prediction|short-loss/)
     }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the agreed walk minimum is bound before capture and keeps unmeasured findings open', async () => {
+  const { root, path, output } = setup()
+  try {
+    const agreed = (reviewGapMm: unknown) => JSON.stringify({ ...JSON.parse(route), reviewGapMm })
+    for (const value of [null, 0, -1, 1.2, '100', 8001])
+      expect(() => fenceRoute(agreed(value))).toThrow()
+    const plan = agreed(100)
+    const photos = fresh()
+    photos.routeSha256 = fenceDigest(plan)
+    writeFileSync(path, JSON.stringify(photos))
+    await expect(writeFencePhotos(join(root, 'changed'), agreed(101), path, time)).rejects.toThrow()
+    const result = await writeFencePhotos(output, plan, path, time)
+    for (const name of ['checks.csv', 'locations.geojson'])
+      expect(read(join(output, 'blind', name))).not.toMatch(/reviewGapMm|followUp|fullyFlagged/)
+    const checks = join(root, 'ground-checks.csv')
+    writeFileSync(checks, ['fence-gaps-v1,' + result.surveySha256, 'sample,reference,gapsMm',
+      'span-01,present,0-99|2950-3050|3500-3600|5000-5100', 'span-02,present,',
+      'span-03,present,1950-3050', 'span-04,present,0-8000', ''].join('\n'))
+    const walk = await reviewFenceWalk(join(output, 'survey.csv'), checks, result.manifestSha256)
+    expect(walk.gapReview.grower).toEqual({
+      minimumMm: 100, fullyFlagged: 1, partlyFlagged: 1, stable: 1, unknown: 2,
+      belowMinimum: 1, unmeasuredPresent: 1, followUp: ['span-01', 'span-02', 'span-03', 'span-04'],
+    })
+    expect(walk.gapReview.minSpanMm).toBe(1000)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
