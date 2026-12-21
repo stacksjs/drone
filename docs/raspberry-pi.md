@@ -112,7 +112,12 @@ The `farm-linux-arm64` CI job runs these commands on an Ubuntu ARM64 runner.
 The serial tests use a Linux pseudo-terminal to check incoming frames, zero
 outbound data, terminal restoration, heartbeat expiry after a duplicate
 heartbeat with further battery and position traffic, and detach after
-all three streams have started. A physical Pi OS boot,
+all three streams have started. Before sending test bytes, the peer reads
+the slave's terminal settings independently. Across seven sessions it
+checks both speeds at 57600, 115200, 230400, 460800 and 921600 baud,
+eight data bits, no parity, one stop bit, no software or hardware flow
+control, no echo and noncanonical input. A pseudo-terminal does not
+pace bytes at those rates or measure USB throughput. A physical Pi OS boot,
 the controller's actual USB device and a camera still need bench evidence.
 
 ## Owned runtime development

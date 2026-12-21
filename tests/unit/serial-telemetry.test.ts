@@ -200,8 +200,8 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
   async function send(...chunks: Uint8Array[]) {
     expect(await peerCommand(`send ${Buffer.concat(chunks).toString('hex')}`)).toBe('sent')
   }
-  async function withReceiver(run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>, summary = false) {
-    const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', '115200']
+  async function withReceiver(baud: number, run: (receiver: { sample: () => Promise<Record<string, unknown>>, stop: () => void, exit: () => Promise<{ code: unknown, signal: unknown, error: string }> }) => Promise<void>, summary = false) {
+    const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', String(baud)]
     if (summary) stdinArgs.push('--summary')
     const command = process.env.DRONE_SERIAL_TEST_CLI
     const child = spawn(command ?? './buddy', stdinArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -219,6 +219,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
         if (line.done) throw new Error(`Receiver stopped before opening the tty. ${stderr}`)
         ready = summary ? line.value === JSON.stringify({ kind: 'serial-open-v1', driver: 'px4' }) : line.value === `Receive-only px4 telemetry on ${path}`
       }
+      expect(await peerCommand('rate')).toBe(String(baud))
       await run({
         stop() { child.kill('SIGTERM') },
         exit,
@@ -239,7 +240,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
   const path = (await peerOutput.next()).value as string
   try {
     expect(path).toMatch(/^\/dev\/pts\/\d+$/)
-    await withReceiver(async ({ sample, stop, exit }) => {
+    await withReceiver(115200, async ({ sample, stop, exit }) => {
       await send(heartbeat(3, 1), heartbeat(12, 2, 2), battery(10, 3), position(20, 100, 4))
       expect(await sample()).toMatchObject({ batteryPercent: -1, receivedAtMs: null, positionHealthy: false })
       const matched = heartbeat(12, 5)
@@ -260,14 +261,14 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await exit()).toEqual({ code: 0, signal: null, error: '' })
     })
     expect(await peerCommand('restored')).toBe('restored')
-    await withReceiver(async ({ sample, exit }) => {
+    await withReceiver(57600, async ({ sample, exit }) => {
       await send(heartbeat(12, 1), battery(67, 2), position(20, 3, 3))
       expect(await sample()).toMatchObject({ batteryPercent: 67, positionHealthy: false })
       await send(heartbeat(12, 1))
       expect(await exit()).toMatchObject({ code: 1, signal: null, error: expect.stringContaining('Telemetry receiver unavailable') })
     })
     expect(await peerCommand('restored')).toBe('restored')
-    await withReceiver(async ({ stop, sample, exit }) => {
+    await withReceiver(230400, async ({ stop, sample, exit }) => {
       await send(genericPx4(), heartbeat(12, 1), battery(65, 2), position(100, 17, 3))
       await Bun.sleep(250)
       await send(heartbeat(12, 4), battery(64, 5), Buffer.from(sih.imu, 'hex'), Buffer.from(sih.position, 'hex'))
@@ -276,7 +277,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       stop()
       const report = await sample()
       expect(report).toMatchObject({
-        kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 115200,
+        kind: 'serial-receipt-v1', reason: 'stopped', settingsRestored: true, baud: 230400,
         input: { decodedFrames: 7, genericVehicleHeartbeats: 1 },
         positionTiming: { sourceAgeUpperBoundMs: null, maxCatchUpMs: expect.any(Number), maxLagGrowthMs: expect.any(Number), maxBatchSpanMs: 0 },
         jointFreshness: { windowMs: 1000, firstFreshMs: expect.any(Number), freshMs: expect.any(Number) },
@@ -286,7 +287,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await exit()).toEqual({ code: 0, signal: null, error: '' })
     }, true)
     expect(await peerCommand('restored')).toBe('restored')
-    await withReceiver(async ({ stop, sample, exit }) => {
+    await withReceiver(115200, async ({ stop, sample, exit }) => {
       await send(genericPx4(), battery(-1, 2))
       await Bun.sleep(250)
       expect(await peerCommand('quiet')).toBe('quiet')
@@ -297,7 +298,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       })
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
-    await withReceiver(async ({ stop, sample, exit }) => {
+    await withReceiver(115200, async ({ stop, sample, exit }) => {
       stop()
       const report = await sample()
       expect(report).toMatchObject({
@@ -306,7 +307,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       })
       expect(await exit()).toMatchObject({ code: 2, signal: null })
     }, true)
-    await withReceiver(async ({ sample, exit }) => {
+    await withReceiver(460800, async ({ sample, exit }) => {
       await send(heartbeat(12, 1), battery(-1, 2), position(10, 3, 3))
       await Bun.sleep(500)
       await send(heartbeat(12, 1), battery(-1, 4), position(20, 4, 5))
@@ -321,7 +322,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       expect(await exit()).toMatchObject({ code: 1, signal: null })
     }, true)
     expect(await peerCommand('restored')).toBe('restored')
-    await withReceiver(async ({ sample, exit }) => {
+    await withReceiver(921600, async ({ sample, exit }) => {
       await send(heartbeat(12, 1), battery(80, 2), position(100, 5, 3))
       await Bun.sleep(250)
       expect(await peerCommand('quiet')).toBe('quiet')

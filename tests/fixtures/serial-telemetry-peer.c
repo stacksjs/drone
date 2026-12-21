@@ -1,9 +1,26 @@
+#define _DEFAULT_SOURCE
 #include <poll.h>
 #include <pty.h>
 #include <stdio.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
+
+// Check the slave independently of the CLI's requested baud and summary.
+static unsigned receiver_rate(int slave) {
+    struct termios settings = {0};
+    if (tcgetattr(slave, &settings) || cfgetispeed(&settings) != cfgetospeed(&settings)) return 0;
+    if ((settings.c_cflag & CSIZE) != CS8 || (settings.c_cflag & (PARENB | CSTOPB | CRTSCTS))
+        || (settings.c_iflag & (IXON | IXOFF)) || (settings.c_lflag & (ECHO | ICANON))) return 0;
+    switch (cfgetispeed(&settings)) {
+        case B57600: return 57600;
+        case B115200: return 115200;
+        case B230400: return 230400;
+        case B460800: return 460800;
+        case B921600: return 921600;
+        default: return 0;
+    }
+}
 
 int main(void) {
     int master, slave;
@@ -13,7 +30,9 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     puts(path);
     while (fgets(command, sizeof(command), stdin)) {
-        if (!strcmp(command, "quiet\n")) {
+        if (!strcmp(command, "rate\n")) {
+            printf("%u\n", receiver_rate(slave));
+        } else if (!strcmp(command, "quiet\n")) {
             struct pollfd ready = { .fd = master, .events = POLLIN };
             puts(poll(&ready, 1, 50) == 0 ? "quiet" : "unexpected-bytes");
         } else if (!strcmp(command, "restored\n")) {
