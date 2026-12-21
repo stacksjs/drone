@@ -318,6 +318,11 @@ try {
   assert.equal(inspected.repeat.maintenance.sites[0].trend, 'lower')
   assert.equal(inspected.repeat.maintenance.pendingRepairs, 1)
   assert.equal(inspected.repairVerified, false)
+  const cattleArgs = ['farming:herd-boxes', example('herd/labels.csv'), example('herd/predictions.csv')]
+  const cattle = run(false, ...cattleArgs)
+  assert.deepEqual(run(true, ...cattleArgs), cattle)
+  assert.deepEqual(cattle.images[0].iou50.predictionByLabel, [1, 0])
+  assert.equal(cattle.total.suggestionsOnZeroLabelFrames, 1)
   for (const name of ['complete', 'occluded']) {
     const herdArgs = ['farming:herd', example('herd/block.json'), example('herd/' + name + '.json'), '1796631300000']
     const a = join(root, 'source-herd-' + name), b = join(root, 'compiled-herd-' + name)

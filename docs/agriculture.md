@@ -773,6 +773,52 @@ image were within one source pixel of their published centres. This
 checks manual editing and export against known positions. The script
 does not detect animals or measure independent observer agreement.
 
+### Score cattle boxes after independent review
+
+Keep the grower count blind. Freeze the photo list and labels separately from
+the suggestions. Use this offline command on the observer device after both
+returns are locked. The shipped example is synthetic.
+
+```sh
+./buddy farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv
+```
+
+In the north photo the first suggestion can match either label. Assigning it
+to the second label leaves the first available for the other suggestion.
+Both boxes meet exactly 50% overlap. In the south photo one suggestion has
+no corresponding label. Inspect the original before drawing conclusions.
+
+Use the two example CSVs as templates. Each is at most 8 MiB, with no quoted
+fields. Use lower-case SHA-256 hex and short farm and flight codes beginning
+with a lower-case letter, followed by lower-case letters, digits or hyphens
+(up to 64 characters total).
+
+- The header declares the role, source (synthetic, benchmark or field)
+  and number of frames (1 to 256). Predictions also declare the hashes of
+  model bytes, preprocessing specification and merge policy, then the score
+  threshold in millionths. Keep the originals for audit. The command hashes
+  both returns but cannot authenticate declarations or rerun the detector.
+- Each frame starts with complete, farm, flight, original photo hash,
+  width and height in pixels (2 to 16384), then box count (0 to 128).
+  Only declare complete after checking decoding and coverage of every tile.
+  Stop on interrupted or partial work. Never truncate or replace a missing
+  result with a zero. The two lists must contain the same unique photos
+  with identical metadata, in any order.
+- Follow each frame immediately with its declared boxes, one per row.
+  Use left, top, right and bottom edges in integer thousandths of a pixel,
+  measured from the upper left of the original frame. Round once at export.
+  Keep duplicates in the final predictions for scoring.
+- Centre matching includes the label boundary. The separate iou50 score
+  requires intersection area divided by union area of at least one half.
+  Each score maximizes the number of one-to-one matches within a photo.
+  Each predictionByLabel entry gives a zero-based suggestion index or null.
+  Tied assignments can depend on row order. They do not establish identity.
+- Count error is suggestions minus labels. A zero count error can hide
+  location mistakes. Check both match scores, missed and extra boxes,
+  suggestions on zero-label frames and mean absolute count error per farm.
+  Undefined precision or recall stays null. Never sum overlapping frames
+  to estimate unique animals or treat a blank return as proof of absence.
+
 ### Mark a registered reference photograph on a phone
 
 Use this workflow when a second observer can count from an independent
