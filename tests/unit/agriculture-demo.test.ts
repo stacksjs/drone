@@ -348,3 +348,14 @@ test('site forecasts include return labour on five attempts and retain only comp
   for (const bad of ['-1', '1441', '1.5', '1e2', '03', '', ' ']) expect(price(0, '0', bad, '0')).toBeNull()
   expect(price(0, '1440', '1440', '1440')!.plans[0]!.minutes).toBe(487 + 4320)
 })
+
+test('site comparison formats both valid bids and never awards a tie to the second layout', () => {
+  const { split, dense } = seed.capacity
+  const price = (second: typeof dense, delay: number) =>
+    priceSiteVisits(seed.sharedLedger, [split, second], delay, '40', '15', '45')!
+  const lower = price(dense, 3)
+  expect(lower.prices.map(row => row.dollars)).toEqual(['2295.10', '2291.10'])
+  expect(lower.comparison).toBe('30 sites cost less.')
+  expect(price(dense, 4).comparison).toBe('16 sites cost less.')
+  expect(price({ ...split, sites: dense.sites }, 0).comparison).toBe('Both layouts cost the same.')
+})

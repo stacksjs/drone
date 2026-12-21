@@ -313,9 +313,9 @@ useInterval(() => {
               <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <div :if="trip()" aria-live="polite">
-                <p id="standard-transfer">16 sites · {{ trip()?.plans[0].minutes }} min per visit · ${{ (trip()?.prices[0].seasonalCents / 100).toFixed(2) }} per season</p>
-                <p id="dense-transfer">30 sites · {{ trip()?.plans[1].minutes }} min per visit · ${{ (trip()?.prices[1].seasonalCents / 100).toFixed(2) }} per season</p>
-                <p class="font-semibold text-lime-200">{{ trip()?.prices[0].seasonalCents < trip()?.prices[1].seasonalCents ? 16 : 30 }} sites cost less. Both exceed the example service price.</p>
+                <p id="standard-transfer">16 sites · {{ trip()?.plans[0].minutes }} min per visit · ${{ trip()?.prices[0].dollars }} per season</p>
+                <p id="dense-transfer">30 sites · {{ trip()?.plans[1].minutes }} min per visit · ${{ trip()?.prices[1].dollars }} per season</p>
+                <p class="font-semibold text-lime-200">{{ trip()?.comparison }} Both exceed the example service price.</p>
                 <a id="save-sites" :href="trip()?.csv" :download="trip()?.filename" class="inline-block py-2 underline">Save both layouts and service forecast CSV</a>
               </div>
               <p :if="!trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>

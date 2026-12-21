@@ -22,7 +22,9 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
   }).join('\n') + '\n'
 }
 
-export function priceSiteVisits(shared: string, layouts: { sites: number, packs: number, minutes: number }[],
+type SiteLayout = { sites: number, packs: number, minutes: number }
+
+export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
   move: number, travel: string, setup: string, processing: string) {
   const inputs = [travel, setup, processing]
   if (!inputs.every(value => /^(0|[1-9][0-9]{0,3})$/.test(value) && Number(value) <= 1440)) return null
@@ -32,11 +34,19 @@ export function priceSiteVisits(shared: string, layouts: { sites: number, packs:
   }))
   const ledger = siteLedger(shared, plans)
   const report = calculateFarmCosts(ledger)
-  const prices = plans.map(plan => report.results.find(row => row.name === plan.name)!)
-  if (report.status !== 'complete' || prices.some((row, i) => row.attempts !== 5 || row.crewMinutes !== 5 * plans[i]!.minutes))
-    throw new Error('Expected five complete X500 visits per layout')
+  function price(index: 0 | 1) {
+    const plan = plans[index]
+    const row = report.results.find(item => item.name === plan?.name)
+    if (!plan || !row || report.status !== 'complete' || row.attempts !== 5 || row.crewMinutes !== 5 * plan.minutes)
+      throw new Error('Expected five complete X500 visits per layout')
+    return { ...row, dollars: (row.seasonalCents / 100).toFixed(2) }
+  }
+  const standard = price(0), dense = price(1)
+  const difference = standard.seasonalCents - dense.seasonalCents
+  const comparison = difference === 0 ? 'Both layouts cost the same.'
+    : (difference < 0 ? layouts[0] : layouts[1]).sites + ' sites cost less.'
   return {
-    prices, ledger, plans,
+    prices: [standard, dense] as const, comparison, ledger, plans,
     filename: ['forecast-x500', move, ...inputs].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
