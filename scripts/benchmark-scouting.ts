@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { greenSample } from '../resources/functions/drone/agriculture/green'
 import { analyzePests, pestHash, pestRoute } from '../resources/functions/drone/agriculture/pests'
-import { checkSampleSupport, colourSupport, fineOffsets, missingColour, weightedGreen } from '../resources/functions/drone/mapping/registered-rgb'
+import { checkSampleSupport, colourSupport, fineOffsets, staggerOffsets, missingColour, weightedGreen } from '../resources/functions/drone/mapping/registered-rgb'
 import { weedsGalore } from './weedsgalore'
 
 const [, , path, split] = process.argv
@@ -62,6 +62,7 @@ function samples(plan: Plan, sums: Int32Array[], phase: number) {
   }
   const width = 8 * plan.samplesPerSide, size = width * width
   const pixels = Buffer.alloc(size * 4), positions = new Uint32Array(size)
+  const shifted = new Int16Array(size), phases = staggerOffsets(plan.samplesPerSide, 1)
   const fine = new Int16Array(size), quarters = new Int16Array(size), weighted = new Float64Array(size)
   const coord = (k: number, offset: number) => (60 - offset + (k + 0.5) * 60 / plan.samplesPerSide) / 10
   for (let y = 0; y < width; y++) for (let x = 0; x < width; x++) {
@@ -79,6 +80,15 @@ function samples(plan: Plan, sums: Int32Array[], phase: number) {
       }
       fine[i]! += 2 * g - r - b
     }
+    stagger: for (const dx of phases[y % phases.length]!) for (const dy of phases[x % phases.length]!) {
+      const j = 3 * (Math.floor(coord(y - dy, oy)) * 59 + Math.floor(coord(x + dx, ox)))
+      const r = raster[j]!, g = raster[j + 1]!, b = raster[j + 2]!
+      if (greenSample(r, g, b, plan.excessGreenDn) < 0) {
+        shifted[i] = missingColour
+        break stagger
+      }
+      shifted[i]! += 2 * g - r - b
+    }
     quadrant: for (const dx of [-0.25, 0.25]) for (const dy of [0.25, -0.25]) {
       const u = coord(x + dx, ox), v = coord(y + dy, oy)
       const j = 3 * (Math.floor(v) * 59 + Math.floor(u))
@@ -93,7 +103,7 @@ function samples(plan: Plan, sums: Int32Array[], phase: number) {
     }
   }
   assert.deepEqual(checkSampleSupport(plan, new Uint8Array(size).fill(1), positions, pixels), [])
-  return { pixels, quarters, weighted, fine }
+  return { pixels, quarters, weighted, fine, shifted }
 }
 
 function visit(plan: Plan, sequence: number, phase: number, pixels: Buffer) {
@@ -134,13 +144,13 @@ for (const frame of frames) {
       const observations = target < 0 ? baseline : phases(change.rgb)
       const row = grid[kind]
       for (const [p, first] of baseline.entries()) {
-        const base = colourSupport(plan, first.pixels, first.quarters, first.weighted, first.fine)
+        const base = colourSupport(plan, first.pixels, first.quarters, first.weighted, first.fine, first.shifted)
         const before = visit(plan, 0, p, first.pixels)
         for (const [dx, dy] of [[5, 0], [0, 5], [5, 5]] as const) {
           const q = (p % 10 + dx) % 10 + 10 * ((Math.floor(p / 10) + dy) % 10)
           const next = observations[q]!
           // The gate masks unavailable pixels in place. Never reuse a masked visit.
-          const support = colourSupport(plan, Buffer.from(next.pixels), next.quarters, next.weighted, next.fine, base)
+          const support = colourSupport(plan, Buffer.from(next.pixels), next.quarters, next.weighted, next.fine, next.shifted, base)
           const visits = [before, visit(plan, 1, q, support.pixels)]
           const { report } = analyzePests(route, JSON.stringify({ routeSha256: plan.routeSha256, visits }), 2000)
           assert(!report.treatmentAuthorized && !report.pestVerified)

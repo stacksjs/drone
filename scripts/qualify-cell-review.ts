@@ -32,11 +32,14 @@ async function review() {
   const overlap = await register('examples/pests/route.json', 'examples/registration/campaign.json', 'overlap')
   const { plan, input } = await rowPhaseInputs(root)
   const rows = await register(plan, input, 'rows')
-  const { cdp, close } = await launch({ shared: false, viewport: { width: 880, height: 790 } })
+  const small = await rowPhaseInputs(root, 50)
+  const staggered = await register(small.plan, small.input, 'small')
+  const { cdp, close } = await launch({ shared: false, viewport: { width: 880, height: 816 } })
   try {
     await cdp.send('Network.enable')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     for (const [source, name, cell, label] of [
+      [staggered, 'staggered', 'cell-19', 'Loss lacks color support'],
       [rows, 'row-shift', 'cell-19', 'Loss lacks color support'],
       [speck, 'speckled', 'cell-18', 'Light may explain loss'],
       [bands, 'variable', 'cell-18', 'Uneven light fits'],
@@ -54,19 +57,23 @@ async function review() {
       assert.equal(report.treatmentAuthorized, false)
       const rows = (await readFile(join(path, 'samples.csv'), 'utf8')).trim().split('\n').slice(1)
       const links = rows.map(row => 'images/' + row.split(',')[6] + '.png')
-      assert.equal(links.length, name === 'row-shift' ? 200 : 18)
+      assert.equal(links.length, name === 'row-shift' || name === 'staggered' ? 200 : 18)
       const page = pathToFileURL(join(path, 'cell.svg')).href
       for (const mobile of [false, true]) {
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 375 : 880, height: mobile ? 844 : 790, mobile, deviceScaleFactor: 1 })
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 375 : 880, height: mobile ? 844 : 816, mobile, deviceScaleFactor: 1 })
         assert(await navigate(cdp, page))
         assert.equal(await cdp.evaluate('document.querySelector("g:nth-of-type(2) text").textContent'), 'Latest · ' + label)
         if (name === 'speckled') assert(await cdp.evaluate('document.documentElement.textContent.includes("Light fits 8 losses. Net loss left · 1. Required · 4.")'))
-        if (name === 'row-shift') {
+        if (name === 'staggered') {
           const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:last-child"), el => el.textContent)')
+          assert.deepEqual(labels, ['Staggered excess green · 37.40', 'Staggered excess green · 37.40'])
+        }
+        if (name === 'row-shift') {
+          const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:nth-last-child(2)"), el => el.textContent)')
           assert.deepEqual(labels, ['Fine grid excess green · 34.00', 'Fine grid excess green · 34.00'])
         }
         if (name === 'shifted') {
-          const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:nth-last-child(2)"), el => el.textContent)')
+          const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:nth-last-child(3)"), el => el.textContent)')
           assert.deepEqual(labels, ['Weighted excess green · 2.16', 'Weighted excess green · 1.67'])
         }
         assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'), links)
@@ -81,6 +88,6 @@ async function review() {
 
 try {
   await review()
-  console.log('Eleven offline cell reviews and source photo links passed at desktop and mobile widths.')
+  console.log('Twelve offline cell reviews and source photo links passed at desktop and mobile widths.')
 }
 finally { await rm(root, { recursive: true, force: true }) }

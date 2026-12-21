@@ -13,7 +13,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
   const frames = []
   const visits = []
   for (const [index, visit] of inspections.entries()) {
-    const { visitId, green, withheld, partialGain, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, points } = visit
+    const { visitId, green, withheld, partialGain, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, points } = visit
     const role = index === 0 ? 'Baseline' : 'Latest'
     const tiles = []
     const linked = new Set<string>()
@@ -36,9 +36,10 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       else tiles.push(tile)
     }
     frames.push(...visit.frames)
-    visits.push({ visitId, green, withheld, ...(partialGain && { partialGain }), commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, missing, repeated, clipped, photos: linked.size })
+    visits.push({ visitId, green, withheld, ...(partialGain && { partialGain }), commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, missing, repeated, clipped, photos: linked.size })
     const label = commonGainPossible ? 'Brightness change fits' : varyingGainOnly ? 'Uneven light fits' : partialGain ? 'Light may explain loss' : withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
     const mean = surroundingMeanDn === null ? 'unavailable' : surroundingMeanDn.toFixed(2)
+    const staggered = staggeredMeanDn === null ? 'unavailable' : staggeredMeanDn.toFixed(2)
     const fine = fineMeanDn === null ? 'unavailable' : fineMeanDn.toFixed(2)
     const weighted = weightedMeanDn === null ? 'unavailable' : weightedMeanDn.toFixed(2)
     panels.push(`<g transform="translate(${32 + 426 * index} 0)">
@@ -48,21 +49,22 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
 <text y="600" font-size="18">Nearby excess green · ${mean}</text>
 <text y="626" font-size="18">Weighted excess green · ${weighted}</text>
 <text y="652" font-size="18">Fine grid excess green · ${fine}</text>
+<text y="678" font-size="18">Staggered excess green · ${staggered}</text>
 </g>`)
   }
   const available = visits.every(v => v.green !== null)
   const partial = visits[1]?.partialGain
   const note = partial ? `Light fits ${partial.ambiguousLosses} losses. Net loss left · ${partial.remainingNetLoss}. Required · ${partial.requiredLoss}.`
-    : 'Changing light can mimic loss. Check all three green measures.'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 790" font-family="system-ui,sans-serif" fill="#18342c">
+    : 'Changing light can mimic loss. Check all four green measures.'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 816" font-family="system-ui,sans-serif" fill="#18342c">
 <title>Scouting sample ${sample}</title>
-<rect width="880" height="790" fill="#f7f7ef"/>
+<rect width="880" height="816" fill="#f7f7ef"/>
 <text x="32" y="46" font-size="20" font-weight="bold">${receipt.source.toUpperCase()} · PRIVATE PHOTO REVIEW · NORTH UP</text>
 <text x="32" y="90" font-size="33" font-weight="bold">${sample} · ${available ? 'Review both visits' : 'Check on the ground'}</text>
 ${panels.join('\n')}
-<text x="32" y="682" font-size="19">${note}</text>
-<text x="32" y="716" font-size="19">Select a color for its photo. Gold marks repeats or clipping. Green can include weeds.</text>
-<text x="32" y="755" font-size="18">Observed samples only. No pest diagnosis, treatment or field accuracy verified.</text>
+<text x="32" y="708" font-size="19">${note}</text>
+<text x="32" y="742" font-size="19">Select a color for its photo. Gold marks repeats or clipping. Green can include weeds.</text>
+<text x="32" y="781" font-size="18">Observed samples only. No pest diagnosis, treatment or field accuracy verified.</text>
 </svg>\n`
   const samples = csv.join('\n') + '\n'
   const report = {
