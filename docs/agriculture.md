@@ -819,6 +819,61 @@ with a lower-case letter, followed by lower-case letters, digits or hyphens
   Undefined precision or recall stays null. Never sum overlapping frames
   to estimate unique animals or treat a blank return as proof of absence.
 
+### Reproduce a tiled cattle detection failure
+
+Keep this research check separate from the blind count. These three
+previously reviewed photographs cannot serve as an unseen acceptance set.
+The general detector missed nine of thirteen annotations, including the
+only animal in one image. **Do not use it to clear a pasture.**
+
+Use the Derval flight DJI_202308091442_012 from Louise Helary and Adrien
+Lebreton, Institut de l'Elevage, [Drone images and their annotations of
+grazing cows](https://zenodo.org/records/11048412), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Keep the originals private. They may contain location metadata.
+Place the following original JPEGs in one directory. Keep their Pascal
+VOC XML labels away from inference.
+
+| Filename | Published boxes | Final suggestions | Centre matches | IoU ≥ 0.50 matches |
+| --- | ---: | ---: | ---: | ---: |
+| DJI_20230809145607_0007_V.JPG | 1 | 0 | 0 | 0 |
+| DJI_20230809145619_0021_V.JPG | 12 | 4 | 4 | 0 |
+| DJI_20230809145641_0047_V.JPG | 0 | 0 | 0 | 0 |
+
+The [benchmark](../scripts/benchmark-herd-tiles.ts) accepts only the
+pinned inputs. Its separate assets directory needs `yolox_s.onnx` from
+[YOLOX 0.1.1rc0](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0)
+and three files from [onnxruntime-web 1.31.1](https://www.npmjs.com/package/onnxruntime-web/v/1.31.1)
+under `dist`. Copy `ort.wasm.min.mjs`, `ort-wasm-simd-threaded.mjs` and
+`ort-wasm-simd-threaded.wasm` without renaming. No assets are shipped.
+The [YOLOX code licence](https://github.com/Megvii-BaseDetection/YOLOX/blob/main/LICENSE)
+alone cannot establish rights for commercial weights or pretraining data.
+
+```sh
+bun scripts/benchmark-herd-tiles.ts "$assets" "$photos" > replay.json &&
+  jq -ej '.predictionsCsv | strings' replay.json > predictions.csv
+```
+
+The local Stacks browser test checks original JPEG bytes and decoded RGBA
+bytes. Browser decoding differences can reject a replay. Each 4000 × 3000
+photo uses 48 overlapping 640 × 640 crops in row order. Preprocessing
+uses unscaled planar BGR. The top class must be cow (COCO index 19) at
+objectness times class probability ≥ 0.10. Suppression uses descending
+score, then tile and detector order for ties, on original-image boxes
+rounded to thousandths of a pixel. Discard a later proposal when its IoU
+with a retained one exceeds 0.45. The second image produced 58 proposals
+before suppression. No animal identity is inferred between photos.
+
+The replay hashes the preprocessing bundle and runtime pins together.
+The merge digest covers the compiled scanner including its suppression
+policy. Each completed tile records its origin, proposal count and new
+pixel area. Remaining tiles may overlap completed ones. `unknownPixels`
+counts the area outside the union of completed crops. An interrupted
+inference withholds the CSV and returns exit 2. Invalid data or a browser
+failure can abort the whole run with exit 1. Only score a complete exit 0
+return. Use the comparison command above with all cow labels, including
+occluded animals, in XML order. Use `derval` and `dji-202308091442-012`
+as identifiers and preserve the zero-label frame.
+
 ### Mark a registered reference photograph on a phone
 
 Use this workflow when a second observer can count from an independent

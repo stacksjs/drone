@@ -31,6 +31,8 @@
     "../scripts/benchmark-weedsgalore.ts",
     "../scripts/benchmark-gartner.ts",
     "../scripts/benchmark-herd-photo.ts",
+    "../scripts/benchmark-herd-tiles.ts",
+    "./unit/agriculture-herd-tiles.test.ts",
     "./unit/agriculture-herd-photo.test.ts",
     "../scripts/benchmark-uscrn.ts",
     "../scripts/benchmark-sheffield.ts",

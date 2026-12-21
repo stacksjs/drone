@@ -1,0 +1,101 @@
+import { int } from './patrol-input'
+
+const side = 640
+const pixels = side * side
+const threshold = 100000
+type Candidate = { tile: number, score: number, box: [number, number, number, number] }
+
+function starts(length: number) {
+  const intervals = Math.ceil((length - side) / 512)
+  return Array.from({ length: intervals + 1 }, (_, i) => Math.round((length - side) * i / Math.max(1, intervals)))
+}
+
+// Ownership partitions the overlap. A completed tile adds only pixels
+// outside the earlier full rows and earlier tiles in the current row.
+export function herdTiles(width: number, height: number) {
+  int(width, side, 16384)
+  int(height, side, 16384)
+  if (width * height > 32000000) throw new RangeError('Photo too large')
+  const xs = starts(width), ys = starts(height)
+  return ys.flatMap((y, row) => xs.map((x, column) => ({
+    x, y, newPixels: (column ? x - xs[column - 1]! : side) * (row ? y - ys[row - 1]! : side),
+  })))
+}
+
+function duplicate(a: Candidate, b: Candidate) {
+  const [l, t, r, d] = a.box, [x, y, u, v] = b.box
+  const intersection = Math.max(0, Math.min(r, u) - Math.max(l, x)) * Math.max(0, Math.min(d, v) - Math.max(t, y))
+  return 20 * intersection > 9 * ((r - l) * (d - t) + (u - x) * (v - y) - intersection)
+}
+
+// YOLOX-S COCO, raw output in stride order. Keep the top class only.
+// Box coordinates use thousandths of an original image pixel.
+function decode(data: Float32Array, x: number, y: number, tile: number, width: number, height: number) {
+  if (!(data instanceof Float32Array) || data.length !== 8400 * 85) throw new Error('Invalid detector output')
+  const candidates: Candidate[] = []
+  let offset = 0
+  for (const stride of [8, 16, 32]) {
+    for (let row = 0; row < side / stride; row++) {
+      for (let col = 0; col < side / stride; col++, offset += 85) {
+        let best = 5
+        for (let i = 0; i < 85; i++) {
+          const value = data[offset + i]!
+          if (!Number.isFinite(value) || (i >= 4 && (value < 0 || value > 1))) throw new Error('Invalid detector score')
+          if (i > 5 && value > data[offset + best]!) best = i
+        }
+        const score = data[offset + 4]! * data[offset + best]!
+        if (best !== 5 + 19 || score * 1000000 < threshold) continue
+        const cx = (data[offset]! + col) * stride, cy = (data[offset + 1]! + row) * stride
+        if (cx < 0 || cy < 0 || cx >= side || cy >= side) continue
+        const w = Math.exp(data[offset + 2]!) * stride / 2, h = Math.exp(data[offset + 3]!) * stride / 2
+        const left = Math.round((x + cx - w) * 1000), top = Math.round((y + cy - h) * 1000)
+        const right = Math.round((x + cx + w) * 1000), bottom = Math.round((y + cy + h) * 1000)
+        if (left < 0 || top < 0 || right > width * 1000 || bottom > height * 1000 || left >= right || top >= bottom)
+          throw new Error('Invalid detector box')
+        candidates.push({ tile, score, box: [left, top, right, bottom] })
+      }
+    }
+  }
+  return candidates
+}
+
+export async function scanHerdPixels(width: number, height: number, rgba: Uint8ClampedArray,
+  infer: (bgr: Float32Array) => Promise<Float32Array>, signal?: AbortSignal) {
+  const tiles = herdTiles(width, height)
+  if (rgba.length !== width * height * 4) throw new Error('Incomplete photo')
+  const raw: Candidate[] = []
+  let unknownPixels = width * height
+  const completed = []
+  for (const [index, tile] of tiles.entries()) {
+    if (signal?.aborted) break
+    const input = new Float32Array(3 * pixels)
+    for (let i = 0; i < pixels; i++) {
+      const src = ((tile.y + Math.floor(i / side)) * width + tile.x + i % side) * 4
+      input[i] = rgba[src + 2]!
+      input[i + pixels] = rgba[src + 1]!
+      input[i + 2 * pixels] = rgba[src]!
+    }
+    let output: Float32Array
+    try { output = await infer(input) }
+    catch { break }
+    if (signal?.aborted) break
+    const found = decode(output, tile.x, tile.y, index, width, height)
+    if (raw.length + found.length > 8192) throw new RangeError('Proposal budget exceeded')
+    raw.push(...found)
+    completed.push({ ...tile, proposals: found.length })
+    unknownPixels -= tile.newPixels
+  }
+  const kept: Candidate[] = []
+  if (!unknownPixels) {
+    for (const next of raw.sort((a, b) => b.score - a.score)) {
+      if (kept.some(prior => duplicate(next, prior))) continue
+      if (kept.length >= 128) throw new RangeError('Too many cattle proposals')
+      kept.push(next)
+    }
+  }
+  return {
+    width, height, side, thresholdMillionths: threshold, expectedTiles: tiles.length, completed,
+    unknownPixels, remaining: tiles.slice(completed.length), proposals: unknownPixels ? null : kept,
+    absenceVerified: false, individualCountVerified: false,
+  }
+}
