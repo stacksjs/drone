@@ -10,6 +10,7 @@ import EstimatorReplay from '../app/Commands/EstimatorReplay'
 import DriversBench from '../app/Commands/DriversBench'
 import TelemetryReceive from '../app/Commands/TelemetryReceive'
 import TelemetryInspectImu from '../app/Commands/TelemetryInspectImu'
+import TelemetryInspectPosition from '../app/Commands/TelemetryInspectPosition'
 import TelemetryInspectPx4 from '../app/Commands/TelemetryInspectPx4'
 import AuthoritySimulate from '../app/Commands/AuthoritySimulate'
 import ControlsSimulate from '../app/Commands/ControlsSimulate'
@@ -134,6 +135,7 @@ AuthoritySimulate(app)
 DriversBench(app)
 TelemetryReceive(app)
 TelemetryInspectImu(app)
+TelemetryInspectPosition(app)
 TelemetryInspectPx4(app)
 PayloadsBench(app)
 PayloadsCapture(app)

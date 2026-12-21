@@ -101,6 +101,17 @@ try {
   assert.equal(imu.boardVerified, false)
   assert.equal(imu.physicalFlightEnabled, false)
   assert.deepEqual(run(true, 'telemetry:inspect-imu', imuFile), imu)
+  const position = resolve('tests/fixtures/px4-position.csv')
+  for (const [budget, status] of [['2500', 0], ['2499', 2]] as const) {
+    const timing = runExpecting(status, false, 'telemetry:inspect-position', position, budget)
+    assert.equal(timing.sha256, hash(position))
+    assert.equal(timing.sampleToPublication.maxObservedUs, 2500)
+    assert.equal(timing.flaggedRows, status === 0 ? 0 : 1)
+    assert.equal(timing.sourceAgeUpperBoundMs, null)
+    assert.equal(timing.positionHealthy, false)
+    assert.equal(timing.physicalCommands, false)
+    assert.deepEqual(runExpecting(status, true, 'telemetry:inspect-position', position, budget), timing)
+  }
   function rollingSurvey(standalone: boolean) {
     const output = join(root, standalone ? 'rolling-compiled' : 'rolling-source')
     const result = run(standalone, 'mapping:simulate', '--readout-us', '12000', '--output', output)

@@ -1,0 +1,4 @@
+timestamp,timestamp_sample,xy_valid,z_valid,v_xy_valid,v_z_valid,dead_reckoning,xy_reset_counter,z_reset_counter,vxy_reset_counter,vz_reset_counter,x,y,z,vx,vy,vz
+101000,100000,1,1,1,1,0,2,0,0,0,0,0,-1,0,0,0
+202500,200000,1,1,1,1,0,2,0,0,0,0,0,-1,0,0,0
+301500,300000,1,1,1,1,0,2,0,0,0,0,0,-1,0,0,0

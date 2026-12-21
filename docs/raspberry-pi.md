@@ -720,6 +720,59 @@ does not extend the heartbeat deadline, enable physical control or establish
 position health. The HomeOS guest measures the first two changes on its
 own clock. Only the Linux reader reports spans within a read.
 
+### Was PX4 already publishing delayed samples?
+
+Check one controller log separately from the Pi receipt. Keep the ULog
+and its CSV private. They can contain positions, geographic references
+and identifiers. Use [pyulog](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/pyulog/ulog2csv.py)
+to export one vehicle_local_position instance in a private directory.
+Record the selected instance, source firmware and log interval separately.
+Do not merge estimators or boots.
+
+```sh
+ulog2csv -m vehicle_local_position -o /private/output /private/bench.ulg
+./buddy telemetry:inspect-position /private/output/bench_vehicle_local_position_0.csv 2500
+```
+
+Choose the maximum lag in whole microseconds before evaluating the log.
+The example 2,500 µs is a synthetic test boundary. It has no flight
+qualification. The same command works with an updated standalone
+`./drone` binary. For a check without a board use
+[the synthetic CSV](../tests/fixtures/px4-position.csv).
+
+In the pinned PX4 1.18.0 source,
+[EKF2](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/ekf2/EKF2.cpp#L1697-L1818)
+sets `timestamp_sample` from the update time and `timestamp` at publication.
+Replay can give both fields the same value.
+[LOCAL_POSITION_NED](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/mavlink/streams/LOCAL_POSITION_NED.hpp#L62)
+carries the publication time truncated to milliseconds. The
+[logged message](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/msg/versioned/VehicleLocalPosition.msg)
+retains both times and validity flags.
+
+- Exit 0 means no listed concern in the logged rows. Exit 2 reports
+  observed lag strictly over the limit, false validity flags, dead
+  reckoning, nonfinite position or velocity, or a change in a position
+  or velocity reset counter. Each concern counts affected rows. A row
+  with several concerns counts once in `flaggedRows`. Row numbers start
+  at one after the header. The first peak wins a tie.
+- Exit 1 means invalid input. Both timestamps must be positive and
+  strictly increasing, with sample time no later than publication.
+  Require all columns in the fixture, in any order. Other numeric
+  columns are allowed. Use one unquoted CSV of at most 16 MiB,
+  128 columns and 100,000 rows. A single row has no measurable gaps.
+- Keep the SHA-256 and the report for the private review. Logging
+  can skip updates. A reset counter change cannot tell how many resets
+  happened between rows. Maximum gaps describe logged rows only.
+  Never add these maxima to the serial offset or treat the result as
+  a bound on GNSS fix age or end-to-end delay. No synchronized
+  association with a received packet exists. Physical health remains
+  false and no commands are enabled.
+
+The [public PX4 events log](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/test/sample_px4_events.ulg)
+gave 313 rows over 31.104 seconds with zero observed lag. The first 98
+reported invalid horizontal position and dead reckoning. All four reset
+counters changed at row 99. The example exits 2 even with zero lag.
+
 ### Which readings were missing?
 
 In the serial summary, `missingMs.startup` counts time before the first
