@@ -8,6 +8,10 @@ const selected = state('')
 const walkNumber = state('')
 const drawSize = state('')
 const draw = derived(() => reviewDraw(result(), walkNumber(), drawSize()))
+function checked(group: 'clear' | 'flagged') {
+  const counts = draw()?.totals[group]
+  return counts && counts.present + counts.absent
+}
 const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const followUp = derived(() => surveyFollowUp(result(), selected()))
@@ -97,8 +101,8 @@ async function openFiles(event: Event) {
         <p :if="!draw()" class="mt-2 text-sm">Use whole numbers from 1 to 4294967295 for the walk and 1 to {{ result()?.sites.length }} for sites. Omit leading zeros.</p>
         <div :if="draw()" data-review-draw role="status" class="mt-3 text-sm">
           <p class="text-emerald-200">{{ draw()?.totals.unchecked }} of {{ draw()?.totals.samples }} drawn sites unchecked · Answers outside the draw · {{ draw()?.extra }}</p>
-          <p>Clear checked {{ draw()?.totals.clear.present + draw()?.totals.clear.absent }} · Misses {{ draw()?.totals.clear.present || draw()?.totals.clear.absent ? draw()?.totals.misses : 'unassessed' }}</p>
-          <p>Flagged checked {{ draw()?.totals.flagged.present + draw()?.totals.flagged.absent }} · False alarms {{ draw()?.totals.flagged.present || draw()?.totals.flagged.absent ? draw()?.totals.falseAlarms : 'unassessed' }}</p>
+          <p>Clear checked {{ checked('clear') }} · Misses {{ checked('clear') ? draw()?.totals.misses : 'unassessed' }}</p>
+          <p>Flagged checked {{ checked('flagged') }} · False alarms {{ checked('flagged') ? draw()?.totals.falseAlarms : 'unassessed' }}</p>
           <p>Unknown imagery · {{ draw()?.totals.unknown.present }} present · {{ draw()?.totals.unknown.absent }} absent · {{ draw()?.totals.unknown.unchecked }} unchecked</p>
           <button :if="draw()?.pending" type="button" @click="selected.set(draw()?.pending ?? '')" class="py-3 text-emerald-200 underline">Inspect first unchecked location · {{ draw()?.pending }}</button>
         </div>

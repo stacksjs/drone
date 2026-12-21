@@ -1337,8 +1337,13 @@ try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: drawFolder })
     for (const saved of [false, true]) {
       if (saved) {
+        // Only the server shell needs a connection. File navigation stays
+        // offline, and every return is reopened with networking disabled.
+        await restoreNetwork()
         assert(await navigate(cdp, participantUrl('ground')))
         await waitFor(() => cdp.evaluate('!!document.querySelector("#ground-files")'), 5000)
+        await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+        assert(await cdp.evaluate('navigator.onLine === false'))
       }
       await openMap(pest, saved ? drawReturn : sheet(pest))
       await waitForText('[data-ground-site]', 'cell-0')

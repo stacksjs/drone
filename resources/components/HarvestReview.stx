@@ -19,6 +19,9 @@ const trial = derived(() => checks()?.trial)
 const criteria = derived(() => visit()?.criteria)
 let generation = 0
 
+function selectNext(id: string | undefined) {
+  if (id !== undefined) selected.set(id)
+}
 function forgetVisit() {
   generation++
   visit.set(null)
@@ -117,10 +120,10 @@ async function openFiles(event: Event) {
         <div data-harvest-rechecks class="mt-3 text-sm">
           <p :if="map()?.ready.count || map()?.hold.count">If all pending checks were resolved, false ready calls could total {{ map()?.ready.min }} to {{ map()?.ready.max }} and missed ready calls {{ map()?.hold.min }} to {{ map()?.hold.max }}. These counts exclude unknown decisions and possible prior cuts.</p>
           <div class="flex flex-wrap gap-x-5 text-emerald-200">
-            <button :if="map()?.verify.count" type="button" class="py-3 underline" @click="selected.set(map()?.verify.next)">Verify prior cut ({{ map()?.verify.count }})</button>
-            <button :if="map()?.ready.count" type="button" class="py-3 underline" @click="selected.set(map()?.ready.next)">Next unchecked ready ({{ map()?.ready.count }})</button>
-            <button :if="map()?.hold.count" type="button" class="py-3 underline" @click="selected.set(map()?.hold.next)">Next unchecked hold ({{ map()?.hold.count }})</button>
-            <button :if="map()?.unknowns.count" type="button" class="py-3 underline" @click="selected.set(map()?.unknowns.next)">Next unknown decision ({{ map()?.unknowns.count }})</button>
+            <button :if="map()?.verify.count" type="button" class="py-3 underline" @click="selectNext(map()?.verify.next)">Verify prior cut ({{ map()?.verify.count }})</button>
+            <button :if="map()?.ready.count" type="button" class="py-3 underline" @click="selectNext(map()?.ready.next)">Next unchecked ready ({{ map()?.ready.count }})</button>
+            <button :if="map()?.hold.count" type="button" class="py-3 underline" @click="selectNext(map()?.hold.next)">Next unchecked hold ({{ map()?.hold.count }})</button>
+            <button :if="map()?.unknowns.count" type="button" class="py-3 underline" @click="selectNext(map()?.unknowns.next)">Next unknown decision ({{ map()?.unknowns.count }})</button>
           </div>
         </div>
         <div class="grid gap-6 md:grid-cols-2 mt-4">
