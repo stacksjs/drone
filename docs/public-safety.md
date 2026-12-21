@@ -84,6 +84,55 @@ and be in contact, and no find may be under review. Otherwise planning is refuse
 Actors are declared identifiers here. Binding them to authenticated incident membership and
 persisting the ledger are still to do. Incident coordination and vehicle control stay separate.
 
+## Coordinated incident simulation
+
+`public-safety/incident-simulation.ts` runs a multi-team search sortie by sortie, joining search
+allocation and the sector ledger. Each sortie the coordinator allocates over the sectors it may plan,
+using the ledger's current POA. It offers each chosen sector to the team whose vehicles were assigned.
+That team accepts, flies, reports its coverage and releases the sector. Run
+`bun tests/fixtures/public-safety/incident.ts` for the tables below.
+
+- **One team per sector:** where the allocation puts vehicles of two teams on one sector, the team
+  with more swept area takes it. The other vehicles are allocated again over the sectors still
+  free. Repeated passes are not jointly optimal.
+- **Contact loss:** the team accepts, flies and falls silent. Its sectors stay its own and are left
+  out of planning, first as owned and then, after the contact timeout, as out of contact. Nothing
+  is reassigned until the coordinator revokes. When the team returns, its late report is refused
+  for a revoked sector and counted for a sector it still holds.
+- **Endurance change:** the vehicle is planned with the endurance it has left. The allocation may
+  move it: in the example the halved thermal quadcopter gives the forest to the other team's
+  thermal and sweeps the ridge.
+- **Boundary change:** a sector that leaves the incident is revoked if owned and left out of
+  planning.
+- **Detection:** drawn from reported coverage only, POD = 1 - exp(-coverage), with a seeded random
+  source. A sortie whose report never arrives counts as no coverage and no detection. A find made
+  while out of contact is outside the model.
+- **Candidates:** a detection, true or a declared false alarm, becomes an annotation that records
+  sector, team and the modalities flown. It suspends offers until review. Review is simulated as
+  correct: a true candidate is confirmed and the search ends, a false alarm is dismissed and the
+  coordinator resumes. A confirmed find goes to people on the ground; nothing follows, tracks or
+  acts on a person.
+
+Two teams each fly a visible and a thermal quadcopter over four sectors (POA 0.35, 0.30, 0.15 and
+0.10). Forest conditions reduce visible sweep width to 0.2 and thermal to 0.6.
+
+| Scenario | Sorties | Outcome | POS | What happens |
+| --- | --- | --- | --- | --- |
+| Nominal, subject in the forest | 2 | found at sortie 1 | 0.755 | the thermal quadcopter's candidate is confirmed |
+| North silent from sortie 1, never revoked | 5 | exhausted | 0.639 | river bank and forest held unsearched from sortie 2 |
+| North silent from 1, river bank revoked at 3, back at 4 | 6 | exhausted | 0.879 | south takes the river bank at 3; north's late river bank report is refused, its forest report counts |
+| North thermal endurance halved at 1 | 3 | exhausted | 0.823 | forest goes to the south thermal; north thermal sweeps the ridge at coverage 0.30 |
+| Ridge leaves the boundary at 1 | 3 | exhausted | 0.802 | ridge held closed; the south thermal has no free sector |
+| False alarms at 0.3 per report | 4 | exhausted | 0.871 | four candidates raised and dismissed |
+
+Without disruptions or false alarms the sortie sequence is fixed until a find. The chance of a find
+by sortie k is then the ledger's POS after k sorties. Over 3,000 trials with the subject drawn by
+POA, 0.845 found within three sorties against 0.836 predicted.
+
+Sweep widths, conditions, false-alarm rates and review are declared, not measured. The simulation
+does not fly the collection mission or produce imagery; `planAdmittedSectorMission` does that for one
+admitted sector.
+
 ## Native Stacks commands
 
 ```sh
@@ -114,7 +163,7 @@ depend on the host's other floating-point operations.
 - Extend native authenticated incident membership/roles to managed exports and future team event paths. Declared offline actor strings are insufficient.
 - Extend explicit enrollment and hold review to managed files, redacted views and removal of controlled evidence copies. Current API access denies expiry and revocation; offline files do not enforce deletion.
 - [Recipient-confirmed incident coordination](public-safety-handover.md) binds assignment, source and expiry to atomic acceptance and audit. The sector ledger applies the same accept-to-own rule per sector but still uses declared actor identifiers. Incident responsibility and vehicle control remain separate.
-- Qualify shared team collection and partial searched/unsearched support beyond the current single-owner synthetic execution.
+- Qualify shared team collection and partial searched/unsearched support beyond the current single-owner synthetic execution. The [coordinated incident simulation](#coordinated-incident-simulation) covers multi-team allocation, handover and contact loss at sortie level only.
 - Measured visible/thermal calibration, timing/heading/georeferencing, communications, legal/jurisdiction/operator qualification, real team operations, external firmware integration and bench/HIL/vehicle campaigns.
 
 All three issue acceptance requirements remain open until their complete software workflow is verified. Full operational and physical acceptance remains separate from synthetic evidence.
