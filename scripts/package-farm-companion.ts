@@ -341,11 +341,19 @@ try {
     const paired = run('./drone', args, installed)
     assert.equal(paired, expected('paired'))
     assert.equal(JSON.parse(paired).returns.allFilesMatch, true)
-    copyFileSync(join(returns, 'soil/200.json'), join(returns, 'soil/450.json'))
+    const shallowReturn = join(returns, 'soil/200.json'), deepReturn = join(returns, 'soil/450.json')
+    const deepBytes = readFileSync(deepReturn)
+    copyFileSync(shallowReturn, deepReturn)
+    writeFileSync(shallowReturn, deepBytes)
     const swapped = spawnSync('./drone', args, { cwd: installed, encoding: 'utf8', timeout: 30000 })
     assert.equal(swapped.status, 2, swapped.stderr)
     assert.equal(swapped.stdout, expected('swapped'))
-    assert.equal(JSON.parse(swapped.stdout).returns.results[4].status, 'invalid')
+    const swappedRows = JSON.parse(swapped.stdout).returns.results
+    assert.deepEqual(swappedRows.slice(0, 3), JSON.parse(paired).returns.results.slice(0, 3))
+    for (const [index, depth] of [450, 200].entries()) {
+      assert.equal(swappedRows[index + 3].status, 'invalid')
+      assert.equal(swappedRows[index + 3].validatedDepthMm, depth)
+    }
   }
   const review = join(root, 'root-zone')
   const soil = spawnSync('./drone', ['farming:roots', 'examples/roots/plan.json', review, '--checks', 'examples/roots/checks',

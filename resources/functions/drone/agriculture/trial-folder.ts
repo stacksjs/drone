@@ -56,7 +56,9 @@ export async function reviewTrialFolder(path: string, kit?: string, returns?: st
   const files = reviews[0]!.results.map(({ task, path }, index) => {
     const rows = reviews.map(review => review.results[index]!)
     const count = (status: string) => rows.filter(row => row.status === status).length
-    return { task, path, matched: count('matched'), missing: count('missing'), different: count('different'), invalid: count('invalid') }
+    const otherDepth = rows.filter(row => row.status === 'invalid' && 'validatedDepthMm' in row).length
+    return { task, path, matched: count('matched'), missing: count('missing'), different: count('different'), invalid: count('invalid'),
+      ...(task === 'soil' ? { otherDepth } : {}) }
   })
   const tasks = [...new Set(files.map(file => file.task))].map((task) => {
     let completedWithMatch = 0, completedWithoutMatch = 0, matchedWithoutCompletion = 0

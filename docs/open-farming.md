@@ -516,6 +516,16 @@ interpretation and explanations. A file match cannot establish who made
 a file or which session it came from. Keep the downloads and their
 reported hashes private.
 
+If a soil file is invalid, look for `validatedDepthMm`. For example, a
+value of 200 on `soil/450.json` means the readings passed the 200 mm
+worksheet checks. This identifies the worksheet, without establishing
+that the probe values are correct. Check the original downloads with
+the observer. The reviewer leaves both files in place and never credits
+a reading at another depth. If the two downloads traded places, both
+remain invalid. Malformed, empty or unrelated files get no depth hint.
+In group reports, `otherDepth` counts this subset of invalid files at
+each depth. Do not add it to the invalid count.
+
 With both options, exit 0 also requires all five files to match. Exit 2
 includes missing, invalid or different returns, preserving the observer's
 ratings alongside each file result. Exit 1 indicates a command, input

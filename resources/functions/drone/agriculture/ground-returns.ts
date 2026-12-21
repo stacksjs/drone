@@ -101,9 +101,12 @@ export async function prepareGroundReview(kit: string) {
   const original = (path: string) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(inputs.get(path)!)
   const sheet = herdSheet(JSON.parse(original('herd/herd-sheet.json')))
   const checkAnimals = await practiceAnimals(inputs.get('herd/view.png')!, sheet)
+  const soil = (depthMm: number, readings: File) => openSoilWalk([
+    new File([original('soil/' + depthMm + '/soil-walk.json')], 'soil-walk.json'), readings,
+  ])
   return async (trial: ReturnType<typeof reviewTrial>, directory: string) => {
     if (trial.profile !== 'grower-ground-v1') throw new Error('Ground practice required')
-    const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[]>) => {
+    const compare = async (task: string, path: string, inspect: (text: string) => Promise<string[] | { validatedDepthMm: number }>) => {
       const observer = trial.steps.find(step => step.task === task)?.result ?? 'unattempted'
       const saved = await read(directory, path).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return null
@@ -113,6 +116,7 @@ export async function prepareGroundReview(kit: string) {
       const sha256 = digest(saved)
       try {
         const differences = await inspect(saved)
+        if (!Array.isArray(differences)) return { task, path, observer, sha256, status: 'invalid', ...differences }
         return { task, path, observer, sha256, status: differences.length ? 'different' : 'matched', differences }
       }
       catch { return { task, path, observer, sha256, status: 'invalid' } }
@@ -131,15 +135,21 @@ export async function prepareGroundReview(kit: string) {
       ]
     }))
     for (const depthMm of [200, 450]) {
-      const roster = original('soil/' + depthMm + '/soil-walk.json')
       results.push(await compare('soil', 'soil/' + depthMm + '.json', async saved => {
-        const { samples } = await openSoilWalk([new File([roster], 'soil-walk.json'), new File([saved], 'readings.json')])
+        const readings = new File([saved], 'readings.json')
+        const submitted = await soil(depthMm, readings).catch(() => null)
+        if (!submitted) {
+          // Diagnose a misplaced download only. Never score it in the other slot.
+          const other = await soil(depthMm === 200 ? 450 : 200, readings)
+          if (!other.samples.length) throw new Error('No soil readings')
+          return { validatedDepthMm: other.walk.grid.depthMm }
+        }
         const expected = {
           index: 0, readingId: 'depth-' + depthMm, probeId: 'probe-a', calibrationId: 'meter-a', depthMm,
           eastM: 500001, northM: 4100005, positionBoundM: 0.15, clockBoundMs: 200, errorPpm: 10000,
           measuredAtMs: depthMm === 200 ? 1796641210000 : 1796641240000, waterPpm: depthMm === 200 ? 145001 : 185000,
         }
-        return isDeepStrictEqual(samples, [expected]) ? [] : ['probe-card']
+        return isDeepStrictEqual(submitted.samples, [expected]) ? [] : ['probe-card']
       }))
     }
     return { results, allFilesMatch: results.every(row => row.status === 'matched'), sessionLinkVerified: false,

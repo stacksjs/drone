@@ -125,6 +125,41 @@ test('ground practice exports only fixed participant material and rejects altere
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+test('soil depth hints require a valid nonempty return from the other pinned worksheet and never reassign answers', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'depth-trial-'))
+  try {
+    const kit = join(root, 'kit')
+    await groundPractice('examples', kit)
+    const survey = example()
+    const steps = groundExercises.map(({ id }, index) => ({ ...survey.steps[index]!, task: id }))
+    const trial = reviewTrial({ ...survey, profile: 'grower-ground-v1', steps })
+    const { planSha256, visitSha256 } = JSON.parse(readFileSync(join(kit, 'soil/200/soil-walk.json'), 'utf8'))
+    const reading = { index: 0, readingId: 'depth-200', probeId: 'probe-a', calibrationId: 'meter-a', depthMm: 200,
+      eastM: 500001, northM: 4100005, positionBoundM: 0.15, measuredAtMs: 1796641210000, clockBoundMs: 200,
+      waterPpm: 145001, errorPpm: 10000 }
+    const saved = { version: 1, planSha256, visitSha256, readings: [reading] }
+    mkdirSync(join(root, 'soil'))
+    const target = join(root, 'soil/450.json')
+    async function check(data: unknown) {
+      writeFileSync(target, JSON.stringify(data))
+      const review = await reviewGroundReturns(trial, kit, root)
+      expect(review.results[3]!.status).toBe('missing')
+      expect(review.allFilesMatch).toBe(false)
+      expect(readFileSync(target, 'utf8')).toBe(JSON.stringify(data))
+      return review.results[4]!
+    }
+    expect(await check(saved)).toMatchObject({ status: 'invalid', validatedDepthMm: 200 })
+    for (const bad of [{ ...saved, readings: [] }, { ...saved, planSha256: '0'.repeat(64) },
+      { ...saved, visitSha256: '0'.repeat(64) }, { ...saved, readings: [reading, reading] },
+      { ...saved, readings: [{ ...reading, depthMm: 250 }] }, { ...saved, privateName: 'private' }]) {
+      const row = await check(bad)
+      expect(row.status).toBe('invalid')
+      expect(row).not.toHaveProperty('validatedDepthMm')
+    }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 test('observer completion never fills gaps or conceals incorrect sample context, stale sheets or private fields', async () => {
   const root = mkdtempSync(join(tmpdir(), 'private-trial-'))
   try {
