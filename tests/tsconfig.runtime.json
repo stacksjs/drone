@@ -25,6 +25,8 @@
     "../scripts/qualify-strip-map.ts",
     "../scripts/qualify-control-layout.ts",
     "../scripts/qualify-farm-browser.ts",
+    "../app/Commands/FarmingVisitKit.ts",
+    "./unit/offline-farm.test.ts",
     "../scripts/qualify-partner-demo.ts",
     "../scripts/check-pi-mounts.ts",
     "./unit/mapping-vga.test.ts",

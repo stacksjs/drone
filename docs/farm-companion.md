@@ -889,6 +889,61 @@ The browser runs offline with a mobile viewport. The script creates its
 own temporary observer file outside the participant folder and uses Buddy
 to compare synthetic downloads. This checks the software only.
 
+### Prepare both devices from one checkout
+
+Use Chrome on two trusted laptops. In a Drone source checkout with the
+build inputs committed, prepare both folders together. Save the printed
+receipt privately on the build computer.
+
+```sh
+visit=$(mktemp -d)
+./buddy farming:visit-kit "$visit/screens" > "$visit/receipt.json"
+cat "$visit/receipt.json"
+(cd "$visit/screens" && zip -qr ../Participant.zip participant && zip -qr ../Observer.zip observer)
+```
+
+Give the participant **only Participant.zip**. Keep **Observer.zip** on
+the facilitator device. Never transfer the parent directory. Extract each
+archive separately and open its `index.html` offline. Compare the 12
+characters after **Visit** on the two home screens before opening a task.
+Stop if the labels differ. The label identifies the pair of builds. It
+does not identify a person or session. The observer page fills the tested
+source revision automatically. Choose a session type and obtain permission
+for each session, including after clearing a prior one.
+
+To check extracted copies on the build computer before distribution, set
+`copies` to a new private folder and use the original receipt.
+The verification reads the folder without running its pages.
+
+```sh
+copies=$(mktemp -d)
+unzip -q "$visit/Participant.zip" -d "$copies"
+unzip -q "$visit/Observer.zip" -d "$copies"
+for role in participant observer
+do
+  digest=$(bun -e 'console.log((await Bun.file(process.argv[1]).json())[process.argv[2]])' "$visit/receipt.json" "$role")
+  ./buddy farming:visit-kit "$copies/$role" --verify "$digest" || exit 1
+done
+```
+
+Check the returned role, label and revision against the receipt. A changed,
+missing, linked or extra file fails verification. Keep browser downloads
+outside these folders. A matching receipt cannot authenticate who built
+the files. The revision describes the committed source and does not attest
+to the installed tools or operator.
+
+Start with **Survey and water simulation** and the
+[observer procedure](open-farming.md#run-an-observed-walkthrough).
+Use the separate ground and completed review inputs below only at the
+appropriate stage. Use **Practice run** for staff and software rehearsals.
+Keep the partner tour away from the participant.
+
+To test the two exported folders together on the build computer, use
+`bun scripts/qualify-farm-browser.ts --visit "$visit/screens" "$visit/rehearsal"`.
+This uses the private pair and local synthetic inputs with browser networking
+disabled. It retains synthetic downloads for review. It cannot establish
+usability with growers.
+
 ## Review a grower walkthrough
 
 For [group review](open-farming.md#compare-private-walkthroughs), use the

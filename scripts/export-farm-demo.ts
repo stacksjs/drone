@@ -36,7 +36,7 @@ function inlineAssets(files: Record<string, string>) {
   })
 }
 
-export async function exportParticipantWorkspace(directory: string) {
+export function participantEntries() {
   const pages = buildFarmPages(['farm', ...participantPages])
   const routes = new Map<string, string>([['/', 'index.html']])
   for (const page of participantPages) routes.set('/' + page, page + '.html')
@@ -52,6 +52,11 @@ export async function exportParticipantWorkspace(directory: string) {
     }).transform(pages[route]!)
     return { path, contents }
   })
+  return entries
+}
+
+export async function exportParticipantWorkspace(directory: string) {
+  const entries = participantEntries()
   const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
   await writeCompletedArtifact(directory, entries, JSON.stringify({ profile: 'farm-participant-v1', files }) + '\n')
 }

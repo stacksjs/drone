@@ -295,6 +295,11 @@ These are synthetic tasks the grower can try before aircraft or farm data are av
 
 ### Run an observed walkthrough
 
+For disconnected laptops, [prepare paired offline folders](farm-companion.md#prepare-both-devices-from-one-checkout)
+instead of starting the two servers. Match the visit labels first. The
+private observer copy already contains the revision. Follow the same
+consent, observation and storage procedure below.
+
 For packaged sessions, run [`./farm-participant farming:workspace`](farm-companion.md#prepare-a-separate-participant-device) on the participant
 device and `./drone farming:workspace --observer` on a separate private
 device. Open the printed address on each device. The source frontend

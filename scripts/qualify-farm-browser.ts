@@ -1,3 +1,5 @@
+import { readMissionFile } from '../resources/functions/drone/missions/files'
+import { verifyVisitFolder } from '../resources/functions/drone/agriculture/visit-kit'
 import { checkFarmExit, farmCommandResult } from './farm-command-result'
 import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixture'
 import { samplingReview } from './seed-scouting-review'
@@ -22,9 +24,24 @@ function trialResult(expected: 0 | 1 | 2, args: string[], timeout?: number) {
   return result
 }
 
-const [siteUrl, exportDirectory, revision] = process.argv.slice(2)
+const [input, destination, suppliedRevision] = process.argv.slice(2)
+const visit = input === '--visit' ? destination : undefined
+if (input === '--visit') assert(visit && process.argv.length === 5, 'Supply --visit, the private kit and a fresh rehearsal destination')
+const receipt = visit ? JSON.parse(await readMissionFile(join(visit, 'manifest.json'), { maxBytes: 4096, preserveBom: true })) : undefined
+const siteUrl = visit ? pathToFileURL(join(visit, 'participant/index.html')).href : input
+const exportDirectory = visit ? suppliedRevision : destination
+const revision: string | undefined = visit ? receipt.revision : suppliedRevision
 assert(siteUrl && (process.argv.length === 3 || (process.argv.length === 5 && exportDirectory && revision && /^[a-f0-9]{40}$/.test(revision))),
   'Supply the frontend URL and optionally a new private directory and full source revision')
+if (visit) {
+  assert.equal(receipt.profile, 'grower-visit-v1')
+  for (const role of ['participant', 'observer']) {
+    const checked = await verifyVisitFolder(join(visit, role), receipt[role])
+    assert.equal(checked.role, role)
+    assert.equal(checked.revision, revision)
+    assert.equal(checked.label, receipt.label)
+  }
+}
 const rehearsal = new Map<string, Buffer>()
 function retain(path: string, contents: string | Buffer) {
   if (!exportDirectory) return
@@ -84,8 +101,8 @@ const practice = join(practiceRoot, 'participant')
 try {
   let observerUrl = new URL('/trial', base).href
   if (portable) {
-    const observerPage = join(practiceRoot, 'Observer.html')
-    writeFileSync(observerPage, exportObserverPage(), { flag: 'wx' })
+    const observerPage = visit ? join(visit, 'observer/index.html') : join(practiceRoot, 'Observer.html')
+    if (!visit) writeFileSync(observerPage, exportObserverPage(), { flag: 'wx' })
     observerUrl = pathToFileURL(observerPage).href
     await cdp.send('Network.enable')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -99,6 +116,7 @@ try {
   if (portable || process.env.DRONE_TEST_PACKAGED_UI === '1') {
     assert(await navigate(cdp, base.href))
     await waitForText('h1', 'Farm workspace')
+    if (visit) assert.equal(await visibleText('[data-visit-label]'), 'Visit ' + receipt.label)
     assert.equal(await cdp.evaluate('document.querySelectorAll("a[href*=trial], a[href*=demo]").length'), 0)
     await checkPage()
     await click(cdp, { selector: 'a', text: 'Check pests or fence damage' })
@@ -218,12 +236,22 @@ try {
     const press = (text: string) => click(cdp, { selector: 'button', text })
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: trialRoot })
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    async function checkRevision(fallback: string) {
+      if (!visit) return setField('#trial-revision', revision ?? fallback.repeat(40))
+      assert.equal(await visibleText('[data-visit-label]'), 'Visit ' + receipt.label)
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").readOnly'), true)
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), revision)
+    }
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-mode").value'), '')
+    assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', 'invalid')
+    if (!visit) await setField('#trial-revision', 'invalid')
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
-    await press('Open task cards')
-    await waitForText('[data-trial-error]', 'Git revision')
-    await setField('#trial-revision', revision ?? 'a'.repeat(40))
+    if (!visit) {
+      await press('Open task cards')
+      await waitForText('[data-trial-error]', 'Git revision')
+    }
+    await checkRevision('a')
     await press('Open task cards')
     const selectGroup = (first: unknown, other: unknown) => cdp.evaluate(`(() => {
       const input = document.querySelector('#trial-group')
@@ -270,7 +298,7 @@ try {
           await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
           assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
           await setField('#trial-mode', 'rehearsal')
-          await setField('#trial-revision', revision ?? 'a'.repeat(40))
+          await checkRevision('a')
           await cdp.evaluate('document.querySelector("#trial-consent").click()')
           for (const contents of [text.replace('incomplete', 'completed'), text]) {
             await cdp.evaluate(`(() => {
@@ -335,7 +363,7 @@ try {
       await press('Discard session')
       await waitForText('main', 'Open task cards')
       assert.equal(await cdp.evaluate('document.querySelector("#trial-consent").checked'), false)
-      assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), '')
+      assert.equal(await cdp.evaluate('document.querySelector("#trial-revision").value'), visit ? revision : '')
       assert.equal(await cdp.evaluate('document.querySelector("#trial-checkpoint").files.length'), 0)
       assert.equal(await cdp.evaluate('document.querySelector("#trial-disposition")?.value ?? ""'), '')
       await checkPage()
@@ -343,33 +371,33 @@ try {
     await scoreTasks(['Survey evidence', 'Missing coverage', 'Original image', 'Animal observation', 'Water simulation'], 'grower-walkthrough-v1')
     await setField('#trial-profile', 'grower-ground-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', revision ?? 'b'.repeat(40))
+    await checkRevision('b')
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Harvest uncertainty', 'Pest and damage checks', 'Fence inspection', 'Independent herd count', 'Soil at two depths'], 'grower-ground-v1')
     assert.equal(await cdp.evaluate('document.querySelector("#trial-profile").value'), 'grower-walkthrough-v1')
     await setField('#trial-profile', 'grower-review-v2')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', revision ?? 'c'.repeat(40))
+    await checkRevision('c')
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Harvest map', 'Irrigation review', 'Pest discrepancies', 'Fence coverage', 'Herd discrepancies'], 'grower-review-v2')
     await setField('#trial-profile', 'grower-water-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', revision ?? 'd'.repeat(40))
+    await checkRevision('d')
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Dry flight', 'Metered flight', 'Uncovered area', 'Repeat without a grant', 'Landing and shutdown'], 'grower-water-v1')
     await setField('#trial-profile', 'grower-irrigation-v1')
     await setField('#trial-mode', 'rehearsal')
-    await setField('#trial-revision', revision ?? 'e'.repeat(40))
+    await checkRevision('e')
     await cdp.evaluate('document.querySelector("#trial-consent").click()')
     await press('Open task cards')
     await scoreTasks(['Water decision', 'Trace the evidence', 'Threshold uncertainty', 'Incomplete profile', 'Later return'], 'grower-irrigation-v1')
     console.log('PASS offline irrigation observer cards, delayed answers, downloaded ratings and native review')
     const privatePage = join(trialRoot, 'observer.html')
-    writeFileSync(privatePage, exportObserverPage(), { flag: 'wx' })
-    assert(await navigate(cdp, pathToFileURL(privatePage).href))
+    if (!visit) writeFileSync(privatePage, exportObserverPage(), { flag: 'wx' })
+    assert(await navigate(cdp, visit ? observerUrl : pathToFileURL(privatePage).href))
     await waitForText('main', 'Compare private walkthroughs')
     const session = (name: string) => JSON.parse(readFileSync(join(trialRoot, 'sessions', name + '.json'), 'utf8'))
     await selectGroup(session('first'), session('second'))
