@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { completedArtifactLimits, writeCompletedArtifact } from '../../resources/functions/artifacts/completed-directory'
+import { completedArtifactLimits, writeCompletedArtifact, writePhotoArchive } from '../../resources/functions/artifacts/completed-directory'
 
 test('completed artifacts snapshot bytes, publish private complete files and never overwrite another artifact', async () => {
   const root = await mkdtemp(join(tmpdir(), 'completed-artifact-'))
@@ -107,12 +107,15 @@ test('UTF-8 manifest, file count and total byte limits reject before creating th
     const countTarget = join(root, 'file-count')
     const tooMany = Array.from({ length: completedArtifactLimits.files + 1 }, (_, index) => ({ path: `${index}.bin`, contents: '' }))
     await expect(writeCompletedArtifact(countTarget, tooMany, '{}')).rejects.toThrow('resource limit')
+    const overflow = Array.from({ length: 2305 }, (_, i) => ({ path: i + '.png', contents: '' }))
+    await expect(writePhotoArchive(countTarget, overflow, '{}')).rejects.toThrow('resource limit')
     await expect(stat(countTarget)).rejects.toThrow('ENOENT')
     // Reuse a small buffer: accounting must reject before allocating 128 MiB of snapshots.
     const bytes = new Uint8Array(completedArtifactLimits.bytes / completedArtifactLimits.files)
     const tooLarge = Array.from({ length: completedArtifactLimits.files }, (_, index) => ({ path: `${index}.bin`, contents: bytes }))
     const bytesTarget = join(root, 'total-bytes')
     await expect(writeCompletedArtifact(bytesTarget, tooLarge, '{}')).rejects.toThrow('Artifact byte limit')
+    await expect(writePhotoArchive(bytesTarget, tooLarge, '{}')).rejects.toThrow('Artifact byte limit')
     await expect(stat(bytesTarget)).rejects.toThrow('ENOENT')
   }
   finally { await rm(root, { recursive: true, force: true }) }

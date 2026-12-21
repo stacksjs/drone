@@ -10,8 +10,18 @@ export const completedArtifactLimits = Object.freeze({ files: 1024, bytes: 128 *
  * this protocol is not a tested storage hardware power-loss guarantee.
  */
 export async function writeCompletedArtifact(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string, options: { directories?: readonly string[] } = {}): Promise<{ directory: string, manifest: string }> {
+  return publishDirectory(directory, entries, manifestJson, options, completedArtifactLimits.files)
+}
+
+// Larger photo sets retain the same byte, depth and manifest budgets.
+export async function writePhotoArchive(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string) {
+  return publishDirectory(directory, entries, manifestJson, {}, 2304)
+}
+
+async function publishDirectory(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
+  options: { directories?: readonly string[] }, maxFiles: number) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid artifact directory')
-  if (!Array.isArray(entries) || entries.length > completedArtifactLimits.files || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
+  if (!Array.isArray(entries) || entries.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestSize > completedArtifactLimits.manifestBytes) throw new RangeError('Completion manifest byte limit')
   let manifest: unknown

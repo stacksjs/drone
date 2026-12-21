@@ -3,16 +3,21 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { decode } from 'ts-images'
+import { scoutRegisteredMaps } from '../resources/functions/drone/agriculture/pests-export'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { registerRgbCampaign, verifyRgbJoins } from '../resources/functions/drone/mapping/registered-rgb'
+import { writeCellTrace } from '../resources/functions/drone/mapping/cell-trace'
+import { stripReview } from './strip-review'
 import { sharedHomeSurvey } from './qualify-farm-optics'
 import base from '../examples/pests/route.json'
 
 // A piecewise constant field on a metre lattice. No output centre at 0.5 m
 // spacing lies near a colour transition, even after camera pixel sampling.
-function field(east: number, south: number) {
+function field(east: number, south: number, sequence: number) {
   const x = Math.floor(east), y = Math.floor(south)
   if (x < 0 || x >= 250 || y < 0 || y >= 400) return 0x815633
+  const radius = sequence * 5
+  if (x >= 125 - radius && x < 125 + radius && y >= 150 - radius && y < 150 + radius) return 0xb88845
   if (x % 50 === 0 || y % 100 === 0) return 0xc8ae7a
   if ((x - 158) ** 2 + (y - 203) ** 2 < 240 || (x - 57) ** 2 + (y - 89) ** 2 < 90) return 0xb88845
   return 0x316b2f + ((x % 5) * 6 + Math.floor(y / 20)) * 256
@@ -27,7 +32,7 @@ function chunk(name: string, data: Buffer) {
   return out
 }
 
-function photo(west: number, north: number, dx: number, dy: number) {
+function photo(west: number, north: number, dx: number, dy: number, sequence: number) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(640)
   header.writeUInt32BE(480, 4)
@@ -35,16 +40,16 @@ function photo(west: number, north: number, dx: number, dy: number) {
   header[9] = 2
   const rows = Buffer.alloc(1921 * 480)
   for (let y = 0; y < 480; y++) for (let x = 0; x < 640; x++) {
-    const rgb = field(west + (x + .5) * dx, north + (y + .5) * dy)
+    const rgb = field(west + (x + .5) * dx, north + (y + .5) * dy, sequence)
     rows.writeUIntBE(rgb, 1921 * y + 1 + x * 3, 3)
   }
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
-    chunk('IDAT', deflateSync(rows, { level: 1 })), chunk('IEND', Buffer.alloc(0))])
+    chunk('IDAT', deflateSync(rows, { level: sequence ? 6 : 1 })), chunk('IEND', Buffer.alloc(0))])
 }
 
-export async function qualifyStripMap(root: string) {
+export async function qualifyStripMap(root: string, repeat = false) {
   mkdirSync(root, { mode: 0o700 })
-  const route = { ...base, width: 50, height: 80, cellMm: 5000, samplesPerSide: 10 }
+  const route = { ...base, ...(repeat ? { repeatChecks: { minLocations: 200, maxShiftMm: 20, maxDistanceMm: 20000 } } : {}), width: 50, height: 80, cellMm: 5000, samplesPerSide: 10 }
   const text = JSON.stringify(route)
   const routePath = join(root, 'route.json'), campaign = join(root, 'campaign.json')
   writeFileSync(routePath, text)
@@ -52,63 +57,99 @@ export async function qualifyStripMap(root: string) {
   const survey = sharedHomeSurvey('seven-loaded', half => frames.push(...half))
   assert.equal(survey.photos, 560)
   assert.equal(frames.length * survey.sites, survey.photos)
-  const triggers = [], images = []
-  let index = 0
-  for (let strip = 0; strip < survey.sites; strip++) for (const { bounds } of frames) {
-    const n = bounds[0]!, e = bounds[1]!
-    const west = 125 + e.low, north = 400 - (strip + .5) * survey.blockNorthM - n.high
-    const dx = (e.high - e.low) / 640, dy = (n.high - n.low) / 480
-    const captureId = 'image-' + index, triggerId = 'event-' + index
-    const png = photo(west, north, dx, dy)
-    writeFileSync(join(root, captureId + '.png'), png)
-    // Timestamps only order the fixture. No claim about real shutter cadence.
-    const capturedAtMs = 1796000000000 + index * 1000
-    index++
-    triggers.push({ triggerId, captureId, capturedAtMs, imageSha256: pestHash(png) })
-    function mark(a: number, b: number) {
-      const eastMm = route.westMm + a, northMm = route.northMm - b
-      return { id: 'p-' + eastMm + '-' + northMm, eastMm, northMm, boundMm: 1,
-        x: (a / 1000 - west) / dx, y: (b / 1000 - north) / dy }
+  const visits = Array.from({ length: repeat ? 3 : 1 }, (_, sequence) => {
+    const triggers = [], images = []
+    let index = sequence * survey.photos
+    for (let strip = 0; strip < survey.sites; strip++) for (const { bounds } of frames) {
+      const n = bounds[0]!, e = bounds[1]!
+      const west = 125 + e.low, north = 400 - (strip + .5) * survey.blockNorthM - n.high
+      const dx = (e.high - e.low) / 640, dy = (n.high - n.low) / 480
+      const captureId = 'image-' + index, triggerId = 'event-' + index
+      const png = photo(west, north, dx, dy, sequence)
+      writeFileSync(join(root, captureId + '.png'), png)
+      // Timestamps only order the fixture. No claim about real shutter cadence.
+      const capturedAtMs = 1796000000000 + sequence * 86400000 + index * 1000
+      index++
+      triggers.push({ triggerId, captureId, capturedAtMs, imageSha256: pestHash(png) })
+      function mark(a: number, b: number) {
+        const eastMm = route.westMm + a, northMm = route.northMm - b
+        return { id: 'p-' + eastMm + '-' + northMm, eastMm, northMm, boundMm: 1,
+          x: (a / 1000 - west) / dx, y: (b / 1000 - north) / dy }
+      }
+      const left = Math.ceil(west * 1000) + 500, right = Math.floor((west + 640 * dx) * 1000) - 500
+      const top = Math.ceil(north * 1000) + 500, bottom = Math.floor((north + 480 * dy) * 1000) - 500
+      const control = [mark(left, top), mark(right, top), mark(right, bottom), mark(left, bottom)]
+      const checks = []
+      for (let a = Math.ceil((left + 1) / 20000) * 20000; a < right; a += 20000)
+        for (let b = Math.ceil((top + 1) / 20000) * 20000; b < bottom; b += 20000) checks.push(mark(a, b))
+      images.push({ triggerId, captureId, capturedAtMs, registration: { control, checks } })
     }
-    const left = Math.ceil(west * 1000) + 500, right = Math.floor((west + 640 * dx) * 1000) - 500
-    const top = Math.ceil(north * 1000) + 500, bottom = Math.floor((north + 480 * dy) * 1000) - 500
-    const control = [mark(left, top), mark(right, top), mark(right, bottom), mark(left, bottom)]
-    const checks = []
-    for (let a = Math.ceil((left + 1) / 20000) * 20000; a < right; a += 20000)
-      for (let b = Math.ceil((top + 1) / 20000) * 20000; b < bottom; b += 20000) checks.push(mark(a, b))
-    images.push({ triggerId, captureId, capturedAtMs, registration: { control, checks } })
-  }
+    return { sequence, visitId: sequence ? 'day-' + sequence : 'field', triggers, images }
+  })
   writeFileSync(campaign, JSON.stringify({ profile: 'plane-registration-v2', routeSha256: pestHash(text),
     geometry: 'declared-flat-undistorted', independence: 'declared-held-out', calibrationId: 'ideal-strip',
-    toleranceMm: 20, maxVisitSpanMs: 600000, visits: [{ sequence: 0, visitId: 'field', triggers, images }] }))
+    toleranceMm: 20, maxVisitSpanMs: 600000, visits }))
   const maps = join(root, 'maps')
   const receipt = await registerRgbCampaign(routePath, campaign, maps)
   assert.equal(receipt.unknownPixels, 0)
-  const raster = await decode(readFileSync(join(maps, 'field.png')))
-  assert.equal(raster.width, 500)
-  assert.equal(raster.height, 800)
-  const selected = readFileSync(join(maps, 'field.sources16le'))
-  const rgba = Buffer.from(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength)
-  const winners = new Set<number>()
-  for (let i = 0; i < 400000; i++) {
-    const rgb = field((i % 500 + .5) / 2, (Math.floor(i / 500) + .5) / 2)
-    assert.equal(rgba.readUInt32BE(i * 4), rgb * 256 + 255)
-    const winner = selected.readUInt16LE(i * 2)
-    assert(winner >= 1 && winner <= 560)
-    winners.add(winner)
+  for (const { visitId, sequence } of visits) {
+    const raster = await decode(readFileSync(join(maps, visitId + '.png')))
+    assert.equal(raster.width, 500)
+    assert.equal(raster.height, 800)
+    const selected = readFileSync(join(maps, visitId + '.sources16le'))
+    const rgba = Buffer.from(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength)
+    const winners = new Set<number>()
+    for (let i = 0; i < 400000; i++) {
+      const rgb = field((i % 500 + .5) / 2, (Math.floor(i / 500) + .5) / 2, sequence)
+      assert.equal(rgba.readUInt32BE(i * 4), rgb * 256 + 255)
+      const winner = selected.readUInt16LE(i * 2)
+      assert(winner >= 1 && winner <= 560)
+      winners.add(winner)
+    }
+    assert.equal(winners.size, 560)
   }
   const { joins } = await verifyRgbJoins(maps, receipt.manifestSha256, 'field', 20000)
-  assert.equal(winners.size, 560)
   assert.equal(receipt.physicalAccuracyVerified, false)
   assert.equal(joins.edges, 105949)
   assert.equal(joins.beyondReach, 0)
   assert.equal(joins.pairsOverTolerance, 0)
-  return { source: 'synthetic', images: images.length, winners: winners.size, checkedPixels: 400000,
+  let scouting
+  if (repeat) {
+    const output = join(root, 'scout')
+    const asOfMs = visits.at(-1)!.images.at(-1)!.capturedAtMs
+    const review = await scoutRegisteredMaps(maps, receipt.manifestSha256, asOfMs, output)
+    assert.equal(review.currentAlerts, 1)
+    assert.equal(review.treatmentAuthorized, false)
+    assert.equal(review.pestVerified, false)
+    const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'))
+    assert.equal(report.crossings.length, 1)
+    assert.equal(report.timeline.length, 2)
+    assert.equal(report.crossings[0].beforeCells, 4)
+    assert.equal(report.crossings[0].afterCells, 16)
+    for (const day of [1, 2]) {
+      // The baseline is separate. Timeline starts with the first revisit.
+      const layer = report.timeline[day - 1]
+      assert.equal(layer.visitId, 'day-' + day)
+      const grid = layer.grid
+      assert.equal(grid.length, 4000)
+      for (let i = 0; i < grid.length; i++) {
+        const col = i % 50, row = Math.floor(i / 50)
+        const changed = col >= 25 - day && col < 25 + day && row >= 30 - day && row < 30 + day
+        assert.equal(grid[i], changed ? 1 : 0, 'day ' + day + ', cell ' + i)
+      }
+    }
+    await writeCellTrace(maps, receipt.manifestSha256, 'cell-1474', join(root, 'compare'))
+    stripReview(root, [0, report.crossings[0].beforeCells, report.crossings[0].afterCells])
+    scouting = { asOfMs, manifestSha256: review.manifestSha256, checkedCells: 8000,
+      currentAlerts: review.currentAlerts, beforeCells: report.crossings[0].beforeCells, afterCells: report.crossings[0].afterCells,
+      pestVerified: review.pestVerified, treatmentAuthorized: review.treatmentAuthorized }
+  }
+  return { source: 'synthetic', scouting, images: receipt.images, winners: receipt.images, checkedPixels: 400000 * visits.length,
     manifestSha256: receipt.manifestSha256, edges: joins.edges, beyondReach: joins.beyondReach,
     pairsOverTolerance: joins.pairsOverTolerance, physicalAccuracyVerified: false }
 }
 
 if (import.meta.main) {
-  assert(process.argv.length === 3, 'Supply a fresh private output directory')
-  console.log(JSON.stringify(await qualifyStripMap(resolve(process.argv[2]!))))
+  assert(process.argv.length === 3 || (process.argv.length === 4 && process.argv[3] === '--repeat'), 'Supply a fresh private output directory')
+  console.log(JSON.stringify(await qualifyStripMap(resolve(process.argv[2]!), process.argv[3] === '--repeat')))
 }

@@ -4,7 +4,7 @@ import { lstat, open, opendir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import type { CompletedArtifactEntry } from '../../artifacts/completed-directory'
-import { completedArtifactLimits, writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { completedArtifactLimits, writeCompletedArtifact, writePhotoArchive } from '../../artifacts/completed-directory'
 import { greenSample } from '../agriculture/green'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
@@ -194,9 +194,10 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     int(selection.column, 0, width - 1)
     int(selection.row, 0, height - 1)
   }
-  const text = await readMissionFile(campaignPath, { maxBytes: 2 * MiB, preserveBom: true })
+  const text = await readMissionFile(campaignPath, { maxBytes: 6 * MiB, preserveBom: true })
   const input = record(JSON.parse(text), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
   const wide = input.profile === 'plane-registration-v2'
+  if (!wide && Buffer.byteLength(text) > 2 * MiB) invalid()
   if ((input.profile !== 'plane-registration-v1' && input.profile !== 'plane-registration-v2') || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
     || input.independence !== 'declared-held-out' || !Array.isArray(input.visits) || !input.visits.length || input.visits.length > 64
     || input.visits.length * width * height > 2500000 || input.visits.length * plan.width * plan.height > 65536) invalid()
@@ -260,7 +261,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       log.set(triggerId, { captureId, capturedAtMs, sha256: t.imageSha256 })
     }
     const times = [...log.values()].map(t => t.capturedAtMs), capturedAtMs = Math.max(...times)
-    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? 640 : 256)) invalid()
+    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? 1920 : 256)) invalid()
     previousTime = capturedAtMs
     const inspectVisit = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
     const marks: ReturnType<typeof joinMarks>[] = []
@@ -396,7 +397,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
   const { entries, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish')
-  await writeCompletedArtifact(destination, entries, manifest)
+  const publish = summary.profile === 'plane-registration-v2' ? writePhotoArchive : writeCompletedArtifact
+  await publish(destination, entries, manifest)
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
 

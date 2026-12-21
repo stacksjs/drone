@@ -1597,6 +1597,31 @@ flat terrain and coloured patches are synthetic. This tests registration
 and replay, without demonstrating camera calibration, flight, crop
 diagnosis or a repeat visit.
 
+### Replay a growing patch over three visits
+
+```sh
+bun scripts/qualify-strip-map.ts ./three-visits --repeat
+# Set DIGEST to the top-level manifestSha256, not the scouting digest.
+./buddy farming:scout ./three-visits/maps "$DIGEST" 1796174479000 ./independent-scout
+./buddy mapping:trace-cell ./three-visits/maps "$DIGEST" cell-1474 ./independent-cell
+```
+
+Open `three-visits/start.svg` in a browser. Select the visits in order
+and follow the sample link to see baseline and latest source photographs.
+Keep the SVGs and the `compare` directory together. The replay checks
+1,200,000 pixel colours across 1,680 photos. It tests common ground
+checks within 20 m and compares all 4,000 cells on each revisit to an
+independent list of expected grid positions. The two original brown
+patches remain unflagged. A new patch grows from four cells (100 m²)
+to sixteen (400 m²), crossing the six-cell threshold once. The alert
+asks for inspection. It cannot establish a cause or authorize treatment.
+
+The same ideal camera stations repeat across all visits. This exercise
+does not measure robustness to moving camera positions, changing sunlight,
+terrain, wind, or crop development. Fitting all three visits into 64 MiB
+requires about 39 KiB per frame on average. Real image sizes, field
+accuracy and Pi processing time still need measurement.
+
 ### Inspect a scouting cell across two visits
 
 Use the cell ID from the operator's scouting report. This command
@@ -1702,14 +1727,14 @@ One visit supports mapping. Scouting requires at least two visits, and
 a growth crossing requires at least two revisits after the baseline.
 
 Both profiles allow 64 visits. Version 1 allows 64 frames per visit,
-256 total and 64 million decoded pixels. Version 2 allows 640 frames
-across the entire campaign, including a single visit of up to 640,
-and 192 million decoded pixels. Two 560-frame visits cannot fit together.
+256 total, 64 million decoded pixels and 2 MiB of campaign JSON.
+Version 2 allows 640 frames per visit, 1,920 total, 576 million
+decoded pixels and 6 MiB of campaign JSON. Its photo archive can contain
+up to 2,304 entries under the same 128 MiB total publication limit.
 Version 2 limits projection work to each control polygon's bounding
 box padded by one raster pixel and clipped to the map. The same polygon
 test and winner order apply. Both allow 16 million pixels per frame,
-32 MiB per PNG and
-64 MiB aggregate input images. The campaign JSON limit is 2 MiB. The
+32 MiB per PNG and 64 MiB aggregate input images. The
 route is limited to 32 KiB. Output is limited to 500,000 pixels per
 visit, 2.5 million total, 32 million pixel-to-frame comparisons and the
 [scouting history bounds](agriculture.md#image-and-timing-contract).

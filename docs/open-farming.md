@@ -1312,8 +1312,10 @@ of 54. The camera, altitude and other simulator checks still fail.
 The [seven-strip replay](mapping.md#replay-the-seven-strip-map) now
 combines 560 synthetic images in one map. Real photos must still fit
 the 64 MiB aggregate budget, about 117 KiB each on average at this count.
-Field access, capture quality and processing time within the cost
-allowance remain unverified.
+For a [three-visit demonstration](mapping.md#replay-a-growing-patch-over-three-visits),
+open `start.svg` and follow the new patch from 100 to 400 m².
+The aggregate budget spans all visits. Field access, capture quality
+and processing time within the cost allowance remain unverified.
 
 #### Check the joins between survey blocks
 

@@ -39,28 +39,30 @@ test('wide projection preserves legacy colours, source order and join measuremen
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('wide visits preserve 261 simultaneous views and a high source number', async () => {
+test('wide visits preserve 345 simultaneous views across three visits and reset source numbers', async () => {
   const root = fresh()
   try {
     const path = join(root, 'campaign.json'), maps = join(root, 'maps')
-    const first = example.visits[0]!
-    const triggers = [], images = []
-    for (let i = 0; i < 261; i++) {
-      const slot = i === 260 ? 1 : 0
-      const ids = { captureId: 'test-' + i, triggerId: 'event-' + i, capturedAtMs: first.triggers[0]!.capturedAtMs + i }
-      copyFileSync(join(source, first.images[slot]!.captureId + '.png'), join(root, ids.captureId + '.png'))
-      images.push({ ...first.images[slot]!, ...ids })
-      triggers.push({ ...first.triggers[slot]!, ...ids })
-    }
-    const visits = [{ ...first, images, triggers }]
+    const visits = example.visits.map((first, visit) => {
+      const triggers = [], images = []
+      for (let i = 0; i < 345; i++) {
+        const slot = i === 344 ? 1 : 0
+        const ids = { captureId: 'test-' + visit + '-' + i, triggerId: 'event-' + visit + '-' + i, capturedAtMs: first.triggers[0]!.capturedAtMs + i }
+        copyFileSync(join(source, first.images[slot]!.captureId + '.png'), join(root, ids.captureId + '.png'))
+        images.push({ ...first.images[slot]!, ...ids })
+        triggers.push({ ...first.triggers[slot]!, ...ids })
+      }
+      return { ...first, images, triggers }
+    })
     writeFileSync(path, JSON.stringify({ ...example, visits }))
     await expect(registerRgbCampaign(route, path, maps)).rejects.toThrow()
     writeFileSync(path, JSON.stringify({ ...example, profile: 'plane-registration-v2', visits }))
-    const { manifestSha256 } = await registerRgbCampaign(route, path, maps)
-    const trace = (x: number) => traceRgbPixel(maps, manifestSha256, first.visitId, x, 10)
-    expect((await trace(17)).point.views).toBe(261)
-    expect((await trace(30)).point.photo?.captureId).toBe('test-260')
-    expect(readFileSync(join(maps, 'visit-0.sources16le')).readUInt16LE(2 * (360 + 30))).toBe(261)
+    const { manifestSha256, images } = await registerRgbCampaign(route, path, maps)
+    expect(images).toBe(1035)
+    const trace = (x: number) => traceRgbPixel(maps, manifestSha256, visits[2]!.visitId, x, 10)
+    expect((await trace(17)).point.views).toBe(345)
+    expect((await trace(30)).point.photo?.captureId).toBe('test-2-344')
+    expect(readFileSync(join(maps, 'visit-2.sources16le')).readUInt16LE(2 * (360 + 30))).toBe(345)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)

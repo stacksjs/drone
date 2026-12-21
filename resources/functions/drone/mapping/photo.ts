@@ -106,7 +106,7 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number, profil
     const image = readScanlines(bytes)
     const size = { width: image.width, height: image.height }
     decoded += size.width * size.height
-    if (decoded > (profile === 'plane-registration-v2' ? 192000000 : 64000000)) invalid()
+    if (decoded > (profile === 'plane-registration-v2' ? 576000000 : 64000000)) invalid()
     const plane = registerPlane(registration, size.width, size.height, toleranceMm)
     // A held-out point may recur on multiple photos, never as a fit point.
     for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {
