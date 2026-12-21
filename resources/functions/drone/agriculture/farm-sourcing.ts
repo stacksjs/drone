@@ -116,7 +116,7 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
 // Keep the demo's visit constraints and rejected attempt when refreshing the aircraft price.
 export function priceListedSurveys(report: ReturnType<typeof compareFarmListings>, shared: string,
   layouts: Parameters<typeof priceSiteLayouts>[1], packSeconds = modeledPackSeconds,
-  marking?: { plans: readonly MarkerPlan[], observationSeconds: string, positionSeconds: string, outside: boolean }) {
+  marking?: { plans: readonly MarkerPlan[], twelvePlans?: readonly MarkerPlan[], observationSeconds: string, positionSeconds: string, outside: boolean }) {
   if (marking && !validMarkerTimes(marking.observationSeconds, marking.positionSeconds))
     throw new RangeError('Invalid marker times')
   const baseline = calculateFarmCosts(shared)
@@ -134,20 +134,23 @@ export function priceListedSurveys(report: ReturnType<typeof compareFarmListings
     const twoPackCents = bid.estimate.repeatCents
     const visit = priceSiteLayouts(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
       inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents, inputs.packSeconds)
-    const marked = marking && priceMarkerLayouts(shared, visit, marking.plans, marking.observationSeconds,
-      marking.positionSeconds, marking.outside)
-    const base = visit?.prices.find(row => row.sites === 7)
-    const markerScenarios = marked && base ? marked.prices.map((row) => {
-      const { placementSeconds, reviewSeconds, sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes } = row
-      return {
-        sites: base.sites, layout: row.layout, positions: row.positions, outside: row.outside, observations: row.observations,
-        lostM2: row.lostM2, placementSeconds, reviewSeconds,
-        sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes,
-        crewMinutesPerVisit: row.total, addedMinutesPerVisit: row.extra, purchaseCents: base.eachCents,
-        firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
-        addedSeasonalCents: row.seasonalCents - base.seasonalCents, seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
-      }
-    }) : []
+    const markerScenarios = ([7, 12] as const).flatMap(sites => {
+      const plans = sites === 7 ? marking?.plans : marking?.twelvePlans
+      const base = visit?.prices.find(row => row.sites === sites)
+      if (!marking || !plans || !base) return []
+      const marked = priceMarkerLayouts(shared, visit, plans, marking.observationSeconds, marking.positionSeconds, marking.outside, sites)
+      return marked?.prices.map((row) => {
+        const { placementSeconds, reviewSeconds, sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes } = row
+        return {
+          sites: base.sites, layout: row.layout, positions: row.positions, outside: row.outside, observations: row.observations,
+          lostM2: row.lostM2, placementSeconds, reviewSeconds,
+          sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes,
+          crewMinutesPerVisit: row.total, addedMinutesPerVisit: row.extra, purchaseCents: base.eachCents,
+          firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,
+          addedSeasonalCents: row.seasonalCents - base.seasonalCents, seasonalPremiumCents: row.seasonalCents - service.seasonalCents,
+        }
+      }) ?? []
+    })
     return { band, source: x500, twoPackCents, markerScenarios, layouts: visit?.prices.map(row => ({
       sites: row.sites, packs: row.packs, longestSeconds: row.longestSeconds,
       crewMinutesPerVisit: row.minutes, attempts: row.attempts, seasons: row.seasons,

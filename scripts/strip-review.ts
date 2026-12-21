@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 // Only for the checked synthetic fixture. Keep explanatory artwork outside
 // both verified file lists. Links work on an offline copy of the directory.
-export function stripReview(root: string, counts: number[]) {
+export function stripReview(root: string, counts: number[], photos: number) {
   const files = ['start.svg', 'first-check.svg', 'second-check.svg']
   const names = ['Baseline', 'First revisit', 'Second revisit']
   const notes = ['Watch the marked square.', 'Below the six-cell alert threshold.', 'One alert for a ground inspection.']
@@ -21,7 +21,7 @@ export function stripReview(root: string, counts: number[]) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 750" font-family="system-ui,sans-serif">
       <title>Ten hectares across three visits. ${names[day]}</title>
       <rect width="960" height="750" fill="#faf9f3"/>
-      ${text(40, 35, 'SYNTHETIC FIELD    /    10 HA    /    560 PHOTOS PER VISIT', 16, '#95522a')}
+      ${text(40, 35, 'SYNTHETIC FIELD    /    10 HA    /    ' + photos + ' PHOTOS PER VISIT', 16, '#95522a')}
       ${text(40, 81, 'Which patch needs a closer look?', 36)}
       ${tabs}
       <defs><image id="field" width="500" height="800" href="data:image/png;base64,${png}"/></defs>

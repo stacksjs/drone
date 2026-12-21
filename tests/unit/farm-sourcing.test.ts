@@ -274,3 +274,17 @@ test('limit checks exclude an entire rotation even when only one second, pack or
   expect(() => fieldRecharge(seven, { ...inventory, supervisedRecharge: null }, limits)).toThrow()
   expect(() => fieldRecharge(sharedHomeSurvey(), inventory, limits)).toThrow()
 })
+
+test('the 480-image plan uses its own marker workload and a separate endurance gate', () => {
+  const report = compareFarmListings(offers(), ledger)
+  const forecast = (packSeconds: string, outside: boolean) => priceListedSurveys(report, seed.sharedLedger,
+    [seed.capacity.seven, seed.capacity.twelve], packSeconds, { plans: seed.markerPlans,
+      twelvePlans: seed.twelveMarkerPlans, observationSeconds: '5', positionSeconds: '60', outside })
+  expect(forecast('696', true).bands.every(band => !band.layouts.length && !band.markerScenarios.length)).toBe(true)
+  for (const band of forecast('697', false).bands) {
+    expect(band.layouts).toMatchObject([{ sites: 12, packs: 24, crewMinutesPerVisit: 481, seasonalCents: 189859 }])
+    expect(band.markerScenarios).toMatchObject([{ sites: 12, observations: 4770, positions: 608, fieldOverrunMinutes: 444 }])
+  }
+  expect(forecast('720', true).bands[0]!.markerScenarios.map(m => [m.sites, m.observations, m.fieldOverrunMinutes]))
+    .toEqual([[7, 5774, 495], [7, 4592, 475], [12, 4770, 444], [12, 3936, 424]])
+})

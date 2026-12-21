@@ -2079,6 +2079,22 @@
       "lostM2": 0
     }
   ],
+  "twelveMarkerPlans": [
+    {
+      "layout": "inside",
+      "observations": 4770,
+      "positions": 608,
+      "outside": 0,
+      "lostM2": 350
+    },
+    {
+      "layout": "extended",
+      "observations": 3936,
+      "positions": 588,
+      "outside": 136,
+      "lostM2": 0
+    }
+  ],
   "capacity": {
     "imageLimit": 6,
     "laneLimit": 18,
@@ -2222,6 +2238,15 @@
       "minutes": 414,
       "photos": 560,
       "longestSeconds": 713,
+      "hoverW": 259,
+      "usableSeconds": 720
+    },
+    "twelve": {
+      "sites": 12,
+      "packs": 24,
+      "minutes": 348,
+      "photos": 480,
+      "longestSeconds": 697,
       "hoverW": 259,
       "usableSeconds": 720
     },

@@ -2028,6 +2028,44 @@ correspondences. Detecting markers in real photographs, timing the work
 with growers and confirming the cause of a patch remain open in
 [issue 135](https://github.com/stacksjs/drone/issues/135) and the field trials.
 
+### Compare twelve narrower survey strips
+
+Keep the flat 250 by 400 m rectangle, 60 m height, 60% overlaps,
+0.6 m/s speed, 259 W load and 30% reserve from the seven-site model.
+At twelve centres the strips are 33⅓ m wide. Each centre serves two
+125 m half strips, one flight per side. In the synthetic planner all
+4,096 interior samples and 128 boundary samples per half have multiple
+views. The joins grow from 1,900 to 3,150 m. Each side has at least
+six views before a loss. Losing one flight removes two-view support
+on 158.33 to 283.33 m of joins, depending on the strip.
+
+```sh
+bun scripts/qualify-control-layout.ts ./twelve-markers --twelve
+bun scripts/qualify-strip-map.ts ./twelve-inside --twelve --repeat inside
+bun scripts/qualify-strip-map.ts ./twelve-outside --twelve --repeat extended
+```
+
+Open `start.svg` in either campaign directory. Both runs registered
+1,440 synthetic 640 by 480 images across three visits. For each run,
+1,200,000 output colours matched the generated field and the source
+indices repeated across visits. Both checked all 8,000 revisit cells
+and detected the same change from 100 to 400 m². The field-only run
+matched all three seven-site output PNGs byte for byte.
+
+| Per visit | Field only | Extended |
+| --- | ---: | ---: |
+| Image observations | 4,770 | 3,936 |
+| Ground positions | 608 | 588 |
+| Positions beyond the boundary | 0 | 136 |
+| Photos contributing pixels | 479 | 474 |
+| Adjacent source changes on the first map | 93,884 | 103,870 |
+
+All first-map source changes had a shared check within 20 m. No pair
+exceeded the 20 mm synthetic tolerance. These ideal marks do not test
+camera capture, physical accuracy, image alignment in crops or pest
+diagnosis. Simulator limits still block the campaign. The separate
+full-resolution archive benchmark used the seven-site layout.
+
 ### Replay a growing patch over three visits
 
 ```sh

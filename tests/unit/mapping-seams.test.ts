@@ -61,3 +61,23 @@ test('reject invalid crossing data', () => {
   expect(() => seamSupport(Infinity, [], [])).toThrow()
   expect(() => seamSupport(10, Array(513).fill(photo(1)), [])).toThrow()
 })
+
+test('twelve centres remove four launches without lowering the sampled coverage or changing the camera', () => {
+  const seven = sharedHomeSurvey('seven-loaded'), twelve = sharedHomeSurvey('twelve-loaded')
+  expect(twelve.power).toEqual(seven.power)
+  expect(twelve.nominalGsdM).toBe(seven.nominalGsdM)
+  expect(twelve.sites * twelve.blockNorthM * 2 * twelve.blockEastM).toBeCloseTo(100000)
+  expect(twelve).toMatchObject({ sites: 12, packs: 24, photos: 480, longestSeconds: 697, airborneSeconds: 16728,
+    swapsSeconds: 4140, surveySeconds: 20868, withinTwoHours: false, physicalFlightEnabled: false })
+  expect(twelve.simulatorBlockers).toContain('combined-image-budget')
+  for (const half of twelve.halves) {
+    expect(half).toMatchObject({ samples: 4096, missed: 0, singleView: 0, edgeSamples: 128, edgeMissed: 0, edgeSingleView: 0 })
+    expect(half.flights).toHaveLength(1)
+    expect(half.flights[0]!.marginAboveReserveWh).toBeGreaterThan(1.7)
+  }
+  expect(twelve.seams.lengthM).toBeCloseTo(3150)
+  expect(twelve.seams.minViews).toBe(6)
+  expect(twelve.seams.unsupportedM).toBe(0)
+  expect(twelve.seams.flightLosses).toHaveLength(24)
+  expect(twelve.seams.flightLosses.every(loss => loss.additionalUnsupportedM >= 125)).toBe(true)
+})

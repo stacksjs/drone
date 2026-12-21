@@ -339,6 +339,7 @@ test('keep the ten hectare cost assumption separate from modeled mapping capacit
     imageLimit: 6, laneLimit: 18,
     sharedHome: { sites: 6, packs: 24, minutes: 359, photos: 480, longestSeconds: 725 },
     seven: { sites: 7, packs: 28, minutes: 414, photos: 560, longestSeconds: 713, hoverW: 259, usableSeconds: 720 },
+    twelve: { sites: 12, packs: 24, minutes: 348, photos: 480, longestSeconds: 697, hoverW: 259, usableSeconds: 720 },
     split: { sites: 16, longestSeconds: 737, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
     pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },
     plots: [
@@ -592,4 +593,27 @@ test('forecast marker work on all five attempts only when the seven-site plan an
   expect(estimate('300', '3000')!.prices[0]!.extra).toBe(59270)
   expect(estimate('1', '1')!.prices[0]!.extra).toBe(107)
   expect(offer.prices.find(p => p.sites === 7)!.seasonalCents).toBe(203510)
+})
+
+test('twelve-site savings disappear when moves take too long and neither plan borrows the other marker counts', () => {
+  const { seven, twelve } = seed.capacity
+  const offer = (move: number, minutes = '545', seconds = '720') =>
+    priceSiteVisits(seed.sharedLedger, [seven, twelve], move, '40', '15', '45', minutes, '28', seconds)
+  const prices = offer(3)!
+  expect(prices.prices.map(row => row.seasonalCents)).toEqual([203510, 187310])
+  expect(offer(17)!.plans.map(p => p.sites)).toEqual([7, 12])
+  expect(offer(18)!.plans.map(p => p.sites)).toEqual([7])
+  expect(offer(3, '381', '697')!.plans.map(p => p.sites)).toEqual([12])
+  expect(offer(3, '380')).toBeNull()
+  expect(offer(3, '545', '696')).toBeNull()
+  for (const move of [19, 20]) {
+    const [a, b] = offer(move, '700')!.prices
+    expect(a!.seasonalCents - b!.seasonalCents).toBe(19200 - 1000 * move)
+  }
+  const marked = markerCosts(seed.sharedLedger, prices, seed.twelveMarkerPlans, '5', '0', true, 12)!
+  expect(marked.prices).toMatchObject([
+    { observations: 4770, positions: 608, outside: 0, extra: 398, total: 879, seasonalCents: 266910 },
+    { observations: 3936, positions: 588, outside: 136, extra: 328, total: 809, seasonalCents: 252910 },
+  ])
+  expect(markerCosts(seed.sharedLedger, offer(18), seed.twelveMarkerPlans, '5', '0', false, 12)).toBeNull()
 })

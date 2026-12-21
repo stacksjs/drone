@@ -1159,6 +1159,7 @@ and one rejected map require five full visits each season.
 | Layout | Packs | Crew minutes per visit | Purchase | First season | Four-season average | Above $832 service per season |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 7 shared sites at 259 W | 28 | 532 | $2,994.35 | $4,306.35 | $2,060.59 | $1,228.59 |
+| 12 shared sites at 259 W | 24 | 481 | $2,754.35 | $3,964.35 | $1,898.59 | $1,066.59 |
 | 6 shared sites | 24 | 474 | $2,754.35 | $3,950.35 | $1,884.59 | $1,052.59 |
 | 16 sites | 32 | 632 | $3,234.35 | $4,746.35 | $2,320.59 | $1,488.59 |
 | 30 sites | 30 | 645 | $3,114.35 | $4,652.35 | $2,316.59 | $1,484.59 |
@@ -1169,10 +1170,10 @@ screen both bands against a lower assumed limit. Check `surveyForecast.limits`
 even when no bid fits. Each fixed route needs its longest flight to fit.
 At 737 seconds the 16-site route fits exactly, the six-site route needs
 725 seconds and the 30-site route exceeds the limit by five seconds.
-At 720 seconds only the [seven-site alternative](open-farming.md#compare-time-between-launch-sites)
-fits. It assumes access to seven different centres. The checker includes
-all four access scenarios, while the demo requires separate opt-ins.
-The seven-site route was partitioned at 259 W for 720 seconds. The other
+At 720 seconds the seven and [twelve-site alternatives](mapping.md#compare-twelve-narrower-survey-strips)
+fit. At 697 seconds only twelve sites fit. The checker includes
+all five access scenarios, while the demo requires separate opt-ins.
+The seven and twelve-site routes use 259 W for 720 seconds. The other
 three retain the original 240 W partition. Lowering the input screens
 fixed flights. This comparison cannot validate loaded endurance.
 
@@ -1181,7 +1182,7 @@ fewer packs save $120 per season over four seasons. The other $316 comes
 from saving 158 paid minutes on each of five visits. Operating costs alone
 still exceed service by $364 per season, even with free hardware.
 Obtain a comparable local quote before purchasing. These are synthetic
-forecasts. None of the four layouts passed simulation. Charging labour, delivery and
+forecasts. None of the five layouts passed simulation. Charging labour, delivery and
 field performance are unverified. Do not transfer these X500 schedules to
 another airframe without a separate energy and coverage check.
 
@@ -1248,15 +1249,21 @@ bun scripts/check-farm-prices.ts --pack-seconds 720 --mark-seconds 5 --position-
 ```
 
 Check `surveyForecast.bands[].markerScenarios` separately from the basic
-flight layouts. No available matched build or no fitting seven-site route
-leaves that list empty. Both scenarios reuse the listed hardware and price
+flight layouts. Filter by `sites` for seven or twelve. A missing matched
+build or infeasible base schedule excludes its rows. Both scenarios reuse the listed hardware and price
 all five visits including the retry. The default is five seconds per image
 observation and zero per ground position, which omits placement. Remove
 `--outside-markers` unless you want to model access beyond the field.
 The flag cannot establish permission.
 
+With the twelve-site schedule, 381 field minutes leave 164 for placement.
+At 60 seconds per position the field-only case overruns by 444 minutes
+and the extended case by 424. With no placement time but five seconds
+per observation they cost $2,694.59 and $2,554.59 per season respectively.
+The separate stationary charging comparison still describes seven sites only.
+
 With the December 21 split build above and the illustrative times in the
-command, one crew spends 432 minutes flying, swapping packs and moving
+command, one crew on the seven-site schedule spends 432 minutes flying, swapping packs and moving
 between sites. That leaves 113 minutes out of 545 to place and survey
 markers. Either layout allows at most 11 whole seconds per position.
 The following scenarios exceed the window. Their costs show the effect

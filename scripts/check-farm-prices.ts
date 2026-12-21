@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util'
 import { modeledPackSeconds, validMarkerTimes } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { sharedHomeSurvey } from './qualify-farm-optics'
+import { stripMarkerPlans } from './qualify-strip-map'
 import seed from '../resources/functions/drone/agriculture/demo-seed.json'
 import inventory from '../examples/survey-packs.json'
 import { fieldRecharge, priceFieldRecharge } from '../resources/functions/drone/agriculture/field-recharge'
@@ -47,11 +48,14 @@ const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
 const report = compareFarmListings(listings, ledger)
 const sharedHome = sharedHomeSurvey()
 const seven = sharedHomeSurvey('seven-loaded')
+const twelve = sharedHomeSurvey('twelve-loaded')
+const twelvePlans = stripMarkerPlans('twelve-loaded')
 const seeded = seed.capacity.seven
 if (seven.photos !== seeded.photos || seven.sites !== seeded.sites || seven.packs !== seeded.packs
   || seven.minutes !== seeded.minutes || seven.longestSeconds !== seeded.longestSeconds)
   throw new Error('Recheck marker counts against the changed seven-site survey')
-const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome, seven], packSeconds, marking)
+const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome, seven, twelve],
+  packSeconds, { ...marking, twelvePlans })
 const { inputs } = surveyForecast
 const rotation = fieldRecharge(seven, inventory, {
   legMinutes: Number(values['bay-walk-minutes']), chargedPacks: Number(values['bay-stock']), fieldMinutes: Number(values['bay-window']),
@@ -62,4 +66,4 @@ const rechargeForecast = { ...rotation, bands: surveyForecast.bands.map(bid => (
   band: bid.band, source: bid.source,
   prices: bid.twoPackCents ? priceFieldRecharge(seed.sharedLedger, rotation, bid.twoPackCents) : [],
 })) }
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, sharedHome, seven }, null, 2))
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, sharedHome, seven, twelve }, null, 2))

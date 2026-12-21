@@ -260,11 +260,11 @@ function stripSeams(sites: number, north: number, east: number, halves: {
 
 // Divide the field into equal bands. Both halves of a band share a local
 // origin on the seam. Plan each half independently, including its return.
-export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' = 'baseline',
+export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' | 'twelve-loaded' = 'baseline',
   onHalf?: (photos: ReturnType<typeof rectangles>) => void) {
   // Keep camera, coverage, reserve, speed and homes on the seam unchanged.
   // A constant 259 W leaves 720 seconds from the same 51.8 usable Wh.
-  const sites = profile === 'seven-loaded' ? 7 : 6
+  const sites = profile === 'twelve-loaded' ? 12 : profile === 'seven-loaded' ? 7 : 6
   const power = { ...base.power, hoverW: profile === 'baseline' ? base.power.hoverW : 259 }
   const usableSeconds = power.availableWh * (100 - power.reservePercent) * 36 / power.hoverW
   const blockNorthM = 400 / sites, blockEastM = 250 / 2, altitudeAglM = 60
@@ -310,7 +310,8 @@ export function compareFarmSites() {
   return { evidence: 'synthetic', physicalFlightEnabled: false, sensor: 'ideal AI Camera 640x480 series',
     excluded: ['relocation', 'setup', 'travel', 'processing', 'map stitching', 'recharge'],
     limits: limits(), detail: farmDetailLimits(), sharedHome: sharedHomeSurvey(),
-    loaded: [sharedHomeSurvey('six-loaded'), sharedHomeSurvey('seven-loaded')], grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
+    loaded: [sharedHomeSurvey('six-loaded'), sharedHomeSurvey('seven-loaded'), sharedHomeSurvey('twelve-loaded')],
+    grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
 }
 
 export function compareFarmOptics() {

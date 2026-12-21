@@ -93,6 +93,7 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
     : 'Service costs ' + amount + (difference > 0 ? ' less' : ' more') + ' per season than the cheapest included layout.'
   const prefix = 'forecast-x500' + (layouts.some(row => row.sites === 6) ? '-shared' : '')
     + (layouts.some(row => row.sites === 7) ? '-seven' : '')
+    + (layouts.some(row => row.sites === 12) ? '-twelve' : '')
   return {
     prices, comparison, service, ledger, plans, twoPackCents: visit.twoPackCents,
     filename: [prefix, move, travel, setup, processing, windowMinutes + 'min', charged + 'packs', packSeconds + 's'].join('-') + '.csv',
@@ -102,8 +103,7 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
 
 export type MarkerPlan = { layout: string, observations: number, positions: number, outside: number, lostM2: number }
 
-// Only the 560-photo, seven-site survey has measured synthetic mark counts.
-// Keep these bids separate from layouts where the same work is unknown.
+// Each survey needs its own synthetic observation counts.
 export function validMarkerTimes(perObservation: string, perPosition: string) {
   return /^[1-9][0-9]{0,2}$/.test(perObservation) && Number(perObservation) <= 300
     && /^(0|[1-9][0-9]{0,3})$/.test(perPosition) && Number(perPosition) <= 3000
@@ -112,8 +112,8 @@ export function validMarkerTimes(perObservation: string, perPosition: string) {
 type Visit = Pick<NonNullable<ReturnType<typeof priceSiteLayouts>>, 'prices' | 'twoPackCents'>
 
 export function priceMarkerLayouts(shared: string, visit: Visit | null, markers: readonly MarkerPlan[],
-  perObservation: string, perPosition: string, outside: boolean) {
-  const plan = visit?.prices.find(p => p.sites === 7)
+  perObservation: string, perPosition: string, outside: boolean, sites: 7 | 12 = 7) {
+  const plan = visit?.prices.find(p => p.sites === sites)
   if (!visit || !plan || !validMarkerTimes(perObservation, perPosition)) return null
   const options = markers.filter(m => !m.outside || outside).map((m) => {
     if (!Number.isSafeInteger(m.positions) || m.positions < 1) throw new RangeError('Invalid marker count')
@@ -125,7 +125,7 @@ export function priceMarkerLayouts(shared: string, visit: Visit | null, markers:
     const fieldOverrunMinutes = Math.max(0, sequentialFieldMinutes - plan.windowMinutes)
     const extra = Math.ceil(seconds / 60)
     return { ...m, placementSeconds, reviewSeconds, sequentialFieldMinutes, maxWholeSecondsPerPosition, fieldOverrunMinutes,
-      name: 'seven-' + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
+      name: (sites === 7 ? 'seven-' : 'twelve-') + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
   })
   if (!options.length) return null
   const ledger = siteLedger(shared, options, visit.twoPackCents)
@@ -143,11 +143,11 @@ export function priceMarkerLayouts(shared: string, visit: Visit | null, markers:
 }
 
 export function markerCosts(shared: string, visit: ReturnType<typeof priceSiteVisits>, markers: readonly MarkerPlan[],
-  perObservation: string, perPosition: string, outside: boolean) {
-  const priced = priceMarkerLayouts(shared, visit, markers, perObservation, perPosition, outside)
+  perObservation: string, perPosition: string, outside: boolean, sites: 7 | 12 = 7) {
+  const priced = priceMarkerLayouts(shared, visit, markers, perObservation, perPosition, outside, sites)
   if (!priced || !visit) return null
   const { ledger } = priced
   return { ...priced,
-    filename: 'markers-' + perObservation + 's-' + perPosition + 's-' + (outside ? 'extended-' : '') + visit.filename,
+    filename: (sites === 12 ? 'markers-twelve-' : 'markers-') + perObservation + 's-' + perPosition + 's-' + (outside ? 'extended-' : '') + visit.filename,
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger) }
 }

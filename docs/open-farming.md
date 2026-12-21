@@ -1293,12 +1293,13 @@ constant 259 W. The usable 51.8 Wh gives 720 seconds. Keep the original
 60 m altitude, 0.6 m/s and opposite sweeps at -90 and 90 degrees.
 The planner partitions whole lanes again for each half of a strip,
 including the return to the centre. Repeat that geometry along 400 m.
-The comparison covers these two strip layouts and headings only.
+The comparison covers these three strip layouts and headings only.
 
 | Replanned strips | Flights per half | Longest flight | Packs | Photos | Minutes including swaps and moves |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 6 | 4 | 683 s | 48 | 480 | 690 |
 | 7 | 2 | 713 s | 28 | 560 | 432 |
+| 12 | 1 | 697 s | 24 | 480 | 381 |
 
 The six-strip row here is a diagnostic comparison. The six-centre
 button still uses the earlier 240 W schedule. For seven strips the
@@ -1307,13 +1308,24 @@ up once to 414 minutes and add six three-minute moves. The smallest
 modeled margin above reserve is only 0.57 Wh rounded. This result
 does not establish loaded flight time or safe operating margins.
 
-At 545 minutes, 32 packs, 720 seconds and 100 additional paid minutes,
-only seven sites fit. Using the fixed example price, each season averages
+Leave access to twelve centres off. At 545 minutes, 32 packs, 720 seconds
+and 100 additional paid minutes, only seven sites fit. Each season averages
 $2,035.10 against $832 for service. Try 712 seconds or 27 packs to see
 the price disappear. The filename includes `-seven` when access is
 assumed. All 4,096 interior and 128 edge samples per half have at least
 two modeled views. The 560 photos exceed the combined simulator limit
 of 54. The camera, altitude and other simulator checks still fail.
+
+Restore 720 seconds and 32 packs. Select **Assume access to all twelve
+centres**. With three-minute moves, the fixed demo price is $1,873.10
+per season. Each extra minute per move adds $10 per season relative
+to seven sites across five visits. At 18 minutes per move the twelve
+sites need 546 field minutes, one more than available. With a longer
+window, seven sites become cheaper at 20 whole minutes per move.
+These comparisons exclude marker work. Check the [additional joins
+and repeat map](mapping.md#compare-twelve-narrower-survey-strips)
+before deciding whether the extra access is worthwhile.
+
 The [seven-strip replay](mapping.md#replay-the-seven-strip-map) now
 combines 560 synthetic images in one map. The
 [storage test](mapping.md#measure-photo-storage-with-published-crop-imagery)

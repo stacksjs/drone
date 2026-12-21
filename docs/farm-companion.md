@@ -375,7 +375,7 @@ whole minute. Ask where the crew would launch and whether the detail
 would support the intended farm decision.
 
 To price the [shared survey markers](mapping.md#compare-shared-survey-markers),
-open **What does marking 560 photos cost?** and choose **Load seven-site
+open **What does marking the photos cost?** and choose **Load seven-site
 example**. This replaces the layout inputs. To enter them manually,
 try three minutes per move, 545 field minutes, 32 packs and 720 seconds
 per pack. Allow seven centres. Set travel, setup and processing to 40,
@@ -387,7 +387,15 @@ case exceeds the window by 495 minutes. With outside access the extended
 case exceeds it by 475 minutes. Paid crew time includes off-site review.
 For current hardware prices use the [listing comparison](hardware.md#include-ground-markers-in-the-seven-site-estimate).
 
-The marker CSV covers the seven-site case and the same service bid.
+Choose **Load twelve-site example** to compare [narrower strips](mapping.md#compare-twelve-narrower-survey-strips).
+This resets the timing inputs and turns outside access off. The marker
+heading shows the selected layout. With three-minute moves, the base
+forecast drops from $2,035.10 to $1,873.10 per season. With five seconds
+per image observation and no placement time, the field-only total drops
+from $2,999.10 to $2,669.10. Access to twelve centres is a separate
+assumption. The join slider always illustrates seven centres.
+
+The marker CSV covers the selected case and the same service bid.
 It counts every photo observation and each distinct position once per
 visit, rounds their combined seconds up to a minute and charges all five
 attempts, including the rejected map. The extended case requires separate

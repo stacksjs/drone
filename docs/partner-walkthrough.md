@@ -178,10 +178,14 @@ what evidence would justify using that limit on a loaded aircraft.
 Return to 720 seconds. Can the crew reach seven different strip centres?
 Try **Assume access to all seven centres** and inspect the new cost.
 Use 40 minutes of travel, 15 for setup and 45 for processing without
-marking. Open **What does marking 560 photos cost?** Ask what happens
+marking. Open **What does marking the photos cost?** Ask what happens
 when one marker appears in several photos. Try access beyond the field.
 Who would arrange permission? Enter 60 seconds per ground position.
 Save the marker forecast and ask what work is still missing.
+Choose **Load twelve-site example**. What would make the new locations
+hard to reach? How many packs does the crew save? Compare the number
+of positions with the number of observations. Restore **Load seven-site
+example** before using the flight loss slider.
 
 First answer ______________________________________________________
 
@@ -285,6 +289,9 @@ Follow-up _________________________________________________________
   alternative requires 713 seconds, 28 packs and 432 field minutes with
   three-minute moves. It adds 80 photos compared with six sites. These are planning times.
   Actual loaded endurance with reserve remains unknown.
+- The twelve-site plan needs 24 packs, four fewer. It adds five moves
+  and saves 51 minutes with three-minute moves. It keeps all 608 field
+  positions but removes 1,004 image observations per visit.
 - The seven-site plan starts at $2,035.10 per season. At five seconds
   per image observation, field-only marking adds $964 and extended
   marking adds $766. Extended needs access to 136 positions beyond

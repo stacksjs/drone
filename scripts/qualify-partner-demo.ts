@@ -106,7 +106,8 @@ async function checkSharing() {
   try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: sites })
     async function download(minutes: number, packs: number, layouts: number[], seconds = 777) {
-      const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + (layouts.includes(7) ? '-seven' : '') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs-' + seconds + 's.csv'
+      const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + (layouts.includes(7) ? '-seven' : '')
+        + (layouts.includes(12) ? '-twelve' : '') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs-' + seconds + 's.csv'
       await waitFor(async () => await cdp.evaluate('document.querySelector("#save-sites")?.download') === name, budget.remaining(5000), { label: name })
       const href = await cdp.evaluate<string>('document.querySelector("#save-sites").href')
       const csv = decodeURIComponent(href.split(',')[1]!)
@@ -115,8 +116,8 @@ async function checkSharing() {
       await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, budget.remaining(5000), { label: 'filtered site forecast' })
       const report = calculateFarmCosts(await Bun.file(path).text())
       assert.deepEqual(report.results.map(row => row.name), [...layouts.map(n => 'sites-' + n), 'service'])
-      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 7 ? 203510 : n === 6 ? 185910 : n === 16 ? 229510 : 229110), 83200])
-      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 7 ? 2660 : n === 6 ? 2370 : n === 16 ? 3160 : 3225))
+      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 12 ? 187310 : n === 7 ? 203510 : n === 6 ? 185910 : n === 16 ? 229510 : 229110), 83200])
+      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 12 ? 2405 : n === 7 ? 2660 : n === 6 ? 2370 : n === 16 ? 3160 : 3225))
     }
     await press('#shared-access')
     await see('#shortfall-6', '6 sites need 374 min and 24 packs. Extra minutes needed · 0. Extra packs needed · 0. Longest flight · 725 s. Time over limit · 0 s.')
@@ -152,6 +153,10 @@ async function checkSharing() {
     await press('#shared-access')
     await press('#seven-access')
     await see('#transfer-7', '7 sites · 532 min per visit · $2035.10 per season')
+    await press('#twelve-access')
+    await see('#transfer-12', '12 sites · 481 min per visit · $1873.10 per season')
+    await download(545, 32, [7, 12], 720)
+    await press('#twelve-access')
     await press('#join-review')
     await see('#join-reading', 'All photos · 0.00 m below two views')
     for (const [index, metres, width] of [[1, '5.91', 0], [2, '130.91', 125], [3, '130.91', 125], [0, '0.00', 0]] as const) {
@@ -192,6 +197,19 @@ async function checkSharing() {
       budget.remaining(5000), { label: 'remove outside marker access' })
     assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
     await enterPrice('pack-seconds', '712')
+    await noOffer()
+    assert.equal(await label('#save-markers'), undefined)
+    await press('#marker-twelve')
+    await see('#marker-layout', '12 sites · 480 photos')
+    await see('#markers-inside h5', 'Field only · $2669.10 per season')
+    assert((await label('#markers-inside')).includes('4770 image observations'))
+    assert.equal(await label('#markers-extended'), undefined)
+    const file12 = join(sites, 'markers-twelve-5s-0s-forecast-x500-twelve-3-40-15-45-545min-32packs-720s.csv')
+    await press('#save-markers')
+    await waitFor(async () => await Bun.file(file12).exists(), budget.remaining(5000), { label: 'twelve-site marker ledger' })
+    assert.deepEqual(calculateFarmCosts(await Bun.file(file12).text()).results.map(r => [r.name, r.crewMinutes, r.seasonalCents]),
+      [['twelve-inside', 4395, 266910], ['service', 80, 83200]])
+    await enterPrice('pack-seconds', '696')
     await noOffer()
     assert.equal(await label('#save-markers'), undefined)
     await press('#marker-example')

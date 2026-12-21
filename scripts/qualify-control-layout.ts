@@ -5,8 +5,9 @@ import { sharedControlPlan } from '../resources/functions/drone/mapping/shared-c
 import type { MarkerLayout } from '../resources/functions/drone/mapping/shared-control'
 import { stripStations } from './qualify-strip-map'
 
-export function controlReview(layout: MarkerLayout) {
-  const { summary: s, controls, checks, cells } = sharedControlPlan(stripStations(), layout)
+export function controlReview(layout: MarkerLayout, twelve = false) {
+  const frames = stripStations(twelve ? 'twelve-loaded' : 'seven-loaded')
+  const { summary: s, controls, checks, cells } = sharedControlPlan(frames, layout)
   const outside = s.outsideControls + s.outsideChecks
   const minutes = Math.round(s.observations / 12)
   const x = (mm: number) => 70 + mm * .0015
@@ -18,7 +19,7 @@ export function controlReview(layout: MarkerLayout) {
     ...controls.map(p => '<circle cx="' + x(p.eastMm) + '" cy="' + y(p.southMm) + '" r="4.5" fill="' + (p.missingMm2 ? '#bc4025' : '#116452') + '"/>'),
   ]
   const lines = [
-    '560 images per visit', s.observations + ' observations, down from 8,520',
+    frames.length + ' images per visit', s.observations + (twelve ? ' observations across twelve sites' : ' observations, down from 8,520'),
     'About ' + Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min at 5 seconds each',
     s.controls + ' controls and ' + s.checks + ' separate checks',
     outside + ' positions outside the field', '',
@@ -44,11 +45,12 @@ ${lines.map((line, i) => '<text x="527" y="' + (114 + i * 33) + '" font-size="21
 }
 
 if (import.meta.main) {
-  assert(process.argv.length === 3, 'Supply a fresh output directory')
+  const twelve = process.argv[3] === '--twelve'
+  assert(process.argv.length === (twelve ? 4 : 3), 'Supply a fresh output directory and optionally --twelve')
   const root = resolve(process.argv[2]!)
   mkdirSync(root, { mode: 0o700 })
   const summaries = (['inside', 'extended'] as const).map((layout) => {
-    const review = controlReview(layout)
+    const review = controlReview(layout, twelve)
     writeFileSync(join(root, layout + '.svg'), review.svg)
     return review.summary
   })

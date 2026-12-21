@@ -49,10 +49,10 @@ function photo(west: number, north: number, dx: number, dy: number, sequence: nu
     chunk('IDAT', deflateSync(rows, { level: sequence ? 6 : 1 })), chunk('IEND', Buffer.alloc(0))])
 }
 
-export function stripStations() {
+export function stripStations(profile: 'seven-loaded' | 'twelve-loaded' = 'seven-loaded') {
   const frames: { bounds: { low: number, high: number }[] }[] = []
-  const survey = sharedHomeSurvey('seven-loaded', half => frames.push(...half))
-  assert.equal(survey.photos, 560)
+  const survey = sharedHomeSurvey(profile, half => frames.push(...half))
+  assert.equal(survey.photos, profile === 'seven-loaded' ? 560 : 480)
   assert.equal(frames.length * survey.sites, survey.photos)
   const stations = []
   for (let strip = 0; strip < survey.sites; strip++) for (const { bounds } of frames) {
@@ -66,13 +66,22 @@ export function stripStations() {
   return stations
 }
 
-export async function qualifyStripMap(root: string, repeat = false, layout?: MarkerLayout) {
+export function stripMarkerPlans(profile: 'seven-loaded' | 'twelve-loaded') {
+  const frames = stripStations(profile)
+  return (['inside', 'extended'] as const).map(layout => {
+    const s = sharedControlPlan(frames, layout).summary
+    return { layout, observations: s.observations, positions: s.controls + s.checks,
+      outside: s.outsideControls + s.outsideChecks, lostM2: Math.ceil(s.worstMissingM2) }
+  })
+}
+
+export async function qualifyStripMap(root: string, repeat = false, layout?: MarkerLayout, twelve = false) {
   mkdirSync(root, { mode: 0o700 })
   const route = { ...base, ...(repeat ? { repeatChecks: { minLocations: 200, maxShiftMm: 20, maxDistanceMm: 20000 } } : {}), width: 50, height: 80, cellMm: 5000, samplesPerSide: 10 }
   const text = JSON.stringify(route)
   const routePath = join(root, 'route.json'), campaign = join(root, 'campaign.json')
   writeFileSync(routePath, text)
-  const stations = stripStations()
+  const stations = stripStations(twelve ? 'twelve-loaded' : 'seven-loaded')
   const plan = layout ? sharedControlPlan(stations, layout) : undefined
   const visits = Array.from({ length: repeat ? 3 : 1 }, (_, sequence) => {
     const triggers = [], images = []
@@ -109,27 +118,35 @@ export async function qualifyStripMap(root: string, repeat = false, layout?: Mar
   const maps = join(root, 'maps')
   const receipt = await registerRgbCampaign(routePath, campaign, maps)
   assert.equal(receipt.unknownPixels, 0)
-  let winnerCount = 0
+  let winnerCount = 0, expectedEdges = 0
+  let firstSelection: Buffer | undefined
   for (const { visitId, sequence } of visits) {
     const raster = await decode(readFileSync(join(maps, visitId + '.png')))
     assert.equal(raster.width, 500)
     assert.equal(raster.height, 800)
     const selected = readFileSync(join(maps, visitId + '.sources16le'))
+    if (firstSelection) assert(firstSelection.equals(selected))
+    else firstSelection = selected
     const rgba = Buffer.from(raster.data.buffer, raster.data.byteOffset, raster.data.byteLength)
     const winners = new Set<number>()
     for (let i = 0; i < 400000; i++) {
       const rgb = field((i % 500 + .5) / 2, (Math.floor(i / 500) + .5) / 2, sequence)
       assert.equal(rgba.readUInt32BE(i * 4), rgb * 256 + 255)
       const winner = selected.readUInt16LE(i * 2)
-      assert(winner >= 1 && winner <= 560)
+      assert(winner >= 1 && winner <= stations.length)
+      if (sequence === 0) {
+        if (i % 500 && selected.readUInt16LE((i - 1) * 2) !== winner) expectedEdges++
+        if (i >= 500 && selected.readUInt16LE((i - 500) * 2) !== winner) expectedEdges++
+      }
       winners.add(winner)
     }
-    assert.equal(winners.size, layout === 'inside' ? 559 : layout === 'extended' ? 556 : 560)
+    if (!twelve) assert.equal(winners.size, layout === 'inside' ? 559 : layout === 'extended' ? 556 : 560)
     winnerCount += winners.size
   }
   const { joins } = await verifyRgbJoins(maps, receipt.manifestSha256, 'field', 20000)
   assert.equal(receipt.physicalAccuracyVerified, false)
-  assert.equal(joins.edges, layout === 'inside' ? 93560 : layout === 'extended' ? 94670 : 105949)
+  assert.equal(joins.edges, expectedEdges)
+  if (!twelve) assert.equal(joins.edges, layout === 'inside' ? 93560 : layout === 'extended' ? 94670 : 105949)
   assert.equal(joins.beyondReach, 0)
   assert.equal(joins.pairsOverTolerance, 0)
   let scouting
@@ -158,7 +175,7 @@ export async function qualifyStripMap(root: string, repeat = false, layout?: Mar
       }
     }
     await writeCellTrace(maps, receipt.manifestSha256, 'cell-1474', join(root, 'compare'))
-    stripReview(root, [0, report.crossings[0].beforeCells, report.crossings[0].afterCells])
+    stripReview(root, [0, report.crossings[0].beforeCells, report.crossings[0].afterCells], stations.length)
     scouting = { asOfMs, manifestSha256: review.manifestSha256, checkedCells: 8000,
       currentAlerts: review.currentAlerts, beforeCells: report.crossings[0].beforeCells, afterCells: report.crossings[0].afterCells,
       pestVerified: review.pestVerified, treatmentAuthorized: review.treatmentAuthorized }
@@ -172,6 +189,8 @@ if (import.meta.main) {
   const [, , path, ...options] = process.argv
   const layout = options.find(value => value === 'inside' || value === 'extended')
   const repeat = options.includes('--repeat')
-  assert(path && options.length === Number(repeat) + Number(!!layout), 'Supply a fresh output directory, optionally --repeat and inside or extended')
-  console.log(JSON.stringify(await qualifyStripMap(resolve(path), repeat, layout)))
+  const twelve = options.includes('--twelve')
+  assert(path && options.length === Number(repeat) + Number(!!layout) + Number(twelve),
+    'Supply a fresh output directory, optionally --repeat, --twelve and inside or extended')
+  console.log(JSON.stringify(await qualifyStripMap(resolve(path), repeat, layout, twelve)))
 }

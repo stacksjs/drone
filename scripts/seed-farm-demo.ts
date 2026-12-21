@@ -10,8 +10,7 @@ import { compareScouting, scoutingWorksheet } from '../resources/functions/drone
 import { parseSurvey } from '../resources/functions/drone/agriculture/scouting-input'
 import { processApplication } from '../resources/functions/drone/application/coverage'
 import { simulateAerialApplication } from '../resources/functions/drone/application/runtime'
-import { stripStations } from './qualify-strip-map'
-import { sharedControlPlan } from '../resources/functions/drone/mapping/shared-control'
+import { stripMarkerPlans } from './qualify-strip-map'
 import { siteLedger } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { compareFarmCosts } from '../resources/functions/drone/agriculture/costs'
 import { planFarmingObservation } from '../resources/functions/drone/agriculture/farming-plan'
@@ -90,6 +89,10 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     }))] }
   const seven = { sites: loaded.sites, packs: loaded.packs, minutes: loaded.minutes, photos: loaded.photos,
     longestSeconds: loaded.longestSeconds, hoverW: loaded.power.hoverW, usableSeconds: loaded.usableSeconds }
+  const narrow = sharedHomeSurvey('twelve-loaded')
+  assert(narrow.simulatorBlockers.length && narrow.seams.unsupportedM === 0 && narrow.longestSeconds <= narrow.usableSeconds)
+  const twelve = { sites: narrow.sites, packs: narrow.packs, minutes: narrow.minutes, photos: narrow.photos,
+    longestSeconds: narrow.longestSeconds, hoverW: narrow.power.hoverW, usableSeconds: narrow.usableSeconds }
   const paired = sharedHomeSurvey()
   assert(paired.simulatorBlockers.length && paired.photos === split.photos && paired.sites === 6)
   const sharedHome = { sites: paired.sites, packs: paired.packs, minutes: paired.minutes, photos: paired.photos, longestSeconds: paired.longestSeconds }
@@ -105,7 +108,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     const { seasonalCents, extraCents } = splitCosts(shared, row.lanes)
     return { ...row, seasonalCents: splitCosts(shared, row).seasonalCents, lanes: { ...row.lanes, seasonalCents, extraCents } }
   })
-  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, joins, transfers }
+  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, seven, twelve, joins, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits
@@ -463,11 +466,8 @@ export async function seedFarmDemo() {
         flights: best.flights, onSiteSeconds: best.visit.onSiteSeconds, totalSeconds: best.visit.totalSeconds },
       cases,
     },
-    markerPlans: (['inside', 'extended'] as const).map((layout) => {
-      const s = sharedControlPlan(stripStations(), layout).summary
-      return { layout, observations: s.observations, positions: s.controls + s.checks,
-        outside: s.outsideControls + s.outsideChecks, lostM2: Math.ceil(s.worstMissingM2) }
-    }),
+    markerPlans: stripMarkerPlans('seven-loaded'),
+    twelveMarkerPlans: stripMarkerPlans('twelve-loaded'),
     capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json'), sharedLedger),
     sharedLedger,
   }
