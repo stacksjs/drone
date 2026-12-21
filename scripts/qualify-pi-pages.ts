@@ -78,6 +78,21 @@ cp "$source" "$band"
 cmp "$HOME/before.json" "$HOME/restored.json"
 cat "$HOME/restored.json"
 echo PI-BAND-REFUSAL-VERIFIED
+# Recreate the two answers saved by the offline short-walk rehearsal.
+survey=../trial/scouting/survey.csv
+./drone farming:worksheet "$survey" "$HOME/blank.csv" --draw 42,2 > "$HOME/plan.json"
+cmp "$HOME/blank.csv" ../trial/scouting/blind/checks.csv
+sed -e "s/^cell-63,unchecked$/cell-63,present/" -e "s/^cell-78,unchecked$/cell-78,absent/" "$HOME/blank.csv" > "$HOME/returned.csv"
+result=0
+./drone farming:compare "$survey" "$HOME/returned.csv" --draw-plan "$HOME/plan.json" || result=$?
+test "$result" = 2
+sed "s/size\\":2/size\\":3/" "$HOME/plan.json" > "$HOME/changed.json"
+result=0
+./drone farming:compare "$survey" "$HOME/returned.csv" --draw-plan "$HOME/changed.json" > "$HOME/changed.out" 2>"$HOME/changed.err" || result=$?
+test "$result" = 1
+test ! -s "$HOME/changed.out"
+grep -q "Scouting comparison unavailable" "$HOME/changed.err"
+echo PI-DRAW-REFUSAL-VERIFIED
 result=0
 ./drone farming:roots examples/roots/plan.json "$HOME/roots" --checks examples/roots/checks --as-of 1796641500000 || result=$?
 test "$result" = 2
@@ -131,9 +146,7 @@ try {
     copyFileSync(resolve(directory, label + ext), target)
     chmodSync(target, 0o644)
   }
-  const pngBytes = generateSurvey(transfer, resolve('examples'))
-  for (const file of ['route.json', 'campaign.json', 'frame-0.png', 'frame-1.png', 'frame-2.png'])
-    chmodSync(join(transfer, file), 0o644)
+
   const installer = readFileSync(join(transfer, label + '.sh'))
   assert.equal(digest(installer), installerSha256, 'Installer digest mismatch')
   const archiveSha256 = digest(readFileSync(join(transfer, label + '.tar.gz')))
@@ -147,6 +160,12 @@ try {
   assert.match(container, /^[a-f0-9]{64}$/)
   try { run('docker', 'export', '-o', 'root.tar', container) }
   finally { run('docker', 'rm', container) }
+  // No Docker calls remain. The builder VM can release its memory before QEMU starts.
+  console.error('Debian filesystem exported. Docker is no longer needed.')
+  Bun.gc(true)
+  const pngBytes = generateSurvey(transfer, resolve('examples'))
+  for (const file of ['route.json', 'campaign.json', 'frame-0.png', 'frame-1.png', 'frame-2.png'])
+    chmodSync(join(transfer, file), 0o644)
   run('bsdtar', '--format=newc', '--uid', '0', '--gid', '0', '-cf', 'root.cpio', '@root.tar', 'init', 'transfer')
   // Release the builder’s image and archive buffers before allocating guest RAM.
   Bun.gc(true)
@@ -170,8 +189,23 @@ try {
     ...Object.entries(surveyFiles).map(([file, hash]) => hash + '  ' + file)])
   const results = lines.filter(line => line.startsWith('{')).map(line => JSON.parse(line))
   assert(lines.includes('PI-BAND-REFUSAL-VERIFIED'))
-  assert.equal(results.length, 8)
-  const [bench, build, replay, walk, review, maps, scouting, report] = results
+  assert(lines.includes('PI-DRAW-REFUSAL-VERIFIED'))
+  assert.equal(results.length, 9)
+  const [bench, build, replay, comparison, walk, review, maps, scouting, report] = results
+  // Pin the browser return independently of the guest's generated CSV.
+  assert.equal(comparison.checksSha256, '2c78cc23e22eb7eb33d17085d837e14e04ff4913bd5515d2fac878e4b140ff0c')
+  assert.equal(comparison.source, 'synthetic')
+  assert.equal(comparison.task, 'pest')
+  assert.equal(comparison.samples, 96)
+  assert.equal(comparison.unchecked, 94)
+  const { draw } = comparison
+  assert.equal(draw.planSha256, '69eeef203483ecdd91cbab92bee8373cfc3065cf6a9cc534c71e36c5a02504dc')
+  assert.equal(draw.extra, 0)
+  assert.equal(draw.totals.samples, 2)
+  assert.equal(draw.totals.unchecked, 0)
+  assert.equal(draw.totals.misses, 1)
+  assert.equal(draw.totals.bothGroupsChecked, false)
+  assert.equal(draw.totals.errorBounds.falseAlarms, null)
   checkSurvey(maps, scouting, report)
   const fullResolution = {
     memoryMiB, totalKiB, swapKiB: 0, oomKills: 0, width, height, frames: 3, pngBytes,
@@ -203,6 +237,6 @@ try {
   assert.deepEqual(review.sites.map((site: { decision: string }) => site.decision),
     ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   assert.deepEqual(review.sites[3].rechecks, [{ depthMm: 450, reasons: ['missing'] }])
-  console.log(JSON.stringify({ platform, fullResolution, kernelSha256, image, revision, installerSha256, archiveSha256, boardProbeRefused: true, damagedBandRefused: true, restoredFiles: replay.verifiedDatasetFiles, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
+  console.log(JSON.stringify({ platform, fullResolution, kernelSha256, image, revision, installerSha256, archiveSha256, draw, changedDrawRefused: true, boardProbeRefused: true, damagedBandRefused: true, restoredFiles: replay.verifiedDatasetFiles, colourReplay: original.colourReplay, indexReplay: original.indexReplay, offsetPlanSha256: original.offsetPlanSha256, bench, walk }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }

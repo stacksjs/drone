@@ -990,7 +990,11 @@ curl -fsSL "https://raw.githubusercontent.com/raspberrypi/firmware/$firmware/boo
 ```
 
 The check pins the kernel digest and exports the Debian ARM64 filesystem
-without starting the container. It boots that kernel and a disposable
+without starting the container. Once the script reports the export is
+complete on stderr, it needs no further Docker access. On a memory-limited
+builder you can stop a dedicated, otherwise idle Docker VM at that point.
+The script releases image buffers between full-resolution fixtures.
+It boots that kernel and a disposable
 RAM filesystem on QEMU virt with 1 GiB of RAM and no network interface.
 Run from the source checkout for the synthetic route. The root filesystem
 holds Debian, the installer and the input photos. A separate tmpfs for
@@ -1012,6 +1016,16 @@ zero water discharge and the four irrigation decisions. The missing
 450 mm reading must remain unresolved. The board health probe must refuse
 the virtual machine even though it runs the Pi kernel.
 
+For packages with saved draw support, the guest replays the
+[two-stop rehearsal](open-farming.md#draw-sites-for-a-shorter-blind-walk).
+The blank CSV must match the bench worksheet. The test recreates the
+two recorded answers and checks the CSV and plan digests against the
+browser rehearsal and its operator receipt. The draw is complete with
+one miss, but no flagged sites were checked. The command must exit 2
+with 94 sites still unchecked overall. Changing only the draw size in
+the saved receipt must produce exit 1 and no report. The guest leaves
+the original worksheet untouched.
+
 The installed CLI then registers and scouts the same three synthetic
 4056 by 3040 images as the [memory benchmark](#measure-companion-memory).
 It must reproduce the Linux ARM64 map manifest, survey, report and blind
@@ -1019,6 +1033,14 @@ worksheet byte for byte. Three repeat landmarks must agree. The growing
 four-cell then eight-cell patch must leave one field check pending with
 no confirmed pest and no treatment authorization. The guest must report
 zero swap capacity and zero out-of-memory kills.
+
+On December 21, 2026 the `af08a3d6124c` build reproduced the two-stop
+return and rejected the altered plan under kernel `6.18.68-v8-16k+`.
+A separate offline Debian ARM64 container with a 512 MiB limit and no
+swap reproduced the Mac CLI comparison byte for byte using the actual
+synthetic browser download. The container peaked at 455,696,384 bytes
+including charged cache for installation and the walk checks. This
+measurement excludes the three full-resolution images in the QEMU test.
 
 With package `16e0b20668e2`, kernel `6.18.68-v8-16k+` reported
 1,017,088 KiB total memory. The three inputs occupied 51,071,366 bytes.

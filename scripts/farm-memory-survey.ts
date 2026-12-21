@@ -51,6 +51,9 @@ export function generateSurvey(root: string, examples: string) {
     checks: [point(2, 2), point(10, 2), point(6, 6)] }
   let pngBytes = 0
   const visits = [0, 1, 2].map(sequence => {
+    // Each PNG needs a full RGB raster and compression buffers. Release the
+    // previous visit before allocating the next one on memory-limited builders.
+    if (sequence) Bun.gc(true)
     const bytes = photo(sequence)
     pngBytes += bytes.length
     const image = { captureId: 'frame-' + sequence, triggerId: 'event-' + sequence, capturedAtMs: 1796000000000 + sequence * 86400000 }
