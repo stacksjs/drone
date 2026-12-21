@@ -22,6 +22,8 @@ async function review() {
   const dimmed = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'dimmed')
   await samplingInputs(root, 3, 'bands')
   const bands = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'bands')
+  await samplingInputs(root, 3, 'speck')
+  const speck = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'speck')
   const base = 'tests/fixtures/agriculture/unchanged-stripes/'
   const repeated = await register(base + 'route.json', base + 'campaign.json', 'repeated')
   const maize = 'tests/fixtures/agriculture/maize-offsets/'
@@ -32,6 +34,7 @@ async function review() {
     await cdp.send('Network.enable')
     await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
     for (const [source, name, cell, label] of [
+      [speck, 'speckled', 'cell-18', 'Light may explain loss'],
       [bands, 'variable', 'cell-18', 'Uneven light fits'],
       [bands, 'removed', 'cell-42', '0 of 9 green'],
       [dimmed, 'brightness', 'cell-18', 'Brightness change fits'],
@@ -53,6 +56,7 @@ async function review() {
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 375 : 880, height: mobile ? 844 : 790, mobile, deviceScaleFactor: 1 })
         assert(await navigate(cdp, page))
         assert.equal(await cdp.evaluate('document.querySelector("g:nth-of-type(2) text").textContent'), 'Latest · ' + label)
+        if (name === 'speckled') assert(await cdp.evaluate('document.documentElement.textContent.includes("Light fits 8 losses. Net loss left · 1. Required · 4.")'))
         if (name === 'shifted') {
           const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:last-child"), el => el.textContent)')
           assert.deepEqual(labels, ['Weighted excess green · 2.16', 'Weighted excess green · 1.67'])
@@ -69,6 +73,6 @@ async function review() {
 
 try {
   await review()
-  console.log('Nine offline cell reviews and source photo links passed at desktop and mobile widths.')
+  console.log('Ten offline cell reviews and source photo links passed at desktop and mobile widths.')
 }
 finally { await rm(root, { recursive: true, force: true }) }

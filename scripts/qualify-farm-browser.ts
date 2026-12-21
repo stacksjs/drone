@@ -1838,7 +1838,7 @@ try {
     await press('Clear scout review')
     assert.equal(await visibleText('[data-scout-reuse]'), null)
     await checkPage()
-    for (const scene of ['mixed', 'dimming', 'bands'] as const) {
+    for (const scene of ['mixed', 'dimming', 'bands', 'speck'] as const) {
       const example = await samplingReview(3, scene)
       const comparison = join(groundRoot, scene)
       mkdirSync(join(comparison, 'blind'), { recursive: true })

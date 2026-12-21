@@ -57,13 +57,13 @@ test('two grids of one maize image withhold cell 43 through registration, trace 
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed' | 'dimming' | 'bands') {
+async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed' | 'dimming' | 'bands' | 'speck') {
   const { files, screen, blank } = await samplingReview(grid, scene)
   expect(screen).toMatchObject({ currentAlerts: 0, pestVerified: false, treatmentAuthorized: false })
   expect(screen.registration.unknownPixels).toBe(0)
   expect(screen.registration.reusedPixelCells).toBeUndefined()
   expect(screen.alignment?.passed).toBe(true)
-  const withheld = scene === 'bands' || scene === 'dimming' || scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
+  const withheld = scene === 'speck' || scene === 'bands' || scene === 'dimming' || scene === 'mixed' || scene === (grid === 3 ? 10 : 20)
   expect(screen.registration.unsupportedLossCells).toBe(withheld ? 12 : undefined)
   expect(screen.registration.unsupportedCellsByVisit).toEqual(withheld ? [[], patch, patch] : undefined)
   expect(blank.match(/,unchecked\n/g)).toHaveLength(64)
@@ -86,7 +86,7 @@ for (const grid of [3, 6]) {
     expect(flat.sites.every(s => s.status === 'Unknown survey')).toBe(true)
   }, 15000)
 
-  for (const scene of ['dimming', 'bands'] as const) test('registered ' + grid + 'x' + grid + ' separates ' + scene + ' from removal', async () => {
+  for (const scene of ['dimming', 'bands', 'speck'] as const) test('registered ' + grid + 'x' + grid + ' separates ' + scene + ' from removal', async () => {
     const review = await compare(grid, scene)
     expect(review.totals).toMatchObject({ comparable: 58, unknownCoverage: 6, falseAlarms: 0, misses: 0,
       flagged: { present: 6 }, clear: { absent: 52 }, unknown: { absent: 6 } })
@@ -189,7 +189,7 @@ test('one gain must explain all three channels with rounding uncertainty on both
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('a late colour change can rule out uneven light after the first two centres rule out uniform light', async () => {
+test('a single incompatible centre cannot promote eight dimmed centres into a supported loss', async () => {
   const root = mkdtempSync(join(tmpdir(), 'varying-gain-'))
   try {
     await samplingInputs(root, 3, 'bands')
@@ -213,9 +213,44 @@ test('a late colour change can rule out uneven light after the first two centres
     const receipt = await registerRgbCampaign(join(root, 'route.json'), path, maps)
     const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
     expect(visits[1].unsupportedCells).toHaveLength(64)
-    expect(visits[2].unsupportedCells).toEqual(Array.from({ length: 63 }, (_, i) => i + 1))
+    expect(visits[2].unsupportedCells).toHaveLength(64)
+    const first = await writeCellTrace(maps, receipt.manifestSha256, 'cell-0', join(root, 'partial'))
+    expect(first.visits[1]).toMatchObject({ green: null, withheld: true, commonGainPossible: false, varyingGainOnly: false,
+      partialGain: { ambiguousLosses: 8, remainingNetLoss: 1, requiredLoss: 4 } })
     const trace = await writeCellTrace(maps, receipt.manifestSha256, 'cell-1', join(root, 'trace'))
     expect(trace.visits[1]).toMatchObject({ green: null, withheld: true, commonGainPossible: false, varyingGainOnly: true })
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('net colour support retains new green votes and requires four of nine losses after discounting light', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'loss-votes-'))
+  try {
+    await samplingInputs(root, 3, 'bands')
+    const path = join(root, 'campaign.json')
+    const campaign = JSON.parse(readFileSync(path, 'utf8'))
+    for (const visit of campaign.visits) {
+      const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
+      for (let y = 0; y < 60; y++) for (let x = 0; x < 60; x++) {
+        const index = Math.floor(y % 6 / 2) * 3 + Math.floor(x % 6 / 2)
+        // One new green centre offsets four genuine losses on visit 1
+        // and five on visit 2. The other losses can be explained by light.
+        const before = index === 8 ? [100, 100, 100] : [100, 130, 100]
+        const after = index === 8 ? [100, 130, 100] : index < visit.sequence + 3 ? [50, 50, 50] : [50, 65, 50]
+        image.data.set([...(visit.sequence === 0 ? before : after), 255], 4 * (60 * y + x))
+      }
+      const bytes = await encode(image, 'png')
+      visit.triggers[0].imageSha256 = pestHash(bytes)
+      writeFileSync(join(root, visit.images[0].captureId + '.png'), bytes)
+    }
+    writeFileSync(path, JSON.stringify(campaign))
+    const maps = join(root, 'maps')
+    const receipt = await registerRgbCampaign(join(root, 'route.json'), path, maps)
+    const visits = JSON.parse(readFileSync(join(maps, 'manifest.json'), 'utf8')).results
+    expect(visits[1].unsupportedCells).toHaveLength(64)
+    expect(visits[2].unsupportedCells ?? []).toEqual([])
+    const trace = await writeCellTrace(maps, receipt.manifestSha256, 'cell-0', join(root, 'trace'))
+    expect(trace.visits[1]).toMatchObject({ green: 1, withheld: false })
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

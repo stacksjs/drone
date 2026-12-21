@@ -86,8 +86,9 @@ export function weightedGreen(data: Uint8Array, width: number, channels: number,
 // All centres in this candidate cell have valid, unclipped channels.
 // Intersect possible latest / baseline ratios with half a digital unit
 // of rounding uncertainty at BOTH endpoints. A shared factor is ambiguous.
-function brightnessFit(before: Buffer, after: Buffer, start: number, width: number, side: number) {
+function brightnessFit(before: Buffer, after: Buffer, start: number, width: number, side: number, threshold: number) {
   let low = 0, high = Infinity
+  let allFit = true, ambiguousLosses = 0
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const offset = 4 * (start + y * width + x)
     let localLow = 0, localHigh = Infinity
@@ -95,14 +96,19 @@ function brightnessFit(before: Buffer, after: Buffer, start: number, width: numb
       const a = 2 * before[channel]!, b = 2 * after[channel]!
       localLow = Math.max(localLow, (b - 1) / (a + 1))
       localHigh = Math.min(localHigh, (b + 1) / (a - 1))
-      if (localLow > localHigh) return null
     }
+    if (localLow > localHigh) {
+      allFit = false
+      continue
+    }
+    if (greenSample(before[offset]!, before[offset + 1]!, before[offset + 2]!, threshold) === 1
+      && greenSample(after[offset]!, after[offset + 1]!, after[offset + 2]!, threshold) === 0) ambiguousLosses++
     // A shared gain may fail even when each centre separately fits a shadow.
     // Keep checking every centre before accepting either explanation.
     low = Math.max(low, localLow)
     high = Math.min(high, localHigh)
   }
-  return low <= high ? 'uniform' : 'varying'
+  return { fit: !allFit ? null : low <= high ? 'uniform' as const : 'varying' as const, ambiguousLosses }
 }
 
 // The four quadrants check the direction of colour change independently of
@@ -114,6 +120,7 @@ function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpo
   const weighted = new Float64Array(cover.length)
   const withheld: number[] = []
   const gainAmbiguous = new Map<number, 'uniform' | 'varying'>()
+  const partialGain = new Map<number, { ambiguousLosses: number, remainingNetLoss: number, requiredLoss: number }>()
   for (let cell = 0; cell < cover.length; cell++) {
     const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
     let votes = 0, sum = 0, weightedSum = 0
@@ -134,15 +141,20 @@ function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpo
     // two units per visit. Missing, clipped or inconclusive samples fail closed.
     // Round the two fractional totals against claiming a decline.
     const margin = 4 * (4 * n * n)
-    const fit = brightnessFit(baseline.pixels, pixels, start, width, n)
+    const { fit, ambiguousLosses } = brightnessFit(baseline.pixels, pixels, start, width, n, plan.excessGreenDn)
+    // Remove only losses that local light could explain. Keep all gains
+    // and the original denominator, even when a single pixel changes hue.
+    const remainingNetLoss = baseline.cover[cell]! - votes - ambiguousLosses
+    const requiredLoss = Math.ceil(plan.minLossBp * n * n / 10000)
     if (fit) gainAmbiguous.set(cell, fit)
+    else if (remainingNetLoss < requiredLoss) partialGain.set(cell, { ambiguousLosses, remainingNetLoss, requiredLoss })
     else if (baseline.colour[cell]! - sum > margin
       && Math.floor(baseline.weighted[cell]!) - Math.ceil(weightedSum) > margin) continue
     withheld.push(cell)
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
       pixels[4 * (start + y * width + x) + 3] = 0
   }
-  return { pixels, cover, colour, weighted, withheld, gainAmbiguous }
+  return { pixels, cover, colour, weighted, withheld, gainAmbiguous, partialGain }
 }
 
 // Collect after winner selection and repeated-pixel checks, before the
@@ -324,7 +336,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const surroundingMeanDn = votes < 0 || !Number.isFinite(sum) ? null : sum / (4 * plan.samplesPerSide ** 2)
       const weighted = support.weighted[cell]!
       const weightedMeanDn = votes < 0 || !Number.isFinite(weighted) ? null : weighted / (4 * plan.samplesPerSide ** 2)
-      inspections.push({ ...inspect, withheld, commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
+      const partialGain = support.partialGain.get(cell)
+      inspections.push({ ...inspect, withheld, ...(partialGain && { partialGain }), commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
         varyingGainOnly: support.gainAmbiguous.get(cell) === 'varying', surroundingMeanDn, weightedMeanDn, green: withheld || votes < 0 ? null : votes })
     }
     baseline ??= support
