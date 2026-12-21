@@ -82,12 +82,26 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
     const width = (z.eastMm - z.westMm) * scale, height = (z.northMm - z.southMm) * scale
     const label = String(index + 1)
     return {
-      id: z.zone, number: label, status, assessment, verifyRecordedUtc, fill: fills[status], selected: z === selected,
+      id: z.zone, index, number: label, status, assessment, verifyRecordedUtc, fill: fills[status], selected: z === selected,
       label: width >= 14 + 8 * label.length && height >= 24 ? label : '',
       x: x(z.westMm), y: y(z.northMm), width, height,
     }
   })
   const index = zones.indexOf(selected), reference = validation?.zones[index]
+  // Navigate in plan order even when the map shows just the focused plot.
+  // A recorded cut takes precedence over all moisture comparisons.
+  function queue(matches: (plot: typeof plots[number], i: number) => boolean) {
+    const targets = plots.filter(matches)
+    const next = targets.find(plot => plot.index > index) ?? targets[0]
+    return { count: targets.length, next: next?.id }
+  }
+  const verify = queue(plot => plot.status === 'Verify harvest')
+  const unknowns = queue(plot => plot.status === 'Unknown')
+  function unresolved(decision: 'ready' | 'hold', error: 'False ready' | 'Missed ready') {
+    const pending = queue((plot, i) => plot.status === 'Unconfirmed' && zones[i]!.decision === decision)
+    const min = plots.filter(plot => plot.status === error).length
+    return { ...pending, min, max: min + pending.count }
+  }
   const evidence = (sample: typeof selected.samples[number]) => {
     const { low, high, band } = harvestInterval(sample, report.standard)
     const comparison = band === 'uncertain' ? 'overlaps a limit' : band + ' range'
@@ -113,6 +127,7 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
     moisture: harvestMoisture(selected), range: report.standard.minBp / 100 + '% to ' + report.standard.maxBp / 100 + '%',
     decision: selected.decision, reviewed: selected.review?.reviewedUtc, outcome: reference?.outcome,
     disagreements: plots.filter(p => p.status === 'False ready' || p.status === 'Missed ready').length,
-    unknown: plots.filter(p => p.status === 'Unknown').length,
+    unknown: unknowns.count, unknowns, verify,
+    ready: unresolved('ready', 'False ready'), hold: unresolved('hold', 'Missed ready'),
   }
 }

@@ -103,9 +103,29 @@ test('a prior harvest takes priority on the map even for a newly ready zone', as
     status: 'Verify harvest', assessment: 'Unconfirmed', verifyRecordedUtc: '2026-09-02T14:00:00Z',
   })
   expect(map.decision).toBe('ready')
+  expect(map.verify).toEqual({ count: 2, next: 'plot-03' })
+  expect(map.ready).toMatchObject({ count: 0, min: 0, max: 0 })
+  expect(map.hold).toMatchObject({ count: 0, min: 0, max: 0 })
   expect(harvestRows(current, repeat)[1]).toMatchObject({ decision: 'ready', verifyRecordedUtc: '2026-09-02T14:00:00Z' })
   expect(harvestMap(current, 'plot-02', true)?.focus.status).toBe('Unconfirmed')
   expect(harvestMap(current, 'plot-04', true, repeat)?.focus.status).toBe('Unknown')
   expect(() => harvestMap(earlier, '', false, repeat)).toThrow()
   expect(() => harvestRows(earlier, repeat)).toThrow()
+})
+
+test('harvest rechecks cycle by decision and distinguish unresolved references from unknown decisions', async () => {
+  const missing = await readHarvestVisit([plan, samples, review], at)
+  const start = harvestMap(missing, 'plot-04', true)!
+  expect(start.ready).toEqual({ count: 1, next: 'plot-01', min: 0, max: 1 })
+  expect(start.hold).toEqual({ count: 1, next: 'plot-02', min: 0, max: 1 })
+  expect(start.unknowns).toEqual({ count: 2, next: 'plot-03' })
+  expect(harvestMap(missing, 'plot-03', true)?.unknowns.next).toBe('plot-04')
+  const partial = new File([(await file('independent').text()).replace('7200', '6900')], 'independent.csv')
+  const visit = await readHarvestVisit([plan, samples, review, partial], at)
+  const map = harvestMap(visit, 'plot-02', false)!
+  expect(map.ready).toEqual(start.ready)
+  expect(map.hold).toEqual({ count: 0, next: undefined, min: 1, max: 1 })
+  expect(map.unknowns).toEqual(start.unknowns)
+  expect(visit.validation!.comparison.errorBounds.falseAlarms).toMatchObject({ min: map.ready.min, max: map.ready.max })
+  expect(visit.validation!.comparison.errorBounds.misses).toMatchObject({ min: map.hold.min, max: map.hold.max })
 })

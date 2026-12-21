@@ -114,6 +114,15 @@ async function openFiles(event: Event) {
       <section :if="map()" aria-labelledby="harvest-map-title" class="mt-7">
         <h3 id="harvest-map-title" class="font-semibold text-xl">Field map</h3>
         <p data-harvest-counts class="mt-2 text-sm">Whole field · {{ map()?.disagreements }} disagreements · {{ map()?.unknown }} unknown</p>
+        <div data-harvest-rechecks class="mt-3 text-sm">
+          <p :if="map()?.ready.count || map()?.hold.count">If all pending checks were resolved, false ready calls could total {{ map()?.ready.min }} to {{ map()?.ready.max }} and missed ready calls {{ map()?.hold.min }} to {{ map()?.hold.max }}. These counts exclude unknown decisions and possible prior cuts.</p>
+          <div class="flex flex-wrap gap-x-5 text-emerald-200">
+            <button :if="map()?.verify.count" type="button" class="py-3 underline" @click="selected.set(map()?.verify.next)">Verify prior cut ({{ map()?.verify.count }})</button>
+            <button :if="map()?.ready.count" type="button" class="py-3 underline" @click="selected.set(map()?.ready.next)">Next unchecked ready ({{ map()?.ready.count }})</button>
+            <button :if="map()?.hold.count" type="button" class="py-3 underline" @click="selected.set(map()?.hold.next)">Next unchecked hold ({{ map()?.hold.count }})</button>
+            <button :if="map()?.unknowns.count" type="button" class="py-3 underline" @click="selected.set(map()?.unknowns.next)">Next unknown decision ({{ map()?.unknowns.count }})</button>
+          </div>
+        </div>
         <div class="grid gap-6 md:grid-cols-2 mt-4">
           <div class="min-w-0">
             <label for="harvest-plot" class="block text-sm">Inspect a zone</label>

@@ -1633,7 +1633,18 @@ original files on the operator device.
    In the four-zone example, plot 01 in the southwest is a false ready,
    plot 02 in the southeast is a missed ready and both northern plots
    remain unknown.
-6. Use **Clear harvest review** before sharing the device. A new selection
+6. Reopen just the plan, samples and review from the example. Choose
+   **Next unchecked ready** for plot 01 and **Next unchecked hold** for
+   plot 02. Each kind of error could occur in zero or one zone until
+   the independent checks arrive. The lower count includes errors already
+   observed. The upper count adds every unresolved call in that group.
+   These whole-zone counts do not change the trial criteria or measured
+   rates. **Next unknown decision** cycles through plots 03 and 04, which
+   have no call to score. All buttons follow plan order and wrap around
+   even while zoomed in. Selecting a plot leaves its evidence unchanged.
+   On a repeat visit, **Verify prior cut** collects plots with a recorded
+   earlier harvest separately. The map excludes these from both ranges.
+7. Use **Clear harvest review** before sharing the device. A new selection
    or cutoff clears the current result. An explicitly kept earlier visit
    stays in memory until you clear the review, replace it or leave the page.
 

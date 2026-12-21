@@ -878,8 +878,8 @@ try {
   console.log('PASS band synchronization abort and missing parcel support on the rendered page')
 
   assert(await navigate(cdp, participantUrl('harvest')), 'Harvest review must load')
-  const selectVisit = async (directory: string, wrong = false) => {
-    const names = directory === 'repeat/' ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
+  const selectVisit = async (directory: string, wrong = false, reviewedOnly = false) => {
+    const names = directory === 'repeat/' || reviewedOnly ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
     const files = await Promise.all(names.map(async name => {
       const folder = wrong && name === 'samples' ? 'trial/' : directory
       return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(reviewKit, 'harvest', name + '.csv')).text()]
@@ -934,9 +934,19 @@ try {
   await click(cdp, { selector: 'button', text: 'Fit selected zone' })
   await waitForText('[data-harvest-size]', '50 m × 50 m')
   assert.equal(await cdp.evaluate('document.querySelectorAll("[data-harvest-plot]").length'), 1)
-  await setField('#harvest-plot', 'plot-04')
+  await click(cdp, { selector: 'button', text: 'Next unknown decision (2)' })
+  await waitForText('[data-harvest-detail]', 'plot-04 · Unknown')
   await waitForText('[data-harvest-detail]', 'No original samples')
   assert.equal(await cdp.evaluate('document.querySelectorAll("[data-harvest-map] circle, [data-harvest-independent]").length'), 0)
+  await click(cdp, { selector: 'button', text: 'Next unknown decision (2)' })
+  await waitForText('[data-harvest-detail]', 'plot-03 · Unknown')
+  assert.equal(await cdp.evaluate('document.querySelector("#harvest-plot").value'), 'plot-03')
+  await selectVisit('', false, true)
+  await waitForText('[data-harvest-rechecks]', 'false ready calls could total 0 to 1 and missed ready calls 0 to 1')
+  await click(cdp, { selector: 'button', text: 'Next unchecked hold (1)' })
+  await waitForText('[data-harvest-detail]', 'plot-02 · Unconfirmed')
+  await click(cdp, { selector: 'button', text: 'Next unchecked ready (1)' })
+  await waitForText('[data-harvest-detail]', 'plot-01 · Unconfirmed')
   await checkPage()
   await selectVisit('', true)
   await waitForText('[data-harvest-error]', 'Review unavailable')
@@ -945,6 +955,7 @@ try {
   await selectVisit('trial/')
   await waitForText('[data-harvest-size]', '100 m × 50 m')
   await waitForText('[data-harvest-trial]', 'Trial criteria met')
+  assert.equal(await cdp.evaluate('document.querySelectorAll("[data-harvest-rechecks] button").length'), 0)
   await waitForText('[data-harvest-checks]', 'Comparable 0.5 ha · Unresolved 0 ha')
   await waitForText('[data-harvest-checks]', 'Labour saved 600 person-seconds')
   assert.equal(await cdp.evaluate('document.querySelectorAll("[data-harvest-zone]").length'), 2)
@@ -973,6 +984,8 @@ try {
   await setField('#harvest-plot', 'plot-02')
   await waitForText('[data-harvest-detail]', 'plot-02 · Unconfirmed')
   assert.equal(await visibleText('[data-prior-cut]'), null)
+  await click(cdp, { selector: 'button', text: 'Verify prior cut (1)' })
+  await waitForText('[data-harvest-detail]', 'plot-03 · Verify harvest')
   await checkPage()
   await selectVisit('')
   await waitForText('[data-harvest-error]', 'Review unavailable')
