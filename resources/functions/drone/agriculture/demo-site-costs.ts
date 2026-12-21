@@ -90,9 +90,11 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
   const amount = '$' + (Math.abs(difference) / 100).toFixed(2)
   const service = difference === 0 ? 'Service matches the lowest layout cost.'
     : 'Service costs ' + amount + (difference > 0 ? ' less' : ' more') + ' per season than the cheapest included layout.'
+  const prefix = 'forecast-x500' + (layouts.some(row => row.sites === 6) ? '-shared' : '')
+    + (layouts.some(row => row.sites === 7) ? '-seven' : '')
   return {
     prices, comparison, service, ledger, plans,
-    filename: [layouts.some(layout => layout.sites === 6) ? 'forecast-x500-shared' : 'forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs', packSeconds + 's'].join('-') + '.csv',
+    filename: [prefix, move, travel, setup, processing, windowMinutes + 'min', charged + 'packs', packSeconds + 's'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }

@@ -141,3 +141,28 @@ test('loaded pack limits filter both radio offers before ranking and retain shor
   for (const band of price('737').bands) expect(band.layouts.map(row => row.sites)).toEqual([16, 6])
   expect(() => price('778')).toThrow()
 })
+
+test('repartition both halves under the same 12 minute energy limit before costing the seven centres', () => {
+  const six = sharedHomeSurvey('six-loaded')
+  const seven = sharedHomeSurvey('seven-loaded')
+  expect(six).toMatchObject({ sites: 6, packs: 48, minutes: 675, photos: 480, longestSeconds: 683 })
+  expect(seven).toMatchObject({ sites: 7, packs: 28, minutes: 414, photos: 560, longestSeconds: 713,
+    airborneSeconds: 19964, swapsSeconds: 4860 })
+  for (const survey of [six, seven]) {
+    expect(survey.power).toEqual({ availableWh: 74, reservePercent: 30, hoverW: 259 })
+    expect(survey.usableSeconds).toBe(720)
+    expect(survey.physicalFlightEnabled).toBe(false)
+    expect(survey.withinTwoHours).toBe(false)
+    expect(survey.blockNorthM * survey.blockEastM * 2 * survey.sites).toBeCloseTo(100000)
+    expect(survey.simulatorBlockers).toContain('combined-image-budget')
+    expect(survey.simulatorBlockers).toContain('camera')
+    for (const half of survey.halves) {
+      expect(half).toMatchObject({ samples: 4096, edgeSamples: 128, missed: 0, singleView: 0, edgeMissed: 0, edgeSingleView: 0 })
+      expect(half.flights.map(f => f.seconds)).toEqual(survey.sites === 6 ? [683, 652, 652, 683] : [713, 713])
+      for (const flight of half.flights) expect(flight.marginAboveReserveWh).toBeGreaterThan(0)
+    }
+  }
+  const report = priceListedSurveys(compareFarmListings(offers(), ledger), seed.sharedLedger, [six, seven], '720')
+  for (const band of report.bands)
+    expect(band.layouts).toMatchObject([{ sites: 7, packs: 28, crewMinutesPerVisit: 532, seasonalCents: 206059 }])
+})

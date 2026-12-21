@@ -2200,6 +2200,15 @@
       "photos": 480,
       "longestSeconds": 725
     },
+    "seven": {
+      "sites": 7,
+      "packs": 28,
+      "minutes": 414,
+      "photos": 560,
+      "longestSeconds": 713,
+      "hoverW": 259,
+      "usableSeconds": 720
+    },
     "transfers": [
       {
         "delay": 0,

@@ -333,6 +333,7 @@ test('keep the ten hectare cost assumption separate from modeled mapping capacit
   expect(baseline).toEqual({
     imageLimit: 6, laneLimit: 18,
     sharedHome: { sites: 6, packs: 24, minutes: 359, photos: 480, longestSeconds: 725 },
+    seven: { sites: 7, packs: 28, minutes: 414, photos: 560, longestSeconds: 713, hoverW: 259, usableSeconds: 720 },
     split: { sites: 16, longestSeconds: 737, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
     pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },
     plots: [
@@ -543,4 +544,21 @@ test('each fixed route needs its longest flight after reserve even with spare pa
     expect(trip.filename.endsWith('-' + seconds + 's.csv')).toBe(true)
     expect(calculateFarmCosts(trip.ledger).results.map(row => row.name)).toEqual([...included.map(n => 'sites-' + n), 'service'])
   }
+})
+
+test('seven launch points have independent access, time, inventory and per-flight constraints', () => {
+  const { split, dense, sharedHome, seven } = seed.capacity
+  const price = (minutes: string, packs: string, seconds: string, access = true) =>
+    priceSiteVisits(seed.sharedLedger, [split, dense, sharedHome, ...(access ? [seven] : [])],
+      3, '40', '15', '45', minutes, packs, seconds)
+  expect(price('545', '32', '720', false)).toBeNull()
+  expect(price('431', '28', '720')).toBeNull()
+  expect(price('432', '27', '720')).toBeNull()
+  expect(price('432', '28', '712')).toBeNull()
+  const offer = price('432', '28', '713')!
+  expect(offer.filename).toBe('forecast-x500-shared-seven-3-40-15-45-432min-28packs-713s.csv')
+  expect(offer.prices).toHaveLength(1)
+  expect(offer.prices[0]).toMatchObject({ sites: 7, packs: 28, crewMinutes: 2660, seasonalCents: 203510 })
+  expect(calculateFarmCosts(offer.ledger).results.map(row => row.name)).toEqual(['sites-7', 'service'])
+  expect(price('545', '32', '777')!.prices.map(row => row.sites)).toEqual([16, 30, 6, 7])
 })

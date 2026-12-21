@@ -1252,7 +1252,7 @@ route from the displayed prices, comparison and new downloads. Prior files
 remain unchanged. Ask the grower about access and the cost of verifying
 the joined map. All three layouts still fail simulation.
 
-**Check the longest flight.** Keep all six centres available, three minutes
+**Check the longest flight.** Leave seven centres off. Keep all six centres available, three minutes
 per move, 545 field minutes and 32 charged packs. Adjust **Usable seconds
 per pack**. Enter a hypothetical whole number after setting aside reserve.
 The default ceiling of 777 s comes from 74 Wh with 30% held back at a
@@ -1274,6 +1274,43 @@ fresh planning and coverage checks. The screen does not search for a
 different heading or divide lanes again. The filename records the selected
 limit. The CSV itself contains only the cost inputs for included layouts
 and service. Keep the original filename with the visit assumptions.
+
+**Replan for a 12-minute pack.** At 720 usable seconds, select **Assume
+access to all seven centres**. This is a separate set of launch points.
+Access to the six centres does not imply access to these seven. The
+fourth option is a fixed plan generated at 259 W. The seconds input
+screens the stored routes without changing them.
+
+To reproduce the replanning comparison, run
+`bun scripts/qualify-farm-optics.ts --sites` and inspect `loaded`.
+Both runs use the same 74 Wh pack, 30% reserve and a hypothetical
+constant 259 W. The usable 51.8 Wh gives 720 seconds. Keep the original
+60 m altitude, 0.6 m/s and opposite sweeps at -90 and 90 degrees.
+The planner partitions whole lanes again for each half of a strip,
+including the return to the centre. Repeat that geometry along 400 m.
+The comparison covers these two strip layouts and headings only.
+
+| Replanned strips | Flights per half | Longest flight | Packs | Photos | Minutes including swaps and moves |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 4 | 683 s | 48 | 480 | 690 |
+| 7 | 2 | 713 s | 28 | 560 | 432 |
+
+The six-strip row here is a diagnostic comparison. The six-centre
+button still uses the earlier 240 W schedule. For seven strips the
+planner totals 19,964 flight seconds and 27 three-minute swaps. Round
+up once to 414 minutes and add six three-minute moves. The smallest
+modeled margin above reserve is only 0.57 Wh rounded. This result
+does not establish loaded flight time or safe operating margins.
+
+At 545 minutes, 32 packs, 720 seconds and 100 additional paid minutes,
+only seven sites fit. Using the fixed example price, each season averages
+$2,035.10 against $832 for service. Try 712 seconds or 27 packs to see
+the price disappear. The filename includes `-seven` when access is
+assumed. All 4,096 interior and 128 edge samples per half have at least
+two modeled views. The 560 photos exceed the combined simulator limit
+of 54. The camera, altitude and other simulator checks still fail.
+Joining maps, working at these sites and processing 80 additional photos
+within the same allowance remain unverified.
 
 #### Prepare a seasonal ledger
 

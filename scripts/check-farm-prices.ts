@@ -28,5 +28,6 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
 const report = compareFarmListings(listings, ledger)
 const sharedHome = sharedHomeSurvey()
-const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome], args[1])
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, sharedHome }, null, 2))
+const seven = sharedHomeSurvey('seven-loaded')
+const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome, seven], args[1])
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, sharedHome, seven }, null, 2))

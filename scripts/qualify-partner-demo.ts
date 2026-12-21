@@ -84,7 +84,7 @@ async function checkSharing() {
   assert(split.includes('480 photos need 32 fresh packs') && split.includes('487 minutes') && split.includes('125 mm'))
   assert(split.includes('30 packs for $1800 once') && split.includes('service costs $832.00'))
   async function noOffer() {
-    await waitFor(async () => await cdp.evaluate('!document.querySelector("#save-sites, #transfer-16, #transfer-30, #transfer-6") && !document.querySelector("#trip-comparison").textContent.trim() && !document.querySelector("#trip-service").textContent.trim()'),
+    await waitFor(async () => await cdp.evaluate('!document.querySelector("#save-sites, #transfer-16, #transfer-30, #transfer-6, #transfer-7") && !document.querySelector("#trip-comparison").textContent.trim() && !document.querySelector("#trip-service").textContent.trim()'),
       budget.remaining(5000), { label: 'clear old layout bids and download' })
   }
   await see('#shortfall-16', '16 sites need 487 min and 32 packs. Extra minutes needed · 367. Extra packs needed · 30. Longest flight · 737 s. Time over limit · 0 s.')
@@ -105,7 +105,7 @@ async function checkSharing() {
   try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: sites })
     async function download(minutes: number, packs: number, layouts: number[], seconds = 777) {
-      const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs-' + seconds + 's.csv'
+      const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + (layouts.includes(7) ? '-seven' : '') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs-' + seconds + 's.csv'
       await waitFor(async () => await cdp.evaluate('document.querySelector("#save-sites")?.download') === name, budget.remaining(5000), { label: name })
       const href = await cdp.evaluate<string>('document.querySelector("#save-sites").href')
       const csv = decodeURIComponent(href.split(',')[1]!)
@@ -114,8 +114,8 @@ async function checkSharing() {
       await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, budget.remaining(5000), { label: 'filtered site forecast' })
       const report = calculateFarmCosts(await Bun.file(path).text())
       assert.deepEqual(report.results.map(row => row.name), [...layouts.map(n => 'sites-' + n), 'service'])
-      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 6 ? 185910 : n === 16 ? 229510 : 229110), 83200])
-      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 6 ? 2370 : n === 16 ? 3160 : 3225))
+      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 7 ? 203510 : n === 6 ? 185910 : n === 16 ? 229510 : 229110), 83200])
+      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 7 ? 2660 : n === 6 ? 2370 : n === 16 ? 3160 : 3225))
     }
     await press('#shared-access')
     await see('#shortfall-6', '6 sites need 374 min and 24 packs. Extra minutes needed · 0. Extra packs needed · 0. Longest flight · 725 s. Time over limit · 0 s.')
@@ -148,6 +148,17 @@ async function checkSharing() {
     await see('#shortfall-16', '16 sites need 532 min and 32 packs. Extra minutes needed · 0. Extra packs needed · 0. Longest flight · 737 s. Time over limit · 17 s.')
     await see('#shortfall-30', '30 sites need 545 min and 30 packs. Extra minutes needed · 0. Extra packs needed · 0. Longest flight · 742 s. Time over limit · 22 s.')
     await noOffer()
+    await press('#shared-access')
+    await press('#seven-access')
+    await see('#transfer-7', '7 sites · 532 min per visit · $2035.10 per season')
+    await download(545, 32, [7], 720)
+    await enterPrice('pack-seconds', '712')
+    await noOffer()
+    await enterPrice('pack-seconds', '713')
+    await see('#transfer-7', '7 sites · 532 min per visit · $2035.10 per season')
+    await press('#seven-access')
+    await noOffer()
+    await press('#shared-access')
     await enterPrice('pack-seconds', '725')
     await download(545, 32, [6], 725)
     await enterPrice('pack-seconds', '737')

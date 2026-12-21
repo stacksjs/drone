@@ -98,9 +98,12 @@ const fieldWindow = state('120')
 const chargedPacks = state('2')
 const packSeconds = state(modeledPackSeconds)
 const sharedAccess = state(false)
-const layouts = derived(() => sharedAccess()
-  ? [seed.capacity.split, seed.capacity.dense, seed.capacity.sharedHome]
-  : [seed.capacity.split, seed.capacity.dense])
+const sevenAccess = state(false)
+const layouts = derived(() => [
+  seed.capacity.split, seed.capacity.dense,
+  ...(sharedAccess() ? [seed.capacity.sharedHome] : []),
+  ...(sevenAccess() ? [seed.capacity.seven] : []),
+])
 const shortfalls = derived(() => siteShortfalls(layouts(),
   moveMinutes(), fieldWindow(), chargedPacks(), packSeconds()))
 const driveTime = state('0')
@@ -137,6 +140,7 @@ function resetTrip() {
   onePack.set(false)
   delayedDrive.set(false)
   sharedAccess.set(false)
+  sevenAccess.set(false)
   moveMinutes.set(0)
   fieldWindow.set('120')
   chargedPacks.set('2')
@@ -455,6 +459,9 @@ useInterval(() => {
               <p class="font-semibold text-lime-200">Can the crew reach the centre of each strip?</p>
               <p>Divide the field into six strips. From each centre, survey west and east separately. The same {{ seed.capacity.sharedHome.photos }} photos take {{ seed.capacity.sharedHome.minutes }} minutes with swaps and {{ seed.capacity.sharedHome.packs }} packs, before five moves.</p>
               <button id="shared-access" type="button" :aria-pressed="sharedAccess()" @click="sharedAccess.set(!sharedAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sharedAccess() ? 'Remove shared sites' : 'Assume access to all six centres' }}</button>
+              <p class="font-semibold text-lime-200">What if a pack lasts only 12 minutes?</p>
+              <p>Try seven narrower strips with different centres. We replanned at {{ seed.capacity.seven.hoverW }} W with the same reserve. The longest flight takes {{ seed.capacity.seven.longestSeconds }} of {{ seed.capacity.seven.usableSeconds }} usable seconds. Joining {{ seed.capacity.seven.photos }} photos remains unverified.</p>
+              <button id="seven-access" type="button" :aria-pressed="sevenAccess()" @click="sevenAccess.set(!sevenAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sevenAccess() ? 'Remove seven centres' : 'Assume access to all seven centres' }}</button>
               <p class="font-semibold text-lime-200">What is missing for one visit?</p>
               <p>Enter time left for flying, swaps and moves after allowing for setup, the walk back and packing. Count fully charged packs at arrival. Assume no recharging.</p>
               <label class="flex gap-2 items-center justify-between">Available field minutes<input id="field-window" x-model="fieldWindow" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>

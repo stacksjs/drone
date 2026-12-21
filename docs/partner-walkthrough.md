@@ -175,7 +175,9 @@ Allow access to all six centres, set 545 minutes and 32 packs, then
 try 720 usable seconds per pack. Would more packs change the result?
 Raise the limit to 725 and then 737. Ask which flights now fit and
 what evidence would justify using that limit on a loaded aircraft.
-Restore 777 seconds before continuing.
+Return to 720 seconds. Can the crew reach seven different strip centres?
+Try **Assume access to all seven centres** and inspect the new cost.
+Remove the seven centres and restore 777 seconds before continuing.
 
 Find the 0.1 ha plot. For ten accepted maps, which option costs less
 in year one? Ask for a prediction before choosing **One rejected map
@@ -266,7 +268,9 @@ Follow-up _________________________________________________________
   that the download disappears. None of the layouts passes simulation.
 
 - The longest flights require 725 seconds for six sites, 737 for 16
-  and 742 for 30. At 720 seconds none fits. These are planning times.
+  and 742 for 30. At 720 seconds none of those three fits. The seven-site
+  alternative requires 713 seconds, 28 packs and 432 field minutes with
+  three-minute moves. It adds 80 photos compared with six sites. These are planning times.
   Actual loaded endurance with reserve remains unknown.
 - On the 0.1 ha plot, buying starts $8.06 below the fictional $2,150
   service total. A repeat adds $44.76 in crew time and $12 in travel.

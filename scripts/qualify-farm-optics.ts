@@ -189,10 +189,15 @@ export function farmSiteExample(layout: '4x4' | '6x5' = '4x4') {
     reachCeilingM: Math.ceil(reachCeilingM * 10) / 10, cornerM: Math.floor(fieldRadiusM * 10) / 10 }
 }
 
-// Divide the field into six bands. Both halves of a band share a local
+// Divide the field into equal bands. Both halves of a band share a local
 // origin on the seam. Plan each half independently, including its return.
-export function sharedHomeSurvey() {
-  const sites = 6, blockNorthM = 400 / sites, blockEastM = 250 / 2, altitudeAglM = 60
+export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' = 'baseline') {
+  // Keep camera, coverage, reserve, speed and homes on the seam unchanged.
+  // A constant 259 W leaves 720 seconds from the same 51.8 usable Wh.
+  const sites = profile === 'seven-loaded' ? 7 : 6
+  const power = { ...base.power, hoverW: profile === 'baseline' ? base.power.hoverW : 259 }
+  const usableSeconds = power.availableWh * (100 - power.reservePercent) * 36 / power.hoverW
+  const blockNorthM = 400 / sites, blockEastM = 250 / 2, altitudeAglM = 60
   const { name, calibration, heldOut } = cameraModel(diskMode)
   const halves = ([-90, 90] as const).map(headingDeg => {
     const x = blockNorthM / 2
@@ -200,7 +205,7 @@ export function sharedHomeSurvey() {
     const east = west + blockEastM
     const boundary = [[-x, west], [x, west], [x, east], [-x, east]]
     const plan = createSurveyCampaign({ ...base, id: name, calibration, heldOut, boundary, headingDeg,
-      altitudeAglM, crosshatch: false }, series)
+      altitudeAglM, power, crosshatch: false }, series)
     const row = headingSummary(plan)
     assert(row.eligible && row.edgeSamples > 0, 'Both halves require two views at every sample')
     return { headingDeg, west, east, samples: row.samples, edgeSamples: row.edgeSamples,
@@ -218,7 +223,7 @@ export function sharedHomeSurvey() {
   const blockers = new Set(halves.flatMap(half => half.simulatorBlockers))
   if (photos > combinedImageLimit) blockers.add('combined-image-budget')
   const nominalGsdM = (altitudeAglM - .04) * Math.max(ai.width / diskMode.width, ai.height / diskMode.height) / calibration.intrinsics.fx
-  return { evidence: 'synthetic', physicalFlightEnabled: false, sites, blockNorthM, blockEastM, altitudeAglM,
+  return { evidence: 'synthetic', physicalFlightEnabled: false, profile, power, usableSeconds, sites, blockNorthM, blockEastM, altitudeAglM,
     nominalGsdM, halves, packs, photos, combinedImageLimit, longestSeconds: Math.max(...flights.map(f => f.seconds)),
     airborneSeconds, swapsSeconds, surveySeconds, minutes: Math.ceil(surveySeconds / 60),
     withinTwoHours: surveySeconds <= windowSeconds, simulatorBlockers: [...blockers] }
@@ -229,7 +234,8 @@ export function compareFarmSites() {
   const layouts = [[1, 1], [2, 2], [4, 2], [4, 4]] as const
   return { evidence: 'synthetic', physicalFlightEnabled: false, sensor: 'ideal AI Camera 640x480 series',
     excluded: ['relocation', 'setup', 'travel', 'processing', 'map stitching', 'recharge'],
-    limits: limits(), detail: farmDetailLimits(), sharedHome: sharedHomeSurvey(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
+    limits: limits(), detail: farmDetailLimits(), sharedHome: sharedHomeSurvey(),
+    loaded: [sharedHomeSurvey('six-loaded'), sharedHomeSurvey('seven-loaded')], grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
 }
 
 export function compareFarmOptics() {
