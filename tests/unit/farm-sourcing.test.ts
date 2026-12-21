@@ -1,3 +1,5 @@
+import { compareAirframes } from '../../resources/functions/drone/agriculture/airframe-costs'
+import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
 import { compareFieldRepeat } from '../../resources/functions/drone/agriculture/field-repeat'
 import { expect, test } from 'bun:test'
@@ -317,4 +319,45 @@ test('one battery quote covers included packs, launch layouts, markers, spare an
     const repeat = compareFieldRepeat(twelve, limits, 16, seed.sharedLedger, 100, forecast.bands)
     expect(repeat.offers[0]!.prices.map(row => row.purchaseCents)).toEqual([base + 24 * packCents, base + 25 * packCents])
   }
+})
+
+const worksheet = readFileSync('examples/farming-airframes.csv', 'utf8')
+function installed(text = worksheet, csv = ledger) {
+  const report = compareFarmCosts(csv, undefined, text)
+  if (!('airframes' in report) || !report.airframes) throw new Error('Missing airframe comparison')
+  return report.airframes
+}
+
+test('count the mount once and the extra field labour on every attempt including retries', () => {
+  expect(installed()).toMatchObject({
+    seasons: 4, attempts: 20, hourlyCents: 2400, band: 915, serviceLifetimeCents: 332800,
+    x500: { installedCents: 148335, recurringExtraCents: 0, firstSeasonCents: 194735, lifetimeCents: 333935, savingsVsServiceCents: -1135 },
+    s500: { installedCents: 142636, recurringExtraCents: 6400, firstSeasonCents: 190636, lifetimeCents: 334636, savingsVsServiceCents: -1836 },
+    extraWholeMinutesPerAttempt: null, s500SavingsCents: -701, lowerCostAirframe: 'x500',
+    listingPricesChecked: false, hardwareVerified: false, deliveredCostVerified: false,
+  })
+  expect(installed(worksheet.replace('120,8', '120,7'))).toMatchObject({ lowerCostAirframe: 's500', s500SavingsCents: 99, extraWholeMinutesPerAttempt: 0 })
+  const tie = worksheet.replace('4000,120', '3299,120')
+  expect(installed(tie)).toMatchObject({ lowerCostAirframe: null, s500SavingsCents: 0, extraWholeMinutesPerAttempt: 0 })
+  expect(installed(tie.replace('2500,0,0,60,0', '2500,800,0,60,1'))).toMatchObject({ s500SavingsCents: 1600, extraWholeMinutesPerAttempt: 2 })
+  expect(installed(worksheet.replaceAll('\n', '\r\n')).x500).toEqual(installed().x500)
+})
+
+test('withhold changed or incomplete worksheets and unavailable or repriced live stock', () => {
+  const report = compareFarmCosts(ledger)
+  const inputs = offers()
+  const check = (text: string) => compareAirframes(text, report, report.sourceSha256, compareFarmListings(inputs, ledger))
+  expect(check(worksheet)).toEqual({ ...installed(), listingPricesChecked: true })
+  for (const bad of ['USD', '915', 'split-aluminum', 's500-aluminum', '143435', '2500', '120,8'])
+    expect(() => installed(worksheet.replace(bad, ''))).toThrow()
+  for (const bad of ['-1', '1.5', '014', '1441', '8,8', '8\n\n'])
+    expect(() => installed(worksheet.replace('120,8', '120,' + bad))).toThrow()
+  expect(() => installed(worksheet.replace('split-aluminum', 'split-mini'))).toThrow()
+  expect(() => installed(worksheet, ledger.replace('143435', '143436'))).toThrow()
+  expect(() => check(worksheet.replace('split-aluminum', 'direct-aluminum'))).toThrow()
+  inputs.get('radio915')!.available = false
+  expect(() => check(worksheet)).toThrow()
+  expect(check(worksheet.replace('915', '433')).band).toBe(433)
+  inputs.get('s500Arf')!.cents++
+  expect(() => check(worksheet.replace('915', '433'))).toThrow()
 })

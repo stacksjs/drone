@@ -34,6 +34,14 @@ function option(fields: string[]) {
   }
 }
 
+// Preserve fractional crew hours through comparisons across the equipment life.
+type OperatingInputs = Pick<ReturnType<typeof option>, 'fixedCents' | 'travelCents' | 'serviceCents' | 'otherCents' | 'crewMinutes' | 'hourlyCents'>
+
+export function operatingSixtieths(row: OperatingInputs) {
+  return 60n * BigInt(row.fixedCents + row.travelCents + row.serviceCents + row.otherCents)
+    + BigInt(row.hourlyCents) * BigInt(row.crewMinutes)
+}
+
 // Monetary numerators use sixtieths of a cent to preserve fractional crew hours.
 type Budget = { name: string, aircraft: number, life: bigint, operating: bigint, capital: bigint, shared: bigint }
 
@@ -122,7 +130,7 @@ export function analyzeFarmCosts(text: string) {
       if (outcomes.get(key) === 'unknown') unresolved += size
     }
     const labor = BigInt(entry.crewMinutes) * BigInt(entry.hourlyCents)
-    const operating = 60n * BigInt(entry.fixedCents + entry.travelCents + entry.serviceCents + entry.otherCents) + labor
+    const operating = operatingSixtieths(entry)
     const capital = BigInt(entry.purchaseCents) * 60n
     const life = BigInt(entry.seasons)
     const seasonal = capital + operating * life

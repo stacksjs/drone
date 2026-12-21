@@ -10,7 +10,7 @@ export const offlineExamples = [
   'examples/survey-strip.json', 'examples/survey-strip-east.json', 'examples/survey-strip-packs.json',
   'tests/fixtures/installed-mass.csv', 'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
-  'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
+  'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv', 'examples/farming-airframes.csv',
   'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
 ]
 
@@ -131,6 +131,9 @@ export function checkOfflineExamples(installed: string) {
   const scored = check(0, ...split, '--predictions-sha256', receipt.predictionsSha256, '--labels', labels)
   assert.deepEqual(scored.comparison, herd)
   const costs = check(0, 'farming:costs', 'examples/farming-x500-costs.csv')
+  const quotes = check(0, 'farming:costs', 'examples/farming-x500-costs.csv', '--airframes', 'examples/farming-airframes.csv')
+  assert.equal(quotes.airframes.s500SavingsCents, -701)
+  assert.equal(quotes.airframes.listingPricesChecked, false)
   assert.equal(costs.evidence, 'forecast')
   assert.equal(costs.status, 'complete')
   assert.equal(costs.results.find((row: { name: string }) => row.name === 'split-aluminum')?.seasonalCents, 82259)

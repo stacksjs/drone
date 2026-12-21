@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto'
+import { compareAirframes, airframeByteLimit } from '../resources/functions/drone/agriculture/airframe-costs'
+import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
+import { readMissionFile } from '../resources/functions/drone/missions/files'
 import { parseArgs } from 'node:util'
 import { defaultPackCents, modeledPackSeconds, validMarkerTimes } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { sharedHomeSurvey } from './qualify-farm-optics'
@@ -15,7 +19,7 @@ async function read(url: string) {
 }
 
 const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true, strict: true, allowPositionals: false,
-  options: { 'pack-cents': { type: 'string', default: String(defaultPackCents) },
+  options: { airframes: { type: 'string' }, 'pack-cents': { type: 'string', default: String(defaultPackCents) },
     'pack-seconds': { type: 'string', default: modeledPackSeconds },
     'bay-walk-minutes': { type: 'string', default: '3' }, 'bay-stock': { type: 'string', default: '28' },
     'bay-window': { type: 'string', default: '545' },
@@ -41,7 +45,7 @@ if (new Set(options.map(option => option.name)).size !== options.length
   || values['bay-walk-minutes'] === '0' || Number(values['bay-stock']) > 28
   || !validMarkerTimes(marking.observationSeconds, marking.positionSeconds)
   || !/^(0|[1-9][0-9]{0,2})$/.test(packSeconds) || Number(packSeconds) > Number(modeledPackSeconds))
-  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-cents 1..999999] [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers] [--bay-walk-minutes 1..1440] [--bay-stock 0..28] [--bay-window 0..1440]')
+  throw new Error('Usage: bun scripts/check-farm-prices.ts [--airframes quotes.csv] [--pack-cents 1..999999] [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers] [--bay-walk-minutes 1..1440] [--bay-stock 0..28] [--bay-window 0..1440]')
 const packPriceSource = options.some(token => token.name === 'pack-cents') ? 'operator-input' : 'example-allowance'
 const checkedAt = new Date().toISOString()
 const products = new Map<string, unknown>()
@@ -59,6 +63,10 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
 }))
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
 const report = compareFarmListings(listings, ledger, Number(packPrice))
+const airframes = values.airframes === undefined ? undefined : compareAirframes(
+  await readMissionFile(values.airframes, { maxBytes: airframeByteLimit, preserveBom: true }),
+  calculateFarmCosts(ledger), createHash('sha256').update(ledger).digest('hex'), report,
+)
 const sharedHome = sharedHomeSurvey()
 const seven = sharedHomeSurvey('seven-loaded')
 const twelve = sharedHomeSurvey('twelve-loaded')
@@ -84,4 +92,4 @@ const repeatForecast = compareFieldRepeat(twelve, {
   fieldMinutes: Number(values['repeat-window']), chargedPacks: Number(values['repeat-stock']), packSeconds: Number(packSeconds),
 }, Number(values['repeat-flight']), seed.sharedLedger, Number(inputs.travelMinutes) + Number(inputs.setupMinutes) + Number(inputs.processingMinutes),
   surveyForecast.bands)
-console.log(JSON.stringify({ checkedAt, packPriceSource, ...report, surveyForecast, rechargeForecast, repeatForecast, sharedHome, seven, twelve }, null, 2))
+console.log(JSON.stringify({ checkedAt, packPriceSource, ...report, airframes, surveyForecast, rechargeForecast, repeatForecast, sharedHome, seven, twelve }, null, 2))

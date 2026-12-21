@@ -1,0 +1,4 @@
+farm-airframes-v1,USD,915,6fb54fb8dc5af088724f142ccb2e55d6e1474b96071d8950ab504175759692bb
+option,repeatCents,freightCents,taxDutyCents,mountCents,assemblyMinutes,extraMinutesPerAttempt
+split-aluminum,143435,2500,0,0,60,0
+s500-aluminum,131336,2500,0,4000,120,8

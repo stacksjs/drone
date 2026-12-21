@@ -1438,6 +1438,65 @@ does not raise the [PM02 supplied lead rating](https://holybro.com/products/pm02
 Require evidence for the complete S500 power path and propulsion set
 independently of the X500. Neither build has measured loaded endurance.
 
+### Compare installed aircraft and repeated labour
+
+Use the same four-farm ledger for both airframes. The example below
+uses a new Pi and two packs per aircraft. It compares costs over four
+seasons, including five attempts per season. This is a forecast for one
+aircraft. It assumes the same accepted work and base operating costs.
+It cannot establish 10 ha coverage, airworthiness or a viable service rate.
+
+```sh
+./buddy farming:costs examples/farming-x500-costs.csv --airframes examples/farming-airframes.csv
+bun scripts/check-farm-prices.ts --airframes examples/farming-airframes.csv
+```
+
+The first command runs offline. In the installed companion, replace
+`./buddy` with `./drone`. The second command checks both named options
+against current listings. A missing component, changed repeat price or
+wrong band for available stock stops the check. It compares the **sum**
+with the worksheet. Inspect the itemized prices too. Offsetting changes
+can leave that sum unchanged. Neither command checks seller promises.
+
+Copy the [worksheet](../examples/farming-airframes.csv) for each quote pair.
+Keep the header and column order. Set one radio band per file. The example's
+915 value identifies a price variant only. The last header field is the
+SHA-256 of the exact ledger bytes, printed as `sourceSha256` by the first
+command without the worksheet. Recheck the workload before changing it.
+
+1. Enter `split-aluminum` or `direct-aluminum` first, then `s500-aluminum`.
+   Use the same full-size controller, GPS, power module and regional radio.
+   Enter the full repeat price in US cents before the following charges.
+2. Add freight across all sellers, tax and duty, and extra mounting parts
+   once per aircraft. [Holybro's shipping policy](https://holybro.com/policies/shipping-policy)
+   describes delivery at place. Get destination charges separately.
+   Enter explicit zeros only for known zero charges or labeled scenarios.
+   Leave unknowns blank to prevent a result.
+3. Enter one-time assembly minutes and additional crew minutes per attempt
+   beyond the base ledger. Count each expense only once. Each time input
+   accepts 0 to 1440 whole minutes. Do not include the assembly again on
+   every trip. The optional crew audit still describes the original ledger.
+
+**Worked example with fictional charges.** The December 21 price check
+matched both repeat prices. Both builds assume $25 freight and zero tax
+and duty. The X500 takes one hour to assemble. The S500 adds a $40 mount,
+a second assembly hour and eight extra minutes on each attempt at $24/hour.
+
+| One repeat aircraft | X500 | S500 |
+| --- | ---: | ---: |
+| Installed | $1,483.35 | $1,426.36 |
+| First season including purchase | $1,947.35 | $1,906.36 |
+| Four seasons including purchase | $3,339.35 | $3,346.36 |
+| Extra cost over the $3,328 service forecast | $11.35 | $18.36 |
+
+Read `airframes` separately from the unchanged base report. Eight minutes
+cost $64 across all attempts and leave `s500SavingsCents` at -701.
+Change only the last field to 7 and the S500 saves $0.99. The remaining
+whole minutes are zero. A null allowance means the S500 already costs
+more or labour is free. The comparison uses exact fractional labour costs
+before rounding displayed cents. A tie gives a null `lowerCostAirframe`.
+This ranking excludes service, which costs less in both examples.
+
 ## Price and battery cross-check
 
 On December 21, 2026 UTC the [Holybro variant feed](https://holybro.com/products/px4-development-kit-x500-v2.js)
