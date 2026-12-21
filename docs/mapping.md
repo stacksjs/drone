@@ -899,7 +899,21 @@ compare the cell means of `2G - R - B` at those extra points against
 the baseline. Each 8-bit channel rounded to the nearest integer can
 contribute up to half a unit of rounding error. With weights 2, −1 and −1
 that allows two units per visit. Require a drop **greater than four**
-between visits. This margin covers that rounding model only. It cannot
+between visits in both of these measurements.
+
+1. Read the pixel containing each extra point.
+2. At the same location, interpolate excess green between the adjacent
+   pixel centres, weighting linearly along each axis. For the comparison
+   only, round the baseline sum down and the follow-up sum up to whole
+   units before dividing by the number of points. The preview shows the
+   means before this conservative rounding.
+
+Every pixel with positive weight must be available, opaque and free of
+clipping. Never extend the image at an edge or fill from a different
+photo. The interpolated values can veto an apparent loss. They never
+create a new observed centre or add votes. Both checks use the same
+photo, so their agreement is not independent confirmation.
+This margin covers the rounding model only. It cannot
 correct illumination, sensor noise, registration or differences in scale.
 
 A missing, transparent or clipped extra point on either visit also
@@ -948,7 +962,7 @@ for each grid and remove a separate patch farther south. Compare cell-18
 with cell-42. Keep the field check independent and compare both clear and
 flagged cells. These controls measure synthetic colour changes only.
 
-#### What the colour check still misses
+#### Check a false flag on maize
 
 A numerical comparison used the test and validation splits of
 [WeedsGalore](https://doidata.gfz.de/weedsgalore_e_celikkan_2024/) by
@@ -961,7 +975,7 @@ and 499,200 cell comparisons per split at 25 mm per pixel. The numerical
 harness computed the additional samples and called the Drone loss screen.
 It did not reconstruct a field or replay all pairs through the image codec.
 
-| Unchanged scene, 3 × 3 | False flags before | False flags after | Unknown before | Unknown after |
+| Unchanged scene, 3 × 3 | Flags before colour check | Flags with nearest pixels | Unknown before | Unknown with nearest pixels |
 | --- | ---: | ---: | ---: | ---: |
 | Test | 165 | 0 | 20,992 | 21,157 |
 | Validation | 84 | 1 | 3,456 | 3,539 |
@@ -969,7 +983,16 @@ It did not reconstruct a field or replay all pairs through the image codec.
 The compiled registration and scouting commands reproduced the remaining
 false flag at cell-43 on validation image `2023-06-15_0462`, using origins
 (4, 6) and (4, 1) in source pixels. Mean excess green fell by 6.78 units
-despite an unchanged scene. The result produced no patch alert.
+despite an unchanged scene. The result produced no patch alert. With
+interpolation, the decline was only 0.48 units (2.156 to 1.671 before
+display rounding). The cell now requires a ground check. The registration
+still covers all pixels, and 63 other cells remain comparable.
+
+Reproduce this with `./buddy test tests/unit/mapping-sampling.test.ts`.
+The [two derived photos](../tests/fixtures/agriculture/maize-offsets)
+use a common 1 mm translation of the synthetic control coordinates to
+avoid exact pixel boundaries. This is a repeat processing test on one
+published image. It cannot establish performance across flights.
 
 In a separate challenge, replace the annotated group with grey in its
 densest cell if the group occupies at least 40% of that cell. The 3 × 3
@@ -978,6 +1001,24 @@ in validation before and after the check. Only two validation images
 qualified. These are correlated placements. Neither an unflagged cell
 nor this experiment establishes absence of damage. See
 [issue 130](https://github.com/stacksjs/drone/issues/130) for field work.
+
+#### Interpolation check across all three splits
+
+The numerical harness compared nearest pixels alone with the additional
+interpolation check on 104 training, 26 validation and 26 test images.
+Each grid used 100 origins and three offsets per image, giving 46,800
+unchanged pairs and 2,995,200 cell comparisons. Counts below run from
+nearest alone to both checks together.
+
+| Grid | Unchanged flags | Unchanged unknowns | Maize targets found of 5,100 | Weed targets found of 5,700 |
+| --- | ---: | ---: | ---: | ---: |
+| 3 × 3 | 3 → 0 | 73,228 → 73,231 | 3,756 → 3,756 | 3,542 → 3,542 |
+| 6 × 6 | 0 → 0 | 24,960 → 24,960 | 3,652 → 3,652 | 3,386 → 3,386 |
+
+The three flags became unknowns. The 3 × 3 screen still missed 3,502 of
+10,800 artificial edits. These are correlated resamplings of the same
+scenes, including the case used to develop the check. They cannot measure
+field accuracy or identify a cause of damage.
 
 #### Compare the same landmarks across visits
 
@@ -1035,9 +1076,10 @@ photos per visit. The first and last visits each have nine green samples.
 A green sample can represent crop, weeds or other vegetation.
 
 Run `bun scripts/qualify-cell-review.ts` from the checkout to regenerate
-four synthetic reviews. It opens the exports offline at desktop and phone
+five reviews. It opens the exports offline at desktop and phone
 widths, checks the labels for unchanged stripes, removal, repeated samples
-and overlapping photos, and follows links to the original images.
+and overlapping photos, checks both weighted means on the maize image,
+and follows links to the original images.
 
 Registered field and fence sampling reuse the validated PNG scanlines.
 The reader reverses the five PNG filters in place and preserves RGB or
@@ -1049,8 +1091,10 @@ The preview shows unmodified center colors even when the screen withholds
 the cell. Gold outlines mark repeated or clipped source pixels. Missing
 samples have no photo link. **Nearby excess green** is the mean of
 `2G - R - B` at four quarter-pitch offsets per center in the winning
-photo. It is unavailable when those readings or the centers lack usable
-support. A decline of at most four units cannot corroborate an apparent
+photo. **Weighted excess green** uses the same points with bilinear
+interpolation. A measurement is unavailable when its readings or the
+centers lack usable support. A decline of at most four units in either
+measurement cannot corroborate an apparent
 loss. A withheld visit has a null green count. These are sample checks
 only. They do not establish a pest, a cause of change or a treatment.
 

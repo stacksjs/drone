@@ -5,11 +5,57 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
-import { registerRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
+import { scoutRegisteredMaps } from '../../resources/functions/drone/agriculture/pests-export'
+import { writeCellTrace } from '../../resources/functions/drone/mapping/cell-trace'
+import { registerRgbCampaign, weightedGreen } from '../../resources/functions/drone/mapping/registered-rgb'
 import { reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 import { samplingInputs, samplingReview } from '../../scripts/seed-scouting-review'
 
 const patch = [18, 19, 20, 26, 27, 28]
+
+test('interpolation uses pixel centres and refuses gaps without borrowing zero-weight neighbours', () => {
+  const rgb = Uint8Array.from([80, 80, 80, 80, 100, 80, 80, 120, 80, 80, 160, 80])
+  expect(weightedGreen(rgb, 2, 3, 0.5, 0.5)).toBe(0)
+  expect(weightedGreen(rgb, 2, 3, 1.5, 1.5)).toBe(160)
+  expect(weightedGreen(rgb, 2, 3, 0.75, 1)).toBe(55)
+  expect(weightedGreen(rgb, 2, 3, 0.49, 1)).toBeNaN()
+  expect(weightedGreen(rgb, 2, 3, 1, 1.51)).toBeNaN()
+  rgb[9] = 255
+  expect(weightedGreen(rgb, 2, 3, 1, 1)).toBeNaN()
+  expect(weightedGreen(rgb, 2, 3, 0.5, 1)).toBe(40)
+  const rgba = Uint8Array.from([80, 100, 80, 255, 80, 120, 80, 0])
+  expect(weightedGreen(rgba, 2, 4, 0.5, 0.5)).toBe(40)
+  expect(weightedGreen(rgba, 2, 4, 0.51, 0.5)).toBeNaN()
+})
+
+test('two grids of one maize image withhold cell 43 through registration, trace and blind comparison', async () => {
+  const base = 'tests/fixtures/agriculture/maize-offsets'
+  const root = mkdtempSync(join(tmpdir(), 'maize-grid-'))
+  try {
+    const maps = join(root, 'maps'), scout = join(root, 'scout')
+    const map = await registerRgbCampaign(join(base, 'route.json'), join(base, 'campaign.json'), maps)
+    expect(map).toMatchObject({ unknownPixels: 0, unsupportedLossCells: 1 })
+    const trace = await writeCellTrace(maps, map.manifestSha256, 'cell-43', join(root, 'trace'))
+    const [first, last] = trace.visits
+    expect(first).toMatchObject({ green: 4, repeated: 0, withheld: false })
+    expect(last).toMatchObject({ green: null, repeated: 0, withheld: true })
+    expect(first!.surroundingMeanDn! - last!.surroundingMeanDn!).toBeCloseTo(6.778, 3)
+    expect(first!.weightedMeanDn! - last!.weightedMeanDn!).toBeCloseTo(0.485, 3)
+    const screen = await scoutRegisteredMaps(maps, map.manifestSha256, 2000, scout)
+    expect(screen).toMatchObject({ status: 'partial', currentAlerts: 0, unknownCells: 1,
+      pestVerified: false, treatmentAuthorized: false, registration: { unsupportedCellsByVisit: [[], [43]] } })
+    const blank = readFileSync(join(scout, 'blind/checks.csv'), 'utf8')
+    expect(blank.match(/,unchecked\n/g)).toHaveLength(64)
+    expect(blank).not.toMatch(/flagged|clear|unknown/)
+    const files = ['manifest.json', 'survey.csv', 'blind/locations.geojson', 'registration.json'].map(path =>
+      new File([readFileSync(join(scout, path), 'utf8')], path.replace('blind/', '')))
+    files.push(new File([blank.replaceAll(',unchecked', ',absent')], 'ground-checks.csv'))
+    const review = await reviewGround(files, screen.manifestSha256)
+    expect(review.totals).toMatchObject({ comparable: 63, unknownCoverage: 1, falseAlarms: 0 })
+    expect(review.sites.find(site => site.sample === 'cell-43')).toMatchObject({ unsupportedLoss: true, status: 'Unknown survey' })
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 async function compare(grid: number, scene: 10 | 20 | 'loss' | 'mixed') {
   const { files, screen, blank } = await samplingReview(grid, scene)

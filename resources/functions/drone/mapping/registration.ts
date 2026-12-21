@@ -134,7 +134,7 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     if (!volumeInsideRing(point, ground)) return null
     const [u, v] = forward(point)
     if (u < 0 || u >= width || v < 0 || v >= height) return null
-    return { x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) / Math.max(width, height) }
+    return { u, v, x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) / Math.max(width, height) }
   }
   function pixelCentre(x: number, y: number) {
     const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])

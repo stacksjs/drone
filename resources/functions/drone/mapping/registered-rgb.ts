@@ -63,34 +63,59 @@ function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Ar
   return cells
 }
 
+// Registration coordinates describe pixel edges. Linearly weight the nearest
+// pixel centres on both axes. Never fill a gap or borrow from another photo.
+export function weightedGreen(data: Uint8Array, width: number, channels: number, u: number, v: number) {
+  const x = u - 0.5, y = v - 0.5
+  const right = Math.ceil(x), bottom = Math.ceil(y)
+  if (x < 0 || y < 0 || right >= width || bottom >= data.length / (channels * width)) return NaN
+  let value = 0
+  for (let row = Math.floor(y); row <= bottom; row++) {
+    for (let column = Math.floor(x); column <= right; column++) {
+      const offset = (row * width + column) * channels
+      const r = data[offset]!, g = data[offset + 1]!, b = data[offset + 2]!
+      if ((channels === 4 && data[offset + 3] !== 255) || greenSample(r, g, b, 0) < 0) return NaN
+      value += (2 * g - r - b) * (1 - Math.abs(column - x)) * (1 - Math.abs(row - y))
+    }
+  }
+  return value
+}
+
 // The four quadrants check the direction of colour change independently of
 // the centre threshold. They never add votes to the original cover grid.
-function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, baseline?: { cover: Int32Array, colour: Float64Array }) {
+function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpolated: Float64Array,
+  baseline?: { cover: Int32Array, colour: Float64Array, weighted: Float64Array }) {
   const n = plan.samplesPerSide, width = plan.width * n
   const cover = new Int32Array(plan.width * plan.height), colour = new Float64Array(cover.length)
+  const weighted = new Float64Array(cover.length)
   const withheld: number[] = []
   for (let cell = 0; cell < cover.length; cell++) {
     const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
-    let votes = 0, sum = 0
+    let votes = 0, sum = 0, weightedSum = 0
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const i = start + y * width + x, offset = 4 * i
       const sample = greenSample(pixels[offset]!, pixels[offset + 1]!, pixels[offset + 2]!, plan.excessGreenDn)
       if (!pixels[offset + 3] || sample < 0) votes = -1
       else if (votes >= 0) votes += sample
       sum += quarters[i] === missingColour ? NaN : quarters[i]!
+      weightedSum += interpolated[i]!
     }
     cover[cell] = votes
     colour[cell] = sum
+    weighted[cell] = weightedSum
     if (!baseline || votes < 0 || baseline.cover[cell]! < 0
       || (baseline.cover[cell]! - votes) * 10000 < plan.minLossBp * n * n) continue
     // Nearest-integer channel rounding alone can change 2G-R-B by up to
     // two units per visit. Missing, clipped or inconclusive samples fail closed.
-    if (baseline.colour[cell]! - sum > 4 * (4 * n * n)) continue
+    // Round the two fractional totals against claiming a decline.
+    const margin = 4 * (4 * n * n)
+    if (baseline.colour[cell]! - sum > margin
+      && Math.floor(baseline.weighted[cell]!) - Math.ceil(weightedSum) > margin) continue
     withheld.push(cell)
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
       pixels[4 * (start + y * width + x) + 3] = 0
   }
-  return { cover, colour, withheld }
+  return { cover, colour, weighted, withheld }
 }
 
 // Collect after winner selection and repeated-pixel checks, before the
@@ -173,6 +198,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     const pixels = Buffer.alloc(width * height * 4), sources = Buffer.alloc(width * height), counts = Buffer.alloc(width * height)
     const margin = new Float64Array(width * height).fill(-1)
     const quarters = new Int16Array(width * height)
+    const interpolated = new Float64Array(width * height)
     const positions = new Uint32Array(width * height)
     for (const item of v.images) {
       const image = record(item, 'captureId triggerId capturedAtMs registration')
@@ -204,7 +230,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
         // A replacement winner must replace all four readings as well.
-        let sum = 0
+        let sum = 0, weightedSum = 0
         quadrant: for (const dx of offsets) for (const dy of offsets) {
           const q = sample(east + dx, north + dy)
           if (!q) { sum = missingColour; break quadrant }
@@ -215,8 +241,10 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
             break quadrant
           }
           sum += 2 * g - r - b
+          weightedSum += weightedGreen(raster.data, size.width, channels, q.u, q.v)
         }
         quarters[i] = sum
+        interpolated[i] = sum === missingColour ? NaN : weightedSum
       }
     }
     const unknown = sources.filter(n => !n).length, overlap = counts.filter(n => n > 1).length
@@ -231,13 +259,15 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
     const inspect = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
       ? cellSources(plan, cell, visitId, evidence, sources, positions, counts, pixels) : undefined
-    const support = colourSupport(plan, pixels, quarters, baseline)
+    const support = colourSupport(plan, pixels, quarters, interpolated, baseline)
     if (inspect && cell !== undefined) {
       const withheld = support.withheld.includes(cell)
       const votes = support.cover[cell]!
       const sum = support.colour[cell]!
       const surroundingMeanDn = votes < 0 || !Number.isFinite(sum) ? null : sum / (4 * plan.samplesPerSide ** 2)
-      inspections.push({ ...inspect, withheld, surroundingMeanDn, green: withheld || votes < 0 ? null : votes })
+      const weighted = support.weighted[cell]!
+      const weightedMeanDn = votes < 0 || !Number.isFinite(weighted) ? null : weighted / (4 * plan.samplesPerSide ** 2)
+      inspections.push({ ...inspect, withheld, surroundingMeanDn, weightedMeanDn, green: withheld || votes < 0 ? null : votes })
     }
     baseline ??= support
     const unsupportedCells = support.withheld

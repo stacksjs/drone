@@ -13,7 +13,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
   const frames = []
   const visits = []
   for (const [index, visit] of inspections.entries()) {
-    const { visitId, green, withheld, surroundingMeanDn, points } = visit
+    const { visitId, green, withheld, surroundingMeanDn, weightedMeanDn, points } = visit
     const role = index === 0 ? 'Baseline' : 'Latest'
     const tiles = []
     const linked = new Set<string>()
@@ -36,14 +36,16 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       else tiles.push(tile)
     }
     frames.push(...visit.frames)
-    visits.push({ visitId, green, withheld, surroundingMeanDn, missing, repeated, clipped, photos: linked.size })
+    visits.push({ visitId, green, withheld, surroundingMeanDn, weightedMeanDn, missing, repeated, clipped, photos: linked.size })
     const label = withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
     const mean = surroundingMeanDn === null ? 'unavailable' : surroundingMeanDn.toFixed(2)
+    const weighted = weightedMeanDn === null ? 'unavailable' : weightedMeanDn.toFixed(2)
     panels.push(`<g transform="translate(${32 + 426 * index} 0)">
 <text y="137" font-size="22" font-weight="bold">${role} · ${label}</text>
 <svg y="158" width="390" height="390" viewBox="0 0 ${side} ${side}">${tiles.join('')}</svg>
 <text y="584" font-size="18">${missing} missing · ${repeated} repeated · ${clipped} clipped</text>
 <text y="614" font-size="18">Nearby excess green · ${mean}</text>
+<text y="642" font-size="18">Weighted excess green · ${weighted}</text>
 </g>`)
   }
   const available = visits.every(v => v.green !== null)
@@ -53,8 +55,8 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
 <text x="32" y="46" font-size="20" font-weight="bold">${receipt.source.toUpperCase()} · PRIVATE PHOTO REVIEW · NORTH UP</text>
 <text x="32" y="90" font-size="33" font-weight="bold">${sample} · ${available ? 'Review both visits' : 'Check on the ground'}</text>
 ${panels.join('\n')}
-<text x="32" y="668" font-size="20">Select a color to see its photo. Gaps have no link.</text>
-<text x="32" y="703" font-size="20">Gold outlines mark repeats or clipping. Green can include weeds.</text>
+<text x="32" y="682" font-size="19">Both green measures must fall by more than 4 to support a loss.</text>
+<text x="32" y="716" font-size="19">Select a color for its photo. Gold marks repeats or clipping. Green can include weeds.</text>
 <text x="32" y="755" font-size="18">Observed samples only. No pest diagnosis, treatment or field accuracy verified.</text>
 </svg>\n`
   const samples = csv.join('\n') + '\n'

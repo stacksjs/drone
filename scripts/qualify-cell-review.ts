@@ -20,6 +20,8 @@ async function review() {
   const mixed = await register(join(root, 'route.json'), join(root, 'campaign.json'), 'mixed')
   const base = 'tests/fixtures/agriculture/unchanged-stripes/'
   const repeated = await register(base + 'route.json', base + 'campaign.json', 'repeated')
+  const maize = 'tests/fixtures/agriculture/maize-offsets/'
+  const shifted = await register(maize + 'route.json', maize + 'campaign.json', 'maize')
   const overlap = await register('examples/pests/route.json', 'examples/registration/campaign.json', 'overlap')
   const { cdp, close } = await launch({ shared: false, viewport: { width: 880, height: 790 } })
   try {
@@ -30,6 +32,7 @@ async function review() {
       [mixed, 'removal', 'cell-42', '0 of 9 green'],
       [repeated, 'reused', 'cell-0', 'Unknown cover'],
       [overlap, 'multiple', 'cell-42', '9 of 9 green'],
+      [shifted, 'shifted', 'cell-43', 'Loss lacks color support'],
     ] as const) {
       const path = join(root, name)
       const report = await writeCellTrace(source.maps, source.manifestSha256, cell, path)
@@ -42,6 +45,10 @@ async function review() {
         await cdp.send('Emulation.setDeviceMetricsOverride', { width: mobile ? 375 : 880, height: mobile ? 844 : 790, mobile, deviceScaleFactor: 1 })
         assert(await navigate(cdp, page))
         assert.equal(await cdp.evaluate('document.querySelector("g:nth-of-type(2) text").textContent'), 'Latest · ' + label)
+        if (name === 'shifted') {
+          const labels = await cdp.evaluate('Array.from(document.querySelectorAll("g text:last-child"), el => el.textContent)')
+          assert.deepEqual(labels, ['Weighted excess green · 2.16', 'Weighted excess green · 1.67'])
+        }
         assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'), links)
         const expected = new URL(links[mobile ? 13 : 4]!, page).href
         await click(cdp, { selector: 'g:nth-of-type(' + (mobile ? 2 : 1) + ') a:nth-of-type(5) rect' })
@@ -54,6 +61,6 @@ async function review() {
 
 try {
   await review()
-  console.log('Four offline cell reviews and source photo links passed at desktop and mobile widths.')
+  console.log('Five offline cell reviews and source photo links passed at desktop and mobile widths.')
 }
 finally { await rm(root, { recursive: true, force: true }) }
