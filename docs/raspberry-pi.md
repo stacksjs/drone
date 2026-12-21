@@ -129,9 +129,27 @@ outputs. Follow the separate Pico 2 and [sensor bench](sensors.md) guides when
 adding those boards. Pi camera acquisition and physical board measurements still
 need their own on-device validation. ArduPilot and PX4 are optional drivers.
 
+## Check HomeOS startup on a separate Pi 5 card
+
+The [HomeOS serial build](https://github.com/home-lang/home-os/blob/45dc990107a46fded3cba022402df23b2aea5950/docs/RASPBERRY_PI_5.md#build-serial-media)
+is a standalone Model B boot diagnostic. Keep the Linux farm card separate
+and leave the aircraft disconnected. Use the matching
+[host checker](https://github.com/home-lang/home-os/blob/45dc990107a46fded3cba022402df23b2aea5950/docs/RASPBERRY_PI_5.md#capture-the-first-physical-boot).
+The five-line sequence reports kernel entry, receipt of a device tree
+address, debug RX configuration, counter frequency and counter progress.
+The kernel stops after this output. The host rejects a missing RX line,
+a second boot, a stalled counter or an incomplete final line.
+
+Both `debug RX enabled` and `debug RX unavailable` are valid observations.
+The check reads the UART10 control register without consuming queued data.
+An enabled result cannot establish that a byte can reach the board. Keep
+the debug port reserved for the console. Neither this test nor the separate
+virt receiver verifies a controller link, physical boot on your board,
+the farm application on HomeOS or authority to fly.
+
 ## Test the HomeOS heartbeat receiver in QEMU
 
-[HomeOS revision 20f9b8b](https://github.com/home-lang/home-os/commit/20f9b8bd5ed0baf2a976d097110d30ffb97ed5b3)
+[HomeOS revision 45dc990](https://github.com/home-lang/home-os/commit/45dc990107a46fded3cba022402df23b2aea5950)
 includes a separate Home kernel entry for the QEMU virt board. Keep using
 Linux ARM64 for the farm CLI. The Home kernel fixture has no application
 runtime or Pi transport. Do not install this test image on a Pi.
@@ -147,7 +165,8 @@ HOME_COMPILER=/path/to/home ZIG=/path/to/zig \
 
 The test assembles the existing virt boot entry and links the strictly
 checked Home receiver, monitor, PL011 receive driver and architecture module.
-The guest excludes the debug transmitter. The host sends MAVLink bytes
+The guest excludes the debug transmitter. Disabled external reception or
+internal loopback produces a receive fault before reading the data register. The host sends MAVLink bytes
 to the emulated PL011, compares the results with the same receive-only
 stream used by the Linux serial reader,
 and requires zero bytes returned on serial. The host reads a separate
