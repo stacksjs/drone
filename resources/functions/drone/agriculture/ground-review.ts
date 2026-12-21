@@ -146,7 +146,11 @@ export function pestCountRows(review: GroundReview | null) {
     const sites = results.present + results.absent + results.unchecked
     const label = { flagged: 'Flagged', clear: 'Clear', unknown: 'Unknown' }[key]
     const heading = label + ' · ' + group.sites + ' of ' + sites + ' sites counted'
-    if (!group.sites) return { heading, detail: sites ? 'No count recorded' : 'No sites in this group' }
+    const zeros = review.sites.filter(site => site.prediction === key && site.count?.pests === 0)
+    const zeroUnits = zeros.reduce((sum, site) => sum + site.count!.checked, 0)
+    const missing = 'Without counts · ' + (results.present - (group.sites - zeros.length)) + ' present · '
+      + (results.absent - zeros.length) + ' absent · ' + results.unchecked + ' unchecked'
+    if (!group.sites) return { heading, zeroes: '', missing: sites ? missing : '', detail: sites ? 'No count recorded' : 'No sites in this group' }
     const tillers = group.tillers !== undefined
     const checked = tillers ? group.tillers : group.plants
     const rate = tillers ? group.pestsPerTiller : group.pestsPerPlant
@@ -155,7 +159,10 @@ export function pestCountRows(review: GroundReview | null) {
     const value = rate === null || rate === undefined ? invalid() : Number(rate.toPrecision(4))
     const pests = group.pests === 1 ? '1 pest' : group.pests + ' pests'
     const inspected = checked + ' ' + unit + (checked === 1 ? '' : 's')
-    return { heading, detail: pests + ' on ' + inspected + ' · ' + value + ' per ' + unit }
+    const zeroes = zeros.length
+      ? 'Zero pests at ' + zeros.length + (zeros.length === 1 ? ' site' : ' sites') + ' · ' + zeroUnits + ' of ' + inspected
+      : 'No recorded zeroes'
+    return { heading, zeroes, missing, detail: pests + ' on ' + inspected + ' · ' + value + ' per ' + unit }
   })
 }
 
@@ -175,7 +182,8 @@ export function cropShortcuts(review: GroundReview | null, selected: string) {
       group('context', 'Weeds or damage unchecked', site => site.weeds === 'unchecked' || site.damage === 'unchecked'))
   }
   if (review.counts)
-    groups.push(group('uncounted', 'Finding without count', site => site.finding !== 'unchecked' && !site.count))
+    groups.push(group('zero', 'Recorded zero pests', site => site.count?.pests === 0),
+      group('uncounted', 'Finding without count', site => site.finding !== 'unchecked' && !site.count))
   groups.push(group('unchecked', 'Pest unchecked', site => site.finding === 'unchecked'),
     group('unknown', 'Survey unknown', site => site.prediction === 'unknown'))
   return groups

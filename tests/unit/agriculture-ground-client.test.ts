@@ -393,13 +393,25 @@ test('review pools inspected units, keeps zeroes and routes uncounted findings s
     const rows = pestCountRows(report)
     expect(rows[0]!.detail).toBe('No count recorded')
     expect(rows[1]!.detail).toBe('3 pests on 10 ' + unit + ' · 0.3 per ' + unit.slice(0, -1))
+    expect(rows[1]!.zeroes).toBe('Zero pests at 1 site · 8 of 10 ' + unit)
+    expect(rows[1]!.missing).toBe('Without counts · 0 present · 1 absent · ' + (clear.length - 3) + ' unchecked')
+    const zero = (r: typeof report, current: string) => cropShortcuts(r, current).find(g => g.id === 'zero')
+    expect(zero(report, '')).toMatchObject({ total: 1, next: second.sample })
+    third.count = { unit, checked: 1, pests: 0 }
+    const both = await review()
+    expect(pestCountRows(both)[1]!.zeroes).toBe('Zero pests at 2 sites · 9 of 11 ' + unit)
+    expect(zero(both, second.sample)).toMatchObject({ total: 2, next: third.sample })
+    expect(zero(both, third.sample)?.next).toBe(second.sample)
+    third.count = null
     expect(report.counts?.uncountedSites).toBe(94)
     expect(cropShortcuts(report, '').find(g => g.id === 'uncounted')).toMatchObject({ total: 1, next: third.sample })
     second.count = null
     expect(pestCountRows(await review())[1]!.detail).toContain('1.5 per ')
     first.count = null
     const withdrawn = await review()
-    expect(pestCountRows(withdrawn)[1]!.detail).toBe('No count recorded')
+    expect(pestCountRows(withdrawn)[1]).toMatchObject({ detail: 'No count recorded', zeroes: '',
+      missing: 'Without counts · 1 present · 2 absent · ' + (clear.length - 3) + ' unchecked' })
+    expect(zero(withdrawn, '')).toMatchObject({ total: 0, next: '' })
     expect(withdrawn.counts?.uncountedSites).toBe(96)
   }
 }, 30000)

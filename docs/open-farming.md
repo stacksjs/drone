@@ -2318,14 +2318,31 @@ from the checkout or use `./drone` in the Pi package.
 ./buddy farming:compare examples/farming-scouting.csv examples/farming-pest-tillers.csv
 ```
 
-The two clear sites contribute three pests on ten tillers. The flagged
+The two clear sites each contribute five tillers. Together they have three pests. The flagged
 sites have no counts, so their rate is null. The five tillers under unknown
 coverage stay separate. In Scout review, open **Pest counts by image
 result** to see how many sites contributed to each group. A rate is
 the total pests divided by all inspected plants or tillers in that
-group, displayed to four significant digits. For example, three pests on
-two tillers and zero on eight give 3 / 10, or 0.3 per tiller. Leaving
-out the inspected zero gives 3 / 2, or 1.5.
+group, displayed to four significant digits.
+
+For a separate operator rehearsal, use the registered synthetic pest
+survey from the ground practice kit. Select cereal tillers. Enter three
+pests on two tillers at cell-0, absence without counts at cell-1 and one
+pest on four tillers at cell-26. Download the worksheet. Then record zero
+on eight inspected tillers at cell-1 and download a second copy. Compare
+each return separately against the original survey in Scout review.
+The clear group changes from 3 / 2, or 1.5, to 3 / 10, or 0.3 per tiller.
+The single observed miss at cell-0 stays the same. The other 84 clear
+sites remain unchecked.
+
+Check the line **Zero pests at 1 site · 8 of 10 tillers** on the second return.
+Eight is the number of tillers inspected at sites reporting zero pests.
+The counts do not say how many individual tillers were infested at
+the other sites. Choose **Recorded zero pests** to cycle through all
+zero-count sites on the map across image groups. Compare their locations
+with the sites reporting pests. The **Without counts** line in each group
+separates present and absent findings without quantities from unchecked
+sites. Never convert an absence without an inspection count into a zero.
 
 Use **Finding without count** to locate sites with a presence or absence
 record but no quantities. **Pest unchecked** locates sites without a

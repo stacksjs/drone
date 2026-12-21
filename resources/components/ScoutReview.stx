@@ -121,6 +121,8 @@ async function openFiles(event: Event) {
           <div :for="row in countRows()" class="p-3 bg-neutral-900 rounded">
             <p class="font-semibold">{{ row.heading }}</p>
             <p>{{ row.detail }}</p>
+            <p class="text-emerald-200">{{ row.zeroes }}</p>
+            <p class="text-neutral-300">{{ row.missing }}</p>
           </div>
         </div>
         <p class="mt-2">Sites without counts · {{ result()?.counts?.uncountedSites }}</p>
