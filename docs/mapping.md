@@ -1321,6 +1321,40 @@ The three flags became unknowns. The 3 × 3 screen still missed 3,502 of
 scenes, including the case used to develop the check. They cannot measure
 field accuracy or identify a cause of damage.
 
+#### Recheck the brightness rules on the original photos
+
+From the repository root, supply the original WeedsGalore ZIP described
+above. The script verifies its checksum and reads individual planes with
+`unzip`. It generates a numerical grid over the central 480 × 480 pixels,
+then runs the same repeated-pixel, colour, interpolation, brightness and
+scouting checks as the application. It skips camera geometry and registration.
+The artificial edits replace each selected pixel with its rounded RGB mean
+before box averaging. Ties for densest cell use the first cell in row order.
+
+```sh
+for split in train val test; do
+  bun scripts/benchmark-scouting.ts "$archive" "$split" || exit 1
+done
+```
+
+| Split | Grid | Unknown unchanged cells | Maize edits flagged | Weed edits flagged |
+| --- | --- | ---: | ---: | ---: |
+| Training | 3 × 3 | 48,534 | 2,447 / 3,300 | 2,051 / 3,600 |
+| Validation | 3 × 3 | 3,540 | 142 / 600 | 30 / 600 |
+| Test | 3 × 3 | 21,157 | 1,167 / 1,200 | 1,461 / 1,500 |
+| Training | 6 × 6 | 12,160 | 2,462 / 3,300 | 1,999 / 3,600 |
+| Validation | 6 × 6 | 0 | 50 / 600 | 15 / 600 |
+| Test | 6 × 6 | 12,800 | 1,140 / 1,200 | 1,372 / 1,500 |
+
+Both grids had zero unchanged flags and zero flags outside the edited
+cell. The mixed brightness check marked 38 unchanged cell comparisons
+on the 3 × 3 grid and none on the 6 × 6 grid. Total unknowns and target
+hits matched the earlier interpolation study. No edited target was
+unknown, so missed edits would look clear to a reviewer. Keep checking
+unflagged locations on foot. The labels select where to edit a photo.
+They do not establish that the software can distinguish weeds from maize,
+diagnose pests or decide where to spray.
+
 #### Compare the same landmarks across visits
 
 Read `checkpoints` in the output of `mapping:register`. Recompute it

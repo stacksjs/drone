@@ -15,7 +15,7 @@ import { campaignPhotos, readBytes } from './photo'
 
 function invalid(): never { throw new TypeError('Invalid registered RGB campaign') }
 const MiB = 1024 * 1024
-const missingColour = -32768 // outside the sum of four 8-bit excess green measurements
+export const missingColour = -32768 // outside the sum of four 8-bit excess green measurements
 
 type Plan = ReturnType<typeof pestRoute>
 function grid(plan: Plan) {
@@ -41,7 +41,7 @@ interface PixelSource { frame: FrameEvidence, x: number, y: number, bytes: Uint8
 
 // Only the winning photo contributes. Do not count a projected pixel twice
 // within a scouting cell, even when the two grid points are in different rows.
-function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Array, pixels: Buffer) {
+export function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Array, pixels: Buffer) {
   const n = plan.samplesPerSide, width = plan.width * n
   const seen = new Set<number>(), cells: number[] = []
   for (let cell = 0; cell < plan.width * plan.height; cell++) {
@@ -113,7 +113,7 @@ function brightnessFit(before: Buffer, after: Buffer, start: number, width: numb
 
 // The four quadrants check the direction of colour change independently of
 // the centre threshold. They never add votes to the original cover grid.
-function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpolated: Float64Array,
+export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, interpolated: Float64Array,
   baseline?: { pixels: Buffer, cover: Int32Array, colour: Float64Array, weighted: Float64Array }) {
   const n = plan.samplesPerSide, width = plan.width * n
   const cover = new Int32Array(plan.width * plan.height), colour = new Float64Array(cover.length)
