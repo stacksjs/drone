@@ -1,0 +1,78 @@
+import { lstat, opendir } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { writeVisitArchive } from '../../artifacts/completed-directory'
+import { pestHash } from '../agriculture/pests'
+import { readMissionFile } from '../missions/files'
+import { readFullStill } from './full-still'
+import { archiveVisitPlan } from './marker-visit'
+
+function check(ok: unknown): asserts ok {
+  if (!ok) throw new TypeError('Invalid full still archive')
+}
+
+async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[number]) {
+  const { capture, saved, sourceBytes, members, jpeg, png } = await readFullStill(root, frame)
+  return { directory: frame.directory, requestId: capture.requestId, calibrationSha256: String(saved.calibrationSha256),
+    masked: Number(saved.masked), jpegBytes: jpeg.length, pngBytes: png.length, sourceBytes, members }
+}
+
+// Only retain the index across frame boundaries. Replay of the lens model
+// is a separate operation, required before any marker review or registration.
+async function inventory(path: string, digest: string) {
+  const root = dirname(path)
+  const plan = await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true })
+  const input = archiveVisitPlan(plan, digest)
+  const frames = [], requests = new Set<string>()
+  let sourceBytes = 0, jpegBytes = 0, pngBytes = 0, uncollected = 0
+  for (const frame of input) {
+    const entry = await inspect(root, frame)
+    check(!requests.has(entry.requestId) && (!frames.length || frames[0]!.calibrationSha256 === entry.calibrationSha256))
+    requests.add(entry.requestId)
+    frames.push(entry)
+    sourceBytes += entry.sourceBytes
+    jpegBytes += entry.jpegBytes
+    pngBytes += entry.pngBytes
+    uncollected += entry.sourceBytes
+    if (uncollected >= 16 * 1024 * 1024 || frames.length % 16 === 0) {
+      Bun.gc(true)
+      uncollected = 0
+    }
+  }
+  const summary = { kind: 'imx500-visit-archive-v1', planSha256: digest, count: frames.length, sourceBytes,
+    jpegBytes, pngBytes, correctionReplayed: false, registrationAllowed: false, physicalAccuracyVerified: false }
+  const manifest = JSON.stringify({ ...summary, frames }) + '\n'
+  const files = frames.flatMap(frame => frame.members.map(member => {
+    const path = frame.directory + '/' + member.path
+    return { ...member, path, source: join(root, path) }
+  }))
+  return { summary, manifest, plan, files }
+}
+
+export async function archiveVisit(path: string, digest: string, destination: string) {
+  const { summary, manifest, plan, files } = await inventory(resolve(path), digest)
+  const result = await writeVisitArchive(destination, plan, manifest, files)
+  return { ...summary, ...result, manifestSha256: pestHash(manifest) }
+}
+
+// Never use paths supplied by the completion manifest. Regenerate the index
+// from the pinned plan and reject any missing, extra or linked member.
+export async function verifyVisit(directory: string, digest: string) {
+  const root = resolve(directory)
+  check((await lstat(root)).isDirectory())
+  const saved = await readMissionFile(join(root, 'manifest.json'), { maxBytes: 2 * 1024 * 1024, preserveBom: true })
+  check(pestHash(saved) === digest)
+  const { summary, manifest, files } = await inventory(join(root, 'plan.json'), JSON.parse(saved).planSha256)
+  check(saved === manifest)
+  const expected = new Set(['manifest.json', 'plan.json', ...files.map(f => f.path)])
+  const dirs = new Set([''])
+  for (const file of files) dirs.add(dirname(file.path))
+  for (const parent of dirs) {
+    for await (const entry of await opendir(join(root, parent))) {
+      const key = parent ? parent + '/' + entry.name : entry.name
+      if (entry.isDirectory()) check(dirs.has(key))
+      else check(entry.isFile() && expected.delete(key))
+    }
+  }
+  check(!expected.size)
+  return { ...summary, manifestSha256: digest }
+}

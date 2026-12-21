@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, mkdir, open, unlink } from 'node:fs/promises'
+import { link, mkdir, open, statfs, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
 
@@ -25,10 +25,32 @@ export async function writePhotoArchive(directory: string, entries: readonly Com
   return publishDirectory(directory, entries, manifestJson, {}, 2304, photos)
 }
 
+// A private source backup has five fixed members per camera request.
+// These files are streamed. The map and in-memory artifact limits remain
+// independent of the storage capacity of a camera visit.
+export const visitArchiveLimits = Object.freeze({ frames: 640, bytes: 26 * 2 ** 30, reserve: 32 * 2 ** 20 })
+export async function writeVisitArchive(directory: string, plan: string, manifest: string, files: readonly ArchivePhoto[]) {
+  if (!Array.isArray(files) || !files.length || files.length % 5 || files.length > visitArchiveLimits.frames * 5)
+    throw new RangeError('Incomplete visit archive')
+  const limits = new Map([['capture.jpg', 8 * 2 ** 20], ['capture.json', 65536], ['corrected/image.png', photoArchiveLimits.single],
+    ['corrected/calibration.json', 512 * 1024], ['corrected/manifest.json', 65536]])
+  const frames = new Set<string>()
+  for (const file of files) {
+    const slash = file.path.indexOf('/')
+    const maximum = limits.get(file.path.slice(slash + 1))
+    if (!maximum || file.bytes > maximum) throw new RangeError('Invalid visit member')
+    frames.add(file.path.slice(0, slash))
+  }
+  // The shared publisher also rejects duplicates and invalid frame IDs.
+  if (frames.size * 5 !== files.length) throw new RangeError('Incomplete visit archive')
+  return publishDirectory(directory, [{ path: 'plan.json', contents: plan }], manifest, {},
+    1 + visitArchiveLimits.frames * 5, files, true)
+}
+
 async function publishDirectory(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
-  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = []) {
+  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = [], visit = false) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid artifact directory')
-  if (!Array.isArray(entries) || !Array.isArray(photos) || photos.length > photoArchiveLimits.photos || entries.length + photos.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
+  if (!Array.isArray(entries) || !Array.isArray(photos) || photos.length > (visit ? visitArchiveLimits.frames * 5 : photoArchiveLimits.photos) || entries.length + photos.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestSize > completedArtifactLimits.manifestBytes) throw new RangeError('Completion manifest byte limit')
   let manifest: unknown
@@ -59,15 +81,18 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     return { path: entry.path, contents: entry.contents }
   })
   let photoBytes = 0
+  const allowed = visit
+    ? /^[a-z][a-z0-9-]{0,63}\/(capture\.(jpg|json)|corrected\/(image\.png|calibration\.json|manifest\.json))$/
+    : /^images\/[a-z][a-z0-9-]{0,63}\.png$/
   const originals = photos.map(({ path, source, bytes, sha256 }) => {
     validatePath(path)
-    if (!/^images\/[a-z][a-z0-9-]{0,63}\.png$/.test(path) || paths.has(path)
+    if (!allowed.test(path) || paths.has(path)
       || typeof source !== 'string' || !source || source.includes('\0')
       || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > photoArchiveLimits.single
       || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)) throw new TypeError('Invalid archive photo')
     paths.add(path)
     photoBytes += bytes
-    if (photoBytes > photoArchiveLimits.bytes) throw new RangeError('Photo archive byte limit')
+    if (photoBytes > (visit ? visitArchiveLimits.bytes : photoArchiveLimits.bytes)) throw new RangeError('Photo archive byte limit')
     return { path, source: resolve(source), bytes, sha256 }
   })
   if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'directories') || options.directories !== undefined && (!Array.isArray(options.directories) || options.directories.length > completedArtifactLimits.files)) throw new TypeError('Invalid artifact directory options')
@@ -103,6 +128,12 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     const folder = await open(path, 'r')
     try { await folder.sync() }
     finally { await folder.close() }
+  }
+  if (visit) {
+    const fs = await statfs(dirname(target))
+    const available = fs.bavail * fs.bsize
+    const needed = total + photoBytes + visitArchiveLimits.reserve + fs.bsize * (directories.length + originals.length + 3)
+    if (!Number.isFinite(available) || available < needed) throw new RangeError('Insufficient space for visit archive')
   }
   await mkdir(target, { mode: 0o700 })
   for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })

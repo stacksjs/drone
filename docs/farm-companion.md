@@ -504,6 +504,11 @@ For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration
 worksheet separate. A clean exit cannot verify all targets were found.
+For a private transfer, [archive the visit](mapping.md#archive-one-full-still-visit)
+with `./drone mapping:archive-visit`. Keep the returned manifest digest
+separately and check the destination with `./drone mapping:verify-visit`.
+Keep field logs and survey measurements separately.
+
 To [check a complete set of full stills](mapping.md#review-one-set-of-full-stills),
 retain each capture's `corrected.manifestSha256` and prepare an independent
 expected ID list per photograph. Run `./drone mapping:marker-visit` with

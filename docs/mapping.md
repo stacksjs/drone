@@ -2807,6 +2807,84 @@ heading between exposures or include perspective, lens distortion or
 motion blur. Compare bench images with independent measurements before
 using any centre for survey work.
 
+### Archive one full still visit
+
+Before moving camera data off the Pi, collect each original
+`corrected.manifestSha256` receipt independently. Use one calibration.
+Place `plan.json` beside the capture directories. Replace the example
+values with the actual directory names and original 64-character lowercase
+SHA-256 digests. Keep a separate copy of the approved plan digest.
+
+```json
+{
+  "profile": "imx500-visit-v1",
+  "frames": [
+    {"directory": "still-a", "manifestSha256": "<first receipt>"},
+    {"directory": "still-b", "manifestSha256": "<second receipt>"}
+  ]
+}
+```
+
+You can also use an existing [Field 6 visit plan](#review-one-set-of-full-stills).
+A capture-only plan carries no expected marker IDs and cannot authorize
+a marker comparison. Either plan lists 1 to 640 distinct captures.
+Names start with a lowercase letter and contain up to 64 lowercase
+letters, digits or hyphens. A missing receipt or repeated request fails
+the transfer. Completeness is relative to the approved plan. Check the
+list against the field log before copying.
+
+```sh
+umask 077
+./drone mapping:archive-visit ../visit/plan.json "$PLAN_SHA256" ../backup
+```
+
+Use a new directory on a private volume with hard links and directory
+sync. In the checkout use `./buddy` in place of `./drone`. Save the
+returned `manifestSha256` independently as `ARCHIVE_SHA256`. After the
+transfer, run verification on the destination before relying on the copy.
+
+```sh
+./drone mapping:verify-visit ../backup "$ARCHIVE_SHA256"
+```
+
+The archive contains the exact plan, a completion manifest and five
+files per capture. These are `capture.json`, `capture.jpg`,
+`corrected/calibration.json`, `corrected/image.png` including the alpha
+mask, and `corrected/manifest.json`. The index records request IDs,
+individual sizes and hashes, mask counts, JPEG and PNG totals and the
+combined source byte count. It excludes unrelated files, field logs
+and worksheets. Preserve the survey records separately.
+
+Copying checks the capture timing and camera contract, lens profile and
+receipt hashes. It streams the five files in 128 KiB chunks and checks
+their hashes again while copying. The 26 GiB source budget includes at
+most 8 MiB per JPEG, 32 MiB per corrected PNG, 512 KiB per calibration
+and 64 KiB each for capture and correction metadata. The destination
+space check includes the plan, index, filesystem overhead allowance and
+a 32 MiB reserve. Free space can change after the check.
+
+Exit 1 indicates failure. An interrupted directory may remain. Never
+reuse it or rely on a partial transfer. Verification rebuilds the index
+from the plan and rejects extra files and symbolic links. It checks byte
+integrity only. Marker review and registration still replay the correction
+from the original JPEG. An archive does not establish exposure order,
+field accuracy, a registered map or a flight. The [46-image registration
+limit](#register-corrected-full-stills) remains in force.
+
+Run `bun scripts/qualify-visit-archive.ts` to reproduce the synthetic
+transfer. The Mac test used 560 separate request records for one repeated
+4056 by 3040 white scene. The 220,474,920 source bytes included
+189,148,960 JPEG bytes and 29,723,120 PNG bytes. Buddy copied the visit
+in 6.78 seconds and the standalone CLI verified it after removal of the
+test source in 4.11 seconds. The last correction replayed successfully.
+Killing a separate copy after its first JPEG left no completion manifest.
+Changing one byte of the last archived PNG failed verification.
+
+The whole test including image generation, the interrupted copy and
+correction replay took 30.46 seconds with peak RSS of 953,942,016 bytes
+reported by `/usr/bin/time -l`. A blank scene compresses unusually well.
+Do not size storage or predict Pi timing from this test.
+
 ### Review one set of full stills
 
 Use this offline check for independently captured, corrected

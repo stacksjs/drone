@@ -69,6 +69,8 @@ import SurfaceSimulate from '../app/Commands/SurfaceSimulate'
 import SubseaSimulate from '../app/Commands/SubseaSimulate'
 import VisionValidate from '../app/Commands/VisionValidate'
 import VisionSimulate from '../app/Commands/VisionSimulate'
+import MappingArchiveVisit from '../app/Commands/MappingArchiveVisit'
+import MappingVerifyVisit from '../app/Commands/MappingVerifyVisit'
 import MappingMarkerVisit from '../app/Commands/MappingMarkerVisit'
 import MappingMarkers from '../app/Commands/MappingMarkers'
 import MappingCheckpoints from '../app/Commands/MappingCheckpoints'
@@ -192,6 +194,8 @@ VisionSimulate(app)
 MappingCheckpoints(app)
 MappingMarkers(app)
 MappingMarkerVisit(app)
+MappingArchiveVisit(app)
+MappingVerifyVisit(app)
 MappingPhotoChecks(app)
 MappingSeries(app)
 MappingRegister(app)

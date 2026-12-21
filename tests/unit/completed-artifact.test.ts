@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive } from '../../resources/functions/artifacts/completed-directory'
+import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive, writeVisitArchive } from '../../resources/functions/artifacts/completed-directory'
 
 test('completed artifacts snapshot bytes, publish private complete files and never overwrite another artifact', async () => {
   const root = await mkdtemp(join(tmpdir(), 'completed-artifact-'))
@@ -176,6 +176,28 @@ test('invalid photo paths, collisions and aggregate limits fail before creating 
     }
     await expect(writePhotoArchive(target, [{ path: 'Images/A.png', contents: '' }], '{}', [photo])).rejects.toThrow()
     await expect(stat(target)).rejects.toThrow('ENOENT')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('visit storage requires five bounded members per frame and refuses an incomplete transfer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'visit-storage-'))
+  try {
+    const target = join(root, 'new'), source = join(root, 'source')
+    await writeFile(source, 'original')
+    const digest = createHash('sha256').update('original').digest('hex')
+    const set = ['capture.json', 'capture.jpg', 'corrected/manifest.json', 'corrected/calibration.json', 'corrected/image.png']
+      .map(member => ({ path: 'first/' + member, source, bytes: 8, sha256: digest }))
+    for (const change of [{ path: 'second/capture.jpg' }, { path: 'first/extra.jpg' }, { bytes: 8388609 },
+      { path: 'first/capture.json' }, { path: '../capture.jpg' }]) {
+      const files = set.map((f, i) => i === 1 ? { ...f, ...change } : f)
+      await expect(writeVisitArchive(target, '{}', '{}', files)).rejects.toThrow()
+      await expect(stat(target)).rejects.toThrow('ENOENT')
+    }
+    const altered = set.map((f, i) => i === 4 ? { ...f, sha256: '0'.repeat(64) } : f)
+    await expect(writeVisitArchive(target, '{}', '{}', altered)).rejects.toThrow('changed')
+    await expect(stat(join(target, 'manifest.json'))).rejects.toThrow('ENOENT')
+    await expect(writeVisitArchive(target, '{}', '{}', set)).rejects.toThrow('EEXIST')
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })

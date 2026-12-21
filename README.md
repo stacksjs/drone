@@ -258,6 +258,9 @@ use `mapping:markers` for a corrected PNG or
 to replay corrections and check expected IDs across a visit. These commands
 produce review candidates only.
 
+Use [visit archives](docs/mapping.md#archive-one-full-still-visit) to copy
+and verify up to 640 captures with their original JPEGs and correction records.
+
 For small plots, [register corrected IMX500 full stills](docs/mapping.md#register-corrected-full-stills)
 with surveyed points and independent UTC observations. The limit is
 46 images across all visits.

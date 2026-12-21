@@ -16,8 +16,8 @@ function check(value: unknown): asserts value {
 
 const textFile = (path: string, maxBytes = 65536) => readMissionFile(path, { maxBytes, preserveBom: true })
 
-// Replay the original correction and check both files before any downstream use.
-export async function verifyFullStill(root: string, frame: { directory: string, manifestSha256: string }) {
+// Read the pinned acquisition without decoding or regenerating the image.
+export async function readFullStill(root: string, frame: { directory: string, manifestSha256: string }) {
   const directory = join(root, id(frame.directory)), corrected = join(directory, 'corrected')
   check((await lstat(directory)).isDirectory() && (await lstat(corrected)).isDirectory())
   const summary = await textFile(join(corrected, 'manifest.json'))
@@ -25,7 +25,8 @@ export async function verifyFullStill(root: string, frame: { directory: string, 
   const saved = JSON.parse(summary)
   const raw = await textFile(join(directory, 'capture.json'))
   const calibration = await textFile(join(corrected, 'calibration.json'), 512 * 1024)
-  check(saved.captureSha256 === pestHash(raw) && saved.calibrationSha256 === pestHash(calibration))
+  const captureHash = pestHash(raw), calibrationHash = pestHash(calibration)
+  check(saved.captureSha256 === captureHash && saved.calibrationSha256 === calibrationHash)
   const capture: PayloadCaptureResult = JSON.parse(raw)
   const { command, camera, capturedAtMs, acknowledgedAtMs, receivedAtMs, clockUncertaintyMs, exposureTimeUs, requestId } = capture
   validateCameraDescriptor(camera)
@@ -36,16 +37,35 @@ export async function verifyFullStill(root: string, frame: { directory: string, 
   correction.check(camera)
   const jpeg = await readBytes(join(directory, 'capture.jpg'), fullStill.maxImageBytes, 16)
   const png = await readBytes(join(corrected, 'image.png'), photoArchiveLimits.single, 57)
-  check(capture.byteLength === jpeg.length && capture.sha256 === pestHash(jpeg) && saved.imageSha256 === pestHash(png))
+  const pngHash = pestHash(png)
+  check(capture.byteLength === jpeg.length && capture.sha256 === pestHash(jpeg) && saved.imageSha256 === pngHash)
   validateCaptureCommand(command, camera, command.issuedAtMs)
   validateCaptureAck({ ...command, deviceId: camera.deviceId, evidence: camera.evidence, capturedAtMs, acknowledgedAtMs,
     clockUncertaintyMs, timestampReference: capture.timestampReference, sensorTimingCalibrated: capture.sensorTimingCalibrated,
     exposureTimeUs, width: camera.width, height: camera.height, jpeg }, command, camera, receivedAtMs)
+  check(saved.profile === 'brown5-nearest-v1' && saved.requestId === requestId && saved.jpegSha256 === capture.sha256
+    && saved.width === fullStill.width && saved.height === fullStill.height && saved.georeferenced === false
+    && saved.physicalAccuracyVerified === false && Number.isSafeInteger(saved.masked) && saved.masked >= 0
+    && saved.masked < fullStill.width * fullStill.height)
+  const members = [
+    { path: 'capture.json', bytes: Buffer.byteLength(raw), sha256: captureHash },
+    { path: 'capture.jpg', bytes: jpeg.length, sha256: capture.sha256 },
+    { path: 'corrected/calibration.json', bytes: Buffer.byteLength(calibration), sha256: calibrationHash },
+    { path: 'corrected/image.png', bytes: png.length, sha256: pngHash },
+    { path: 'corrected/manifest.json', bytes: Buffer.byteLength(summary), sha256: frame.manifestSha256 },
+  ]
+  const sourceBytes = members.reduce((sum, member) => sum + member.bytes, 0)
+  return { capture, correction, jpeg, saved, png, sourceBytes, members }
+}
+
+// Replay the original correction and check both files before any downstream use.
+export async function verifyFullStill(root: string, frame: { directory: string, manifestSha256: string }) {
+  const { capture, correction, jpeg, saved, png, sourceBytes } = await readFullStill(root, frame)
+  const { requestId } = capture
   const replay = await correction.render({ ...capture, jpeg })
   check(matchesCorrection(replay, saved, png))
   const { data } = replay.raster
   check(data instanceof Uint8Array || data instanceof Uint8ClampedArray)
-  const sourceBytes = jpeg.length + png.length + Buffer.byteLength(raw) + Buffer.byteLength(summary) + Buffer.byteLength(calibration)
   const { calibrationSha256, imageSha256, captureSha256, jpegSha256, masked } = replay.manifest
   return { data, metadata: { requestId, captureSha256, jpegSha256, calibrationSha256, imageSha256, masked,
     sourceBytes, jpegBytes: jpeg.length, pngBytes: png.length } }

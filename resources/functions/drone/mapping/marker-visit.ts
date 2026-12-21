@@ -16,22 +16,32 @@ function digest(value: unknown) {
   return value
 }
 
-export function markerVisitPlan(text: string, sha256: string) {
+function parseVisitPlan(text: string, sha256: string, archive: boolean) {
   check(pestHash(text) === digest(sha256))
   const plan = record(JSON.parse(text), 'profile frames')
-  check(plan.profile === 'field-6-visit-v1' && Array.isArray(plan.frames) && plan.frames.length > 0 && plan.frames.length <= 640)
+  const capturesOnly = archive && plan.profile === 'imx500-visit-v1'
+  check((capturesOnly || plan.profile === 'field-6-visit-v1') && Array.isArray(plan.frames) && plan.frames.length > 0 && plan.frames.length <= 640)
   const names = new Set<string>(), manifests = new Set<string>()
   return plan.frames.map((item) => {
-    const row = record(item, 'directory manifestSha256 expected')
+    const row = record(item, capturesOnly ? 'directory manifestSha256' : 'directory manifestSha256 expected')
     const directory = id(row.directory), manifestSha256 = digest(row.manifestSha256)
     check(!names.has(directory) && !manifests.has(manifestSha256))
     names.add(directory)
     manifests.add(manifestSha256)
+    if (capturesOnly) return { directory, manifestSha256, expected: [] }
     check(Array.isArray(row.expected) && row.expected.length <= 132)
     const expected = row.expected.map(code => int(code, 0, 607))
     check(new Set(expected).size === expected.length)
     return { directory, manifestSha256, expected }
   })
+}
+
+export function markerVisitPlan(text: string, sha256: string) {
+  return parseVisitPlan(text, sha256, false)
+}
+
+export function archiveVisitPlan(text: string, sha256: string) {
+  return parseVisitPlan(text, sha256, true).map(({ directory, manifestSha256 }) => ({ directory, manifestSha256 }))
 }
 
 const textFile = (path: string, maxBytes = 65536) => readMissionFile(path, { maxBytes, preserveBom: true })
