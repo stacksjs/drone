@@ -189,6 +189,34 @@ choices made and explanations. It omits prices, names and field data.
 Clear answers before handing the device to anyone else. Reloading also
 clears the tab. Saved files remain on the device.
 
+### Choose topics for a second partner discussion
+
+With permission, put one original download per walkthrough in a dedicated
+private folder outside the checkout. Rename files to avoid overwriting
+earlier downloads. Keep the contents unchanged. From the checkout run
+
+```sh
+./buddy farming:partner-summary "$HOME/Private/partner-discussions"
+```
+
+Read `replay` for the order to revisit scenes. Topics with the most
+unmatched or unsure answers come first, with ties in tour order.
+Look at `discuss` and `unsure` separately. If partners picked an insect
+diagnosis, replay **Pests** and ask what they would inspect on foot.
+If they were unsure about **Dry run**, ask what actually flowed.
+Use the private observation sheets for what they understood unaided.
+
+Each of the 1 to 256 files counts once. For example, `repeatedGroups: [3, 2]`
+means three files give the same eight answers and a different pattern
+appears twice. Check for accidental copies before interpreting counts.
+There are no participant IDs, so identical answers cannot establish
+duplicate participants. The command checks every export against the current
+questions and explanations. Edited files, unrelated data or nested folders
+stop the whole review. A valid export cannot prove who answered or whether
+the discussion took place. Keep these counts separate from grower trials.
+
+### Play individual scenes or a complete tour
+
 Choose **Play tour** for eight 12-second scenes. **Pause** holds the current
 frame. Select a topic for a still view, then **Play scene** to run only that
 example. **Loop** repeats the selected mode. **Speed** cycles through 1×, 2×

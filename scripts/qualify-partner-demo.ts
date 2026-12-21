@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
 import { chapters, farmForecasts } from '../resources/functions/drone/agriculture/demo'
+import { summarizePartnerFolder } from '../resources/functions/drone/agriculture/partner-summary'
 import { partnerBrowserBudget } from './partner-browser-budget'
 
 const budget = partnerBrowserBudget()
@@ -382,6 +383,9 @@ async function checkDiscussion() {
     assert.equal(data.format, 'partner-debrief-v1')
     assert.equal(data.rows.length, 8)
     assert.equal(data.rows[7].result, 'Discuss')
+    const summary = await summarizePartnerFolder(scratch)
+    assert.deepEqual(summary.replay, ['Pests', 'Dry run', 'Costs'])
+    assert.equal(summary.topics[6]!.unsure, 1)
   }
   finally {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
