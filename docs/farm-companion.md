@@ -82,8 +82,19 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
 ./drone farming:herd-split examples/herd/split.csv --inventory-sha256 "$inventory" --predictions examples/herd/predictions.csv --predictions-sha256 "$predictions" --labels examples/herd/labels.csv
 ./drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv
 ./drone farming:costs examples/farming-x500-costs.csv
+./drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json
+./drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json
 ```
 
+- Compare the last two simulations. Both finish three flights and show
+  2,560 grid centres with multiple views. A thin strip lies between grid
+  columns. With 154 photos the first sweep misses 67 of 256 edge samples
+  and sees two only once. With 160 photos the 90 degree sweep sees all
+  256 at least twice. To inspect the difference, repeat each command
+  with `--output` followed by a different new directory outside the
+  installation. Open each `map.svg` offline. Orange dots mark missing
+  views and yellow dots mark single views. These simulated samples
+  cannot establish real field coverage or accuracy.
 - The saved parameter example exits 2 for the pilot source and USB
   startup policy. Adding `--pm02` also exits 2 and reports eight missing
   battery parameters. Missing values cannot verify power or usable energy.

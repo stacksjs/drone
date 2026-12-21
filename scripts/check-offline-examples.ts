@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
+  'examples/survey-strip.json', 'examples/survey-strip-east.json',
   'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
@@ -101,4 +103,49 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(costs.evidence, 'forecast')
   assert.equal(costs.status, 'complete')
   assert.equal(costs.results.find((row: { name: string }) => row.name === 'split-aluminum')?.seasonalCents, 82259)
+
+  const root = mkdtempSync(join(tmpdir(), 'offline-survey-'))
+  try {
+    for (const east of [false, true]) {
+      const dir = join(root, east ? 'east' : 'north')
+      const read = (path: string) => readFileSync(join(dir, path))
+      const digest = (path: string) => createHash('sha256').update(read(path)).digest('hex')
+      const json = (path: string) => JSON.parse(read(path).toString())
+      const config = east ? 'examples/survey-strip-east.json' : 'examples/survey-strip.json'
+      const report = check(0, 'mapping:simulate', '--sorties', '--seconds', '120', '--config', config, '--output', dir)
+      assert.equal(report.dataset.manifestSha256, digest('manifest.json'))
+      const manifest = json('manifest.json')
+      assert.equal(manifest.physicalFlightEnabled, false)
+      assert.equal(manifest.physicalAccuracyVerified, false)
+      assert.equal(manifest.flightsCompleted, true)
+      assert.equal(manifest.flights.length, 3)
+      for (const flight of manifest.flights) assert.equal(flight.boardNeutral, true)
+      assert.equal(manifest.captures, east ? 160 : 154)
+      assert.deepEqual(manifest.map, report.map)
+      assert.equal(manifest.map.multiple, 2560)
+      assert.deepEqual(manifest.map.edge, { samples: 256, missing: east ? 0 : 67, single: east ? 0 : 2, multiple: east ? 256 : 187, maxSpacingM: 0.1875 })
+      const maps = ['map.png', 'map.pgw', 'map.csv', 'map.svg', 'map-gaps.geojson', 'map-edges.geojson']
+      assert.deepEqual(manifest.map.files, maps.map(path => ({ path, sha256: digest(path) })))
+      assert.deepEqual(json('map-gaps.geojson').features, [])
+      const edges = json('map-edges.geojson').features
+      assert.equal(edges.length, 256)
+      const singles = []
+      let missed = 0
+      for (const { properties: point } of edges) {
+        if (point.status === 'missing') missed++
+        else if (point.status === 'single') singles.push([point.flight, point.photo, point.pixelX, point.pixelY])
+        else assert.equal(point.status, 'multiple')
+      }
+      assert.equal(missed, manifest.map.edge.missing)
+      const photo = 'sortie-2-photo-0001.png'
+      assert.deepEqual(singles, east ? [] : [[2, photo, 47, 70], [2, photo, 47, 70]])
+      if (!east) {
+        assert.equal(digest('flights/2.json'), manifest.flights[1].evidence.sha256)
+        const first = json('flights/2.json').images[0]
+        assert.equal(first.filename, photo)
+        assert.equal(digest('images/' + photo), first.sha256)
+      }
+    }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
 }

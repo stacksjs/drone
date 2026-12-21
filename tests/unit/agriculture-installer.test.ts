@@ -65,11 +65,16 @@ test('the installed operator handbook uses only shipped inputs for offline check
     freeze, freeze + ' --predictions-sha256 "$predictions" --labels examples/herd/labels.csv',
     './drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv',
     './drone farming:costs examples/farming-x500-costs.csv',
+    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json',
+    './drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json',
   ])
   for (const [name, file] of [['inventory', 'split'], ['predictions', 'predictions']] as const) {
     const bytes = await Bun.file('examples/herd/' + file + '.csv').arrayBuffer()
     expect(section.split('\n')).toContain(name + '=' + createHash('sha256').update(new Uint8Array(bytes)).digest('hex'))
   }
+  const north = await Bun.file('examples/survey-strip.json').json()
+  expect(north.headingDeg).toBe(0)
+  expect(await Bun.file('examples/survey-strip-east.json').json()).toEqual({ ...north, headingDeg: 90 })
   const paths = new Set(commands.flatMap(line => line.split(' ').filter(arg => arg.includes('/') && arg !== './drone')))
   expect([...paths].sort()).toEqual([...offlineExamples].sort())
   for (const file of paths) expect(await Bun.file(file).exists()).toBe(true)
