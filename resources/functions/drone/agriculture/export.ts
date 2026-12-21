@@ -3,18 +3,17 @@ import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { agricultureEvidenceLimits, agricultureRecordingJson, validateAgricultureRun, validateLivestockObservations } from './evidence'
+import { agricultureEvidenceLimits, prepareAgricultureExport } from './evidence'
 import { processAgriculture } from './layer'
 
 function hash(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
 /** Compute the exact version 1 dataset files and manifest for publication or readback. */
 export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = []) {
-  const run = validateAgricultureRun(input)
-  // Batch validation synchronously snapshots all operator declarations before its first digest awaits.
-  const observations = await validateLivestockObservations(run, declarations), layer = processAgriculture(run)
+  const { run, observations, recording } = await prepareAgricultureExport(input, declarations)
+  const layer = processAgriculture(run)
   const entries: { path: string, contents: string | Uint8Array }[] = [
-    { path: 'recording.json', contents: agricultureRecordingJson(run) },
+    { path: 'recording.json', contents: recording },
     { path: 'livestock-observations.json', contents: json(observations) },
     { path: 'layer.json', contents: json(layer) },
     { path: 'parcels.json', contents: json({ version: 1, visitId: run.visitId, fieldAreaM2: layer.fieldAreaM2, observedAreaM2: layer.observedAreaM2, meanNdvi: layer.meanNdvi, parcels: layer.parcels, statistic: 'area-weighted-observed-cell-centre-samples', physicalAgronomyVerified: false }) },

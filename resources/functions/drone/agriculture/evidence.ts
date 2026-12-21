@@ -49,9 +49,12 @@ const typedLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'length
 const typedBuffer = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'buffer')!.get!
 const typedByteLength = Object.getOwnPropertyDescriptor(typedArrayPrototype, 'byteLength')!.get!
 /** Bound wire bytes, ordinary metadata and image storage before getters, copying or numeric-array materialization. */
-function bounded(input: unknown) {
+function bounded(input: unknown, parsed = false) {
   let nodes = 0, wire = 0, metadata = 0, raw = 0
   const ancestors = new Set<object>()
+  if (parsed) {
+    for (const _key in Array.prototype) fail('inherited recording fields')
+  }
   function add(n: number, raster: boolean) {
     wire += n
     if (!raster) metadata += n
@@ -78,6 +81,13 @@ function bounded(input: unknown) {
       const array = Array.isArray(v)
       if (array && v.length > agricultureEvidenceLimits.pixels * 4) fail('array resource bound')
       if (array && raster) { raw += v.length * 2; if (raw > agricultureEvidenceLimits.rawBytes) fail('raw image resource bound') }
+      // JSON.parse creates dense arrays with own data elements. Walk by
+      // index so a camera plane needs no per-pixel descriptor or key list.
+      if (parsed && array) {
+        add(2 + Math.max(0, v.length - 1), raster)
+        for (let i = 0; i < v.length; i++) visit(v[i], depth + 1, raster)
+        return
+      }
       ancestors.add(v); add(2, raster)
       let count = 0
       for (const key in v) {
@@ -115,7 +125,11 @@ function captureImage(capture: AgricultureCapture, width: number, height: number
 }
 /** Declared recording consistency, including actual mission replay, never sensor-producer authentication or whole sensor replay. */
 export function validateAgricultureRun(input: unknown): AgricultureRun {
-  bounded(input)
+  return checkedRun(input, 'caller')
+}
+
+function checkedRun(input: unknown, origin: 'caller' | 'json'): AgricultureRun {
+  bounded(input, origin === 'json')
   fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'physicalCalibrationVerified', 'visitId', 'scenario', 'plan', 'survey', 'captures', 'status', 'reason'])
   const source = input as AgricultureRun
   if (source.version !== 1 || source.evidence !== 'owned-agriculture-physics-simulation' || source.physicalFlightEnabled !== false || source.physicalCalibrationVerified !== false || !identifier(source.visitId) || !['nominal', 'irradiance-loss', 'band-skew', 'saturation', 'camera-loss', 'wrong-ack', 'position-loss', 'rc-override', 'abort'].includes(source.scenario) || !text(source.reason) || !['completed', 'aborted', 'blocked', 'incomplete'].includes(source.status) || !record(source.plan) || !Array.isArray(source.captures) || source.captures.length > agricultureEvidenceLimits.captures || !record(source.survey) || !Array.isArray(source.survey.captures) || source.survey.captures.length !== source.captures.length || !Array.isArray(source.survey.trace?.rows) || source.survey.trace.rows.length > agricultureEvidenceLimits.traceRows) fail('unsupported run or resource bound')
@@ -123,7 +137,9 @@ export function validateAgricultureRun(input: unknown): AgricultureRun {
     .filter(({ model, plan }) => same(plan, source.plan) && same(source.survey.plan, plan.survey) && same(source.survey.mission, compileSurveyMission(plan.survey, model)))
   const plan = matches[0]?.plan
   if (!plan || source.status !== source.survey.status || plan.config.radiometry.evidence !== 'synthetic') fail('plan, status or synthetic radiometry mismatch')
-  const run = structuredClone(source)
+  // Never mutate caller-owned input. A freshly parsed tree is already
+  // private, so replace its numeric planes directly with typed samples.
+  const run = origin === 'json' ? source : structuredClone(source)
   for (const visible of run.survey.captures) visible.rgba = samples(visible.rgba, visible.width * visible.height * 4, 8) as Uint8Array
   validateSurveyDataset(run.survey, matches.map(match => match.model))
   const seen = new Set<string>()
@@ -140,7 +156,10 @@ export function validateAgricultureRun(input: unknown): AgricultureRun {
   return { ...run, plan }
 }
 export function agricultureRecordingJson(input: AgricultureRun): string {
-  return JSON.stringify(validateAgricultureRun(input), (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
+  return encodeRun(validateAgricultureRun(input))
+}
+function encodeRun(run: AgricultureRun): string {
+  return JSON.stringify(run, (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
 }
 export function parseAgricultureRecording(text: string): AgricultureRun {
   if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
@@ -149,7 +168,7 @@ export function parseAgricultureRecording(text: string): AgricultureRun {
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid agriculture recording JSON') }
-  return validateAgricultureRun(value)
+  return checkedRun(value, 'json')
 }
 function observationInput(input: unknown): LivestockObservationInput {
   bounded(input)
@@ -209,7 +228,17 @@ export async function validateLivestockObservation(input: AgricultureRun, declar
   return checkedObservation(run, item)
 }
 export async function validateLivestockObservations(input: AgricultureRun, declarations: unknown): Promise<LivestockObservation[]> {
+  return checkedObservations(validateAgricultureRun(input), declarations)
+}
+
+// Keep one private snapshot across the digest awaits and the recording.
+export async function prepareAgricultureExport(input: AgricultureRun, declarations: readonly LivestockObservation[]) {
   const run = validateAgricultureRun(input)
+  const observations = await checkedObservations(run, declarations)
+  return { run, observations, recording: encodeRun(run) }
+}
+
+async function checkedObservations(run: AgricultureRun, declarations: unknown): Promise<LivestockObservation[]> {
   if (!Array.isArray(declarations) || declarations.length > agricultureEvidenceLimits.observations) fail('animal observation resource bound')
   bounded(declarations)
   const items = declarations.map(declaredObservation), ids = new Set<string>()

@@ -24,6 +24,23 @@ test('actual owned raw-band collection roundtrips detached numeric recording wit
   expect(restored.physicalCalibrationVerified).toBe(false)
 })
 
+test('private JSON decoding enforces plane samples, depth and detached caller ownership', () => {
+  const run = simulateAgriculture({ seconds: 10 })
+  const recording = agricultureRecordingJson(run)
+  const source = JSON.parse(recording)
+  const counts = source.captures[0].image.bands[0].counts
+  const validated = validateAgricultureRun(source)
+  expect(Array.isArray(source.captures[0].image.bands[0].counts)).toBe(true)
+  const first = counts[0]
+  counts[0] = 65536
+  expect(validated.captures[0]!.image.bands[0].counts[0]).toBe(first)
+  expect(() => parseAgricultureRecording(JSON.stringify(source))).toThrow('invalid numeric image sample')
+  counts[0] = null
+  expect(() => parseAgricultureRecording(JSON.stringify(source))).toThrow('invalid numeric image sample')
+  expect(() => parseAgricultureRecording('['.repeat(34) + '0' + ']'.repeat(34))).toThrow('structure resource bound')
+  expect(() => parseAgricultureRecording('[1e500]')).toThrow('non-finite number')
+})
+
 test('an explicit operator label binds original raw/visible pixels and capture metadata to one field/parcel point', async () => {
   const run = simulateAgriculture(), input = selection(interiorCapture(run).captureId)
   await expect(createLivestockObservation(run, selection(run.captures[0]!.captureId))).rejects.toThrow('outside field')

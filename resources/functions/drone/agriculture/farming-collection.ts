@@ -11,7 +11,7 @@ import { readMissionFile } from '../missions/files'
 import { assertMissionSimulationOrigin } from '../missions/simulation'
 import { compileSurveyMission } from '../mapping/runtime'
 import { surveyDatasetLimits } from '../mapping/quality'
-import { agricultureEvidenceLimits, agricultureRecordingJson, parseAgricultureRecording, validateAgricultureRun } from './evidence'
+import { agricultureEvidenceLimits, agricultureRecordingJson, parseAgricultureRecording } from './evidence'
 import { buildAgricultureDataset, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
 import { processAgriculture } from './layer'
@@ -236,11 +236,8 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     // This private intended document is published only after the matching second observation.
     const producerJson = json(producer, 131072)
     await mkdir(root, { mode: 0o700 })
-    let recording: string
-    {
-      const generated = validateAgricultureRun(simulateAgriculture({ config: request.config, ...request.simulation }))
-      recording = agricultureRecordingJson(generated)
-    }
+    // The serializer validates the generated run before encoding it.
+    const recording = agricultureRecordingJson(simulateAgriculture({ config: request.config, ...request.simulation }))
     const run = parseAgricultureRecording(recording)
     const layer = processAgriculture(run)
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
