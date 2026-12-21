@@ -1,0 +1,6 @@
+Synthetic rehearsal for independent livestock review. No real photos or animals.
+Train on west. Tune only on east. Reserve north and south for final comparison.
+Keep all test frames, including frames without labels. Freeze the prediction
+file before opening the independent labels. Report both centre and box matches,
+all misses, and extra suggestions on the unlabelled pasture. Do not use these
+examples to decide suitability on a farm.

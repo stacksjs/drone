@@ -8,6 +8,7 @@ import { farmCommandResult } from './farm-command-result'
 export const offlineExamples = [
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
+  'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
 ]
 
 // Run from the installed directory with relative paths, as the offline operator does.
@@ -46,6 +47,16 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(herd.total.iou50.matched, 2)
   assert.equal(herd.total.suggestionsOnZeroLabelFrames, 1)
   assert.equal(herd.physicalCountVerified, false)
+  const inventory = 'examples/herd/split.csv'
+  const split = ['farming:herd-split', inventory]
+  const review = check(0, ...split)
+  assert.equal(review.protocolSha256, hash('examples/herd/split-protocol.txt'))
+  assert.equal(review.inventorySha256, hash(inventory))
+  split.push('--inventory-sha256', review.inventorySha256, '--predictions', predictions)
+  const receipt = check(0, ...split)
+  assert.equal(receipt.predictionsSha256, herd.predictionsSha256)
+  const scored = check(0, ...split, '--predictions-sha256', receipt.predictionsSha256, '--labels', labels)
+  assert.deepEqual(scored.comparison, herd)
   const costs = check(0, 'farming:costs', 'examples/farming-x500-costs.csv')
   assert.equal(costs.evidence, 'forecast')
   assert.equal(costs.status, 'complete')

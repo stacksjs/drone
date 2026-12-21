@@ -1,0 +1,5 @@
+cattle-split-v1,synthetic,4,29fdea7ba043b1e1627f7b26f16278bafa1970b291dca4386a0e6d9d2df5726b
+train,west,f3,3333333333333333333333333333333333333333333333333333333333333333,100,100
+tune,east,f4,4444444444444444444444444444444444444444444444444444444444444444,100,100
+test,north,f1,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,100,100
+test,south,f2,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,100,100

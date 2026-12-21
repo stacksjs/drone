@@ -773,6 +773,62 @@ image were within one source pixel of their published centres. This
 checks manual editing and export against known positions. The script
 does not detect animals or measure independent observer agreement.
 
+### Reserve entire farms before evaluating a cattle detector
+
+Agree on the evaluation with the grower before selecting a model. Record
+the camera, conditions, review time, acceptable misses, extra suggestions
+on empty images and maximum delay in a private protocol. Keep labels
+separate. Reserve whole farms for testing, including all flights and
+empty pasture images. Use stable aliases and original JPEG hashes. Keep
+re-encodings, adjacent frames and derived crops with the original farm.
+
+Try the [synthetic inventory](../examples/herd/split.csv) and
+[protocol](../examples/herd/split-protocol.txt) first. Run from the repo
+root or substitute `./drone` in a new standalone build.
+
+```sh
+./buddy farming:herd-split examples/herd/split.csv
+```
+
+The CSV starts with `cattle-split-v1,source,photoCount,protocolSha256`.
+Use synthetic, benchmark or field as source. The protocol digest covers
+the exact protocol file bytes. Check it independently against the agreed
+document. Each subsequent row is
+`group,farm,flight,photoSha256,width,height`. Include train, tune and
+test groups, at most 8192 photos overall and at most 256 test photos.
+Use globally unique flight aliases, shared by all photos from one flight.
+Use `unknown` for unresolved farms or flights. Do not assign a different
+farm alias to each flight to make the groups look independent.
+
+Exit 2 identifies unresolved origins, repeated photo hashes, shared farms
+or flight conflicts. Exit 1 means the input or retained evidence could
+not be used. Stop in either case. Exit 0 only checks the declared list.
+It cannot detect undisclosed training data, renamed farms, recoded images
+or prior access to labels. Save the inventory digest outside the working
+directory before training. Freeze the test predictions before opening labels.
+
+```sh
+./buddy farming:herd-split examples/herd/split.csv \
+  --inventory-sha256 "$inventoryDigest" --predictions examples/herd/predictions.csv
+```
+
+Keep the returned `predictionsSha256` separately. After both returns are
+locked, use these retained digests, never values regenerated from changed
+files. Every test photo must be present with its original farm, flight
+and dimensions. No training or tuning frames may enter the score.
+
+```sh
+./buddy farming:herd-split examples/herd/split.csv \
+  --inventory-sha256 "$inventoryDigest" --predictions examples/herd/predictions.csv \
+  --predictions-sha256 "$predictionsDigest" --labels examples/herd/labels.csv
+```
+
+An archived 52-photo review of the [French grazing cow dataset](https://zenodo.org/records/11048412)
+found 11 distinct flight IDs. All three named farms occurred in both
+tuning and test groups. Ten training photos came from a group of farms
+without separate farm identities. This inventory fails the check even
+though no flight ID crossed groups. Keep its results exploratory.
+
 ### Score cattle boxes after independent review
 
 Keep the grower count blind. Freeze the photo list and labels separately from

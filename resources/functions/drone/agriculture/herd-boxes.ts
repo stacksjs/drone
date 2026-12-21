@@ -119,3 +119,71 @@ export function scoreHerdBoxes(labelsCsv: string, predictionsCsv: string) {
     })), images, sourceVerified: false, physicalCountVerified: false,
   }
 }
+
+// A label-free inventory is reviewed before reading the detector return.
+// Flight IDs are global within an inventory, including across farms.
+export function reviewHerdSplit(csv: string) {
+  if (Buffer.byteLength(csv) > herdByteLimit || /[^\x20-\x7e\r\n]/.test(csv)) invalid()
+  const lines = csv.replaceAll('\r\n', '\n').replace(/\n$/, '').split('\n', 8194)
+  const header = lines[0]!.split(',')
+  const kind = header[1]
+  if (header.length !== 4 || header[0] !== 'cattle-split-v1'
+    || (kind !== 'synthetic' && kind !== 'benchmark' && kind !== 'field')
+    || numberField(header[2], 8192, 3) !== lines.length - 1) invalid()
+  const protocolSha256 = digest(header[3])
+  const roles = ['train', 'tune', 'test'] as const
+  const photos = new Set<string>()
+  const farms = new Map<string, string>()
+  const flights = new Map<string, string>()
+  const reusedFarms = new Set<string>()
+  let unresolvedPhotos = 0
+  const test = new Map<string, Omit<Frame, 'boxes'>>()
+  const concerns = new Set<string>()
+  const counts = { train: 0, tune: 0, test: 0 }
+  for (const line of lines.slice(1)) {
+    const fields = line.split(',')
+    const role = fields[0]
+    if (fields.length !== 6 || (role !== 'train' && role !== 'tune' && role !== 'test')) invalid()
+    const farm = id(fields[1]), flight = id(fields[2]), photo = digest(fields[3])
+    const width = numberField(fields[4], 16384, 2), height = numberField(fields[5], 16384, 2)
+    counts[role]++
+    if (farm === 'unknown' || flight === 'unknown') {
+      unresolvedPhotos++
+      concerns.add('unresolved-origin')
+    }
+    if (photos.has(photo)) concerns.add('repeated-photo')
+    photos.add(photo)
+    if (farm !== 'unknown') {
+      if (farms.has(farm) && farms.get(farm) !== role) {
+        reusedFarms.add(farm)
+        concerns.add('farm-in-multiple-groups')
+      }
+      farms.set(farm, role)
+    }
+    if (flight !== 'unknown') {
+      if (flights.has(flight) && flights.get(flight) !== farm + '/' + role) concerns.add('conflicting-flight')
+      flights.set(flight, farm + '/' + role)
+    }
+    if (role === 'test') test.set(photo, { farm, flight, width, height })
+  }
+  if (roles.some(role => !counts[role]) || counts.test > 256) invalid()
+  const inventorySha256 = herdDigest(csv)
+  const report = {
+    profile: 'cattle-split-review-v1', source: kind, inventorySha256, protocolSha256,
+    counts, namedFarms: farms.size, namedFlights: flights.size, unresolvedPhotos,
+    farmsInMultipleGroups: reusedFarms.size, concerns: [...concerns],
+    declarationsVerified: false, trainingHistoryVerified: false, fieldAcceptanceVerified: false,
+  }
+  function bindPredictions(expectedInventory: string, predictions: string) {
+    if (concerns.size || expectedInventory !== inventorySha256) invalid()
+    const run = parse(predictions, 'predictions')
+    if (run.kind !== kind || test.size !== run.frames.size) invalid()
+    for (const [photo, expected] of test) {
+      const actual = run.frames.get(photo)
+      if (!actual || actual.farm !== expected.farm || actual.flight !== expected.flight
+        || actual.width !== expected.width || actual.height !== expected.height) invalid()
+    }
+    return { ...report, predictionsSha256: herdDigest(predictions), method: run.method }
+  }
+  return { report, bindPredictions }
+}
