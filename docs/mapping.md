@@ -2522,6 +2522,51 @@ For a farm trial reserve separate surveyed checkpoints before processing,
 record the datum and measurement uncertainty and check the finished product
 at those locations.
 
+### Can a checker identify a surveyed point automatically?
+
+Keep manual identification in the cost estimate. The [Helenenschacht
+images and published marks](https://github.com/OpenDroneMap/odm_data_helenenschacht/tree/eece33e9ece2ff358a7bdc02e1db6f67925e00c4)
+let us measure candidate locations independently. Use the pinned source
+directory above. This command needs the JPEGs and `GCP/gcp_list.txt`
+only. It does not run COLMAP or write registration input.
+
+```sh
+bun scripts/benchmark-checker-centres.ts "$work/source" > "$work/centres.json"
+```
+
+The benchmark verifies the table and image inventory before decoding.
+The detector searches each entire 5472 × 3648 image at a fixed scale
+for opposite bright quadrants across 12 orientations. It rejects masked
+support and returns no shortlist on overload. Only after all searches
+does the benchmark compare pixel centres to the published observations.
+Target 1 was used for development. Targets 2 through 5 were held out
+from detector tuning. All come from one survey and share scenery.
+
+| Distance to published mark | Any candidate, development (7) | Any candidate, held out (28) | Strongest contrast, held out (28) |
+| --- | ---: | ---: | ---: |
+| Within 3 pixels | 0 | 1 | 0 |
+| Within 6 pixels | 5 | 18 | 9 |
+| Within 10 pixels | 7 | 23 | 12 |
+
+Of the 28 held-out images, 24 had multiple candidates. All five misses
+at 10 pixels came from target 3. The table contains one mark per image,
+so the 67 candidates cannot all be classified as correct or incorrect.
+A distance threshold measures proximity only. There is no encoded ID.
+Even a single candidate cannot establish a correspondence. Separate
+tests cover rotations, a box blur, glare, occlusion, invalid alpha,
+a concave fit, repeated IDs and cyclically swapped assignments.
+These controlled cases do not measure field robustness.
+
+At the [shared marker](#compare-shared-survey-markers) preview scale,
+the 34-pixel synthetic checker spans about 4.22 m. Only 360 of 560
+field-only photos and 504 of 560 extended photos place all four planned
+controls at least 24 pixels from the edge, the search margin used here.
+That screen checks geometry only. The replay has no printed targets.
+Before choosing a camera for automation, measure actual marker size in
+pixels, motion blur and usable edges after lens correction at the planned
+height. Compare coded targets with known IDs and keep independent checks
+out of fitting. No service labour reduction is credited by this experiment.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and

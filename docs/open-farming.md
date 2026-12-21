@@ -1328,6 +1328,10 @@ The [shared marker demo](mapping.md#compare-shared-survey-markers)
 reduces that estimate to about eight hours inside the field or six hours
 and 23 minutes with 136 positions beyond the boundary. Check access
 and count time spent placing and surveying markers before comparing costs.
+Keep manual review in the estimate. On 28 held-out survey photos the
+[checker search](mapping.md#can-a-checker-identify-a-surveyed-point-automatically)
+ranked a candidate within 10 pixels of the published mark first in only
+12 photos. It cannot identify the surveyed point.
 The [bulk import](mapping.md#import-exposure-times-and-surveyed-points-in-bulk)
 removes repeated data entry. Time the actual survey and marking process
 before using a service quote.
