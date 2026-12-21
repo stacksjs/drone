@@ -21,13 +21,14 @@ test('only price the exact propulsion kit in USD, never the cheaper bare frame',
 
 function offers() {
   const cents = {
+    s500Kit433: 54900, s500Kit915: 54900, s500Arf: 25900,
     kit433: 60900, kit915: 60900, dealer433: 84900, dealer915: 84900, arf: 37999, directArf: 32900,
     aluminum: 22799, mini: 19799, plastic: 24099, pm02: 1999, gps: 4399, localGps: 5899,
     radio433: 5899, radio915: 5899, local433: 6999, local915: 6999,
   }
   return new Map((Object.keys(cents) as (keyof typeof farmParts)[]).map(key => {
     const spec = farmParts[key]
-    const available = !['kit433', 'kit915', 'directArf'].includes(key)
+    const available = !['kit433', 'kit915', 's500Kit433', 's500Kit915', 'directArf'].includes(key)
     return [key, farmListing(key, 'USD', { handle: spec.handle, variants: [{ ...spec, price: cents[key], available }] })]
   }))
 }
@@ -54,4 +55,37 @@ test('a price rise can erase the advantage, and missing prices must never count 
   expect(() => compareFarmListings(inputs, ledger.replace('USD', 'EUR'))).toThrow()
   inputs.delete('pm02')
   expect(() => compareFarmListings(inputs, ledger)).toThrow()
+})
+
+test('S500 comparison requires propulsion, the same radio and the same full-size controller', () => {
+  const inputs = offers()
+  const spec = farmParts.s500Arf
+  const bare = { ...spec, id: 42724497391805, sku: '510074', title: 'Frame Kit / N/A / N/A', price: 9900, available: true }
+  expect(() => farmListing('s500Arf', 'USD', { handle: spec.handle, variants: [bare] })).toThrow()
+  inputs.get('radio915')!.available = false
+  inputs.get('s500Kit915')!.available = true
+  const { options, airframeComparisons } = compareFarmListings(inputs, ledger)
+  expect(options.find(o => o.name === 's500-kit' && o.band === 433)?.estimate).toBeNull()
+  expect(options.find(o => o.name === 's500-kit' && o.band === 915)?.coreCents).toBe(54900)
+  expect(options.find(o => o.name === 's500-aluminum' && o.band === 433)?.estimate)
+    .toEqual({ firstCents: 114336, repeatCents: 131336, firstSeasonMarginCents: -94536, marginCents: 15864 })
+  expect(airframeComparisons[0]).toMatchObject({ band: 433, x500: 'split-aluminum', s500SavingsCents: 12099,
+    attempts: 20, hourlyCents: 2400, extraWholeMinutesPerAttempt: 15 })
+  expect(airframeComparisons[1]).toMatchObject({ band: 915, s500SavingsCents: null, extraWholeMinutesPerAttempt: null })
+})
+
+test('compare only available ARFs, retaining cent precision at the extra crew time cutoff', () => {
+  const inputs = offers()
+  const compare = (csv = ledger) => compareFarmListings(inputs, csv).airframeComparisons[0]!
+  inputs.get('directArf')!.available = true
+  expect(compare()).toMatchObject({ x500: 'direct-aluminum', s500SavingsCents: 7000, extraWholeMinutesPerAttempt: 8 })
+  inputs.get('s500Arf')!.cents = 26500
+  expect(compare().extraWholeMinutesPerAttempt).toBe(8)
+  inputs.get('s500Arf')!.cents++
+  expect(compare().extraWholeMinutesPerAttempt).toBe(7)
+  expect(compare(ledger.replace('143435,0,4,15000,2400', '143435,0,4,15000,0')).extraWholeMinutesPerAttempt).toBeNull()
+  inputs.get('s500Arf')!.cents = 32901
+  expect(compare()).toMatchObject({ s500SavingsCents: -1, extraWholeMinutesPerAttempt: null })
+  inputs.get('s500Arf')!.available = false
+  expect(compare().s500SavingsCents).toBeNull()
 })

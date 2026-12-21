@@ -10,6 +10,9 @@ function part(host: string, handle: string, id: number, sku: string, title: stri
 }
 const arf = 'Almost-Ready-to-Fly (ARF) Kit'
 export const farmParts = {
+  s500Kit433: part(direct, 's500-v2-development-kit', 43018359799997, '30184', 'Pixhawk 6C / M10 / 433MHz (Commonly used in Europe)'),
+  s500Kit915: part(direct, 's500-v2-development-kit', 43018359832765, '30185', 'Pixhawk 6C / M10 / 915MHz (Commonly used in the Americas)'),
+  s500Arf: part(direct, 's500-v2-kit', 42675892191421, '30062', 'ARF (Almost-Ready-to-Fly) Kit / BLHeli S ESC 20A / 2216 KV920 Motor'),
   kit433: part(direct, 'px4-development-kit-x500-v2', 43018371530941, '30188', 'Pixhawk 6C / M10 / 433 MHz'),
   kit915: part(direct, 'px4-development-kit-x500-v2', 43018371563709, '30189', 'Pixhawk 6C / M10 / 915 MHz'),
   dealer433: part(dealer, 'holybro-px4-development-kit-x500-v2', 42933220245557, 'X500 V2-Pixhawk 6C-433MHz-M10', 'Pixhawk 6C / 433MHz / M10'),
@@ -59,7 +62,7 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
   const cashCeiling = limit.firstSeasonMaxEachCents
   const firstAccessoriesCents = 55339
   const repeatAccessoriesCents = firstAccessoriesCents + 6000 + 11000
-  const options = ([433, 915] as const).flatMap(band => {
+  const bands = ([433, 915] as const).map(band => {
     function option(name: string, ...keys: Part[]) {
       const items = keys.map(key => {
         const item = listings.get(key)
@@ -77,18 +80,34 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
         },
       }
     }
-    return [
+    const directX500 = option('direct-aluminum', 'directArf', 'aluminum', 'gps', `radio${band}`)
+    const splitX500 = option('split-aluminum', 'arf', 'aluminum', 'gps', `radio${band}`)
+    const s500 = option('s500-aluminum', 's500Arf', 'aluminum', 'gps', `radio${band}`)
+    // Hold the controller, module, GPS and regional radio constant. Boxed
+    // kits do not guarantee that same electronics configuration.
+    const x500 = [directX500, splitX500].filter(row => row.estimate).sort((a, b) => a.coreCents - b.coreCents)[0]
+    const saving = x500 && s500.estimate ? x500.coreCents - s500.coreCents : null
+    const attempts = plan.seasons * plan.attempts
+    const comparison = {
+      band, x500: x500?.name ?? null, s500: s500.name, s500SavingsCents: saving,
+      attempts, hourlyCents: plan.hourlyCents,
+      // Charge the same extra time on every attempt, including retries.
+      extraWholeMinutesPerAttempt: saving !== null && saving >= 0 && plan.hourlyCents > 0
+        ? Math.floor(saving * 60 / (attempts * plan.hourlyCents)) : null,
+    }
+    const options = [
       option('direct-kit', `kit${band}`),
       option('dealer-x500', `dealer${band}`),
-      option('direct-aluminum', 'directArf', 'aluminum', 'gps', `radio${band}`),
-      option('split-aluminum', 'arf', 'aluminum', 'gps', `radio${band}`),
+      directX500, splitX500,
       option('split-mini', 'arf', 'mini', 'gps', `radio${band}`),
       option('split-plastic', 'arf', 'plastic', 'pm02', 'gps', `radio${band}`),
       option('single-plastic', 'arf', 'plastic', 'pm02', 'localGps', `local${band}`),
+      option('s500-kit', `s500Kit${band}`), s500,
     ]
+    return { options, comparison }
   })
   return { currency: 'USD', firstAccessoriesCents, repeatAccessoriesCents, seasons: plan.seasons,
     firstSeasonMaxEachCents: cashCeiling, seasonalMaxEachCents: ceiling,
     reference: 'split-aluminum vs service', evidence: 'forecast', deliveredCostVerified: false, hardwareVerified: false,
-    listings: [...listings.values()], options }
+    listings: [...listings.values()], options: bands.flatMap(row => row.options), airframeComparisons: bands.map(row => row.comparison) }
 }

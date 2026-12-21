@@ -494,7 +494,9 @@ On December 19, 2026 the Holybro feeds still listed both 6C/M10 kits sold out in
 The four S500 components below were available at **$589.97** combined. The dealer X500
 6C/M10 listing remained $849 in either band. The [Pi mounting check](#check-the-pi-5-mounting-pattern-before-buying)
 matters most when comparing the S500 parts with the $609 direct X500 price.
-The S500 build totals $1,017.36 to $1,137.36 with the same allowances.
+The S500 build totals $1,017.36 to $1,137.36 with the earlier RP1 allowances.
+Use the [current ER6 comparison](#compare-the-s500-and-x500-with-the-same-electronics)
+for a consistent first and repeat build estimate.
 Its $19.03 advantage over waiting for the X500 6C can disappear with a custom mount,
 cable or extra assembly work.
 
@@ -1008,6 +1010,49 @@ assembly, a different mount or repeated field visits can reverse that
 result. Check delivered quotes and rerun the ledger with actual operating
 costs. A listing cannot resolve the [sensor](#confirm-both-pixhawk-6c-motion-sensors)
 or [power](#verify-the-x500-power-path) questions.
+
+### Compare the S500 and X500 with the same electronics
+
+On December 21, 2026 UTC the [S500 30062](https://holybro.com/products/s500-v2-kit?variant=42675892191421)
+and [X500 30125](https://newbeedrone.com/products/holybro-x500-v2-kits?variant=41459695583315)
+propulsion kits were listed as available. Both comparisons use the same
+aluminum Pixhawk 6C with PM02, 12040 GPS and one regional SiK set.
+Both [boxed S500 variants](https://holybro.com/products/s500-v2-development-kit)
+were unavailable at $549. I found no applicable current
+[Black Friday offer](https://newbeedrone.com/pages/black-friday-sale).
+
+| USD before delivery and custom integration | S500 | X500 |
+| --- | ---: | ---: |
+| Frame with propulsion and distribution | $259.00 | $379.99 |
+| Above with matched electronics | $589.97 | $710.96 |
+| First build with existing Pi and one pack | $1,143.36 | $1,264.35 |
+| Repeat build with new 4 GB Pi and two packs | $1,313.36 | $1,434.35 |
+| Repeat build above service cost in year one | $945.36 | $1,066.35 |
+
+Read `airframeComparisons` in the price check. For each band it compares
+the S500 with the cheapest available X500 propulsion kit among the
+tracked sellers. It excludes boxed kits, Mini boards and plastic controllers
+from this comparison. A null saving means one side lacks a listed component.
+A negative saving favours the X500. The checker does not choose a radio band.
+
+**The S500 saves $120.99 once.** Spend that much more on its mount,
+shipping and assembly and the two builds tie. Alternatively, the forecast
+assumes four seasons with five attempts each, including the repeat visit.
+At $24 per crew hour an extra 15 minutes on each attempt costs $120,
+leaving $0.99. At 16 minutes the S500 costs $7.01 more. These are two
+ways to spend the same saving. Deduct one-time expenses before allowing
+extra labour. `extraWholeMinutesPerAttempt` assumes no such expenses and
+is null for a missing comparison, negative savings or zero labour rate.
+The [10 ha workload remains unproven](https://github.com/stacksjs/drone/issues/124).
+Neither price establishes the cost of delivering an accepted map.
+
+Keep the X500 as the first integration candidate because of its
+[Pi mounting pattern](#check-the-pi-5-mounting-pattern-before-buying).
+Request the [S500 comparison quote](x500-supplier-request.md#optional-s500-comparison)
+before selecting a fleet airframe. Its [60 A continuous distribution board](https://holybro.com/products/s500-v2-kit)
+does not raise the [PM02 supplied lead rating](https://holybro.com/products/pm02-v3-12s-power-module).
+Require evidence for the complete S500 power path and propulsion set
+independently of the X500. Neither build has measured loaded endurance.
 
 ## Price and battery cross-check
 

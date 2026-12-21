@@ -64,3 +64,19 @@ This is a request for information only.
    and location data. Identify the branch, sample interval, calibration
    reference and any loads outside the sensor path. Please retain
    missing readings and the original timestamp spacing.
+
+## Optional S500 comparison
+
+Please quote an S500 V2 alternative separately. Use ARF 30062 with the
+2216 KV920 motors and 20 A ESCs, an aluminum full-size Pixhawk 6C with
+PM02 V3 (11055 + 15010), M10 12040 and one regional 100 mW SiK pair.
+Keep the radio frequency and controller revision identical on both quotes.
+Please exclude the bare 510074 frame from the propulsion price.
+
+Can you provide a dimensioned mounting drawing or photographs showing
+the plate revision, fastener spacing, landing gear clearance and access
+for the cooled Pi 5, camera ribbon and protected supply? Please itemize
+adapter hardware and assembly time. Identify the actual propellers and
+document the complete current path including the PM02 leads. Please use
+existing S500 measurements for the quoted load and battery if available.
+Leave unknowns open rather than substituting X500 test results.
