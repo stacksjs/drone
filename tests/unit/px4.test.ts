@@ -144,7 +144,7 @@ test('the two PX4 missions reached all endpoints with reserve but missed a metre
   expect(result.legs.flatMap(l => l.lanes).filter(l => l.missing.length)).toEqual([
     { id: 'lane-5', supportedMetres: 39, missing: [34] },
   ])
-  for (const row of runs[0]!.trace) row[4] = 0
+  for (const row of runs[0]!.trace) if (row[7] === 'mission') row[4] = 0
   expect(replayPx4Survey(runs).supportedMetres).toBe(192)
 })
 
@@ -163,5 +163,39 @@ test('missing sorties, reserve failures, stale tracks and incomplete returns inv
     if (fault === 'frame') leg.trace[3]![0] = 2
     if (fault === 'mode') leg.trace[3]![7] = 'guided'
     expect(() => replayPx4Survey(changed)).toThrow()
+  }
+})
+
+test('a missing east coordinate cannot fill the one metre PX4 gap on lane 5', async () => {
+  const flights = await recordedFlights()
+  const sample = flights[0]!.trace[2189]!
+  expect(sample[0]).toBe(2189)
+  expect(sample[2]).toBeGreaterThanOrEqual(14)
+  expect(sample[2]).toBeLessThan(15)
+  expect(sample[3]).toBeLessThan(-1)
+  // The lane lies on east zero. Arithmetic on JSON null used to give 720/720.
+  for (const east of [null, false, '0', [], [0], NaN, Infinity]) {
+    Reflect.set(sample, 3, east)
+    expect(() => replayPx4Survey(flights)).toThrow()
+  }
+})
+
+test('PX4 replay requires typed timing, complete plan metadata and matching return evidence', async () => {
+  const recorded = await recordedFlights()
+  for (const fault of ['timing', 'freshness', 'gap', 'duration', 'report-time', 'report-width', 'charge', 'home', 'last-frame', 'energy', 'blockers']) {
+    const flights = structuredClone(recorded)
+    const first = flights[0]!
+    if (fault === 'timing') Reflect.set(first.trace[0]!, 1, null)
+    if (fault === 'freshness') Reflect.set(first.cadence, 'withinFreshnessBudget', 'false')
+    if (fault === 'gap') Reflect.set(first.cadence.cadence.heartbeat, 'maxGapMs', '1')
+    if (fault === 'duration') Reflect.set(first.cadence.cadence, 'elapsedMs', String(first.cadence.cadence.elapsedMs))
+    if (fault === 'report-time') Reflect.set(first.reports[0]!, 0, false)
+    if (fault === 'report-width') first.reports[0]!.push(0)
+    if (fault === 'charge') Reflect.set(first.end, 'batteryPercent', '48')
+    if (fault === 'home') Reflect.set(first.end.position, 'north', null)
+    if (fault === 'last-frame') first.trace.at(-1)![2] = 22
+    if (fault === 'energy') first.part.requiredWh = 999
+    if (fault === 'blockers') Reflect.set(first.part.ownedSimulator, 'blockers', [])
+    expect(() => replayPx4Survey(flights)).toThrow()
   }
 })

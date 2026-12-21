@@ -509,6 +509,15 @@ On lane 5, samples from 34 to 35 m along the lane fell outside the
 lateral limit. The evidence supports 719 of 720 metres. It establishes
 neither photographic coverage nor field accuracy.
 
+A missing coordinate invalidates the replay. For example, frame 2189
+has east about -1.056 m on lane 5, whose centre line is east zero.
+Treating a missing reading as zero would falsely close the only gap.
+The checker requires finite position and time values, the full planned
+partition including simulator blockers, and agreement between the last
+position packet and the final position. The later disarmed status can
+have a different battery reading. These checks establish consistency
+within the recording, not the origin of the telemetry.
+
 ## Verify a farm survey transfer in PX4 SITL
 
 The [disarmed PX4 run](driver-protocols.md#disarmed-px4-survey-transfer)
