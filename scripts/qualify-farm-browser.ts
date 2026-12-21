@@ -145,13 +145,18 @@ try {
     assert.equal(readings.length, 6)
     const file = join(moistureRoot, 'independent.csv')
     const press = (text: string) => click(cdp, { selector: 'button', text })
-    async function openWalk(saved = '', assessment = cutoff) {
+    async function openWalk(saved = '', assessment = cutoff, teams: string[] = []) {
       await setField('#moisture-cutoff', assessment)
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
         transfer.items.add(new File([${JSON.stringify(plan)}], 'plan.csv'))
         const saved = ${JSON.stringify(saved)}
         if (saved) transfer.items.add(new File([saved], 'independent.csv'))
+        const teams = ${JSON.stringify(teams)}
+        if (teams.length) {
+          transfer.items.add(new File([teams[1]], 'independent-b.csv'))
+          transfer.items.add(new File([teams[0]], 'independent-a.csv'))
+        }
         const input = document.querySelector('#moisture-files')
         input.files = transfer.files
         input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -184,6 +189,21 @@ try {
     }
     await waitForText('[data-moisture-progress]', '3 of 4 zones')
     await checkPage()
+    await press('Remove i1')
+    await waitForText('[data-moisture-progress]', '5 recorded')
+    await saveDownload(file, 'Download independent samples')
+    const firstTeam = readFileSync(join(moistureRoot, 'first.csv'), 'utf8')
+    const secondTeam = readFileSync(file, 'utf8')
+    renameSync(file, join(moistureRoot, 'second.csv'))
+    await press('Clear moisture walk')
+    await openWalk('', cutoff, [firstTeam, firstTeam])
+    await waitForText('[data-moisture-error]', 'Could not combine walks')
+    assert.equal(await visibleText('[data-moisture-download]'), null)
+    await openWalk('', cutoff, [firstTeam, secondTeam])
+    await waitForText('[data-moisture-teams]', 'independent-b.csv · 5 recorded')
+    await waitForText('[data-moisture-progress]', '6 recorded · 3 of 4 zones')
+    assert.equal(await visibleText('#moisture-zone'), null)
+    await checkPage()
     await saveDownload(file, 'Download independent samples')
     assert.equal(readFileSync(file, 'utf8'), readFileSync('examples/harvest/independent.csv', 'utf8'))
     const result = spawnSync('./buddy', ['farming:harvest', 'examples/harvest/plan.csv', 'examples/harvest/samples.csv', cutoff,
@@ -192,6 +212,10 @@ try {
     const report = JSON.parse(result.stdout)
     assert.equal(report.harvestAuthorized, false)
     assert.deepEqual(report.validation.zones.map((z: { check: string }) => z.check), ['absent', 'present', 'present', 'unchecked'])
+    console.log('PASS offline team moisture downloads reject duplicates and combine through Buddy harvest review')
+    await press('Clear moisture walk')
+    await openWalk(readFileSync(file, 'utf8'))
+    await waitForText('[data-moisture-progress]', '6 recorded')
     await press('Remove i6')
     await waitForText('[data-moisture-progress]', '5 recorded · 2 of 4 zones')
     await press('Clear moisture walk')

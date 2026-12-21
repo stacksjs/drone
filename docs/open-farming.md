@@ -1836,6 +1836,37 @@ bun scripts/export-farm-demo.ts Moisture.html --moisture
    original inputs. Only this comparison can check for reused original
    IDs and sites. Never relabel the original samples as independent.
 
+#### Combine independent walks from multiple phones
+
+Split the agreed sites between teams before the walk. Give each team
+the same plan bytes, assessment cutoff and method. Use separate ID
+prefixes such as `a-` and `b-`. A CSV records collection times and the
+plan digest. It does not record who made the measurements or the
+assessment cutoff. Confirm both separately.
+
+1. Keep each original download private. Use only the last download
+   from each phone. Name copies `independent-a.csv`, `independent-b.csv`
+   and so on. Team labels start with a lowercase letter and may
+   contain lowercase letters, digits and hyphens, up to 32 characters.
+2. In **Moisture walk**, enter the agreed cutoff and select `plan.csv`
+   with 2 to 32 named copies in one selection. The combined input
+   limit for readings is 1 MiB. Never include the original operator
+   readings or a previous combined export.
+3. Compare the displayed files and counts with your roster. The page
+   cannot detect an omitted team. It rejects the whole selection for
+   duplicate filenames, empty walks, a different plan, invalid readings,
+   repeated sample IDs or touching or overlapping site uncertainty
+   boxes. Check the individual walks against the field records before
+   trying again. The combined view is read-only.
+4. Check **Zones to check** and retain older samples. Save the single
+   `independent.csv` for the operator. Rows follow filename order, then
+   the original order within each file. Team labels are absent from
+   the export. Keep the source files with the team roster for review.
+   Reopening the combined file alone with its plan resumes an ordinary
+   editable walk.
+
+#### Rehearse a moisture walk
+
 For a separate synthetic rehearsal, prepare only the sampler materials.
 The ordinary five-task kit already contains operator answers and must
 stay on a different device during this exercise.

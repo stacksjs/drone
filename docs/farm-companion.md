@@ -1056,7 +1056,9 @@ from a complete report.
 
 For a separate [independent harvest walk](open-farming.md#record-independent-harvest-moisture-on-a-phone),
 give the sampler `moisture.html` and the agreed blank plan. Keep original
-samples and operator reviews separate.
+samples and operator reviews separate. For several phones, [combine
+independent walks](open-farming.md#combine-independent-walks-from-multiple-phones)
+offline and check each team count before the operator compares results.
 
 For the [harvest and ground checks](open-farming.md#rehearse-harvest-and-ground-checks),
 run `./drone farming:practice examples "$HOME/ground-practice"` with a new

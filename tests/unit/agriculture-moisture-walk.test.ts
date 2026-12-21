@@ -80,3 +80,38 @@ test('zone progress checks age on resume and keeps older evidence even with enou
   expect(late.pending.map(z => z.shortfall)).toEqual([2, 2, 2, 2])
   expect(late.csv).toBe(csv)
 })
+
+const [binding, header, ...rows] = read('independent').trimEnd().split('\n')
+function team(name: string, samples: string[]) {
+  return new File([[binding, header, ...samples].join('\n') + '\n'], 'independent-' + name + '.csv')
+}
+
+test('combine disjoint phone readings deterministically and keep the original assessment window', async () => {
+  const a = team('a', rows.slice(0, 1)), b = team('b', rows.slice(1))
+  const combined = await openMoistureWalk([b, plan, a], cutoff)
+  expect(combined.csv).toBe(read('independent'))
+  expect(combined.teams).toEqual([{ file: a.name, count: 1 }, { file: b.name, count: 5 }])
+  expect(combined.met).toBe(3)
+  expect(combined.pending.map(row => row.name)).toEqual(['plot-04'])
+  expect(await openMoistureWalk([a, b, plan], cutoff)).toEqual(combined)
+  await expect(addMoisture(combined, fields({ ...first, sample: 'extra', east: '500020' }))).rejects.toThrow()
+  await expect(removeMoisture(combined, 'i1')).rejects.toThrow()
+  const later = await openMoistureWalk([plan, a, b], '2026-09-02T15:30:01Z')
+  expect(later.pending.map(row => row.name)).toEqual(['plot-01', 'plot-04'])
+  expect(later.older).toBe(1)
+  expect(later.csv).toBe(combined.csv)
+})
+
+test('reject conflicting sampler files as a whole, including cross-file site and ID collisions', async () => {
+  const firstTeam = team('a', [rows[0]!])
+  const other = team('b', [rows[1]!])
+  const overlap = rows[0]!.replace('i1', 'different').replace('500030000', '500031000')
+  for (const bad of [
+    team('b', [overlap]), team('b', [rows[1]!.replace('i2', 'i1')]), team('b', []),
+    team('a', [rows[1]!]), team('B', [rows[1]!]), team('b (1)', [rows[1]!]),
+    new File([read('trial/independent')], other.name), new File([read('independent')], 'independent.csv'),
+    new File([read('samples')], 'samples.csv'), new File(['x'.repeat(1024 * 1024)], other.name), plan,
+  ]) await expect(openMoistureWalk([plan, firstTeam, bad], cutoff)).rejects.toThrow()
+  await expect(openMoistureWalk([plan, firstTeam], cutoff)).rejects.toThrow()
+  await expect(openMoistureWalk([plan, firstTeam, other], '2026-09-02T09:30:00Z')).rejects.toThrow()
+})

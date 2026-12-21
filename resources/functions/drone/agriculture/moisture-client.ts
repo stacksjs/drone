@@ -2,7 +2,7 @@ import { harvestByteLimit, harvestReadings, olderThanHarvestWindow } from './har
 
 function invalid(): never { throw new TypeError('Invalid independent moisture walk') }
 
-async function load(plan: string, cutoff: string, measurements?: string) {
+async function load(plan: string, cutoff: string, measurements?: string, teams: { file: string, count: number }[] = []) {
   const { field, standard, zones, samples, planSha256 } = await harvestReadings(plan, cutoff, measurements)
   const csv = samples.join('\n') + '\n'
   if (csv.length > harvestByteLimit) invalid()
@@ -30,7 +30,7 @@ async function load(plan: string, cutoff: string, measurements?: string) {
     }
   })
   return {
-    plan, planSha256, cutoff, csv, method: standard.method, minSites: standard.minSites,
+    plan, planSha256, cutoff, csv, teams, method: standard.method, minSites: standard.minSites,
     field: field.field, visit: field.visit, source: field.source, crs: field.crs, revision: field.revision,
     zones: plots, entries, count: entries.length, pending, met: plots.length - pending.length,
     maxAgeMinutes: standard.maxAgeMinutes, older: olderSamples.size,
@@ -42,17 +42,35 @@ export type MoistureWalk = Awaited<ReturnType<typeof load>>
 export async function openMoistureWalk(files: File[], cutoff: string) {
   const plan = files.find(file => file.name === 'plan.csv')
   const saved = files.find(file => file.name === 'independent.csv')
-  if (!plan || files.length !== (saved ? 2 : 1)) invalid()
+  if (!plan || files.length > 33) invalid()
   async function read(file: File) {
     if (!file.size || file.size > harvestByteLimit) invalid()
     const bytes = await file.arrayBuffer()
     if (bytes.byteLength !== file.size) invalid()
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   }
-  return load(await read(plan), cutoff, saved ? await read(saved) : undefined)
+  const text = await read(plan)
+  if (files.length === 1 || (files.length === 2 && saved)) return load(text, cutoff, saved ? await read(saved) : undefined)
+  const parts = files.filter(file => file !== plan)
+  if (parts.length < 2 || new Set(parts.map(file => file.name)).size !== parts.length
+    || parts.some(file => !/^independent-[a-z][a-z0-9-]{0,31}\.csv$/.test(file.name))
+    || parts.reduce((size, file) => size + file.size, 0) > harvestByteLimit) invalid()
+  // File picker order varies by device. Stable source order keeps the
+  // downloaded CSV and downstream evidence digest reproducible.
+  parts.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  const teams = [], rows: string[] = []
+  for (const file of parts) {
+    const { samples } = await harvestReadings(text, cutoff, await read(file))
+    if (samples.length <= 2) invalid()
+    teams.push({ file: file.name, count: samples.length - 2 })
+    rows.push(...samples.slice(rows.length ? 2 : 0))
+  }
+  // Recheck across teams, including IDs, uncertainty boxes and zone limits.
+  return load(text, cutoff, rows.join('\n') + '\n', teams)
 }
 
 export async function addMoisture(walk: MoistureWalk, data: FormData) {
+  if (walk.teams.length) invalid()
   function text(key: string) {
     const value = data.get(key)
     if (typeof value !== 'string' || !value || /[,\r\n]/.test(value)) invalid()
@@ -71,7 +89,7 @@ export async function addMoisture(walk: MoistureWalk, data: FormData) {
 }
 
 export async function removeMoisture(walk: MoistureWalk, sample: string) {
-  if (!walk.entries.some(row => row.sample === sample)) invalid()
+  if (walk.teams.length || !walk.entries.some(row => row.sample === sample)) invalid()
   const rows = walk.csv.split('\n').filter((row, index) => index < 2 || !row.startsWith(sample + ','))
   return load(walk.plan, walk.cutoff, rows.join('\n'))
 }
