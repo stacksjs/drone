@@ -913,6 +913,45 @@ At 273 W total it uses 54.069 Wh. Both constant 14 V traces (18.5 A and
 Count the Pi and camera once in the total. Neither trace measures the
 X500, proves usable pack capacity or qualifies the proposed payload.
 
+### Compare a logged interval with the seven-site energy budget
+
+Use the original private CSV and the actual monitored scope. Declare
+`whole-pack` only when every load on the pack, including the camera and
+computer, passed through that sensor. Use `branch` for partial coverage
+or `unknown` when wiring is unclear. The command cannot verify the declaration.
+
+```sh
+./buddy telemetry:inspect-current "$csv" 200000 --survey whole-pack
+```
+
+The optional comparison uses the partner demo's longest seven-site
+flight, rounded up to 713 seconds. It finds the **highest estimated
+energy in any continuous 713 seconds** of the supplied recording.
+Time offsets are microseconds from the first publication. The recorded
+watts are interpolated linearly between consecutive samples. As the
+window moves, its energy changes at the difference between power at its
+end and start. The calculation checks both sample boundaries and any
+interior peak where that difference changes sign.
+
+Read `surveyEnergy.marginWh` as the synthetic 51.8 Wh allowance minus
+that window's estimated energy. Within one millionth of a Wh the
+comparison reports `at-budget` to avoid resolving numerical noise.
+This tolerance says nothing about sensor accuracy. A 273 W plateau
+lasting 713 seconds uses 54.069 Wh even if 50 seconds of idle time on
+either side bring the recording's average below 259 W.
+
+The command withholds the window and margin for incomplete or short
+recordings and for branch or unknown scope. It never scales a short
+recording up or joins separated segments. It exits 2 for those cases,
+for energy at or above budget, or for any existing current concern.
+A brief lead overload can coexist with energy below budget. Invalid
+inputs exit 1. Without the option the original current review is unchanged.
+
+Use the interval to locate a load for investigation. Even a complete
+recording can miss peaks, contain a current override or describe an
+unrelated workload. Neither a low-energy interval nor exit 0 validates
+the route, battery reserve, payload or airworthiness.
+
 ## Assemble one X500 from available parts
 
 Apply the [propeller](#check-the-propeller-revision) and

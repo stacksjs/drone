@@ -1,0 +1,71 @@
+import seed from './demo-seed.json'
+import survey from '../../../../examples/survey-74wh.json'
+
+interface Sample { offsetUs: number, watts: number }
+
+// Move both ends together between consecutive changes of slope. The
+// derivative of window energy is incoming power minus outgoing power.
+// It is linear on each piece, so an interior peak can lie between samples.
+export function peakEnergyWindow(samples: readonly Sample[], durationUs: number) {
+  if (!Number.isSafeInteger(durationUs) || durationUs < 1 || samples[0]?.offsetUs !== 0)
+    throw new TypeError('Invalid window')
+  let previous = -1
+  for (const { offsetUs, watts } of samples) {
+    if (!Number.isSafeInteger(offsetUs) || offsetUs <= previous || !Number.isFinite(watts) || watts < 0)
+      throw new TypeError('Invalid power series')
+    previous = offsetUs
+  }
+  if (previous < durationUs) return null
+  function power(i: number, at: number) {
+    const a = samples[i]!, b = samples[i + 1]!
+    if (at === b.offsetUs) return b.watts
+    return a.watts + (b.watts - a.watts) * ((at - a.offsetUs) / (b.offsetUs - a.offsetUs))
+  }
+  let energy = 0, correction = 0
+  function accumulate(delta: number) {
+    const adjusted = delta - correction
+    const next = energy + adjusted
+    correction = (next - energy) - adjusted
+    energy = next
+  }
+  let left = 0, right = 0, start = 0
+  while (samples[right]!.offsetUs < durationUs) {
+    const a = samples[right]!, end = Math.min(durationUs, samples[right + 1]!.offsetUs)
+    accumulate((a.watts + power(right, end)) * (end - a.offsetUs) / 2)
+    if (end < samples[right + 1]!.offsetUs) break
+    right++
+  }
+  let best = energy, bestStart = 0
+  while (start < previous - durationUs) {
+    const end = start + durationUs
+    const dt = Math.min(samples[left + 1]!.offsetUs - start, samples[right + 1]!.offsetUs - end)
+    const incoming = power(right, end) - power(left, start)
+    const outgoing = power(right, end + dt) - power(left, start + dt)
+    if (incoming > 0 && outgoing < 0) {
+      const crossing = dt * incoming / (incoming - outgoing)
+      const peak = energy + crossing * incoming / 2
+      if (peak > best) { best = peak; bestStart = start + crossing }
+    }
+    accumulate(dt * (incoming + outgoing) / 2)
+    start += dt
+    if (energy > best) { best = energy; bestStart = start }
+    if (start === samples[left + 1]!.offsetUs) left++
+    if (start + durationUs === samples[right + 1]!.offsetUs) right++
+  }
+  if (!Number.isFinite(best)) throw new RangeError('Energy overflow')
+  return { startOffsetUs: bestStart, endOffsetUs: bestStart + durationUs, energyWh: best / 3.6e9, meanWatts: best / durationUs }
+}
+
+export function compareSurveyEnergy(scope: string, samples: readonly Sample[], completeSpan: boolean) {
+  if (scope !== 'whole-pack' && scope !== 'branch' && scope !== 'unknown') throw new TypeError('Invalid measurement scope')
+  const { sites, longestSeconds, hoverW } = seed.capacity.seven
+  const { availableWh, reservePercent } = survey.power
+  const budgetWh = availableWh * (100 - reservePercent) / 100
+  const model = { sites, longestSeconds, hoverW, availableWh, reservePercent, budgetWh }
+  const window = scope === 'whole-pack' && completeSpan ? peakEnergyWindow(samples, longestSeconds * 1e6) : null
+  const marginWh = window ? budgetWh - window.energyWh : null
+  const result = scope !== 'whole-pack' ? 'scope-unverified' : !completeSpan ? 'incomplete-trace'
+    : marginWh === null ? 'insufficient-duration' : Math.abs(marginWh) < 1e-6 ? 'at-budget'
+      : marginWh < 0 ? 'above-budget' : 'below-budget'
+  return { model, declaredScope: scope, window, marginWh, result, missionEquivalenceVerified: false, physicalFlightEnabled: false }
+}

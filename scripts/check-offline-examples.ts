@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
@@ -137,6 +137,18 @@ export function checkOfflineExamples(installed: string) {
 
   const root = mkdtempSync(join(tmpdir(), 'offline-survey-'))
   try {
+    const trace = join(root, 'synthetic-pack.csv')
+    const header = 'timestamp,id,source,priority,connected,cell_count,voltage_v,current_a,warning,faults,is_powering_off'
+    const rows = Array.from({ length: 8131 }, (_, i) =>
+      [1000000 + i * 100000, 1, 0, 0, 1, 4, 14, i >= 500 && i <= 7630 ? 19.5 : 0, 0, 0, 0].join(','))
+    writeFileSync(trace, [header, ...rows].join('\n'))
+    const energy = check(2, 'telemetry:inspect-current', trace, '100000', '--survey', 'whole-pack')
+    assert.deepEqual(energy.concerns, [])
+    assert(energy.sampledLoad.estimate.meanWatts < 259)
+    assert.equal(energy.surveyEnergy.result, 'above-budget')
+    assert.equal(energy.surveyEnergy.window.startOffsetUs, 50000000)
+    assert.equal(energy.surveyEnergy.window.meanWatts, 273)
+    assert.equal(energy.surveyEnergy.physicalFlightEnabled, false)
     for (const east of [false, true]) {
       const dir = join(root, east ? 'east' : 'north')
       const read = (path: string) => readFileSync(join(dir, path))

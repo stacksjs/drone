@@ -68,7 +68,7 @@ function sampledPower(gapLimitUs: number, hasTemperature: boolean) {
   return { add, report, interrupt() { previous = null } }
 }
 
-export function inspectPx4Current(csv: string, gapLimitUs: number) {
+export function inspectPx4Current(csv: string, gapLimitUs: number, observe?: (offsetUs: number, watts: number) => void) {
   if (!Number.isSafeInteger(gapLimitUs) || gapLimitUs <= 0) throw new TypeError('Invalid gap limit')
   const { rows, read, has } = numericRows(csv, fields)
   const load = sampledPower(gapLimitUs, has('temperature'))
@@ -112,6 +112,7 @@ export function inspectPx4Current(csv: string, gapLimitUs: number) {
       continue
     }
     usableRows++
+    observe?.(stamp - first, voltage * currentA)
     const reset = load.add(row, stamp, voltage, currentA, has('discharged_mah') ? reading(get('discharged_mah')) : NaN,
       has('temperature') ? reading(get('temperature')) : NaN, Boolean(warning || faults || off))
     if (reset) flag('discharge-counter-decreased')

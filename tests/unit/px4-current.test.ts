@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { inspectPx4Current } from '../../resources/functions/drone/drivers/px4-current'
 import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
 
@@ -141,3 +141,94 @@ test('two traces under the lead rating fall on opposite sides of the seven-site 
     expect(review.sampledLoad.usableEnergyVerified).toBe(false)
   }
 })
+
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { compareSurveyEnergy, peakEnergyWindow } from '../../resources/functions/drone/agriculture/survey-energy'
+
+test('a moving energy peak falls between readings and remains unchanged with extra idle time', () => {
+  const series = [0, 0, 100, 0, 0].map((watts, i) => ({ watts, offsetUs: i * 1000000 }))
+  expect(peakEnergyWindow(series, 1000000)).toEqual({
+    startOffsetUs: 1500000, endOffsetUs: 2500000, meanWatts: 75, energyWh: 75 / 3600,
+  })
+  expect(peakEnergyWindow(series, 4000000)?.meanWatts).toBe(25)
+  expect(peakEnergyWindow(series, 4000001)).toBeNull()
+  expect(() => peakEnergyWindow(series.reverse(), 1)).toThrow()
+})
+
+test('moving energy matches independent integration on irregular sample intervals', () => {
+  // Integrate each clipped segment directly. Fit the quadratic on each
+  // interval using three energy values, without endpoint derivatives.
+  for (let n = 1; n <= 60; n++) {
+    const samples = [0, 2, 5, 13, 14, 19, 23, 32, 41].map((offsetUs, i) =>
+      ({ offsetUs, watts: (i * n * 17 + i * i * 3) % 91 }))
+    const duration = 1 + n % 41
+    function total(at: number) {
+      let area = 0
+      for (let i = 1; i < samples.length; i++) {
+        const a = samples[i - 1]!, b = samples[i]!
+        const left = Math.max(a.offsetUs, at), right = Math.min(b.offsetUs, at + duration)
+        if (left >= right) continue
+        const fraction = ((left + right) / 2 - a.offsetUs) / (b.offsetUs - a.offsetUs)
+        area += (right - left) * ((1 - fraction) * a.watts + fraction * b.watts)
+      }
+      return area
+    }
+    let best = 0
+    for (let t = 0; t <= 41 - duration; t++) {
+      best = Math.max(best, total(t))
+      if (t === 41 - duration) break
+      const a = 2 * (total(t) + total(t + 1) - 2 * total(t + .5)), b = total(t + 1) - total(t) - a
+      const root = -b / (2 * a)
+      if (root > 0 && root < 1) best = Math.max(best, total(t + root))
+    }
+    const result = peakEnergyWindow(samples, duration)!
+    expect(result.meanWatts).toBeCloseTo(best / duration, 9)
+    expect(total(result.startOffsetUs)).toBeCloseTo(best, 9)
+  }
+})
+
+test('reserve comparison shares the seven-site plan and withholds unknown, partial and short evidence', () => {
+  const plan = sharedHomeSurvey('seven-loaded')
+  const duration = plan.longestSeconds * 1000000
+  const watts = plan.power.availableWh * (100 - plan.power.reservePercent) * 36 / plan.longestSeconds
+  const series = [0, duration].map(offsetUs => ({ offsetUs, watts }))
+  const compare = (scope: string, complete = true) => compareSurveyEnergy(scope, series, complete)
+  expect(compare('whole-pack')).toMatchObject({ result: 'at-budget', model: { sites: plan.sites, longestSeconds: plan.longestSeconds,
+    hoverW: plan.power.hoverW, availableWh: plan.power.availableWh, reservePercent: plan.power.reservePercent } })
+  for (const scope of ['branch', 'unknown'])
+    expect(compare(scope)).toMatchObject({ result: 'scope-unverified', marginWh: null, window: null })
+  expect(() => compare('all')).toThrow()
+  expect(compare('whole-pack', false)).toMatchObject({ result: 'incomplete-trace', window: null })
+  series[1]!.offsetUs--
+  expect(compare('whole-pack')).toMatchObject({ result: 'insufficient-duration', window: null })
+})
+
+test('standalone review distinguishes measured scope, short peaks, missing intervals and energy excess', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'battery-review-'))
+  try {
+    const path = join(dir, 'current.csv')
+    const run = (amps: number, expected: number, special = amps, scope = 'whole-pack') => {
+      const rows = Array.from({ length: 7131 }, (_, i) =>
+        sample(1000000 + i * 100000, String(i === 300 ? special : amps), { voltage_v: '14' }))
+      writeFileSync(path, [header, ...rows].join('\n'))
+      const result = spawnSync(process.execPath,
+        ['--no-install', 'bin/drone.ts', 'telemetry:inspect-current', path, '100000', '--survey', scope], { encoding: 'utf8', timeout: 30000 })
+      expect(result.status).toBe(expected)
+      return JSON.parse(result.stdout)
+    }
+    const lower = run(18.5, 0)
+    expect(lower.surveyEnergy.result).toBe('below-budget')
+    expect(lower.surveyEnergy.marginWh).toBeCloseTo(51.8 - 259 * 713 / 3600, 10)
+    expect(lower.surveyEnergy.missionEquivalenceVerified).toBe(false)
+    const higher = run(19.5, 2)
+    expect(higher.concerns).toEqual([])
+    expect(higher.surveyEnergy.result).toBe('above-budget')
+    expect(run(18.5, 2, -1).surveyEnergy).toMatchObject({ result: 'incomplete-trace', window: null })
+    expect(run(18.5, 2, 18.5, 'branch').surveyEnergy.window).toBeNull()
+    const peak = run(18.5, 2, 31)
+    expect(peak.surveyEnergy.result).toBe('below-budget')
+    expect(peak.concerns[0].reason).toBe('above-continuous-rating')
+  }
+  finally { rmSync(dir, { recursive: true, force: true }) }
+}, 160000)
