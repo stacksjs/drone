@@ -89,7 +89,7 @@ export function fieldRecharge(layout: Layout, inventory: unknown, limits: Limits
     alternatives: schedules.map(({ stops: _stops, ...row }) => row) }
 }
 
-export function priceFieldRecharge(shared: string, plan: ReturnType<typeof fieldRecharge>, twoPackCents: number) {
+export function priceFieldRecharge(shared: string, plan: ReturnType<typeof fieldRecharge>, twoPackCents: number, packCents?: number) {
   const eligible = plan.alternatives.filter(row => row.fits)
   if (!eligible.length) return []
   const ledger = siteLedger(shared, eligible.flatMap(row => {
@@ -98,7 +98,7 @@ export function priceFieldRecharge(shared: string, plan: ReturnType<typeof field
       { name: 'stock-' + row.stock, packs: row.stock, minutes },
       { name: 'prepared-' + row.stock, packs: row.stock, minutes: minutes + row.preVisitMinutes },
     ]
-  }), twoPackCents)
+  }), twoPackCents, packCents)
   const report = calculateFarmCosts(ledger)
   const service = report.results.find(row => row.name === 'service')
   if (report.status !== 'complete' || report.evidence !== 'forecast' || report.task !== 'mapping'

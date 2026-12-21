@@ -1,4 +1,5 @@
 import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
+import { compareFieldRepeat } from '../../resources/functions/drone/agriculture/field-repeat'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
@@ -287,4 +288,33 @@ test('the 480-image plan uses its own marker workload and a separate endurance g
   }
   expect(forecast('720', true).bands[0]!.markerScenarios.map(m => [m.sites, m.observations, m.fieldOverrunMinutes]))
     .toEqual([[7, 5774, 495], [7, 4592, 475], [12, 4770, 444], [12, 3936, 424]])
+})
+
+test('one battery quote covers included packs, launch layouts, markers, spare and recharge stock', () => {
+  const inputs = offers()
+  for (const invalid of [0, -1, 0.1, 1000000, NaN, Infinity])
+    expect(() => compareFarmListings(inputs, ledger, invalid)).toThrow()
+  const seven = sharedHomeSurvey('seven-loaded'), twelve = sharedHomeSurvey('twelve-loaded')
+  const rotation = fieldRecharge(seven, inventory, stationLimits)
+  const limits = { swapSeconds: 180, reviewSeconds: 60, moveMinutes: 3, fieldMinutes: 545, chargedPacks: 25, packSeconds: 720 }
+  for (const packCents of [4500, 6000, 7501]) {
+    const report = compareFarmListings(inputs, ledger, packCents)
+    expect(report.airframeComparisons).toEqual(compareFarmListings(inputs, ledger).airframeComparisons)
+    const bid = report.options.find(option => option.name === 'split-aluminum')!.estimate!
+    expect(bid.firstCents).toBe(120435 + packCents)
+    const base = 131435
+    expect(bid.repeatCents).toBe(base + 2 * packCents)
+    const forecast = priceListedSurveys(report, seed.sharedLedger, [seven, twelve], '720', {
+      plans: seed.markerPlans, twelvePlans: seed.twelveMarkerPlans, observationSeconds: '5', positionSeconds: '60', outside: true,
+    })
+    expect(forecast.serviceSeasonalCents).toBe(83200)
+    const band = forecast.bands[0]!
+    expect(band.layouts.map(row => row.purchaseCents)).toEqual([base + 28 * packCents, base + 24 * packCents])
+    expect(band.markerScenarios.map(row => row.purchaseCents)).toEqual([28, 28, 24, 24].map(n => base + n * packCents))
+    const prices = priceFieldRecharge(seed.sharedLedger, rotation, band.twoPackCents!, band.packCents)
+    expect(prices[0]!.stock).toBe(22)
+    for (const row of prices) expect(row.purchaseCents).toBe(base + row.stock * packCents)
+    const repeat = compareFieldRepeat(twelve, limits, 16, seed.sharedLedger, 100, forecast.bands)
+    expect(repeat.offers[0]!.prices.map(row => row.purchaseCents)).toEqual([base + 24 * packCents, base + 25 * packCents])
+  }
 })

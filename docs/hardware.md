@@ -1122,7 +1122,8 @@ a null estimate. There is no checkout, reservation or automatic substitution.
 
 All amounts are integer US cents. `firstCents` assumes an existing Pi and one
 pack. `repeatCents` includes a new Pi and two packs. Only core prices refresh.
-The accessory allowances above stay fixed. Both margins compare **repeat**
+Use [a pack quote](#how-much-can-a-cheaper-battery-save) to replace the
+battery allowance. The other accessory allowances stay fixed. Both margins compare **repeat**
 costs against the same split-aluminum operating assumptions and service
 alternative in `examples/farming-x500-costs.csv`. This holds labour and
 performance constant across builds for comparison. Neither is measured.
@@ -1215,6 +1216,45 @@ A 420-minute net window falls short by 25 seconds. With 24 packs or
 that shorter window, only the full return qualifies. Below 697 seconds
 of usable endurance neither option qualifies. A missing bid produces no
 prices. Simulator blockers still apply even when the numbers fit.
+
+### How much can a cheaper battery save?
+
+Supply one price in whole USD cents per pack, including the share of
+delivery and tax you expect to pay for each battery. Use 1 to 999999.
+Omitting the option retains the $60 assumption. The output identifies
+the assumption or operator input in `packPriceSource`. The checker does
+not source, qualify or verify the pack. Run separate comparisons if a
+quantity discount applies to only one inventory size.
+
+```sh
+bun scripts/check-farm-prices.ts --pack-cents 4500
+```
+
+Every pack uses that price, including one in the first build and two
+in the repeat build. Site layouts, marker work, the charging bay and
+repeat flights each price their own inventory once. Changing price
+leaves the endurance, charger, battery lifetime and labour assumptions
+unchanged. Confirm those separately for a different pack.
+
+Using the December 21, 2026 split X500 listing above and the same
+four-farm recovery example, the aircraft and equipment before batteries
+cost $1,314.35. All three pack prices are scenarios. The 25-pack option
+assumes the cause of the lost set is resolved at the launch site.
+
+| Per pack | Purchase with 24 packs | Purchase with 25 packs | Same-site first season | Same-site per season over four seasons |
+| ---: | ---: | ---: | ---: | ---: |
+| $45 | $2,394.35 | $2,439.35 | $3,486.75 | $1,657.24 |
+| $60 | $2,754.35 | $2,814.35 | $3,861.75 | $1,750.99 |
+| $75 | $3,114.35 | $3,189.35 | $4,236.75 | $1,844.74 |
+
+Even before buying the aircraft or batteries, this recovery plan
+requires 2,036 paid minutes at $24/hour ($814.40), $150 fixed costs,
+$60 travel and $23 incidentals. Its $1,047.40 operating cost exceeds
+the $832 service example by $215.40. At the same hourly rate this
+requires saving at least 539 paid minutes per season just to cover
+operations. Measure crew time and obtain a local service quote before
+negotiating fleet quantities. Neither the $45 case nor the $75 case
+is a verified supplier offer.
 
 ### Does charging during a visit save money?
 

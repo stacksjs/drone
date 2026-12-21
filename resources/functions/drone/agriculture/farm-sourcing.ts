@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { type MarkerPlan, modeledPackSeconds, priceMarkerLayouts, priceSiteLayouts, siteShortfalls, validMarkerTimes } from './demo-site-costs'
+import { checkPackPrice, defaultPackCents, type MarkerPlan, modeledPackSeconds, priceMarkerLayouts, priceSiteLayouts, siteShortfalls, validMarkerTimes } from './demo-site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.
@@ -52,7 +52,8 @@ export function farmListing(key: Part, currency: unknown, product: unknown) {
   return { key, url: spec.url + '?variant=' + spec.id, sku: spec.sku, barcode: spec.barcode, available: item.available, cents: item.price }
 }
 
-export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmListing>>, ledger: string) {
+export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmListing>>, ledger: string, packCents = defaultPackCents) {
+  checkPackPrice(packCents)
   const forecast = calculateFarmCosts(ledger)
   const limit = forecast.purchaseLimits.find(row => row.fleet === 'split-aluminum' && row.reference === 'service')
   const plan = forecast.results.find(row => row.name === 'split-aluminum')
@@ -61,8 +62,8 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
     throw new TypeError('Expected the X500 service comparison')
   const ceiling = limit.seasonalMaxEachCents
   const cashCeiling = limit.firstSeasonMaxEachCents
-  const firstAccessoriesCents = 55339
-  const repeatAccessoriesCents = firstAccessoriesCents + 6000 + 11000
+  const firstAccessoriesCents = 49339 + packCents
+  const repeatAccessoriesCents = firstAccessoriesCents + packCents + 11000
   const bands = ([433, 915] as const).map(band => {
     function option(name: string, ...keys: Part[]) {
       const items = keys.map(key => {
@@ -107,7 +108,7 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
     ]
     return { options, comparison }
   })
-  return { currency: 'USD', firstAccessoriesCents, repeatAccessoriesCents, seasons: plan.seasons,
+  return { currency: 'USD', packCents, firstAccessoriesCents, repeatAccessoriesCents, seasons: plan.seasons,
     firstSeasonMaxEachCents: cashCeiling, seasonalMaxEachCents: ceiling,
     reference: 'split-aluminum vs service', evidence: 'forecast', deliveredCostVerified: false, hardwareVerified: false,
     listings: [...listings.values()], options: bands.flatMap(row => row.options), airframeComparisons: bands.map(row => row.comparison) }
@@ -133,7 +134,7 @@ export function priceListedSurveys(report: ReturnType<typeof compareFarmListings
     if (!bid?.estimate) return { band, source: null, layouts: [], markerScenarios: [] }
     const twoPackCents = bid.estimate.repeatCents
     const visit = priceSiteLayouts(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
-      inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents, inputs.packSeconds)
+      inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents, inputs.packSeconds, report.packCents)
     const markerScenarios = ([7, 12] as const).flatMap(sites => {
       const plans = sites === 7 ? marking?.plans : marking?.twelvePlans
       const base = visit?.prices.find(row => row.sites === sites)
@@ -151,7 +152,7 @@ export function priceListedSurveys(report: ReturnType<typeof compareFarmListings
         }
       }) ?? []
     })
-    return { band, source: x500, twoPackCents, markerScenarios, layouts: visit?.prices.map(row => ({
+    return { band, source: x500, twoPackCents, packCents: report.packCents, markerScenarios, layouts: visit?.prices.map(row => ({
       sites: row.sites, packs: row.packs, longestSeconds: row.longestSeconds,
       crewMinutesPerVisit: row.minutes, attempts: row.attempts, seasons: row.seasons,
       purchaseCents: row.eachCents, firstSeasonCents: row.firstSeasonCents, seasonalCents: row.seasonalCents,

@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util'
-import { modeledPackSeconds, validMarkerTimes } from '../resources/functions/drone/agriculture/demo-site-costs'
+import { defaultPackCents, modeledPackSeconds, validMarkerTimes } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { sharedHomeSurvey } from './qualify-farm-optics'
 import { stripMarkerPlans } from './qualify-strip-map'
 import seed from '../resources/functions/drone/agriculture/demo-seed.json'
@@ -15,7 +15,8 @@ async function read(url: string) {
 }
 
 const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true, strict: true, allowPositionals: false,
-  options: { 'pack-seconds': { type: 'string', default: modeledPackSeconds },
+  options: { 'pack-cents': { type: 'string', default: String(defaultPackCents) },
+    'pack-seconds': { type: 'string', default: modeledPackSeconds },
     'bay-walk-minutes': { type: 'string', default: '3' }, 'bay-stock': { type: 'string', default: '28' },
     'bay-window': { type: 'string', default: '545' },
     'repeat-flight': { type: 'string', default: '16' }, 'review-seconds': { type: 'string', default: '60' },
@@ -24,6 +25,7 @@ const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true
     'outside-markers': { type: 'boolean', default: false } } })
 const marking = { plans: seed.markerPlans, observationSeconds: values['mark-seconds'],
   positionSeconds: values['position-seconds'], outside: values['outside-markers'] }
+const packPrice = values['pack-cents']
 const packSeconds = values['pack-seconds']
 const bayInputs = [values['bay-walk-minutes'], values['bay-stock'], values['bay-window']]
 const repeatInputs = [values['repeat-flight'], values['review-seconds'], values['repeat-stock'], values['repeat-window']]
@@ -34,11 +36,13 @@ if (repeatInputs.some(value => !/^(0|[1-9][0-9]{0,3})$/.test(value))
   throw new Error('Expected --repeat-flight 1..24, --review-seconds 1..3600, --repeat-stock 0..9999 and --repeat-window 0..1440')
 const options = tokens.filter(token => token.kind === 'option')
 if (new Set(options.map(option => option.name)).size !== options.length
+  || !/^[1-9][0-9]{0,5}$/.test(packPrice)
   || bayInputs.some(value => !/^(0|[1-9][0-9]{0,3})$/.test(value) || Number(value) > 1440)
   || values['bay-walk-minutes'] === '0' || Number(values['bay-stock']) > 28
   || !validMarkerTimes(marking.observationSeconds, marking.positionSeconds)
   || !/^(0|[1-9][0-9]{0,2})$/.test(packSeconds) || Number(packSeconds) > Number(modeledPackSeconds))
-  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers] [--bay-walk-minutes 1..1440] [--bay-stock 0..28] [--bay-window 0..1440]')
+  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-cents 1..999999] [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers] [--bay-walk-minutes 1..1440] [--bay-stock 0..28] [--bay-window 0..1440]')
+const packPriceSource = options.some(token => token.name === 'pack-cents') ? 'operator-input' : 'example-allowance'
 const checkedAt = new Date().toISOString()
 const products = new Map<string, unknown>()
 const currencies = new Map<string, unknown>()
@@ -54,7 +58,7 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
   return [key, farmListing(key, currencies.get(host), products.get(url))]
 }))
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
-const report = compareFarmListings(listings, ledger)
+const report = compareFarmListings(listings, ledger, Number(packPrice))
 const sharedHome = sharedHomeSurvey()
 const seven = sharedHomeSurvey('seven-loaded')
 const twelve = sharedHomeSurvey('twelve-loaded')
@@ -73,11 +77,11 @@ const rotation = fieldRecharge(seven, inventory, {
 })
 const rechargeForecast = { ...rotation, bands: surveyForecast.bands.map(bid => ({
   band: bid.band, source: bid.source,
-  prices: bid.twoPackCents ? priceFieldRecharge(seed.sharedLedger, rotation, bid.twoPackCents) : [],
+  prices: bid.twoPackCents ? priceFieldRecharge(seed.sharedLedger, rotation, bid.twoPackCents, bid.packCents) : [],
 })) }
 const repeatForecast = compareFieldRepeat(twelve, {
   swapSeconds: inventory.swapSeconds, reviewSeconds: Number(values['review-seconds']), moveMinutes: inputs.moveMinutes,
   fieldMinutes: Number(values['repeat-window']), chargedPacks: Number(values['repeat-stock']), packSeconds: Number(packSeconds),
 }, Number(values['repeat-flight']), seed.sharedLedger, Number(inputs.travelMinutes) + Number(inputs.setupMinutes) + Number(inputs.processingMinutes),
   surveyForecast.bands)
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, repeatForecast, sharedHome, seven, twelve }, null, 2))
+console.log(JSON.stringify({ checkedAt, packPriceSource, ...report, surveyForecast, rechargeForecast, repeatForecast, sharedHome, seven, twelve }, null, 2))

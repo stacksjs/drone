@@ -2,8 +2,14 @@ import { calculateFarmCosts } from './cost-ledger'
 
 // The shared X500 seed includes two packs. Every additional pack is bought
 // once and replenished between visits. A failed map consumes a full visit.
+export const defaultPackCents = 6000
+export function checkPackPrice(cents: number) {
+  if (!Number.isSafeInteger(cents) || cents < 1 || cents > 999999) throw new RangeError('Expected 1 to 999999 USD cents per pack')
+}
+
 const demoTwoPackCents = 133239
-export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number, sameTripMinutes?: number }[], twoPackCents = demoTwoPackCents) {
+export function siteLedger(shared: string, plans: { name: string, packs: number, minutes: number, sameTripMinutes?: number }[], twoPackCents = demoTwoPackCents, packCents = defaultPackCents) {
+  checkPackPrice(packCents)
   if (!Number.isSafeInteger(twoPackCents) || twoPackCents <= 0) throw new RangeError('Invalid two-pack price')
   return shared.trimEnd().split(/\r?\n/).flatMap((line) => {
     const fields = line.split(',')
@@ -12,7 +18,7 @@ export function siteLedger(shared: string, plans: { name: string, packs: number,
       if (option !== '1' || fields[2] !== '133239') throw new Error('Unexpected shared X500 bid')
       return plans.map(({ name, packs }) => {
         if (!Number.isSafeInteger(packs) || packs < 2) throw new RangeError('Expected at least two packs')
-        return [name, option, twoPackCents + (packs - 2) * 6000, ...fields.slice(3)].join(',')
+        return [name, option, twoPackCents + (packs - 2) * packCents, ...fields.slice(3)].join(',')
       })
     }
     if (option === 'shared-x500') {
@@ -58,7 +64,7 @@ export function siteShortfalls(layouts: readonly SiteLayout[], move: number, win
 }
 
 export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
-  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents = demoTwoPackCents, packSeconds = modeledPackSeconds) {
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents = demoTwoPackCents, packSeconds = modeledPackSeconds, packCents = defaultPackCents) {
   const gaps = siteShortfalls(layouts, move, windowMinutes, charged, packSeconds)
   if (!gaps) return null
   const inputs = [travel, setup, processing]
@@ -69,7 +75,7 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
     fieldMinutes: gap.minutes, name: 'sites-' + gap.sites, longestSeconds: gap.longestSeconds, sites: gap.sites, packs: gap.packs, minutes: gap.minutes + extra,
   }))
   if (!plans.length) return null
-  const ledger = siteLedger(shared, plans, twoPackCents)
+  const ledger = siteLedger(shared, plans, twoPackCents, packCents)
   const report = calculateFarmCosts(ledger)
   const prices = plans.map((plan) => {
     const row = report.results.find(item => item.name === plan.name)
@@ -79,7 +85,7 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
   })
   const service = report.results.find(row => row.name === 'service')
   if (!service) throw new Error('Expected the shared service forecast')
-  return { ledger, plans, prices, twoPackCents, serviceCents: service.seasonalCents }
+  return { ledger, plans, prices, twoPackCents, packCents, serviceCents: service.seasonalCents }
 }
 
 export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
@@ -115,7 +121,7 @@ export function validMarkerTimes(perObservation: string, perPosition: string) {
     && /^(0|[1-9][0-9]{0,3})$/.test(perPosition) && Number(perPosition) <= 3000
 }
 
-type Visit = Pick<NonNullable<ReturnType<typeof priceSiteLayouts>>, 'prices' | 'twoPackCents'>
+type Visit = Pick<NonNullable<ReturnType<typeof priceSiteLayouts>>, 'prices' | 'twoPackCents'> & { packCents?: number }
 
 export function priceMarkerLayouts(shared: string, visit: Visit | null, markers: readonly MarkerPlan[],
   perObservation: string, perPosition: string, outside: boolean, sites: 7 | 12 = 7) {
@@ -134,7 +140,7 @@ export function priceMarkerLayouts(shared: string, visit: Visit | null, markers:
       name: (sites === 7 ? 'seven-' : 'twelve-') + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
   })
   if (!options.length) return null
-  const ledger = siteLedger(shared, options, visit.twoPackCents)
+  const ledger = siteLedger(shared, options, visit.twoPackCents, visit.packCents)
   const report = calculateFarmCosts(ledger)
   const service = report.results.find(row => row.name === 'service')
   if (!service || report.status !== 'complete') throw new Error('Expected complete marker comparison')

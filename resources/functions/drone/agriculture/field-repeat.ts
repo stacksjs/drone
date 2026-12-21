@@ -62,7 +62,7 @@ export function planFieldRepeat(strips: Strips, limits: RepeatLimits, lostFlight
 // the incremental minutes are part of the existing trip, so there is
 // no second journey. Keep the retry's original incidental costs.
 export function compareFieldRepeat(strips: Strips, limits: RepeatLimits, lostFlight: number, shared: string,
-  otherMinutes: number, bands: readonly { band: number, source: string | null, twoPackCents?: number }[]) {
+  otherMinutes: number, bands: readonly { band: number, source: string | null, twoPackCents?: number, packCents?: number }[]) {
   if (!lostFlight || !Number.isSafeInteger(otherMinutes) || otherMinutes < 0 || otherMinutes > 4320)
     throw new RangeError('Expected one missing flight and whole minutes for the rest of the visit')
   const normal = planFieldRepeat(strips, limits, 0)
@@ -73,9 +73,9 @@ export function compareFieldRepeat(strips: Strips, limits: RepeatLimits, lostFli
     { name: 'full-return', packs: normal.attempts.length, minutes, fits: normal.fitsForecast },
     { name: 'same-site', packs: repeat.attempts.length, minutes, sameTripMinutes: extraMinutes, fits: normal.fitsForecast && repeat.fitsForecast },
   ].filter(row => row.fits)
-  const offers = bands.map(({ band, source, twoPackCents }) => {
+  const offers = bands.map(({ band, source, twoPackCents, packCents }) => {
     if (!source || !twoPackCents || !plans.length) return { band, source, prices: [] }
-    const ledger = siteLedger(shared, plans, twoPackCents)
+    const ledger = siteLedger(shared, plans, twoPackCents, packCents)
     const report = calculateFarmCosts(ledger)
     const service = report.results.find(row => row.name === 'service')
     if (report.status !== 'complete' || report.evidence !== 'forecast' || report.task !== 'mapping'
