@@ -2716,6 +2716,16 @@ Overload discards all readings. Exit 1 indicates an input or command
 failure. No report assigns a physical ID, supplies a registration or
 verifies coordinates. Do not mix in the older 3 × 3 family.
 
+For exact Field 6 readings, the scanner checks whether a single upright
+grid fits the observed black and white transitions. Each transition
+locates a grid line within half a pixel under the point sampling model.
+Pairs of lines spanning the centre constrain its position. The scanner
+uses the midpoint of the common interval on each axis only if both
+axes admit a consistent cell pitch. If a row or column disagrees, the
+centre comes from the projected quadrilateral. No print size, expected
+position or survey control enters either estimate. The intervals describe
+quantization alone. They cannot bound errors on a photographed target.
+
 The minimum distance between rotated words is ten cells. Mirrored faces
 differ by at least six cells from every accepted orientation. Only exact
 matches count. All 608 synthetic faces were read at 24 angles. All 21,888
@@ -2736,9 +2746,9 @@ known synthetic centre count. Missing observations stay missing.
 
 | Layout | Centre inset | Observations found per visit | Complete frames per visit | Largest repeat shift |
 | --- | ---: | ---: | ---: | ---: |
-| Field only | 0.5 m | 5,310 of 5,774 | 360 of 560 | 137.85 mm |
-| Extended | 0.5 m | 4,480 of 4,592 | 504 of 560 | 118.32 mm |
-| Extended | 2.5 m | 4,480 of 4,480 | 560 of 560 | 118.32 mm |
+| Field only | 0.5 m | 5,310 of 5,774 | 360 of 560 | 43.15 mm |
+| Extended | 0.5 m | 4,480 of 4,592 | 504 of 560 | 48.32 mm |
+| Extended | 2.5 m | 4,480 of 4,480 | 560 of 560 | 48.32 mm |
 
 Increasing the inset changes which existing targets each frame requests.
 It removes 112 observations from the extended plan. The field-only grid
@@ -2748,13 +2758,29 @@ original budgets and obtain permission before considering those locations.
 
 For complete frames only, four corners fit a diagnostic transform.
 Separate interior checks measure horizontal residuals. In the last row
-each visit has 2,240 checks with maximum error 69.84 mm. Comparing the
+each visit has 2,240 checks with maximum errors of 25.28 and 28.86 mm. Comparing the
 same check in every pair of complete frames from neighbouring strips
-gives 3,552 pairs per visit with a maximum disagreement of 124.38 mm.
+gives 3,552 pairs per visit with maximum disagreements of 37.17 and 36.70 mm.
 Repeat shifts compare the same check and frame across visits. Pairs
 reuse observations. These are synthetic raster effects without terrain,
 optical distortion, motion or surveying error. They cannot qualify a
 map or establish the required target size on a farm.
+
+#### Check sensitivity to rotation
+
+Run `bun scripts/benchmark-marker-rotation.ts` to sample each of the 608
+printable faces at 35.68 pixels across. Each ID takes one position from
+an 8 by 8 subpixel grid. The second image moves by the same 0.4 and
+-0.35 pixels as in the survey comparison. Each pair uses a fixed in-plane
+rotation. All 8,512 synthetic readings matched their ID. The largest
+change in centre error after subtracting the known movement was 0.263
+pixel with no rotation, 0.854 at half a degree and 0.961 at 30 degrees
+(rounded up). Other tested angles were 1, 3, 15 and 45 degrees.
+
+This measures individual readings. A map combines errors from several
+controls and checks. Do not apply the upright results to arbitrary flight
+headings. Check rotation, perspective and blur against independently
+measured targets when bench images become available.
 
 ### Review one set of full stills
 
@@ -2850,13 +2876,18 @@ about 35.7 pixels. Both layouts use their original 0.5 m inset.
 
 | Layout | Readings per visit | Complete frames per visit | Max held-out error | Max neighbouring strip disagreement | Max repeat shift |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Field only | 5,774 of 5,774 | 560 | 15.29 mm | 24.22 mm | 25.71 mm |
-| Extended | 4,592 of 4,592 | 560 | 11.32 mm | 22.15 mm | 21.93 mm |
+| Field only | 5,774 of 5,774 | 560 | 5.56 mm | 8.22 mm | 6.37 mm |
+| Extended | 4,592 of 4,592 | 560 | 4.56 mm | 6.62 mm | 7.24 mm |
 
-Maxima above are rounded up across two visits. Both repeat shifts exceed
-the strip replay's 20 mm check. No physical measurement follows from
-perfect synthetic visibility. The stations come from the preview plan.
-This is an optics comparison, not a full-resolution campaign plan.
+Maxima above are rounded up across two visits. The field-only layout
+compares 3,534 repeated checks and 4,096 adjacent strip pairs per visit.
+The extended layout compares 2,352 repeated checks and 3,816 pairs per
+visit. The previous corner-only estimates gave repeat shifts of 25.71
+and 21.93 mm. Both revised estimates fall below the 20 mm threshold
+in this upright simulation. The [rotation test](#check-sensitivity-to-rotation)
+shows why this cannot establish field accuracy. The stations come from
+the preview plan. These diagnostic transforms use known correspondences
+and do not publish a map.
 One visit alone would decode 6,904,934,400 pixels against a 576,000,000
 pixel registration limit. The full-resolution command supports
 [one bench exposure](payloads.md#check-a-full-resolution-still-on-the-bench).

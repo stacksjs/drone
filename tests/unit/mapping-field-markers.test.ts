@@ -71,6 +71,36 @@ test('all 608 printed patterns survive image rotation and never supply registrat
   }
 }, 30000)
 
+test('interior grid lines locate fractional centres independently of the outer pixel box', () => {
+  // Resample the printed face at 35.68 pixels across at several pixel phases.
+  // The scanner receives neither the print size nor the expected translation.
+  const source = markerSheet([0], 1, 4)
+  for (const cx of [31.7, 32.1, 32.3, 32.4]) {
+    const data = new Uint8Array(64 * 64 * 4).fill(255)
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const u = Math.floor((x + .5 - cx) * 32 / 35.68 + 24)
+      const v = Math.floor((y + .5 - 32.3) * 32 / 35.68 + 24)
+      if (u < 0 || v < 0 || u >= 48 || v >= 48 || source.data[4 * (v * 48 + u)]) continue
+      const offset = 4 * (y * 64 + x)
+      data.fill(0, offset, offset + 3)
+    }
+    const scan = codedSurvey({ width: 64, height: 64, data }, family)
+    expect(scan.registrationAllowed).toBe(false)
+    expect(scan.readings).toHaveLength(1)
+    const point = scan.readings[0]!
+    expect(point.code).toBe(0)
+    expect(Math.hypot(point.x - cx, point.y - 32.3)).toBeLessThan(.08)
+    // A white notch in one row contradicts a vertical edge. Keep both
+    // coordinates from the original quadrilateral, never a mixed estimate.
+    const left = Math.ceil(cx - 35.68 / 2 - .5)
+    const notch = 4 * (32 * 64 + left)
+    data.fill(255, notch, notch + 3)
+    const [changed] = codedSurvey({ width: 64, height: 64, data }, family).readings
+    expect(changed!.x).toBeCloseTo((left + Math.ceil(cx + 35.68 / 2 - .5)) / 2)
+    expect(changed!.y).toBeCloseTo((14 + 50) / 2)
+  }
+})
+
 test('a changed cell, missing half or transparent support cannot silently assign another field ID', () => {
   expect(codedSurvey(render(faces), family).readings).toEqual([])
   for (let start = 0; start < ids.length; start += 32) {
@@ -157,11 +187,11 @@ test('the same extended targets support two synthetic visits only after replanni
   const replay = benchmarkFieldMarkers('extended', true)
   expect(replay).toMatchObject({ evidence: 'synthetic', registrationAllowed: false, positions: 588,
     requested: 4480, insetMm: 2500, photos: 560 })
-  for (const run of replay.runs) {
+  for (const [index, run] of replay.runs.entries()) {
     expect(run).toMatchObject({ visible: 4480, wrong: 0, complete: 560, heldOut: { count: 2240 }, adjacentStripPairs: { count: 3552 } })
-    expect(run.heldOut.maximumMm).toBeCloseTo(69.835, 2)
-    expect(run.adjacentStripPairs.maximumMm).toBeCloseTo(124.378, 2)
+    expect(run.heldOut.maximumMm).toBeCloseTo(index ? 28.860 : 25.277, 2)
+    expect(run.adjacentStripPairs.maximumMm).toBeCloseTo(index ? 36.693 : 37.166, 2)
   }
   expect(replay.repeatedChecks.count).toBe(2240)
-  expect(replay.repeatedChecks.maximumMm).toBeCloseTo(118.319, 2)
+  expect(replay.repeatedChecks.maximumMm).toBeCloseTo(48.311, 2)
 }, 60000)

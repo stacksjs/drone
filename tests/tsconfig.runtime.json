@@ -53,6 +53,8 @@
     "../scripts/benchmark-checker-centres.ts",
     "../scripts/benchmark-coded-survey.ts",
     "../scripts/benchmark-field-markers.ts",
+    "../scripts/benchmark-marker-rotation.ts",
+    "./unit/mapping-field-markers.test.ts",
     "../scripts/qualify-field-markers.ts",
     "../scripts/qualify-full-still.ts",
     "../scripts/qualify-coded-review.ts",

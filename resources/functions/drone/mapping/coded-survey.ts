@@ -78,6 +78,40 @@ function luminance(data: CheckerImage['data'], pixel: number) {
   return (data[i]! + 2 * data[i + 1]! + data[i + 2]!) >> 2
 }
 
+// For an axis-aligned 8-cell face each colour transition brackets a
+// grid line within half a pixel. Infer both pitch and centre from the
+// raster alone. Reject this model if rows disagree or no pitch fits.
+function gridCentre(data: CheckerImage['data'], start: number, stride: number, across: number, length: number, lines: number) {
+  const edges = new Map<number, number>([[0, 0], [8, length]])
+  for (let line = 0; line < lines; line++) {
+    const origin = start + line * across
+    let dark = true
+    for (let i = 0; i < length; i++) {
+      const current = luminance(data, origin + i * stride) < 128
+      if (dark === current) continue
+      const edge = Math.round(i * 8 / length)
+      if (edges.has(edge) && edges.get(edge) !== i) return
+      edges.set(edge, i)
+      dark = current
+    }
+    if (!dark) return
+  }
+  let minPitch = 0, maxPitch = Infinity
+  let low = -Infinity, high = Infinity
+  for (const [a, u] of edges) for (const [b, v] of edges) {
+    if (b <= a) continue
+    minPitch = Math.max(minPitch, (v - u - 1) / (b - a))
+    maxPitch = Math.min(maxPitch, (v - u + 1) / (b - a))
+    if (a > 4 || b < 4) continue
+    // Interpolate every pair spanning the centre. Each pair gives a
+    // half-pixel interval even when the two edge errors are correlated.
+    const middle = u + (4 - a) * (v - u) / (b - a)
+    low = Math.max(low, middle - .5)
+    high = Math.min(high, middle + .5)
+  }
+  if (minPitch < maxPitch && low < high) return (low + high) / 2
+}
+
 function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: number, cells: number, codes: Map<number, number>): Reading | undefined {
   const sides = points.map(([x, y], i) => Math.hypot(x - points[(i + 1) % 4]![0], y - points[(i + 1) % 4]![1]))
   const side = Math.min(...sides)
@@ -214,7 +248,17 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
     }
     if (!valid) continue
     const reading = readMarker(corners(queue, count, width), data, width, cells, codes)
-    if (reading) readings.push(reading)
+    if (!reading) continue
+    if (cells === 8) {
+      const origin = top * width + left
+      const x = gridCentre(data, origin, 1, width, w, h)
+      const y = gridCentre(data, origin, width, 1, h, w)
+      if (x !== undefined && y !== undefined) {
+        reading.x = left + x
+        reading.y = top + y
+      }
+    }
+    readings.push(reading)
   }
   const duplicates = [...new Set(readings.map(r => r.code))].filter(code => readings.filter(r => r.code === code).length > 1)
   return { family, status: 'review' as const, readings, duplicates, registrationAllowed: false as const }
