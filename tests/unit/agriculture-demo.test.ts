@@ -5,6 +5,7 @@ import { partnerReview, prompts } from '../../resources/functions/drone/agricult
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
 import { defaultPrices, demoLedger, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
+import { calculateFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { farmDetailPlot } from '../../scripts/qualify-farm-optics'
@@ -162,7 +163,7 @@ test('the sharing forecast changes one bid and withholds its comparison until co
 
 test('shared forecast prices four full visits and keeps each correction separate from a complete remap', () => {
   expect(() => sharingReport('planned', 0)).toThrow('Unknown mapping detail')
-  for (const { detailMm, stages } of farmForecasts) {
+  for (const { detailMm, stages, remaps } of farmForecasts) {
     const { lanes } = seed.capacity.detail.find(row => row.detailMm === detailMm)!
     for (const [index, stage] of (['planned', 'missed', 'returned'] as const).entries()) {
       const report = sharingReport(stage, detailMm)
@@ -176,6 +177,22 @@ test('shared forecast prices four full visits and keeps each correction separate
       expect(report.results.filter(row => row.name !== fleet.name)).toEqual(sharingReport(stage).results.filter(row => row.name !== fleet.name))
       const limit = report.purchaseLimits.find(row => row.fleet === fleet.name)
       const scene = stages[index]!
+      const remap = remaps[index]!
+      expect(calculateFarmCosts(decodeURIComponent(scene.csv.split(',')[1]!))).toEqual(report)
+      const full = calculateFarmCosts(decodeURIComponent(remap.csv.split(',')[1]!))
+      const extra = retries * (lanes.minutes - 60)
+      expect(full.results.find(row => row.name === fleet.name)).toEqual({
+        ...fleet, crewMinutes: minutes + extra, operatingCents: operating + extra * 40,
+        firstSeasonCents: fleet.firstSeasonCents + extra * 40, seasonalCents: fleet.seasonalCents + extra * 40,
+        laborCents: (minutes + extra) * 40,
+        centsPerAcceptedUnit: Math.round((purchase / 4 + operating + extra * 40) / (fleet.accepted / 10000)),
+      })
+      expect(full.results.filter(row => row.name !== fleet.name)).toEqual(report.results.filter(row => row.name !== fleet.name))
+      expect(full.purchaseLimits.some(row => row.fleet === fleet.name)).toBe(stage !== 'missed')
+      expect(remap.filename).toBe('four-farms-' + detailMm + 'mm-remap-' + stage + '.csv')
+      expect(scene.filename).toBe('four-farms-' + detailMm + 'mm-correction-' + stage + '.csv')
+      if (stage === 'missed') expect(remap.metric + remap.detail + remap.action).not.toContain('$')
+      else expect(remap.metric).toContain(((fleet.seasonalCents + extra * 40) / 100).toFixed(2))
       if (stage === 'missed') {
         expect(limit).toBeUndefined()
         expect(scene.metric + scene.detail + scene.action).not.toContain('$')

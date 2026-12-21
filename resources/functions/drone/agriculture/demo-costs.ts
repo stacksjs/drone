@@ -52,18 +52,22 @@ export function priceSeasons(equipment: string, common: string, contractor: stri
 }
 
 // Only the shared X500 at list price changes. The other bids stay fixed.
-export function sharingReport(stage: 'planned' | 'missed' | 'returned', detailMm?: number) {
+type Stage = 'planned' | 'missed' | 'returned'
+
+export function sharingLedger(stage: Stage, detailMm?: number, remap = false) {
+  if (remap && detailMm === undefined) throw new Error('A complete remap requires a mapping detail')
   const lines = seed.sharedLedger.trimEnd().split(/\r?\n/)
   const index = lines.findIndex(line => line.startsWith('shared-x500-repeat,'))
   const trip = lines[index]?.split(',')
-  if (!trip || trip[1] !== 'shared-x500' || trip[2] !== 'farm-4' || trip[3] !== 'accepted')
+  if (!trip || trip[1] !== 'shared-x500' || trip[2] !== 'farm-4' || trip[3] !== 'accepted' || trip[4] !== '60')
     throw new Error('Expected a successful fourth-farm repeat')
-  // Reprice four full attempts, including the rejected map. Keep every
-  // one-hour correction, travel charge and service quote as entered.
+  // Reprice four full attempts, including the rejected map. Keep travel
+  // and supplies fixed when replacing a one-hour correction with a full survey.
   if (detailMm !== undefined) {
     const detail = seed.capacity.detail.find(row => row.detailMm === detailMm)
     if (!detail) throw new RangeError('Unknown mapping detail')
     const { minutes, packs, extraCents } = detail.lanes
+    if (remap) trip[4] = String(Math.max(minutes, 120))
     const equipment = lines.findIndex(line => line.startsWith('shared-x500,'))
     const bid = lines[equipment]?.split(',')
     if (!bid || bid[1] !== '1' || packs < 2) throw new Error('Expected one shared aircraft with two packs')
@@ -78,7 +82,11 @@ export function sharingReport(stage: 'planned' | 'missed' | 'returned', detailMm
       lines[row] = visit.join(',')
     }
   }
-  if (stage !== 'planned') lines[index] = [...trip.slice(0, 3), 'rejected', ...trip.slice(4)].join(',')
+  lines[index] = [...trip.slice(0, 3), stage === 'planned' ? 'accepted' : 'rejected', ...trip.slice(4)].join(',')
   if (stage === 'returned') lines.push(['last', ...trip.slice(1)].join(','))
-  return calculateFarmCosts(lines.join('\n') + '\n')
+  return lines.join('\n') + '\n'
+}
+
+export function sharingReport(stage: Stage, detailMm?: number) {
+  return calculateFarmCosts(sharingLedger(stage, detailMm))
 }

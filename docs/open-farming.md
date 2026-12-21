@@ -720,20 +720,24 @@ confirmed that one hour is enough to correct a map.
 | Four full attempts and one correction | $1,099.20 | $4,291.59 | $1,897.30 |
 | Four full attempts and two corrections | $1,141.20 | $4,333.59 | $1,939.30 |
 | Five full attempts | $1,282.00 | $4,474.39 | $2,080.10 |
+| Six full attempts | $1,506.80 | $4,699.19 | $2,304.90 |
 
 Each full attempt needs at least 517 billed minutes in this model. The
 five-full-attempt comparison in the camera panel changes only the time
 spent on the repeat. Replacing a 60-minute correction with 517 minutes
-adds $182.80 at $24 per hour. All three examples count 31 additional
+adds $182.80 at $24 per hour. All four examples count 31 additional
 packs at $60 once, on top of the two included in the $1,332.39 build.
 The operating costs alone exceed the assumed $832 annual service cost.
 
-To check the first row with Buddy, copy `examples/farming-shared-costs.csv`
-privately. Change `eachCents` for `shared-x500` to `319239`, and
-`crewMinutes` for attempts `shared-x500-1` through `shared-x500-4`
-to `517`. Keep the correction at 60 minutes. Run
-`./buddy farming:costs <path-to-copy>` and inspect that option's costs
-and purchase limit. A null limit means equipment discounts alone cannot
+Choose **Full remap** to apply the full mapping time to every return,
+including **Extra visit**. The $15 travel and $3 supplies per return are
+unchanged. The chart retains the original bids. Pause playback and use
+**Save forecast CSV with adjusted X500 costs** to keep the selected
+resolution, retry assumption and outcome in the filename. The CSV contains
+the adjusted list-price X500 and the other bids at their original prices.
+Run `./buddy farming:costs <downloaded.csv>` and inspect the shared X500
+costs and purchase limit. A rejected repeat retains expenses and exits 2
+with no comparison for that incomplete option. A null limit means equipment discounts alone cannot
 make the offer match service. These calculations cannot establish
 coverage, a usable route or an acceptable visit window.
 

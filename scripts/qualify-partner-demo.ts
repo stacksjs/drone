@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
-import { chapters } from '../resources/functions/drone/agriculture/demo'
+import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
+import { chapters, farmForecasts } from '../resources/functions/drone/agriculture/demo'
 
 const site = new URL(process.argv[2]!)
 assert((site.protocol === 'file:' && site.pathname.endsWith('.html')) || (['localhost', '127.0.0.1'].includes(site.hostname) && site.pathname === '/demo'))
@@ -87,6 +88,41 @@ async function checkSharing() {
   await see('#metric', '50 mm · At least $1897.30 per season for the shared X500')
   assert((await label('#farm-check')).includes('$1099.20 versus $832.00'))
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("$4291.59")'))
+  await press('#full-repeat')
+  await see('#metric', '50 mm · At least $2080.10 per season for the shared X500')
+  const scratch = mkdtempSync(join(tmpdir(), 'partner-bid-'))
+  try {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
+    for (const [button, stage, minutes, accepted, cents] of [
+      ['planned', 'planned', 2585, 400000, 208010],
+      ['missed', 'missed', 2585, 300000, 208010],
+      ['return', 'returned', 3102, 400000, 230490],
+    ] as const) {
+      await press('#' + button + '-costs')
+      await see('#metric', stage === 'missed' ? 'Only 30 of 40 ha accepted'
+        : '50 mm · At least $' + (cents / 100).toFixed(2) + ' per season for the shared X500')
+      await press('#save-bid')
+      const path = join(scratch, 'four-farms-50mm-remap-' + stage + '.csv')
+      const expected = farmForecasts.find(row => row.detailMm === 50)!.remaps.find(row => row.filename.endsWith('-' + stage + '.csv'))!
+      const csv = decodeURIComponent(expected.csv.split(',')[1]!)
+      await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, 5000, { label: 'saved ' + stage + ' forecast' })
+      const downloaded = await Bun.file(path).text()
+      assert.equal(downloaded, csv)
+      const report = calculateFarmCosts(downloaded)
+      const fleet = report.results.find(row => row.name === 'shared-x500')!
+      assert.equal(fleet.crewMinutes, minutes)
+      assert.equal(fleet.accepted, accepted)
+      assert.equal(fleet.seasonalCents, cents)
+      assert.equal(report.purchaseLimits.some(row => row.fleet === fleet.name), stage !== 'missed')
+    }
+  }
+  finally {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    rmSync(scratch, { recursive: true, force: true })
+  }
+  await press('#planned-costs')
+  await press('#short-repeat')
+  await see('#metric', '50 mm · At least $1897.30 per season for the shared X500')
   await press('#detail-10')
   await see('#metric', '10 mm · At least $7133.10 per season for the shared X500')
   assert((await label('#farm-check')).includes('Disk capture is too slow'))

@@ -74,8 +74,13 @@ const common = state(defaultPrices[1]!)
 const contractor = state(defaultPrices[2]!)
 const quotes = derived(() => compareQuotes(equipment(), common(), contractor()))
 const sharing = state(false)
+const remap = state(false)
 const forecast = derived(() => sharing() ? Math.min(2, Math.floor(player().tick * 3 / duration)) : -1)
-const comparison = derived(() => farmForecasts.find(row => row.detailMm === detailMm())?.stages[forecast()] ?? quotes()?.find(s => s.hectares === workload()))
+const sharedBid = derived(() => {
+  const row = farmForecasts.find(item => item.detailMm === detailMm())!
+  return (remap() ? row.remaps : row.stages)[forecast()]
+})
+const comparison = derived(() => sharedBid() ?? quotes()?.find(s => s.hectares === workload()))
 function selectForecast(index: number) {
   sharing.set(index >= 0)
   player.set({ ...startDemo(chapters.length - 1, false), tick: Math.max(0, index) * duration / 3 })
@@ -104,6 +109,7 @@ function restartTour() {
   detailMm.set(25)
   spreading.set(false)
   sharing.set(false)
+  remap.set(false)
   resetPrices()
   workload.set(10)
   player.set(startDemo(0, true, true))
@@ -316,12 +322,18 @@ useInterval(() => {
           <button type="button" id="shared-costs" :aria-pressed="forecast() >= 0" @click="selectForecast(0)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Four farms</button>
         </div>
         <div :if="costScene() && forecast() >= 0" class="flex flex-col gap-2">
+          <span class="font-medium text-sm">How long does each return to farm four take?</span>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Shared X500 repeat survey">
+            <button type="button" id="short-repeat" :aria-pressed="!remap()" @click="remap.set(false)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">One-hour correction</button>
+            <button type="button" id="full-repeat" :aria-pressed="remap()" @click="remap.set(true)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Full remap</button>
+          </div>
           <span class="font-medium text-sm">What happens at the fourth farm?</span>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Fourth farm outcome">
             <button type="button" id="planned-costs" :aria-pressed="forecast() === 0" @click="selectForecast(0)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map accepted</button>
             <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map rejected</button>
             <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Extra visit</button>
           </div>
+          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="text-sm font-semibold text-emerald-900 underline">Save forecast CSV with adjusted X500 costs</a>
         </div>
         <div :if="costScene() && forecast() < 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">Mapped hectares per season</span>
