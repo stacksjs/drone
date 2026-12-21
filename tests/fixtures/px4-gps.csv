@@ -1,0 +1,4 @@
+timestamp,timestamp_sample,device_id,fix_type,vel_ned_valid
+100000,95000,12345678,3,1
+200001,190000,12345678,4,1
+300000,295000,12345678,6,1

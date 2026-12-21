@@ -6,17 +6,26 @@ import { readMissionFile } from '../../resources/functions/drone/missions/files'
 export default defineCommand({
   name: 'telemetry:inspect-position <file> <maxLagUs>',
   description: 'Inspect sample and publication times in one offline PX4 vehicle_local_position CSV',
-  async handle(_options, file, maxLagUs) {
+  options: {
+    '--gps <path>': 'Optional vehicle_gps_position CSV from the same controller log',
+    '--gps-limit-us <value>': 'Maximum difference from the preceding GPS sample to each local update',
+  },
+  async handle(options, file, maxLagUs) {
     try {
       if (!/^(0|[1-9]\d{0,15})$/.test(maxLagUs)) throw new TypeError('Invalid lag limit')
       const csv = await readMissionFile(file, { maxBytes: positionCsvLimit, preserveBom: true })
-      const report = inspectPx4Position(csv, Number(maxLagUs))
+      const { gps, gpsLimitUs } = options
+      if ((gps === undefined) !== (gpsLimitUs === undefined)
+        || (gpsLimitUs !== undefined && !/^(0|[1-9]\d{0,15})$/.test(gpsLimitUs))) throw new TypeError()
+      const report = inspectPx4Position(csv, Number(maxLagUs), gps === undefined ? undefined : {
+        csv: await readMissionFile(gps, { maxBytes: positionCsvLimit, preserveBom: true }), limitUs: Number(gpsLimitUs),
+      })
       await printAsync(JSON.stringify(report))
-      if (report.concerns.length) process.exitCode = 2
+      if (report.concerns.length || report.gps?.needsReview) process.exitCode = 2
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot inspect PX4 vehicle_local_position CSV or lag limit')
+      await printErrorAsync('Cannot inspect PX4 position or GPS timing. Check the CSV files and limits.')
     }
   },
 })

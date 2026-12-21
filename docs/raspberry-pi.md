@@ -814,6 +814,63 @@ gave 313 rows over 31.104 seconds with zero observed lag. The first 98
 reported invalid horizontal position and dead reckoning. All four reset
 counters changed at row 99. The example exits 2 even with zero lag.
 
+### Was there a distinct GPS sample time at each local update?
+
+Export both topics from the same private ULog and boot. Check the selected
+instances and the interval yourself. The CSV files cannot prove that they
+belong together. Keep the coordinates private. Supply both optional flags
+or omit both to keep the original report.
+
+```sh
+ulog2csv -m vehicle_local_position,vehicle_gps_position -o /private/output /private/bench.ulg
+./buddy telemetry:inspect-position /private/output/bench_vehicle_local_position_0.csv 2500 \
+  --gps /private/output/bench_vehicle_gps_position_0.csv --gps-limit-us 200000
+```
+
+Choose both limits in whole microseconds before reviewing the log.
+The values above illustrate the command. They have no flight qualification.
+For a synthetic boundary check, use the two fixtures below. Lowering
+105000 to 104999 changes the exit from 0 to 2.
+
+```sh
+./buddy telemetry:inspect-position tests/fixtures/px4-position.csv 2500 \
+  --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000
+```
+
+For each local `timestamp_sample`, take the last logged GPS `timestamp`
+at or before that update. A later stamp never fills a gap, even if it
+precedes local publication. The same GPS row can span multiple updates.
+
+- `gps.updates.noPrior` counts updates before the first GPS stamp.
+  `noSample` counts updates whose selected GPS sample time is zero or
+  identical to its stamp. Neither case contributes a zero delay.
+- `compared` counts updates with a distinct sample time. Subtract that
+  time from the local update time. `overLimit` counts differences strictly
+  above the GPS limit. `largest` gives the first peak with both data row
+  numbers, starting at one, or null when no comparison was possible.
+- Exit 2 also covers any of those missing or excessive timings and any
+  flagged GPS row, including rows outside the local interval. The GPS
+  checks flag absent or equal sample times, zero or changing device IDs,
+  fix types outside 3 through 6 and invalid NED velocity. The counts
+  overlap. Timing comparisons alone say nothing about fix quality.
+- Exit 1 covers malformed CSVs or options. Apply the same file limits as
+  above. Require the [five GPS columns](../tests/fixtures/px4-gps.csv).
+  GPS stamps must increase strictly. Positive sample times must also
+  increase strictly and cannot exceed their corresponding stamps.
+
+PX4's [GPS module](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/sensors/vehicle_gps_position/VehicleGPSPosition.cpp#L166-L213)
+can subtract a configured receiver delay or use a pulse-per-second
+correction. [EKF2](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/ekf2/EKF2.cpp#L2647-L2653)
+falls back to the GPS stamp when the sample time is absent or identical.
+Even a distinct time can be an estimate. These comparisons cannot
+identify a fused observation, measure transport delay, verify a common
+boot or bound the age of a physical fix at the Pi.
+
+In the public events log above, all 583 GPS rows had zero sample times.
+Ten local updates preceded the first GPS stamp. The remaining 303 had no
+distinct sample time. None supported this comparison despite the zero
+local publication lag.
+
 ### Which readings were missing?
 
 In the serial summary, `missingMs.startup` counts time before the first

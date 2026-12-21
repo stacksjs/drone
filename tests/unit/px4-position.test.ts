@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { inspectPx4Position } from '../../resources/functions/drone/drivers/px4-position'
@@ -52,3 +53,59 @@ test('reject future, missing, regressed, duplicate or rounded timing and malform
   ]) expect(() => inspectPx4Position(input, 2500)).toThrow()
   for (const limit of [-1, 0.1, NaN, Infinity]) expect(() => inspectPx4Position(csv, limit)).toThrow()
 })
+
+const gps = readFileSync('tests/fixtures/px4-gps.csv', 'utf8')
+const timing = (text: string, limitUs = 105000) => inspectPx4Position(csv, 2500, { csv: text, limitUs })
+
+test('GPS lookup uses the local update, includes ties and excludes reports arriving before publication but after the update', () => {
+  const report = timing(gps)
+  expect(report.gps).toMatchObject({
+    sha256: createHash('sha256').update(gps).digest('hex'), rows: 3, flaggedRows: 0,
+    maxGapUs: 100001, needsReview: false, sameBootVerified: false, observationAgeVerified: false, fusionVerified: false,
+    updates: { compared: 3, noPrior: 0, noSample: 0, overLimit: 0, largest: { positionRow: 2, gpsRow: 1, differenceUs: 105000 } },
+  })
+  expect(report.positionHealthy).toBe(false)
+  expect(report.sourceAgeUpperBoundMs).toBeNull()
+  expect(report.physicalCommands).toBe(false)
+  expect(JSON.stringify(report)).not.toContain('12345678')
+  expect(timing(gps, 104999).gps).toMatchObject({ needsReview: true, updates: { overLimit: 1 } })
+  expect(timing(gps.replace('200001', '200000')).gps?.updates.largest?.differenceUs).toBe(10000)
+})
+
+test('a missing or equal GPS sample cannot inherit a previous time or imply zero lag', () => {
+  const input = gps.replace('100000,95000', '100001,0').replace('300000,295000', '300000,300000')
+  expect(timing(input).gps).toMatchObject({
+    missingSample: 1, equalSample: 1, flaggedRows: 2, needsReview: true,
+    updates: { compared: 0, noPrior: 1, noSample: 2, overLimit: 0, largest: null },
+  })
+  expect(timing(gps.replace('200001,190000', '200000,0')).gps?.updates.noSample).toBe(1)
+})
+
+test('all receiver records are checked even after the last update and problems count once per row', () => {
+  expect(timing(gps + '310000,309000,0,8,0\n').gps).toMatchObject({
+    flaggedRows: 1, needsReview: true, deviceChanges: 1, missingDevice: 1, unsupportedFix: 1, invalidVelocity: 1,
+  })
+  for (const row of ['300000,299999,1,3,1', '310000,310001,1,3,1', '310000,295000,1,3,1',
+    '310000,0,1,3,1\n320000,290000,1,3,1', '310000,300000,4294967296,3,1', '310000,300000,1,3,2'])
+    expect(() => timing(gps + row)).toThrow()
+  for (const limit of [-1, NaN, 0.1, 2 ** 53]) expect(() => timing(gps, limit)).toThrow()
+  expect(() => timing(csv)).toThrow()
+})
+
+test('position CLI needs the GPS file and limit together and preserves a timing concern on exit 2', () => {
+  function inspect(...options: string[]) {
+    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-position',
+      'tests/fixtures/px4-position.csv', '2500', ...options], { encoding: 'utf8', timeout: 30000 })
+  }
+  const file = ['--gps', 'tests/fixtures/px4-gps.csv']
+  for (const args of [file, ['--gps-limit-us', '105000'], [...file, '--gps-limit-us', '0.5']]) {
+    const rejected = inspect(...args)
+    expect(rejected.status).toBe(1)
+    expect(rejected.stdout).toBe('')
+  }
+  for (const limit of [105000, 104999]) {
+    const result = inspect(...file, '--gps-limit-us', String(limit))
+    expect(result.status).toBe(limit === 105000 ? 0 : 2)
+    expect(JSON.parse(result.stdout)).toEqual(timing(gps, limit))
+  }
+}, 160000)
