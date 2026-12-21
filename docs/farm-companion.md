@@ -343,6 +343,24 @@ The 487 minutes include flying and battery changes, rounded up to a
 whole minute. Ask where the crew would launch and whether the detail
 would support the intended farm decision.
 
+To price the [shared survey markers](mapping.md#compare-shared-survey-markers),
+open **What does marking 560 photos cost?** and choose **Load seven-site
+example**. This replaces the layout inputs. To enter them manually,
+try three minutes per move, 545 field minutes, 32 packs and 720 seconds
+per pack. Allow seven centres. Set travel, setup and processing to 40,
+15 and 45 minutes. Keep
+marker work out of those three entries. Set seconds per ground position
+to zero only to exclude that work. Subtract any time it consumes on site
+from the available field window. Paid crew time can span multiple days.
+
+The marker CSV covers the seven-site case and the same service bid.
+It counts every photo observation and each distinct position once per
+visit, rounds their combined seconds up to a minute and charges all five
+attempts, including the rejected map. The extended case requires separate
+access beyond the field. Removing access removes that case from the next
+download. Other layouts lack comparable marking counts. Keep their base
+forecasts separate.
+
 Only the list-price X500 changes. The other bids assume complete coverage.
 **Try prices** returns to the previous editable comparison. **Restart tour**
 restores the original 10 ha scene and default prices.

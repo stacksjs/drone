@@ -10,6 +10,8 @@ import { compareScouting, scoutingWorksheet } from '../resources/functions/drone
 import { parseSurvey } from '../resources/functions/drone/agriculture/scouting-input'
 import { processApplication } from '../resources/functions/drone/application/coverage'
 import { simulateAerialApplication } from '../resources/functions/drone/application/runtime'
+import { stripStations } from './qualify-strip-map'
+import { sharedControlPlan } from '../resources/functions/drone/mapping/shared-control'
 import { siteLedger } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { compareFarmCosts } from '../resources/functions/drone/agriculture/costs'
 import { planFarmingObservation } from '../resources/functions/drone/agriculture/farming-plan'
@@ -461,6 +463,11 @@ export async function seedFarmDemo() {
         flights: best.flights, onSiteSeconds: best.visit.onSiteSeconds, totalSeconds: best.visit.totalSeconds },
       cases,
     },
+    markerPlans: (['inside', 'extended'] as const).map((layout) => {
+      const s = sharedControlPlan(stripStations(), layout).summary
+      return { layout, observations: s.observations, positions: s.controls + s.checks,
+        outside: s.outsideControls + s.outsideChecks, lostM2: Math.ceil(s.worstMissingM2) }
+    }),
     capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json'), sharedLedger),
     sharedLedger,
   }

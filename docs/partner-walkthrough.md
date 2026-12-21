@@ -177,6 +177,16 @@ Raise the limit to 725 and then 737. Ask which flights now fit and
 what evidence would justify using that limit on a loaded aircraft.
 Return to 720 seconds. Can the crew reach seven different strip centres?
 Try **Assume access to all seven centres** and inspect the new cost.
+Use 40 minutes of travel, 15 for setup and 45 for processing without
+marking. Open **What does marking 560 photos cost?** Ask what happens
+when one marker appears in several photos. Try access beyond the field.
+Who would arrange permission? Enter 60 seconds per ground position.
+Save the marker forecast and ask what work is still missing.
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 Open **What if one flight loses its photos?** Try flights 2 and 3.
 The affected lengths match. Ask which side of the field needs a check
 in each case. Why might even a complete set fail to align? Return the
@@ -275,6 +285,13 @@ Follow-up _________________________________________________________
   alternative requires 713 seconds, 28 packs and 432 field minutes with
   three-minute moves. It adds 80 photos compared with six sites. These are planning times.
   Actual loaded endurance with reserve remains unknown.
+- The seven-site plan starts at $2,035.10 per season. At five seconds
+  per image observation, field-only marking adds $964 and extended
+  marking adds $766. Extended needs access to 136 positions beyond
+  the rectangle. With 60 seconds per position each visit, the totals
+  reach $4,215.10 and $3,977.10. The $832 service example stays fixed.
+  All times are illustrative. The extra labour sits outside the net
+  survey window. No layout has qualified for flight.
 - On the 0.1 ha plot, buying starts $8.06 below the fictional $2,150
   service total. A repeat adds $44.76 in crew time and $12 in travel.
   Service now costs $48.70 less. The two batteries can be recharged

@@ -1,5 +1,5 @@
 import surveyModel from '../../examples/survey-74wh.json'
-import { modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
+import { markerCosts, modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
 import { Buffer } from 'node:buffer'
 import { decode } from 'ts-images'
@@ -566,4 +566,30 @@ test('seven launch points have independent access, time, inventory and per-fligh
   expect(offer.prices[0]).toMatchObject({ sites: 7, packs: 28, crewMinutes: 2660, seasonalCents: 203510 })
   expect(calculateFarmCosts(offer.ledger).results.map(row => row.name)).toEqual(['sites-7', 'service'])
   expect(price('545', '32', '777')!.prices.map(row => row.sites)).toEqual([16, 30, 6, 7])
+})
+
+test('forecast marker work on all five attempts only when the seven-site plan and ground access permit it', () => {
+  const price = (packs: string) => priceSiteVisits(seed.sharedLedger, [seed.capacity.seven, seed.capacity.sharedHome],
+    3, '40', '15', '45', '540', packs, '777')
+  const offer = price('28')!
+  const estimate = (seconds: string, placement: string, outside = false) =>
+    markerCosts(seed.sharedLedger, offer, seed.markerPlans, seconds, placement, outside)
+  expect(markerCosts(seed.sharedLedger, price('24'), seed.markerPlans, '5', '0', true)).toBeNull()
+  expect(markerCosts(seed.sharedLedger, null, seed.markerPlans, '5', '0', true)).toBeNull()
+  for (const v of ['', '0', '05', '1.5', '-2', '301', 'Infinity']) expect(estimate(v, '0')).toBeNull()
+  for (const v of ['', '00', '1e2', '3001', '-1']) expect(estimate('5', v)).toBeNull()
+  const inside = estimate('5', '0')!
+  expect(inside.prices).toHaveLength(1)
+  expect(inside.prices[0]).toMatchObject({ observations: 5774, positions: 608, outside: 0, extra: 482, total: 1014, dollars: '2999.10' })
+  expect(inside.ledger).not.toContain('extended')
+  const both = estimate('5', '0', true)!
+  expect(both.prices[1]).toMatchObject({ observations: 4592, positions: 588, outside: 136, extra: 383, total: 915, dollars: '2801.10' })
+  const rows = calculateFarmCosts(decodeURIComponent(both.csv.split(',')[1]!)).results
+  expect(rows.map(r => [r.name, r.crewMinutes, r.seasonalCents])).toEqual([
+    ['seven-inside', 5070, 299910], ['seven-extended', 4575, 280110], ['service', 80, 83200],
+  ])
+  expect(estimate('5', '60')!.prices[0]).toMatchObject({ extra: 1090, total: 1622, dollars: '4215.10' })
+  expect(estimate('300', '3000')!.prices[0]!.extra).toBe(59270)
+  expect(estimate('1', '1')!.prices[0]!.extra).toBe(107)
+  expect(offer.prices.find(p => p.sites === 7)!.seasonalCents).toBe(203510)
 })

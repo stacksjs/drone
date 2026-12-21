@@ -2,7 +2,7 @@
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, firstStripStep, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, shortWalk, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
-import { modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
+import { markerCosts, modeledPackSeconds, priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
@@ -116,6 +116,15 @@ const setupTime = state('0')
 const processingTime = state('0')
 const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
   moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks(), packSeconds()))
+const markSeconds = state('5')
+const placeSeconds = state('0')
+const outsideMarkers = state(false)
+const sevenReady = derived(() => trip()?.plans.some(p => p.sites === 7) ?? false)
+const markerBid = derived(() => markerCosts(seed.sharedLedger, trip(), seed.markerPlans, markSeconds(), placeSeconds(), outsideMarkers()))
+function toggleSeven() {
+  outsideMarkers.set(false)
+  sevenAccess.set(!sevenAccess())
+}
 const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0 || gap.extraSeconds > 0))
 const onePack = state(false)
 const delayedDrive = state(false)
@@ -139,6 +148,22 @@ function changeVisit(pack: boolean) {
   if (pack) onePack.set(!onePack())
   else delayedDrive.set(!delayedDrive())
 }
+function loadMarkerExample() {
+  pausePlot()
+  sharedAccess.set(false)
+  sevenAccess.set(true)
+  missingFlight.set(0)
+  moveMinutes.set(3)
+  fieldWindow.set('545')
+  chargedPacks.set('32')
+  packSeconds.set('720')
+  driveTime.set('40')
+  setupTime.set('15')
+  processingTime.set('45')
+  markSeconds.set('5')
+  placeSeconds.set('0')
+  outsideMarkers.set(false)
+}
 function resetTrip() {
   plotRetry.set(false)
   plotQuote.set('2150.00')
@@ -154,6 +179,9 @@ function resetTrip() {
   driveTime.set('0')
   setupTime.set('0')
   processingTime.set('0')
+  markSeconds.set('5')
+  placeSeconds.set('0')
+  outsideMarkers.set(false)
 }
 const pestMode = state('patches')
 const spreading = derived(() => pestMode() === 'spread')
@@ -467,7 +495,7 @@ useInterval(() => {
               <button id="shared-access" type="button" :aria-pressed="sharedAccess()" @click="sharedAccess.set(!sharedAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sharedAccess() ? 'Remove shared sites' : 'Assume access to all six centres' }}</button>
               <p class="font-semibold text-lime-200">What if a pack lasts only 12 minutes?</p>
               <p>Try seven narrower strips with different centres. We replanned at {{ seed.capacity.seven.hoverW }} W with the same reserve. The longest flight takes {{ seed.capacity.seven.longestSeconds }} of {{ seed.capacity.seven.usableSeconds }} usable seconds. Joining {{ seed.capacity.seven.photos }} photos remains unverified.</p>
-              <button id="seven-access" type="button" :aria-pressed="sevenAccess()" @click="sevenAccess.set(!sevenAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sevenAccess() ? 'Remove seven centres' : 'Assume access to all seven centres' }}</button>
+              <button id="seven-access" type="button" :aria-pressed="sevenAccess()" @click="toggleSeven()" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sevenAccess() ? 'Remove seven centres' : 'Assume access to all seven centres' }}</button>
               <details>
                 <summary id="join-review" class="py-2 underline cursor-pointer">What if one flight loses its photos?</summary>
                 <p>Seven centres · North is up. With all photos, each side has at least {{ seed.capacity.joins.minViews }} planned views along {{ seed.capacity.joins.lengthM }} m of joins. Orange marks sections with fewer than two views from either side.</p>
@@ -505,7 +533,33 @@ useInterval(() => {
                 <p id="trip-service">{{ trip()?.service ?? '' }}</p>
                 <a :for="offer in trip() ? [trip()] : []" id="save-sites" :href="offer.csv" :download="offer.filename" class="inline-block py-2 underline">Save layout and service forecasts as CSV</a>
               </div>
-              <p>All layouts fail simulator checks. Charging labour and access delays are excluded.</p>
+              <p>All layouts fail simulator checks. Marker work, charging labour and access delays are excluded.</p>
+              <details class="mt-3 p-3 bg-emerald-950 rounded-lg">
+                <summary id="marker-review" class="py-2 font-semibold text-lime-200 cursor-pointer">What does marking 560 photos cost?</summary>
+                <button id="marker-example" type="button" @click="loadMarkerExample()" class="mb-2 px-3 py-3 font-semibold text-emerald-950 bg-lime-300 rounded-lg">Load seven-site example</button>
+                <p>Loading replaces the layout inputs above. It assumes seven accessible centres and keeps all markers inside the field.</p>
+                <p>Seven sites only. The forecast above excludes marker work. Count it here once, outside processing and setup. Reduce the field window if preparation uses survey time.</p>
+                <label class="flex gap-2 items-center justify-between my-3">Seconds to mark one point in one photo<input id="mark-seconds" x-model="markSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+                <label class="flex gap-2 items-center justify-between my-3">Seconds per ground position each visit<input id="place-seconds" x-model="placeSeconds" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
+                <p>Zero leaves out placing and surveying the markers. Try 60 seconds to see the effect. These are illustrative times.</p>
+                <button id="outside-markers" type="button" :aria-pressed="outsideMarkers()" @click="outsideMarkers.set(!outsideMarkers())" class="my-3 px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ outsideMarkers() ? 'Remove outside access' : 'Assume access beyond the field' }}</button>
+                <div aria-live="polite">
+                  <p :if="!sevenReady()" id="marker-blocked">Load the example or allow seven centres and meet the time, pack and crew limits.</p>
+                  <p :if="sevenReady() && !markerBid()" id="marker-invalid">Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.</p>
+                  <div :for="plan in markerBid()?.prices ?? []" :id="'markers-' + plan.layout" class="mb-3 p-3 border border-emerald-700 rounded-lg">
+                    <h5 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h5>
+                    <p>{{ plan.positions }} positions, {{ plan.outside }} outside the field. {{ plan.observations }} image observations.</p>
+                    <p>{{ plan.extra }} extra paid minutes per visit, rounded up. {{ plan.total }} total crew minutes per visit.</p>
+                    <p>Marker work adds ${{ plan.added }} across five attempts.</p>
+                    <p>Largest modeled gap after losing one control · {{ plan.lostM2 }} m², rounded up.</p>
+                  </div>
+                  <div :for="bid in markerBid() ? [markerBid()] : []">
+                    <p>Example service · ${{ bid.service }} per season. Compare on the same deliverables before buying.</p>
+                    <a id="save-markers" :href="bid.csv" :download="bid.filename" class="inline-block py-2 underline">Save marker and service forecasts as CSV</a>
+                  </div>
+                </div>
+                <p>The gap model assumes ideal flat ground. Losing an independent check can still leave cells unverified.</p>
+              </details>
             </div>
           </details>
           <p class="mt-3 font-semibold">Smaller plots with no recharging</p>

@@ -98,3 +98,32 @@ export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }
+
+type MarkerPlan = { layout: string, observations: number, positions: number, outside: number, lostM2: number }
+
+// Only the 560-photo, seven-site survey has measured synthetic mark counts.
+// Keep these bids separate from layouts where the same work is unknown.
+export function markerCosts(shared: string, visit: ReturnType<typeof priceSiteVisits>, markers: readonly MarkerPlan[],
+  perObservation: string, perPosition: string, outside: boolean) {
+  const plan = visit?.prices.find(p => p.sites === 7)
+  if (!visit || !plan || !/^[1-9][0-9]{0,2}$/.test(perObservation) || Number(perObservation) > 300
+    || !/^(0|[1-9][0-9]{0,3})$/.test(perPosition) || Number(perPosition) > 3000) return null
+  const options = markers.filter(m => !m.outside || outside).map((m) => {
+    const seconds = m.observations * Number(perObservation) + m.positions * Number(perPosition)
+    const extra = Math.ceil(seconds / 60)
+    return { ...m, name: 'seven-' + m.layout, extra, minutes: plan.minutes + extra, packs: plan.packs }
+  })
+  const ledger = siteLedger(shared, options)
+  const report = calculateFarmCosts(ledger)
+  const service = report.results.find(row => row.name === 'service')
+  if (!service || report.status !== 'complete') throw new Error('Expected complete marker comparison')
+  const prices = options.map((m) => {
+    const row = report.results.find(r => r.name === m.name)
+    if (!row || row.attempts !== 5 || row.crewMinutes !== 5 * m.minutes) throw new Error('Expected five marked attempts')
+    return { ...m, total: m.minutes, label: m.outside ? 'Extended' : 'Field only',
+      dollars: (row.seasonalCents / 100).toFixed(2), added: ((row.seasonalCents - plan.seasonalCents) / 100).toFixed(2) }
+  })
+  return { ledger, prices, service: (service.seasonalCents / 100).toFixed(2),
+    filename: 'markers-' + perObservation + 's-' + perPosition + 's-' + (outside ? 'extended-' : '') + visit.filename,
+    csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger) }
+}

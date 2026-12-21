@@ -2063,6 +2063,22 @@
       }
     ]
   },
+  "markerPlans": [
+    {
+      "layout": "inside",
+      "observations": 5774,
+      "positions": 608,
+      "outside": 0,
+      "lostM2": 350
+    },
+    {
+      "layout": "extended",
+      "observations": 4592,
+      "positions": 588,
+      "outside": 136,
+      "lostM2": 0
+    }
+  ],
   "capacity": {
     "imageLimit": 6,
     "laneLimit": 18,
