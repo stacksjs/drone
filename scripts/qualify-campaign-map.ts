@@ -12,6 +12,8 @@ const { cdp, close } = await launch({ shared: false, viewport: { width: 800, hei
 const root = await mkdtemp(join(tmpdir(), 'campaign-browser-'))
 try {
   const short = { ...fixture, holes: [[[-.1, -.1], [.1, -.1], [.1, .1], [-.1, .1]]] }
+  const rim = { ...fixture, holes: [[[-.1125, -.1125], [.1125, -.1125], [.1125, .1125], [-.1125, .1125]]] }
+  await collectSurveyCampaign(rim, 100, undefined, join(root, 'rim'))
   await collectSurveyCampaign(fixture, 100, undefined, join(root, 'complete'))
   await collectSurveyCampaign(short, 12, undefined, join(root, 'interrupted'))
   await collectSurveyCampaign(strip, 120, undefined, join(root, 'strip'))
@@ -19,11 +21,11 @@ try {
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
   for (const mobile of [false, true]) {
     if (mobile) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
-    for (const name of ['complete', 'interrupted', 'strip']) {
+    for (const name of ['complete', 'interrupted', 'strip', 'rim']) {
       const dir = join(root, name)
       const sources = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
       const photos = sources.map(row => row.split(',')[7]!).filter(Boolean)
-      assert.equal(photos.length, name === 'complete' ? 4096 : name === 'strip' ? 2560 : 2826)
+      assert.equal(photos.length, name === 'complete' ? 4096 : name === 'strip' ? 2560 : name === 'rim' ? 3996 : 2826)
       assert(await navigate(cdp, pathToFileURL(join(dir, 'map.svg')).href))
       await waitFor(async () => await cdp.evaluate('document.querySelectorAll("a").length') === photos.length, 5000)
       assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("a"), a => a.getAttribute("href"))'),
@@ -40,6 +42,13 @@ try {
       assert.equal(await cdp.evaluate(`document.querySelectorAll('circle[fill="#dc672d"]').length`), edge.missing)
       assert.equal(await cdp.evaluate(`document.querySelectorAll('circle[fill="#ffe35a"]').length`), edge.single)
       if (name === 'strip') assert.deepEqual([edge.missing, edge.single], [67, 2])
+      if (name === 'rim') {
+        const addresses = await cdp.evaluate<number[]>(`Array.from(document.querySelectorAll('a rect'), r =>
+          Number(r.getAttribute('y')) * 64 + Number(r.getAttribute('x')))`)
+        const visible = Array.from({ length: 4096 }, (_, i) => i)
+          .filter(i => i % 64 < 27 || i % 64 > 36 || Math.floor(i / 64) < 27 || Math.floor(i / 64) > 36)
+        assert.deepEqual(addresses, visible)
+      }
       const index = name === 'interrupted' ? sources.filter(row => row.split(',')[7]).findIndex(row => row.includes(',single,')) : mobile ? 2400 : 1023
       await click(cdp, { selector: 'a:nth-of-type(' + (index + 1) + ') rect' })
       const expected = pathToFileURL(join(dir, 'images', photos[index]!)).href

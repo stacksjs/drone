@@ -91,7 +91,12 @@ it. Select a mapped cell to open the photo that supplied its color. Use
 Back to return. Tab visits one link per contributing photo. The blue and
 red targets in this example are synthetic landmarks. Orange marks missing
 views. Yellow marks single views. Select a yellow cell to inspect the only
-source photo. Gray covers points outside the field and inside holes.
+source photo. Gray covers points outside the field and in holes.
+The planner, footprint report and image map share one north-up grid.
+A centre on the outer boundary counts toward the field. A centre on
+the rim of a hole stays excluded, even when the ring order is reversed.
+The perimeter review still checks both rings independently. Excluding a
+map cell does not prevent a source photo from showing that location.
 
 The command samples the same 64 × 64 grid twice. The coverage report
 counts four-corner footprints. The map separately projects each included

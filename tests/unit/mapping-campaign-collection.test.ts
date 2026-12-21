@@ -11,7 +11,7 @@ import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/c
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { compileSurveyMission, simulateSurvey } from '../../resources/functions/drone/mapping/runtime'
-import { surveyQuality } from '../../resources/functions/drone/mapping/quality'
+import { footprintCoverage, surveyGrid, surveyQuality } from '../../resources/functions/drone/mapping/quality'
 
 function smallPack() {
   const c = exampleSurveyConfig()
@@ -133,6 +133,55 @@ test('Buddy exports each confirmed image once, with separate flight evidence and
   }
   finally { await rm(root, { recursive: true, force: true }) }
 }, 190000)
+
+test('centres on diagonal outer edges stay in the survey in both winding orders', () => {
+  const c = smallPack()
+  for (const opposite of [false, true]) {
+    const boundary = c.boundary.filter((_, i) => i !== (opposite ? 1 : 2))
+    for (const ring of [boundary, [...boundary].reverse()]) {
+      const config = { ...c, boundary: ring }
+      const plan = createSurveyCampaign(config)
+      const { centres } = surveyGrid(plan.config)
+      // Columns increase east, rows south. The two diagonals each contain 64 centres.
+      const expected = centres.map(({ row, column }) => opposite ? row + column >= 63 : row >= column)
+      expect(centres.map(cell => cell.included)).toEqual(expected)
+      expect(plan.coverage.areaSamples).toBe(2080)
+      expect(footprintCoverage(plan.config, []).areaSamples).toBe(2080)
+    }
+  }
+})
+
+test('an exclusion rim crossing sample centres stays masked through the plan, quality report and photo export', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'survey-rim-'))
+  try {
+    const c = smallPack()
+    c.holes = [[[-.1125, -.1125], [.1125, -.1125], [.1125, .1125], [-.1125, .1125]]]
+    const plan = createSurveyCampaign(c)
+    const dir = join(root, 'rim')
+    const report = await collectSurveyCampaign(c, 100, undefined, dir)
+    expect(report.flightsCompleted).toBe(true)
+    expect(plan.coverage.areaSamples).toBe(3996)
+    expect(report.coverage.areaSamples).toBe(3996)
+    expect(report.map).toMatchObject({ mapped: 3996, excluded: 100, missing: 0 })
+    for (const flight of report.flights) {
+      const quality = await Bun.file(join(dir, 'flights', flight.number + '-quality.json')).json()
+      expect(quality.observed.coverage.areaSamples).toBe(3996)
+    }
+    const rows = (await readFile(join(dir, 'map.csv'), 'utf8')).trim().split('\n').slice(1)
+    const png = await decode(await readFile(join(dir, 'map.png')))
+    const masked: number[] = [], transparent: number[] = [], expected: number[] = []
+    for (const [index, line] of rows.entries()) {
+      const row = Math.floor(index / 64), col = index % 64
+      // 8 by 8 interior plus the 36 centres exactly on the rim.
+      if (row >= 27 && row <= 36 && col >= 27 && col <= 36) expected.push(index)
+      if (line.endsWith(',0,excluded,,,,')) masked.push(index)
+      if (png.data[index * 4 + 3] === 0) transparent.push(index)
+    }
+    expect(masked).toEqual(expected)
+    expect(transparent).toEqual(expected)
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+}, 30000)
 
 test('interrupted mapping leaves gaps and exclusions transparent and preserves the north-up grid', async () => {
   const root = await mkdtemp(join(tmpdir(), 'map-gaps-'))

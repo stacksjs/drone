@@ -5,7 +5,7 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import { nearestView } from './nearest-view'
 import { surveyCoordinate } from './field'
 import { surveyEdges } from './edge-samples'
-import { surveyGrid } from './quality'
+import { surveyGrid } from './survey-grid'
 import type { SurveyConfig, SurveyRun } from './types'
 
 interface Source {

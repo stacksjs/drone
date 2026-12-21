@@ -7,7 +7,7 @@ import type { SurveyPlan } from './types'
 import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
-import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
+import { surveyGrid } from './survey-grid'
 import { combinedCaptureLimit, surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
 
 /** Only these failures can change when the same survey rotates. */
@@ -168,10 +168,9 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
 }
 
 function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
-  const { boundary, holes, terrain, calibration, heldOut } = config
+  const { terrain, calibration, heldOut } = config
   const camera = createCalibratedCamera(calibration, heldOut)
-  const [south, west, north, east] = volumeBounds(boundary)
-  const size = 64
+  const { grid, centres } = surveyGrid(config)
   function viewsAt(n: number, e: number) {
     const down = terrain.downAtOriginM + terrain.gradient[0] * n + terrain.gradient[1] * e
     let views = 0
@@ -184,10 +183,8 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
   }
   let areaSamples = 0, coveredSamples = 0, overlappingSamples = 0
   const missingCentresM: [number, number][] = [], singleCentresM: [number, number][] = []
-  for (let row = 0; row < size; row++) for (let column = 0; column < size; column++) {
-    const n = north - (row + 0.5) * (north - south) / size
-    const e = west + (column + 0.5) * (east - west) / size
-    if (!volumeInsideRing([n, e], boundary) || holes.some(hole => volumeInsideRing([n, e], hole))) continue
+  for (const { point: [n, e], included } of centres) {
+    if (!included) continue
     areaSamples++
     const views = viewsAt(n, e)
     if (views > 0) coveredSamples++
@@ -205,6 +202,6 @@ function sampleCoverage({ config }: SurveyPlan, positions: SensorVector[]) {
     else if (views === 1) edge.singleM.push(point)
     else edge.multiple++
   }
-  return { gridSize: size, areaSamples, coveredSamples, overlappingSamples, missingCentresM, singleCentresM, edge,
+  return { gridSize: grid, areaSamples, coveredSamples, overlappingSamples, missingCentresM, singleCentresM, edge,
     coveredFraction: areaSamples ? coveredSamples / areaSamples : null }
 }

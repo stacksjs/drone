@@ -1,3 +1,4 @@
+import { surveyGrid, surveyGridSize } from './survey-grid'
 import { exposureModel } from './exposure'
 import { surveyDatasetImageLimit, surveyRawByteLimit } from './capture-limits'
 import type { SurveyCapture, SurveyPoint, SurveyRun } from './types'
@@ -11,7 +12,7 @@ import { missionLimits, replayMission } from '../missions/engine'
 import { projectSurveyFootprint } from './geometry'
 
 /** Export and browser work share the same bounded, simulation-only contract. */
-export const surveyDatasetLimits = Object.freeze({ images: surveyDatasetImageLimit, imageBytes: 4 * 1024 * 1024, rawBytes: surveyRawByteLimit, metadataBytes: 16 * 1024 * 1024, traceRows: missionLimits.rows, acknowledgementMs: 80, clockUncertaintyMs: 5, coverageGrid: 64 })
+export const surveyDatasetLimits = Object.freeze({ images: surveyDatasetImageLimit, imageBytes: 4 * 1024 * 1024, rawBytes: surveyRawByteLimit, metadataBytes: 16 * 1024 * 1024, traceRows: missionLimits.rows, acknowledgementMs: 80, clockUncertaintyMs: 5, coverageGrid: surveyGridSize })
 function fail(message: string): never { throw new TypeError(`Invalid survey dataset: ${message}`) }
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
@@ -139,7 +140,7 @@ export function validateSurveyDataset(input: unknown, candidates?: readonly Surv
     unavailable(capture.rtk); unavailable(capture.ppk); unavailable(capture.gcps)
   }
 }
-function inside(point: SurveyPoint, polygon: SurveyPoint[]) {
+function insideFootprint(point: SurveyPoint, polygon: SurveyPoint[]) {
   let result = false
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i]!, b = polygon[j]!
@@ -202,20 +203,7 @@ export function surveyQuality(input: SurveyRun) {
   }
 }
 
-// Preserve the exact ground coordinates used for footprint checks. Raster
-// rows start at the north edge, while the old coverage loop started south.
-export function surveyGrid(config: SurveyRun['plan']['config']) {
-  const { boundary, holes } = config
-  const minN = Math.min(...boundary.map(p => p[0])), maxN = Math.max(...boundary.map(p => p[0])), minE = Math.min(...boundary.map(p => p[1])), maxE = Math.max(...boundary.map(p => p[1]))
-  const grid = surveyDatasetLimits.coverageGrid, stepN = (maxN - minN) / grid, stepE = (maxE - minE) / grid
-  const centres = Array.from({ length: grid * grid }, (_, index) => {
-    const row = Math.floor(index / grid), column = index % grid
-    const point: SurveyPoint = [minN + (grid - row - .5) * stepN, minE + (column + .5) * stepE]
-    const included = inside(point, boundary) && !holes.some(h => inside(point, h))
-    return { row, column, point, included }
-  })
-  return { grid, stepN, stepE, centres }
-}
+export { surveyGrid } from './survey-grid'
 
 export function footprintCoverage(config: SurveyRun['plan']['config'], captures: Pick<SurveyCapture, 'footprintM'>[]) {
   const { grid, stepN, stepE, centres } = surveyGrid(config)
@@ -224,7 +212,7 @@ export function footprintCoverage(config: SurveyRun['plan']['config'], captures:
     if (!included) continue
     areaSamples++
     let count = 0
-    for (const capture of captures) { if (inside(point, capture.footprintM)) count++; if (count >= 2) break }
+    for (const capture of captures) { if (insideFootprint(point, capture.footprintM)) count++; if (count >= 2) break }
     if (count > 0) coveredSamples++
     if (count > 1) overlappingSamples++
   }

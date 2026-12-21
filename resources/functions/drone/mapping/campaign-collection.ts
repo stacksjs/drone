@@ -76,6 +76,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     'Synthetic camera collection. Each flight has a separate clock and fresh pack.',
     'Open map.svg in a browser to select a photo. Keep the images directory beside it.',
     'map.png is north up. map.pgw locates pixel centres in local east and north metres.',
+    'Grid centres on the outer boundary count. Centres on or inside hole boundaries are excluded.',
     'map.csv records zero-based pixel addresses. The nearest projected camera supplies each colour.',
     'map-gaps.geojson marks unseen and single-view sample centres. Synthetic WGS84 points are for review only.',
     'map-edges.geojson records all sampled edges. Ring 0 is the outer boundary. Other rings are holes.',
