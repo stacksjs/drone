@@ -1,7 +1,7 @@
 import type { campaignMap } from './campaign-map'
 import type { createSurveyCampaign } from './planner'
 import type { footprintCoverage, surveyQuality } from './quality'
-import { budgetSurveyPacks, surveyPackInputs } from './packs'
+import { budgetSurveyPacks, fullRemapCost, surveyPackInputs } from './packs'
 
 type Campaign = ReturnType<typeof createSurveyCampaign>
 type Projection = ReturnType<ReturnType<typeof campaignMap>['summary']>
@@ -52,6 +52,7 @@ export function simulatedVisit(campaign: Campaign, inventory: unknown, complete:
     inputs: budget?.inputs ?? inventory, minimumPacksInWindow: budget?.minimumPacksInWindow ?? null,
     fastestSeconds: budget ? Math.min(...budget.alternatives.map(option => option.visit!.totalSeconds)) : null,
     blockers: [...blockers], selected: blockers.size ? null : budget?.selected ?? null,
+    oneFullRemap: blockers.size || !budget ? null : fullRemapCost(budget),
     assumptions: budget?.assumptions ?? [],
   }
 }

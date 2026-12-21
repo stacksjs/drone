@@ -5,7 +5,7 @@ import { multiplyQuaternion, normalizeQuaternion, rotateBodyToNed } from '../est
 
 export const exposureSamples = 9
 
-export function exposureModel(plan: SurveyPlan, readoutUs: number) {
+export function exposureModel(plan: Pick<SurveyPlan, 'config'>, readoutUs: number) {
   const { exposureTimeUs, minTriggerIntervalMs, calibration } = plan.config
   const spanUs = exposureTimeUs + readoutUs
   // An ACK arrives 20 ms after the virtual frame midpoint. Never model a row past that ACK.

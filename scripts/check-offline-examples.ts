@@ -139,9 +139,14 @@ export function checkOfflineExamples(installed: string) {
       assert.deepEqual(report.visit.blockers, east ? [] : ['planned-edge', 'simulated-edge'])
       if (east) {
         assert.equal(report.visit.selected.totalCents, 69217)
+        assert.equal(report.visit.oneFullRemap.totalCents, 74489)
+        assert.equal(report.visit.oneFullRemap.extraCents, 5272)
         assert.equal(report.visit.selected.visit.totalSeconds, 4886)
       }
-      else assert.equal(report.visit.selected, null)
+      else {
+        assert.equal(report.visit.selected, null)
+        assert.equal(report.visit.oneFullRemap, null)
+      }
       assert.equal(manifest.flights.length, 3)
       for (const flight of manifest.flights) assert.equal(flight.boardNeutral, true)
       assert.equal(manifest.captures, east ? 160 : 154)

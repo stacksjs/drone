@@ -6,7 +6,7 @@ import type { SurveyCapture } from './types'
 import type { SimulatedFlightObservation } from './simulated-visit'
 import { simulatedVisit, visitInventory } from './simulated-visit'
 import { campaignMap } from './campaign-map'
-import { combinedCaptureLimit } from './capture-limits'
+import { combinedCaptureLimit, SurveyCollectionLimit } from './capture-limits'
 import { createSurveyCampaign } from './planner'
 import { simulateSurvey } from './runtime'
 import { footprintCoverage, surveyDatasetLimits } from './quality'
@@ -27,7 +27,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
       throw new RangeError(`Sortie ${i + 1} simulator blockers: ${flight.ownedSimulator.blockers.join(', ')}`)
   }
   const limit = combinedCaptureLimit(campaign.config.calibration.output)
-  if (campaign.estimatedPhotos > limit) throw new RangeError('Campaign exceeds combined image budget')
+  if (campaign.estimatedPhotos > limit) throw new SurveyCollectionLimit('images', campaign.estimatedPhotos, limit, 'Campaign exceeds combined image budget')
   const footprints: Pick<SurveyCapture, 'footprintM'>[] = []
   const map = campaignMap(campaign.config)
   const entries: CompletedArtifactEntry[] = []
@@ -35,7 +35,7 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
   let geo = 'EPSG:4326\n', metadataBytes = 0, imageBytes = 0
   for (let number = 1; number <= campaign.flights.length; number++) {
     const run = simulateSurvey({ config: campaign.config, sortie: number, seconds, readoutUs })
-    if (footprints.length + run.captures.length > limit) throw new RangeError('Campaign exceeds combined image budget')
+    if (footprints.length + run.captures.length > limit) throw new SurveyCollectionLimit('images', footprints.length + run.captures.length, limit, 'Campaign exceeds combined image budget')
     for (const capture of run.captures) footprints.push({ footprintM: capture.footprintM })
     // Rehearsal and export must reject the same campaign. Encode one flight
     // at a time even when no files will be retained.
@@ -44,10 +44,12 @@ export async function collectSurveyCampaign(config: unknown, seconds: number, re
     if (inventory) observations.push({ endMs: run.trace.rows.at(-1)!.observation.nowMs, observed: quality.observed })
     metadataBytes += Buffer.byteLength(data.manifestJson) + Buffer.byteLength(data.qualityJson)
     if (metadataBytes > surveyDatasetLimits.metadataBytes)
-      throw new RangeError(`Campaign exceeds combined metadata budget at flight ${number} (${metadataBytes} > ${surveyDatasetLimits.metadataBytes} bytes)`)
+      throw new SurveyCollectionLimit('metadata', metadataBytes, surveyDatasetLimits.metadataBytes,
+        `Campaign exceeds combined metadata budget at flight ${number} (${metadataBytes} > ${surveyDatasetLimits.metadataBytes} bytes)`)
     imageBytes += data.encoded.reduce((sum, image) => sum + image.bytes.length, 0)
     if (imageBytes > surveyDatasetLimits.rawBytes)
-      throw new RangeError(`Campaign exceeds combined PNG budget at flight ${number} (${imageBytes} > ${surveyDatasetLimits.rawBytes} bytes)`)
+      throw new SurveyCollectionLimit('png', imageBytes, surveyDatasetLimits.rawBytes,
+        `Campaign exceeds combined PNG budget at flight ${number} (${imageBytes} > ${surveyDatasetLimits.rawBytes} bytes)`)
     map.add(run)
     let evidence
     if (output !== undefined) {

@@ -32,6 +32,18 @@ export function surveyPackInputs(availableWh: number, input: unknown) {
   return { raw, chargedPackLimit, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
 }
 
+type PackInputs = ReturnType<typeof surveyPackInputs>
+
+// Round each labour category once across the entire workload. Never
+// multiply a rounded per-trip rate when estimating the cost of a repeat.
+function operatingCharges(inputs: Pick<PackInputs, 'visits' | 'crewCentsPerHour' | 'visit'>, totalSeconds: number, supervisionSeconds: number) {
+  const { visits, crewCentsPerHour, visit } = inputs
+  const crewCents = Math.ceil(crewCentsPerHour * totalSeconds * visits / 3600)
+  const travelCents = visit ? visit.roundTripCents * visits : 0
+  const supervisionCents = visit ? Math.ceil(visit.supervisorCentsPerHour * supervisionSeconds * visits / 3600) : 0
+  return { crewCents, travelCents, supervisionCents }
+}
+
 /** One aircraft and optionally one independently supervised charging bay. No charger control. */
 export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
   const { raw, chargedPackLimit, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
@@ -60,9 +72,7 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
     const inventoryCents = packs * packCents
     const onSiteSeconds = visit ? visit.setupSeconds + landed + visit.packDownSeconds : landed
     const totalSeconds = visit ? visit.outboundSeconds + onSiteSeconds + visit.returnSeconds + visit.processingSeconds : landed
-    const crewCents = Math.ceil(crewCentsPerHour * totalSeconds * visits / 3600)
-    const travelCents = visit ? visit.roundTripCents * visits : 0
-    const supervisionCents = visit ? Math.ceil(visit.supervisorCentsPerHour * supervisionSeconds * visits / 3600) : 0
+    const { crewCents, travelCents, supervisionCents } = operatingCharges({ visits, crewCentsPerHour, visit }, totalSeconds, supervisionSeconds)
     return { packs, recharges: count - packs, waitSeconds: waiting, elapsedSeconds: landed, meetsWindow: totalSeconds <= windowSeconds,
       ...(chargedPackLimit !== null && { withinInventory: packs <= chargedPackLimit }),
       ...(visit && { visit: { onSiteSeconds, totalSeconds, supervisionSeconds, supervisionCents, travelCents } }),
@@ -91,4 +101,15 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
       'Lowest modeled cost within the time window for this fixed lane partition. Equal costs favor fewer packs. No aircraft or battery is qualified.',
     ],
   }
+}
+
+/** One extra full trip on the selected schedule, with the same pack inventory. */
+export function fullRemapCost(budget: ReturnType<typeof budgetSurveyPacks>) {
+  const { selected, inputs } = budget
+  if (!selected?.visit || !inputs.visit || inputs.visits === 1000) return null
+  const attempts = inputs.visits + 1
+  const { totalSeconds, supervisionSeconds } = selected.visit
+  const charges = operatingCharges({ visits: attempts, crewCentsPerHour: inputs.crewCentsPerHour, visit: inputs.visit }, totalSeconds, supervisionSeconds)
+  const totalCents = selected.inventoryCents + charges.crewCents + charges.travelCents + charges.supervisionCents
+  return { attempts, inventoryCents: selected.inventoryCents, ...charges, totalCents, extraCents: totalCents - selected.totalCents }
 }

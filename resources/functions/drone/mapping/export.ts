@@ -1,3 +1,4 @@
+import { SurveyCollectionLimit } from './capture-limits'
 import { exposureModel } from './exposure'
 import type { SurveyRun } from './types'
 import { createHash } from 'node:crypto'
@@ -41,7 +42,7 @@ export async function encodeSurveyDataset(input: SurveyRun) {
     image.data.set(capture.rgba)
     const bytes = await encode(image, 'png')
     encodedBytes += bytes.length
-    if (encodedBytes > surveyDatasetLimits.rawBytes) throw new RangeError('Encoded survey dataset exceeds resource bound')
+    if (encodedBytes > surveyDatasetLimits.rawBytes) throw new SurveyCollectionLimit('png', encodedBytes, surveyDatasetLimits.rawBytes, 'Encoded survey dataset exceeds resource bound')
     encoded.push({ filename: capture.filename, bytes })
     const metadata = Object.fromEntries(Object.entries(capture).filter(([key]) => key !== 'rgba'))
     images.push({ ...metadata, mimeType: 'image/png', byteLength: bytes.length, sha256: sha256(bytes) })
@@ -64,7 +65,9 @@ export async function encodeSurveyDataset(input: SurveyRun) {
   }
   const geo = ['EPSG:4326', ...run.captures.map(c => `${c.filename} ${c.pose.geodetic.longitudeDeg} ${c.pose.geodetic.latitudeDeg} ${c.pose.geodetic.ellipsoidHeightM}`)].join('\n') + '\n'
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`, qualityJson = `${JSON.stringify(quality, null, 2)}\n`
-  if (new TextEncoder().encode(manifestJson).length > surveyDatasetLimits.metadataBytes) throw new RangeError('Survey manifest exceeds resource bound')
+  const manifestBytes = new TextEncoder().encode(manifestJson).length
+  if (manifestBytes > surveyDatasetLimits.metadataBytes)
+    throw new SurveyCollectionLimit('metadata', manifestBytes, surveyDatasetLimits.metadataBytes, 'Survey manifest exceeds resource bound')
   const readme = [
     'Drone survey collection dataset, version ' + run.version,
     ...(run.version === 2 ? ['Frame poses and footprints refer to the midpoint. See manifest.renderer for row timing and the synthetic motion model.'] : []),

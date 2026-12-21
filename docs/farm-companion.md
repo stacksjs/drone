@@ -96,6 +96,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   The second models $692.17 for ten visits to this 36.105 m² plot,
   including three packs, crew time and travel. See the
   [simulation pricing checks](mapping.md#price-a-simulated-visit).
+  A full repeat adds $52.72 on the same schedule. The
+  [24-direction comparison](mapping.md#compare-simulated-visits-before-choosing-a-sweep)
+  tests alternative sweeps using the same files.
   To inspect the difference, repeat each command
   with `--output` followed by a different new directory outside the
   installation. Open each `map.svg` offline. Orange dots mark missing

@@ -620,6 +620,74 @@ preserves the original collection and exit behavior.
 A priced simulation cannot establish reconstruction accuracy, acceptance
 by a grower, real camera throughput, loaded endurance or permission to fly.
 
+### Compare simulated visits before choosing a sweep
+
+To test the cost ranking against collected images, use the owned
+simulator with `--compare-headings`, `--sorties` and a whole-visit
+`--packs` file. Start with synthetic calibration. Use a fresh private
+directory for each output. The settings contain the field geometry.
+
+```sh
+./buddy mapping:simulate --sorties --compare-headings --seconds 120 \
+  --config examples/survey-strip.json --packs examples/survey-strip-packs.json \
+  --output directions
+```
+
+Begin at the requested heading. Turn 15° for each of 24 independent
+alternatives, including reverse starts. Read `directions/manifest.json`.
+Each direction appears once across these four lists.
+
+- `rejected` contains geometry or partition failures from the planner.
+- `skipped` shows planning gaps, schedules that could not fit and simulator
+  blockers. These options have no simulated photo evidence.
+- `overBudget` lists collections that exceeded an image, encoded PNG or
+  metadata bound. Image counts use frames. Both size limits use bytes.
+  A codec or unexpected runtime error stops the comparison.
+- `results` contains the remaining attempts. Check the stop reason,
+  blockers, coverage and cost selection together. An interrupted attempt
+  has no price. No photo or pack from another sweep fills a gap.
+
+`plannedCandidate` is the heading preferred before simulation. `best`
+ranks only complete eligible simulations by total modeled cents, then
+fewer packs, shorter whole visit and finally test order. Exit 2 means
+none qualified. The comparison retains requested settings and the input
+pack budget even then. Exit 1 means the comparison failed. Without
+`--output` only the report goes to standard output.
+
+On the 36.105 m² example, eight directions were skipped and twelve
+exceeded 16 MiB of flight metadata. In particular, 45° reached 17,237,847
+bytes during flight 3. Four sweeps qualified on the tested Mac build.
+
+| Heading | Photos | Visit seconds | Ten visits | With one full repeat |
+| ---: | ---: | ---: | ---: | ---: |
+| 75° | 155 | 4,896 | $693.00 | $745.80 |
+| 90° | 160 | 4,886 | $692.17 | $744.89 |
+| -90° | 160 | 4,886 | $692.17 | $744.89 |
+| -75° | 155 | 4,895 | $692.92 | $745.71 |
+
+`oneFullRemap` models a rejected trip followed by another full visit
+using the same schedule. It counts the pack purchase once. Travel,
+crew and independent charging supervision recur. Labour rounds up once
+per category across all attempts. No rejection frequency is inferred.
+This comparison stays null for a blocked sweep or at 1,000 visits, the
+schedule limit. It does not add all the alternative simulations together.
+
+If there is a winner, compare `requested.json` and `selected.json`.
+Only the heading changes. The report digests cover the exported JSON
+bytes. Keep the pack file and use the same duration and optional
+`--readout-us` when explicitly replaying the selection. A null
+`readoutUs` means omit the option. The exported config includes any field
+imported with `--field`. Do not add that field a second time.
+
+```sh
+./buddy mapping:simulate --sorties --seconds 120 --config directions/selected.json \
+  --packs directions/survey-packs.json --output selected-map
+```
+
+Review `selected-map/map.svg` and its linked frames. The comparison
+selects a simulation for inspection. It cannot establish physical
+accuracy, real endurance or field acceptance.
+
 ### Check the charged packs available at departure
 
 Use [the one-pack visit](../examples/limited-visit/survey-packs.json) in

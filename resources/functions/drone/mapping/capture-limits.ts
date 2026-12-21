@@ -18,3 +18,11 @@ export function supportsSurveyRaster({ width, height }: { width: number, height:
 export function flightCaptureLimit(output: { width: number, height: number }) {
   return Math.min(surveyCaptureLimit, combinedCaptureLimit(output))
 }
+
+// Only explicit collection bounds disqualify an individual direction.
+// Codec, validation and I/O failures must abort the entire comparison.
+export class SurveyCollectionLimit extends RangeError {
+  constructor(readonly resource: 'images' | 'metadata' | 'png', readonly actual: number, readonly limit: number, message: string) {
+    super(message)
+  }
+}
