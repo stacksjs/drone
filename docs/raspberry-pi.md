@@ -191,13 +191,28 @@ The guest must enter state 5, clear freshness and invalidate the monitor
 sample without counting another byte or heartbeat. The harness escapes
 literal Ctrl-A bytes on that boot only. This test uses no physical port.
 
-Use the matching guest revision. Older builds placed frame bytes at
-offset 408. The current guest uses that word for the
-[receiver fault code](https://github.com/home-lang/home-os/blob/2183c6fb3a3007b86ea6406e6d9f3d81ca0ca3fd/docs/RASPBERRY_PI_5.md#distinguish-a-receive-error-from-silence)
-and starts frame storage at 416. The harness excludes the extra word
-from timeout dumps. A break must produce 0x14 from the data register
-or 0x34 from raw status. Silence, a changed sender and clock rejection
-do not count as line errors.
+Use [HomeOS 471992e](https://github.com/home-lang/home-os/blob/471992ea30371f8bc685c2fc0be17224de83f267/docs/RASPBERRY_PI_5.md#check-time-spent-assembling-a-frame)
+for the matching report layout. The receiver fault code is at offset 408.
+A break must produce 0x14 from the data register or 0x34 from raw status.
+Offset 416 holds the longest observed frame span in raw guest ticks.
+Earlier builds stored frame bytes at 408 or 416. The harness keeps both
+words out of timeout dumps. Frame storage now starts at 424.
+
+Three boots hold back all but the first byte of a heartbeat, battery or
+position frame for 1.1 seconds. A local span over one second must end
+reception in state 5 with the UART error word still zero. The monitor
+invalidates the sample. Neither the delayed frame nor the heartbeat
+queued behind it can update the counts. The host replays the measured
+span through the [Linux serial receiver](#reading-the-accepted-stream-timings).
+In separate MAVLink 1 and 2 tests the old prefix has a failed checksum.
+A new heartbeat recovered from the failed checksum keeps its own time.
+
+The mixed simulation from [#123](https://github.com/stacksjs/drone/issues/123)
+at modeled 230,400 baud yielded maximum local spans of 0.640 ms at 54 MHz
+and 0.582 ms at 62.5 MHz in one QEMU run. Both accepted 20 heartbeats,
+100 battery and 600 position messages. The span starts when the guest
+reads the first byte. It excludes time already spent waiting upstream.
+Physical position health and flight commands remain disabled.
 
 In the linked ARM64 driver tests a pending raw overrun stops reception
 before reading the queue, even when it appears empty. A new error during

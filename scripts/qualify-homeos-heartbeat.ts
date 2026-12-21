@@ -75,7 +75,7 @@ async function readReplay(path: string) {
   return { replay, supported }
 }
 
-async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps', hz: number, capture?: Awaited<ReturnType<typeof readReplay>>) {
+async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | 'identity' | 'partial' | 'invalid-clock' | 'cadence' | 'recover-v1' | 'recover-v2' | 'break' | 'gaps' | 'late-heartbeat' | 'late-battery' | 'late-position', hz: number, capture?: Awaited<ReturnType<typeof readReplay>>) {
   const file = join(work, mode + '-' + hz)
   const loader: string[] = []
   if (mode === 'abi') {
@@ -100,7 +100,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
-  const memory = Buffer.alloc(416)
+  const memory = Buffer.alloc(424)
   const field = (offset: number) => Number(memory.readBigUInt64LE(offset))
   // Read only after termination. Every tick since first full coverage
   // belongs to a fresh interval, recovered gap or terminal gap.
@@ -245,6 +245,38 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     assert.equal(field(0), 1)
     assert.equal(field(136), 0)
     assert.equal(input().bytes, 0)
+    if (mode === 'late-heartbeat' || mode === 'late-battery' || mode === 'late-position') {
+      if (mode !== 'late-heartbeat') {
+        await send(encodeFrame(0, payload, 1, 1, 1))
+        await send(battery(86, 2))
+        await send(position(100, 3, [12, -3, -2]))
+        assert.equal(field(136), 7)
+      }
+      const packet = mode === 'late-heartbeat' ? encodeFrameV2(0, payload, 4, 1, 1)
+        : mode === 'late-position' ? position(150, 4, [13, -3, -2]) : battery(50, 4)
+      await send(packet.subarray(0, 1))
+      const before = stream.counters()
+      await Bun.sleep(1100)
+      const rest = packet.subarray(1)
+      child.stdin.write(Buffer.concat([rest, encodeFrame(0, payload, 5, 1, 1)]))
+      await wait(mode, () => field(0) > 2 || field(8) > bytes + rest.length)
+      assert.equal(field(0), 5, mode + ' must end the session')
+      assert.equal(field(8), bytes + rest.length)
+      assert.equal(field(408), 0)
+      const span = field(416)
+      assert(span > hz)
+      now += span * 1000 / hz
+      assert.equal(stream.push(rest), false)
+      assert.equal(stream.report().reason, 'frame-too-old')
+      assert.equal(field(32), before.heartbeats)
+      assert.equal(field(72), before.batteries)
+      assert.equal(field(96), before.positions)
+      assert.equal(field(128), 0)
+      assert.equal(field(136), 0)
+      checkMonitor()
+      console.log({ mode, hz, span, bytes: field(8) })
+      return
+    }
     if (mode === 'gaps') {
       // Each transition must close exactly one interval, even when the
       // last missing reading causes the open counters to move to recovered.
@@ -402,7 +434,9 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
           maxCatchUpMs: counts.positions >= 2 ? field(288) / hz : null,
           sourceAgeUpperBoundMs: null,
         }
-        console.log({ mode, hz, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts, positionTiming,
+        assert(field(416) <= hz)
+        const maxFrameSpanMs = 1000 * field(416) / hz
+        console.log({ mode, hz, maxFrameSpanMs, maxLateMs, peakPending, packets: replay.length, ...input(), ...counts, positionTiming,
           recordedSpanMs, guestSpanMs, ...coverage() })
       }
       catch (error) {
@@ -417,8 +451,15 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     }
     if (mode === 'recover-v1' || mode === 'recover-v2') {
       const encode = mode === 'recover-v1' ? encodeFrame : encodeFrameV2
-      await send(encode(0, payload, 10, 1, 1))
       const damaged = encode(0, payload, 11, 1, 1)
+      // A previous stale, truncated frame must not age the new start byte
+      // recovered from its failed checksum.
+      await send(damaged.subarray(0, -1))
+      await Bun.sleep(1100)
+      now += 1100
+      await send(encode(0, payload, 10, 1, 1))
+      assert.equal(accepted, 1)
+      assert(field(416) <= hz)
       const following = encode(0, payload, 12, 1, 1)
       // The first byte of the next frame completes a failed checksum.
       await send(damaged.subarray(0, -1))
@@ -442,7 +483,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       child.stdin.write(batch)
       assert.equal(stream.push(batch), false)
       await wait('recovered profile change', () => field(0) === 4 && field(8) === bytes)
-      assert(memory.subarray(208).every(byte => byte === 0), 'No full sample before termination')
+      assert(memory.subarray(208, 416).every(byte => byte === 0), 'No full sample before termination')
       assert.deepEqual(input(), stream.report().input)
       assert.equal(field(16), last)
       assert.equal(field(32), 2)
@@ -631,7 +672,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
       assert.equal(field(248) - previousLoss, field(64) - missingAt)
       assert.equal(field(304), batteryGap + (field(64) - missingAt))
       assert.equal(field(248), positionGap + field(304))
-      assert(memory.subarray(352).every(byte => byte === 0))
+      assert(memory.subarray(352, 416).every(byte => byte === 0))
       await send(encodeFrameV2(0, payload, 37, 1, 1))
       await send(position(18, 38, vector))
       await Bun.sleep(500)
@@ -698,6 +739,9 @@ try {
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app, 'drivers/serial/pl011_rx.home')
+  await probe(elf, 'late-heartbeat', 54000000)
+  await probe(elf, 'late-battery', 62500000)
+  await probe(elf, 'late-position', 1000000000)
   await probe(elf, 'break', 54000000)
   await probe(elf, 'gaps', 62500000)
   // Nonintegral ticks per millisecond expose per-fix rounding.
