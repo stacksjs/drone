@@ -45,6 +45,9 @@ export async function rootWalk(planPath: string, directory: string, checks?: str
       ...points[i], properties: {
         ...points[i]!.properties, asOfMs: comparison!.asOfMs, decision: site.decision, reasons: site.reasons.join(','),
         recheckDepthsMm: site.rechecks.map(check => check.depthMm).join(','),
+        collectDepthsMm: site.returnVisit?.collectDepthsMm.join(',') ?? null,
+        additionalDepthsMm: site.returnVisit?.additionalDepthsMm.join(',') ?? null,
+        latestUpperBoundMs: site.returnVisit?.latestUpperBoundMs ?? null,
         missingDepthsMm: site.missingDepthsMm.join(','), lowMm: site.interval?.lowMm ?? null, highMm: site.interval?.highMm ?? null,
       },
     }))

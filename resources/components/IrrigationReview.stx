@@ -96,6 +96,13 @@ async function openFiles(event: Event) {
           <p class="mt-2 text-amber-200">{{ focus()?.reasonsText }}</p>
           <p class="mt-2 break-words text-neutral-300">{{ focus()?.timing }}</p>
           <p :if="focus()?.decision === 'recheck'" class="mt-2">The measurement range crosses the threshold. Repeat the readings.</p>
+          <div :if="focus()?.returnVisit" data-irrigation-return class="mt-3 p-3 bg-neutral-900 rounded">
+            <h4 class="font-semibold">If measuring again after this cutoff</h4>
+            <p>Collect at {{ focus()?.returnVisit?.collectDepthsMm.join(', ') }} mm depth.</p>
+            <p :if="focus()?.returnVisit?.additionalDepthsMm.length" class="mt-2 text-amber-200">Repeat {{ focus()?.returnVisit?.additionalDepthsMm.join(', ') }} mm too. Those readings cannot fit the time span of a new profile.</p>
+            <p :if="focus()?.returnDeadline" class="mt-2 break-words">To keep the other readings, the new times including clock uncertainty must end by {{ focus()?.returnDeadline }}.</p>
+            <p class="mt-2 text-neutral-300">Review all depths together at the actual return time.</p>
+          </div>
           <p class="mt-4 text-neutral-400">Water content uncertainty is in percentage points (pp).</p>
           <p :if="focus()?.interval" class="mt-2 text-neutral-300">The total adds each layer’s depletion. Extra water in one layer does not reduce the deficit in another.</p>
           <div :for="layer in focus()?.layers ?? []" class="mt-4 pt-4 border-neutral-700 border-t">

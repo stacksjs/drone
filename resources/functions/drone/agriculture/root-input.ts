@@ -55,6 +55,30 @@ export interface RootTiming {
   limitingDepths: number[]
 }
 
+// Plan for a new reading strictly after the cutoff. Its latest possible
+// time must fit within maxSpanMs of every retained lower clock bound.
+// The plan enforces maxSpanMs <= maxAgeMs. Review age separately at return.
+function returnVisit(depths: { depthMm: number, reasons: string[] }[], readings: Map<number, ReturnType<typeof soilReading>>[],
+  index: number, asOfMs: number, maxSpanMs: number) {
+  if (!depths.some(d => d.reasons.length) || depths.some(d => d.reasons.includes('future'))) return null
+  const collectDepthsMm: number[] = [], additionalDepthsMm: number[] = []
+  let latestUpperBoundMs: number | null = null
+  for (const [i, depth] of depths.entries()) {
+    if (depth.reasons.length) {
+      collectDepthsMm.push(depth.depthMm)
+      continue
+    }
+    const reading = readings[i]!.get(index)!
+    const deadline = reading.measuredAtMs - reading.clockBoundMs + maxSpanMs
+    if (deadline <= asOfMs) {
+      additionalDepthsMm.push(depth.depthMm)
+      collectDepthsMm.push(depth.depthMm)
+    }
+    else if (latestUpperBoundMs === null || deadline < latestUpperBoundMs) latestUpperBoundMs = deadline
+  }
+  return { collectDepthsMm, additionalDepthsMm, latestUpperBoundMs }
+}
+
 export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<number, string>, asOfMs: number) {
   if (time(asOfMs) <= plan.grid.approvedAtMs) invalid()
   const ids = new Set<string>()
@@ -126,7 +150,8 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
       if (decision === 'recheck') depth.reasons.push('threshold-overlap')
     }
     const rechecks = depths.filter(depth => depth.reasons.length)
-    return { index, rechecks, ...soilCentre(plan.grid, index), decision, interval,
+    return { index, rechecks, returnVisit: returnVisit(depths, readings, index, asOfMs, plan.maxSpanMs),
+      ...soilCentre(plan.grid, index), decision, interval,
       contributions: interval ? contributions : null, reasons: [...reasons], missingDepthsMm }
   })
   const comparison = {

@@ -65,6 +65,8 @@ export async function irrigationReview(files: File[], utc: string) {
   const left = (320 - grid.width * size) / 2, top = (320 - grid.height * size) / 2
   const sites = comparison.sites.map(site => ({
     timing: timingText(windows.get(site.index), site.reasons),
+    returnDeadline: site.returnVisit?.latestUpperBoundMs && site.returnVisit.latestUpperBoundMs <= 8640000000000000
+      ? new Date(site.returnVisit.latestUpperBoundMs).toISOString() : null,
     ...site, label: labels[site.decision]!, fill: fills[site.decision]!,
     x: left + site.index % grid.width * size, y: top + Math.floor(site.index / grid.width) * size,
     number: size >= 12 + String(site.index).length * 8 ? String(site.index) : '',

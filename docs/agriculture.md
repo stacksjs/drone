@@ -1416,9 +1416,33 @@ page separate from the blind collection exercise.
    ends. Missing depths or excessive time spread prevent a window. Position
    checks and the moisture threshold still apply inside the window.
 
+   **If measuring again after this cutoff** shows the depths needed
+   for a new collection strictly after the assessment. In the private
+   JSON, `returnVisit.collectDepthsMm` includes the original rechecks
+   and any additional readings that cannot fit the new time span.
+   `additionalDepthsMm` lists only those extra depths. A resolved site
+   needs no return plan. If a reading is in the future, check the clock
+   and cutoff before planning a return. Both cases have a null
+   `returnVisit`. The point map carries the same three fields directly.
+
+   For each depth without a current concern, subtract its clock bound
+   from its recorded time and add the approved maximum profile span.
+   If that deadline has passed or equals the cutoff, repeat that depth.
+   The earliest remaining deadline is `latestUpperBoundMs`. Every new
+   reading plus its own clock bound must fall at or before it to retain
+   those readings. This limit is null when no readings remain to keep.
+   In cell 3, 11:03:10 UTC minus 200 ms plus ten minutes gives
+   11:13:09.800 UTC. With a new 200 ms clock bound, the latest recorded
+   time that fits is 11:13:09.600 UTC. Reload at the deadline to see why
+   collecting later requires both depths. Preserve the original files.
+   Reassess the complete new profile, including age and registration.
+
    To rehearse expiry, reload the synthetic files at
    `2026-12-07T12:00:09.800Z` and then at `2026-12-07T12:00:09.801Z`.
    Cell 0 loses its estimate because the 200 mm reading expires first.
+   The 450 mm reading is still within its age limit. A new reading
+   after that cutoff would exceed the ten-minute profile span with it,
+   so return for both depths.
    For actual assessments enter the true cutoff, never an earlier time to
    recover an expired estimate.
 6. Change the time or choose **Clear irrigation review** to discard the

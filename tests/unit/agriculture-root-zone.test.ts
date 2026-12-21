@@ -83,7 +83,7 @@ test('write-once private output separates the blind sheets and rejects unexpecte
     const out = join(dir, 'out'), empty = join(dir, 'empty'), link = join(dir, 'link')
     await rootWalk(path, out)
     for (const file of ['200/soil-walk.json', '450/soil-walk.json', 'locations.geojson'])
-      expect(read(join(out, 'blind', file))).not.toMatch(/grower|depletion|fieldCapacity|wilting|contributions|excess/)
+      expect(read(join(out, 'blind', file))).not.toMatch(/grower|depletion|fieldCapacity|wilting|contributions|excess|returnVisit|collectDepthsMm|latestUpperBoundMs/)
     await expect(rootWalk(path, out)).rejects.toThrow()
     mkdirSync(empty)
     symlinkSync(empty, link)
@@ -91,7 +91,14 @@ test('write-once private output separates the blind sheets and rejects unexpecte
     const result = await rootWalk(path, join(dir, 'partial'), empty, String(now))
     expect(result.unresolved).toBe(4)
     const map = JSON.parse(read(join(dir, 'partial', 'review.geojson')))
-    expect(map.features[0].properties.recheckDepthsMm).toBe('200,450')
+    expect(map.features[0].properties).toMatchObject({
+      recheckDepthsMm: '200,450', collectDepthsMm: '200,450', additionalDepthsMm: '', latestUpperBoundMs: null,
+    })
+    await rootWalk(path, join(dir, 'later'), 'examples/roots/checks', '1796644809801')
+    const later = JSON.parse(read(join(dir, 'later', 'review.geojson')))
+    expect(later.features[0].properties).toMatchObject({
+      recheckDepthsMm: '200', collectDepthsMm: '200,450', additionalDepthsMm: '450', latestUpperBoundMs: null,
+    })
     writeFileSync(join(empty, 'unknown.json'), '{}')
     await expect(rootWalk(path, join(dir, 'review'), empty, String(now))).rejects.toThrow()
   }
@@ -227,4 +234,38 @@ test('root registration includes the exact radial limit and rejects any excess a
     expect(site(patch)).toMatchObject({ decision: 'unavailable', contributions: null, interval: null,
       rechecks: [{ depthMm: 450, reasons: ['registration'] }] })
   }
+})
+
+test('a missing depth has an inclusive replacement deadline distinct from the old reading age limit', () => {
+  const deadline = 1796641390000 - 200 + 600000
+  const review = (cutoff: number) => compareRoots(plan, checks(), cutoff).sites[3]!
+  expect(review(deadline - 1).returnVisit).toEqual({
+    collectDepthsMm: [450], additionalDepthsMm: [], latestUpperBoundMs: deadline,
+  })
+  expect(review(deadline).returnVisit).toEqual({
+    collectDepthsMm: [200, 450], additionalDepthsMm: [200], latestUpperBoundMs: null,
+  })
+  expect(review(deadline).rechecks).toEqual([{ depthMm: 450, reasons: ['missing'] }])
+  const returned = (upper: number) => {
+    const data = checks(), deep = JSON.parse(data.get(450)!), shallow = JSON.parse(data.get(200)!)
+    deep.readings.push({ ...shallow.readings[3], depthMm: 450, readingId: 'deep-return', measuredAtMs: upper - 200 })
+    data.set(450, JSON.stringify(deep))
+    return compareRoots(plan, data, upper).sites[3]!
+  }
+  expect(returned(deadline).interval).not.toBeNull()
+  expect(returned(deadline + 1).reasons).toEqual(['time-skew'])
+  expect(returned(deadline + 1).interval).toBeNull()
+})
+
+test('replacement plans separate stale readings from additional repeats and withhold advice on future clocks', async () => {
+  const baseline = compareRoots(plan, checks(), now)
+  expect(baseline.sites[0]!.returnVisit).toBeNull()
+  expect(baseline.sites[1]!.returnVisit).toBeNull()
+  expect(baseline.sites[2]!.returnVisit).toEqual({ collectDepthsMm: [200, 450], additionalDepthsMm: [], latestUpperBoundMs: null })
+  expect(compareRoots(plan, changed({ measuredAtMs: now }), now).sites[0]!.returnVisit).toBeNull()
+  const result = await irrigationReview([planFile, ...Array.from(checks(), ([depth, json]) => new File([json], depth + '.json'))],
+    '2026-12-07T12:00:09.801Z')
+  expect(result.sites[0]!.rechecks).toEqual([{ depthMm: 200, reasons: ['stale'] }])
+  expect(result.sites[0]!.returnVisit).toEqual({ collectDepthsMm: [200, 450], additionalDepthsMm: [450], latestUpperBoundMs: null })
+  expect(result.comparison.prescriptionCreated).toBe(false)
 })
