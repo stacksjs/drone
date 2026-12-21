@@ -43,6 +43,38 @@ The [Pi setup](raspberry-pi.md), [trial protocol](open-farming.md#run-an-observe
 and [crop and herd examples](agriculture.md) travel with the package. Links
 to source files outside the package use the build revision and need internet access.
 
+## Check the offline examples
+
+Use the staff installation with the aircraft disconnected. These examples
+need no hardware, network, account or checkout. Keep the
+[partner sheet](partner-walkthrough.md) and the
+[supplier questions](x500-supplier-request.md) on this device.
+
+Run each line separately in the installation directory. Two examples
+intentionally return status 2. Check the reported concern before continuing.
+
+```sh
+./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt
+./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
+./drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv
+./drone farming:costs examples/farming-x500-costs.csv
+```
+
+- The saved parameter example exits 2 for the pilot source and USB
+  startup policy. The synthetic IMU example has three matching rows.
+  Neither verifies a physical controller.
+- The synthetic position example peaks at 2,500 microseconds. Lowering
+  the limit by one flags the second row and exits 2. Both reports keep
+  physical position health false.
+- The cattle comparison matches two boxes and counts one suggestion
+  on an image with no labels. This is a synthetic scoring exercise.
+- The four-farm quote example gives $822.59 per season for split-aluminum.
+  It assumes accepted maps and forecast labour. See
+  [the field time comparison](open-farming.md#compare-time-between-launch-sites)
+  before interpreting that price.
+
 ## Present the offline tour
 
 Open the exported HTML file directly in Chrome. From a checkout, create a new file

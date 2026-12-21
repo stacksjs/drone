@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 
 export const farmGuides = [
+  'docs/partner-walkthrough.md', 'docs/x500-supplier-request.md',
   'docs/farm-companion.md', 'docs/open-farming.md', 'docs/raspberry-pi.md',
   'docs/camera-tracking.md', 'docs/payloads.md', 'docs/cinema.md',
   'docs/agriculture.md', 'docs/mapping.md', 'docs/hardware.md', 'docs/application.md',

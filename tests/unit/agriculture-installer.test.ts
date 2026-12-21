@@ -38,3 +38,17 @@ test('installed farm guides keep trial instructions local and send source links 
   expect(guide).toContain('build.json')
   expect(() => farmGuide('docs/farm-companion.md', files, 'main')).toThrow()
 })
+
+test('the installed operator handbook uses only shipped inputs for offline checks', async () => {
+  const { farmGuide, farmGuides } = await import('../../scripts/farm-guides')
+  const { offlineExamples } = await import('../../scripts/check-offline-examples')
+  const files = new Set([...farmGuides, ...offlineExamples])
+  const section = farmGuide('docs/farm-companion.md', files, 'ab'.repeat(20)).split('## Check the offline examples')[1]!.split('## Present the offline tour')[0]!
+  expect(section).toContain('](partner-walkthrough.md)')
+  expect(section).toContain('](x500-supplier-request.md)')
+  const commands = section.split('\n').filter(line => line.startsWith('./drone '))
+  expect(commands.length).toBe(6)
+  const paths = new Set(commands.flatMap(line => line.split(' ').slice(2).filter(arg => !/^\d+$/.test(arg))))
+  expect([...paths].sort()).toEqual([...offlineExamples].sort())
+  for (const file of paths) expect(await Bun.file(file).exists()).toBe(true)
+})

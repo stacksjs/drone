@@ -1,3 +1,4 @@
+import { checkOfflineExamples, offlineExamples } from './check-offline-examples'
 import { farmCommandResult } from './farm-command-result'
 import { samplingInputs } from './seed-scouting-review'
 import { checkColourReplay } from './check-colour-replay'
@@ -29,6 +30,7 @@ assert(qualification.kind === 'synthetic-farm-install-check' && qualification.pl
   && qualification.bun === Bun.version && qualification.physicalFlightEnabled === false && qualification.binarySha256 === sha(binary))
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
 const files = [
+  ...offlineExamples,
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
@@ -126,6 +128,7 @@ try {
       assert(shipped.has(target) && lstatSync(join(installed, target)).isFile(), guide + ' missing ' + path)
     }
   }
+  checkOfflineExamples(installed)
   const workspace = await qualifyFarmWorkspace(join(installed, 'drone'))
   const inspection = join(root, 'measured-rail')
   const rail = spawnSync('./drone', ['farming:fence', 'examples/fence/route.json', 'examples/fence/prior.json',
