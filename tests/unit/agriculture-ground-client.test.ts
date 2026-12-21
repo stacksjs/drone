@@ -135,7 +135,7 @@ test('weed and damage observations remain independent of the pest check through 
   expect(() => compareScouting(fence.survey, bad)).toThrow()
 })
 
-import { pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
+import { cropShortcuts, pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('operator comparison binds both location and survey bytes and matches native totals', async () => {
@@ -153,9 +153,18 @@ test('operator comparison binds both location and survey bytes and matches nativ
       expect(report.sites[0]).toMatchObject({ sample: 'cell-0', status: 'Miss' })
       expect(report.sites[1]).toMatchObject({ sample: 'cell-26', status: 'False alarm' })
       expect(report.totals.unchecked).toBe(94)
+      const pending = report.sites.filter(site => site.finding === 'unchecked')
+      const groups = cropShortcuts(report, pending.at(-1)!.sample)
+      expect(groups.map(group => group.id)).toEqual(['pests', 'unchecked', 'unknown'])
+      expect(groups[1]).toMatchObject({ total: 94, position: 94, next: pending[0]!.sample })
+      expect(cropShortcuts({ ...report, detailed: true }, '')[1]).toMatchObject({ id: 'weeds', total: 0, next: '' })
+      const overlap = { ...report.sites[0]!, prediction: 'unknown' as const, weeds: 'present' as const }
+      const matched = cropShortcuts({ ...report, detailed: true, sites: [overlap] }, overlap.sample)
+      expect(matched.filter(group => group.total).map(group => group.id)).toEqual(['pests', 'weeds', 'context', 'unknown'])
     }
     else {
       expect(report.sites.find(s => s.sample === 'span-03')).toMatchObject({ status: 'Unknown survey', finding: 'present' })
+      expect(cropShortcuts(report, 'span-03')).toEqual([])
       expect(report.totals).toMatchObject({ comparable: 1, misses: 0, falseAlarms: 0, unknownCoverage: 2, unchecked: 2 })
     }
     await expect(reviewGround(selected, '0'.repeat(64))).rejects.toThrow()

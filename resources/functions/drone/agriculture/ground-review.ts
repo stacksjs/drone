@@ -94,7 +94,27 @@ export async function reviewGround(files: File[], expected: string) {
     return { ...site, unsupportedLoss: unsupported?.has(site.sample), pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  return { source, crop, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>
+
+export function cropShortcuts(review: GroundReview | null, selected: string) {
+  if (!review?.crop) return []
+  const { sites } = review
+  function group(id: string, label: string, matches: (site: GroundReview['sites'][number]) => boolean) {
+    const members = sites.filter(matches)
+    const position = members.findIndex(site => site.sample === selected) + 1
+    const next = members[position] ?? members[0]
+    return { id, label, position, total: members.length, next: next?.sample ?? '' }
+  }
+  const groups = [group('pests', 'Pest present', site => site.finding === 'present')]
+  if (review.detailed) {
+    groups.push(group('weeds', 'Weeds present', site => site.weeds === 'present'),
+      group('damage', 'Damage present', site => site.damage === 'present'),
+      group('context', 'Weeds or damage unchecked', site => site.weeds === 'unchecked' || site.damage === 'unchecked'))
+  }
+  groups.push(group('unchecked', 'Pest unchecked', site => site.finding === 'unchecked'),
+    group('unknown', 'Survey unknown', site => site.prediction === 'unknown'))
+  return groups
+}

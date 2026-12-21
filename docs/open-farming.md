@@ -1941,6 +1941,15 @@ and fence walks continue to use `checks-v1`.
 
 The example has one missed pest where weeds were present and one
 false alarm where weeds were absent and damage was visible.
+In the separate `farming:practice` operator review kit, load the four files from
+`pests` with the pests digest in `receipts.txt`. Choose **Weeds present** to locate the miss and
+**Damage present** to return to the false alarm. Repeat a group to cycle
+through its samples in list order. The last sample wraps to the first.
+**Pest unchecked** follows the ground answer. **Survey unknown** follows
+the imagery, even when someone has inspected that cell. Groups overlap.
+Two-column sheets omit the weed and damage shortcuts. The blind walk
+never shows these comparisons.
+
 `byWeeds` and `byDamage` each split the entire roster into `present`,
 `absent` and `unchecked` groups. Each group reports the pest comparison,
 including unknown coverage. Adding totals across the two splits would

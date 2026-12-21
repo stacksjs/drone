@@ -1,10 +1,11 @@
 <script client>
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
-import { reviewGround } from '../functions/drone/agriculture/ground-review'
+import { cropShortcuts, reviewGround } from '../functions/drone/agriculture/ground-review'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
 const selected = state('')
+const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
 const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
 const gapGroups = derived(() => {
@@ -116,6 +117,15 @@ async function openFiles(event: Event) {
       <p :if="result()?.totals.unknownCoverage !== result()?.totals.samples && !result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Check both flagged and clear locations before comparing performance.</p>
       <div class="grid gap-6 md:grid-cols-2 mt-6">
         <div class="min-w-0">
+          <div :if="result()?.crop" data-scout-shortcuts class="mb-4 text-sm">
+            <p>Choose a group to move the white marker to its next sample. Groups can overlap.</p>
+            <p :if="!result()?.detailed" class="mt-1 text-neutral-400">This sheet has no weed or crop damage columns.</p>
+            <div class="flex flex-wrap gap-2 mt-2">
+              <button :for="group in shortcuts()" :id="'scout-next-' + group.id" type="button" :disabled="!group.total" @click="selected.set(group.next)" class="p-3 text-emerald-200 border border-neutral-600 rounded disabled:opacity-60">
+                {{ group.label }} · {{ group.position ? group.position + ' of ' : '' }}{{ group.total }}
+              </button>
+            </div>
+          </div>
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>
           <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
             <option :for="site in result()?.sites ?? []" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
