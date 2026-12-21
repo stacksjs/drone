@@ -46,6 +46,21 @@ shows mixed stock/backorder labels, so availability is unconfirmed. No specific 
 complete sensor assembly has been physically qualified here. Keep sensor procurement separate
 from the basic bench subtotal and the existing aircraft estimate.
 
+### Pico 2 bench IMU shortlist
+
+The [TDK QCIoT-ICM42688P manual](https://invensense.tdk.com/wp-content/uploads/2024/10/AN-000493-QCIoT-ICM42688P-Evaluation-Board-Manual-v1.0.pdf#page=6)
+identifies the required chip and exposes CS, MOSI, MISO and SCK on Pmod
+Type 2A. Check the Type 2A jumper positions and connector orientation,
+then confirm the board supply and 3.3 V logic against the schematic before
+connecting it. Require a measured [SPI bench run](sensors.md) including
+identity, timing and sensor failure handling before accepting this board.
+
+On 21 December 2026 the indexed [Mouser US listing](https://www.mouser.com/en/ProductDetail/TDK-InvenSense/QCIOT-ICM42688P?qs=%2BXxaIXUDbq0VEyK5Yf%2FVJg%3D%3D)
+showed $47.53 for one. Confirm price and stock at checkout. The smaller
+[I42688-A](https://lectronz.com/products/i42688-a-icm-42688-p-6-axis-imu-breakout-10-5-mm)
+listed at $9.53 but was out of stock. Budget for one shared test board
+only. Neither option establishes which IMUs ship inside the Pixhawk 6C.
+
 ## Recommended base: Holybro X500 v2 development kit
 
 Shortlist the **Pixhawk 6C + M10 GPS** bundle. Hold the aircraft purchase until
