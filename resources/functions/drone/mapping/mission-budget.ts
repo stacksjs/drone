@@ -1,3 +1,4 @@
+import { supportsSurveyRaster } from './capture-limits'
 import type { DistanceModel, MissionPlan, MissionTask } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyPlan } from './types'
@@ -24,7 +25,7 @@ export function validatedSurveyMission(plan: SurveyPlan, model: DistanceModel) {
 }
 
 /** Diagnostics never grant authority or return an unvalidated mission. */
-export function surveyMissionBudget(plan: SurveyPlan) {
+export function surveyMissionBudget(plan: SurveyPlan, diskSeries = false) {
   const mission = candidate(plan, 'scaled')
   const { origin, tasks, fence } = mission
   const deadlines = tasks.map(t => 'timeoutMs' in t ? t.timeoutMs : 0)
@@ -38,7 +39,7 @@ export function surveyMissionBudget(plan: SurveyPlan) {
   if (plan.lanes.some(l => [l.fromM, l.toM].some(p => Math.hypot(p[0], p[1]) > fence.radiusM))) blockers.push('radius')
   if (plan.lanes.some(l => [l.fromM, l.toM].some(p => p[2] < fence.minDownM || p[2] > -0.5))) blockers.push('altitude')
   const c = plan.config.calibration
-  if (c.evidence !== 'synthetic' || c.output.width * c.output.height > 65536 || c.timing.clockUncertaintyMs > 5) blockers.push('camera')
+  if (diskSeries || c.evidence !== 'synthetic' || !supportsSurveyRaster(c.output) || c.timing.clockUncertaintyMs > 5) blockers.push('camera')
   try { validateMission(mission) }
   catch (error) {
     if (!(error instanceof TypeError || error instanceof RangeError)) throw error

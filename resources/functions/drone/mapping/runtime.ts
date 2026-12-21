@@ -1,5 +1,5 @@
 import { exposureModel } from './exposure'
-import { surveyCaptureLimit } from './capture-limits'
+import { flightCaptureLimit, supportsSurveyRaster } from './capture-limits'
 import type { SurveyModel } from './planner'
 import { createSurveyPlan, createSurveySortie, routeDistance } from './planner'
 import type { MissionPlan } from '../missions/plan'
@@ -72,7 +72,9 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   if (options.config === undefined && scenario === 'terrain') (config as ReturnType<typeof exampleSurveyConfig>).terrain.gradient = [0.04, -0.03]
   const plan = sortie === undefined ? createSurveyPlan(config, model) : createSurveySortie(config, sortie)
   const mission = compileSurveyMission(plan, model)
-  if (plan.config.calibration.evidence !== 'synthetic' || plan.config.calibration.output.width * plan.config.calibration.output.height > 65536) throw new RangeError('Owned mapping fixture requires synthetic calibration and at most 65536 pixels')
+  const ownedMidpoint = options.readoutUs === undefined && !options.cameraFactory
+  if (plan.config.calibration.evidence !== 'synthetic' || !supportsSurveyRaster(plan.config.calibration.output, ownedMidpoint))
+    throw new RangeError('Owned mapping fixture requires synthetic calibration and a supported raster size')
   if (plan.config.calibration.timing.clockUncertaintyMs > surveyDatasetLimits.clockUncertaintyMs) throw new RangeError('Owned mapping fixture clock uncertainty exceeds 5 ms')
   const { readoutUs } = options
   if (readoutUs !== undefined) {
@@ -81,6 +83,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
   }
   const fault = scenario === 'camera-loss' ? 'loss' : scenario === 'wrong-ack' ? 'wrong-ack' : 'none'
   const camera = options.cameraFactory ? options.cameraFactory(plan, fault) : createSurveyCamera(plan, fault, readoutUs)
+  const captureLimit = flightCaptureLimit(plan.config.calibration.output)
   const captures: SurveyCapture[] = []
   let pending: Omit<SurveyCapture, 'rgba' | 'acknowledgedAtMs'> | null = null
   let reason: string | null = null, sequence = 0, lastAt = -Infinity
@@ -121,7 +124,7 @@ export function simulateSurvey(options: SurveySimulationOptions = {}, model: Sur
         const lane = plan.lanes.find(item => `${item.id}-end` === state.taskId)
         if (!lane || pending) return undefined
         if (!surveyTriggerDue(plan, lastLane === lane.id, lastPosition, pose.positionM, nowMs - lastAt)) return undefined
-        if (captures.length >= surveyCaptureLimit) return fail('capture-capacity')
+        if (captures.length >= captureLimit) return fail('capture-capacity')
         const { width, height } = plan.config.calibration.output
         const lever = rotateBodyToNed(pose.quaternionWxyz, plan.config.calibration.extrinsics.translationM)
         const cameraPositionM = pose.positionM.map((n, i) => n + lever[i]!) as SensorVector

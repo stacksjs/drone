@@ -456,6 +456,36 @@ Only one is available in this example. The 5,400 s window therefore
 excludes the rehearsal from pricing. The declared pack price and charging
 times are illustrative.
 
+### Rehearse a 640 by 480 survey
+
+In the offline mapping page select [the small plot](../examples/field-simulation.geojson)
+and [the VGA configuration](../examples/field-vga.json) together. The preview
+estimates 36 photos on three lanes at 3 m above the synthetic 6 m by 2 m plot.
+To run the controller and collect the images, use a fresh output directory.
+
+```sh
+./buddy mapping:simulate --sorties --seconds 120 \
+  --field examples/field-simulation.geojson --config examples/field-vga.json \
+  --output survey-vga
+```
+
+Check `flightsCompleted`, the landing reason and `boardNeutral` before
+reviewing coverage. Open `survey-vga/map.svg` in a browser and select a
+location to inspect its source photo. The reference run landed with 36
+images and multiple views at all 4,096 interior and 128 perimeter samples.
+Changing the altitude to 2.6 m and heading to 45 degrees produced 54 photos
+but ended in a task timeout. Treat that run as incomplete.
+
+Only the built-in synthetic midpoint renderer supports this larger frame.
+It caches calibrated body rays and projects them again at each pose. The
+36 raw frames use 44,236,800 bytes. The 64 MiB raw image budget allows 54
+VGA frames across the collection, even with fresh packs. The ray table
+uses another 7,372,800 bytes outside the image budget. Exposure integration
+and injected cameras retain the 65,536 pixel limit. Disk series remain
+planning only. The altitude and radius limits still block the larger
+12 m survey. This exercise provides no evidence of physical camera timing,
+map accuracy or flight readiness.
+
 ### Price the whole visit
 
 Select the same polygon, camera and disk profile as above with

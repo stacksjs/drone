@@ -36,7 +36,7 @@ const files = [
   ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
   'examples/field-camera.json', 'examples/field-plot.geojson',
-  'examples/field-simulation.json', 'examples/field-simulation.geojson',
+  'examples/field-simulation.json', 'examples/field-simulation.geojson', 'examples/field-vga.json',
   'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-narrow.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
   'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),

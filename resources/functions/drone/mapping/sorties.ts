@@ -8,7 +8,7 @@ import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { surveyGrid } from './survey-grid'
-import { combinedCaptureLimit, surveyCaptureLimit, surveyRawByteLimit } from './capture-limits'
+import { combinedCaptureLimit, flightCaptureLimit } from './capture-limits'
 
 /** Only these failures can change when the same survey rotates. */
 export class SurveyDirectionError extends RangeError {}
@@ -60,9 +60,8 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
   const { terrain, speedMps, power, altitudeAglM, calibration } = config
   const usableWh = power.availableWh * (1 - power.reservePercent / 100)
   const overhead: SensorVector = [0, 0, terrain.downAtOriginM - altitudeAglM]
-  const bytesPerPhoto = calibration.output.width * calibration.output.height * 4
   const storage = surveyStorage(plan, series)
-  const photoLimit = storage?.photoLimit ?? Math.min(surveyCaptureLimit, Math.floor(surveyRawByteLimit / bytesPerPhoto))
+  const photoLimit = storage?.photoLimit ?? flightCaptureLimit(calibration.output)
   const spacingM = stationSpacing(plan)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
@@ -144,7 +143,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
     flights: flights.map(flight => {
       const start = lanes.findIndex(l => l.id === flight.firstLane)
       const end = lanes.findIndex(l => l.id === flight.lastLane)
-      const ownedSimulator = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) })
+      const ownedSimulator = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) }, !!storage)
       return { ...flight, ownedSimulator }
     }),
     ...(timing && recorded && { replay: {

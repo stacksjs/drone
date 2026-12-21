@@ -87,7 +87,11 @@ test('farm pack comparison keeps storage and energy limits separate and prices r
   expect(campaign.photoLimitPerFlight).toBe(Math.floor(64 * 1024 * 1024 / (640 * 480 * 4)))
   expect(campaign.flights.map(f => f.estimatedPhotos)).toEqual([38, 38, 38, 38, 52, 44, 44, 44])
   expect(campaign.usableWhPerFlight).toBeCloseTo(51.8)
-  for (const f of campaign.flights) expect(f.ownedSimulator.blockers).toContain('camera')
+  for (const f of campaign.flights) {
+    expect(f.ownedSimulator.blockers).not.toContain('camera')
+    expect(f.ownedSimulator.blockers).toContain('altitude')
+    expect(f.ownedSimulator.blockers).toContain('radius')
+  }
   const report = budgetSurveyPacks(campaign, input)
   expect(report.minimumPacksInWindow).toBe(6)
   expect(report.selected).toMatchObject({ packs: 8, elapsedSeconds: 3615, waitSeconds: 0, inventoryCents: 44000, totalCents: 74125 })

@@ -591,6 +591,11 @@ try {
       await checkPage()
     }
     console.log('PASS offline field planner splits the same lanes at the ARM64 reserve cutoff')
+    await selectField('examples/field-vga.json', 'examples/field-simulation.geojson')
+    await waitForText('[data-field-summary]', '36 planned photos')
+    assert.equal(await visibleText('[data-field-blockers]'), null)
+    await checkPage()
+    console.log('PASS offline 640 by 480 raw survey preview on the three-lane plot')
     await selectField('examples/field-simulation.json', 'examples/field-simulation.geojson')
     await waitForText('[data-field-summary]', '138 planned photos')
     await click(cdp, { selector: '#compare-directions' })

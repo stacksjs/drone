@@ -1,10 +1,10 @@
 import { exposureModel, exposurePose, exposureSamples } from './exposure'
-import { surveyTriggerFraction } from './capture-limits'
+import { supportsSurveyRaster, surveyTriggerFraction } from './capture-limits'
 import type { RigidBodyState } from '../controls/physics'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyPlan } from './types'
 import { rotateBodyToNed } from '../controls/physics'
-import { createModeledCamera } from '../payloads/modeled-camera'
+import { createModeledShutter } from '../payloads/modeled-shutter'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { intersectSurveyRay } from './geometry'
 
@@ -21,7 +21,7 @@ export function surveyWorldColour(north: number, east: number): [number, number,
 export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState, readoutUs?: number): Uint8Array {
   const camera = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
   const { width, height } = plan.config.calibration.output
-  if (width * height > 65536) throw new RangeError('Synthetic raster budget is 65536 pixels')
+  if (!supportsSurveyRaster({ width, height }, readoutUs === undefined)) throw new RangeError('Unsupported synthetic survey raster')
   if (readoutUs !== undefined) {
     const model = exposureModel(plan, readoutUs)
     const rgba = new Uint8Array(width * height * 4)
@@ -44,14 +44,24 @@ export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState, readou
     }
     return rgba
   }
+  return renderMidpoint(plan, body, camera)
+}
+
+type Camera = ReturnType<typeof createCalibratedCamera>
+
+function renderMidpoint(plan: SurveyPlan, body: RigidBodyState, camera: Camera, rays?: Float64Array) {
+  const { width, height } = plan.config.calibration.output
   const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
   const origin = body.positionM.map((n, i) => n + lever[i]!) as SensorVector
   const rgba = new Uint8Array(width * height * 4)
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const ray = rotateBodyToNed(body.quaternionWxyz, camera.bodyRay([x + 0.5, y + 0.5]))
+    const index = (y * width + x) * 3
+    const direction: SensorVector = rays ? [rays[index]!, rays[index + 1]!, rays[index + 2]!] : camera.bodyRay([x + 0.5, y + 0.5])
+    const ray = rotateBodyToNed(body.quaternionWxyz, direction)
     const hit = intersectSurveyRay(plan.config, origin, ray)
     const colour = surveyWorldColour(hit[0], hit[1]), offset = (y * width + x) * 4
-    rgba.set([...colour, 255], offset)
+    rgba.set(colour, offset)
+    rgba[offset + 3] = 255
   }
   return rgba
 }
@@ -66,16 +76,30 @@ export interface SurveyCamera {
 }
 /** Mapping adapter preserves the visible-only shutter interface. */
 export function createSurveyCamera(plan: SurveyPlan, fault: 'none' | 'loss' | 'wrong-ack' = 'none', readoutUs?: number): SurveyCamera {
-  const camera = createModeledCamera(body => ({ rgba: renderSurveyImage(plan, body, readoutUs), thermalCentiKelvin: null }), { fault })
+  const { width, height } = plan.config.calibration.output
+  if (!supportsSurveyRaster({ width, height }, readoutUs === undefined)) throw new RangeError('Unsupported synthetic survey raster')
+  let render = (body: RigidBodyState) => renderSurveyImage(plan, body, readoutUs)
+  if (readoutUs === undefined) {
+    // Only the calibrated body rays are invariant. Reproject every pixel at
+    // each exposure using the current attitude, lever arm and terrain.
+    const calibrated = createCalibratedCamera(plan.config.calibration, plan.config.heldOut)
+    const rays = new Float64Array(width * height * 3)
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
+      rays.set(calibrated.bodyRay([x + 0.5, y + 0.5]), (y * width + x) * 3)
+    render = body => renderMidpoint(plan, body, calibrated, rays)
+  }
+  const camera = createModeledShutter(render, image => {
+    if (!(image instanceof Uint8Array) || image.length !== width * height * 4) throw new RangeError('Invalid survey raster')
+    return new Uint8Array(image)
+  }, { fault })
   return {
     render: camera.render,
     request: camera.request,
     poll(nowMs: number): SurveyShutterAck | null {
       const ack = camera.poll(nowMs)
       if (!ack) return null
-      const { thermalCentiKelvin, ...visible } = ack
-      void thermalCentiKelvin
-      return visible
+      const { image, ...scope } = ack
+      return { ...scope, rgba: image }
     },
     close: camera.close,
   }

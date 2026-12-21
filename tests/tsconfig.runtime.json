@@ -25,6 +25,7 @@
     "../scripts/qualify-farm-browser.ts",
     "../scripts/qualify-partner-demo.ts",
     "../scripts/check-pi-mounts.ts",
+    "./unit/mapping-vga.test.ts",
     "../scripts/check-farm-prices.ts",
     "./unit/farm-sourcing.test.ts",
     "../scripts/qualify-homeos-heartbeat.ts",
