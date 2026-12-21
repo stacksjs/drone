@@ -1,4 +1,5 @@
 import type { SpawnSyncReturns } from 'node:child_process'
+import { partnerBrowserTimeoutMs } from './partner-browser-budget'
 import { checkFarmExit } from './farm-command-result'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -49,7 +50,7 @@ export async function qualifyFarmWorkspace(binary: string, browserArgs?: string[
       assert.equal((await fetch(new URL('/' + page, demo))).status, 404)
     if (browserArgs) {
       const start = performance.now()
-      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', encoding: 'utf8', timeout: 120000 })
+      const result = spawnSync(process.execPath, ['scripts/qualify-partner-demo.ts', demo], { stdio: 'inherit', encoding: 'utf8', timeout: partnerBrowserTimeoutMs })
       checkFarmExit('browser', 'farm:partner-demo', 0, result, performance.now() - start)
     }
   })

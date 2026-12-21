@@ -5,12 +5,31 @@ import { join } from 'node:path'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
 import { chapters, farmForecasts } from '../resources/functions/drone/agriculture/demo'
+import { partnerBrowserBudget } from './partner-browser-budget'
+
+const budget = partnerBrowserBudget()
+const started = performance.now()
+let stageStart = started, clickMs = 0, clicks = 0
+function stage(name: string) {
+  budget.remaining()
+  const now = performance.now()
+  console.log('Partner demo · ' + name + ' · ' + Math.round(now - started) + ' ms elapsed · previous stage '
+    + Math.round(now - stageStart) + ' ms including ' + clicks + ' clicks in ' + Math.round(clickMs) + ' ms')
+  stageStart = now
+  clicks = 0
+  clickMs = 0
+}
 
 const site = new URL(process.argv[2]!)
 assert((site.protocol === 'file:' && site.pathname.endsWith('.html')) || (['localhost', '127.0.0.1'].includes(site.hostname) && site.pathname === '/demo'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 1280, height: 800 } })
 const label = (selector: string) => cdp.evaluate<string>(`document.querySelector('${selector}')?.textContent.trim()`)
-const press = (selector: string) => click(cdp, { selector })
+async function press(selector: string, text?: string) {
+  const start = performance.now()
+  await click(cdp, { selector, text }, { timeoutMs: budget.remaining(12000) })
+  clickMs += performance.now() - start
+  clicks++
+}
 async function enterPrice(id: string, amount: string) {
   await cdp.evaluate(`(() => {
     const input = document.getElementById(${JSON.stringify(id)})
@@ -20,7 +39,7 @@ async function enterPrice(id: string, amount: string) {
   await cdp.send('Input.insertText', { text: amount })
 }
 async function see(selector: string, target: string, timeout = 5000) {
-  await waitFor(async () => await label(selector) === target, timeout, { label: selector + ' ' + target })
+  await waitFor(async () => await label(selector) === target, budget.remaining(timeout), { label: selector + ' ' + target })
 }
 async function checkSharing() {
   const previous = await label('#metric')
@@ -91,7 +110,7 @@ async function checkSharing() {
     const path = join(sites, 'forecast-x500-3-40-15-45.csv')
     const href = await cdp.evaluate<string>('document.querySelector("#save-sites").href')
     const csv = decodeURIComponent(href.split(',')[1]!)
-    await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, 5000, { label: 'two layouts and service' })
+    await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, budget.remaining(5000), { label: 'two layouts and service' })
     const report = calculateFarmCosts(await Bun.file(path).text())
     assert.deepEqual(report.results.map(row => row.seasonalCents), [229510, 229110, 83200])
     assert.equal(report.results[0]!.crewMinutes, 3160)
@@ -154,7 +173,7 @@ async function checkSharing() {
       const path = join(scratch, 'four-farms-50mm-remap-' + stage + '.csv')
       const expected = farmForecasts.find(row => row.detailMm === 50)!.remaps.find(row => row.filename.endsWith('-' + stage + '.csv'))!
       const csv = decodeURIComponent(expected.csv.split(',')[1]!)
-      await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, 5000, { label: 'saved ' + stage + ' forecast' })
+      await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, budget.remaining(5000), { label: 'saved ' + stage + ' forecast' })
       const downloaded = await Bun.file(path).text()
       assert.equal(downloaded, csv)
       const report = calculateFarmCosts(downloaded)
@@ -241,7 +260,7 @@ async function checkDiscussion() {
     const href = await cdp.evaluate<string>('document.querySelector("#save-discussion").href')
     const expected = decodeURIComponent(href.split(',')[1]!)
     const path = join(scratch, 'partner-debrief.json')
-    await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === expected, 5000, { label: 'complete saved discussion' })
+    await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === expected, budget.remaining(5000), { label: 'complete saved discussion' })
     const data = await Bun.file(path).json()
     assert.equal(data.format, 'partner-debrief-v1')
     assert.equal(data.rows.length, 8)
@@ -259,7 +278,7 @@ async function checkDiscussion() {
   assert(await cdp.evaluate('!document.querySelector("#revisit-topic")'))
 }
 async function checkMapReplay() {
-  await click(cdp, { selector: 'nav button', text: 'Mapping' })
+  await press('nav button', 'Mapping')
   await press('#map-replay')
   await see('#map-count', '85 of 148 photos collected')
   await see('#metric', '3908 of 4096 cells with multiple views')
@@ -268,7 +287,7 @@ async function checkMapReplay() {
       const img = document.getElementById(id)
       return img.complete && img.naturalWidth === 64 && img.naturalHeight === 64
         && Math.abs(img.width / img.height - 1 / 3) < 0.01
-    })`), 3000)
+    })`), budget.remaining(3000))
     assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
     return cdp.evaluate<string[]>(`['map-image', 'map-overlap'].map(id => document.getElementById(id).src)`)
   }
@@ -287,7 +306,7 @@ async function checkMapReplay() {
   assert(await cdp.evaluate('!document.querySelector("#map-count")'))
 }
 async function checkHarvest() {
-  const select = () => click(cdp, { selector: 'nav button', text: 'Harvest' })
+  const select = () => press('nav button', 'Harvest')
   await select()
   await see('#metric', 'Plot 01 meets criteria')
   await press('#harvest-check')
@@ -305,7 +324,7 @@ async function checkHarvest() {
   await see('#harvest-check', 'Reveal independent samples')
 }
 async function checkDepths() {
-  await click(cdp, { selector: 'nav button', text: 'Irrigation' })
+  await press('nav button', 'Irrigation')
   await see('#metric', 'Review site 1')
   await press('#soil-profile')
   await see('#metric', '24.9 mm deficit')
@@ -327,19 +346,19 @@ async function checkDepths() {
   await see('#toggle', 'Play scene')
 }
 async function checkFenceWalk() {
-  const route = () => click(cdp, { selector: 'nav button', text: 'Fences' })
+  const route = () => press('nav button', 'Fences')
   await route()
   await see('#fence-walk', 'Reveal measured gaps')
   await press('#fence-walk')
   await see('#metric', 'Gap 1 of 4')
   await press('#single')
   await see('#metric', 'Gap 2 of 4', 8000)
-  await click(cdp, { selector: '[data-gap]', text: 'Gap 2' })
+  await press('[data-gap]', 'Gap 2')
   await see('#clock', '3 / 12 s')
   await see('#toggle', 'Resume')
   assert.deepEqual(await cdp.evaluate('Array.from(document.querySelectorAll("[data-tile]"), t => [t.getAttribute("width"), t.getAttribute("fill")])'),
     [['528', '#8fd6f4'], ['264', '#92d5a7'], ['264', '#ffd178']])
-  await click(cdp, { selector: '[data-gap]', text: 'Gap 4' })
+  await press('[data-gap]', 'Gap 4')
   await see('#metric', 'Gap 4 of 4')
   assert((await label('#farm-check')).includes('unseen stretch'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -351,7 +370,7 @@ async function checkFenceWalk() {
   await see('#metric', '2 m of possible loss')
 }
 async function checkPests() {
-  await click(cdp, { selector: 'nav button', text: 'Pests' })
+  await press('nav button', 'Pests')
   const cells = () => cdp.evaluate<number[]>('Array.from(document.querySelectorAll("[data-tile]")).flatMap((t, i) => t.getAttribute("fill") === "#ffd178" ? [i] : [])')
   await see('#metric', '2 patches, 0 alerts')
   assert.deepEqual(await cells(), [26, 27, 38, 68])
@@ -368,7 +387,7 @@ async function checkPests() {
   await press('#maize-reveal')
   await see('#maize-absent', 'Of those 73 blocks, 32 had no maize labels.')
   assert.deepEqual(await values(), ['8', '41', '24'])
-  await click(cdp, { selector: '#maize-dates button', text: '2023-06-15' })
+  await press('#maize-dates button', '2023-06-15')
   await see('#maize-count', '54 of 200 blocks looked mostly green')
   await see('#maize-reveal', 'Reveal field labels')
   assert(await cdp.evaluate('!document.querySelector("#maize-labels")?.getClientRects().length'))
@@ -406,15 +425,15 @@ async function checkPests() {
   await see('#toggle', 'Play scene')
   await press('#pest-example')
   await press('#tour')
-  await click(cdp, { selector: 'nav button', text: 'Pests' })
+  await press('nav button', 'Pests')
   await see('#pest-example', 'Try spreading loss')
   await see('#metric', '2 patches, 0 alerts')
 }
 async function checkWater(mobile: boolean) {
-  await click(cdp, { selector: 'nav button', text: 'Dry run' })
+  await press('nav button', 'Dry run')
   await press('#water-runs')
   await see('#water-play', 'Replay')
-  await waitFor(() => cdp.evaluate('document.querySelector("#water-play").getBoundingClientRect().top >= 0 && document.querySelector("#water-play").getBoundingClientRect().bottom <= innerHeight'), 3000)
+  await waitFor(() => cdp.evaluate('document.querySelector("#water-play").getBoundingClientRect().top >= 0 && document.querySelector("#water-play").getBoundingClientRect().bottom <= innerHeight'), budget.remaining(3000))
   const amounts = () => cdp.evaluate<string[]>('Array.from(document.querySelectorAll("[data-after]"), n => n.textContent.trim())')
   const final = ['0.000 mL', '0.014 mL', '43.670 mL']
   assert.deepEqual(await amounts(), final)
@@ -438,7 +457,7 @@ async function checkWater(mobile: boolean) {
   await Bun.sleep(250)
   assert.deepEqual(await amounts(), paused)
   await cdp.evaluate('(() => { const s = document.querySelector("#water-seek"); s.value = 0; s.dispatchEvent(new Event("input", { bubbles: true })) })()')
-  await waitFor(async () => (await amounts()).every(value => value === '0.000 mL'), 3000)
+  await waitFor(async () => (await amounts()).every(value => value === '0.000 mL'), budget.remaining(3000))
   assert.equal(await cdp.evaluate('document.querySelector("[data-water-row]:last-child rect:last-child").getAttribute("width")'), '0%')
   await press('#water-play')
   if (!mobile) {
@@ -478,8 +497,10 @@ try {
   assert(await navigate(cdp, site.href))
   await see('#toggle', 'Play tour')
   if (site.protocol !== 'file:') await goOffline()
+  stage('discussion and alignment')
   await checkDiscussion()
   await checkAlignment()
+  stage('flight playback')
   await press('#flights')
   await see('#battery', '48%')
   assert((await label('main')).includes('527 of 528 metres'))
@@ -493,7 +514,7 @@ try {
   await press('#play')
   await see('#play', 'Play')
   await cdp.evaluate('const seek = document.querySelector("#seek"); seek.value = 250; seek.dispatchEvent(new Event("input", { bubbles: true }))')
-  await waitFor(() => cdp.evaluate('document.querySelector("#route").points.length === 251'), 3000)
+  await waitFor(() => cdp.evaluate('document.querySelector("#route").points.length === 251'), budget.remaining(3000))
   await press('#back-tour')
   await see('#toggle', 'Play tour')
   await press('#toggle')
@@ -505,20 +526,26 @@ try {
   assert.equal(await label('#clock'), position)
   await press('#toggle')
   await see('#toggle', 'Pause')
+  stage('desktop water')
   await checkWater(false)
+  stage('pests')
   await checkPests()
+  stage('fencewalk')
   await checkFenceWalk()
+  stage('depths')
   await checkDepths()
+  stage('harvest')
   await checkHarvest()
+  stage('mapreplay')
   await checkMapReplay()
   for (const chapter of chapters) {
-    await click(cdp, { selector: 'nav button', text: chapter.tab })
+    await press('nav button', chapter.tab)
     await see('#metric', chapter.metric)
     await see('#toggle', 'Play scene')
     assert.equal(await cdp.evaluate('document.querySelectorAll("[data-tile]").length'), chapter.tiles.length)
     assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
   }
-  const choose = (text: string) => click(cdp, { selector: 'article button', text })
+  const choose = (text: string) => press('article button', text)
   await choose('20 ha')
   await see('#metric', '$24.35 per accepted ha')
   assert((await label('#farm-check')).includes('$696.00 more'))
@@ -535,6 +562,7 @@ try {
   assert((await label('#savings')).includes('6 visits'))
   await enterPrice('equipment', '1123.89')
   await see('#metric', '$14.42 per accepted ha')
+  stage('cost comparison')
   await checkSharing()
   assert.equal(await cdp.evaluate('document.getElementById("equipment").value'), '1123.89')
   assert((await label('#farm-check')).includes('$4.39 more'))
@@ -549,6 +577,7 @@ try {
   await press('#reset-prices')
   await see('#metric', '$13.52 per accepted ha')
   await enterPrice('equipment', '800.05')
+  stage('desktop loop')
   await press('#speed')
   await press('#speed')
   await see('#speed', 'Speed 4×')
@@ -561,15 +590,24 @@ try {
   await see('#toggle', 'Replay')
   await press('#toggle')
   await see('#toggle', 'Pause')
+  budget.startMobile()
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
+  stage('mobile water')
   await checkWater(true)
+  stage('pests')
   await checkPests()
+  stage('fencewalk')
   await checkFenceWalk()
+  stage('depths')
   await checkDepths()
+  stage('harvest')
   await checkHarvest()
+  stage('mapreplay')
   await checkMapReplay()
+  stage('discussion and alignment')
   await checkDiscussion()
   await checkAlignment()
+  stage('flight playback')
   await press('#flights')
   await see('#battery', '48%')
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -577,6 +615,7 @@ try {
   await see('#play', 'Pause')
   await press('#back-tour')
   await see('#toggle', 'Play scene')
+  stage('mobile full tour')
   await press('#tour')
   for (const chapter of chapters) {
     await see('#chapter', chapter.tab, 9000)
@@ -586,6 +625,7 @@ try {
   await see('#toggle', 'Replay')
   await choose('40 ha')
   await see('#metric', '$16.23 per accepted ha')
+  stage('cost comparison')
   await checkSharing()
   await press('#shared-costs')
   await press('#single')
@@ -599,6 +639,7 @@ try {
   await see('#metric', '$30.80 per accepted ha')
   assert(await cdp.evaluate('document.querySelector("article").innerText.includes("tie")'))
   assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+  stage('finished')
   assert.deepEqual(cdp.errors, [])
   console.log('Eight offline farm scenes, partner answers and download, survey checks, PX4, pest and water playback, pause, loop and full mobile tour verified.')
 }

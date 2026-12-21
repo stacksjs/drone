@@ -845,8 +845,20 @@ the page and asset URLs, then exercises the browser and stops the server.
 Pass a new export directory and full build revision as the two optional
 arguments to retain the same rehearsal files described below.
 
-The partner browser process has 120 seconds and the farm workspace browser
-process has 210 seconds. On failure, look for `browser farm:partner-demo`
+The partner check follows the same tab from desktop to mobile. Each
+viewport has its own 90 second budget. Every click and poll keeps its
+shorter deadline, capped by the time left for that viewport. The
+desktop budget includes launching Chrome. Mobile starts at the viewport
+switch. The packaged process has a 190 second outer limit including
+startup and cleanup. The separate grower workspace has 210 seconds.
+
+Each partner progress line names the next stage and gives the elapsed
+time since launch, the preceding stage duration and the time spent on
+trusted clicks. Real playback contributes to the duration. For example,
+eight 12 second chapters at 4× take about 24 seconds. The full tour,
+scene transitions and pause checks all run with the normal playback clock.
+
+On failure, look for `browser farm:partner-demo`
 or `browser farm:workspace`. The diagnostic includes wall time, exit status,
 signal and OS error code. A null status alone cannot identify a timeout.
 `stdio=inherited` means scenario output appears directly in the parent log.
