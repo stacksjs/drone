@@ -3196,6 +3196,33 @@ these figures as Pi throughput, battery life or farm cost estimates.
 The packaged fixture in `scripts/qualify-full-still.ts` checks the
 three-frame workflow without requiring a particular machine speed.
 
+#### First capture with lens distortion
+
+The batch lookup precomputes normalized columns and rows, reuses a
+coordinate pair and skips the inverse solver's Jacobian. It retains
+the radius check, crop transform and nearest-neighbour boundaries.
+With the full still fixture and Brown5 coefficients
+`[0.02, 0.001, 0.0001, -0.0002, 0.00001]`, all 12,330,240 offsets
+matched the scalar implementation at `a884ff50`, including 332,624
+gaps. The synthetic validation pixels were projected through the
+same lens. In four alternating pairs on the offline ARM64 VM, table
+construction alone took 429 to 482 ms versus 1,194 to 1,492 ms.
+
+This lens yielded 84 scheduled slots at 4,126 ms. Each run below
+used six copies of the same JPEG. Original JPEGs and corrected PNGs
+matched byte for byte between builds.
+
+| Run order | Lookup | First and slowest cycle (ms) | Total (s) |
+| ---: | --- | ---: | ---: |
+| 1 | Batch | 2,603 | 10.61 |
+| 2 | Scalar | 3,213 | 10.78 |
+| 3 | Scalar | 3,522 | 10.74 |
+| 4 | Batch | 4,147 | 13.50 |
+
+The fourth run exceeded the interval by 21 ms. The shorter lookup
+did not consistently reduce end-to-end time. All four runs remained
+unverified because they lacked a full batch and Pi readings.
+
 ### Prepare and capture one scheduled full still
 
 Use a fresh visit for each bench session. A new schedule has its own

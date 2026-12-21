@@ -30,18 +30,7 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
   // Calibration and output geometry are immutable within this closure.
   // Store byte offsets, never colour data. A negative entry marks a gap.
   function geometry() {
-    const offsets = new Int32Array(width * height)
-    let masked = 0
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const point = camera.sourcePixel(x + 0.5, y + 0.5)
-        if (!point || point[0] >= width || point[1] >= height) {
-          offsets[y * width + x] = -1
-          masked++
-        }
-        else offsets[y * width + x] = (Math.floor(point[1]) * width + Math.floor(point[0])) * 4
-      }
-    }
+    const { offsets, masked } = camera.sourceOffsets()
     if (masked === width * height) throw new TypeError('No supported pixels')
     return { offsets, masked }
   }

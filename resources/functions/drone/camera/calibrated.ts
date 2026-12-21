@@ -32,11 +32,19 @@ function jacobianLowerBound(c: VisionCalibration): number {
   const [k1, k2, p1, p2, k3] = c.intrinsics.distortion
   return 1 - 12 * Math.abs(k1) - 80 * Math.abs(k2) - 448 * Math.abs(k3) - 16 * (Math.abs(p1) + Math.abs(p2))
 }
+function forward(x: number, y: number, c: VisionCalibration, point: [number, number]) {
+  const k = c.intrinsics.distortion
+  const r2 = x * x + y * y, radial = 1 + k[0] * r2 + k[1] * r2 ** 2 + k[4] * r2 ** 3
+  point[0] = x * radial + 2 * k[2] * x * y + k[3] * (r2 + 2 * x * x)
+  point[1] = y * radial + k[2] * (r2 + 2 * y * y) + 2 * k[3] * x * y
+  return radial
+}
 function distort(x: number, y: number, c: VisionCalibration): [number, number, number, number, number] {
   const [k1, k2, p1, p2, k3] = c.intrinsics.distortion
-  const r2 = x * x + y * y, radial = 1 + k1 * r2 + k2 * r2 ** 2 + k3 * r2 ** 3
+  const point: [number, number] = [0, 0]
+  const r2 = x * x + y * y, radial = forward(x, y, c, point)
   const slope = 2 * (k1 + 2 * k2 * r2 + 3 * k3 * r2 ** 2)
-  return [x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x), y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y, radial + x * x * slope + 2 * p1 * y + 6 * p2 * x, x * y * slope + 2 * p1 * x + 2 * p2 * y, radial + y * y * slope + 6 * p1 * y + 2 * p2 * x]
+  return [point[0], point[1], radial + x * x * slope + 2 * p1 * y + 6 * p2 * x, x * y * slope + 2 * p1 * x + 2 * p2 * y, radial + y * y * slope + 6 * p1 * y + 2 * p2 * x]
 }
 function ray(pixel: [number, number], c: VisionCalibration): SensorVector {
   tuple(pixel, 2, 8192, 'pixel')
@@ -98,21 +106,49 @@ export function createCalibratedCamera(calibration: VisionCalibration, heldOut: 
   const report: VisionCalibrationReport = { calibrationId: c.id, evidence: c.evidence, samples: heldOut.length, rmsErrorM: Math.sqrt(errors.reduce((sum, n) => sum + n * n, 0) / errors.length), maxErrorM: Math.max(...errors), minDepthM: Math.min(...depths), maxDepthM: Math.max(...depths), physicalCalibrationVerified: false }
   if (report.maxErrorM > 0.15 || report.maxErrorM > c.uncertainty.modelSigmaM * 3) fail('held-out residual exceeds declared model budget')
   const pixelRaySigma = c.uncertainty.pixelSigmaPx * Math.hypot(c.output.crop[2] / c.output.width / c.intrinsics.fx, c.output.crop[3] / c.output.height / c.intrinsics.fy) / jacobianLowerBound(c)
+  const { width, height, crop } = c.output, i = c.intrinsics
+  function projectInto(x: number, y: number, pixel: [number, number]) {
+    forward(x, y, c, pixel)
+    pixel[0] = (pixel[0] * i.fx + i.cx - crop[0]) * width / crop[2]
+    pixel[1] = (pixel[1] * i.fy + i.cy - crop[1]) * height / crop[3]
+  }
   function project(x: number, y: number): [number, number] | null {
-    const [dx, dy] = distort(x, y, c)
-    const i = c.intrinsics, crop = c.output.crop
-    const pixel: [number, number] = [(dx * i.fx + i.cx - crop[0]) * c.output.width / crop[2], (dy * i.fy + i.cy - crop[1]) * c.output.height / crop[3]]
+    const pixel: [number, number] = [0, 0]
+    projectInto(x, y, pixel)
     return pixel[0] >= 0 && pixel[0] <= c.output.width && pixel[1] >= 0 && pixel[1] <= c.output.height ? pixel : null
   }
   return {
     /** Map an ideal output pixel centre to the distorted source in outer-edge coordinates. */
     sourcePixel(u: number, v: number): [number, number] | null {
-      const { width, height, crop } = c.output, i = c.intrinsics
       number(u, 0, width, 'column')
       number(v, 0, height, 'row')
       const x = (crop[0] + u * crop[2] / width - i.cx) / i.fx
       const y = (crop[1] + v * crop[3] / height - i.cy) / i.fy
       return Math.hypot(x, y) <= 2 ? project(x, y) : null
+    },
+    /** Nearest source RGBA byte offsets. Pixel centres outside the lens or raster are gaps. */
+    sourceOffsets() {
+      const offsets = new Int32Array(width * height)
+      const columns = new Float64Array(width)
+      for (let u = 0; u < width; u++) columns[u] = (crop[0] + (u + 0.5) * crop[2] / width - i.cx) / i.fx
+      const pixel: [number, number] = [0, 0]
+      let masked = 0
+      for (let v = 0; v < height; v++) {
+        const y = (crop[1] + (v + 0.5) * crop[3] / height - i.cy) / i.fy
+        for (let u = 0; u < width; u++) {
+          const x = columns[u]!
+          if (Math.hypot(x, y) <= 2) {
+            projectInto(x, y, pixel)
+            if (pixel[0] >= 0 && pixel[0] < width && pixel[1] >= 0 && pixel[1] < height) {
+              offsets[v * width + u] = (Math.floor(pixel[1]) * width + Math.floor(pixel[0])) * 4
+              continue
+            }
+          }
+          offsets[v * width + u] = -1
+          masked++
+        }
+      }
+      return { offsets, masked }
     },
     get calibration() { return structuredClone(c) },
     get report() { return structuredClone(report) },
