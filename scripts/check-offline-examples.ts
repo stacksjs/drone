@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { farmCommandResult } from './farm-command-result'
 
 export const offlineExamples = [
-  'tests/fixtures/px4-current.csv',
+  'tests/fixtures/px4-current.csv', 'tests/fixtures/px4-compass.csv',
   'tests/fixtures/px4-source-export.txt', 'tests/fixtures/px4-imu.csv', 'tests/fixtures/px4-position.csv', 'tests/fixtures/px4-gps.csv',
   'examples/herd/labels.csv', 'examples/herd/predictions.csv', 'examples/farming-x500-costs.csv',
   'examples/herd/split.csv', 'examples/herd/split-protocol.txt',
@@ -51,6 +51,13 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(sensors.sha256, hash(imu))
   assert.equal(sensors.matchingRows, 3)
   assert.equal(sensors.boardVerified, false)
+  const compass = 'tests/fixtures/px4-compass.csv'
+  const mag = check(0, 'telemetry:inspect-compass', compass, '12040')
+  assert.equal(mag.sha256, hash(compass))
+  assert.equal(mag.matchingIds, 3)
+  assert.equal(mag.headingVerified, false)
+  assert.deepEqual(check(2, 'telemetry:inspect-compass', compass, '12093').concerns,
+    [{ reason: 'other-m10-profile', count: 3, firstRow: 1 }])
   const position = 'tests/fixtures/px4-position.csv'
   for (const [limit, expected] of [['2500', 0], ['2499', 2]] as const) {
     const time = check(expected, 'telemetry:inspect-position', position, limit)

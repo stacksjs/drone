@@ -27,6 +27,10 @@ This is a request for information only.
   Please confirm it represents the proposed revision and identify the
   firmware build separately. Please keep the original log private.
 - Confirm the M10 GPS part number, connector, safety switch and buzzer.
+  We seek 12040 with IST8310 on GPS1. Quote 12093 with IST8308 separately.
+  If an existing disarmed PX4 bench log is available, please include
+  the unedited `sensor_mag` CSV for each logged instance and identify
+  the external compass and orientation. Keep the full log private.
   Identify the telemetry pair and any separate receiver included.
 - List motor, ESC, propeller, power module and distribution board part
   numbers and revisions. Please include photos of both mating ends at

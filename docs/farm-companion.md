@@ -50,7 +50,7 @@ need no hardware, network, account or checkout. Keep the
 [partner sheet](partner-walkthrough.md) and the
 [supplier questions](x500-supplier-request.md) on this device.
 
-Run each line separately in the installation directory. Five examples
+Run each line separately in the installation directory. Six examples
 intentionally return status 2. Check the reported concern before continuing.
 
 ```sh
@@ -58,6 +58,8 @@ intentionally return status 2. Check the reported concern before continuing.
 ./drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02
 ./drone telemetry:inspect-current tests/fixtures/px4-current.csv 200000
 ./drone telemetry:inspect-imu tests/fixtures/px4-imu.csv
+./drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12040
+./drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12093
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000
@@ -87,6 +89,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   battery parameters. Missing values cannot verify power or usable energy.
   The synthetic IMU example has three matching rows.
   Neither verifies a physical controller.
+- All three synthetic compass IDs match 12040. Repeating with 12093
+  exits 2 for a different M10 profile. Neither establishes heading quality.
+  See the [compass review](hardware.md#check-the-external-m10-compass).
 - The synthetic current check exits 2. Rows 2 and 3 exceed 30 A, row 3
   reaches 65.48 A and row 4 has no usable current. The readings are
   fictional and cannot establish loaded endurance.

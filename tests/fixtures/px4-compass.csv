@@ -1,0 +1,4 @@
+timestamp,timestamp_sample,device_id,x,y,z,temperature,error_count
+1000200,1000000,396809,0.21,-0.02,0.41,nan,0
+2000200,2000000,396809,0.20,-0.01,0.42,nan,0
+3000400,3000000,396809,0.20,-0.02,0.41,nan,0

@@ -102,6 +102,14 @@ try {
   assert.equal(imu.boardVerified, false)
   assert.equal(imu.physicalFlightEnabled, false)
   assert.deepEqual(run(true, 'telemetry:inspect-imu', imuFile), imu)
+  const mag = resolve('tests/fixtures/px4-compass.csv')
+  for (const [sku, status] of [['12040', 0], ['12093', 2]] as const) {
+    const compass = runExpecting(status, false, 'telemetry:inspect-compass', mag, sku)
+    assert.equal(compass.sha256, hash(mag))
+    assert.equal(compass.matchingIds, status === 0 ? 3 : 0)
+    assert.equal(compass.physicalFlightEnabled, false)
+    assert.deepEqual(runExpecting(status, true, 'telemetry:inspect-compass', mag, sku), compass)
+  }
   const position = resolve('tests/fixtures/px4-position.csv')
   for (const [budget, status] of [['2500', 0], ['2499', 2]] as const) {
     const timing = runExpecting(status, false, 'telemetry:inspect-position', position, budget)

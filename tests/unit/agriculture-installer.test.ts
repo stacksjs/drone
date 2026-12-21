@@ -55,6 +55,8 @@ test('the installed operator handbook uses only shipped inputs for offline check
     './drone telemetry:inspect-px4 tests/fixtures/px4-source-export.txt --pm02',
     './drone telemetry:inspect-current tests/fixtures/px4-current.csv 200000',
     './drone telemetry:inspect-imu tests/fixtures/px4-imu.csv',
+    './drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12040',
+    './drone telemetry:inspect-compass tests/fixtures/px4-compass.csv 12093',
     './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500',
     './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499',
     './drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000',

@@ -18,5 +18,5 @@ export function numericRows(csv: string, required: string[]) {
     if (values.length !== fields.length || values.some(value => value.length > 64 || !/^(?:-?(?:inf|(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)|nan)$/.test(value))) invalid()
     return (field: string) => values[index.get(field)!]!
   }
-  return { rows, read }
+  return { rows, read, columnCount: fields.length }
 }

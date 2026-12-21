@@ -588,7 +588,7 @@ probe symbols for Invensensev3, LSM6DSV, BMI055 and BMI088.
 
 ### Review a supplier's PX4 motion sensor export
 
-Use an existing disarmed bench recording for the proposed lot. Request only
+Use an existing disarmed bench recording for the proposed lot. For this check request
 the `sensors_status_imu` CSV in the [supplier checklist](x500-supplier-request.md).
 The log owner can extract this one topic locally with
 [pyulog](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/pyulog/ulog2csv.py).
@@ -637,6 +637,55 @@ synthetic three-row match. As a negative control, pyulog 1.4.0 extracted
 157 rows from the [public PX4 events example](https://github.com/PX4/pyulog/blob/07efc5ba91eea280fa48b6f8a061c9512c7b5c2b/test/sample_px4_events.ulg).
 It reports one simulated device with healthy flags. Buddy and the compiled
 Mac CLI both returned exit 2 with zero matching rows.
+
+## Check the external M10 compass
+
+On December 21, 2026 UTC Holybro listed both ten-pin M10 versions at
+$43.99. Ask for [12040 with IST8310](https://holybro.com/products/m10-gps?variant=42991226192061)
+for the first full-size 6C. Treat [12093 with IST8308](https://holybro.com/products/m10-gps?variant=46575268724925)
+as a separate proposal. The [PX4 v1.18.0 board startup](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/init/rc.board_sensors#L27-L35)
+explicitly starts IST8310 on bus 1 with rotation 10. Both drivers are in
+the [common selection](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/magnetometer/Kconfig#L12-L13).
+The [general probe](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/ROMFS/px4fmu_common/init.d/rc.sensors#L247-L255)
+for IST8308 depends on `SENS_EXT_I2C_PRB`. Confirm detection and orientation
+on the delivered combination. The [release image](#what-fits-on-the-pixhawk-6c)
+contains reset and transfer error strings for both drivers. That is build
+evidence only. No configuration changes are made here.
+
+For an existing disarmed bench recording, have the log owner export just
+[sensor_mag](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/msg/SensorMag.msg)
+locally. Keep all files private. Check each instance against the **quoted**
+SKU. The file suffix gives the instance index, which can differ between boots.
+
+```sh
+ulog2csv -m sensor_mag /private/bench.ulg
+./buddy telemetry:inspect-compass /private/bench_sensor_mag_0.csv 12040
+./buddy telemetry:inspect-compass /private/bench_sensor_mag_1.csv 12040
+```
+
+Use the [I2C device layout](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/lib/drivers/device/nuttx/I2C.cpp#L59-L73)
+and [driver types](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/drv_sensor.h#L58-L64)
+to distinguish these profiles.
+
+| Recorded ID | FMUv6C reference | Interpretation |
+| ---: | --- | --- |
+| 396809 | I2C1, [IST8310 at 0x0E](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/magnetometer/isentek/ist8310/iSentek_IST8310_registers.hpp#L58) | Expected for 12040 |
+| 723977 | I2C1, [IST8308 at 0x0C](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/drivers/magnetometer/isentek/ist8308/iSentek_IST8308_registers.hpp) | Expected for 12093 |
+| 396321 or 466977 | [I2C4 on the controller](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/src/i2c.cpp#L64-L85) | Internal IST8310 or RM3100. Look for the external unit separately. |
+
+Exit 0 means the recorded IDs agree and no row concerns were found.
+Exit 2 calls for review of an unexpected ID, changed device, stalled or
+missing sample time, nonzero driver error count, unusable field vector or
+invalid temperature. An unavailable temperature (`nan`) is allowed.
+Exit 1 rejects malformed input, a different schema or unknown SKU.
+Preserve the original exports. Never strip extra columns to obtain a match.
+
+The SHA-256 covers the input CSV. A single matching row cannot show
+continuity. The largest publication gap describes the log and can include
+[logger subsampling](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/logger/logged_topics.cpp#L225).
+The same driver ID can occur on other devices. Verify the actual part,
+disarmed state, mounting, calibration, selected heading source, interference
+and GPS operation independently. No flight or heading approval is issued.
 
 ## Check the propeller revision
 
