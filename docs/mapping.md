@@ -3169,6 +3169,32 @@ or aircraft operation. `cadenceVerified` and `physicalFlightEnabled`
 remain false. Never pool independent command timestamps or substitute
 a camera fixture run for a physical Pi test.
 
+#### Recheck a transferred bench run
+
+Keep the original survey schedule and its adjacent `survey.geojson`.
+Copy the entire bench folder to the review computer. Use the
+`scheduleSha256` saved when preparing the field survey and the
+`manifestSha256` printed by the bench command. Keep both digests
+separate from the copied files.
+
+```sh
+./drone mapping:verify-bench ../visit/schedule.json "$SCHEDULE_SHA256" ../bench "$BENCH_MANIFEST_SHA256"
+```
+
+Replay works offline without a camera. It checks the survey and
+bench schedule against each other, matches each request to its slot,
+recreates each corrected image from its JPEG, compares camera times
+and byte counts, and recomputes the timing and Pi health warnings.
+The verifier uses the pinned per-slot manifest hashes because the
+original receipt paths refer to the Pi. It checks only the frames
+listed in the timing manifest. A short run still returns 2.
+
+Expect the same exit codes as collection. Exit 1 also covers changed
+evidence and replay mismatches. Compare `replayedFrames` with the
+requested count. Host start and finish times and firmware readings
+are recorded observations. Replay checks their consistency and
+cannot independently establish their origin or physical accuracy.
+
 #### Full still timing example
 
 The offline Linux ARM64 fixture used Bun 1.4.4 and a simulated camera

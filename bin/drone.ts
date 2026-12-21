@@ -70,6 +70,7 @@ import SubseaSimulate from '../app/Commands/SubseaSimulate'
 import VisionValidate from '../app/Commands/VisionValidate'
 import VisionSimulate from '../app/Commands/VisionSimulate'
 import MappingBenchSurvey from '../app/Commands/MappingBenchSurvey'
+import MappingVerifyBench from '../app/Commands/MappingVerifyBench'
 import MappingPrepareSurvey from '../app/Commands/MappingPrepareSurvey'
 import MappingPrepareCaptures from '../app/Commands/MappingPrepareCaptures'
 import MappingCaptureSlot from '../app/Commands/MappingCaptureSlot'
@@ -200,6 +201,7 @@ MappingCheckpoints(app)
 MappingMarkers(app)
 MappingMarkerVisit(app)
 MappingBenchSurvey(app)
+MappingVerifyBench(app)
 MappingPrepareSurvey(app)
 MappingPrepareCaptures(app)
 MappingCaptureSlot(app)

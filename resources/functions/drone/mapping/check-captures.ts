@@ -21,7 +21,7 @@ export function slotPrefix(digest: string, directory: string) {
   return 'scheduled-' + pestHash(digest + '/' + directory) + '-'
 }
 
-function matchesScheduledSession(session: string, digest: string, directory: string) {
+export function matchesScheduledSession(session: string, digest: string, directory: string) {
   const prefix = slotPrefix(digest, directory)
   return session.startsWith(prefix) && visitIdPattern.test(session.slice(prefix.length))
 }

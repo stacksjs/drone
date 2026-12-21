@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createImageData, encode } from 'ts-images'
@@ -110,6 +110,29 @@ export async function qualifyFullStill(cli: string, project: string) {
       assert(row.finishedMs >= row.receivedAtMs)
     }
     run(benchArgs, 1)
+    const moved = join(root, 'transferred-bench')
+    renameSync(join(root, 'bench'), moved)
+    const verify = ['mapping:verify-bench', 'planned/schedule.json', planned.scheduleSha256, moved]
+    const benchReplay = run([...verify, bench.manifestSha256], 2)
+    assert.equal(benchReplay.replayedFrames, 3)
+    assert.deepEqual(benchReplay.timing, bench.timing)
+    assert.deepEqual(benchReplay.concerns, bench.concerns)
+    assert.equal(benchReplay.cadenceVerified, false)
+    run([...verify, planned.scheduleSha256], 1)
+    const edited = JSON.parse(timed.toString())
+    edited.observations[0].jpegBytes++
+    const altered = JSON.stringify(edited) + '\n'
+    const transferred = join(moved, 'timing/manifest.json')
+    writeFileSync(transferred, altered)
+    run([...verify, pestHash(altered)], 1)
+    edited.observations[0].jpegBytes--
+    edited.concerns = []
+    const cleared = JSON.stringify(edited) + '\n'
+    writeFileSync(transferred, cleared)
+    run([...verify, pestHash(cleared)], 1)
+    writeFileSync(transferred, timed)
+    writeFileSync(join(moved, 'flight-1-slot-1/corrected/image.png'), 'damaged')
+    run([...verify, bench.manifestSha256], 1)
     const plannedSlot = ['mapping:capture-slot', 'planned/schedule.json', planned.scheduleSha256, '1', '80', '--project', project]
     assert.equal(run(plannedSlot).slot, 80)
     writeFileSync(join(root, 'planned/survey.geojson'), '{}')

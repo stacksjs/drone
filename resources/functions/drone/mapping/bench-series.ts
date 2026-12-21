@@ -111,13 +111,19 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
   }
   requireMatch(index.frameTotal === frameTotal && index.maxCycleMs === maxCycleMs && index.maxExposureGapMs === maxExposureGapMs)
   const health = index.piHealth
+  verifySeriesHealth(health, count)
+  return { frames, count, calibrationSha256, health, lastEarliestMs, firstLatestMs, maxCycleMs,
+    maxRequestIntervalMs, maxExposureGapMs, maxExposureUs, maxFirstRowDelayMs }
+}
+
+export function verifySeriesHealth(health: ReturnType<ReturnType<typeof piSeriesMonitor>['finish']> | undefined, count: number) {
   if (health !== undefined) {
     const withMemory = health.kind === 'pi5-series-snapshots-v2'
     requireMatch((withMemory || health.kind === 'pi5-series-snapshots-v1') && Array.isArray(health.samples) && health.samples.length === count + 1)
     requireMatch(typeof health.kernel === 'string' && !!health.kernel)
     let elapsed = 0, cursor = 0
     const monitor = piSeriesMonitor(piBoard(health.model), () => {
-      const sample = health.samples[cursor++]
+      const sample = health.samples[cursor++]!
       requireMatch(Number.isFinite(sample.elapsedMs))
       elapsed = sample.elapsedMs
       const firmware = piMeasurements(sample.mask, sample.socCelsius, sample.externalVolts)
@@ -126,8 +132,6 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     for (let i = 0; i <= count; i++) monitor.sample(i)
     requireMatch(isDeepStrictEqual(health, { ...monitor.finish(count), kernel: health.kernel }))
   }
-  return { frames, count, calibrationSha256, health, lastEarliestMs, firstLatestMs, maxCycleMs,
-    maxRequestIntervalMs, maxExposureGapMs, maxExposureUs, maxFirstRowDelayMs }
 }
 
 export async function compareBenchSeries(campaign: ReturnType<typeof createSurveyCampaign>, directory: string, digest: string) {

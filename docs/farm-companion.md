@@ -550,6 +550,9 @@ run `./drone mapping:bench-survey` with that schedule, its digest, the
 flight number, a frame count and a fresh bench folder. Add `--pi-health`
 on a Pi 5. The bench opens the camera for each exposure and records
 its own visit. Exit 2 requires review of the timing report.
+Keep the schedule and timing digests separately. After copying the
+bench folder, [replay it offline](mapping.md#recheck-a-transferred-bench-run)
+with `./drone mapping:verify-bench` before using the measurements.
 
 For manual counts, [prepare a fresh schedule](mapping.md#prepare-and-capture-one-scheduled-full-still)
 with `./drone mapping:prepare-captures`. Collect one scheduled bench

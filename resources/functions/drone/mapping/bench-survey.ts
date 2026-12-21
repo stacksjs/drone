@@ -44,11 +44,7 @@ async function requireSpace(path: string, remaining: number, lensBytes: number) 
     throw new RangeError('Insufficient space for full still bench')
 }
 
-// One Bun process, a new camera session per slot and no automatic retry.
-// All camera timestamps are mapped back to this process's performance clock.
-export async function benchSurvey(schedule: string, digest: string, flight: string, count: string, output: string,
-  project?: string, piHealth = false) {
-  const root = resolve(output)
+export async function benchPlan(schedule: string, digest: string, flight: string, count: string) {
   const plan = await readCaptureSchedule(schedule, digest)
   if (!plan.surveyText || !/^[1-9][0-9]{0,2}$/.test(flight) || !/^[1-9][0-9]{0,2}$/.test(count))
     throw new TypeError('Supply a field survey, a flight and a frame count')
@@ -63,12 +59,31 @@ export async function benchSurvey(schedule: string, digest: string, flight: stri
   const planned = counts[Number(flight) - 1], frames = Number(count)
   if (!planned || frames < 2 || frames > planned || !Number.isSafeInteger(interval) || interval < 1)
     throw new RangeError('Expected at least two frames within one planned flight')
+  return { plan, counts, planned, frames, interval, surveyText: plan.surveyText }
+}
+
+export function benchConcerns(timing: ReturnType<typeof surveyThroughput>, frames: number, planned: number,
+  health?: { reviewRequired: boolean }) {
+  const concerns = []
+  if (!timing.withinInterval) concerns.push('interval-exceeded')
+  if (frames !== planned) concerns.push('short-batch')
+  if (!health) concerns.push('no-pi-readings')
+  else if (health.reviewRequired) concerns.push('firmware-history')
+  return concerns
+}
+
+// One Bun process, a new camera session per slot and no automatic retry.
+// All camera timestamps are mapped back to this process's performance clock.
+export async function benchSurvey(schedule: string, digest: string, flight: string, count: string, output: string,
+  project?: string, piHealth = false) {
+  const root = resolve(output)
+  const { plan, counts, planned, frames, interval, surveyText } = await benchPlan(schedule, digest, flight, count)
   const lens = await readMissionFile(join(dirname(resolve(schedule)), 'lens.json'), { preserveBom: true, maxBytes: 512 * 1024 })
   if (pestHash(lens) !== plan.calibrationSha256) throw new Error('Unexpected bench lens')
   const lensBytes = Buffer.byteLength(lens)
   await requireSpace(dirname(root), frames, lensBytes)
   const monitor = piHealth ? startPiSeriesHealth() : undefined
-  const copy = await publishCaptureSchedule(lens, 1, counts, root, plan.surveyText)
+  const copy = await publishCaptureSchedule(lens, 1, counts, root, surveyText)
   // Only reuse the pixel lookup. Every slot rereads the lens and verifies
   // its digest, acquires a fresh scene and writes all five original files.
   const lensFor = fullStillLens()
@@ -85,11 +100,7 @@ export async function benchSurvey(schedule: string, digest: string, flight: stri
   }
   const timing = surveyThroughput(observations, interval)
   const health = monitor?.finish(frames)
-  const concerns = []
-  if (!timing.withinInterval) concerns.push('interval-exceeded')
-  if (frames !== planned) concerns.push('short-batch')
-  if (!health) concerns.push('no-pi-readings')
-  else if (health.reviewRequired) concerns.push('firmware-history')
+  const concerns = benchConcerns(timing, frames, planned, health)
   const summary = { kind: 'full-still-bench-v1', sourceScheduleSha256: digest, benchScheduleSha256: copy.scheduleSha256,
     surveySha256: plan.surveySha256, flight: Number(flight), planned, frames, timing, concerns,
     cadenceVerified: false, physicalFlightEnabled: false, georeferenced: false }

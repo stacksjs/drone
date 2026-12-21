@@ -3,7 +3,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nadirStillFixture } from '../../scripts/qualify-full-still'
-import { benchSurvey, surveyThroughput } from '../../resources/functions/drone/mapping/bench-survey'
+import { piMeasurements, piSeriesMonitor } from '../../resources/functions/drone/agriculture/pi-health'
+import { verifySeriesHealth } from '../../resources/functions/drone/mapping/bench-series'
+import { benchConcerns, benchSurvey, surveyThroughput } from '../../resources/functions/drone/mapping/bench-survey'
 import { prepareFieldCaptures } from '../../resources/functions/drone/mapping/survey-capture'
 
 function frame(startedMs: number, offset = 10, delay = 90, clockUncertaintyMs = 1) {
@@ -48,4 +50,21 @@ test('unsafe or incomplete bench inputs create no visit and reserve no field exp
     expect(existsSync(join(visit, 'flight-1-slot-1.receipt.json'))).toBe(false)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('replay health samples and keep firmware warnings even for a complete, fast batch', () => {
+  let sequence = 0
+  const monitor = piSeriesMonitor('Raspberry Pi 5 Model B Rev 1.0', () => ({
+    ...piMeasurements(sequence++ === 2 ? 65536 : 0, 51, 5.02),
+    memory: { totalKiB: 900000, availableKiB: 200000, swapTotalKiB: 0, swapFreeKiB: 0, cmaTotalKiB: null, cmaFreeKiB: null },
+  }), () => sequence)
+  for (let slot = 0; slot <= 2; slot++) monitor.sample(slot)
+  const health = monitor.finish(2)
+  verifySeriesHealth(health, 2)
+  const timing = surveyThroughput([frame(0), frame(90)], 100)
+  expect(benchConcerns(timing, 2, 2, health)).toEqual(['firmware-history'])
+  expect(() => verifySeriesHealth({ ...health, reviewRequired: false }, 2)).toThrow()
+  expect(() => verifySeriesHealth(health, 3)).toThrow()
+  health.samples[1]!.memory!.availableKiB--
+  expect(() => verifySeriesHealth(health, 2)).toThrow()
 })

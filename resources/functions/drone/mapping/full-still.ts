@@ -77,6 +77,9 @@ export async function verifyFullStill(root: string, frame: { directory: string, 
   const { data } = replay.raster
   check(data instanceof Uint8Array || data instanceof Uint8ClampedArray)
   const { calibrationSha256, imageSha256, captureSha256, jpegSha256, masked } = replay.manifest
-  return { data, metadata: { requestId, captureSha256, jpegSha256, calibrationSha256, imageSha256, masked,
+  return { data, sessionId: capture.camera.sessionId, timing: {
+    issuedAtMs: capture.command.issuedAtMs, capturedAtMs: capture.capturedAtMs, receivedAtMs: capture.receivedAtMs,
+    clockUncertaintyMs: capture.clockUncertaintyMs, jpegBytes: jpeg.length,
+  }, metadata: { requestId, captureSha256, jpegSha256, calibrationSha256, imageSha256, masked,
     sourceBytes, jpegBytes: jpeg.length, pngBytes: png.length } }
 }
