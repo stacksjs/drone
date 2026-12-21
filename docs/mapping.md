@@ -476,6 +476,34 @@ images and multiple views at all 4,096 interior and 128 perimeter samples.
 Changing the altitude to 2.6 m and heading to 45 degrees produced 54 photos
 but ended in a task timeout. Treat that run as incomplete.
 
+To compare the same diagonal route with a separate landing allowance,
+select [the diagonal configuration](../examples/field-diagonal.json)
+and the same plot or run
+
+```sh
+./buddy mapping:simulate --sorties --seconds 120 \
+  --field examples/field-simulation.geojson --config examples/field-diagonal.json \
+  --output survey-diagonal
+```
+
+Both runs reached ground contact at 105.04 s. The original deadline
+stopped the controller at 105.44 s after just 400 ms of contact.
+The diagonal example sets `deadlineModel` to `ground-settle`. It
+budgets the engine's 500 ms contact requirement separately from travel
+and tracking on every landing. The controller confirmed landing at
+105.52 s, counting the first contact observation as one 20 ms tick.
+The run covered all ten lanes with 54 images and a neutral board.
+At 240 W the added allowance costs about 0.033 Wh per flight. With
+11.66 Wh available and 30% held in reserve the planner now requires
+two flights. In the simulator both landed. Lanes 1 through 4 yielded
+20 images and left boundary gaps. The last six lanes added 34 images.
+The combined collection had multiple views at every sampled location.
+
+The model applies to raw campaigns only. It accepts no custom duration.
+Omitting it retains the original deadlines and energy calculation for
+replay. Both models require the same ground contact and still enforce
+the 20 s task and 120 s mission limits.
+
 Only the built-in synthetic midpoint renderer supports this larger frame.
 It caches calibrated body rays and projects them again at each pose. The
 36 raw frames use 44,236,800 bytes. The 64 MiB raw image budget allows 54
@@ -1470,7 +1498,8 @@ multirotor controls, authority leases and separately ticking modeled board watch
 fixture operator arms and engages; the mapping policy cannot arm. Optional mission speed is bounded
 to 0.05..0.6 m/s and recorded in the plan for exact decision replay. Older plans preserve 0.6 m/s.
 Launch and landing deadlines cover their commanded distance divided by speed plus two seconds for
-tracking and settling. A vertical task needing more than the existing 20-second limit is rejected
+tracking and settling. The optional [ground contact budget](#rehearse-a-640-by-480-survey)
+adds the required contact dwell to landing. A vertical task needing more than the existing 20-second limit is rejected
 before execution. Owned collection requires synthetic calibration and clock uncertainty at most 5 ms;
 the generic planner retains its separate calibration capabilities.
 

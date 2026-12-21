@@ -133,8 +133,11 @@ export function campaignDirection(degrees: number): SurveyPoint {
 }
 
 function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recording' | 'campaign', series?: unknown, vertical = false): SurveyPlan {
+  const deadline = input && typeof input === 'object' && Object.hasOwn(input, 'deadlineModel')
   const split = input && typeof input === 'object' && Object.hasOwn(input, 'simulatorSplit')
-  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : [])], 'config')
+  record(input, ['version', 'id', 'origin', 'boundary', 'holes', 'altitudeAglM', 'maxGsdM', 'overlap', 'headingDeg', 'crosshatch', 'terrain', 'speedMps', 'minTriggerIntervalMs', 'exposureTimeUs', 'power', 'calibration', 'heldOut', ...(split ? ['simulatorSplit'] : []), ...(deadline ? ['deadlineModel'] : [])], 'config')
+  if (deadline && (input.deadlineModel !== 'ground-settle' || projection !== 'campaign' || series !== undefined))
+    fail('deadlineModel requires ground-settle and a raw campaign')
   if (split && (input.simulatorSplit !== true || projection !== 'campaign' || series !== undefined))
     fail('simulatorSplit requires true and a raw campaign without recorded timing')
   const c = input as unknown as SurveyConfig
@@ -229,7 +232,7 @@ function surveyGeometry(input: unknown, model: DistanceModel, projection: 'recor
   for (const lane of lanes) { distanceM += missionDistance(lane.fromM.map((n, d) => n - previous[d]!), model) + lane.lengthM; previous = lane.toM }
   distanceM += missionDistance([previous[0], previous[1], previous[2] - rallyDown], model)
   distanceM += Math.abs(rallyDown)
-  const estimatedSeconds = surveyFlightSeconds(distanceM / c.speedMps, lanes.length, vertical ? c.minTriggerIntervalMs : 0)
+  const estimatedSeconds = surveyFlightSeconds(distanceM / c.speedMps, lanes.length, vertical ? c.minTriggerIntervalMs : 0, c.deadlineModel)
   const requiredWh = estimatedSeconds * c.power.hoverW / 3600
   return { version: 1, ...(vertical && { routeModel: 'vertical' as const }), config: structuredClone(c), areaM2: area(c.boundary) - c.holes.reduce((sum, h) => sum + area(h), 0), lanes, footprintM: { along: width, across: width }, gsdM, captureSpacingM, triggerIntervalMs, estimatedPhotos: lanes.reduce((sum, lane) => sum + Math.ceil(lane.lengthM / captureSpacingM) + 1, 0), distanceM, estimatedSeconds, requiredWh, assumptions: ['Collection only; no reconstruction or measured survey accuracy.', 'Nadir planned pose with initial simulation north; absolute heading is not observed.', 'Conservative central footprint square, certified lens derivative and declared terrain plane.', 'AOI holes exclude imaging transects; connectors may cross holes and footprints may extend outside the AOI.', 'Endurance estimate includes launch, return, transit and settling; wind and physical battery performance are unverified.'] }
 }

@@ -1,3 +1,4 @@
+import { landingDwellMs } from './mission-budget'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from './field'
 import { headingSummary, prepareDirections } from './headings'
 import { createSurveyCampaign } from './planner'
@@ -56,6 +57,7 @@ function displayField(plan: ReturnType<typeof createSurveyCampaign>, packs: unkn
   return {
     ...summary, cost, reservePercent: settings.power.reservePercent,
     simulatorSplit: !!settings.simulatorSplit,
+    landingDwellMs: landingDwellMs(settings.deadlineModel),
     canSplit: !settings.simulatorSplit && !plan.series && summary.simulatorBlockers.length > 0
       && summary.simulatorBlockers.every(reason => ['mission-duration', 'task-count', 'task-timeout', 'mission-validation'].includes(reason)),
     flightRows: plan.flights.map((flight, index) => {

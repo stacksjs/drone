@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode } from 'ts-images'
+import diagonalSettings from '../../examples/field-diagonal.json'
 import settings from '../../examples/field-vga.json'
 import { createRigidBody } from '../../resources/functions/drone/controls/physics'
 import { createSurveyCamera, renderSurveyImage } from '../../resources/functions/drone/mapping/camera'
@@ -82,4 +83,35 @@ test('even a full 54-image flight fails when the mission times out before landin
   const report = await collectSurveyCampaign({ ...config, headingDeg: 45, altitudeAglM: 2.6 }, 120)
   expect(report).toMatchObject({ flightsCompleted: false, captures: 54 })
   expect(report.flights[0]).toMatchObject({ status: 'blocked', reason: 'task-timeout', boardNeutral: true })
+}, 60000)
+
+test('separate touchdown dwell is charged before choosing packs and cannot be overridden by a duration', () => {
+  const diagonal = importSurveyField(diagonalSettings, field)
+  const legacy = { ...config, headingDeg: 45, altitudeAglM: 2.6 }
+  const old = createSurveyCampaign(legacy).flights[0]!
+  const revised = createSurveyCampaign(diagonal).flights[0]!
+  expect(revised.ownedSimulator.deadlineMs).toBe(old.ownedSimulator.deadlineMs + 500)
+  expect(revised.estimatedSeconds).toBe(old.estimatedSeconds + 0.5)
+  expect(revised.requiredWh).toBeCloseTo(old.requiredWh + diagonalSettings.power.hoverW / 7200, 10)
+  const power = { ...settings.power, availableWh: 11.66 }
+  expect(createSurveyCampaign({ ...legacy, power }).flights).toHaveLength(1)
+  const split = createSurveyCampaign({ ...diagonal, power })
+  expect(split.flights).toHaveLength(2)
+  for (const flight of split.flights) expect(flight.requiredWh).toBeLessThan(split.usableWhPerFlight)
+  expect(() => createSurveyCampaign({ ...diagonal, deadlineModel: 500 })).toThrow('deadlineModel')
+  expect(() => createSurveyCampaign({ ...diagonal, deadlineModel: 'ignore-contact' })).toThrow('deadlineModel')
+})
+
+test('the diagonal VGA route lands only after continuous ground contact with the separate dwell budget', () => {
+  const run = simulateSurvey({ config: importSurveyField(diagonalSettings, field), seconds: 120, sortie: 1 })
+  expect(run.status).toBe('completed')
+  expect(run.reason).toBe('landed')
+  expect(run.boardNeutral).toBe(true)
+  expect(run.captures).toHaveLength(54)
+  expect(run.mission.tasks.at(-1)).toMatchObject({ kind: 'land', timeoutMs: 6834 })
+  const rows = run.trace.rows
+  const first = rows.findLastIndex(row => !row.observation.onGround) + 1
+  expect(first).toBeGreaterThan(0)
+  expect(rows.at(-1)!.observation.nowMs - rows[first - 1]!.observation.nowMs).toBe(500)
+  expect(rows.slice(first).every(row => row.observation.onGround)).toBe(true)
 }, 60000)

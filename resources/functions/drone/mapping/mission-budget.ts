@@ -1,8 +1,13 @@
+import { missionLimits } from '../missions/engine'
 import { supportsSurveyRaster } from './capture-limits'
 import type { DistanceModel, MissionPlan, MissionTask } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
 import type { SurveyPlan } from './types'
 import { missionDistance, validateMission } from '../missions/plan'
+
+export function landingDwellMs(model: SurveyPlan['config']['deadlineModel']) {
+  return model === 'ground-settle' ? missionLimits.settleMs : 0
+}
 
 function candidate(plan: SurveyPlan, model: DistanceModel): MissionPlan {
   const { config } = plan
@@ -16,7 +21,7 @@ function candidate(plan: SurveyPlan, model: DistanceModel): MissionPlan {
     tasks.push({ id: `${lane.id}-end`, kind: 'waypoint', positionM: lane.toM, timeoutMs: timeout(lane.fromM, lane.toM), next: index + 1 < plan.lanes.length ? `${plan.lanes[index + 1]!.id}-start` : 'return' })
     previous = lane.toM
   }
-  tasks.push({ id: 'return', kind: 'return', timeoutMs: timeout(previous, rallyM), next: 'land' }, { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: timeout(rallyM, [0, 0, 0]) })
+  tasks.push({ id: 'return', kind: 'return', timeoutMs: timeout(previous, rallyM), next: 'land' }, { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: timeout(rallyM, [0, 0, 0]) + landingDwellMs(config.deadlineModel) })
   return { version: 1, id: config.id, frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE', origin: config.origin, fence: { radiusM: 12, minDownM: -5 }, rallyM, power: config.power, speedMps: config.speedMps, start: 'takeoff', tasks }
 }
 

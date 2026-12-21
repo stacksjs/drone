@@ -2,7 +2,7 @@ import { surveyEdges } from './edge-samples'
 import type { SurveyTiming } from './stations'
 import { recordedStations, stationSpacing } from './stations'
 import { seriesCapacity } from '../payloads/series-budget'
-import { surveyMissionBudget } from './mission-budget'
+import { landingDwellMs, surveyMissionBudget } from './mission-budget'
 import type { SurveyPlan } from './types'
 import type { SensorVector } from '../sensors/types'
 import { missionDistance } from '../missions/plan'
@@ -50,8 +50,8 @@ export function surveyStorage(plan: Pick<SurveyPlan, 'captureSpacingM' | 'config
 }
 
 /** Preserve the order of additions at the energy boundary. */
-export function surveyFlightSeconds(travelSeconds: number, lanes: number, minTriggerIntervalMs: number) {
-  return travelSeconds + 16 + lanes * Math.max(4, minTriggerIntervalMs / 1000)
+export function surveyFlightSeconds(travelSeconds: number, lanes: number, minTriggerIntervalMs: number, model?: SurveyPlan['config']['deadlineModel']) {
+  return travelSeconds + 16 + lanes * Math.max(4, minTriggerIntervalMs / 1000) + landingDwellMs(model) / 1000
 }
 
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
@@ -96,7 +96,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
       path += first.lengthM
       if (start < end) path += distance(first.toM, lanes[start + 1]!.fromM)
       const distanceM = altitudeAglM + distance(overhead, first.fromM) + path
-      const estimatedSeconds = surveyFlightSeconds(distanceM / speedMps, end - start + 1, config.minTriggerIntervalMs) + extraSeconds
+      const estimatedSeconds = surveyFlightSeconds(distanceM / speedMps, end - start + 1, config.minTriggerIntervalMs, config.deadlineModel) + extraSeconds
       const requiredWh = estimatedSeconds * power.hoverW / 3600
       if (requiredWh > usableWh || photos > photoLimit) {
         if (start === end) throw new SurveyLaneBudgetError(last.id, requiredWh, usableWh, photos, photoLimit, storage ? 'series' : 'raw')

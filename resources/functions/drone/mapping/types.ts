@@ -8,6 +8,7 @@ export type SurveyPoint = [number, number]
 export interface SurveyConfig {
   version: 1
   simulatorSplit?: true
+  deadlineModel?: 'ground-settle'
   id: string
   origin: GeodeticOrigin
   boundary: SurveyPoint[]
