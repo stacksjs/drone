@@ -2,6 +2,8 @@ import { parseArgs } from 'node:util'
 import { modeledPackSeconds, validMarkerTimes } from '../resources/functions/drone/agriculture/demo-site-costs'
 import { sharedHomeSurvey } from './qualify-farm-optics'
 import seed from '../resources/functions/drone/agriculture/demo-seed.json'
+import inventory from '../examples/survey-packs.json'
+import { fieldRecharge, priceFieldRecharge } from '../resources/functions/drone/agriculture/field-recharge'
 import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../resources/functions/drone/agriculture/farm-sourcing'
 
 async function read(url: string) {
@@ -12,16 +14,21 @@ async function read(url: string) {
 
 const { values, tokens } = parseArgs({ args: process.argv.slice(2), tokens: true, strict: true, allowPositionals: false,
   options: { 'pack-seconds': { type: 'string', default: modeledPackSeconds },
+    'bay-walk-minutes': { type: 'string', default: '3' }, 'bay-stock': { type: 'string', default: '28' },
+    'bay-window': { type: 'string', default: '545' },
     'mark-seconds': { type: 'string', default: '5' }, 'position-seconds': { type: 'string', default: '0' },
     'outside-markers': { type: 'boolean', default: false } } })
 const marking = { plans: seed.markerPlans, observationSeconds: values['mark-seconds'],
   positionSeconds: values['position-seconds'], outside: values['outside-markers'] }
 const packSeconds = values['pack-seconds']
+const bayInputs = [values['bay-walk-minutes'], values['bay-stock'], values['bay-window']]
 const options = tokens.filter(token => token.kind === 'option')
 if (new Set(options.map(option => option.name)).size !== options.length
+  || bayInputs.some(value => !/^(0|[1-9][0-9]{0,3})$/.test(value) || Number(value) > 1440)
+  || values['bay-walk-minutes'] === '0' || Number(values['bay-stock']) > 28
   || !validMarkerTimes(marking.observationSeconds, marking.positionSeconds)
   || !/^(0|[1-9][0-9]{0,2})$/.test(packSeconds) || Number(packSeconds) > Number(modeledPackSeconds))
-  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers]')
+  throw new Error('Usage: bun scripts/check-farm-prices.ts [--pack-seconds 0..777] [--mark-seconds 1..300] [--position-seconds 0..3000] [--outside-markers] [--bay-walk-minutes 1..1440] [--bay-stock 0..28] [--bay-window 0..1440]')
 const checkedAt = new Date().toISOString()
 const products = new Map<string, unknown>()
 const currencies = new Map<string, unknown>()
@@ -45,4 +52,14 @@ if (seven.photos !== seeded.photos || seven.sites !== seeded.sites || seven.pack
   || seven.minutes !== seeded.minutes || seven.longestSeconds !== seeded.longestSeconds)
   throw new Error('Recheck marker counts against the changed seven-site survey')
 const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome, seven], packSeconds, marking)
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, sharedHome, seven }, null, 2))
+const { inputs } = surveyForecast
+const rotation = fieldRecharge(seven, inventory, {
+  legMinutes: Number(values['bay-walk-minutes']), chargedPacks: Number(values['bay-stock']), fieldMinutes: Number(values['bay-window']),
+  moveMinutes: inputs.moveMinutes, travelMinutes: Number(inputs.travelMinutes), setupMinutes: Number(inputs.setupMinutes),
+  processingMinutes: Number(inputs.processingMinutes), packSeconds: Number(packSeconds),
+})
+const rechargeForecast = { ...rotation, bands: surveyForecast.bands.map(bid => ({
+  band: bid.band, source: bid.source,
+  prices: bid.twoPackCents ? priceFieldRecharge(seed.sharedLedger, rotation, bid.twoPackCents) : [],
+})) }
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, rechargeForecast, sharedHome, seven }, null, 2))

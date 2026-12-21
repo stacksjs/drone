@@ -44,6 +44,19 @@ function operatingCharges(inputs: Pick<PackInputs, 'visits' | 'crewCentsPerHour'
   return { crewCents, travelCents, supervisionCents }
 }
 
+/** Identical preparation times may overlap. One bay processes the queue in arrival order. */
+export function surveyChargingBay(preparationSeconds: number, chargerSeconds: number) {
+  let bayFree = 0, supervisionSeconds = 0
+  function enqueue(arrival: number) {
+    const startSeconds = Math.max(arrival + preparationSeconds, bayFree)
+    const readySeconds = startSeconds + chargerSeconds
+    supervisionSeconds += readySeconds - Math.max(arrival, bayFree)
+    bayFree = readySeconds
+    return { startSeconds, readySeconds }
+  }
+  return { enqueue, supervision: () => supervisionSeconds }
+}
+
 /** One aircraft and optionally one independently supervised charging bay. No charger control. */
 export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
   const { raw, chargedPackLimit, visit, windowSeconds, swapSeconds, packCents, crewCentsPerHour, visits, bay, preparationSeconds, chargerSeconds }
@@ -52,7 +65,8 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
   function schedule(packs: number) {
     // Equal service durations preserve landing order. Use all initially full packs before reusing one.
     const ready = Array<number>(packs).fill(0)
-    let landed = 0, bayFree = 0, waiting = 0, supervisionSeconds = 0
+    let landed = 0, waiting = 0
+    const station = surveyChargingBay(preparationSeconds, chargerSeconds)
     const timeline = campaign.flights.map((flight, i) => {
       const pack = i % packs, wait = Math.max(0, ready[pack]! - landed)
       waiting += wait
@@ -60,15 +74,12 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
       landed = start + Math.ceil(flight.estimatedSeconds)
       let recharge = null
       if (i + packs < count) {
-        const begin = Math.max(landed + preparationSeconds, bayFree)
-        // One supervisor from landing through readiness. Count overlapping intervals once.
-        supervisionSeconds += begin + chargerSeconds - Math.max(landed, bayFree)
-        bayFree = begin + chargerSeconds
-        ready[pack] = bayFree
-        recharge = { startSeconds: begin, readySeconds: bayFree }
+        recharge = station.enqueue(landed)
+        ready[pack] = recharge.readySeconds
       }
       return { flight: i + 1, pack: pack + 1, waitSeconds: wait, startSeconds: start, endSeconds: landed, recharge }
     })
+    const supervisionSeconds = station.supervision()
     const inventoryCents = packs * packCents
     const onSiteSeconds = visit ? visit.setupSeconds + landed + visit.packDownSeconds : landed
     const totalSeconds = visit ? visit.outboundSeconds + onSiteSeconds + visit.returnSeconds + visit.processingSeconds : landed

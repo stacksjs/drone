@@ -1185,6 +1185,62 @@ forecasts. None of the four layouts passed simulation. Charging labour, delivery
 field performance are unverified. Do not transfer these X500 schedules to
 another airframe without a separate energy and coverage check.
 
+### Does charging during a visit save money?
+
+The December 21, 2026 price refresh still gave $1,434.35 for the
+two-pack split X500 in both bands. The following sensitivity uses one
+stationary charging bay at the entrance. Run the check from the checkout.
+
+```sh
+bun scripts/check-farm-prices.ts --bay-stock 28 --bay-window 545 --bay-walk-minutes 3 --pack-seconds 720
+```
+
+Read `rechargeForecast` separately from the direct route and marker
+scenarios. The three bay arguments apply only to this comparison.
+The example covers seven sites with four 713-second flights each and
+27 three-minute swaps. Include a three-minute walk from the entrance
+and back at the end even with 28 packs. This adds six minutes compared
+with the direct route above. Assume storage and access permit carrying
+the required inventory. For reuse, return to the bay after each site
+and depart only when the next four packs are ready. The timeline
+starts after setup. Count waiting and walking separately from swaps.
+
+The [pack example](https://github.com/stacksjs/drone/blob/main/examples/survey-packs.json) assumes 15 minutes
+of preparation that may overlap, then 60 minutes per reused pack in
+one queue. These are hypothetical timings. They do not specify charging
+settings, staffing safety or equipment compatibility. Pay an independent
+supervisor the same $24 hourly rate as the operator throughout travel,
+setup and field work whenever the bay runs on site. Both people share
+the trip. Only the operator bills the 45 minutes of processing.
+The four farms pay for five visits including a repeat.
+
+| Charged packs | Field recharges | Waiting | Field minutes | Purchase | Average per season | With pre-visit labour |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | 7 | 107 min 20 s | 564 | Excluded | Excluded | Excluded |
+| 22 | 6 | 47 min 20 s | 504 | $2,634.35 | $3,232.59 | $5,902.59 |
+| 23 | 5 | 0 | 456 | $2,694.35 | $3,055.59 | $5,845.59 |
+| 28 | 0 | 0 | 438 | $2,994.35 | $2,072.59 | $5,462.59 |
+
+The last column adds a separate case where every starting pack needs
+one fully paid bay cycle before every trip. The queue spans 23 h 15 min
+for 23 packs and 28 h 15 min for 28. These totals are labour across
+shifts. Check that enough staff, time and power are available between
+appointments. The field window alone says nothing about that turnaround.
+
+Going from 28 to 23 packs saves $300 once but adds $1,022 in field
+supervision per season. Even including pre-visit labour, the 23-pack
+forecast costs $383 more per season. Both exceed the $832 service
+example. This compares one fixed policy. It excludes charging equipment
+upgrades, electricity, degradation and marker work. Confirm transport,
+actual cycle times, site access, staffing and the quote before deciding.
+The simulated flight blockers still apply.
+
+Inspect `alternatives` for unmet time, inventory and endurance limits.
+`minimumTimeline` shows the fewest starting packs that satisfy those
+three limits, independently of cost. If no schedule fits, the timeline
+is null and each band's price list is empty. A missing aircraft offer
+also leaves that band unpriced.
+
 ### Include ground markers in the seven-site estimate
 
 ```sh

@@ -196,3 +196,81 @@ test('separate marker labour from aircraft repricing, route fit and permission f
   expect(changed.bands[0]!.markerScenarios[0]).toMatchObject({ purchaseCents: 303435, firstSeasonCents: 652635,
     seasonalCents: 425059, addedSeasonalCents: 218000 })
 })
+
+import inventory from '../../examples/survey-packs.json'
+import { fieldRecharge, priceFieldRecharge } from '../../resources/functions/drone/agriculture/field-recharge'
+
+const stationLimits = { legMinutes: 3, moveMinutes: 3, travelMinutes: 40, setupMinutes: 15, processingMinutes: 45,
+  fieldMinutes: 545, chargedPacks: 28, packSeconds: 720 }
+
+test('a stationary bay only receives packs back at the entrance and all four must be ready before departure', () => {
+  const seven = sharedHomeSurvey('seven-loaded')
+  const forecast = fieldRecharge(seven, inventory, stationLimits)
+  expect(forecast.minimumStock).toBe(22)
+  expect(forecast.physicalFlightEnabled).toBe(false)
+  expect(forecast.simulatorBlockers).toEqual(seven.simulatorBlockers)
+  const ready = new Map<number, number>()
+  const spent = new Set<number>()
+  let bayFree = 0, time = 0, recharges = 0, flights = 0
+  for (const stop of forecast.minimumTimeline!) {
+    expect(stop.departSeconds).toBe(time + stop.waitSeconds)
+    expect(stop.sorties).toHaveLength(4)
+    time = stop.departSeconds + 180
+    for (const flight of stop.sorties) {
+      expect(flight.pack).toBeLessThanOrEqual(22)
+      expect(spent.has(flight.pack)).toBe(false)
+      expect(ready.get(flight.pack) ?? 0).toBeLessThanOrEqual(stop.departSeconds)
+      spent.add(flight.pack)
+      if (flights++) time += 180
+      expect(flight.startSeconds).toBe(time)
+      time += 713
+      expect(flight.landedSeconds).toBe(time)
+    }
+    time += 180
+    expect(stop.returnSeconds).toBe(time)
+    for (const charge of stop.charges) {
+      expect(spent.delete(charge.pack)).toBe(true)
+      expect(charge.startSeconds).toBe(Math.max(time + 900, bayFree))
+      bayFree = charge.startSeconds + 3600
+      expect(charge.readySeconds).toBe(bayFree)
+      ready.set(charge.pack, bayFree)
+      recharges++
+    }
+  }
+  expect(flights).toBe(28)
+  expect(recharges).toBe(6)
+  expect(time).toBe(28 * 713 + 27 * 180 + 14 * 180 + 2840)
+  expect(forecast.alternatives.find(row => row.stock === 21)).toMatchObject({ extraMinutes: 19, fits: false })
+  expect(forecast.alternatives.find(row => row.stock === 22)).toMatchObject({ waitSeconds: 2840, fieldMinutes: 504 })
+})
+
+test('five trips charge full independent labour, with a separate pre-visit sensitivity for every inventory', () => {
+  const forecast = fieldRecharge(sharedHomeSurvey('seven-loaded'), inventory, stationLimits)
+  const prices = priceFieldRecharge(seed.sharedLedger, forecast, 143435)
+  expect(prices.map(row => row.stock)).toEqual([22, 23, 24, 25, 26, 27, 28])
+  for (const price of prices) {
+    const row = forecast.alternatives.find(item => item.stock === price.stock)!
+    const cost = 143435 + 6000 * (price.stock - 2)
+    const payroll = (row.fieldMinutes + 100 + (price.stock < 28 ? row.fieldMinutes + 55 : 0)) * 40 * 5
+    expect(price.purchaseCents).toBe(cost)
+    expect(price.firstSeasonCents).toBe(cost + payroll + 15000 + 5 * 1500 + 4 * 500 + 300)
+    expect(price.withPreVisitLabour.seasonalCents - price.seasonalCents).toBe((60 * row.stock + 15) * 40 * 5)
+  }
+  expect(prices[1]).toMatchObject({ supervisorCents: 102200, seasonalCents: 305559, withPreVisitLabour: { seasonalCents: 584559 } })
+  expect(prices.at(-1)).toMatchObject({ supervisorCents: 0, seasonalCents: 207259, withPreVisitLabour: { seasonalCents: 546259 } })
+})
+
+test('limit checks exclude an entire rotation even when only one second, pack or minute is missing', () => {
+  const seven = sharedHomeSurvey('seven-loaded')
+  const limits = { ...stationLimits, chargedPacks: 22, packSeconds: 713, fieldMinutes: 504 }
+  expect(fieldRecharge(seven, inventory, limits).minimumStock).toBe(22)
+  for (const change of [{ chargedPacks: 21 }, { packSeconds: 712 }, { fieldMinutes: 503 }, { legMinutes: 5 }]) {
+    const plan = fieldRecharge(seven, inventory, { ...limits, ...change })
+    expect(plan.minimumTimeline).toBeNull()
+    expect(priceFieldRecharge(seed.sharedLedger, plan, 143435)).toEqual([])
+  }
+  expect(() => fieldRecharge(seven, inventory, { ...limits, moveMinutes: NaN })).toThrow()
+  expect(() => fieldRecharge(seven, { ...inventory, swapSeconds: 179 }, limits)).toThrow()
+  expect(() => fieldRecharge(seven, { ...inventory, supervisedRecharge: null }, limits)).toThrow()
+  expect(() => fieldRecharge(sharedHomeSurvey(), inventory, limits)).toThrow()
+})
