@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { priceSiteVisits } from './demo-site-costs'
+import { priceSiteLayouts } from './demo-site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.
@@ -115,7 +115,7 @@ export function compareFarmListings(listings: Map<Part, ReturnType<typeof farmLi
 
 // Keep the demo's visit constraints and rejected attempt when refreshing the aircraft price.
 export function priceListedSurveys(report: ReturnType<typeof compareFarmListings>, shared: string,
-  layouts: Parameters<typeof priceSiteVisits>[1]) {
+  layouts: Parameters<typeof priceSiteLayouts>[1]) {
   const baseline = calculateFarmCosts(shared)
   const service = baseline.results.find(row => row.name === 'service')
   if (baseline.currency !== 'USD' || baseline.evidence !== 'forecast' || baseline.task !== 'mapping'
@@ -127,7 +127,7 @@ export function priceListedSurveys(report: ReturnType<typeof compareFarmListings
     const bid = report.options.find(row => row.band === band && row.name === x500)
     if (!bid?.estimate) return { band, source: null, layouts: [] }
     const twoPackCents = bid.estimate.repeatCents
-    const visit = priceSiteVisits(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
+    const visit = priceSiteLayouts(shared, layouts, inputs.moveMinutes, inputs.travelMinutes, inputs.setupMinutes,
       inputs.processingMinutes, inputs.fieldMinutes, inputs.chargedPacks, twoPackCents)
     return { band, source: x500, twoPackCents, layouts: visit?.prices.map(row => ({
       sites: row.sites, packs: row.packs,

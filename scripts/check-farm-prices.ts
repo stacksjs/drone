@@ -1,3 +1,4 @@
+import { sharedHomeSurvey } from './qualify-farm-optics'
 import seed from '../resources/functions/drone/agriculture/demo-seed.json'
 import { compareFarmListings, farmListing, farmParts, priceListedSurveys } from '../resources/functions/drone/agriculture/farm-sourcing'
 
@@ -23,5 +24,6 @@ const listings = new Map((Object.keys(farmParts) as (keyof typeof farmParts)[]).
 }))
 const ledger = await Bun.file('examples/farming-x500-costs.csv').text()
 const report = compareFarmListings(listings, ledger)
-const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense])
-console.log(JSON.stringify({ checkedAt, ...report, surveyForecast }, null, 2))
+const sharedHome = sharedHomeSurvey()
+const surveyForecast = priceListedSurveys(report, seed.sharedLedger, [seed.capacity.split, seed.capacity.dense, sharedHome])
+console.log(JSON.stringify({ checkedAt, ...report, surveyForecast, sharedHome }, null, 2))

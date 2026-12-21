@@ -1032,13 +1032,16 @@ and one rejected map require five full visits each season.
 
 | Layout | Packs | Crew minutes per visit | Purchase | First season | Four-season average | Above $832 service per season |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 shared sites | 24 | 474 | $2,754.35 | $3,950.35 | $1,884.59 | $1,052.59 |
 | 16 sites | 32 | 632 | $3,234.35 | $4,746.35 | $2,320.59 | $1,488.59 |
 | 30 sites | 30 | 645 | $3,114.35 | $4,652.35 | $2,316.59 | $1,484.59 |
 
-For the 30-site example, the $1,538 seasonal operating cost alone exceeds
-the service by $706. Even a free aircraft and packs would leave that gap.
+Sharing six launch sites saves $436 per season against 16 sites. Eight
+fewer packs save $120 per season over four seasons. The other $316 comes
+from saving 158 paid minutes on each of five visits. Operating costs alone
+still exceed service by $364 per season, even with free hardware.
 Obtain a comparable local quote before purchasing. These are synthetic
-forecasts. Neither layout passed simulation. Charging labour, delivery and
+forecasts. None of the three layouts passed simulation. Charging labour, delivery and
 field performance are unverified. Do not transfer these X500 schedules to
 another airframe without a separate energy and coverage check.
 

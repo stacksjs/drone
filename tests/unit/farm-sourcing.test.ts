@@ -1,3 +1,4 @@
+import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
@@ -107,4 +108,26 @@ test('reprice the 10 ha schedules with listed two-pack hardware, one inventory a
   inputs.get('directArf')!.available = true
   expect(compare().bands[0]!.layouts[1]!.firstSeasonCents).toBe(465235 - 5099)
   expect(() => compare(seed.sharedLedger.replace('USD', 'EUR'))).toThrow()
+})
+
+test('shared launch sites cover both halves independently and charge one swap across the seam', () => {
+  const shared = sharedHomeSurvey()
+  expect(shared).toMatchObject({ evidence: 'synthetic', physicalFlightEnabled: false, withinTwoHours: false,
+    sites: 6, packs: 24, photos: 480, airborneSeconds: 17388, swapsSeconds: 23 * 180, minutes: 359 })
+  expect(shared.combinedImageLimit).toBe(54)
+  expect(shared.simulatorBlockers).toContain('combined-image-budget')
+  expect(shared.nominalGsdM).toBeLessThan(0.125)
+  expect(shared.blockNorthM * shared.blockEastM * 2 * shared.sites).toBeCloseTo(100000)
+  expect(shared.halves.map(h => [h.headingDeg, h.west, h.east])).toEqual([[-90, -125, 0], [90, 0, 125]])
+  for (const half of shared.halves) {
+    expect(half).toMatchObject({ samples: 4096, edgeSamples: 128, photos: 40 })
+    expect(half).toMatchObject({ missed: 0, singleView: 0, edgeMissed: 0, edgeSingleView: 0 })
+    expect(half.simulatorBlockers).toContain('camera')
+    expect(half.flights).toHaveLength(2)
+    for (const flight of half.flights) expect(flight.marginAboveReserveWh).toBeGreaterThan(3.53)
+  }
+  const bids = priceListedSurveys(compareFarmListings(offers(), ledger), seed.sharedLedger,
+    [seed.capacity.split, seed.capacity.dense, shared])
+  expect(bids.bands[0]!.layouts[2]).toMatchObject({ sites: 6, packs: 24, crewMinutesPerVisit: 474,
+    attempts: 5, purchaseCents: 275435, firstSeasonCents: 395035, seasonalPremiumCents: 105259 })
 })

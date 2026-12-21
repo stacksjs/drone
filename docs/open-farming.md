@@ -1118,7 +1118,32 @@ prices. These plans omit moving the crew, access to each home, setup,
 travel, processing and joining the block maps. Simulator checks still
 report blockers. No continuous coverage, field result or flight is verified.
 
-**How the result changes the price.** In a private copy of
+**Share one launch point between two blocks.** The same command also
+returns `sharedHome`. Divide the 400 m length into six equal bands and
+place a local origin at each band's centre. Split the 250 m width at the
+origin. Sweep the western half starting westward and the eastern half
+starting eastward. Each two-lane flight returns toward the seam on its
+second lane. Each half needs two flights. This layout assumes access to
+all six centres, with no crop damage or obstacles.
+
+| At 60 m with 60% overlaps | 16 central homes | 6 shared homes |
+| --- | ---: | ---: |
+| Photos | 480 | 480 |
+| Charged packs | 32 | 24 |
+| Airborne seconds | 23,584 | 17,388 |
+| Swap seconds | 5,580 | 4,140 |
+| Rounded survey minutes plus three minutes per move | 532 | 374 |
+
+Each half independently has two views at all 4,096 interior and 128 edge
+samples in the ideal model. The smallest modeled margin above the 30%
+reserve is about 3.53 Wh. The six bands repeat the same local geometry.
+Sample counts do not establish continuous coverage or successful stitching.
+The 480 photos exceed the 54-image combined simulator budget, and both
+directions have additional simulator blockers. The 374 minutes still
+exceed the two-hour window. See the [current cost comparison](hardware.md#what-does-the-same-aircraft-cost-on-the-demo-routes)
+for this additional layout. The offline demo retains its original two cases.
+
+**How the 16-home result changes the price.** In a private copy of
 [the four-farm forecast](../examples/farming-shared-costs.csv), change
 `shared-x500` from 133239 to 313239 cents. The price includes two packs
 already, so add 30 at $60 once. Allow a full charge between appointments

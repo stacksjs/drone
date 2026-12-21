@@ -30,7 +30,7 @@ function fieldMinutes(layout: SiteLayout, move: number) {
 }
 
 // Paid crew minutes can overlap. Only the survey, swaps and moves use this net window.
-export function siteShortfalls(layouts: [SiteLayout, SiteLayout], move: number, windowMinutes: string, charged: string) {
+export function siteShortfalls(layouts: readonly SiteLayout[], move: number, windowMinutes: string, charged: string) {
   if (!Number.isSafeInteger(move) || move < 0 || move > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(windowMinutes) || Number(windowMinutes) > 1440
     || !/^(0|[1-9][0-9]{0,3})$/.test(charged)) return null
@@ -44,7 +44,7 @@ export function siteShortfalls(layouts: [SiteLayout, SiteLayout], move: number, 
   })
 }
 
-export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
+export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
   move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string, twoPackCents?: number) {
   const gaps = siteShortfalls(layouts, move, windowMinutes, charged)
   if (!gaps) return null
@@ -64,6 +64,14 @@ export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout
       throw new Error('Expected five complete X500 visits per layout')
     return { ...row, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
   })
+  return { ledger, plans, prices }
+}
+
+export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
+  move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string) {
+  const visit = priceSiteLayouts(shared, layouts, move, travel, setup, processing, windowMinutes, charged)
+  if (!visit) return null
+  const { ledger, plans, prices } = visit
   const [first, second] = prices
   if (!first) throw new Error('Expected a priced layout')
   const comparison = !second ? 'Only the ' + first.sites + '-site layout fits the time and pack limits.'
@@ -71,7 +79,7 @@ export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout
     : (first.seasonalCents < second.seasonalCents ? first : second).sites + ' sites cost less.'
   return {
     prices, comparison, ledger, plans,
-    filename: ['forecast-x500', move, ...inputs, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
+    filename: ['forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }

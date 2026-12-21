@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
 import { SurveyLaneBudgetError, surveyFlightSeconds } from '../resources/functions/drone/mapping/sorties'
-import { surveyTriggerFraction } from '../resources/functions/drone/mapping/capture-limits'
+import { combinedCaptureLimit, surveyTriggerFraction } from '../resources/functions/drone/mapping/capture-limits'
 import { headingSummary } from '../resources/functions/drone/mapping/headings'
 import base from '../examples/survey-74wh.json'
 import series from '../examples/survey-series.json'
@@ -188,12 +188,47 @@ export function farmSiteExample(layout: '4x4' | '6x5' = '4x4') {
     reachCeilingM: Math.ceil(reachCeilingM * 10) / 10, cornerM: Math.floor(fieldRadiusM * 10) / 10 }
 }
 
+// Divide the field into six bands. Both halves of a band share a local
+// origin on the seam. Plan each half independently, including its return.
+export function sharedHomeSurvey() {
+  const sites = 6, blockNorthM = 400 / sites, blockEastM = 250 / 2, altitudeAglM = 60
+  const { name, calibration, heldOut } = cameraModel(diskMode)
+  const halves = ([-90, 90] as const).map(headingDeg => {
+    const x = blockNorthM / 2
+    const west = headingDeg < 0 ? -blockEastM : 0
+    const east = west + blockEastM
+    const boundary = [[-x, west], [x, west], [x, east], [-x, east]]
+    const plan = createSurveyCampaign({ ...base, id: name, calibration, heldOut, boundary, headingDeg,
+      altitudeAglM, crosshatch: false }, series)
+    const row = headingSummary(plan)
+    assert(row.eligible && row.edgeSamples > 0, 'Both halves require two views at every sample')
+    return { headingDeg, west, east, samples: row.samples, edgeSamples: row.edgeSamples,
+      missed: row.missed, singleView: row.singleView, edgeMissed: row.edgeMissed, edgeSingleView: row.edgeSingleView,
+      photos: row.photos, simulatorBlockers: row.simulatorBlockers,
+      flights: plan.flights.map(f => ({ seconds: Math.ceil(f.estimatedSeconds), marginAboveReserveWh: f.marginAboveReserveWh })) }
+  })
+  const flights = halves.flatMap(half => half.flights)
+  const packs = sites * flights.length
+  const airborneSeconds = sites * flights.reduce((sum, f) => sum + f.seconds, 0)
+  const swapsSeconds = (packs - 1) * inventory.swapSeconds
+  const surveySeconds = airborneSeconds + swapsSeconds
+  const photos = sites * halves.reduce((sum, half) => sum + half.photos, 0)
+  const combinedImageLimit = combinedCaptureLimit(calibration.output)
+  const blockers = new Set(halves.flatMap(half => half.simulatorBlockers))
+  if (photos > combinedImageLimit) blockers.add('combined-image-budget')
+  const nominalGsdM = (altitudeAglM - .04) * Math.max(ai.width / diskMode.width, ai.height / diskMode.height) / calibration.intrinsics.fx
+  return { evidence: 'synthetic', physicalFlightEnabled: false, sites, blockNorthM, blockEastM, altitudeAglM,
+    nominalGsdM, halves, packs, photos, combinedImageLimit,
+    airborneSeconds, swapsSeconds, surveySeconds, minutes: Math.ceil(surveySeconds / 60),
+    withinTwoHours: surveySeconds <= windowSeconds, simulatorBlockers: [...blockers] }
+}
+
 export function compareFarmSites() {
   assert.equal(base.calibration.evidence, 'synthetic')
   const layouts = [[1, 1], [2, 2], [4, 2], [4, 4]] as const
   return { evidence: 'synthetic', physicalFlightEnabled: false, sensor: 'ideal AI Camera 640x480 series',
     excluded: ['relocation', 'setup', 'travel', 'processing', 'map stitching', 'recharge'],
-    limits: limits(), detail: farmDetailLimits(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
+    limits: limits(), detail: farmDetailLimits(), sharedHome: sharedHomeSurvey(), grids: layouts.flatMap(([rows, columns]) => [12, 30, 60, 75].map(h => grid(rows, columns, h))) }
 }
 
 export function compareFarmOptics() {
