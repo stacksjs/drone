@@ -226,30 +226,34 @@ const bids: Record<string, string> = {
   service: 'Service',
 }
 
-export const farmForecasts = (['planned', 'missed', 'returned'] as const).map((stage) => {
+function farmForecast(stage: 'planned' | 'missed' | 'returned', detailMm: number) {
   const report = sharingReport(stage)
   const shared = report.results.find(row => row.name === 'shared-x500')!
   const service = report.results.find(row => row.name === 'service')!
-  const limit = report.purchaseLimits.find(row => row.fleet === shared.name)
-  const delta = shared.seasonalCents - service.seasonalCents
+  const adjusted = sharingReport(stage, detailMm)
+  const fleet = adjusted.results.find(row => row.name === shared.name)!
+  const limit = adjusted.purchaseLimits.find(row => row.fleet === shared.name)
+  const { lanes } = seed.capacity.detail.find(row => row.detailMm === detailMm)!
   const max = Math.max(...report.results.map(row => row.seasonalCents))
   return {
     tab: 'Costs', title: 'Can four farms share one drone?',
     metric: limit
-      ? 'Shared X500 costs ' + money(Math.abs(delta)) + (delta < 0 ? ' less' : ' more') + ' per season than service'
+      ? detailMm + ' mm · At least ' + money(fleet.seasonalCents) + ' per season for the shared X500'
       : 'Only ' + shared.accepted / 10000 + ' of ' + report.requested / 10000 + ' ha accepted',
-    detail: stage === 'missed'
+    detail: !limit
       ? 'The fourth farm rejected the repeat map. Travel and labour still count. Compare prices again when all four farms have usable maps.'
-      : (stage === 'planned' ? 'One repeat visit is included.' : 'Another hour, travel and supplies add $42 each season.')
-        + ' With the list-price X500, the first season costs ' + money(shared.firstSeasonCents) + ' versus ' + money(service.firstSeasonCents) + ' for service.',
-    action: limit
-      ? 'To match service over four seasons, spend at most ' + money(limit.seasonalMaxEachCents!) + ' on the complete shared X500.'
-        + (limit.extraUpfrontCents === null || limit.extraPerSeasonCents === null
-          ? ' This quote already exceeds that limit.'
-          : ' That leaves ' + money(limit.extraUpfrontCents) + ' once or ' + money(limit.extraPerSeasonCents) + ' per season for extra costs.')
-      : 'Ask what went wrong on farm four. Can the crew return before the mapping window closes?',
-    legend: 'Forecast in USD per season across 40 ha. Equipment costs spread over four seasons.',
-    savings: 'Each farm needs one 10 ha map. Only the list-price X500 changes. Service includes repeats.',
+      : 'Four full visits need at least ' + lanes.minutes + ' minutes each at 60% side overlap. Keep '
+        + (fleet.retries === 1 ? 'one hour for a correction.' : 'two one-hour corrections.')
+        + ' With ' + lanes.packs + ' packs, first-season cash starts at ' + money(fleet.firstSeasonCents) + '.',
+    action: !limit
+      ? 'Ask what went wrong on farm four. Can the crew return before the mapping window closes?'
+      : (lanes.maxStationMs < lanes.cycleMs ? 'Disk capture is too slow. ' : '')
+        + (lanes.exceedsWindow ? 'The two-hour visit does not fit. ' : '')
+        + 'Operations alone cost at least ' + money(fleet.operatingCents) + ' versus ' + money(service.seasonalCents)
+        + ' for service. ' + (limit.seasonalMaxEachCents === null
+          ? 'Even free equipment cannot close the gap.' : 'Check a feasible route before pricing equipment.'),
+    legend: 'Original bids in USD per season for 40 ha. The chart assumes two-hour shared visits.',
+    savings: 'The chart excludes the extra mapping time and batteries priced in the X500 check. Only the list-price X500 changes.',
     tiles: report.results.map((row, i) => {
       const complete = row.accepted === report.requested
       return tile(30, 44 + i * 68, complete ? 540 * row.seasonalCents / max : 0, 29,
@@ -257,4 +261,8 @@ export const farmForecasts = (['planned', 'missed', 'returned'] as const).map((s
         bids[row.name] + '   ' + (complete ? money(row.seasonalCents) : 'Incomplete'))
     }),
   }
-})
+}
+
+export const farmForecasts = seed.capacity.detail.map(({ detailMm }) => ({
+  detailMm, stages: (['planned', 'missed', 'returned'] as const).map(stage => farmForecast(stage, detailMm)),
+}))

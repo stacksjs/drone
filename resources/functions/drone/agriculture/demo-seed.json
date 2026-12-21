@@ -1362,7 +1362,8 @@
           "packs": 162,
           "minutes": 2580,
           "exceedsWindow": true,
-          "seasonalCents": 814110
+          "seasonalCents": 814110,
+          "extraCents": 960000
         },
         "seasonalCents": 184710
       },
@@ -1381,7 +1382,8 @@
           "packs": 65,
           "minutes": 1031,
           "exceedsWindow": true,
-          "seasonalCents": 358810
+          "seasonalCents": 358810,
+          "extraCents": 378000
         },
         "seasonalCents": 108310
       },
@@ -1400,7 +1402,8 @@
           "packs": 47,
           "minutes": 738,
           "exceedsWindow": true,
-          "seasonalCents": 273210
+          "seasonalCents": 273210,
+          "extraCents": 270000
         },
         "seasonalCents": 91710
       },
@@ -1419,7 +1422,8 @@
           "packs": 33,
           "minutes": 517,
           "exceedsWindow": true,
-          "seasonalCents": 208010
+          "seasonalCents": 208010,
+          "extraCents": 186000
         },
         "seasonalCents": 81510
       }

@@ -686,7 +686,12 @@ The service charges $200 per accepted map plus 20 minutes of farm staff
 time per map, with any repeat included. Replace these assumptions with
 quotes and measured time, including processing and repeat visits.
 
-The shared fleet spends $464 before equipment. Matching service leaves
+The chart preserves the original bids so the crew can see which assumptions
+changed. Its two-hour visit has no supporting route. The X500 result beside
+it uses the [selected ground detail and overlap](#would-more-batteries-cover-10-ha-in-two-hours).
+Keep this distinction when presenting a low bid.
+
+In the original bid, the shared fleet spends $464 before equipment. Matching service leaves
 $368 for the initial purchase or $1,472 over four identical seasons.
 That leaves just $139.61 for unpriced extras on the list-price X500.
 To test a delay, change the outcome of `shared-x500-repeat` to `rejected`.
@@ -700,6 +705,37 @@ last,shared-x500,farm-4,accepted,60,1500,0,300
 The extra $42 each season lowers the purchase ceiling to $1,304.
 At $839.10 annualized, sharing the list-price X500 now costs $7.10
 more than service. Keep the file marked `forecast` throughout the exercise.
+
+#### Separate a short correction from a complete remap
+
+Select **50 mm** in the camera detail controls, then choose **Four farms**.
+The list-price X500 check keeps four full 10 ha attempts, including the
+rejected fourth map. It retains the original one-hour correction. If that
+correction fails, **Map rejected** withholds the price comparison. **Extra
+visit** adds another hour, $15 travel and $3 supplies. No grower has
+confirmed that one hour is enough to correct a map.
+
+| Visit assumption at 50 mm | Seasonal operating cost | First season with equipment | Annualized over four seasons |
+| --- | ---: | ---: | ---: |
+| Four full attempts and one correction | $1,099.20 | $4,291.59 | $1,897.30 |
+| Four full attempts and two corrections | $1,141.20 | $4,333.59 | $1,939.30 |
+| Five full attempts | $1,282.00 | $4,474.39 | $2,080.10 |
+
+Each full attempt needs at least 517 billed minutes in this model. The
+five-full-attempt comparison in the camera panel changes only the time
+spent on the repeat. Replacing a 60-minute correction with 517 minutes
+adds $182.80 at $24 per hour. All three examples count 31 additional
+packs at $60 once, on top of the two included in the $1,332.39 build.
+The operating costs alone exceed the assumed $832 annual service cost.
+
+To check the first row with Buddy, copy `examples/farming-shared-costs.csv`
+privately. Change `eachCents` for `shared-x500` to `319239`, and
+`crewMinutes` for attempts `shared-x500-1` through `shared-x500-4`
+to `517`. Keep the correction at 60 minutes. Run
+`./buddy farming:costs <path-to-copy>` and inspect that option's costs
+and purchase limit. A null limit means equipment discounts alone cannot
+make the offer match service. These calculations cannot establish
+coverage, a usable route or an acceptable visit window.
 
 #### Check the mapping workload
 

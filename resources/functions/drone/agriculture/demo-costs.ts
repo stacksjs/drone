@@ -52,14 +52,33 @@ export function priceSeasons(equipment: string, common: string, contractor: stri
 }
 
 // Only the shared X500 at list price changes. The other bids stay fixed.
-export function sharingReport(stage: 'planned' | 'missed' | 'returned') {
-  if (stage === 'planned') return calculateFarmCosts(seed.sharedLedger)
+export function sharingReport(stage: 'planned' | 'missed' | 'returned', detailMm?: number) {
   const lines = seed.sharedLedger.trimEnd().split(/\r?\n/)
   const index = lines.findIndex(line => line.startsWith('shared-x500-repeat,'))
   const trip = lines[index]?.split(',')
   if (!trip || trip[1] !== 'shared-x500' || trip[2] !== 'farm-4' || trip[3] !== 'accepted')
     throw new Error('Expected a successful fourth-farm repeat')
-  lines[index] = [...trip.slice(0, 3), 'rejected', ...trip.slice(4)].join(',')
+  // Reprice four full attempts, including the rejected map. Keep every
+  // one-hour correction, travel charge and service quote as entered.
+  if (detailMm !== undefined) {
+    const detail = seed.capacity.detail.find(row => row.detailMm === detailMm)
+    if (!detail) throw new RangeError('Unknown mapping detail')
+    const { minutes, packs, extraCents } = detail.lanes
+    const equipment = lines.findIndex(line => line.startsWith('shared-x500,'))
+    const bid = lines[equipment]?.split(',')
+    if (!bid || bid[1] !== '1' || packs < 2) throw new Error('Expected one shared aircraft with two packs')
+    bid[2] = String(Number(bid[2]) + extraCents)
+    lines[equipment] = bid.join(',')
+    for (let farm = 1; farm <= 4; farm++) {
+      const row = lines.findIndex(line => line.startsWith('shared-x500-' + farm + ','))
+      const visit = lines[row]?.split(',')
+      if (!visit || visit[1] !== 'shared-x500' || visit[2] !== 'farm-' + farm || visit[4] !== '120')
+        throw new Error('Expected one full mapping visit per farm')
+      visit[4] = String(Math.max(minutes, 120))
+      lines[row] = visit.join(',')
+    }
+  }
+  if (stage !== 'planned') lines[index] = [...trip.slice(0, 3), 'rejected', ...trip.slice(4)].join(',')
   if (stage === 'returned') lines.push(['last', ...trip.slice(1)].join(','))
   return calculateFarmCosts(lines.join('\n') + '\n')
 }

@@ -4,7 +4,7 @@ import { alignmentReview } from '../../resources/functions/drone/agriculture/dem
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
-import { defaultPrices, demoLedger, priceSeasons } from '../../resources/functions/drone/agriculture/demo-costs'
+import { defaultPrices, demoLedger, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
 import { farmDetailPlot } from '../../scripts/qualify-farm-optics'
@@ -144,7 +144,7 @@ test('partner debrief separates uncertain answers from mistakes and keeps local 
 })
 
 test('the sharing forecast changes one bid and withholds its comparison until coverage recovers', () => {
-  const [first, missed, returned] = farmForecasts
+  const [first, missed, returned] = farmForecasts.find(row => row.detailMm === 25)!.stages
   expect(first!.tiles.map(row => row.label)).toEqual([
     'Shared S500   $792.34', 'Shared X500, list   $797.10', 'Shared X500, dealer   $857.10',
     'Four X500s   $2111.39', 'Service   $832.00',
@@ -152,12 +152,43 @@ test('the sharing forecast changes one bid and withholds its comparison until co
   for (const stage of [missed!, returned!])
     expect(stage.tiles.filter((_, i) => i !== 1)).toEqual(first!.tiles.filter((_, i) => i !== 1))
   expect(missed!.tiles[1]).toMatchObject({ w: 0, label: 'Shared X500, list   Incomplete' })
-  expect(first!.action).toContain('$139.61 once or $34.90 per season')
-  expect(returned!.action).toContain('already exceeds')
+  expect(first!.action).toContain('$1921.60 versus $832.00')
+  expect(returned!.action).toContain('$1963.60 versus $832.00')
   expect(missed!.action).not.toContain('$')
   expect(returned!.tiles[1]!.label).toContain('$839.10')
   expect(returned!.tiles[1]!.w).toBeGreaterThan(returned!.tiles[4]!.w)
   expect(first!.tiles[1]!.w).toBeLessThan(first!.tiles[4]!.w)
+})
+
+test('shared forecast prices four full visits and keeps each correction separate from a complete remap', () => {
+  expect(() => sharingReport('planned', 0)).toThrow('Unknown mapping detail')
+  for (const { detailMm, stages } of farmForecasts) {
+    const { lanes } = seed.capacity.detail.find(row => row.detailMm === detailMm)!
+    for (const [index, stage] of (['planned', 'missed', 'returned'] as const).entries()) {
+      const report = sharingReport(stage, detailMm)
+      const fleet = report.results.find(row => row.name === 'shared-x500')!
+      const retries = stage === 'returned' ? 2 : 1
+      const minutes = 4 * lanes.minutes + retries * 60
+      const operating = 15000 + 4 * 2000 + retries * 1800 + minutes * 40
+      const purchase = 133239 + (lanes.packs - 2) * 6000
+      expect(fleet).toMatchObject({ crewMinutes: minutes, retries, operatingCents: operating,
+        purchaseCents: purchase, firstSeasonCents: purchase + operating, seasonalCents: Math.round(purchase / 4 + operating) })
+      expect(report.results.filter(row => row.name !== fleet.name)).toEqual(sharingReport(stage).results.filter(row => row.name !== fleet.name))
+      const limit = report.purchaseLimits.find(row => row.fleet === fleet.name)
+      const scene = stages[index]!
+      if (stage === 'missed') {
+        expect(limit).toBeUndefined()
+        expect(scene.metric + scene.detail + scene.action).not.toContain('$')
+      }
+      else {
+        expect(limit?.seasonalMaxEachCents).toBeNull()
+        expect(scene.action).toContain('Even free equipment')
+        expect(scene.action.includes('Disk capture is too slow')).toBe(detailMm === 10)
+        expect(scene.metric).toContain((fleet.seasonalCents / 100).toFixed(2))
+        expect(scene.detail).toContain((fleet.firstSeasonCents / 100).toFixed(2))
+      }
+    }
+  }
 })
 
 test('both survey runs reveal a local horizontal miss despite a low horizontal RMSE', () => {

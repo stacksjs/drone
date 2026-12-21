@@ -75,7 +75,7 @@ const contractor = state(defaultPrices[2]!)
 const quotes = derived(() => compareQuotes(equipment(), common(), contractor()))
 const sharing = state(false)
 const forecast = derived(() => sharing() ? Math.min(2, Math.floor(player().tick * 3 / duration)) : -1)
-const comparison = derived(() => farmForecasts[forecast()] ?? quotes()?.find(s => s.hectares === workload()))
+const comparison = derived(() => farmForecasts.find(row => row.detailMm === detailMm())?.stages[forecast()] ?? quotes()?.find(s => s.hectares === workload()))
 function selectForecast(index: number) {
   sharing.set(index >= 0)
   player.set({ ...startDemo(chapters.length - 1, false), tick: Math.max(0, index) * duration / 3 })
