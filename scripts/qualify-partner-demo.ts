@@ -220,6 +220,34 @@ async function checkDiscussion() {
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')
 }
+async function checkMapReplay() {
+  await click(cdp, { selector: 'nav button', text: 'Mapping' })
+  await press('#map-replay')
+  await see('#map-count', '85 of 148 photos collected')
+  await see('#metric', '3908 of 4096 cells with multiple views')
+  const images = async () => {
+    await waitFor(() => cdp.evaluate(`['map-image', 'map-overlap'].every(id => {
+      const img = document.getElementById(id)
+      return img.complete && img.naturalWidth === 64 && img.naturalHeight === 64
+        && Math.abs(img.width / img.height - 1 / 3) < 0.01
+    })`), 3000)
+    assert(await cdp.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    return cdp.evaluate<string[]>(`['map-image', 'map-overlap'].map(id => document.getElementById(id).src)`)
+  }
+  const before = await images()
+  await press('#map-step')
+  await see('#map-count', '147 of 148 photos collected')
+  await see('#metric', '4096 of 4096 cells with multiple views')
+  const after = await images()
+  assert(after.every((src, i) => src !== before[i]))
+  await press('#map-step')
+  assert.deepEqual(await images(), before)
+  await press('#single')
+  await see('#map-step', 'Show first flight', 10000)
+  await press('#map-replay')
+  await see('#metric', chapters[0]!.metric)
+  assert(await cdp.evaluate('!document.querySelector("#map-count")'))
+}
 async function checkHarvest() {
   const select = () => click(cdp, { selector: 'nav button', text: 'Harvest' })
   await select()
@@ -436,6 +464,7 @@ try {
   await checkFenceWalk()
   await checkDepths()
   await checkHarvest()
+  await checkMapReplay()
   for (const chapter of chapters) {
     await click(cdp, { selector: 'nav button', text: chapter.tab })
     await see('#metric', chapter.metric)
@@ -492,7 +521,7 @@ try {
   await checkFenceWalk()
   await checkDepths()
   await checkHarvest()
-  await click(cdp, { selector: 'nav button', text: 'Mapping' })
+  await checkMapReplay()
   await checkDiscussion()
   await checkAlignment()
   await press('#flights')

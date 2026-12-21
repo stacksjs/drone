@@ -103,7 +103,16 @@ line indicates playback time only. Examples come from separate synthetic
 fixtures and do not represent a single field or measured performance.
 
 1. Start at **Mapping**. Point out the five planned passes. No aircraft collected these photos.
-   Select **Replay two simulated flights** to pause the tour for a separate PX4 example.
+   Select **Explore simulated photo coverage** to switch to the separate
+   [6 × 2 m rehearsal](mapping.md#rehearse-a-direction-in-the-simulator).
+   Ask which corner needs another pass. The southwest corner contains
+   146 unseen cells in red and 42 single views in yellow. **Add second flight**
+   or **Replay scene** shows the combined map. The simulator captured 147
+   of 148 expected photos, yet every sampled cell has multiple views.
+   Green means overlapping views. It says nothing about crop health or
+   positional accuracy. Both north-up images come from the same simulation.
+   **Back to lane plan** restores the five-pass example.
+   Select **Replay separate PX4 flights** to pause the tour for a PX4 example.
    Pick a flight, press **Replay** or drag the slider. Each recording plays in 25 seconds.
    Compare the minimum charge against the 30% reserve. Flight 2 reached 79% during
    flight and reported 83% after landing. Point out the orange gap on lane 5 of

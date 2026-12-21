@@ -13,6 +13,10 @@ import { analyzePests, pestHash, pestRoute } from '../resources/functions/drone/
 import { compareRoots, rootPlan } from '../resources/functions/drone/agriculture/root-zone'
 import { replayPx4Survey } from '../resources/functions/drone/drivers/px4-survey-replay'
 import { createSurveyCampaign } from '../resources/functions/drone/mapping/planner'
+import { campaignMap } from '../resources/functions/drone/mapping/campaign-map'
+import { simulateSurvey } from '../resources/functions/drone/mapping/runtime'
+import { Buffer } from 'node:buffer'
+import { createImageData, encode } from 'ts-images'
 import { importSurveyField } from '../resources/functions/drone/mapping/field'
 import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
@@ -164,6 +168,38 @@ function spreadingVisits(route: string) {
   })
 }
 
+async function mapRehearsal(read: (path: string) => string) {
+  const config = importSurveyField(JSON.parse(read('field-simulation.json')), read('field-simulation.geojson'))
+  const { best, simulatorCandidate } = await compareHeadings(createSurveyCampaign(config))
+  assert(best && best.simulatorBlockers.includes('mission-duration'))
+  assert(simulatorCandidate && simulatorCandidate.flights === 2)
+  const campaign = createSurveyCampaign({ ...config, headingDeg: simulatorCandidate.headingDeg })
+  const map = campaignMap(campaign.config)
+  const frames = []
+  let captures = 0
+  for (const [index, flight] of campaign.flights.entries()) {
+    const run = simulateSurvey({ config: campaign.config, sortie: index + 1, seconds: 120 })
+    assert(run.status === 'completed' && run.boardNeutral)
+    map.add(run)
+    captures += run.captures.length
+    const { multiple, single, missing, excluded, rows, columns, stepN, stepE } = map.summary()
+    assert.equal(excluded, 0)
+    const overlap = createImageData(columns, rows, { hasAlpha: true, bitDepth: 8 })
+    for (const [i, count] of map.projectionCounts().entries()) {
+      assert(count !== null)
+      const color = count === 0 ? [253, 138, 115] : count === 1 ? [255, 209, 120] : [85, 186, 151]
+      overlap.data.set([...color, 255], 4 * i)
+    }
+    frames.push({
+      captures, added: run.captures.length, planned: flight.estimatedPhotos,
+      multiple, single, missing, total: rows * columns, aspect: columns * stepE / (rows * stepN),
+      image: 'data:image/png;base64,' + Buffer.from(await map.preview()).toString('base64'),
+      overlap: 'data:image/png;base64,' + Buffer.from(await encode(overlap, 'png')).toString('base64'),
+    })
+  }
+  return { blocked: best.headingDeg, direction: simulatorCandidate.headingDeg, planned: campaign.estimatedPhotos, frames }
+}
+
 // Project the committed training fixtures only. Never include a live record or observer return.
 export async function seedFarmDemo() {
   const read = (path: string) => readFileSync('examples/' + path, 'utf8')
@@ -251,6 +287,7 @@ export async function seedFarmDemo() {
   assert(!dry.physicalFlightEnabled && dry.status === 'dry-completed' && water.emittedAmount === 0)
   return {
     flights: surveyReplay(),
+    rehearsal: await mapRehearsal(read),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { profile, trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map((s, i) => ({

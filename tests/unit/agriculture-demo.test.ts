@@ -1,5 +1,7 @@
 import { priceSiteVisits, siteShortfalls } from '../../resources/functions/drone/agriculture/demo-site-costs'
 import { expect, test } from 'bun:test'
+import { Buffer } from 'node:buffer'
+import { decode } from 'ts-images'
 import { maizeReview, maizeDates } from '../../resources/functions/drone/agriculture/demo-maize-review'
 import { alignmentReview } from '../../resources/functions/drone/agriculture/demo-alignment'
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
@@ -22,6 +24,30 @@ test('presentation matches all eight synthetic workflows with the dry run as def
   for (const scene of chapters)
     expect(scene.tiles.every(t => t.fill && t.x >= 0 && t.y >= 0 && t.x + t.w <= 600 && t.y + t.h <= 360)).toBe(true)
 }, 30000)
+
+test('partner photo coverage colours agree with cumulative simulated capture counts', async () => {
+  const { direction, planned, frames } = seed.rehearsal
+  expect([direction, planned]).toEqual([165, 148])
+  expect(frames.map(frame => [frame.added, frame.captures, frame.missing, frame.single, frame.multiple]))
+    .toEqual([[85, 85, 146, 42, 3908], [62, 147, 0, 0, 4096]])
+  for (const frame of frames) {
+    const png = (url: string) => decode(Buffer.from(url.split(',')[1]!, 'base64'))
+    const photo = await png(frame.image)
+    const overlap = await png(frame.overlap)
+    expect([photo.width, photo.height, overlap.width, overlap.height]).toEqual([64, 64, 64, 64])
+    let missing = 0, single = 0, multiple = 0
+    for (let i = 0; i < overlap.data.length; i += 4) {
+      const color = overlap.data.slice(i, i + 4).join(',')
+      if (color === '253,138,115,255') missing++
+      else if (color === '255,209,120,255') single++
+      else if (color === '85,186,151,255') multiple++
+      else throw new Error('Unexpected overlap colour')
+      if ((photo.data[i + 3] === 0) !== (color === '253,138,115,255'))
+        throw new Error('Unseen cell does not match photo transparency')
+    }
+    expect([missing, single, multiple]).toEqual([frame.missing, frame.single, frame.multiple])
+  }
+})
 
 test('independent samples challenge both calls without resolving unknown plots', () => {
   expect(seed.harvest.map(plot => plot.check)).toEqual(['absent', 'present', 'present', 'unchecked'])

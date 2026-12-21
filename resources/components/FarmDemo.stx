@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
@@ -34,6 +34,12 @@ const fenceScene = derived(() => chapters[player().index]!.tab === 'Fences')
 const harvestScene = derived(() => chapters[player().index]!.tab === 'Harvest')
 const irrigationScene = derived(() => chapters[player().index]!.tab === 'Irrigation')
 const profileOpen = state(false)
+const mapOpen = state(false)
+const showingMap = derived(() => player().index === 0 && mapOpen())
+function toggleMap() {
+  mapOpen.set(!mapOpen())
+  player.set(startDemo(0, false))
+}
 const showingDepths = derived(() => irrigationScene() && profileOpen())
 function toggleDepths() {
   profileOpen.set(!profileOpen())
@@ -50,6 +56,7 @@ function selectGap(index: number) {
   player.set({ ...startDemo(player().index, false), tick: Math.ceil(index * duration / fenceWalk.length) })
 }
 const later = derived(() => player().tick >= duration / 2)
+const mapFrame = derived(() => mapReplay[later() ? 1 : 0]!)
 const detailMm = state(25)
 const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm === detailMm())!)
 const moveMinutes = state(0)
@@ -72,6 +79,7 @@ function resetTrip() {
 }
 const spreading = state(false)
 function selectScene(index: number) {
+  mapOpen.set(false)
   profileOpen.set(false)
   walking.set(false)
   resetTrip()
@@ -107,6 +115,7 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
 } : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
+  : showingMap() ? mapFrame()
   : harvestScene() && later() ? harvestReveal
   : showingDepths() ? depthReplay[later() ? 1 : 0]!
   : fenceScene() && walking() ? fenceWalk[gapIndex()]! : chapters[player().index]!)
@@ -120,6 +129,7 @@ function selectWorkload(hectares: number) {
   workload.set(hectares)
 }
 function restartTour() {
+  mapOpen.set(false)
   profileOpen.set(false)
   walking.set(false)
   resetTrip()
@@ -238,7 +248,18 @@ useInterval(() => {
     <section class="grid overflow-hidden lg:grid-cols-[1.5fr_1fr] bg-white rounded-2xl shadow-sm">
       <figure class="p-4 sm:p-6 min-w-0 text-white bg-emerald-950">
         <div class="flex justify-between font-mono text-lime-200 text-sm uppercase"><span id="chapter">{{ chapter().tab }}</span><span id="clock">{{ Math.floor(player().tick / 10) }} / 12 s</span></div>
-        <svg class="block my-2 w-full" viewBox="0 0 600 360" role="img" :aria-label="chapter().legend">
+        <div :if="showingMap()" class="my-4">
+          <div class="grid gap-3 grid-cols-2 text-center text-sm">
+            <div>Simulated photos
+              <img id="map-image" :src="mapFrame().image" alt="Combined camera views on a six by two metre plot" class="block mt-2 mx-auto h-64 bg-stone-200" :style="'width:' + mapFrame().aspect * 16 + 'rem;image-rendering:pixelated'">
+            </div>
+            <div>Photo overlap
+              <img id="map-overlap" :src="mapFrame().overlap" :alt="mapFrame().metric" class="block mt-2 mx-auto h-64" :style="'width:' + mapFrame().aspect * 16 + 'rem;image-rendering:pixelated'">
+            </div>
+          </div>
+          <p id="map-count" class="mt-3 font-semibold text-center">{{ mapFrame().captures }} of {{ seed.rehearsal.planned }} photos collected</p>
+        </div>
+        <svg :if="!showingMap()" class="block my-2 w-full" viewBox="0 0 600 360" role="img" :aria-label="chapter().legend">
           <defs><pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#639d87" stroke-width="0.65"/></pattern></defs>
           <rect width="600" height="360" fill="url(#mesh)"/>
           <g :for="cell in chapter().tiles">
@@ -248,6 +269,13 @@ useInterval(() => {
           <rect :x="player().tick * 5" y="0" :width="600 - player().tick * 5" height="360" fill="#03291f" :opacity="player().tick && !comparisonView() ? 0.36 : 0"/>
           <line :x1="comparisonView() ? 0 : player().tick * 5" :x2="player().tick * 5" :y1="comparisonView() ? 354 : 0" :y2="comparisonView() ? 354 : 360" stroke="#edff94" stroke-width="3" :opacity="player().tick ? 1 : 0"/>
         </svg>
+        <div :if="player().index === 0" class="mb-3">
+          <div class="flex flex-wrap gap-2">
+            <button id="map-replay" type="button" @click="toggleMap()" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
+            <button :if="showingMap()" id="map-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Show first flight' : 'Add second flight' }}</button>
+          </div>
+          <p :if="showingMap()" class="mt-2 text-emerald-100 text-sm">Separate 6 × 2 m simulation. The {{ seed.rehearsal.blocked }}° route exceeded the time limit. Two flights at {{ seed.rehearsal.direction }}° fit.</p>
+        </div>
         <div :if="harvestScene()" class="mb-3">
           <button id="harvest-check" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-emerald-950 bg-white rounded-lg">{{ later() ? 'Back to first review' : 'Reveal independent samples' }}</button>
           <p :if="later()" class="mt-2 text-emerald-100 text-sm">Six fictional whole-plant readings, each with ±0.5 percentage points of uncertainty. Only plots with a clear initial decision and a conclusive check can be compared.</p>
@@ -382,7 +410,7 @@ useInterval(() => {
             <button id="reset-prices" type="button" @click="resetPrices()" class="justify-self-start py-1 text-emerald-800 underline">Reset prices</button>
           </fieldset>
         </div>
-        <a href="#farm-start" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay two simulated flights</a>
+        <a href="#farm-start" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay separate PX4 flights</a>
         <a href="#farm-start" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Check real survey errors</a>
         <a href="#farm-start" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Compare green cover with real maize labels</a>
         <a href="#farm-start" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Compare three simulated shutoffs</a>

@@ -15,6 +15,16 @@ function raster(grid: number[], width: number, colors: string[]) {
 }
 
 const { survey, roots, harvest, pests, herd, fence, water } = seed
+export const mapReplay = seed.rehearsal.frames.map((frame, i) => ({
+  ...frame, tab: 'Mapping', title: 'What did the camera cover?', tiles: [],
+  metric: frame.multiple + ' of ' + frame.total + ' cells with multiple views',
+  detail: 'Flight ' + (i + 1) + ' captured ' + frame.added + ' of ' + frame.planned + ' expected photos. '
+    + 'The combined map has ' + frame.missing + ' unseen cells and ' + frame.single + ' with just one view.',
+  action: frame.single || frame.missing
+    ? 'Find the red and yellow cells. Would you accept this map before flying the remaining passes?'
+    : 'Check surveyed landmarks next. Even full sampled overlap cannot establish location accuracy.',
+  legend: 'North at top · Red unseen · Yellow one view · Green multiple views',
+}))
 const { profile } = roots
 export const depthReplay = [false, true].map(incomplete => {
   const height = 308 / profile.layers.reduce((sum, layer) => sum + layer.thicknessMm, 0)

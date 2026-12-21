@@ -60,8 +60,12 @@ export function campaignMap(config: SurveyConfig) {
     }
   }
 
+  function preview() {
+    return encode(image, 'png')
+  }
+
   async function exportMap(complete: boolean) {
-    const png = await encode(image, 'png')
+    const png = await preview()
     const [north, west] = centres[0]!.point
     const world = [stepE, 0, 0, -stepN, west, north].join('\n') + '\n'
     const csv = ['row,column,northM,eastM,projectionCount,status,flight,filename,pixelX,pixelY']
@@ -107,5 +111,9 @@ ${links.join('\n')}
     const files = entries.map(({ path, contents }) => ({ path, sha256: createHash('sha256').update(contents).digest('hex') }))
     return { entries, report: { ...counts, files } }
   }
-  return { add, summary, exportMap }
+  // Same north-up row order as the PNG. Excluded cells have no observation count.
+  function projectionCounts() {
+    return cells.map(cell => cell.included ? cell.count : null)
+  }
+  return { add, summary, preview, projectionCounts, exportMap }
 }
