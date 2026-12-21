@@ -9,21 +9,31 @@ const request = resolve('examples/farming-collection.json')
 const refusal = 'Farming collection verification unavailable: invalid retained evidence or output failure\n'
 const hash = (content: Uint8Array) => createHash('sha256').update(content).digest('hex')
 
-function run(args: string[], entry: 'source' | 'buddy' = 'source') {
+function run(args: string[], expected: 0 | 1 | 2, entry: 'source' | 'buddy' = 'source') {
   const command = entry === 'buddy' ? './buddy' : process.execPath
   const argv = entry === 'buddy' ? args : ['--no-install', 'bin/drone.ts', ...args]
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
-  return spawnSync(command, argv, {
+  const start = performance.now()
+  const result = spawnSync(command, argv, {
     env: { ...process.env, PATH: path }, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 30000,
   })
+  // Retain process evidence without including paths, digests or captured farm data.
+  const observation = JSON.stringify({
+    entry, operation: args[0], pid: result.pid, elapsedMs: Math.round(performance.now() - start),
+    status: result.status, signal: result.signal, errorCode: (result.error as NodeJS.ErrnoException | undefined)?.code ?? null,
+    stdoutBytes: Buffer.byteLength(result.stdout ?? ''), stderrBytes: Buffer.byteLength(result.stderr ?? ''),
+  })
+  expect(result.status, observation).toBe(expected)
+  expect(result.signal, observation).toBeNull()
+  expect(result.error, observation).toBeUndefined()
+  return result
 }
 
 test('the farming verifier joins retained bytes to a recomputed layer and refuses damaged or incomplete evidence', () => {
   const parent = mkdtempSync(join(tmpdir(), 'drone-farming-verify-'))
   try {
     const root = join(parent, 'collected')
-    const collected = run(['farming:collect', request, root])
-    expect(collected.status).toBe(0)
+    const collected = run(['farming:collect', request, root], 0)
     expect(collected.stderr).toBe('')
     const delivery = JSON.parse(collected.stdout)
     const digest = delivery.attempt.manifestSha256
@@ -31,8 +41,7 @@ test('the farming verifier joins retained bytes to a recomputed layer and refuse
     const before = Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true })
       .filter(file => file.isFile())
       .map(file => [join(file.parentPath, file.name), hash(readFileSync(join(file.parentPath, file.name)))]))
-    const verified = run(command, 'buddy')
-    expect(verified.status).toBe(0)
+    const verified = run(command, 0, 'buddy')
     expect(verified.stderr).toBe('')
     expect(verified.stdout.split('\n')).toHaveLength(2)
     const evidence = JSON.parse(verified.stdout)
@@ -46,9 +55,8 @@ test('the farming verifier joins retained bytes to a recomputed layer and refuse
     expect(evidence.record.layer.observedAreaM2).toBeGreaterThan(0)
     expect(evidence.producerAuthenticated).toBe(false)
     expect(evidence.verifiedDatasetFiles).toBe(Object.keys(before).filter(path => path.startsWith(join(root, 'dataset'))).length - 1)
-    expect(run(command).stdout).toBe(verified.stdout)
-    const compact = run([...command, '--summary'])
-    expect(compact.status).toBe(0)
+    expect(run(command, 0).stdout).toBe(verified.stdout)
+    const compact = run([...command, '--summary'], 0)
     expect(compact.stderr).toBe('')
     expect(Buffer.byteLength(compact.stdout)).toBeLessThan(16384)
     expect(JSON.parse(compact.stdout)).toEqual({
@@ -63,8 +71,7 @@ test('the farming verifier joins retained bytes to a recomputed layer and refuse
       expect(hash(readFileSync(path))).toBe(identity)
 
     const verifyRefusal = (args = command) => {
-      const result = run(args)
-      expect(result.status).toBe(1)
+      const result = run(args, 1)
       expect(result.stderr).toBe(refusal)
       expect(result.stdout).toBe('')
     }
@@ -113,11 +120,9 @@ test('an intact incomplete survey verifies as incomplete and keeps its uncovered
     const declaration = JSON.parse(readFileSync(request, 'utf8'))
     declaration.simulation.seconds = 8
     writeFileSync(input, JSON.stringify(declaration))
-    const collected = run(['farming:collect', input, root])
-    expect(collected.status).toBe(2)
+    const collected = run(['farming:collect', input, root], 2)
     const delivery = JSON.parse(collected.stdout)
-    const verified = run(['farming:verify', root, delivery.attempt.manifestSha256])
-    expect(verified.status).toBe(2)
+    const verified = run(['farming:verify', root, delivery.attempt.manifestSha256], 2)
     expect(verified.stderr).toBe('')
     const evidence = JSON.parse(verified.stdout)
     expect(evidence.record.outcome.status).toBe('incomplete')
