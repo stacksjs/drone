@@ -974,6 +974,41 @@ these charges again in `eachCents`. No 10 ha plan qualified in the
 [camera comparison](open-farming.md#compare-camera-and-storage-limits).
 Use this example to compare quotes only.
 
+### Refresh X500 prices against the four-farm budget
+
+Run this read-only developer check from a connected checkout. It needs no
+credentials. It leaves the offline farm application and example ledger unchanged.
+
+```sh
+bun scripts/check-farm-prices.ts
+```
+
+The checker reads Holybro, NewBeeDrone and HobbyGOAT using the
+[Shopify product and currency fields](https://shopify.dev/docs/api/ajax/reference/product).
+It requests the currency without sending a customer session. It stops on a
+non-USD response, missing feed or changed variant identity. Review the exact
+seller links in `listings` before relying on a price. The two radio bands
+are separate options. No band is selected. A missing stock flag fails the
+check. An unavailable item leaves the option's list subtotal visible with
+a null estimate. There is no checkout, reservation or automatic substitution.
+
+All amounts are integer US cents. `firstCents` assumes an existing Pi and one
+pack. `repeatCents` includes a new Pi and two packs. Only core prices refresh.
+The accessory allowances above stay fixed. Both margins compare **repeat**
+costs against the same split-aluminum operating assumptions and service
+alternative in `examples/farming-x500-costs.csv`. This holds labour and
+performance constant across builds for comparison. Neither is measured.
+
+On December 21, 2026 both direct kits were unavailable. At $1,434.35 for
+the split aluminum repeat build, `firstSeasonMarginCents` was −106635.
+That means $1,066.35 more cash than the service in year one. Over four
+seasons `marginCents` was 3765, leaving just $37.65 **once** for all extra
+upfront costs before the forecast reaches parity. Freight, duty, taxes,
+assembly, a different mount or repeated field visits can reverse that
+result. Check delivered quotes and rerun the ledger with actual operating
+costs. A listing cannot resolve the [sensor](#confirm-both-pixhawk-6c-motion-sensors)
+or [power](#verify-the-x500-power-path) questions.
+
 ## Price and battery cross-check
 
 On December 21, 2026 UTC the [Holybro variant feed](https://holybro.com/products/px4-development-kit-x500-v2.js)
