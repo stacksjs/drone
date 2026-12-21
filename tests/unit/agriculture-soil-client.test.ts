@@ -84,3 +84,38 @@ test('fractional UTM cells agree with independent whole millimetre checks at cor
     }
   }
 })
+
+test('team files replay the single walk comparison in either selection order', async () => {
+  const sheet = roster(await exported())
+  const data = JSON.parse(measurements)
+  const a = new File([JSON.stringify({ ...data, readings: data.readings.slice(0, 2) })], 'readings-a.json')
+  const b = new File([JSON.stringify({ ...data, readings: data.readings.slice(2) })], 'readings-b.json')
+  const result = await openSoilWalk([b, sheet, a])
+  expect(result).toEqual(await openSoilWalk([sheet, a, b]))
+  expect(result.teams).toEqual([{ file: a.name, count: 2 }, { file: b.name, count: data.readings.length - 2 }])
+  expect(result.samples).toEqual(data.readings)
+  const url = soilDownload(result.walk, result.samples)
+  try {
+    const output = await (await fetch(url)).text()
+    expect(JSON.parse(output)).toEqual(data)
+    expect(output).toBe(JSON.stringify(data) + '\n')
+    expect(compareCanopySoil(visit, plan, output)).toEqual({
+      ...compareCanopySoil(visit, plan, measurements), measurementsSha256: Bun.SHA256.hash(output, 'hex'),
+    })
+  }
+  finally { releaseSoilDownload(url) }
+})
+
+test('no partial return for a collision, wrong team file, depth or visit', async () => {
+  const sheet = roster(await exported())
+  const data = JSON.parse(measurements), [first, second] = data.readings
+  const file = (readings: unknown[], name = 'readings-b.json', visitSha256 = data.visitSha256) =>
+    new File([JSON.stringify({ ...data, readings, visitSha256 })], name)
+  const a = file([first], 'readings-a.json')
+  for (const bad of [
+    file([{ ...first, readingId: 'distinct' }]), file([{ ...second, readingId: first.readingId }]),
+    file([{ ...second, depthMm: 450 }]), file([second], undefined, '0'.repeat(64)),
+    file([second], a.name), file([second], 'readings-b (1).json'), file([]),
+    file([second], 'soil-checks.json'), new File(['x'.repeat(4 * 1024 * 1024)], 'readings-b.json'),
+  ]) await expect(openSoilWalk([sheet, a, bad])).rejects.toThrow()
+})

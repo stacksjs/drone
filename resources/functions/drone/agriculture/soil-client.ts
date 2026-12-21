@@ -1,5 +1,6 @@
 import { canopyByteLimit, id, invalid, numeric, record, time } from './canopy-input'
 import { soilCentre, soilDecimal, soilPosition, soilReading } from './soil-reading'
+import { teamWalkFiles } from './team-walk'
 
 export type SoilWalk = ReturnType<typeof parseSoilWalk>
 export type SoilSample = Omit<ReturnType<typeof soilReading>, 'registered'>
@@ -42,16 +43,30 @@ function samplesFor(walk: SoilWalk, rows: unknown[]) {
 export async function openSoilWalk(files: File[]) {
   async function read(file: File) {
     if (file.size < 1 || file.size > canopyByteLimit) invalid()
-    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer()))
+    const bytes = await file.arrayBuffer()
+    if (bytes.byteLength !== file.size) invalid()
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes))
   }
   const roster = files.find(file => file.name === 'soil-walk.json')
-  if (!roster || files.length > 2) invalid()
+  if (!roster || files.length > 33) invalid()
   const walk = parseSoilWalk(await read(roster))
-  const saved = files.find(file => file !== roster)
-  if (!saved) return { walk, samples: [] as SoilSample[] }
-  const data = record(await read(saved), 'version planSha256 visitSha256 readings')
-  if (data.version !== 1 || data.planSha256 !== walk.planSha256 || data.visitSha256 !== walk.visitSha256 || !Array.isArray(data.readings)) invalid()
-  return { walk, samples: samplesFor(walk, data.readings) }
+  const saved = files.filter(file => file !== roster)
+  const combined = files.length > 2
+  const sources = combined ? teamWalkFiles(saved, /^readings-[a-z][a-z0-9-]{0,31}\.json$/, canopyByteLimit) : saved
+  const teams: { file: string, count: number }[] = []
+  const rows: unknown[] = []
+  for (const file of sources) {
+    const data = record(await read(file), 'version planSha256 visitSha256 readings')
+    if (data.version !== 1 || data.planSha256 !== walk.planSha256 || data.visitSha256 !== walk.visitSha256
+      || !Array.isArray(data.readings) || data.readings.length + rows.length > walk.indices.length) invalid()
+    if (combined) {
+      if (!data.readings.length) invalid()
+      teams.push({ file: file.name, count: data.readings.length })
+    }
+    rows.push(...data.readings)
+  }
+  // Enforce one reading per cell and unique IDs across the entire walk.
+  return { walk, samples: samplesFor(walk, rows), teams }
 }
 
 function soilFields(form: HTMLFormElement) {

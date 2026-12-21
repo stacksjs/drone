@@ -4,6 +4,7 @@ import { checkSoilCell, openSoilWalk, recordSoilSample, releaseSoilDownload, soi
 
 const walk = state<SoilWalk | null>(null)
 const samples = state<SoilSample[]>([])
+const teams = state<{ file: string, count: number }[]>([])
 const busy = state(false)
 const message = state('')
 const download = state('')
@@ -30,6 +31,7 @@ function clearWalk() {
   releaseFile()
   walk.set(null)
   samples.set([])
+  teams.set([])
   busy.set(false)
   message.set('')
 }
@@ -53,14 +55,19 @@ async function loadWalk(event: Event) {
     const result = await openSoilWalk(files)
     if (token !== generation) return
     update(result.walk, result.samples)
+    teams.set(result.teams)
     walk.set(result.walk)
   }
-  catch { if (token === generation) message.set('Open soil-walk.json with at most one matching saved readings file.') }
+  catch {
+    if (token === generation) message.set(files.length > 2
+      ? 'Could not combine readings. Check filenames, visit, depth and positions. Each cell and reading ID must occur only once.'
+      : 'Open soil-walk.json alone or with a matching saved readings file.')
+  }
   finally { if (token === generation) busy.set(false) }
 }
 function recordReading(event: Event) {
   const current = walk()
-  if (!current) return
+  if (!current || teams().length) return
   const form = event.target as HTMLFormElement
   try {
     update(current, recordSoilSample(current, samples(), form))
@@ -70,7 +77,7 @@ function recordReading(event: Event) {
 }
 function removeReading(index: number) {
   const current = walk()
-  if (current) update(current, samples().filter(s => s.index !== index))
+  if (current && !teams().length) update(current, samples().filter(s => s.index !== index))
 }
 </script>
 
@@ -80,16 +87,27 @@ function removeReading(index: number) {
     <h1 id="soil-title" class="mt-3 font-semibold text-3xl">Record a soil walk</h1>
     <p class="mt-3 text-neutral-300">Open soil-walk.json from the blind folder. To resume, select your last saved readings file at the same time. Files stay in this tab.</p>
     <div :if="!walk()" class="mt-5">
+      <details class="mb-4 text-neutral-300 text-sm">
+        <summary class="py-2 font-semibold cursor-pointer">Combine readings from several phones</summary>
+        <p>Use one visit and one depth at a time. Keep the originals. Name copies readings-a.json, readings-b.json and so on.</p>
+        <p class="mt-2">Select soil-walk.json with 2 to 32 team copies, up to 4 MiB of readings. Use different cells and reading IDs for each team.</p>
+      </details>
       <label for="soil-files" class="block mb-2 text-sm">Walk and optional saved readings</label>
       <input id="soil-files" type="file" multiple accept=".json" @change="loadWalk($event)" :disabled="busy()" class="w-full text-sm">
     </div>
     <div :if="walk()" class="mt-6">
       <p data-soil-visit class="break-all font-mono text-emerald-200 text-sm">{{ walk()?.evidence }} / {{ walk()?.visitId }} / {{ walk()?.crs }}</p>
       <h2 data-soil-progress class="mt-2 font-semibold text-xl">{{ samples().length }} of {{ walk()?.indices.length }} recorded</h2>
-      <p class="mt-2 text-sm">Use the offline map to locate each cell. Measure at {{ walk()?.grid.depthMm }} mm depth. Enter the probe position from your receiver.</p>
+      <div :if="teams().length" data-soil-teams class="mt-4 p-3 text-sm bg-neutral-900 rounded">
+        <p class="font-semibold">Combined readings · {{ walk()?.grid.depthMm }} mm</p>
+        <ul><li :for="team in teams()" class="break-all">{{ team.file }} · {{ team.count }} recorded</li></ul>
+        <p class="mt-2">Check each count before downloading. Correct the original walks separately and combine them again.</p>
+        <p :if="remaining().length" data-soil-missing class="mt-2 text-amber-200">Missing cells · {{ remaining().join(', ') }}</p>
+      </div>
+      <p :if="!teams().length" class="mt-2 text-sm">Use the offline map to locate each cell. Measure at {{ walk()?.grid.depthMm }} mm depth. Enter the probe position from your receiver.</p>
       <p class="mt-3 text-amber-200 text-sm">Download before closing or clearing. Only recorded readings are included.</p>
       <a :if="download()" :href="download()" download="soil-checks.json" data-soil-download class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download recorded readings</a>
-      <form :if="remaining().length" @submit.prevent="recordReading($event)" @input="position.set('')" @change="position.set('')" autocomplete="off" class="mt-6">
+      <form :if="!teams().length && remaining().length" @submit.prevent="recordReading($event)" @input="position.set('')" @change="position.set('')" autocomplete="off" class="mt-6">
         <label for="soil-index" class="block text-sm">Unrecorded cell</label>
         <select id="soil-index" name="index" required class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose a cell</option>
@@ -120,7 +138,7 @@ function removeReading(index: number) {
     <div :if="walk()" class="mt-6">
       <ol class="divide-neutral-800 divide-y">
         <li :for="sample in samples()" class="py-3 break-all text-sm">Cell {{ sample.index }} / {{ sample.readingId }} / {{ sample.waterPpm / 10000 }}% ± {{ sample.errorPpm / 10000 }} pp
-          <button type="button" @click="removeReading(sample.index)" class="ml-2 py-2 text-amber-200 underline">Remove cell {{ sample.index }}</button>
+          <button :if="!teams().length" type="button" @click="removeReading(sample.index)" class="ml-2 py-2 text-amber-200 underline">Remove cell {{ sample.index }}</button>
         </li>
       </ol>
       <button type="button" @click="clearWalk()" class="mt-3 py-3 text-sm underline">Clear soil walk</button>

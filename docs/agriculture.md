@@ -1373,9 +1373,13 @@ No water is applied.
 ### Collect soil readings on a phone
 
 On the Stacks frontend, open **Field observations** then **Soil walk**
-before leaving coverage. The CLI package produces the walk files. The
-web page needs its own frontend. Keep the loaded tab open while offline.
-A refresh requires access to the frontend again.
+before leaving coverage. A refresh requires access to the frontend
+again. For a standalone page that can reopen offline, export it from
+the repository root and give the sampler the HTML file and blind walk.
+
+```sh
+bun scripts/export-farm-demo.ts Soil.html --soil
+```
 
 1. Give the sampler only the copied `blind` directory. Use the GeoJSON in
    an offline GIS. On the phone select `soil-walk.json`. Check the evidence
@@ -1406,6 +1410,33 @@ A refresh requires access to the frontend again.
    original plan and visit. The CLI checks registration, timing, thermal
    support and thresholds. The phone cannot verify the identity of the
    sampler or the authenticity of supplied files.
+
+#### Combine soil walks from several phones
+
+Assign each team distinct cells and unique reading IDs. Use one
+blind roster per visit and depth. Keep the roster, original downloads
+and team assignments private.
+
+1. Make one copy of the latest download from each team at this depth.
+   Name the copies `readings-a.json`, `readings-b.json` and so on.
+   Start each team label with a lowercase letter and use up to 32
+   lowercase letters, digits or hyphens.
+2. Select `soil-walk.json` and 2 to 32 named copies together. The
+   readings files may total up to 4 MiB. The page rejects the selection
+   if a file has no readings, the plan, visit or depth differs, a row
+   fails validation, or a cell or reading ID occurs twice.
+3. Check the depth, team counts and missing cells. A team left out of
+   the selection cannot be identified automatically. The combined
+   view is read-only. Correct any error against the original field
+   records and repeat the selection.
+4. Download `soil-checks.json`. Rows follow filename order and retain
+   the order within each file. Team labels stay out of the download.
+   Reopening it with the roster resumes an ordinary editable walk.
+5. For root-zone review, name the download for its depth, such as
+   `200.json`. Clear the walk and repeat with the next depth's roster.
+   Give the operator a separate file for each depth. A shallow reading
+   cannot fill a missing deeper measurement. The operator checks the
+   paired locations, timing and threshold against the original plan.
 
 ### Review root-zone water depletion on foot
 

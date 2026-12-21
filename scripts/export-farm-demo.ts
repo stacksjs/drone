@@ -6,7 +6,7 @@ import { writeCompletedArtifact } from '../resources/functions/artifacts/complet
 import { farmAsset, farmIcon, participantPages } from '../resources/functions/drone/agriculture/workspace'
 
 // Keep the same stx page and runtime on USB media and on the loopback server.
-type DemoPage = 'demo' | 'mapping' | 'irrigation' | 'harvest' | 'moisture' | 'ground' | 'scouting'
+type DemoPage = 'demo' | 'mapping' | 'irrigation' | 'soil' | 'harvest' | 'moisture' | 'ground' | 'scouting'
 export function exportFarmDemo(page: DemoPage = 'demo') {
   return offlinePage(page)
 }
@@ -66,9 +66,9 @@ if (import.meta.main && process.argv.length === 4 && process.argv[3] === '--part
 }
 else if (import.meta.main) {
   const target = process.argv[2]
-  const options = [['--mapping', 'mapping'], ['--irrigation', 'irrigation'], ['--harvest', 'harvest'], ['--moisture', 'moisture'], ['--ground', 'ground'], ['--scouting', 'scouting']] as const
+  const options = [['--mapping', 'mapping'], ['--irrigation', 'irrigation'], ['--soil', 'soil'], ['--harvest', 'harvest'], ['--moisture', 'moisture'], ['--ground', 'ground'], ['--scouting', 'scouting']] as const
   const page = process.argv.length === 3 ? 'demo' : options.find(([flag]) => flag === process.argv[3])?.[1]
   assert(target && target.endsWith('.html') && process.argv.length <= 4 && page,
-    'Supply a new .html file and optionally --mapping, --irrigation, --harvest, --moisture, --ground or --scouting')
+    'Supply a new .html file and optionally --mapping, --irrigation, --soil, --harvest, --moisture, --ground or --scouting')
   writeFileSync(target, exportFarmDemo(page), { flag: 'wx', mode: 0o600 })
 }

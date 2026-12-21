@@ -1,4 +1,5 @@
 import { harvestByteLimit, harvestReadings, olderThanHarvestWindow } from './harvest'
+import { teamWalkFiles } from './team-walk'
 
 function invalid(): never { throw new TypeError('Invalid independent moisture walk') }
 
@@ -51,13 +52,7 @@ export async function openMoistureWalk(files: File[], cutoff: string) {
   }
   const text = await read(plan)
   if (files.length === 1 || (files.length === 2 && saved)) return load(text, cutoff, saved ? await read(saved) : undefined)
-  const parts = files.filter(file => file !== plan)
-  if (parts.length < 2 || new Set(parts.map(file => file.name)).size !== parts.length
-    || parts.some(file => !/^independent-[a-z][a-z0-9-]{0,31}\.csv$/.test(file.name))
-    || parts.reduce((size, file) => size + file.size, 0) > harvestByteLimit) invalid()
-  // File picker order varies by device. Stable source order keeps the
-  // downloaded CSV and downstream evidence digest reproducible.
-  parts.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  const parts = teamWalkFiles(files.filter(file => file !== plan), /^independent-[a-z][a-z0-9-]{0,31}\.csv$/, harvestByteLimit)
   const teams = [], rows: string[] = []
   for (const file of parts) {
     const { samples } = await harvestReadings(text, cutoff, await read(file))

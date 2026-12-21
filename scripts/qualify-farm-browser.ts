@@ -1102,12 +1102,17 @@ try {
     assert.equal(setup.status, 0, setup.stderr)
     const roster = readFileSync(join(walk, 'blind/soil-walk.json'), 'utf8')
     assert.doesNotMatch(roster, /threshold|thermal|warm|cool|waterPpm/)
-    async function openRoster(saved?: string, sheet = roster) {
+    async function openRoster(saved?: string, sheet = roster, teams: string[] = []) {
       await cdp.evaluate(`(() => {
         const transfer = new DataTransfer()
         transfer.items.add(new File([${JSON.stringify(sheet)}], 'soil-walk.json'))
         const saved = ${JSON.stringify(saved ?? '')}
         if (saved) transfer.items.add(new File([saved], 'saved.json'))
+        const teams = ${JSON.stringify(teams)}
+        if (teams.length) {
+          transfer.items.add(new File([teams[1]], 'readings-b.json'))
+          transfer.items.add(new File([teams[0]], 'readings-a.json'))
+        }
         const input = document.querySelector('#soil-files')
         input.files = transfer.files
         input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -1199,6 +1204,32 @@ try {
     assert.deepEqual(sites.map((site: { decision: string }) => site.decision), ['review-irrigation', 'unavailable', 'unavailable', 'unavailable'])
     await checkPage()
     console.log('PASS offline two-depth soil review from mobile readings with three unsampled sites')
+    const teamChecks = join(soilRoot, 'team-checks'), teamReview = join(soilRoot, 'team-review')
+    mkdirSync(teamChecks)
+    for (const depth of ['200', '450']) {
+      await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+      const sheet = readFileSync(join(practice, 'soil', depth, 'soil-walk.json'), 'utf8')
+      const source = JSON.parse(readFileSync(join('examples/roots/checks', depth + '.json'), 'utf8'))
+      const a = JSON.stringify({ ...source, readings: source.readings.slice(0, 1) })
+      const b = JSON.stringify({ ...source, readings: source.readings.slice(1) })
+      await openRoster(undefined, sheet, [a, a])
+      await waitForText('[data-soil-error]', 'Could not combine readings')
+      assert.equal(await visibleText('[data-soil-download]'), null)
+      await openRoster(undefined, sheet, [a, b])
+      await waitForText('[data-soil-teams]', 'Combined readings · ' + depth + ' mm')
+      await waitForText('[data-soil-teams]', 'readings-a.json · 1 recorded')
+      if (depth === '450') await waitForText('[data-soil-missing]', 'Missing cells · 3')
+      assert.equal(await visibleText('#soil-index'), null)
+      await checkPage()
+      await saveDownload(path, 'Download recorded readings')
+      assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), source)
+      renameSync(path, join(teamChecks, depth + '.json'))
+    }
+    const combined = spawnSync('./buddy', [...rootArgs, teamReview, '--checks', teamChecks, '--as-of', '1796641500000'], { encoding: 'utf8' })
+    assert.equal(combined.status, 2, combined.stderr)
+    const teamSites = JSON.parse(readFileSync(join(teamReview, 'review.json'), 'utf8')).sites
+    assert.deepEqual(teamSites.map((site: { decision: string }) => site.decision), ['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
+    console.log('PASS offline two-team returns at two depths preserve missing cells and reproduce all four irrigation decisions')
   }
   finally {
     rmSync(soilRoot, { recursive: true, force: true })
