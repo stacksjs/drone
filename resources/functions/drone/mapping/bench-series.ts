@@ -32,6 +32,7 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
     && index.physicalFlightEnabled === false && index.georeferenced === false && index.physicalAccuracyVerified === false
     && Array.isArray(index.frames) && index.frames.length === count)
 
+  let firstLatestMs = 0, lastEarliestMs = 0
   let last: PayloadCaptureResult | undefined
   let calibrationSha256 = '', frameTotal = 0, maxCycleMs = 0, maxExposureGapMs = 0, maxRequestIntervalMs = 0
   let maxExposureUs = 0, maxFirstRowDelayMs = 0, lastCycleMs = 0
@@ -71,6 +72,8 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
       && capture.byteLength === jpeg.length && capture.requestId === camera.sessionId + ':' + sequence && capture.requestId === manifest.requestId
       && command.sequence === sequence && row.capturedAtMs === capturedAtMs && row.uncertaintyMs === clockUncertaintyMs
       && Number.isFinite(row.cycleMs) && row.cycleMs >= receivedAtMs - command.issuedAtMs && row.cycleMs <= storage.maxCycleMs)
+    if (!last) firstLatestMs = capturedAtMs + clockUncertaintyMs
+    lastEarliestMs = capturedAtMs - clockUncertaintyMs
     const gap = last ? capturedAtMs - last.capturedAtMs + last.clockUncertaintyMs + clockUncertaintyMs : 0
     requireMatch(row.gapMs === gap && gap <= storage.maxCycleMs)
     if (last) {
@@ -103,6 +106,11 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
     requireMatch(isDeepStrictEqual(health, { ...monitor.finish(count), kernel: health.kernel }))
   }
   const requiredFrames = Math.max(...campaign.flights.map(f => f.estimatedPhotos))
+  // An unpaced throughput run can meet the frame count long before a sortie would end.
+  const exposureSpanLowerBoundMs = Math.max(0, lastEarliestMs - firstLatestMs)
+  const longestFlightMs = Math.max(...campaign.flights.map(f => f.estimatedSeconds)) * 1000
+  const duration = { exposureSpanLowerBoundMs, longestFlightMs,
+    shortfallMs: Math.max(0, longestFlightMs - exposureSpanLowerBoundMs), enduranceVerified: false }
   const shortestIntervalMs = Math.min(campaign.spacingM * 1000 / campaign.config.speedMps, campaign.replay?.minIntervalMs ?? Infinity)
   const observedMs = Math.max(maxRequestIntervalMs, maxCycleMs, maxExposureGapMs)
   const concerns = []
@@ -111,7 +119,7 @@ export async function compareBenchSeries(campaign: ReturnType<typeof createSurve
   if (maxExposureUs > campaign.config.exposureTimeUs) concerns.push('long-exposure')
   if (!health) concerns.push('missing-pi-health')
   else if (health.reviewRequired) concerns.push('firmware-warning')
-  return { manifestSha256: digest, memorySummary: health?.memorySummary ?? null, calibrationSha256, count, requiredFrames, maxCycleMs, maxRequestIntervalMs, maxExposureGapMs,
+  return { manifestSha256: digest, duration, memorySummary: health?.memorySummary ?? null, calibrationSha256, count, requiredFrames, maxCycleMs, maxRequestIntervalMs, maxExposureGapMs,
     shortestIntervalMs, intervalMarginMs: shortestIntervalMs - observedMs, maxExposureUs, maxFirstRowDelayMs,
     firstRowTravelAtPlannedSpeedM: maxFirstRowDelayMs * campaign.config.speedMps / 1000, concerns,
     hardwareIdentityVerified: false, physicalTimingVerified: false, surveyCalibrationVerified: false }

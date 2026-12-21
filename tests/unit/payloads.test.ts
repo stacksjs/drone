@@ -406,7 +406,7 @@ test('series rejects excessive counts and occupied paths before triggering and l
         triggers++
         if (command.sequence === 2 && failSecond) throw new Error('Worker detached')
         return { ...command, ...descriptor, capturedAtMs: performance.now(), acknowledgedAtMs: performance.now(),
-          clockUncertaintyMs: 0, timestampReference: 'sensor-first-row', jpeg, exposureTimeUs: 750 }
+          clockUncertaintyMs: command.sequence, timestampReference: 'sensor-first-row', jpeg, exposureTimeUs: 750 }
       },
     }
     return createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
@@ -457,6 +457,13 @@ test('series rejects excessive counts and occupied paths before triggering and l
     const directory = join(root, 'review')
     const bench = await compareBenchSeries(campaign, directory, completed.manifestSha256)
     expect(bench.concerns).toEqual(['short-series', 'firmware-warning'])
+    const longestFlightMs = Math.max(...campaign.flights.map(f => f.estimatedSeconds)) * 1000
+    // Two frames with 1 and 2 ms uncertainty. The upper gap and lower span differ by 6 ms.
+    const span = Math.max(0, completed.maxExposureGapMs - 6)
+    expect(bench.duration.exposureSpanLowerBoundMs).toBeCloseTo(span, 6)
+    expect(bench.duration.longestFlightMs).toBe(longestFlightMs)
+    expect(bench.duration.shortfallMs).toBeCloseTo(longestFlightMs - span, 6)
+    expect(bench.duration.enduranceVerified).toBe(false)
     expect(bench.maxExposureUs).toBe(750)
     expect(bench.maxExposureGapMs).toBe(completed.maxExposureGapMs)
     expect(bench.maxRequestIntervalMs).toBeGreaterThan(0)
@@ -495,6 +502,7 @@ test('series rejects excessive counts and occupied paths before triggering and l
     const reviewed = await cliCommand([...args, '--bench-sha256', clear.manifestSha256]).withTimeout(60000)
     expect(reviewed.exitCode).toBe(0)
     expect(JSON.parse(reviewed.stdout).bench).toMatchObject({ concerns: [], requiredFrames: 2, physicalTimingVerified: false })
+    expect(JSON.parse(reviewed.stdout).bench.duration.shortfallMs).toBeGreaterThan(0)
     expect((await cliCommand(args).withTimeout(60000)).exitCode).toBe(1)
     const delayed = instrument(['0', '0', '0'])
     const sample = delayed.sample

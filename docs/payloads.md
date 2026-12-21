@@ -141,6 +141,20 @@ byte counts and timings. A failure can leave individual frames or partial files.
 A shutter may have fired even when its frame was not saved. Investigate first,
 preserve the directory and never append or retry an ambiguous exposure.
 
+### Compare camera runtime with one flight
+
+In `mapping:plan --sorties --series ... --bench ... --bench-sha256 ...`,
+read `bench.duration` even when the command exits successfully. A fast burst
+can meet the frame count and cadence checks well before the flight would end.
+`exposureSpanLowerBoundMs` measures the first to last sensor timestamp,
+subtracting both endpoint uncertainties and flooring at zero. `longestFlightMs`
+includes outbound and return travel for the longest modeled flight across
+all packs. `shortfallMs` shows how much of that duration remains untested.
+
+This comparison does not change the throughput exit code. Even zero shortfall
+leaves `enduranceVerified` false. Check sustained operation on the actual Pi,
+camera, storage and power supply under representative load before field use.
+
 ### Check Pi health with the camera running
 
 On a Pi 5 Model B with the [firmware utilities](https://www.raspberrypi.com/documentation/computers/os.html#vcgencmd)
