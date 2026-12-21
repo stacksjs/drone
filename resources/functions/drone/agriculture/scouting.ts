@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { countScouting } from './scouting-counts'
+import { countPests, countScouting } from './scouting-counts'
 import { invalid, parseChecks, parseSurvey, references, scoutingByteLimit } from './scouting-input'
 
 export { pestChecksLimit, scoutingByteLimit } from './scouting-input'
@@ -37,21 +37,6 @@ export function compareScouting(survey: string, checks: string) {
   }
   const grouped = { ...shared, byWeeds: groupBy('weeds'), byDamage: groupBy('damage') }
   if (!counts) return { version: 2, ...grouped }
-  function counted(prediction: 'flagged' | 'clear' | 'unknown') {
-    let sites = 0, checked = 0, pests = 0
-    for (const [id, count] of counts!) {
-      if (observations.get(id) !== prediction) continue
-      sites++
-      checked += count.checked
-      pests += count.pests
-    }
-    const rate = checked ? pests / checked : null
-    return countUnit === 'tillers'
-      ? { sites, tillers: checked, pests, pestsPerTiller: rate }
-      : { sites, plants: checked, pests, pestsPerPlant: rate }
-  }
-  return { version: countUnit === 'tillers' ? 4 : 3, ...grouped, counts: {
-    uncountedSites: observations.size - counts.size,
-    flagged: counted('flagged'), clear: counted('clear'), unknown: counted('unknown'),
-  } }
+  if (!countUnit) invalid()
+  return { version: countUnit === 'tillers' ? 4 : 3, ...grouped, counts: countPests(observations, counts, countUnit) }
 }

@@ -1,3 +1,5 @@
+import type { CountUnit, pestCount } from './scouting-input'
+
 type Prediction = 'flagged' | 'clear' | 'unknown'
 type Reference = 'present' | 'absent' | 'unchecked'
 
@@ -23,5 +25,25 @@ export function countScouting(observations: Map<string, Prediction>, truth: Map<
     misses: clear.present, falseAlarms: flagged.absent,
     unchecked: flagged.unchecked + clear.unchecked + unknown.unchecked,
     unknownCoverage: unknown.present + unknown.absent + unknown.unchecked,
+  }
+}
+
+export function countPests(observations: Map<string, Prediction>, counts: Map<string, ReturnType<typeof pestCount>>, countUnit: CountUnit) {
+  function counted(prediction: Prediction) {
+    let sites = 0, checked = 0, pests = 0
+    for (const [id, count] of counts) {
+      if (observations.get(id) !== prediction) continue
+      sites++
+      checked += count.checked
+      pests += count.pests
+    }
+    const rate = checked ? pests / checked : null
+    return countUnit === 'tillers'
+      ? { sites, tillers: checked, pests, pestsPerTiller: rate }
+      : { sites, plants: checked, pests, pestsPerPlant: rate }
+  }
+  return {
+    uncountedSites: observations.size - counts.size,
+    flagged: counted('flagged'), clear: counted('clear'), unknown: counted('unknown'),
   }
 }

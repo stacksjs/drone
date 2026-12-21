@@ -2049,7 +2049,20 @@ from the checkout or use `./drone` in the Pi package.
 
 The two clear sites contribute three pests on ten tillers. The flagged
 sites have no counts, so their rate is null. The five tillers under unknown
-coverage stay separate. The operator review shows the unit for each count.
+coverage stay separate. In Scout review, open **Pest counts by image
+result** to see how many sites contributed to each group. A rate is
+the total pests divided by all inspected plants or tillers in that
+group, displayed to four significant digits. For example, three pests on
+two tillers and zero on eight give 3 / 10, or 0.3 per tiller. Leaving
+out the inspected zero gives 3 / 2, or 1.5.
+
+Use **Finding without count** to locate sites with a presence or absence
+record but no quantities. **Pest unchecked** locates sites without a
+finding. Both contribute to the number of sites without counts. A
+presence record still contributes to the comparison when its image
+result is known. A count on unknown imagery describes the ground
+observation only. Leave missing counts blank. These rates cannot
+establish a field average or a treatment decision.
 
 #### Why record the zeroes?
 

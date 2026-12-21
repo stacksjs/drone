@@ -1,10 +1,11 @@
 <script client>
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
-import { cropShortcuts, reviewGround } from '../functions/drone/agriculture/ground-review'
+import { cropShortcuts, pestCountRows, reviewGround } from '../functions/drone/agriculture/ground-review'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
 const selected = state('')
+const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
 const grower = derived(() => result()?.coverage?.gapReview.grower)
@@ -85,6 +86,17 @@ async function openFiles(event: Event) {
         <p :if="!result()?.totals.bothGroupsChecked" class="mt-2 text-amber-200">Ground checks do not cover both flagged and clear cells. Unknown cells cannot confirm either result.</p>
         <p :if="result()?.totals.falseAlarms" class="mt-2 text-amber-200">Check whether the photo grid shifted between visits. Even distinct pixels can make unchanged rows look damaged. Revisit apparent losses on foot.</p>
       </div>
+      <section :if="result()?.counts" data-scout-counts class="mt-4 text-sm">
+        <h3 class="font-semibold">Pest counts by image result</h3>
+        <div class="grid gap-2 md:grid-cols-3 mt-2">
+          <div :for="row in countRows()" class="p-3 bg-neutral-900 rounded">
+            <p class="font-semibold">{{ row.heading }}</p>
+            <p>{{ row.detail }}</p>
+          </div>
+        </div>
+        <p class="mt-2">Sites without counts · {{ result()?.counts?.uncountedSites }}</p>
+        <p class="text-neutral-300">Rates include inspected zeroes and exclude missing counts. They describe only the plants or tillers checked. Unknown imagery stays outside the score.</p>
+      </section>
       <p :if="result()?.unsupportedLossCells" data-scout-colour class="mt-2 text-amber-200">Loss withheld in {{ result()?.unsupportedLossCells }} cells on the latest visit. Nearby colour samples were missing or inconclusive. Check the original photos and walk these cells.</p>
       <p :if="result()?.repeatedCells" data-scout-reuse class="mt-2 text-amber-200">Repeated photo pixels in {{ result()?.repeatedCells }} cells across the baseline and latest visit. Each affected cell counts once. Too few comparable cells can leave the whole survey unknown.</p>
       <div :if="result()?.progress" class="mt-4">

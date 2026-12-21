@@ -12,13 +12,13 @@ import { fieldPlot, pickSite } from '../../resources/functions/drone/agriculture
 const source = (path: string) => readFileSync('examples/' + path + '.json', 'utf8')
 const files = (map: string, sheet: string) => [new File([map], 'locations.geojson'), new File([sheet], 'checks.csv')]
 
-async function fixture(pest: boolean) {
+async function fixture(pest: boolean, asOfMs = 1796518500000) {
   const root = mkdtempSync(join(tmpdir(), 'ground-client-')), dir = join(root, 'visit')
   try {
     if (pest) {
       const maps = join(root, 'maps')
       const summary = await registerRgbCampaign('examples/pests/route.json', 'examples/registration/campaign.json', maps)
-      await scoutRegisteredMaps(maps, summary.manifestSha256, 1796518500000, dir)
+      await scoutRegisteredMaps(maps, summary.manifestSha256, asOfMs, dir)
     }
     else await writeFenceReview(dir, source('fence/route'), source('fence/prior'), source('fence/today'), 1796631300000)
     const read = (name: string) => readFileSync(join(dir, name), 'utf8')
@@ -135,7 +135,7 @@ test('weed and damage observations remain independent of the pest check through 
   expect(() => compareScouting(fence.survey, bad)).toThrow()
 })
 
-import { cropShortcuts, pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
+import { cropShortcuts, pestCountRows, pixelReuseBySite, reviewGround } from '../../resources/functions/drone/agriculture/ground-review'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
 
 test('operator comparison binds both location and survey bytes and matches native totals', async () => {
@@ -148,6 +148,7 @@ test('operator comparison binds both location and survey bytes and matches nativ
       new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')]
     const report = await reviewGround(selected.toReversed(), digest)
     expect(compareScouting(survey, checks)).toMatchObject(report.totals)
+    expect(pestCountRows(report)).toEqual([])
     expect(report.checksSha256).toBe(pestHash(checks))
     if (crop) {
       expect(report.sites[0]).toMatchObject({ sample: 'cell-0', status: 'Miss' })
@@ -328,3 +329,51 @@ test('photo support counts each current cell once and ignores reuse confined to 
   expect(() => read([[0, 1], [1], [2, 3]])).toThrow()
   expect(() => read([[0, 2], [2, 3]], 4)).toThrow()
 })
+
+test('review pools inspected units, keeps zeroes and routes uncounted findings separately from unchecked sites', async () => {
+  const { manifest, survey, map, sheet } = await fixture(true)
+  const walk = await openGroundWalk(files(map, sheet))
+  const clear = survey.split('\n').filter(row => row.endsWith(',clear')).map(row => row.split(',')[0]!)
+  const site = (id: string) => walk.sites.find(entry => entry.sample === id)!
+  for (const unit of ['tillers', 'plants'] as const) {
+    const review = async () => {
+      const checks = serializeGround({ ...walk, countUnit: unit })
+      const report = await reviewGround([new File([manifest], 'manifest.json'), new File([survey], 'survey.csv'),
+        new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')], pestHash(manifest))
+      expect(compareScouting(survey, checks)).toMatchObject({ counts: report.counts })
+      return report
+    }
+    const first = site(clear[0]!), second = site(clear[1]!), third = site(clear[2]!)
+    first.finding = 'present'
+    first.count = { unit, checked: 2, pests: 3 }
+    second.finding = 'absent'
+    second.count = { unit, checked: 8, pests: 0 }
+    third.finding = 'absent'
+    const report = await review()
+    const rows = pestCountRows(report)
+    expect(rows[0]!.detail).toBe('No count recorded')
+    expect(rows[1]!.detail).toBe('3 pests on 10 ' + unit + ' · 0.3 per ' + unit.slice(0, -1))
+    expect(report.counts?.uncountedSites).toBe(94)
+    expect(cropShortcuts(report, '').find(g => g.id === 'uncounted')).toMatchObject({ total: 1, next: third.sample })
+    second.count = null
+    expect(pestCountRows(await review())[1]!.detail).toContain('1.5 per ')
+    first.count = null
+    const withdrawn = await review()
+    expect(pestCountRows(withdrawn)[1]!.detail).toBe('No count recorded')
+    expect(withdrawn.counts?.uncountedSites).toBe(96)
+  }
+}, 30000)
+
+test('counts under stale imagery remain visible without creating a scored site or rounding rare observations to zero', async () => {
+  const { manifest, survey, map, sheet } = await fixture(true, 1796518500000 + 86400000)
+  const walk = await openGroundWalk(files(map, sheet))
+  walk.sites[0]!.finding = 'present'
+  walk.sites[0]!.count = { unit: 'plants', checked: 99999, pests: 1 }
+  const checks = serializeGround({ ...walk, countUnit: 'plants' })
+  const report = await reviewGround([new File([manifest], 'manifest.json'), new File([survey], 'survey.csv'),
+    new File([map], 'locations.geojson'), new File([checks], 'ground-checks.csv')], pestHash(manifest))
+  expect(report.totals).toMatchObject({ comparable: 0, unknownCoverage: 96, misses: 0, falseAlarms: 0 })
+  expect(report.counts?.unknown).toEqual({ sites: 1, plants: 99999, pests: 1, pestsPerPlant: 1 / 99999 })
+  expect(pestCountRows(report)[2]!.detail).toBe('1 pest on 99999 plants · 0.00001 per plant')
+  expect(compareScouting(survey, checks)).toMatchObject({ counts: report.counts })
+}, 30000)

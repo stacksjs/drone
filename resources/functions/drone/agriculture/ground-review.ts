@@ -1,7 +1,7 @@
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
 import { fenceProgress, groundWalk } from './ground-client'
-import { countScouting } from './scouting-counts'
+import { countPests, countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
 
 async function read(file: File, max: number) {
@@ -82,6 +82,8 @@ export async function reviewGround(files: File[], expected: string) {
     ? fenceCoverage((await original('report.json', take('report.json'), 32 * 1024 * 1024)).text, walk, observations)
     : null
   const totals = countScouting(observations, new Map(walk.sites.map(s => [s.sample, s.finding])))
+  const counts = walk.countUnit ? countPests(observations,
+    new Map(walk.sites.flatMap(s => s.count ? [[s.sample, s.count] as const] : [])), walk.countUnit) : null
   const paths = fieldPlot(walk.sites)
   const sites = walk.sites.map((site, i) => {
     const prediction = observations.get(site.sample)!
@@ -94,10 +96,31 @@ export async function reviewGround(files: File[], expected: string) {
     return { ...site, unsupportedLoss: unsupported?.has(site.sample), pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
-  return { source, crop, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
+  return { source, crop, counts, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }
 }
 
 export type GroundReview = Awaited<ReturnType<typeof reviewGround>>
+
+export function pestCountRows(review: GroundReview | null) {
+  if (!review?.counts) return []
+  const { counts, totals } = review
+  return (['flagged', 'clear', 'unknown'] as const).map((key) => {
+    const group = counts[key], results = totals[key]
+    const sites = results.present + results.absent + results.unchecked
+    const label = { flagged: 'Flagged', clear: 'Clear', unknown: 'Unknown' }[key]
+    const heading = label + ' · ' + group.sites + ' of ' + sites + ' sites counted'
+    if (!group.sites) return { heading, detail: sites ? 'No count recorded' : 'No sites in this group' }
+    const tillers = group.tillers !== undefined
+    const checked = tillers ? group.tillers : group.plants
+    const rate = tillers ? group.pestsPerTiller : group.pestsPerPlant
+    const unit = tillers ? 'tiller' : 'plant'
+    // Keep small positive rates visible even on large worksheets.
+    const value = rate === null || rate === undefined ? invalid() : Number(rate.toPrecision(4))
+    const pests = group.pests === 1 ? '1 pest' : group.pests + ' pests'
+    const inspected = checked + ' ' + unit + (checked === 1 ? '' : 's')
+    return { heading, detail: pests + ' on ' + inspected + ' · ' + value + ' per ' + unit }
+  })
+}
 
 export function cropShortcuts(review: GroundReview | null, selected: string) {
   if (!review?.crop) return []
@@ -114,6 +137,8 @@ export function cropShortcuts(review: GroundReview | null, selected: string) {
       group('damage', 'Damage present', site => site.damage === 'present'),
       group('context', 'Weeds or damage unchecked', site => site.weeds === 'unchecked' || site.damage === 'unchecked'))
   }
+  if (review.counts)
+    groups.push(group('uncounted', 'Finding without count', site => site.finding !== 'unchecked' && !site.count))
   groups.push(group('unchecked', 'Pest unchecked', site => site.finding === 'unchecked'),
     group('unknown', 'Survey unknown', site => site.prediction === 'unknown'))
   return groups
