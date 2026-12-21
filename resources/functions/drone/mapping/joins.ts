@@ -12,12 +12,12 @@ export function joinMarks(plane: Plane) {
 }
 
 export function reviewJoins(plan: Route, visitId: string, radiusMm: number, toleranceMm: number,
-  sources: Uint8Array, images: ReturnType<typeof joinMarks>[]) {
+  sources: Uint8Array | Uint16Array, images: ReturnType<typeof joinMarks>[]) {
   id(visitId)
   int(radiusMm, 1, 500000)
   const { cellMm, samplesPerSide: scale } = plan
   const width = plan.width * scale
-  if (sources.length !== width * plan.height * scale || images.length > 64) throw new TypeError('Invalid source raster')
+  if (sources.length !== width * plan.height * scale || images.length > 640) throw new TypeError('Invalid source raster')
   if (sources.some(source => source > images.length)) throw new TypeError('Invalid source number')
   const radius = radiusMm * scale
 
@@ -46,9 +46,10 @@ export function reviewJoins(plan: Route, visitId: string, radiusMm: number, tole
     const a = sources[i]!, b = sources[j]!
     if (!a || !b || a === b) return
     const first = Math.min(a, b) - 1, second = Math.max(a, b) - 1
-    const key = first * 64 + second
+    const key = first * images.length + second
     let pair = pairs.get(key)
     if (!pair) {
+      if (pairs.size >= 4096) throw new RangeError('Too many adjacent photo pairs')
       pair = compare(first, second)
       pairs.set(key, pair)
     }

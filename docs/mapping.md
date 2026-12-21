@@ -1176,7 +1176,9 @@ Select the EPSG code from `manifest.json` when opening it in a GIS.
 Output pixel centres project to the containing source pixel. For overlap
 the largest distance to an image edge divided by the longer image side
 wins, with campaign order breaking ties. Only opaque pixels contribute.
-A `.sources` file stores one byte per output pixel, row-major from the
+The `plane-registration-v1` profile writes one byte per pixel to `.sources`.
+For `plane-registration-v2`, `.sources16le` stores unsigned 16-bit
+little-endian numbers. Both files run row-major from the
 north-west, indexing that visit's image evidence starting at 1. Zero
 means no source. The PNG shows these gaps as transparent. No blending,
 inpainting or colour adjustment occurs.
@@ -1567,8 +1569,33 @@ a pair exceeded tolerance, or the campaign had an existing map warning.
 Exit 0 only covers the stated tests. This separate operator check does
 not change the map, the scouting score or the registration receipt.
 Keep suspect boundaries out of farm decisions pending independent
-inspection. The 64-photo limit per visit remains in place. This command
-cannot verify a full 560-photo field as a single visit.
+inspection. Join review supports up to 4,096 distinct adjacent photo
+pairs. Exceeding that limit stops the review.
+
+### Replay the seven-strip map
+
+Use a fresh output directory. The script generates the ideal camera
+footprints from the seven-centre plan and projects 560 synthetic 640 by
+480 PNGs onto a 250 by 400 m field in one visit.
+
+```sh
+bun scripts/qualify-strip-map.ts ./strip-example
+# Use the manifestSha256 printed by the generator for DIGEST.
+./buddy mapping:verify ./strip-example/maps "$DIGEST"
+./buddy mapping:joins ./strip-example/maps "$DIGEST" field 20000
+./buddy mapping:trace ./strip-example/maps "$DIGEST" field 0 0 ./corner-trace
+```
+
+Open `maps/field.png` and `corner-trace/trace.svg`. The north-west
+pixel comes from image-510, source number 511. Each 5 m cell contains
+100 sample centres. The script checks all 400,000 pixel colours and
+requires every image to contribute. All 105,949 edges between different
+sources have a common held-out check within 20 m and no pair exceeds
+the 20 mm tolerance in this ideal geometry. The radius measures proximity,
+not accuracy. Fixture timestamps only establish ordering. The controls,
+flat terrain and coloured patches are synthetic. This tests registration
+and replay, without demonstrating camera calibration, flight, crop
+diagnosis or a repeat visit.
 
 ### Inspect a scouting cell across two visits
 
@@ -1674,8 +1701,14 @@ reprocess using
 One visit supports mapping. Scouting requires at least two visits, and
 a growth crossing requires at least two revisits after the baseline.
 
-Limits include 64 visits, 64 frames per visit and 256 total, 16 million
-pixels per frame, 64 million decoded pixels total, 32 MiB per PNG and
+Both profiles allow 64 visits. Version 1 allows 64 frames per visit,
+256 total and 64 million decoded pixels. Version 2 allows 640 frames
+across the entire campaign, including a single visit of up to 640,
+and 192 million decoded pixels. Two 560-frame visits cannot fit together.
+Version 2 limits projection work to each control polygon's bounding
+box padded by one raster pixel and clipped to the map. The same polygon
+test and winner order apply. Both allow 16 million pixels per frame,
+32 MiB per PNG and
 64 MiB aggregate input images. The campaign JSON limit is 2 MiB. The
 route is limited to 32 KiB. Output is limited to 500,000 pixels per
 visit, 2.5 million total, 32 million pixel-to-frame comparisons and the

@@ -260,7 +260,8 @@ function stripSeams(sites: number, north: number, east: number, halves: {
 
 // Divide the field into equal bands. Both halves of a band share a local
 // origin on the seam. Plan each half independently, including its return.
-export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' = 'baseline') {
+export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loaded' = 'baseline',
+  onHalf?: (photos: ReturnType<typeof rectangles>) => void) {
   // Keep camera, coverage, reserve, speed and homes on the seam unchanged.
   // A constant 259 W leaves 720 seconds from the same 51.8 usable Wh.
   const sites = profile === 'seven-loaded' ? 7 : 6
@@ -278,7 +279,9 @@ export function sharedHomeSurvey(profile: 'baseline' | 'six-loaded' | 'seven-loa
       altitudeAglM, power, crosshatch: false }, series)
     const row = headingSummary(plan)
     assert(row.eligible && row.edgeSamples > 0, 'Both halves require two views at every sample')
-    blocks.push({ photos: rectangles(plan), flights: plan.flights.length })
+    const photos = rectangles(plan)
+    blocks.push({ photos, flights: plan.flights.length })
+    onHalf?.(photos)
     return { headingDeg, west, east, samples: row.samples, edgeSamples: row.edgeSamples,
       missed: row.missed, singleView: row.singleView, edgeMissed: row.edgeMissed, edgeSingleView: row.edgeSingleView,
       photos: row.photos, simulatorBlockers: row.simulatorBlockers,

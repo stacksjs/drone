@@ -42,7 +42,7 @@ interface PixelSource { frame: FrameEvidence, x: number, y: number, bytes: Uint8
 
 // Only the winning photo contributes. Do not count a projected pixel twice
 // within a scouting cell, even when the two grid points are in different rows.
-export function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: Uint32Array, pixels: Buffer) {
+export function checkSampleSupport(plan: Plan, sources: Uint8Array | Uint16Array, positions: Uint32Array, pixels: Buffer) {
   const n = plan.samplesPerSide, width = plan.width * n
   const seen = new Set<number>(), cells: number[] = []
   for (let cell = 0; cell < plan.width * plan.height; cell++) {
@@ -53,7 +53,7 @@ export function checkSampleSupport(plan: Plan, sources: Uint8Array, positions: U
       const i = start + y * width + x
       if (!sources[i]) continue
       // Each position is a flattened image coordinate. The image index is
-      // bounded by 64, so this composite key is an exact JS integer.
+      // bounded by 640, so this composite key is an exact JS integer.
       const key = sources[i]! * 2 ** 32 + positions[i]!
       if (seen.has(key)) {
         pixels[4 * i + 3] = 0
@@ -161,7 +161,7 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
 // Collect after winner selection and repeated-pixel checks, before the
 // colour support gate marks the whole cell unavailable for scouting.
 function cellSources(plan: Plan, cell: number, visitId: string, evidence: FrameEvidence[],
-  sources: Buffer, positions: Uint32Array, counts: Buffer, pixels: Buffer) {
+  sources: Uint8Array | Uint16Array, positions: Uint32Array, counts: Uint8Array | Uint16Array, pixels: Buffer) {
   const side = plan.samplesPerSide
   const used = new Set<FrameEvidence>()
   const points = Array.from({ length: side * side }, (_, index) => {
@@ -196,7 +196,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   }
   const text = await readMissionFile(campaignPath, { maxBytes: 2 * MiB, preserveBom: true })
   const input = record(JSON.parse(text), 'profile routeSha256 geometry independence calibrationId toleranceMm maxVisitSpanMs visits')
-  if (input.profile !== 'plane-registration-v1' || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
+  const wide = input.profile === 'plane-registration-v2'
+  if ((input.profile !== 'plane-registration-v1' && input.profile !== 'plane-registration-v2') || input.routeSha256 !== plan.routeSha256 || input.geometry !== 'declared-flat-undistorted'
     || input.independence !== 'declared-held-out' || !Array.isArray(input.visits) || !input.visits.length || input.visits.length > 64
     || input.visits.length * width * height > 2500000 || input.visits.length * plan.width * plan.height > 65536) invalid()
   const calibrationId = id(input.calibrationId), toleranceMm = int(input.toleranceMm, 1, 1000000)
@@ -222,7 +223,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   const visits = [], results = []
   let joins: ReturnType<typeof reviewJoins> | undefined
   const checkpoints = campaignCheckpoints(toleranceMm)
-  const readPhoto = campaignPhotos(campaignPath, toleranceMm)
+  const readPhoto = campaignPhotos(campaignPath, toleranceMm, input.profile)
   let baseline: ReturnType<typeof colourSupport> | undefined
   const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
@@ -245,7 +246,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     const visitId = id(v.visitId), sequence = int(v.sequence, 0, 1000000)
     const target = selection?.visitId === visitId ? selection.row * width + selection.column : -1
     if (seenVisits.has(visitId) || sequence <= previousSequence || (!seenVisits.size && sequence !== 0)
-      || !Array.isArray(v.triggers) || !Array.isArray(v.images) || !v.images.length || v.images.length > 64 || v.images.length !== v.triggers.length) invalid()
+      || !Array.isArray(v.triggers) || !Array.isArray(v.images) || !v.images.length || v.images.length > (wide ? 640 : 64) || v.images.length !== v.triggers.length) invalid()
     seenVisits.add(visitId)
     previousSequence = sequence
     const log = new Map<string, { captureId: string, capturedAtMs: number, sha256: string }>()
@@ -259,12 +260,14 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       log.set(triggerId, { captureId, capturedAtMs, sha256: t.imageSha256 })
     }
     const times = [...log.values()].map(t => t.capturedAtMs), capturedAtMs = Math.max(...times)
-    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > 256) invalid()
+    if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > (wide ? 640 : 256)) invalid()
     previousTime = capturedAtMs
     const inspectVisit = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
     const marks: ReturnType<typeof joinMarks>[] = []
     const evidence: FrameEvidence[] = []
-    const pixels = Buffer.alloc(width * height * 4), sources = Buffer.alloc(width * height), counts = Buffer.alloc(width * height)
+    const pixels = Buffer.alloc(width * height * 4)
+    const sources = wide ? new Uint16Array(width * height) : Buffer.alloc(width * height)
+    const counts = wide ? new Uint16Array(width * height) : Buffer.alloc(width * height)
     margin.fill(-1)
     quarters.fill(0)
     interpolated.fill(0)
@@ -276,8 +279,6 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       if (trigger.captureId !== captureId || trigger.capturedAtMs !== image.capturedAtMs) invalid()
       log.delete(triggerId)
       const filename = captureId + '.png'
-      work += width * height
-      if (work > 32000000) invalid()
       releasePhotos()
       const { bytes, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
       decodedBytes += raster.data.byteLength
@@ -288,8 +289,20 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       emit(original)
       if (inspectVisit) entries.push(original)
       evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...size, residuals, maxControl })
-      for (let i = 0; i < sources.length; i++) {
-        const east = plan.westMm + (i % width + 0.5) * pitch, north = plan.northMm - (Math.floor(i / width) + 0.5) * pitch
+      // The inverse projection accepts only points inside the four controls.
+      // Pad the enclosing box by one pixel for boundary roundoff. Keep v1's
+      // original full-frame work accounting and winner order unchanged.
+      const col = plane.control.map(p => (p.position[0] - plan.westMm) / pitch)
+      const row = plane.control.map(p => (p.position[1] + plan.northMm) / pitch)
+      const left = wide ? Math.max(0, Math.floor(Math.min(...col)) - 1) : 0
+      const top = wide ? Math.max(0, Math.floor(Math.min(...row)) - 1) : 0
+      const right = wide ? Math.min(width, Math.ceil(Math.max(...col)) + 1) : width
+      const bottom = wide ? Math.min(height, Math.ceil(Math.max(...row)) + 1) : height
+      work += Math.max(0, right - left) * Math.max(0, bottom - top)
+      if (work > 32000000) invalid()
+      for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+        const i = y * width + x
+        const east = plan.westMm + (x + 0.5) * pitch, north = plan.northMm - (y + 0.5) * pitch
         const point = sample(east, north)
         if (!point) continue
         const index = channels * (point.y * size.width + point.x)
@@ -354,8 +367,10 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const cell = Math.floor(target / (width * n)) * plan.width + Math.floor(target % width / n)
       trace = { winner, png, views: counts[target]!, reused: reusedCells.includes(cell), unsupported: unsupportedCells.includes(cell) }
     }
-    emit({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
-    const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)
+    const sourceBytes = Buffer.isBuffer(sources) ? sources : Buffer.alloc(sources.length * 2)
+    if (wide) for (let i = 0; i < sources.length; i++) sourceBytes.writeUInt16LE(sources[i]!, i * 2)
+    emit({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + (wide ? '.sources16le' : '.sources'), contents: sourceBytes })
+    const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sourceBytes)])).slice(0, 62)
     const captureId = 'map-' + visitId.slice(0, 48) + '-' + sequence
     const sha256 = pestHash(JSON.stringify([plan.routeSha256, sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, toleranceMm, pestHash(pixels)]))
     visits.push({ sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, errorMm: toleranceMm, sha256, data: pixels.toString('base64') })

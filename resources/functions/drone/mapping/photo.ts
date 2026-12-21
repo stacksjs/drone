@@ -95,7 +95,7 @@ function unpack({ width, height, channels, scanlines }: ReturnType<typeof readSc
   return { width, height, data: scanlines.subarray(0, output) }
 }
 
-export function campaignPhotos(campaignPath: string, toleranceMm: number) {
+export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1') {
   const roles = new Map<string, string>(), locations = new Map<string, string>()
   let remaining = 64 * MiB, decoded = 0
   return async (filename: string, sha256: string, registration: unknown) => {
@@ -106,7 +106,7 @@ export function campaignPhotos(campaignPath: string, toleranceMm: number) {
     const image = readScanlines(bytes)
     const size = { width: image.width, height: image.height }
     decoded += size.width * size.height
-    if (decoded > 64000000) invalid()
+    if (decoded > (profile === 'plane-registration-v2' ? 192000000 : 64000000)) invalid()
     const plane = registerPlane(registration, size.width, size.height, toleranceMm)
     // A held-out point may recur on multiple photos, never as a fit point.
     for (const [role, points] of [['control', plane.control], ['check', plane.checks]] as const) {
