@@ -8,7 +8,7 @@ import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import type { PayloadCaptureResult } from '../payloads/capture'
 import { validateCameraDescriptor, validateCaptureAck, validateCaptureCommand } from '../payloads/capture'
-import { prepareStillCorrection } from '../payloads/rectify'
+import { matchesCorrection, prepareStillCorrection } from '../payloads/rectify'
 import { seriesCapacity } from '../payloads/series-budget'
 import { payloadLimits } from '../payloads/types'
 import { checkPng, readBytes } from './photo'
@@ -89,16 +89,7 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
     if (reproduceImages) {
       requireMatch(!!correction)
       const replay = await correction.render({ ...capture, jpeg })
-      // Linux and macOS can differ in the last bit of a residual norm.
-      // Both runs must pass calibration. Keep all pixels, hashes, counts
-      // and other report fields exact, including zero residuals.
-      const report = { ...manifest.report }
-      for (const key of ['maxErrorM', 'rmsErrorM'] as const) {
-        const expected = replay.manifest.report[key], saved = report[key]
-        requireMatch(Number.isFinite(saved) && saved >= 0 && Math.abs(saved - expected) <= 2 * Number.EPSILON * expected)
-        report[key] = expected
-      }
-      requireMatch(isDeepStrictEqual(replay.manifest, { ...manifest, report }) && png.equals(replay.png))
+      requireMatch(matchesCorrection(replay, manifest, png))
     }
     frames.push({ name, requestId: capture.requestId, manifestSha256: row.manifestSha256,
       imageSha256: manifest.imageSha256, capturedAtMs, uncertaintyMs: clockUncertaintyMs })

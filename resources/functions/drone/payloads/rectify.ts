@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { join } from 'node:path'
 import { createImageData, decode, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
@@ -57,14 +58,30 @@ export function prepareStillCorrection(text: string, fullResolution = false) {
       requestId: snapshot.requestId, jpegSha256: snapshot.sha256, captureSha256: pestHash(payloadJson(snapshot) + '\n'),
       calibrationSha256: pestHash(text), report: camera.report, imageSha256: pestHash(png),
     }
-    return { manifest, png }
+    return { manifest, png, raster: output }
   }
   async function save(capture: PayloadCaptureResult, directory: string) {
     const { manifest, png } = await render(capture)
+    const metadata = JSON.stringify(manifest) + '\n'
     const files = await writeCompletedArtifact(join(directory, 'corrected'), [
       { path: 'image.png', contents: png }, { path: 'calibration.json', contents: text },
-    ], JSON.stringify(manifest) + '\n')
-    return { ...files, image: join(files.directory, 'image.png'), ...manifest }
+    ], metadata)
+    return { ...files, manifestSha256: pestHash(metadata), image: join(files.directory, 'image.png'), ...manifest }
   }
   return { check, save, render, text }
+}
+
+export function matchesCorrection(replay: Awaited<ReturnType<ReturnType<typeof prepareStillCorrection>['render']>>,
+  manifest: Record<string, unknown>, png: Buffer) {
+  // Linux and macOS can differ in the last bit of a residual norm.
+  // Both runs must pass calibration. Keep all pixels, hashes, counts
+  // and other report fields exact, including zero residuals.
+  if (!manifest.report || typeof manifest.report !== 'object' || Array.isArray(manifest.report)) return false
+  const report: Record<string, unknown> = { ...manifest.report }
+  for (const key of ['maxErrorM', 'rmsErrorM'] as const) {
+    const expected = replay.manifest.report[key], saved = report[key]
+    if (typeof saved !== 'number' || !Number.isFinite(saved) || saved < 0 || Math.abs(saved - expected) > 2 * Number.EPSILON * expected) return false
+    report[key] = expected
+  }
+  return isDeepStrictEqual(replay.manifest, { ...manifest, report }) && png.equals(replay.png)
 }

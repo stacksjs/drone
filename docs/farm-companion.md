@@ -504,6 +504,10 @@ For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration
 worksheet separate. A clean exit cannot verify all targets were found.
+To [check a complete set of full stills](mapping.md#review-one-set-of-full-stills),
+retain each capture's `corrected.manifestSha256` and prepare an independent
+expected ID list per photograph. Run `./drone mapping:marker-visit` with
+the plan path, original plan digest and new output directory.
 
 ## Budget a survey offline
 

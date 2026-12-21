@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { codedSurvey } from '../resources/functions/drone/mapping/coded-survey'
+import { createMarkerScanner } from '../resources/functions/drone/mapping/coded-survey'
 import { fieldMarkerWords } from '../resources/functions/drone/mapping/field-markers'
 import { measurePlanarOffsets } from '../resources/functions/drone/mapping/registration'
 import { sharedControlPlan, type MarkerLayout } from '../resources/functions/drone/mapping/shared-control'
@@ -38,13 +38,14 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode:
   }
   const words = fieldMarkerWords()
   assert(positions.length <= words.length && ids.size === positions.length)
+  const scanner = createMarkerScanner(width, height, 'field-6-v1')
+  const data = new Uint8Array(width * height * 4)
   const repeat: number[] = []
   const baseline = new Map<string, Offset>()
   const runs = visits.map(([shiftX, shiftY], visit) => {
     const residuals: number[] = [], joins: number[] = []
     const prior = new Map<number, { strip: number, offset: Offset }[]>()
     let visible = 0, wrong = 0, four = 0, complete = 0
-    const data = new Uint8Array(width * height * 4)
     for (const [slot, station] of stations.entries()) {
       const { west, north } = station
       // Same ground footprint, independently rasterized at the chosen resolution.
@@ -68,7 +69,7 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode:
           }
         }
       }
-      const scan = codedSurvey({ width, height, data }, 'field-6-v1')
+      const scan = scanner.scan({ width, height, data })
       assert.equal(scan.status, 'review')
       assert.equal(scan.registrationAllowed, false)
       const matches = new Map<number, { x: number, y: number }>()

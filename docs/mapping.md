@@ -2703,6 +2703,90 @@ reuse observations. These are synthetic raster effects without terrain,
 optical distortion, motion or surveying error. They cannot qualify a
 map or establish the required target size on a farm.
 
+### Review one set of full stills
+
+Use this offline check for independently captured, corrected
+[full-resolution stills](payloads.md#check-a-full-resolution-still-on-the-bench)
+from one measured camera and calibration. Keep the original contents of
+each still directory. At capture time retain the command's
+`corrected.manifestSha256` separately. It covers the exact bytes of
+`corrected/manifest.json`. A digest taken only after editing cannot
+establish what was originally saved.
+
+Place a private plan beside the still directories. The following digest
+values are placeholders. Replace each with its own 64 lowercase hex
+characters from capture. Use independently recorded expected IDs, including
+an empty list for a negative control. Do not derive the expected list from
+the scanner's output.
+
+```json
+{
+  "profile": "field-6-visit-v1",
+  "frames": [
+    { "directory": "west", "manifestSha256": "REPLACE_WITH_WEST_DIGEST", "expected": [3, 607] },
+    { "directory": "east", "manifestSha256": "REPLACE_WITH_EAST_DIGEST", "expected": [3, 22] }
+  ]
+}
+```
+
+Retain the plan's SHA-256 independently before review. From the installed
+companion directory use a new destination and the original plan digest.
+
+```sh
+./drone mapping:marker-visit ../visit/plan.json "$plan_sha256" ../visit/review
+```
+
+The plan can contain 1 to 640 frames and at most 1 MiB. Each directory
+name starts with a lowercase letter, uses only lowercase letters, digits
+and hyphens, and has at most 64 characters. Each frame accepts at most
+132 distinct IDs from 0 through 607. A repeated directory, manifest or
+request fails the review. The same marker can appear in separate frames.
+
+For each still the command checks the capture record, request, timing,
+JPEG and calibration, then regenerates the corrected PNG including its
+mask. The exact saved pixels must reproduce before scanning. Keep each
+JPEG within 8 MiB and each corrected PNG within 32 MiB. The command keeps
+one scanner workspace, releases rasters between frames and caps the
+visit at 65,536 candidate readings. It retains the plan and a completion
+manifest with per-frame hashes, source byte counts, candidates, missing,
+unexpected and duplicate IDs. It does not copy the photographs.
+
+- Exit 0 means each observed ID set matched the declared list.
+- Exit 2 retains discrepancies for review. An overloaded scan reports
+  null for missing IDs because no candidate list survived.
+- Exit 1 means the review failed. Never use incomplete output. Check
+  both the exit and the returned manifest digest.
+
+Check individual locations independently even on exit 0. These reports
+cannot supply registration points, infer exposure order across camera
+sessions or prove a map. They contain private acquisition identifiers.
+Keep the originals alongside the report. The checker verifies a frame
+when read. Keep source directories unchanged throughout the review.
+
+#### Resource measurements for review
+
+The scanner reuses one byte per pixel plus 7,004 four-byte queue slots.
+That is 12,358,256 bytes of scratch space at 4056 × 3040. Larger dark
+regions are discarded as complete components. Source pixels, correction,
+decoding, reports and the runtime require additional memory.
+
+On December 21, 2026 the 2,240 synthetic frames in the full-resolution
+comparison below produced identical JSON before and after this change
+on macOS. Peak resident memory fell from 1,339,670,528 to 417,153,024
+bytes. Elapsed time fell from 64.81 to 58.57 seconds in those runs.
+The same synthetic comparison in a Linux ARM64 VM with two CPUs and
+4 GiB produced identical JSON in 62.43 seconds with 395,460 KiB peak
+resident memory. That test paints pixels directly, without decoding
+photos or correcting a lens.
+
+Separately, the compiled ARM64 command reviewed six fixture captures
+with eight markers each and 33,981,183 total source bytes. It reproduced
+corrections, found all 48 readings and published a report in 17.57 seconds
+with 857,056 KiB peak resident memory. Interruption and a 4 KiB output
+filesystem both withheld the completion manifest. This was a simulated
+camera. Neither measurement represents Pi performance or a 560-photo
+capture and correction run.
+
 ### Compare the same stations at full resolution
 
 Run `bun scripts/benchmark-field-markers.ts --full`. The replay rasterizes

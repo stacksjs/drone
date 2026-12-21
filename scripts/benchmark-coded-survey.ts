@@ -20,11 +20,17 @@ const files = [
   ['bme/DJI_0180.jpg', '46ed1df16251d65860e078abf0a2815de70e9f49e1ede4017cf01c3b91752872'],
   ['bme/DJI_0181.jpg', '6870ad8b57e1213c39199eb2a8439ff1661c94ecc9d714e2058faacb1fb443bc'],
 ] as const
-const results = []
-for (const [path, digest] of files) {
+async function scanPhoto(path: string, digest: string) {
   const image = await decode(checked(join('samples', path), digest))
   assert(image.bitDepth === 8)
-  results.push({ name: path.split('/').pop()!, scan: codedSurvey(image), foreign: codedSurvey(image, 'field-6-v1') })
+  return { name: path.split('/').pop()!, scan: codedSurvey(image), foreign: codedSurvey(image, 'field-6-v1') }
+}
+
+const results = []
+for (const [path, digest] of files) {
+  results.push(await scanPhoto(path, digest))
+  // Release the decoded sensor frame before starting the next JPEG.
+  Bun.gc(true)
 }
 
 // Compare with the other detector only after all images have been scanned.

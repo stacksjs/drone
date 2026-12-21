@@ -60,6 +60,29 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.equal(review.sha256, files.corrected.imageSha256)
     assert.equal(review.registrationAllowed, false)
     assert.deepEqual(review.readings, [{ code: 607, x: 2028, y: 1520, oneCellAlternatives: [] }])
+    // Use independent single-exposure sessions, including a field of view
+    // with no marker. Review order does not establish acquisition timing.
+    image.data.fill(255, 4 * 4056 * 400)
+    writeFileSync(frame, await encode(image, 'jpeg'))
+    const blank = run([...capture, '--output', 'blank'])
+    const frames = [
+      { directory: 'still', manifestSha256: files.corrected.manifestSha256, expected: [607] },
+      { directory: 'blank', manifestSha256: blank.corrected.manifestSha256, expected: [42] },
+    ]
+    const plan = JSON.stringify({ profile: 'field-6-visit-v1', frames })
+    writeFileSync(join(root, 'plan.json'), plan)
+    const visitArgs = ['mapping:marker-visit', 'plan.json', pestHash(plan)]
+    run([...visitArgs, 'review'], 2)
+    const report = JSON.parse(readFileSync(join(root, 'review/manifest.json'), 'utf8'))
+    assert.equal(report.registrationAllowed, false)
+    assert.equal(report.count, 2)
+    assert.equal(report.discrepancies, 1)
+    assert.deepEqual(report.frames[0].readings, review.readings)
+    assert.deepEqual(report.frames[1].missing, [42])
+    assert.equal(report.frames[1].imageSha256, blank.corrected.imageSha256)
+    writeFileSync(blank.corrected.image, readFileSync(files.corrected.image))
+    run([...visitArgs, 'altered'], 1)
+    assert.equal(existsSync(join(root, 'altered')), false)
     const failed = join(root, 'rejected')
     run([...capture, '--output', failed], 1, 'binned')
     assert.equal(existsSync(failed), false)
@@ -68,7 +91,7 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.match(run([...capture.filter(arg => arg !== '--full-still'), '--output', failed], 1), /Expected measured calibration/)
     assert.equal(existsSync(failed), false)
     return { synthetic: true, jpegBytes: jpeg.length, width: review.width, height: review.height,
-      readings: review.readings, binnedRejected: true, registrationAllowed: review.registrationAllowed }
+      readings: review.readings, visitSourceBytes: report.sourceBytes, visitDiscrepancies: report.discrepancies, binnedRejected: true, registrationAllowed: review.registrationAllowed }
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }

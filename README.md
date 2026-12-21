@@ -252,6 +252,12 @@ reconstruction, physical accuracy and measured RTK/PPK/GCP evidence remain unver
 ./buddy mapping:simulate --scenario crosshatch
 ```
 
+For individual [full-resolution Pi bench stills](docs/payloads.md#check-a-full-resolution-still-on-the-bench),
+use `mapping:markers` for a corrected PNG or
+[`mapping:marker-visit`](docs/mapping.md#review-one-set-of-full-stills)
+to replay corrections and check expected IDs across a visit. These commands
+produce review candidates only.
+
 For corrected Pi camera series, [prepare a registration worksheet](docs/mapping.md#prepare-a-pi-camera-series-for-registration)
 with `mapping:series` to check the original photographs and calibration.
 Use `mapping:register` to [register overlapping flat-field photographs](docs/mapping.md#register-photographs-of-a-flat-field)

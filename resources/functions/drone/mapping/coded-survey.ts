@@ -73,7 +73,12 @@ function corners(queue: Int32Array, count: number, width: number): VolumeXY[] {
   return [a, extreme(a, c), c, extreme(a, c, -1)]
 }
 
-function readMarker(points: VolumeXY[], grey: Uint8Array, width: number, cells: number, codes: Map<number, number>): Reading | undefined {
+function luminance(data: CheckerImage['data'], pixel: number) {
+  const i = pixel * 4
+  return (data[i]! + 2 * data[i + 1]! + data[i + 2]!) >> 2
+}
+
+function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: number, cells: number, codes: Map<number, number>): Reading | undefined {
   const sides = points.map(([x, y], i) => Math.hypot(x - points[(i + 1) % 4]![0], y - points[(i + 1) % 4]![1]))
   const side = Math.min(...sides)
   if (side < 4 * cells - 1 || Math.max(...sides) > Math.min(80, side * 1.3)) return
@@ -87,7 +92,7 @@ function readMarker(points: VolumeXY[], grey: Uint8Array, width: number, cells: 
     let low = 255, high = 0
     for (const a of [.4, .5, .6]) for (const b of [.4, .5, .6]) {
       const [u, v] = project([x + a, y + b])
-      const value = grey[Math.floor(v) * width + Math.floor(u)]!
+      const value = luminance(data, Math.floor(v) * width + Math.floor(u))
       low = Math.min(low, value)
       high = Math.max(high, value)
     }
@@ -106,19 +111,61 @@ function readMarker(points: VolumeXY[], grey: Uint8Array, width: number, cells: 
   return { code, x, y, oneCellAlternatives: codes === dictionary ? alternatives(word, code) : [] }
 }
 
-// Review only. Even an exact match can be the wrong physical marker.
-export function codedSurvey({ width, height, data }: CheckerImage, family: Family = 'opencv-3') {
-  const size = width * height
-  if (![width, height].every(n => Number.isSafeInteger(n) && n >= 32 && n <= 8192)
-    || size > 24000000 || data.length !== 4 * size || (!(data instanceof Uint8Array) && !(data instanceof Uint8ClampedArray)))
-    throw new RangeError('Expected bounded RGBA image')
-  const codes = codesFor(family), cells = family === 'opencv-3' ? 5 : 8
-  const grey = new Uint8Array(size), dark = new Uint8Array(size), queue = new Int32Array(size)
-  for (let i = 0; i < size; i++) {
-    const value = (data[4 * i]! + 2 * data[4 * i + 1]! + data[4 * i + 2]!) >> 2
-    grey[i] = value
-    if (value < 128) dark[i] = 1
+// No valid component contains more than 7,000 pixels. Finish a rejected
+// component in place, storing the direction back to the parent in each
+// visited byte. Zero is a queue root or an already processed pixel.
+const maxComponent = 7000
+function drain(dark: Uint8Array, width: number, root: number) {
+  let p = root
+  for (;;) {
+    const x = p % width
+    if (x && dark[p - 1] === 1) dark[--p] = 2
+    else if (x + 1 < width && dark[p + 1] === 1) dark[++p] = 3
+    else if (dark[p - width] === 1) dark[p -= width] = 4
+    else if (dark[p + width] === 1) dark[p += width] = 5
+    else {
+      const parent = dark[p]
+      if (!parent) return
+      dark[p] = 0
+      p += parent === 2 ? 1 : parent === 3 ? -1 : parent === 4 ? width : -width
+    }
   }
+}
+
+function pixelCount(width: number, height: number) {
+  const size = width * height
+  if (![width, height].every(n => Number.isSafeInteger(n) && n >= 32 && n <= 8192) || size > 24000000)
+    throw new RangeError('Expected bounded RGBA image')
+  return size
+}
+
+// Review only. Even an exact match can be the wrong physical marker.
+export function codedSurvey(image: CheckerImage, family: Family = 'opencv-3') {
+  return createMarkerScanner(image.width, image.height, family).scan(image)
+}
+
+// A visit owns one fixed workspace. No image data or results are retained.
+export function createMarkerScanner(width: number, height: number, family: Family) {
+  const size = pixelCount(width, height)
+  const codes = codesFor(family), cells = family === 'opencv-3' ? 5 : 8
+  // Allow all four neighbours of the final candidate pixel before draining.
+  const dark = new Uint8Array(size), queue = new Int32Array(maxComponent + 4)
+  return {
+    scratchBytes: dark.byteLength + queue.byteLength,
+    scan(image: CheckerImage) {
+      const { data } = image
+      if (image.width !== width || image.height !== height || data.length !== 4 * size
+        || (!(data instanceof Uint8Array) && !(data instanceof Uint8ClampedArray)))
+        throw new RangeError('Expected bounded RGBA image')
+      for (let i = 0; i < size; i++) dark[i] = luminance(data, i) < 128 ? 1 : 0
+      return scanComponents(data, width, height, dark, queue, cells, codes, family)
+    },
+  }
+}
+
+function scanComponents(data: CheckerImage['data'], width: number, height: number, dark: Uint8Array, queue: Int32Array,
+  cells: number, codes: Map<number, number>, family: Family) {
+  const size = dark.length
   const readings: Reading[] = []
   let inspected = 0
   for (let start = 0; start < size; start++) {
@@ -148,9 +195,13 @@ export function codedSurvey({ width, height, data }: CheckerImage, family: Famil
         dark[p + width] = 0
         queue[count++] = p + width
       }
+      if (count > maxComponent) {
+        for (let j = i + 1; j < count; j++) drain(dark, width, queue[j]!)
+        break
+      }
     }
     const w = right - left + 1, h = bottom - top + 1
-    if (count < 220 || count > 7000 || Math.min(w, h) < 20 || Math.max(w, h) > 115
+    if (count < 220 || count > maxComponent || Math.min(w, h) < 20 || Math.max(w, h) > 115
       || count < .29 * w * h || left < 2 || top < 2 || right >= width - 2 || bottom >= height - 2) continue
     if (++inspected > 4096 || readings.length >= 512)
       return { family, status: 'overloaded' as const, readings: [], duplicates: [], registrationAllowed: false as const }
@@ -162,7 +213,7 @@ export function codedSurvey({ width, height, data }: CheckerImage, family: Famil
       }
     }
     if (!valid) continue
-    const reading = readMarker(corners(queue, count, width), grey, width, cells, codes)
+    const reading = readMarker(corners(queue, count, width), data, width, cells, codes)
     if (reading) readings.push(reading)
   }
   const duplicates = [...new Set(readings.map(r => r.code))].filter(code => readings.filter(r => r.code === code).length > 1)
