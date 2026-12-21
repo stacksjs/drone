@@ -679,6 +679,17 @@ jobs:
           export CHROME_PATH="$(command -v google-chrome)"
           bun run runtime:cli --farm-participant
           bun scripts/qualify-farm-workspace.ts --participant
+  farm-offline-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: cp .env.example .env
+      - run: ./buddy key:generate
       - name: Exercise all nine grower tools from an extracted folder offline
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
