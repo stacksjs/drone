@@ -11,7 +11,7 @@ import { createSerialStream } from '../resources/functions/drone/drivers/serial-
 import { modelSerialBudget } from '../resources/functions/drone/drivers/serial-budget'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { defaultLimits } from '../resources/functions/drone/safety'
-import { buildVirt } from './homeos-virt'
+import { buildVirt, run } from './homeos-virt'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
@@ -739,6 +739,10 @@ try {
   const app = '../../apps/telemetry_monitor.home'
   await probe(buildVirt(work, 'virt_monitor.home', app), 'abi', 62500000)
   const elf = buildVirt(work, 'virt_heartbeat.home', app, 'drivers/serial/pl011_rx.home')
+  // Inject exact counter steps in the linked guest. Wall-clock QEMU pacing
+  // cannot place a pause inside one data-register read to single-tick accuracy.
+  if (process.env.HOMEOS_TEST_PYTHON)
+    run(process.env.HOMEOS_TEST_PYTHON, '-B', 'scripts/pi/test-virt-receipts.py', elf)
   await probe(elf, 'late-heartbeat', 54000000)
   await probe(elf, 'late-battery', 62500000)
   await probe(elf, 'late-position', 1000000000)

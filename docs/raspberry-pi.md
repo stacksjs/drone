@@ -191,7 +191,7 @@ The guest must enter state 5, clear freshness and invalidate the monitor
 sample without counting another byte or heartbeat. The harness escapes
 literal Ctrl-A bytes on that boot only. This test uses no physical port.
 
-Use [HomeOS 471992e](https://github.com/home-lang/home-os/blob/471992ea30371f8bc685c2fc0be17224de83f267/docs/RASPBERRY_PI_5.md#check-time-spent-assembling-a-frame)
+Use [HomeOS 75241b8](https://github.com/home-lang/home-os/blob/75241b8a46eaffe40ffbc36fb88372f7dd526a44/docs/RASPBERRY_PI_5.md#check-time-spent-assembling-a-frame)
 for the matching report layout. The receiver fault code is at offset 408.
 A break must produce 0x14 from the data register or 0x34 from raw status.
 Offset 416 holds the longest observed frame span in raw guest ticks.
@@ -207,11 +207,26 @@ span through the [Linux serial receiver](#reading-the-accepted-stream-timings).
 In separate MAVLink 1 and 2 tests the old prefix has a failed checksum.
 A new heartbeat recovered from the failed checksum keeps its own time.
 
-The mixed simulation from [#123](https://github.com/stacksjs/drone/issues/123)
-at modeled 230,400 baud yielded maximum local spans of 0.640 ms at 54 MHz
-and 0.582 ms at 62.5 MHz in one QEMU run. Both accepted 20 heartbeats,
-100 battery and 600 position messages. The span starts when the guest
-reads the first byte. It excludes time already spent waiting upstream.
+To check the deadline during a register read, set `HOMEOS_TEST_PYTHON`
+to the absolute path of a Python interpreter with Unicorn 2.1.4 and put
+`llvm-nm` and `llvm-objcopy` on PATH. The same command then runs the
+HomeOS register test on the exact linked ELF before the serial probes.
+It checks both deadlines at 54 MHz, 62.5 MHz and 1,000,000,001 Hz.
+A first heartbeat assembled in exactly one second may match. One tick
+later the receiver faults. A new heartbeat at exactly 1.5 seconds may
+renew the session. One tick later the previous heartbeat expires. The
+guest counts the drained byte and preserves the previous receipt and
+sequence. No device is required.
+
+The guest now measures each frame from the start of the first byte's
+poll through completion of the poll that enables decoding. This covers
+stalls during register reads. The receipt uses the second tick. Latency
+before the first poll remains unknown. In one run of the original mixed
+simulation from [#123](https://github.com/stacksjs/drone/issues/123),
+the longest spans were 3.376 ms at 54 MHz and 5.485 ms at 62.5 MHz.
+Each guest consumed all 8,780 packets, matched 20 heartbeats, 100 battery
+and 600 position reports and transmitted zero bytes. Those measurements
+depend on host scheduling and do not predict a physical link's latency.
 Physical position health and flight commands remain disabled.
 
 In the linked ARM64 driver tests a pending raw overrun stops reception
