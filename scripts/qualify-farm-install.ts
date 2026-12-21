@@ -1,3 +1,4 @@
+import { checkSurveyReplay } from './check-survey-replay'
 import { samplingInputs } from './seed-scouting-review'
 import { checkPracticeDepths, writePracticeObserver } from './check-practice-depths'
 import { checkColourReplay } from './check-colour-replay'
@@ -159,6 +160,8 @@ try {
     return result.dataset.manifestSha256
   }
   assert.equal(splitSurvey(true), splitSurvey(false))
+  const surveyReplay = checkSurveyReplay(join(root, 'survey-source'), resolve('examples'), (...args) => run(false, ...args))
+  assert.deepEqual(checkSurveyReplay(join(root, 'survey-compiled'), resolve('examples'), (...args) => run(true, ...args)), surveyReplay)
   const rehearsal = join(root, 'rehearsal.json')
   const settings = JSON.parse(readFileSync(example('field-simulation.json'), 'utf8'))
   writeFileSync(rehearsal, JSON.stringify({ ...settings, simulatorSplit: true }))
@@ -686,7 +689,7 @@ try {
   assert.equal(wheat.counts.flagged.pestsPerTiller, null)
   assert.equal(wheat.counts.unknown.tillers, 5)
   console.log(JSON.stringify({
-    kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version, practiceDepths,
+    kind: 'synthetic-farm-install-check', platform: process.platform, arch: process.arch, bun: Bun.version, practiceDepths, surveyReplay,
     binarySha256: hash(binary), source, compiled, indexReplay, colourReplay, repeatHarvestManifestSha256: repeated.bundle.manifestSha256, physicalFlightEnabled: false,
   }))
 }

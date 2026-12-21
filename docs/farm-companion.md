@@ -120,6 +120,28 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   [the field time comparison](open-farming.md#compare-time-between-launch-sites)
   before interpreting that price.
 
+## Replay a camera survey after installation
+
+From the installation directory, use a new output folder for each run.
+
+```sh
+./drone mapping:simulate --sorties --seconds 120 --field examples/field-simulation.geojson --config examples/field-diagonal.json --output "$install_dir/diagonal"
+```
+
+Check for one completed flight, 54 photos, `landed` and `boardNeutral`
+set to true. Open `diagonal/map.svg` from the parent directory to inspect
+the source photos. Using `examples/field-vga.json` and a new output
+directory gives a shorter three-lane comparison with 36 photos.
+
+During packaging, the builder also tests the diagonal route with a copy
+of the settings that reduces `power.availableWh` to 11.66. Two separate
+flights must land with 20 and 34 captures. The `surveyReplay` receipt
+records the campaign manifest digest and capture counts for each case.
+Buddy, the standalone binary and the extracted installation must agree
+on the same builder. The check verifies the image, quality, map and
+geolocation files and the combined coverage of 4,096 interior and 128
+boundary samples. All three cases use the synthetic camera.
+
 ## Present the offline tour
 
 Open the exported HTML file directly in Chrome. From a checkout, create a new file

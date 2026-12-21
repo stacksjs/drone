@@ -1,3 +1,4 @@
+import { checkSurveyReplay } from './check-survey-replay'
 import { checkOfflineExamples, offlineExamples } from './check-offline-examples'
 import { checkPracticeDepths, writePracticeObserver } from './check-practice-depths'
 import { farmCommandResult } from './farm-command-result'
@@ -123,6 +124,8 @@ try {
   assert.equal(lstatSync(root).mode & 0o777, 0o700)
   assert(install.stderr.includes('Installed in ' + installed))
   run('sha256sum', ['--strict', '-c', 'SHA256SUMS'], installed)
+  const surveyReplay = checkSurveyReplay(join(root, 'survey-installed'), join(installed, 'examples'), (...args) => JSON.parse(run('./drone', args, installed)))
+  assert.deepEqual(surveyReplay, qualification.surveyReplay)
   for (const guide of farmGuides) {
     const text = readFileSync(join(installed, guide), 'utf8')
     for (const [, path] of text.matchAll(/\]\(([^)\s#]+)(?:#[^)\s]*)?\)/g)) {
@@ -431,6 +434,6 @@ try {
   copyFileSync(installer, join(output, installerName))
   const installerSha256 = sha(installer)
   assert.equal(sha(join(output, installerName)), installerSha256)
-  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, practiceDepths, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, colourReplay, workspace }))
+  console.log(JSON.stringify({ filename, archiveSha256, installerName, installerSha256, build, bench, surveyReplay, practiceDepths, concurrent, indexReplay, offsetPlanSha256, repeatHarvestManifestSha256, browserDigest, landmarkReview, colourReplay, workspace }))
 }
 finally { rmSync(scratch, { recursive: true, force: true }) }
