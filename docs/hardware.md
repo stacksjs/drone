@@ -320,8 +320,12 @@ allowance with ER6 and a second $60 pack from the
 | Pi 5 board | USD | Stock | Repeat build | Saving per four boards vs 4 GB |
 | --- | ---: | --- | ---: | ---: |
 | [1 GB](https://www.pishop.us/product/raspberry-pi-5-1gb/) | $45.00 | In stock | $1,369.35 | $260 |
-| [2 GB](https://www.pishop.us/product/raspberry-pi-5-2gb/) | $77.50 | Out of stock | $1,401.85 | $130 |
+| [2 GB](https://www.pishop.us/product/raspberry-pi-5-2gb/) | $77.50 | Stock unconfirmed | $1,401.85 | $130 |
 | [4 GB](https://www.pishop.us/product/raspberry-pi-5-4gb/) | $110.00 | In stock | $1,434.35 | $0 |
+
+The 1 GB and 2 GB listings each specify a one-unit maximum. The four-board
+savings illustrate the price difference only. Obtain a volume quote with
+delivery and tax before budgeting for a fleet.
 
 Each repeat estimate includes a separate charger, radio and tool allowance.
 Assign shared equipment once in a fleet comparison. These are planning
@@ -329,10 +333,11 @@ totals and do not confirm the airframe, power path or receiver.
 
 Use the existing Pi first. If buying a development board, budget for 4 GB.
 Test 2 GB for the fleet when available. Hold the 1 GB option until the
-[constrained mapping workload](farm-companion.md#how-much-memory-did-the-whole-mapping-exercise-use)
-and concurrent camera and serial checks pass on the actual board. All
-three updated Linux ARM64 runs passed with 768 MiB available to the
-exercise. All three failed at 512 MiB. Measure the memory left by the
+[constrained mapping workload](farm-companion.md#how-much-memory-does-repeat-scouting-need)
+and concurrent camera and serial checks pass on the actual board. The
+revised Linux ARM64 application finished three runs at 512 MiB with
+memory pressure in every run. At 640 MiB all three finished without
+reaching the limit. Measure the memory left by the
 OS, camera and other services, power, temperature and missed deadlines
 before counting the board saving.
 

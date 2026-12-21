@@ -113,9 +113,13 @@ try {
   const pngBytes = survey(root, examples)
   stages.push(snapshot('synthetic-photos', start))
   const maps = run('mapping:register', 'route.json', 'campaign.json', 'maps')
+  // Keep the pre-optimization ARM64 evidence fixed, including the full
+  // registered artifact inventory and the resulting scouting survey.
+  assert.equal(maps.manifestSha256, '4f3f03ef3db694e6cce24118937e4d42bbc179c66e4e70ab6e7635c048dce5bc')
   assert.equal(maps.unknownPixels, 0)
   assert.equal(maps.checkpoints.repeatedLocations, 3)
   const review = run('farming:scout', 'maps', maps.manifestSha256, '1796172801000', 'scout')
+  assert.equal(review.surveySha256, 'c35972142f45bed4047d1a56b166800ad323ef0a65753a4ce17a34a755f34fa0')
   assert.equal(review.alignment.passed, true)
   assert.equal(review.currentAlerts, 1)
   assert.equal(review.unknownCells, 0)

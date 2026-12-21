@@ -169,7 +169,7 @@ function cellSources(plan: Plan, cell: number, visitId: string, evidence: FrameE
   return { visitId, points, frames: [...used] }
 }
 
-async function renderCampaign(routePath: string, campaignPath: string, selection?: Selection, cell?: number) {
+async function renderCampaign(routePath: string, campaignPath: string, mode: 'publish' | 'verify', selection?: Selection, cell?: number) {
   const routeText = await readMissionFile(routePath, { maxBytes: 32768, preserveBom: true })
   const plan = pestRoute(routeText), { width, height, pitch, world } = grid(plan)
   let winner: PixelSource | null = null
@@ -193,13 +193,37 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   }
   const inspections = []
   const seenVisits = new Set<string>(), frames = new Set<string>(), triggers = new Set<string>()
-  const entries: CompletedArtifactEntry[] = [{ path: 'route.json', contents: routeText }, { path: 'images/campaign.json', contents: text }]
+  // Hash every regenerated file in publication order. Verification needs
+  // the bytes only for the requested trace, never a second full dataset.
+  const files: { path: string, bytes: number, sha256: string }[] = []
+  const entries: CompletedArtifactEntry[] = []
+  function emit(...items: CompletedArtifactEntry[]) {
+    for (const { path, contents } of items) {
+      files.push({ path, bytes: typeof contents === 'string' ? Buffer.byteLength(contents) : contents.length, sha256: pestHash(contents) })
+      if (mode === 'publish') entries.push({ path, contents })
+    }
+  }
+  emit({ path: 'route.json', contents: routeText }, { path: 'images/campaign.json', contents: text })
   const visits = [], results = []
   const checkpoints = campaignCheckpoints(toleranceMm)
   const readPhoto = campaignPhotos(campaignPath, toleranceMm)
   let baseline: ReturnType<typeof colourSupport> | undefined
   const offsets = [-pitch / 4, pitch / 4]
   let previousTime = -1, previousSequence = -1, work = 0
+  // The four working arrays are shared. Missing sources must not carry
+  // earlier colour or position data into the next visit.
+  const margin = new Float64Array(width * height)
+  const quarters = new Int16Array(width * height)
+  const interpolated = new Float64Array(width * height)
+  const positions = new Uint32Array(width * height)
+  let decodedBytes = 0
+  // Decoded sensor frames are temporary. Collect at a photo boundary
+  // after 16 MiB of rasters, before another decode or map encoding.
+  function releasePhotos() {
+    if (decodedBytes < 16 * MiB) return
+    Bun.gc(true)
+    decodedBytes = 0
+  }
   for (const item of input.visits) {
     const v = record(item, 'sequence visitId triggers images')
     const visitId = id(v.visitId), sequence = int(v.sequence, 0, 1000000)
@@ -221,12 +245,13 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
     const times = [...log.values()].map(t => t.capturedAtMs), capturedAtMs = Math.max(...times)
     if (capturedAtMs - Math.min(...times) > maxSpan || frames.size > 256) invalid()
     previousTime = capturedAtMs
+    const inspectVisit = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
     const evidence: FrameEvidence[] = []
     const pixels = Buffer.alloc(width * height * 4), sources = Buffer.alloc(width * height), counts = Buffer.alloc(width * height)
-    const margin = new Float64Array(width * height).fill(-1)
-    const quarters = new Int16Array(width * height)
-    const interpolated = new Float64Array(width * height)
-    const positions = new Uint32Array(width * height)
+    margin.fill(-1)
+    quarters.fill(0)
+    interpolated.fill(0)
+    positions.fill(0)
     for (const item of v.images) {
       const image = record(item, 'captureId triggerId capturedAtMs registration')
       const captureId = id(image.captureId), triggerId = id(image.triggerId)
@@ -236,10 +261,14 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
       const filename = captureId + '.png'
       work += width * height
       if (work > 32000000) invalid()
+      releasePhotos()
       const { bytes, size, plane, raster, channels } = await readPhoto(filename, trigger.sha256, image.registration)
+      decodedBytes += raster.data.byteLength
       checkpoints.add(plane, results.length, evidence.length)
       const { sample, residuals, maxControl } = plane
-      entries.push({ path: 'images/' + filename, contents: bytes })
+      const original = { path: 'images/' + filename, contents: bytes }
+      emit(original)
+      if (inspectVisit) entries.push(original)
       evidence.push({ captureId, triggerId, capturedAtMs: trigger.capturedAtMs, imageSha256: trigger.sha256, ...size, residuals, maxControl })
       for (let i = 0; i < sources.length; i++) {
         const east = plan.westMm + (i % width + 0.5) * pitch, north = plan.northMm - (Math.floor(i / width) + 0.5) * pitch
@@ -274,17 +303,18 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
         interpolated[i] = sum === missingColour ? NaN : weightedSum
       }
     }
+    releasePhotos()
     const unknown = sources.filter(n => !n).length, overlap = counts.filter(n => n > 1).length
     if (unknown === sources.length || log.size) invalid()
     const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     preview.data.set(pixels)
     for (let i = 0; i < sources.length; i++) preview.data[i * 4 + 3] = sources[i] ? 255 : 0
-    entries.push({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
+    emit({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
     const png = await encode(preview, 'png')
     // Keep the observed map and original photo available for inspection.
     // The scouting history uses validity bits to withhold unsupported cells.
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
-    const inspect = cell !== undefined && (!results.length || results.length === input.visits.length - 1)
+    const inspect = inspectVisit
       ? cellSources(plan, cell, visitId, evidence, sources, positions, counts, pixels) : undefined
     const support = colourSupport(plan, pixels, quarters, interpolated, baseline)
     if (inspect && cell !== undefined) {
@@ -304,7 +334,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
       const cell = Math.floor(target / (width * n)) * plan.width + Math.floor(target % width / n)
       trace = { winner, png, views: counts[target]!, reused: reusedCells.includes(cell), unsupported: unsupportedCells.includes(cell) }
     }
-    entries.push({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
+    emit({ path: visitId + '.png', contents: png }, { path: visitId + '.pgw', contents: world }, { path: visitId + '.sources', contents: sources })
     const registrationId = 'r-' + pestHash(JSON.stringify([plan.routeSha256, calibrationId, toleranceMm, item, pestHash(sources)])).slice(0, 62)
     const captureId = 'map-' + visitId.slice(0, 48) + '-' + sequence
     const sha256 = pestHash(JSON.stringify([plan.routeSha256, sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, toleranceMm, pestHash(pixels)]))
@@ -313,8 +343,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
   }
   const history = JSON.stringify({ routeSha256: plan.routeSha256, visits }) + '\n'
   if (Buffer.byteLength(history) > pestLimit) invalid()
-  entries.push({ path: 'history.json', contents: history })
-  const files = entries.map(e => ({ path: e.path, bytes: typeof e.contents === 'string' ? Buffer.byteLength(e.contents) : e.contents.length, sha256: pestHash(e.contents) }))
+  emit({ path: 'history.json', contents: history })
   const reusedPixelCells = results.reduce((sum, r) => sum + (r.reusedCells?.length ?? 0), 0)
   const unsupportedLossCells = results.reduce((sum, r) => sum + (r.unsupportedCells?.length ?? 0), 0)
   const summary = {
@@ -331,7 +360,7 @@ async function renderCampaign(routePath: string, campaignPath: string, selection
 }
 
 export async function registerRgbCampaign(routePath: string, campaignPath: string, destination: string) {
-  const { entries, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath)
+  const { entries, manifest, summary, checkpoints } = await renderCampaign(routePath, campaignPath, 'publish')
   await writeCompletedArtifact(destination, entries, manifest)
   return { ...summary, manifestSha256: pestHash(manifest), checkpoints }
 }
@@ -345,7 +374,7 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
   const saved = await readBytes(join(root, 'manifest.json'), completedArtifactLimits.manifestBytes, 1)
   if (pestHash(saved) !== digest) invalid()
   const { manifest, files, summary, results, routeText, history, trace, checkpoints, entries, inspections } = await renderCampaign(
-    join(root, 'route.json'), join(images, 'campaign.json'), selection, cell)
+    join(root, 'route.json'), join(images, 'campaign.json'), 'verify', selection, cell)
   if (!saved.equals(Buffer.from(manifest))) invalid()
   const expected = new Set(['manifest.json', 'images', ...files.map(file => file.path)])
   for (const prefix of ['', 'images/']) {
@@ -355,8 +384,7 @@ async function verifiedCampaign(directory: string, digest: string, selection?: S
     }
   }
   if (expected.size) invalid()
-  // The regenerated entries already occupy memory. Recheck the saved
-  // files in bounded chunks and read one byte beyond each expected end.
+  // Recheck the saved files in bounded chunks and read one byte beyond each expected end.
   const scratch = Buffer.alloc(128 * 1024)
   for (const file of files) {
     const handle = await open(join(root, file.path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)

@@ -556,3 +556,32 @@ test('saved map verification checks the partial final chunk and exact file lengt
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 }, 30000)
+
+test('a missing view on the middle visit cannot inherit a previous winner or hide its return', async () => {
+  const root = temp(), maps = join(root, 'maps')
+  try {
+    const data = fresh()
+    data.visits[1].triggers.pop()
+    data.visits[1].images.pop()
+    for (const visit of data.visits) {
+      for (const image of visit.images) {
+        const name = image.captureId + '.png'
+        copyFileSync(join(dir, name), join(root, name))
+      }
+    }
+    const input = join(root, 'campaign.json')
+    writeFileSync(input, JSON.stringify(data))
+    const result = await registerRgbCampaign(route, input, maps)
+    expect(result.unknownPixels).toBe(12 * 24)
+    const { history } = await verifyRgbCampaign(maps, result.manifestSha256)
+    const visits = JSON.parse(history).visits
+    for (const i of [0, 1, 2]) {
+      const sources = readFileSync(join(maps, 'visit-' + i + '.sources'))
+      const pixels = Buffer.from(visits[i].data, 'base64')
+      const right = Array.from({ length: 24 }, (_, row) => row * 36 + 35)
+      expect(right.map(index => sources[index])).toEqual(Array(24).fill(i === 1 ? 0 : 2))
+      expect(right.map(index => pixels[index * 4 + 3])).toEqual(Array(24).fill(i === 1 ? 0 : 1))
+    }
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})

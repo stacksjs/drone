@@ -1183,6 +1183,34 @@ during registration. The cumulative peaks include charged file cache
 and the fixture process. The app limit is a sensitivity test. It cannot
 predict available memory on a 1 GB Pi with the OS and camera running.
 
+### How much memory does repeat scouting need?
+
+On December 21, 2026 UTC we repeated the same three-photo workload
+with the packaged `f30a170b` executable and a revised ARM64 farm build.
+Each measurement used a fresh Bun 1.4.4 container with no network or
+swap. Peaks include the fixture process and charged cache. The three
+values in each column are independent runs.
+
+| Limit | Previous peak MiB | Revised peak MiB | Revised runs reaching the limit |
+| --- | --- | --- | ---: |
+| 768 MiB | 718.7, 636.5, 687.0 | 555.2, 572.5, 558.1 | 0 of 3 |
+| 640 MiB | 640 in all three | 556.5, 554.5, 571.3 | 0 of 3 |
+| 512 MiB | Registration killed in all three | 512 in all three | 3 of 3 |
+
+Registration now resets and reuses four working arrays between visits.
+After processing at least 16 MiB of decoded images, it requests garbage
+collection before decoding another photo or encoding a map. Verification
+hashes regenerated files as it goes. It retains the evidence needed for
+the requested trace and still reads every saved file to check its size
+and digest. The benchmark checks the original map manifest and survey
+SHA-256 values. All 15 completed runs reproduced both.
+
+The revised build finished all three 512 MiB runs but recorded 167, 158
+and 167 memory limit events. Use 640 MiB as the lowest tested limit
+without pressure in this exercise. This does not establish capacity on
+a 1 GB board. Repeat with camera capture, serial telemetry and the actual
+OS before choosing the [fleet computer](hardware.md#price-the-companion-for-each-additional-aircraft).
+
 ## Record Raspberry Pi 5 health during the farm bench
 
 Run this optional check on a Raspberry Pi 5 Model B under 64-bit Raspberry
