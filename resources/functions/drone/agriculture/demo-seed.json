@@ -1405,6 +1405,31 @@
     "visits": 10,
     "packs": 2,
     "photos": 178,
+    "ownership": {
+      "withoutPacksCents": 131435,
+      "fixedCents": 15000,
+      "attempts": [
+        {
+          "visits": 10,
+          "inventoryCents": 11000,
+          "crewCents": 44759,
+          "travelCents": 12000,
+          "supervisionCents": 0,
+          "totalCents": 67759
+        },
+        {
+          "visits": 11,
+          "inventoryCents": 11000,
+          "crewCents": 49235,
+          "travelCents": 13200,
+          "supervisionCents": 0,
+          "totalCents": 73435
+        }
+      ],
+      "flights": 2,
+      "onSiteSeconds": 2071,
+      "totalSeconds": 5371
+    },
     "cases": [
       {
         "chargedPackLimit": 2,

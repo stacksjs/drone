@@ -889,6 +889,35 @@ farm could meet and how long a real recharge takes. None of these routes
 passes simulator checks. This example uses a fixed crew rate and stays
 separate from the adjustable 10 ha price scenarios.
 
+**First-season cash for the 0.1 ha plot.** In the same panel compare ten
+accepted maps of that one plot against a fictional $2,150 service total
+including repeats. Enter a replacement total in USD for the same work.
+The 15° route needs two flights, 34 min 31 s on site and 89 min 31 s from
+departure through processing. Each visit starts with two charged packs.
+Choosing **One rejected map and a full repeat** runs the same schedule
+eleven times for ten accepted maps. The 90 minute limit applies separately
+to each visit. If the planner finds no suitable heading, the comparison
+disappears.
+
+| First-season cost | Ten visits | Eleven visits |
+| --- | ---: | ---: |
+| Split aluminum build, excluding flight packs | $1,314.35 | $1,314.35 |
+| Two packs once | $110.00 | $110.00 |
+| Annual overhead | $150.00 | $150.00 |
+| Crew at $30 per hour | $447.59 | $492.35 |
+| Round trips | $120.00 | $132.00 |
+| Total | $2,141.94 | $2,198.70 |
+
+The seed uses the [split aluminum forecast](../examples/farming-x500-costs.csv)
+only for capital and overhead. It removes two $60 battery allowances from
+$1,434.35 and uses the [visit planner](mapping.md#price-the-whole-visit)
+for pack inventory, crew, supervision and travel. No pack recharges during
+the visit. The calculation assumes time to recharge between appointments,
+one operator and no extra work beyond the specified phases. It excludes
+shipping, tax, electricity and wear. The offline seed retains its original
+prices when supplier listings change. Confirm delivered quotes, required
+detail, repeat terms and actual acceptance with a grower.
+
 Before pricing a real service, verify the required image detail with the
 grower, plan the actual polygon with measured camera and power inputs,
 and check the visit window. Reprice the complete equipment and crew time,

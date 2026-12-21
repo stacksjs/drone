@@ -3,7 +3,7 @@ import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-mai
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
-import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
+import { defaultPrices, plotComparison } from '../functions/drone/agriculture/demo-costs'
 import { partnerReview, prompts } from '../functions/drone/agriculture/demo-review'
 import seed from '../functions/drone/agriculture/demo-seed.json'
 
@@ -106,6 +106,8 @@ const trip = derived(() => priceSiteVisits(seed.sharedLedger, [seed.capacity.spl
 const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0))
 const onePack = state(false)
 const delayedDrive = state(false)
+const plotRetry = state(false)
+const plotQuote = state('2150.00')
 const visitCase = derived(() => seed.visit.cases.find(row =>
   row.chargedPackLimit === (onePack() ? 1 : 2) && row.delay === (delayedDrive() ? 60 : 0))!)
 const visitMargin = derived(() => {
@@ -113,12 +115,20 @@ const visitMargin = derived(() => {
   const minutes = Math.floor(seconds / 60)
   return (minutes ? minutes + ' min ' : '') + (seconds % 60) + ' seconds ' + (visitCase().marginSeconds < 0 ? 'over' : 'spare')
 })
+const plotOffer = derived(() => plotComparison(visitCase(), plotRetry(), plotQuote()))
+function pausePlot() { player.set({ ...player(), playing: false }) }
+function repeatPlot() {
+  pausePlot()
+  plotRetry.set(!plotRetry())
+}
 function changeVisit(pack: boolean) {
-  player.set({ ...player(), playing: false })
+  pausePlot()
   if (pack) onePack.set(!onePack())
   else delayedDrive.set(!delayedDrive())
 }
 function resetTrip() {
+  plotRetry.set(false)
+  plotQuote.set('2150.00')
   onePack.set(false)
   delayedDrive.set(false)
   moveMinutes.set(0)
@@ -456,10 +466,21 @@ useInterval(() => {
             <p class="font-semibold text-lime-200">{{ seed.visit.headingDeg }}° · {{ visitMargin() }}</p>
             <p>{{ visitCase().eligible }} of 24 directions qualify for pricing.</p>
             <p :if="visitCase().waitSeconds">Reusing the pack adds {{ visitCase().waitSeconds / 60 }} minutes for preparation and supervised charging.</p>
-            <p :if="visitCase().totalCents !== null">Allow ${{ ((visitCase().totalCents ?? 0) / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
+            <p :if="visitCase().totalCents !== null">Before repeats, allow ${{ ((visitCase().totalCents ?? 0) / 100).toFixed(2) }} for packs, crew and travel over {{ seed.visit.visits }} visits.</p>
             <p :if="visitCase().totalCents === null">No price available within 90 minutes.</p>
           </div>
-          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. Costs exclude the aircraft, charger, electricity and wear. No direction passes simulator checks.</p>
+          <p class="mt-2 text-emerald-100">Synthetic 640 × 480 camera, 74 Wh packs. Times include swaps. No direction passes simulator checks.</p>
+          <div :if="plotOffer()" id="plot-offer" class="mt-4 p-3 border border-emerald-700 rounded-lg">
+            <h4 class="font-semibold">First season · {{ seed.visit.visits }} accepted maps of the same 0.1 ha plot</h4>
+            <p class="mt-2">Each visit takes {{ seed.visit.ownership.flights }} flights and {{ Math.floor(seed.visit.ownership.onSiteSeconds / 60) }} min {{ seed.visit.ownership.onSiteSeconds % 60 }} s on site. Allow {{ Math.floor(seed.visit.ownership.totalSeconds / 60) }} min {{ seed.visit.ownership.totalSeconds % 60 }} s including travel and processing.</p>
+            <button id="plot-repeat" type="button" :aria-pressed="plotRetry()" @click="repeatPlot()" class="my-3 p-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">One rejected map and a full repeat</button>
+            <p>Split aluminum X500 and gear without batteries ${{ (seed.visit.ownership.withoutPacksCents / 100).toFixed(2) }} · Annual overhead ${{ (seed.visit.ownership.fixedCents / 100).toFixed(2) }}</p>
+            <p class="mt-1">{{ plotOffer()?.visits }} visits · Packs once ${{ ((plotOffer()?.inventoryCents ?? 0) / 100).toFixed(2) }} · Crew ${{ ((plotOffer()?.crewCents ?? 0) / 100).toFixed(2) }} · Travel ${{ ((plotOffer()?.travelCents ?? 0) / 100).toFixed(2) }}</p>
+            <p id="plot-cash" class="my-2 font-semibold text-lime-200">Owning costs ${{ ((plotOffer()?.firstSeasonCents ?? 0) / 100).toFixed(2) }} in year one.</p>
+            <label class="flex flex-wrap gap-2 items-center justify-between">Service total for all accepted maps (USD)<input id="plot-quote" x-model="plotQuote" @focus="pausePlot()" inputmode="decimal" class="p-2 w-28 text-emerald-950 bg-white rounded-lg"></label>
+            <p id="plot-difference" aria-live="polite" class="mt-2 font-semibold">{{ plotOffer()?.comparison }}</p>
+            <p class="mt-2 text-emerald-100">Example prices. Service includes repeats. The purchase excludes taxes, shipping, electricity and wear. Allow a full recharge between visits.</p>
+          </div>
         </section>
       </figure>
       <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">

@@ -315,6 +315,23 @@ export async function seedFarmDemo() {
   assert(best?.visit && best.totalCents && best.windowSeconds && best.visits && best.packs)
   const limited = JSON.parse(read('limited-visit/survey-packs.json'))
   const visitRoute = createSurveyCampaign({ ...field, headingDeg: best.headingDeg }, disk)
+  const equipment = compareFarmCosts(read('farming-x500-costs.csv')).results.find(row => row.name === 'split-aluminum')
+  assert(equipment && equipment.aircraft === 1 && equipment.sharedCents === 0)
+  // The repeat build already includes two $60 packs. Replace that allowance
+  // with the inventory selected by the visit planner, charged only once.
+  const withoutPacksCents = equipment.eachCents - 2 * 6000
+  const attempts = [best.visits, best.visits + 1].map(visits => {
+    const inputs = { ...limited, chargedPackLimit: best.packs, visits }
+    const { selected } = budgetSurveyPacks(visitRoute, inputs)
+    assert(selected?.visit && selected.packs === best.packs && selected.meetsWindow && selected.withinInventory)
+    assert.equal(selected.visit.totalSeconds, best.visit!.totalSeconds)
+    if (visits === best.visits) assert.equal(selected.totalCents, best.totalCents)
+    return {
+      visits, inventoryCents: selected.inventoryCents, crewCents: selected.crewCents,
+      travelCents: selected.visit.travelCents, supervisionCents: selected.visit.supervisionCents,
+      totalCents: selected.totalCents,
+    }
+  })
   const cases = []
   for (const chargedPackLimit of [best.packs, limited.chargedPackLimit]) {
     for (const delay of [0, 60]) {
@@ -369,6 +386,8 @@ export async function seedFarmDemo() {
     ledger,
     visit: {
       headingDeg: best.headingDeg, visits: best.visits, packs: best.packs, photos: best.photos,
+      ownership: { withoutPacksCents, fixedCents: equipment.fixedCents, attempts,
+        flights: best.flights, onSiteSeconds: best.visit.onSiteSeconds, totalSeconds: best.visit.totalSeconds },
       cases,
     },
     capacity: mappingCapacity(read('survey-74wh.json'), read('survey-packs.json'), sharedLedger),

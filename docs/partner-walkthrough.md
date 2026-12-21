@@ -156,6 +156,11 @@ packs. What prevents each visit? What changes with five more minutes?
 Return to 540 minutes and try 32 packs. Which option appears in the
 download now? What still prevents the crew from promising the map?
 
+Find the 0.1 ha plot. For ten accepted maps, which option costs less
+in year one? Ask for a prediction before choosing **One rejected map
+and a full repeat**. Which costs changed? Try the partner's own service
+total, then add a minute to the drive home. Can they still quote a visit?
+
 Follow-up _________________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
@@ -221,6 +226,12 @@ Follow-up _________________________________________________________
   minutes restores only the 30-site forecast. Adding two packs instead
   restores only the 16-site forecast. The example service accompanies
   each download. Both layouts still fail simulation.
+
+- On the 0.1 ha plot, buying starts $8.06 below the fictional $2,150
+  service total. A repeat adds $44.76 in crew time and $12 in travel.
+  Service now costs $48.70 less. The two batteries can be recharged
+  between visits. A longer drive breaks the 90 minute window. Neither
+  a cheap quote nor a short schedule establishes flight readiness.
 
 Control or wording to improve _______________________________________
 

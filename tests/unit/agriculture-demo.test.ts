@@ -7,7 +7,7 @@ import { alignmentReview } from '../../resources/functions/drone/agriculture/dem
 import { partnerReview, prompts } from '../../resources/functions/drone/agriculture/demo-review'
 import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, pestVisits, spreadingLoss, startDemo } from '../../resources/functions/drone/agriculture/demo'
 import seed from '../../resources/functions/drone/agriculture/demo-seed.json'
-import { defaultPrices, demoLedger, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
+import { defaultPrices, demoLedger, plotComparison, priceSeasons, sharingReport } from '../../resources/functions/drone/agriculture/demo-costs'
 import { calculateFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
 import { compareFarmCosts } from '../../resources/functions/drone/agriculture/costs'
 import { createSurveyCampaign } from '../../resources/functions/drone/mapping/planner'
@@ -432,6 +432,29 @@ test('visit replay separates a one minute delay from pack reuse and withholds in
     { chargedPackLimit: 1, delay: 0, eligible: 0, waitSeconds: 4500, marginSeconds: -4471, totalCents: null },
     { chargedPackLimit: 1, delay: 60, eligible: 0, waitSeconds: 4500, marginSeconds: -4531, totalCents: null },
   ])
+})
+
+test('one failed plot visit adds crew and travel, with ten accepted maps and one purchase of the packs', () => {
+  const [schedule, ...blocked] = seed.visit.cases
+  const initial = plotComparison(schedule!, false, '2150.00')!
+  const repeat = plotComparison(schedule!, true, '2150.00')!
+  expect(initial).toMatchObject({ visits: 10, firstSeasonCents: 214194, comparison: 'Owning costs $8.06 less.' })
+  expect(repeat).toMatchObject({ visits: 11, firstSeasonCents: 219870, comparison: 'Service costs $48.70 less.' })
+  expect(initial.inventoryCents).toBe(11000)
+  expect(repeat.inventoryCents).toBe(initial.inventoryCents)
+  expect(repeat.firstSeasonCents - initial.firstSeasonCents).toBe(1200 + 4476)
+  for (const work of [initial, repeat]) {
+    expect(work.crewCents).toBe(Math.ceil(5371 * work.visits * 3000 / 3600))
+    expect(work.travelCents).toBe(1200 * work.visits)
+    expect(work.supervisionCents).toBe(0)
+    expect(work.firstSeasonCents).toBe(143435 - 12000 + 15000 + work.inventoryCents + work.crewCents + work.travelCents)
+  }
+  expect(plotComparison(schedule!, true, '2198.7')?.comparison).toBe('Both options cost the same.')
+  expect(plotComparison(schedule!, true, '2198.69')?.comparison).toBe('Service costs $0.01 less.')
+  for (const quote of ['', '0.001', '2e3', '-20', '2150 USD'])
+    expect(plotComparison(schedule!, false, quote)?.comparison).toStartWith('Enter a total')
+  for (const row of blocked)
+    for (const retry of [true, false]) expect(plotComparison(row, retry, '2150')).toBeNull()
 })
 
 test('site forecasts exclude unsupported layouts from prices, attempts, purchase limits and downloads', () => {

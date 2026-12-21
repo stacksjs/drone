@@ -16,6 +16,21 @@ function dollars(text: string) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
+// Ten accepted maps in either case. A rejected map consumes an extra
+// scheduled visit, with the same pack inventory and a fresh departure.
+export function plotComparison(schedule: typeof seed.visit.cases[number], retry: boolean, quote: string) {
+  if (!schedule.eligible || schedule.totalCents === null || schedule.marginSeconds < 0) return null
+  const { attempts, withoutPacksCents, fixedCents } = seed.visit.ownership
+  const work = attempts[retry ? 1 : 0]!
+  const firstSeasonCents = withoutPacksCents + fixedCents + work.totalCents
+  const service = dollars(quote)
+  const difference = service === null ? null : service - firstSeasonCents
+  const comparison = difference === null ? 'Enter a total USD price with up to two decimal places.'
+    : difference === 0 ? 'Both options cost the same.'
+      : (difference > 0 ? 'Owning costs $' : 'Service costs $') + (Math.abs(difference) / 100).toFixed(2) + ' less.'
+  return { ...work, firstSeasonCents, comparison }
+}
+
 // Each visit has its own work and attempt IDs. Keep the retry and service
 // crew time, splitting the contractor fee across the two parcels exactly once.
 export function demoLedger(jobs: number, price: number, shared: number, fee: number) {
