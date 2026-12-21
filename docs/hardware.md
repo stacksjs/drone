@@ -872,6 +872,32 @@ Exit 0 means no recorded concerns under this comparison. Samples can
 miss transients and exclude separate branches. No result establishes
 continuous exposure, calibrated current, thermal margin or flight approval.
 
+### Read the sampled energy estimate
+
+`sampledLoad` integrates adjacent voltage times current readings and
+discharge current separately using trapezoids and the actual time between
+samples. Read `coveredUs` and `omittedUs` before using Wh, mAh or mean W.
+Only the covered intervals contribute. With no usable pair, `estimate`
+is null. Alerts, invalid power readings, unexpected pack profiles and
+decreases in the discharge counter exclude both adjacent intervals.
+Long gaps exclude the gap itself. Individual power peaks and minimum
+voltage can still include alerts. A complete span covers the CSV only.
+
+Keep the optional [PX4 battery fields](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/msg/versioned/BatteryStatus.msg).
+With a complete span and valid `discharged_mah` throughout, `differenceMah`
+is the counter increase minus integrated mAh. Both can use the same
+current sensor. The temperature maximum describes the battery alone.
+Check the [current override](raspberry-pi.md#compare-the-analog-power-settings)
+and account separately for equipment outside the measured branch.
+
+The synthetic seven-site plan holds back 30% of 74 Wh, leaving 51.8 Wh.
+Its longest 713 second flight uses 51.296 Wh at 259 W total. Just 0.504 Wh
+remains before reaching reserve, equivalent to 2.54 W extra on average.
+At 273 W total it uses 54.069 Wh. Both constant 14 V traces (18.5 A and
+19.5 A) pass the lead comparison. Only the first fits the model.
+Count the Pi and camera once in the total. Neither trace measures the
+X500, proves usable pack capacity or qualifies the proposed payload.
+
 ## Assemble one X500 from available parts
 
 Apply the [propeller](#check-the-propeller-revision) and

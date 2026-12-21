@@ -119,6 +119,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
 - The synthetic current check exits 2. Rows 2 and 3 exceed 30 A, row 3
   reaches 65.48 A and row 4 has no usable current. The readings are
   fictional and cannot establish loaded endurance.
+  The power estimate covers 0.4 seconds and omits 0.2 seconds.
+  Its 635.36 W mean describes only the covered intervals.
+  See [sampled energy](hardware.md#read-the-sampled-energy-estimate).
 - The synthetic position example peaks at 2,500 microseconds. Lowering
   the limit by one flags the second row and exits 2. Both reports keep
   physical position health false.

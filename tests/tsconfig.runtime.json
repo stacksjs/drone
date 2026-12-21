@@ -16,6 +16,7 @@
     "./unit/udp.test.ts",
     "./unit/px4.test.ts",
     "./unit/px4-compass.test.ts",
+    "./unit/px4-current.test.ts",
     "./unit/px4-imu.test.ts",
     "./unit/serial-telemetry.test.ts",
     "./unit/serial-timing.test.ts",

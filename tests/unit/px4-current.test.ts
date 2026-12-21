@@ -2,11 +2,12 @@ import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { inspectPx4Current } from '../../resources/functions/drone/drivers/px4-current'
+import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
 
 const file = 'tests/fixtures/px4-current.csv'
 const csv = readFileSync(file, 'utf8')
 const header = csv.split('\n')[0]!
-function sample(time: number, current: string, fields: Record<string, string> = {}) {
+function sample(time: number, current: string, fields: Partial<Record<string, string>> = {}) {
   const base = [time, 1, 0, 0, 1, 4, 16, current, 15, 0, 0, 0]
   return header.split(',').map((key, i) => fields[key] ?? base[i]).join(',')
 }
@@ -76,3 +77,67 @@ test('offline command separates review from invalid input without echoing privat
     expect(result.stderr.trim()).toBe('Cannot inspect PX4 battery_status CSV')
   }
 }, 100000)
+
+test('integrate adjacent battery readings by elapsed time and pair voltage with current on each row', () => {
+  const text = [header + ',discharged_mah,temperature',
+    sample(1000000, '10', { voltage_v: '16' }) + ',200,26',
+    sample(2000000, '20', { voltage_v: '14' }) + ',205,nan',
+    sample(5000000, '0', { voltage_v: '15' }) + ',212.5,30'].join('\n')
+  const review = inspectPx4Current(text, 3000000)
+  expect(review.concerns).toEqual([])
+  const load = review.sampledLoad
+  // 220 W for the first second, 140 W for the next three.
+  expect(load).toMatchObject({
+    pairs: 2, coveredUs: 4000000, omittedUs: 0, completeSpan: true,
+    peak: { row: 2, watts: 280 }, minimumVoltage: { row: 2, volts: 14 },
+    estimate: { meanWatts: 160, chargeMah: 12.5 },
+    reportedCharge: { deltaMah: 12.5, differenceMah: 0 },
+    batteryTemperature: { rows: 2, maximum: { row: 3, celsius: 30 } },
+    wiringTemperatureVerified: false, usableEnergyVerified: false,
+  })
+  expect(load.estimate!.energyWh).toBeCloseTo(640 / 3600, 12)
+  const gap = inspectPx4Current(text, 2999999).sampledLoad
+  expect(gap).toMatchObject({ pairs: 1, coveredUs: 1000000, omittedUs: 3000000, completeSpan: false, reportedCharge: null })
+  expect(gap.estimate!.energyWh).toBeCloseTo(220 / 3600, 12)
+})
+
+test('unusable and alert rows split the integration without removing recorded current peaks', () => {
+  for (const fields of [{ priority: '1' }, { connected: '0' }, { warning: '2' }, { faults: '1' }, { is_powering_off: '1' },
+    { voltage_v: 'nan' }, { current_a: '-1' }, { current_a: '1e-80' }, { current_a: '-1e-999' }]) {
+    const rows = [sample(1, '1'), sample(2, '1'), sample(3, '25', fields), sample(4, '2'), sample(5, '2')]
+    const result = inspectPx4Current([header, ...rows].join('\n'), 1)
+    expect(result.concerns.length).toBeGreaterThan(0)
+    expect(result.sampledLoad).toMatchObject({ pairs: 2, coveredUs: 2, omittedUs: 2, completeSpan: false, estimate: { meanWatts: 24 } })
+    if ('warning' in fields) expect(result.peak).toEqual({ row: 3, currentA: 25 })
+  }
+  for (const rows of [[sample(1, '1')], [sample(1, '1'), sample(3, '1')], [sample(1, '-1'), sample(2, '1')]])
+    expect(inspectPx4Current([header, ...rows].join('\n'), 1).sampledLoad).toMatchObject({
+      estimate: null, completeSpan: false, reportedCharge: null, batteryTemperature: null,
+    })
+})
+
+test('distinguish a reset from an unavailable charge counter and from genuinely zero load', () => {
+  const read = (middle: string) => inspectPx4Current([header + ',discharged_mah',
+    sample(1, '0') + ',100', sample(2, '0.0e10') + ',' + middle, sample(3, '0') + ',102'].join('\n'), 1)
+  expect(read('101').sampledLoad).toMatchObject({ estimate: { energyWh: 0, chargeMah: 0 }, reportedCharge: { deltaMah: 2, differenceMah: 2 } })
+  expect(read('-1').sampledLoad.reportedCharge).toBeNull()
+  expect(read('99').concerns).toContainEqual({ reason: 'discharge-counter-decreased', firstRow: 2, count: 1 })
+  expect(read('99').sampledLoad.estimate).toBeNull()
+})
+
+test('two traces under the lead rating fall on opposite sides of the seven-site survey energy budget', () => {
+  const { longestSeconds, power } = sharedHomeSurvey('seven-loaded')
+  const budgetWh = power.availableWh * (100 - power.reservePercent) / 100
+  expect(longestSeconds).toBe(713)
+  for (const amps of [18.5, 19.5]) {
+    const samples = Array.from({ length: longestSeconds * 10 + 1 }, (_, i) =>
+      sample(1000000 + i * 100000, String(amps), { voltage_v: '14' }))
+    const review = inspectPx4Current([header, ...samples].join('\n'), 100000)
+    expect(review.concerns).toEqual([])
+    expect(review.sampledLoad.completeSpan).toBe(true)
+    expect(review.sampledLoad.estimate?.meanWatts).toBe(14 * amps)
+    expect(review.sampledLoad.estimate!.energyWh).toBeCloseTo(14 * amps * longestSeconds / 3600, 9)
+    expect(review.sampledLoad.estimate!.energyWh <= budgetWh).toBe(14 * amps === power.hoverW)
+    expect(review.sampledLoad.usableEnergyVerified).toBe(false)
+  }
+})

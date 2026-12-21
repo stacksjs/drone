@@ -63,7 +63,10 @@ This is a request for information only.
    `battery_status` CSV for the monitored branch. Omit serial numbers
    and location data. Identify the branch, sample interval, calibration
    reference and any loads outside the sensor path. Please retain
-   missing readings and the original timestamp spacing.
+   missing readings and the original timestamp spacing. Keep battery
+   temperature and discharged mAh where recorded. Identify any current
+   override during logging and distinguish battery temperature from
+   separate connector, lead and ESC measurements.
 
 ## Optional S500 comparison
 

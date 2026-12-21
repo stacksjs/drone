@@ -49,6 +49,15 @@ export function checkOfflineExamples(installed: string) {
   assert.equal(load.sha256, hash(current))
   assert.deepEqual(load.peak, { row: 3, currentA: 65.48 })
   assert.equal(load.usableRows, 3)
+  assert.equal(load.sampledLoad.coveredUs, 400000)
+  assert.equal(load.sampledLoad.omittedUs, 200000)
+  assert.equal(load.sampledLoad.completeSpan, false)
+  assert.deepEqual(load.sampledLoad.peak, { row: 3, watts: 1047.68 })
+  assert.equal(load.sampledLoad.estimate.meanWatts, 635.36)
+  assert(Math.abs(load.sampledLoad.estimate.energyWh - 254.144 / 3600) < 1e-12)
+  assert.equal(load.sampledLoad.reportedCharge, null)
+  assert.equal(load.sampledLoad.wiringTemperatureVerified, false)
+  assert.equal(load.sampledLoad.usableEnergyVerified, false)
   assert.deepEqual(load.concerns, [
     { reason: 'above-continuous-rating', count: 2, firstRow: 2 },
     { reason: 'above-burst-rating', count: 1, firstRow: 3 },
