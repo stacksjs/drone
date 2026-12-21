@@ -98,10 +98,16 @@ test('position CLI needs the GPS file and limit together and preserves a timing 
       'tests/fixtures/px4-position.csv', '2500', ...options], { encoding: 'utf8', timeout: 30000 })
   }
   const file = ['--gps', 'tests/fixtures/px4-gps.csv']
-  for (const args of [file, ['--gps-limit-us', '105000'], [...file, '--gps-limit-us', '0.5']]) {
+  const publication = '--gps-publication-limit-us'
+  for (const args of [[publication, '107500'], [...file, '--gps-limit-us', '105000', publication, '-1'], file, ['--gps-limit-us', '105000'], [...file, '--gps-limit-us', '0.5']]) {
     const rejected = inspect(...args)
     expect(rejected.status).toBe(1)
     expect(rejected.stdout).toBe('')
+  }
+  for (const limit of [107500, 107499, 0]) {
+    const result = inspect(...file, '--gps-limit-us', '105000', publication, String(limit))
+    expect(result.status).toBe(limit === 107500 ? 0 : 2)
+    expect(JSON.parse(result.stdout)).toEqual(inspectPx4Position(csv, 2500, { csv: gps, limitUs: 105000, publicationLimitUs: limit }))
   }
   for (const limit of [105000, 104999]) {
     const result = inspect(...file, '--gps-limit-us', String(limit))
@@ -109,3 +115,32 @@ test('position CLI needs the GPS file and limit together and preserves a timing 
     expect(JSON.parse(result.stdout)).toEqual(timing(gps, limit))
   }
 }, 160000)
+
+test('publication age uses the same preceding GPS record even if another arrived before publication', () => {
+  const check = (publicationLimitUs: number) => inspectPx4Position(csv, 2500, { csv: gps, limitUs: 105000, publicationLimitUs })
+  expect(timing(gps).gps).not.toHaveProperty('publications')
+  expect(check(107500).gps).toMatchObject({
+    needsReview: false, publications: { limitUs: 107500, compared: 3, overLimit: 0, largest: {
+      gpsRow: 1, positionRow: 2, differenceUs: 107500, sampleToGpsStampUs: 5000,
+      gpsStampToUpdateUs: 100000, updateToPublicationUs: 2500,
+    } },
+  })
+  expect(check(107499).gps).toMatchObject({ needsReview: true, updates: { overLimit: 0 }, publications: { overLimit: 1 } })
+  for (const bad of [Infinity, -1, 2 ** 53, 1.2]) expect(() => check(bad)).toThrow()
+})
+
+test('publication peak cannot combine maxima from different updates or invent a missing observation', () => {
+  const separate = gps.replace('200001,190000', '200000,196000')
+  const options = { csv: separate, limitUs: 5000, publicationLimitUs: 6500 }
+  // The longest sample-to-update interval is on row 1. Rows 2 and 3 tie at publication.
+  const result = inspectPx4Position(csv, 2500, options)
+  expect(result.gps).toMatchObject({
+    needsReview: false, updates: { largest: { positionRow: 1, differenceUs: 5000 } },
+    publications: { overLimit: 0, largest: { positionRow: 2, gpsRow: 2, differenceUs: 6500, gpsStampToUpdateUs: 0 } },
+  })
+  const unavailable = gps.replace('100000,95000', '100001,0').replace('300000,295000', '300000,300000')
+  expect(inspectPx4Position(csv, 2500, { ...options, csv: unavailable }).gps).toMatchObject({
+    needsReview: true, updates: { noPrior: 1, noSample: 2 },
+    publications: { compared: 0, overLimit: 0, largest: null },
+  })
+})

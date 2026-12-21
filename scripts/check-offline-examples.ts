@@ -82,6 +82,21 @@ export function checkOfflineExamples(installed: string) {
     assert.equal(time.positionHealthy, false)
     assert.equal(time.physicalCommands, false)
   }
+  for (const [limit, expected] of [['107500', 0], ['107499', 2]] as const) {
+    const time = check(expected, 'telemetry:inspect-position', position, '2500', '--gps', gps,
+      '--gps-limit-us', '105000', '--gps-publication-limit-us', limit)
+    assert.equal(time.gps.updates.overLimit, 0)
+    assert.equal(time.gps.publications.compared, 3)
+    assert.equal(time.gps.publications.overLimit, expected === 0 ? 0 : 1)
+    assert.deepEqual(time.gps.publications.largest, {
+      positionRow: 2, gpsRow: 1, differenceUs: 107500, sampleToGpsStampUs: 5000,
+      gpsStampToUpdateUs: 100000, updateToPublicationUs: 2500,
+    })
+    assert.equal(time.gps.needsReview, expected === 2)
+    assert.equal(time.sourceAgeUpperBoundMs, null)
+    assert.equal(time.positionHealthy, false)
+    assert.equal(time.physicalCommands, false)
+  }
   const labels = 'examples/herd/labels.csv', predictions = 'examples/herd/predictions.csv'
   const herd = check(0, 'farming:herd-boxes', labels, predictions)
   assert.equal(herd.labelsSha256, hash(labels))

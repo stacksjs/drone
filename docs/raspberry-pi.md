@@ -961,6 +961,41 @@ Ten local updates preceded the first GPS stamp. The remaining 303 had no
 distinct sample time. None supported this comparison despite the zero
 local publication lag.
 
+### How much time elapsed by local position publication?
+
+Add an optional third limit in microseconds to the paired CSV check.
+Choose it independently before reviewing results. Without this option
+the original two reports are unchanged.
+
+```sh
+./buddy telemetry:inspect-position tests/fixtures/px4-position.csv 2500 \
+  --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000 \
+  --gps-publication-limit-us 107500
+```
+
+Read `gps.publications`. For each comparable update, subtract the selected
+GPS sample time from the local publication time. The selected GPS row
+stays fixed at the local update. A later GPS stamp cannot shorten this
+interval. The first maximum records both row numbers and its three parts.
+
+| Interval on local row 2 | Microseconds |
+| --- | ---: |
+| GPS sample to GPS stamp | 5,000 |
+| GPS stamp to local update | 100,000 |
+| Local update to publication | 2,500 |
+| Total from GPS sample to publication | 107,500 |
+
+The synthetic GPS row 2 arrived one microsecond after the update, so this
+example uses GPS row 1. Lowering only the publication limit to 107499
+returns exit 2 with one publication over the limit. Do not add peaks
+from separate reports. They may belong to different updates.
+
+The same missing observations as in `gps.updates` remain unassessed.
+The public events log gives zero comparable publications and a null
+peak. Neither the selected GPS row nor its sample time establishes what
+the estimator fused. This check ends at controller publication. It cannot
+measure time in transit to the Pi or authorize physical control.
+
 ### Which readings were missing?
 
 In the serial summary, `missingMs.startup` counts time before the first

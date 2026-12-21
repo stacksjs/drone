@@ -10,21 +10,40 @@ const required = ['timestamp', 'timestamp_sample', 'dead_reckoning', ...flags, .
 function invalid(): never { throw new TypeError('Invalid PX4 timing evidence') }
 // Compare controller timestamps only. The receiver stamp says nothing about
 // when EKF2 consumed the observation or whether it actually fused it.
-function gpsTiming(csv: string, limitUs: number, updates: number[]) {
+interface LocalUpdate { sample: number, published: number }
+interface GpsEvidence { csv: string, limitUs: number, publicationLimitUs?: number }
+
+function gpsTiming({ csv, limitUs, publicationLimitUs }: GpsEvidence, updates: LocalUpdate[]) {
+  if (publicationLimitUs !== undefined && (!Number.isSafeInteger(publicationLimitUs) || publicationLimitUs < 0)) invalid()
   if (!Number.isSafeInteger(limitUs) || limitUs < 0) invalid()
   const { rows, read } = numericRows(csv, ['timestamp', 'timestamp_sample', 'device_id', 'fix_type', 'vel_ned_valid'])
   let previous = 0, previousSample = 0, previousDevice = 0, maxGapUs = 0
   let missing = 0, equal = 0, changed = 0, noDevice = 0, invalidFix = 0, invalidVelocity = 0
   let next = 0, noPrior = 0, noSample = 0, overLimit = 0, flaggedRows = 0
+  let latePublications = 0
+  const publication: { largest: {
+    positionRow: number, gpsRow: number, differenceUs: number,
+    sampleToGpsStampUs: number, gpsStampToUpdateUs: number, updateToPublicationUs: number
+  } | null } = { largest: null }
   let peakUs = -1, positionRow = 0, gpsRowAtPeak = 0
   // Consume every GPS row, including rows outside the local update interval.
   // At a tie use the row with the same timestamp, never one from the future.
   function before(boundary: number, gpsRow: number) {
-    while (next < updates.length && updates[next]! < boundary) {
-      const update = updates[next++]!
+    while (next < updates.length && updates[next]!.sample < boundary) {
+      const { sample: update, published } = updates[next++]!
       if (!gpsRow) noPrior++
       else if (!previousSample || previousSample === previous) noSample++
       else {
+        // Keep the receiver row selected at update time, even when another
+        // stamp lands during publication. Never sum peaks from different rows.
+        if (publicationLimitUs !== undefined) {
+          const differenceUs = published - previousSample
+          if (differenceUs > publicationLimitUs) latePublications++
+          if (!publication.largest || differenceUs > publication.largest.differenceUs) {
+            publication.largest = { positionRow: next, gpsRow, differenceUs, sampleToGpsStampUs: previous - previousSample,
+              gpsStampToUpdateUs: update - previous, updateToPublicationUs: published - update }
+          }
+        }
         const differenceUs = update - previousSample
         if (differenceUs > limitUs) overLimit++
         if (differenceUs > peakUs) {
@@ -59,24 +78,28 @@ function gpsTiming(csv: string, limitUs: number, updates: number[]) {
     previousDevice = device
   }
   before(Infinity, rows.length)
+  const compared = updates.length - noPrior - noSample
   const largest = peakUs < 0 ? null : { positionRow, gpsRow: gpsRowAtPeak, differenceUs: peakUs }
   return {
     profile: 'px4-gps-timing-v1', sha256: createHash('sha256').update(csv).digest('hex'),
     rows: rows.length, flaggedRows, maxGapUs: rows.length > 1 ? maxGapUs : null,
     missingSample: missing, equalSample: equal, deviceChanges: changed, missingDevice: noDevice,
     unsupportedFix: invalidFix, invalidVelocity,
-    updates: { limitUs, noPrior, noSample, overLimit, compared: updates.length - noPrior - noSample, largest },
-    needsReview: Boolean(flaggedRows || noPrior || noSample || overLimit),
+    updates: { limitUs, noPrior, noSample, overLimit, compared, largest },
+    ...(publicationLimitUs !== undefined && { publications: {
+      limitUs: publicationLimitUs, compared, overLimit: latePublications, largest: publication.largest,
+    } }),
+    needsReview: Boolean(flaggedRows || noPrior || noSample || overLimit || latePublications),
     sameBootVerified: false, fusionVerified: false, observationAgeVerified: false,
   }
 }
 
 // Both timestamps are from the controller. No host clock offset, packet
 // association or bound on the age of a GNSS observation follows from this.
-export function inspectPx4Position(csv: string, maxLagUs: number, gps?: { csv: string, limitUs: number }) {
+export function inspectPx4Position(csv: string, maxLagUs: number, gps?: GpsEvidence) {
   if (!Number.isSafeInteger(maxLagUs) || maxLagUs < 0) invalid()
   const { rows, read } = numericRows(csv, required)
-  const updates: number[] = []
+  const updates: LocalUpdate[] = []
   let first = 0, last = 0, previousSample = 0, maxPublicationGapUs = 0, maxSampleGapUs = 0
   let minObservedUs = Infinity, maxObservedUs = 0, peakRow = 1, flaggedRows = 0
   const changes = new Map<string, number>()
@@ -92,7 +115,7 @@ export function inspectPx4Position(csv: string, maxLagUs: number, gps?: { csv: s
     }
     last = published
     previousSample = sample
-    if (gps) updates.push(sample)
+    if (gps) updates.push({ sample, published })
     const lag = published - sample
     minObservedUs = Math.min(minObservedUs, lag)
     if (lag > maxObservedUs) {
@@ -123,7 +146,7 @@ export function inspectPx4Position(csv: string, maxLagUs: number, gps?: { csv: s
     maxSampleGapUs: rows.length > 1 ? maxSampleGapUs : null,
     sampleToPublication: { limitUs: maxLagUs, minObservedUs, maxObservedUs, peakRow },
     concerns: Array.from(concerns, ([reason, detail]) => ({ reason, ...detail })),
-    ...(gps && { gps: gpsTiming(gps.csv, gps.limitUs, updates) }),
+    ...(gps && { gps: gpsTiming(gps, updates) }),
     sourceAgeUpperBoundMs: null, positionHealthy: false, physicalCommands: false,
   }
 }

@@ -64,6 +64,8 @@ intentionally return status 2. Check the reported concern before continuing.
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2499
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000
 ./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 104999
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000 --gps-publication-limit-us 107500
+./drone telemetry:inspect-position tests/fixtures/px4-position.csv 2500 --gps tests/fixtures/px4-gps.csv --gps-limit-us 105000 --gps-publication-limit-us 107499
 ./drone farming:herd-split examples/herd/split.csv
 sha256sum examples/herd/split-protocol.txt examples/herd/split.csv
 ```
@@ -111,7 +113,9 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   physical position health false.
 - With the GPS example, the largest difference is 105,000 microseconds
   between GPS row 1 and local update 2. Lowering the GPS limit by one
-  exits 2. Both checks leave physical fix age unverified. For your own
+  exits 2. At local publication the difference reaches 107,500 microseconds.
+  A publication limit of 107,499 alone triggers review even when the other
+  limits pass. Physical fix age remains unverified. For your own
   logs, see [GPS timing](raspberry-pi.md#was-there-a-distinct-gps-sample-time-at-each-local-update).
 - The cattle comparison matches two boxes and counts one suggestion
   on an image with no labels. This is a synthetic scoring exercise.
