@@ -37,7 +37,7 @@ const files = [
   'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
   ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
   'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
-  'examples/field-camera.json', 'examples/field-plot.geojson',
+  'examples/field-camera.json', 'examples/field-stills.json', 'examples/field-plot.geojson',
   'examples/field-simulation.json', 'examples/field-simulation.geojson', 'examples/field-vga.json', 'examples/field-diagonal.json',
   'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-narrow.geojson', 'examples/field-survey.json',
   'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',

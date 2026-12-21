@@ -30,8 +30,9 @@ function matchesScheduledSession(session: string, digest: string, directory: str
 export function captureSchedule(text: string, digest: string) {
   check(pestHash(text) === hash(digest))
   const input = JSON.parse(text)
-  const bound = input?.profile === 'imx500-schedule-v2'
-  const schedule = record(input, bound ? 'profile visitId calibrationSha256 flights' : 'profile calibrationSha256 flights')
+  const survey = input?.profile === 'imx500-schedule-v3'
+  const bound = survey || input?.profile === 'imx500-schedule-v2'
+  const schedule = record(input, survey ? 'profile visitId calibrationSha256 flights surveySha256' : bound ? 'profile visitId calibrationSha256 flights' : 'profile calibrationSha256 flights')
   if (bound) check(typeof schedule.visitId === 'string' && visitIdPattern.test(schedule.visitId))
   check((bound || schedule.profile === 'imx500-schedule-v1') && Array.isArray(schedule.flights) && schedule.flights.length > 0)
   const calibrationSha256 = hash(schedule.calibrationSha256)
@@ -49,7 +50,23 @@ export function captureSchedule(text: string, digest: string) {
       return { flight, slot: index + 1, directory }
     })
   })
-  return { calibrationSha256, slots, bound }
+  return { calibrationSha256, slots, bound, surveySha256: survey ? hash(schedule.surveySha256) : undefined }
+}
+
+export async function readCaptureSchedule(path: string, digest: string) {
+  const plan = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  if (plan.surveySha256) {
+    const text = await readMissionFile(join(dirname(resolve(path)), 'survey.geojson'), { maxBytes: 1024 * 1024, preserveBom: true })
+    check(pestHash(text) === plan.surveySha256)
+    const survey = JSON.parse(text)
+    check(survey.type === 'FeatureCollection' && survey.evidence === 'planned-only' && survey.physicalFlightEnabled === false
+      && survey.calibrationSha256 === plan.calibrationSha256 && Array.isArray(survey.features) && survey.features.length === plan.slots.length)
+    for (const [index, slot] of plan.slots.entries()) {
+      const row = survey.features[index].properties
+      check(row.flight === slot.flight && row.slot === slot.slot && row.directory === slot.directory)
+    }
+  }
+  return plan
 }
 
 async function exists(path: string) {
@@ -86,7 +103,7 @@ async function inspect(root: string, directory: string, calibration: string, sch
 
 export async function checkCaptures(path: string, digest: string, destination?: string) {
   const root = dirname(resolve(path))
-  const schedule = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  const schedule = await readCaptureSchedule(path, digest)
   const rows = [], requests = new Set<string>(), repeated = new Set<string>()
   let bytes = 0
   for (const slot of schedule.slots) {
@@ -111,13 +128,13 @@ export async function checkCaptures(path: string, digest: string, destination?: 
   }
   const complete = !problems.length
   const archive = complete && destination !== undefined ? await archiveCheckedFrames(root, frames, destination) : null
-  return { kind: 'imx500-capture-check-v1', scheduleSha256: digest, scheduledSessions: schedule.bound, expected: rows.length, verified: frames.length,
+  return { kind: 'imx500-capture-check-v1', scheduleSha256: digest, scheduledSessions: schedule.bound, surveySha256: schedule.surveySha256, expected: rows.length, verified: frames.length,
     complete, problems, archive, correctionReplayed: false, registrationAllowed: false, physicalFlightEnabled: false }
 }
 
 // Verify the complete visit after transfer without depending on source paths.
 export async function verifyScheduledVisit(directory: string, manifest: string, path: string, digest: string) {
-  const plan = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  const plan = await readCaptureSchedule(path, digest)
   check(plan.bound)
   const { receipt, frames } = await verifiedVisitIndex(directory, manifest)
   check(frames.length === plan.slots.length)
@@ -125,5 +142,5 @@ export async function verifyScheduledVisit(directory: string, manifest: string, 
     check(frame.directory === plan.slots[i]!.directory && frame.calibrationSha256 === plan.calibrationSha256)
     check(frame.requestId.endsWith(':1') && matchesScheduledSession(frame.requestId.slice(0, -2), digest, frame.directory))
   }
-  return { ...receipt, scheduledSessions: true, scheduleSha256: digest }
+  return { ...receipt, scheduledSessions: true, scheduleSha256: digest, surveySha256: plan.surveySha256 }
 }

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "synthetic-full-still-field",
+  "origin": {
+    "latitudeDeg": 0,
+    "longitudeDeg": 0,
+    "ellipsoidHeightM": 100
+  },
+  "altitudeAglM": 12,
+  "maxGsdM": 0.5,
+  "overlap": {
+    "front": 0.6,
+    "side": 0.6
+  },
+  "headingDeg": 0,
+  "crosshatch": false,
+  "terrain": {
+    "downAtOriginM": 0,
+    "gradient": [
+      0,
+      0
+    ]
+  },
+  "speedMps": 0.6,
+  "minTriggerIntervalMs": 200,
+  "exposureTimeUs": 1000,
+  "power": {
+    "availableWh": 74,
+    "hoverW": 240,
+    "reservePercent": 30
+  }
+}

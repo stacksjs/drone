@@ -1,3 +1,4 @@
+import { visitArchiveLimits } from './visit-limits'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, mkdir, open, statfs, unlink } from 'node:fs/promises'
@@ -28,7 +29,7 @@ export async function writePhotoArchive(directory: string, entries: readonly Com
 // A private source backup has five fixed members per camera request.
 // These files are streamed. The map and in-memory artifact limits remain
 // independent of the storage capacity of a camera visit.
-export const visitArchiveLimits = Object.freeze({ frames: 640, bytes: 26 * 2 ** 30, reserve: 32 * 2 ** 20 })
+export { visitArchiveLimits }
 export async function writeVisitArchive(directory: string, plan: string, manifest: string, files: readonly ArchivePhoto[]) {
   if (!Array.isArray(files) || !files.length || files.length % 5 || files.length > visitArchiveLimits.frames * 5)
     throw new RangeError('Incomplete visit archive')

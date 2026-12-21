@@ -1,5 +1,5 @@
 import type { SurveyTiming } from './stations'
-import { partitionSurvey, surveyFlightSeconds, SurveyDirectionError, surveyStorage } from './sorties'
+import { partitionStillVisit, partitionSurvey, surveyFlightSeconds, SurveyDirectionError, surveyStorage } from './sorties'
 import type { DistanceModel } from '../missions/plan'
 import { missionDistance } from '../missions/plan'
 import type { SensorVector } from '../sensors/types'
@@ -78,6 +78,10 @@ export function createSurveyPlan(input: unknown, model: SurveyModel = 'scaled'):
 /** A campaign must check each separate launch and recovery against the declared pack. */
 export function createSurveyCampaign(input: unknown, series?: unknown, timing?: SurveyTiming) {
   return partitionSurvey(surveyGeometry(input, 'scaled', timing ? 'recording' : 'campaign', series), series, timing)
+}
+
+export function createStillVisitCampaign(input: unknown) {
+  return partitionStillVisit(surveyGeometry(input, 'scaled', 'campaign'))
 }
 
 // Recompute the complete raw campaign at every admission and replay. A

@@ -19,6 +19,20 @@ export function fullStillFixture() {
   return { calibration, heldOut }
 }
 
+// Synthetic camera rotated to nadir with optical +X toward body -Y.
+export function nadirStillFixture() {
+  const { calibration, heldOut } = fullStillFixture()
+  const { cx, cy, fx, fy } = calibration.intrinsics
+  return {
+    calibration: { ...calibration, extrinsics: {
+      quaternionWxyz: [Math.SQRT1_2, 0, 0, -Math.SQRT1_2], translationM: [0, 0, .04],
+    } },
+    heldOut: heldOut.map(({ pixel, opticalDepthM: z, id }) => ({
+      id, pixel, opticalDepthM: z, bodyPointM: [(pixel[1]! - cy) * z / fy, (cx - pixel[0]!) * z / fx, z + .04],
+    })),
+  }
+}
+
 export async function qualifyFullStill(cli: string, project: string) {
   assert.equal(process.platform, 'linux')
   const root = mkdtempSync(join(tmpdir(), 'full-still-'))
@@ -73,6 +87,36 @@ export async function qualifyFullStill(cli: string, project: string) {
     const verifyArgs = ['mapping:verify-visit', 'scheduled', copy.archive.manifestSha256, '--schedule', 'visit/schedule.json']
     run(verifyArgs, 1)
     assert.equal(run([...verifyArgs, '--schedule-sha256', prepared.scheduleSha256]).scheduledSessions, true)
+    writeFileSync(join(root, 'nadir.json'), JSON.stringify(nadirStillFixture()))
+    const planned = run(['mapping:prepare-survey', join(project, 'examples/field-stills.json'),
+      join(project, 'examples/field-plot.geojson'), 'nadir.json', 'planned'])
+    assert.deepEqual(planned.counts, [80])
+    assert.equal(planned.physicalFlightEnabled, false)
+    const plannedSlot = ['mapping:capture-slot', 'planned/schedule.json', planned.scheduleSha256, '1', '80', '--project', project]
+    assert.equal(run(plannedSlot).slot, 80)
+    writeFileSync(join(root, 'planned/survey.geojson'), '{}')
+    run(['mapping:capture-slot', 'planned/schedule.json', planned.scheduleSha256, '1', '79', '--project', project], 1)
+    assert(!existsSync(join(root, 'planned/flight-1-slot-79.receipt.json')))
+    // Exercise a complete two-slot visit, including transfer of the
+    // original schedule and station map independently of the archive.
+    const side = .000015
+    writeFileSync(join(root, 'tiny.geojson'), JSON.stringify({ type: 'Polygon',
+      coordinates: [[[-side, -side], [side, -side], [side, side], [-side, side], [-side, -side]]] }))
+    const tiny = run(['mapping:prepare-survey', join(project, 'examples/field-stills.json'),
+      'tiny.geojson', 'nadir.json', 'tiny'])
+    assert.deepEqual(tiny.counts, [2])
+    for (const slot of ['1', '2'])
+      run(['mapping:capture-slot', 'tiny/schedule.json', tiny.scheduleSha256, '1', slot, '--project', project])
+    const complete = run(['mapping:check-captures', 'tiny/schedule.json', tiny.scheduleSha256, '--archive', 'transferred'])
+    assert.equal(complete.verified, 2)
+    const verifySurvey = ['mapping:verify-visit', 'transferred', complete.archive.manifestSha256,
+      '--schedule', 'tiny-copy.json', '--schedule-sha256', tiny.scheduleSha256]
+    writeFileSync(join(root, 'tiny-copy.json'), readFileSync(join(root, 'tiny/schedule.json')))
+    const survey = readFileSync(join(root, 'tiny/survey.geojson'))
+    rmSync(join(root, 'tiny'), { recursive: true })
+    run(verifySurvey, 1)
+    writeFileSync(join(root, 'survey.geojson'), survey)
+    assert.equal(run(verifySurvey).surveySha256, tiny.surveySha256)
     const review = run(['mapping:markers', files.corrected.image])
     assert.equal(review.sha256, files.corrected.imageSha256)
     assert.equal(review.registrationAllowed, false)
@@ -152,7 +196,7 @@ export async function qualifyFullStill(cli: string, project: string) {
     assert.match(run(['payloads:capture', '--full-still', '--output', failed], 1), /Full still requires/)
     assert.match(run([...capture.filter(arg => arg !== '--full-still'), '--output', failed], 1), /Expected measured calibration/)
     assert.equal(existsSync(failed), false)
-    return { synthetic: true, jpegBytes: jpeg.length, width: review.width, height: review.height,
+    return { synthetic: true, plannedSlots: planned.expected, transferredSlots: complete.verified, jpegBytes: jpeg.length, width: review.width, height: review.height,
       readings: review.readings, mappedImages: maps.images, visitSourceBytes: report.sourceBytes, visitDiscrepancies: report.discrepancies, binnedRejected: true, registrationAllowed: review.registrationAllowed }
   }
   finally { rmSync(root, { recursive: true, force: true }) }

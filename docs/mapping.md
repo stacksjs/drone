@@ -3050,6 +3050,69 @@ heading between exposures or include perspective, lens distortion or
 motion blur. Compare bench images with independent measurements before
 using any centre for survey work.
 
+### Generate full still slots from a field boundary
+
+Use this for a private bench rehearsal of one parcel. The planner
+turns a WGS84 polygon and a full-resolution lens profile into numbered
+camera slots. It opens no hardware. In the checkout, try the
+[example settings](../examples/field-stills.json) and
+[synthetic parcel](../examples/field-plot.geojson) with your own
+full-resolution bench calibration.
+
+```sh
+umask 077
+./buddy mapping:prepare-survey examples/field-stills.json examples/field-plot.geojson ../lens.json ../visit
+```
+
+On the installed companion use `./drone`. For a real parcel, replace
+the settings and field together. Follow the [field import rules](#plan-from-a-field-boundary).
+Use the same fixed origin for the polygon, terrain and launch site.
+Keep `boundary`, `holes`, `calibration` and `heldOut` out of the settings.
+The separate lens file supplies both calibration and held-out observations.
+It must describe the centered nadir 4056 by 3040 IMX500 camera. A
+forward-facing lens profile cannot stand in for that mounting.
+
+The planner checks the overlap, trigger interval, terrain and GSD.
+It splits only between whole lanes, including launch, return and
+reserve on every pack. It requires two planned views at every sampled
+interior and edge location. The entire visit must fit 640 slots.
+The full still path uses the [visit archive](#archive-one-full-still-visit)
+limits. The separate raw simulator and 640 by 480 series budgets still
+apply to their respective modes. Check actual free space, write speed
+and camera cycle time independently.
+
+Keep the printed `scheduleSha256` separately. Review `counts` for the
+number of photos per flight and `summary.simulatorBlockers` for the
+execution limits. The new folder contains the following files.
+
+| File | Purpose |
+| --- | --- |
+| `manifest.json` | Visit receipt with the schedule, calibration and station map digests |
+| `lens.json` | Exact calibration bytes supplied to the planner |
+| `schedule.json` | Version 3 schedule binding each request to the visit and station map |
+| `survey.geojson` | Private planned points in lane order, flight budgets, origin and input digests |
+
+In an offline GIS, each point shows the planned camera station on
+the origin tangent plane. Longitude precedes latitude. The
+`localNedM` property uses north, east and positive down in metres.
+Station numbers restart at each lane. Slot numbers restart at each
+flight. These points give no evidence of an actual exposure location.
+Keep them separate from camera and ground survey observations.
+
+Continue with [single-slot acquisition](#prepare-and-capture-one-scheduled-full-still)
+using the generated schedule. Skip manual preparation. Transfer
+`survey.geojson` next to `schedule.json` when verifying against the
+original schedule. A changed or missing station map blocks acquisition,
+receipt reconciliation and scheduled archive verification.
+
+The synthetic nadir fixture in `tests/unit/mapping-survey-capture.test.ts`
+produces five lanes of 16 photos with the example settings. At 74 Wh
+one batch covers the 80 planned stations. At 35 Wh the same points
+are divided into 32, 16 and 32 photos. The nominal 5,484 ms interval
+assumes ideal spacing. The command does not schedule timed exposures,
+approve a flight or verify camera throughput. Actual results depend on
+the measured lens and field.
+
 ### Prepare and capture one scheduled full still
 
 Use a fresh visit for each bench session. A new schedule has its own

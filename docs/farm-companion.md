@@ -540,7 +540,12 @@ For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
 run `./drone mapping:markers corrected.png`. Review the reported IDs
 and centres against independent observations. Keep the registration
 worksheet separate. A clean exit cannot verify all targets were found.
-For a new visit, [prepare a fresh schedule](mapping.md#prepare-and-capture-one-scheduled-full-still)
+With a field polygon, [generate the full still schedule](mapping.md#generate-full-still-slots-from-a-field-boundary)
+using `./drone mapping:prepare-survey examples/field-stills.json examples/field-plot.geojson ../lens.json ../visit`.
+Replace both example files for a private field. Keep the planned station
+map with the schedule through archive verification.
+
+For manual counts, [prepare a fresh schedule](mapping.md#prepare-and-capture-one-scheduled-full-still)
 with `./drone mapping:prepare-captures`. Collect one scheduled bench
 still with `./drone mapping:capture-slot`. The camera session carries
 the visit and slot identity. Keep the original digest to verify the

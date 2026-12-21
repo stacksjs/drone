@@ -10,7 +10,7 @@ import { createPayloadCaptureSession } from '../payloads/capture'
 import { openPiAiCameraPayload } from '../payloads/pi-camera'
 import { createPayloadPoseTimeline } from '../payloads/pose'
 import { prepareStillCorrection } from '../payloads/rectify'
-import { captureSchedule, slotPrefix } from './check-captures'
+import { captureSchedule, readCaptureSchedule, slotPrefix } from './check-captures'
 
 function positive(value: string) {
   if (typeof value !== 'string' || !/^[1-9][0-9]{0,2}$/.test(value) || Number(value) > 640)
@@ -21,23 +21,32 @@ function positive(value: string) {
 const readLens = (path: string) => readMissionFile(path, { preserveBom: true, maxBytes: 512 * 1024 })
 
 export async function prepareCaptures(lens: string, first: string, counts: string, destination: string) {
-  const start = positive(first)
   if (typeof counts !== 'string' || counts.length > 2559) throw new TypeError('Invalid capture counts')
+  return publishCaptureSchedule(await readLens(lens), positive(first), counts.split(',').map(positive), destination)
+}
+
+export function slotDirectory(flight: number, slot: number) {
+  return 'flight-' + flight + '-slot-' + slot
+}
+
+export async function publishCaptureSchedule(text: string, start: number, counts: number[], destination: string, survey?: string) {
   let total = 0
-  const flights = counts.split(',').map((count, index) => {
+  const flights = counts.map((count, index) => {
     const flight = start + index
-    total += positive(count)
-    if (flight > 640 || total > 640) throw new RangeError('Capture schedule exceeds limits')
-    return { flight, directories: Array.from({ length: Number(count) }, (_, i) => 'flight-' + flight + '-slot-' + (i + 1)) }
+    total += count
+    if (!Number.isSafeInteger(count) || count < 1 || flight > 640 || total > 640) throw new RangeError('Capture schedule exceeds limits')
+    return { flight, directories: Array.from({ length: count }, (_, i) => slotDirectory(flight, i + 1)) }
   })
-  const text = await readLens(lens)
   prepareStillCorrection(text, true)
   const calibrationSha256 = pestHash(text), visitId = randomUUID()
-  const schedule = JSON.stringify({ profile: 'imx500-schedule-v2', visitId, calibrationSha256, flights }) + '\n'
+  const link = survey === undefined ? {} : { surveySha256: pestHash(survey) }
+  const profile = survey === undefined ? 'imx500-schedule-v2' : 'imx500-schedule-v3'
+  const schedule = JSON.stringify({ profile, visitId, calibrationSha256, flights, ...link }) + '\n'
   const scheduleSha256 = pestHash(schedule)
   captureSchedule(schedule, scheduleSha256)
-  const receipt = { kind: 'imx500-preparation-v1', visitId, scheduleSha256, calibrationSha256, expected: total, physicalFlightEnabled: false }
+  const receipt = { kind: 'imx500-preparation-v1', visitId, scheduleSha256, calibrationSha256, expected: total, physicalFlightEnabled: false, ...link }
   const files = await writeCompletedArtifact(destination, [
+    ...(survey === undefined ? [] : [{ path: 'survey.geojson', contents: survey }]),
     { path: 'schedule.json', contents: schedule }, { path: 'lens.json', contents: text },
   ], JSON.stringify(receipt) + '\n')
   return { ...receipt, ...files }
@@ -46,7 +55,7 @@ export async function prepareCaptures(lens: string, first: string, counts: strin
 export async function captureSlot(path: string, digest: string, flight: string, slot: string, project?: string,
   connect = openPiAiCameraPayload) {
   const root = dirname(resolve(path))
-  const plan = captureSchedule(await readMissionFile(path, { maxBytes: 1024 * 1024, preserveBom: true }), digest)
+  const plan = await readCaptureSchedule(path, digest)
   const number = positive(flight), index = positive(slot)
   const entry = plan.slots.find(row => row.flight === number && row.slot === index)
   if (!plan.bound || !entry) throw new TypeError('Expected a scheduled slot in a prepared visit')

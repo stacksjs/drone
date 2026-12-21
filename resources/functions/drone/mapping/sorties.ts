@@ -1,3 +1,5 @@
+import { visitArchiveLimits } from '../../artifacts/visit-limits'
+import { fullStill } from '../payloads/types'
 import { surveyEdges } from './edge-samples'
 import type { SurveyTiming } from './stations'
 import { idealStation, recordedStations, stationSpacing } from './stations'
@@ -56,15 +58,31 @@ export function surveyFlightSeconds(travelSeconds: number, lanes: number, minTri
 
 /** Ordered whole lanes only. Each edge in the partition includes its own vertical launch and landing. */
 export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: SurveyTiming) {
+  return partition(plan, false, series, timing)
+}
+
+// Full still acquisition persists each independent request to disk.
+// It cannot be used to enlarge raw simulation or preview series budgets.
+export function partitionStillVisit(plan: SurveyPlan) {
+  const { calibration, simulatorSplit, simulationMath, deadlineModel } = plan.config
+  if (calibration.evidence !== 'declared-bench' || calibration.modeId !== fullStill.modeId
+    || calibration.output.width !== fullStill.width || calibration.output.height !== fullStill.height
+    || simulatorSplit || simulationMath || deadlineModel) throw new TypeError('Expected a full still bench survey')
+  return partition(plan, true)
+}
+
+function partition(plan: SurveyPlan, stills: boolean, series?: unknown, timing?: SurveyTiming) {
   const { lanes, config } = plan
   const { terrain, speedMps, power, altitudeAglM, calibration } = config
   const usableWh = power.availableWh * (1 - power.reservePercent / 100)
   const overhead: SensorVector = [0, 0, terrain.downAtOriginM - altitudeAglM]
   const storage = surveyStorage(plan, series)
-  const photoLimit = storage?.photoLimit ?? flightCaptureLimit(calibration.output)
+  const photoLimit = stills ? visitArchiveLimits.frames : storage?.photoLimit ?? flightCaptureLimit(calibration.output)
   const spacingM = stationSpacing(plan)
   const counts = lanes.map(lane => 1 + Math.floor(lane.lengthM / spacingM))
   const estimatedPhotos = counts.reduce((a, b) => a + b, 0)
+  if (stills && estimatedPhotos > visitArchiveLimits.frames)
+    throw new SurveyDirectionError('Full still survey exceeds one visit of ' + visitArchiveLimits.frames + ' photos')
   if (estimatedPhotos > 2048) throw new SurveyDirectionError('Campaign exceeds 2048 planned images')
   if (config.simulatorSplit && estimatedPhotos > combinedCaptureLimit(calibration.output))
     throw new SurveyDirectionError('Campaign exceeds combined image budget')
@@ -140,7 +158,7 @@ export function partitionSurvey(plan: SurveyPlan, series?: unknown, timing?: Sur
     flights: flights.map(flight => {
       const start = lanes.findIndex(l => l.id === flight.firstLane)
       const end = lanes.findIndex(l => l.id === flight.lastLane)
-      const ownedSimulator = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) }, !!storage)
+      const ownedSimulator = surveyMissionBudget({ ...plan, routeModel: 'campaign', lanes: lanes.slice(start, end + 1) }, stills || !!storage)
       return { ...flight, ownedSimulator }
     }),
     ...(timing && recorded && { replay: {
