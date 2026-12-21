@@ -2098,11 +2098,33 @@ No category authorizes harvest.
 
 Use distinct visit IDs and the same source, field revision, zone names and
 bounds, coordinate system, grower, crop, moisture standard and trial rules.
-The later approval cannot predate the earlier approval. All new primary samples
-and reviews must follow the earlier cutoff. Comparison uses reviewed decisions
+The later approval cannot predate the earlier approval. All new primary and
+independent measurements and grower reviews must follow the earlier cutoff.
+Comparison uses reviewed decisions
 only. Inspect harvest records separately, especially if a zone was cut or
 replanted between visits. Different sample sites can yield different results.
 The comparison cannot establish a drying rate or forecast a harvest date.
+
+#### Check same-day samples against both visits
+
+An observation can be young enough for a single assessment and still belong
+to the earlier visit. For example, with a six-hour limit, a 09:40 reading
+is less than six hours old at 14:00. If the earlier visit closed at 11:00,
+neither that reading nor one collected at 11:00 can independently check
+the return. A reading at 11:00:01 passes this timing check only.
+
+Keep the earlier visit selected or provide `--previous` and `--since`.
+With a single visit the app has no previous cutoff to check. One independent
+sample at or before the earlier cutoff stops the whole comparison. The page
+removes the later map and retains the earlier selection. The command exits 1
+before writing a field directory or survey. Preserve the original files.
+Check visit assignments against the field notes and obtain a new independent
+walk if necessary. Never change timestamps to make a comparison pass.
+
+The private `repeat` record binds each visit's independent and disposition
+files by SHA-256, with null for missing files. The blind worksheet is unchanged.
+The dates and digests cannot establish that samples were actually collected
+at the declared time or that two teams worked independently.
 
 ### Agree on a harvest trial before collecting evidence
 

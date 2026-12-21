@@ -1,3 +1,4 @@
+import { harvestRevisit } from '../../scripts/harvest-revisit-fixture'
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../../resources/functions/drone/agriculture/harvest-client'
@@ -128,4 +129,24 @@ test('harvest rechecks cycle by decision and distinguish unresolved references f
   expect(map.unknowns).toEqual(start.unknowns)
   expect(visit.validation!.comparison.errorBounds.falseAlarms).toMatchObject({ min: map.ready.min, max: map.ready.max })
   expect(visit.validation!.comparison.errorBounds.misses).toMatchObject({ min: map.hold.min, max: map.hold.max })
+})
+
+test('same-day returns require new independent checks even if earlier readings still meet the age limit', async () => {
+  const previous = await readHarvestVisit([plan, samples, review, file('independent')], at)
+  const revisit = (utc: string) => readHarvestVisit(Object.entries(harvestRevisit(utc))
+    .map(([name, text]) => new File([text], name + '.csv')), '2026-09-02T14:00:00Z')
+  for (const time of ['2026-09-02T09:40:00Z', '2026-09-02T10:59:59Z', at]) {
+    const current = await revisit(time)
+    expect(current.validation?.zones[1]?.check).toBe('present')
+    expect(() => compareHarvestVisits(previous, current)).toThrow('Independent samples')
+  }
+  const current = await revisit('2026-09-02T11:00:01Z')
+  const repeat = compareHarvestVisits(previous, current)
+  expect(repeat.zones[1]?.change).toBe('hold-to-ready')
+  expect(repeat.currentIndependentSha256).toBe(current.validation!.independentSha256)
+  expect(repeat.previousIndependentSha256).toBe(previous.validation!.independentSha256)
+  const swapped = await revisit(at)
+  expect(swapped.surveySha256).toBe(current.surveySha256)
+  expect(() => harvestMap(swapped, '', false, repeat)).toThrow()
+  expect(() => harvestRows(swapped, repeat)).toThrow()
 })

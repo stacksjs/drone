@@ -13,6 +13,13 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
 }) {
   const { report, plan, samples, review, independent, outcomes, survey } = assessment
   const { source, surveySha256, crs, validation } = report
+  if (history) {
+    const { previous, repeat } = history
+    const digest = (text?: string) => text === undefined ? null : hash(text)
+    if (repeat.currentSurveySha256 !== surveySha256 || repeat.currentIndependentSha256 !== digest(independent)
+      || repeat.currentDispositionSha256 !== digest(outcomes) || repeat.previousIndependentSha256 !== digest(previous.independent)
+      || repeat.previousDispositionSha256 !== digest(previous.outcomes)) throw new TypeError('Mismatched harvest comparison files')
+  }
   const layers = [], blind = [], sites = []
   let vertices = 0
   for (const [i, zone] of report.zones.entries()) {

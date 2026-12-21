@@ -1,3 +1,4 @@
+import { harvestRevisit } from './harvest-revisit-fixture'
 import { groundWalk, serializeGround } from '../resources/functions/drone/agriculture/ground-client'
 import { readMissionFile } from '../resources/functions/drone/missions/files'
 import { verifyVisitFolder } from '../resources/functions/drone/agriculture/visit-kit'
@@ -954,12 +955,7 @@ try {
   console.log('PASS band synchronization abort and missing parcel support on the rendered page')
 
   assert(await navigate(cdp, participantUrl('harvest')), 'Harvest review must load')
-  const selectVisit = async (directory: string, wrong = false, reviewedOnly = false) => {
-    const names = directory === 'repeat/' || reviewedOnly ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
-    const files = await Promise.all(names.map(async name => {
-      const folder = wrong && name === 'samples' ? 'trial/' : directory
-      return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(reviewKit, 'harvest', name + '.csv')).text()]
-    }))
+  const selectHarvestFiles = async (files: string[][]) => {
     await cdp.evaluate(`(() => {
       const input = document.querySelector('#harvest-files')
       if (input.disabled) throw new Error('File selection disabled')
@@ -968,6 +964,14 @@ try {
       input.files = transfer.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
     })()`)
+  }
+  const selectVisit = async (directory: string, wrong = false, reviewedOnly = false) => {
+    const names = directory === 'repeat/' || reviewedOnly ? ['plan', 'samples', 'review'] : ['plan', 'samples', 'review', 'independent', 'outcomes']
+    const files = await Promise.all(names.map(async name => {
+      const folder = wrong && name === 'samples' ? 'trial/' : directory
+      return [name + '.csv', await Bun.file(folder ? 'examples/harvest/' + folder + name + '.csv' : join(reviewKit, 'harvest', name + '.csv')).text()]
+    }))
+    await selectHarvestFiles(files)
   }
   await waitForText('main', 'Review harvest readiness')
   await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
@@ -1046,6 +1050,17 @@ try {
   await waitForText('[data-harvest-source]', 'visit-01')
   await click(cdp, { selector: 'button', text: 'Keep this visit for comparison' })
   await waitForText('[data-harvest-previous]', 'visit-01')
+  await setField('#harvest-time', '2026-09-02T14:00:00Z')
+  const sameDay = (time: string) => selectHarvestFiles(Object.entries(harvestRevisit(time)).map(([name, text]) => [name + '.csv', text]))
+  await sameDay('2026-09-02T11:00:00Z')
+  await waitForText('[data-harvest-error]', 'Independent samples for the return visit must be collected after 2026-09-02T11:00:00Z')
+  assert.equal(await visibleText('[data-harvest-map]'), null)
+  assert.equal(await visibleText('[data-harvest-repeat]'), null)
+  await sameDay('2026-09-02T11:00:01Z')
+  await waitForText('[data-harvest-repeat]', 'plot-02 · hold to ready')
+  await waitForText('[data-harvest-checks]', 'False ready 0 of 1')
+  assert.equal(await visibleText('[data-harvest-error]'), null)
+  await checkPage()
   await setField('#harvest-time', '2026-09-03T11:00:00Z')
   await selectVisit('repeat/')
   await waitForText('[data-harvest-repeat]', 'plot-01 · ready to unknown · Recheck')

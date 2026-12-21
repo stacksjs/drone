@@ -1,7 +1,8 @@
+import { harvestRevisit } from '../../scripts/harvest-revisit-fixture'
 import { expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareHarvestVisits, harvestAssessment, harvestMoisture, reviewHarvest } from '../../resources/functions/drone/agriculture/harvest'
@@ -339,3 +340,30 @@ test('measure unequal harvest plots without letting checked hectares fill unknow
   const incomplete = await harvestAssessment(expanded, primary, asOf, signed, checks.replace(/^i2,.*\n/m, ''))
   expect(incomplete.report.validation!.areaHa).toEqual({ comparable: 0.25, falseReady: 0, missedReady: 0.25, unresolved: 2.75 })
 })
+
+test('Buddy rejects an earlier independent check before publishing either output and accepts the next second', () => {
+  const root = mkdtempSync(join(tmpdir(), 'harvest-window-'))
+  try {
+    const field = join(root, 'field'), survey = join(root, 'survey.csv')
+    function run(time: string) {
+      const file = (name: string) => join(root, name + '.csv')
+      for (const [name, text] of Object.entries(harvestRevisit(time))) writeFileSync(file(name), text)
+      return spawnSync('./buddy', ['farming:harvest', file('plan'), file('samples'), '2026-09-02T14:00:00Z',
+        '--review', file('review'), '--independent', file('independent'), '--previous', 'examples/harvest',
+        '--since', asOf, '--field', field, '--survey', survey], { encoding: 'utf8' })
+    }
+    const rejected = run(asOf)
+    expect(rejected.status).toBe(1)
+    expect(rejected.stderr).toContain('Independent samples')
+    expect(existsSync(field)).toBe(false)
+    expect(existsSync(survey)).toBe(false)
+    const accepted = run('2026-09-02T11:00:01Z')
+    expect(accepted.status).toBe(2)
+    const { repeat, validation } = JSON.parse(accepted.stdout)
+    expect(repeat.currentIndependentSha256).toBe(hash(readFileSync(join(field, 'independent.csv'), 'utf8')))
+    expect(repeat.previousDispositionSha256).toBe(hash(outcomes))
+    expect(validation.falseReady).toEqual({ count: 0, total: 1, fraction: 0 })
+    expect(readFileSync(join(field, 'blind/checks.csv'), 'utf8')).not.toContain(repeat.currentIndependentSha256)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)

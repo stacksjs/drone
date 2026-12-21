@@ -2,7 +2,7 @@ import { open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
-import { compareHarvestVisits, harvestAssessment, harvestByteLimit } from '../../resources/functions/drone/agriculture/harvest'
+import { compareHarvestVisits, harvestAssessment, harvestByteLimit, HarvestWindowError } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -50,9 +50,9 @@ export default defineCommand({
       const incomplete = validation && (validation.comparison.unchecked || (options.outcomes !== undefined && validation.dispositionCoverage.fraction !== 1))
       process.exitCode = report.status === 'reviewed' && !incomplete && !history?.repeat.requiresHarvestCheck && (!report.criteria || validation?.trial?.status === 'met') ? 0 : 2
     }
-    catch {
+    catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync('Harvest review unavailable. Check field plan, digests, sample sites, dates, decisions and output.') }
+      try { await printErrorAsync(error instanceof HarvestWindowError ? error.message : 'Harvest review unavailable. Check field plan, digests, sample sites, dates, decisions and output.') }
       catch { /* Preserve the failure status when the diagnostic stream closes. */ }
     }
   },

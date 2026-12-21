@@ -30,7 +30,9 @@ export type HarvestVisit = Awaited<ReturnType<typeof readHarvestVisit>>
 
 type Repeat = ReturnType<typeof compareHarvestVisits>
 function harvestRecords(report: HarvestVisit, repeat?: Repeat | null) {
-  if (repeat && repeat.currentSurveySha256 !== report.surveySha256) throw new TypeError('Mismatched harvest comparison')
+  if (repeat && (repeat.currentSurveySha256 !== report.surveySha256
+    || repeat.currentIndependentSha256 !== (report.validation?.independentSha256 ?? null)
+    || repeat.currentDispositionSha256 !== (report.validation?.dispositionSha256 ?? null))) throw new TypeError('Mismatched harvest comparison')
   return new Map(repeat?.zones.filter(zone => zone.reviewStatus === 'verify-harvest')
     .map(zone => [zone.zone, zone.priorOutcome!.recordedUtc]))
 }

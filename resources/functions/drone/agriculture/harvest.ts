@@ -320,8 +320,16 @@ export async function harvestAssessment(plan: string, samples: string, asOf: str
   return { report: { ...report, validation }, survey, plan, samples, review, independent, outcomes }
 }
 
+type AssessedVisit = Omit<Review, 'survey'> & { validation?: Awaited<ReturnType<typeof validateHarvest>> }
+
+export class HarvestWindowError extends TypeError {
+  constructor(cutoff: string) {
+    super('Independent samples for the return visit must be collected after ' + cutoff + '. Check the original sampling records.')
+  }
+}
+
 // Compare decisions from two recomputed visits. No same-plant or continuous crop assumption.
-export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validation?: Awaited<ReturnType<typeof validateHarvest>> }, after: Omit<Review, 'survey'>) {
+export function compareHarvestVisits(before: AssessedVisit, after: AssessedVisit) {
   const { approvedUtc: firstApproval, ...first } = before.standard
   const { approvedUtc: nextApproval, ...next } = after.standard
   if (before.visit === after.visit || before.asOfUtc >= after.asOfUtc || firstApproval > nextApproval
@@ -329,6 +337,11 @@ export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validati
     || before.crs !== after.crs || before.zones.length !== after.zones.length
     || JSON.stringify(first) !== JSON.stringify(next) || JSON.stringify(before.criteria) !== JSON.stringify(after.criteria)
     || !before.reviewSha256 || !after.reviewSha256) invalid()
+
+  // The normal age windows can overlap. A separate sample may still be
+  // young enough to score in isolation and belong to the earlier visit.
+  if (after.validation?.zones.some(zone => zone.samples.some(sample => sample.collectedUtc <= before.asOfUtc)))
+    throw new HarvestWindowError(before.asOfUtc)
 
   const previous = new Map(before.zones.map(zone => [zone.zone, zone]))
   const records = new Map(before.validation?.zones.map(zone => [zone.zone, zone.outcome]))
@@ -362,6 +375,10 @@ export function compareHarvestVisits(before: Omit<Review, 'survey'> & { validati
   })
   return {
     previousVisit: before.visit, previousAsOfUtc: before.asOfUtc, previousSurveySha256: before.surveySha256,
+    previousIndependentSha256: before.validation?.independentSha256 ?? null,
+    previousDispositionSha256: before.validation?.dispositionSha256 ?? null,
+    currentIndependentSha256: after.validation?.independentSha256 ?? null,
+    currentDispositionSha256: after.validation?.dispositionSha256 ?? null,
     currentVisit: after.visit, currentAsOfUtc: after.asOfUtc, currentSurveySha256: after.surveySha256,
     reviewAreaHa: { ready: hectares(ready), hold: hectares(hold), unknown: hectares(unknown), verifyHarvest: hectares(verifyHarvest) },
     zones, requiresHarvestCheck: verifyHarvest > 0n, harvestAuthorized: false,

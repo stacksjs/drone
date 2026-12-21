@@ -1,13 +1,13 @@
 <script client>
 import type { HarvestVisit } from '../functions/drone/agriculture/harvest-client'
 import { harvestArea, harvestMap, harvestRows, readHarvestVisit } from '../functions/drone/agriculture/harvest-client'
-import { compareHarvestVisits } from '../functions/drone/agriculture/harvest'
+import { compareHarvestVisits, HarvestWindowError } from '../functions/drone/agriculture/harvest'
 
 const cutoff = state('')
 const visit = state<HarvestVisit | null>(null)
 const previous = state<HarvestVisit | null>(null)
 const repeat = state<ReturnType<typeof compareHarvestVisits> | null>(null)
-const error = state(false)
+const error = state('')
 const busy = state(false)
 const rows = derived(() => harvestRows(visit(), repeat()))
 const selected = state('')
@@ -28,7 +28,7 @@ function forgetVisit() {
   repeat.set(null)
   selected.set('')
   zoom.set(false)
-  error.set(false)
+  error.set('')
   busy.set(false)
 }
 function reset() { forgetVisit(); cutoff.set(''); previous.set(null) }
@@ -58,7 +58,10 @@ async function openFiles(event: Event) {
       visit.set(report)
     }
   }
-  catch { if (token === generation) error.set(true) }
+  catch (cause) {
+    if (token === generation) error.set(cause instanceof HarvestWindowError ? cause.message
+      : 'Check the UTC cutoff, file names, sizes and evidence for this visit. Use HTTPS or localhost.')
+  }
   finally { if (token === generation) busy.set(false) }
 }
 </script>
@@ -81,10 +84,10 @@ async function openFiles(event: Event) {
       </div>
     </div>
     <button type="button" @click="reset()" class="py-3 text-sm underline underline-offset-4">Clear harvest review</button>
-    <p :if="previous()" data-harvest-previous class="mt-2 break-words text-sm">Comparing with {{ previous()?.field }} / {{ previous()?.visit }} at {{ previous()?.asOfUtc }}. Enter the later cutoff and select the later files including review.csv. Clear harvest review removes both visits.</p>
+    <p :if="previous()" data-harvest-previous class="mt-2 break-words text-sm">Comparing with {{ previous()?.field }} / {{ previous()?.visit }} at {{ previous()?.asOfUtc }}. Enter the later cutoff and select the later files including review.csv. All new readings, including independent checks, must follow the earlier cutoff. Clear harvest review removes both visits.</p>
     <p :if="previous() && error()" class="mt-2 text-sm">Check that the visit is later and uses the same field, zones, grower and moisture rules.</p>
     <p :if="busy()" role="status">Checking field evidence...</p>
-    <p :if="error()" data-harvest-error role="alert" class="text-red-200">Review unavailable. Check the UTC cutoff, file names, sizes and evidence for this visit. Use HTTPS or localhost.</p>
+    <p :if="error()" data-harvest-error role="alert" class="text-red-200">Review unavailable. {{ error() }}</p>
     <div :if="visit()" class="mt-4 break-words">
       <p data-harvest-source class="font-mono text-emerald-200 text-sm">{{ visit()?.source }} / {{ visit()?.field }} / {{ visit()?.revision }} / {{ visit()?.visit }}</p>
       <button :if="visit()?.reviewSha256" type="button" @click="keepVisit()" class="py-3 text-sm underline underline-offset-4">Keep this visit for comparison</button>
