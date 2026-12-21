@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
-import { surveyCaptureLimit } from '../resources/functions/drone/mapping/capture-limits'
+import { flightCaptureLimit, supportsSurveyRaster, surveyCaptureLimit } from '../resources/functions/drone/mapping/capture-limits'
 import { routeModels } from '../resources/functions/drone/mapping/planner'
 import { distanceModels } from '../resources/functions/drone/missions/plan'
 import { publicSafetyEvidenceLimits, replayPublicSafetyRecording } from '../resources/functions/drone/public-safety/evidence'
+import { examplePublicSafetyConfig } from '../resources/functions/drone/public-safety/fixtures'
+import { planPublicSafetyMission } from '../resources/functions/drone/public-safety/planner'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
 // Explicit qualification for the documented pinned profile, not a flight or power-loss test.
@@ -30,18 +32,37 @@ const qualifiedSources = {
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
   'resources/functions/drone/public-safety/planner.ts': '1abefe65c82dc875539fea39d0365d8cc1a33c38e96a8ee20cfd70621337d04f',
   'resources/functions/drone/public-safety/runtime.ts': 'e843ad8f5706d8aa2da6da45d6866ec7b9e1d30da4ee9175712c6cc6353b0c7c',
-  'resources/functions/drone/missions/plan.ts': '515187b2a58b5e7f398543b964da704bae425477cda98bbe9b468259b43fa0be',
-  'resources/functions/drone/mapping/planner.ts': '3b3a6c214c3f2db60bb9a5b2cfe755f7d3eeba21b9127f1d332c4b65cc470b3d',
-  'resources/functions/drone/mapping/runtime.ts': '05f2f081dd880eab89b1a128eece32fe527cb34703fb9a8d234608baf0087f22',
-  'resources/functions/drone/mapping/capture-limits.ts': 'e8c7e7b380136fbd3da5228d87ce4f6240dc0340129cce32d3cff485943ee26a',
-  'resources/functions/drone/mapping/camera.ts': '0e03bc0fdbc4c540e7c915d0d2fb830f3bc1a201bb758aaa19dbc8f5807725e6',
-  'resources/functions/drone/mapping/exposure.ts': '5052213f8464f45ef2690af7b34d7dc7dd2f1223a08d3c6dfb1b79b4b0723c5b',
-  'resources/functions/drone/mapping/mission-budget.ts': '94d8a4b38f19a9b654a707ed60d3269cc94044372335f5d9a031e0f8595039ac',
+  'resources/functions/drone/estimation/simulation-math.ts': '1105a804af58e80cbe9c6be48cc2ae6d39fadf6ce90738ee083f54afb057990a',
+  'resources/functions/drone/missions/plan.ts': '3757055b439ed503094fe3c39598680f0f1354324ae9e13584f528fb8d0ab8b2',
+  'resources/functions/drone/mapping/planner.ts': '51f363c6dc708dfe17bb5293042631e9953e5e80f35a95930590dfba00c2e830',
+  'resources/functions/drone/mapping/runtime.ts': 'e2b4ba7104ae157bcd7a2524290705194333c060a69272d6f46997d8699766f8',
+  'resources/functions/drone/mapping/capture-limits.ts': '4c2145b1a00f4e570ab911b35cabf493d18c1ebbe6d280c0d9769a42c221a860',
+  'resources/functions/drone/mapping/camera.ts': '9ae03a31fdddb8e5ed95669bb7b9cf387edb94a08acfabc5fc6b3cb1b4ae2a91',
+  'resources/functions/drone/mapping/exposure.ts': '2cf0371e4c40f7cfa31f85af55e9eadf97a6601e6f46a2e76f49126f520eb60e',
+  'resources/functions/drone/mapping/mission-budget.ts': 'c1a3056662d0d23f4e80e781a6fb0a518c1e0703f8bb438a1d65e6534072425a',
 } as const
 for (const [path, expected] of Object.entries(qualifiedSources)) assert.equal(hash(path), expected, `Requalify changed source: ${path}`)
 const text = 'a'.repeat(256)
 assert.equal(surveyCaptureLimit, 256, 'Requalify capture count, ID width and managed derivative budget')
 const count = surveyCaptureLimit
+// Preserve the calibrated rays while varying the output raster. Only the
+// owned midpoint camera may opt into the larger mapping profile.
+function incidentRaster(width: number, height: number) {
+  const config = examplePublicSafetyConfig()
+  const { output } = config.survey.calibration
+  for (const { pixel } of config.survey.heldOut) {
+    pixel[0] *= width / output.width
+    pixel[1] *= height / output.height
+  }
+  Object.assign(output, { width, height })
+  return config
+}
+const largest = incidentRaster(256, 256)
+const farm = incidentRaster(640, 480)
+assert.equal(flightCaptureLimit(largest.survey.calibration.output), count)
+assert(supportsSurveyRaster(farm.survey.calibration.output))
+assert(!supportsSurveyRaster(farm.survey.calibration.output, false))
+assert.equal(flightCaptureLimit(farm.survey.calibration.output), 54)
 const fileCount = 3 * count + 2
 const maximum = Number.MAX_SAFE_INTEGER
 const upperManifest = {
@@ -70,6 +91,13 @@ const upperManifest = {
 let readmeBytes = 0
 const models = ['scaled', 'legacy-scaled', 'direct'] as const
 for (const model of models) {
+  planPublicSafetyMission(largest, model)
+  for (const config of [incidentRaster(257, 256), farm])
+    assert.throws(() => planPublicSafetyMission(config, model), /synthetic raster budget/)
+  for (const option of [{ simulatorSplit: true }, { deadlineModel: 'ground-settle' }, { simulationMath: 'scaled-tilt-v1' }]) {
+    const config = { ...largest, survey: { ...largest.survey, ...option } }
+    assert.throws(() => planPublicSafetyMission(config, model), /requires .*campaign/)
+  }
   const run = simulatePublicSafety({ seconds: 10 }, model)
   const data = await renderPublicSafetyDataset(run)
   assert.equal(run.plan.survey.routeModel, model === 'scaled' ? 'vertical' : undefined)

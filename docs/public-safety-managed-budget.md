@@ -124,3 +124,35 @@ both distance models matched the preceding revision f2e09d1 by SHA-256
 for all 206 files and four manifests. Independent of those samples, the
 source and compression bounds still give 618,273 bytes for the manifest
 and 26,995,930 bytes total.
+
+## Larger farm rasters and campaign scheduling
+
+The [640 by 480 mapping mode](https://github.com/stacksjs/drone/commit/0e3ba251)
+changes which survey images can be collected. The managed incident planner
+still requires both dimensions to be at least 16 and at most 65,536 pixels
+in total. It installs a custom camera, so the mapping runtime also excludes
+the larger midpoint mode. The cached body rays in the midpoint renderer
+do not enter the incident renderer. The latter still writes opaque RGBA,
+one thermal value and one support byte per pixel.
+
+The flight limit is now the minimum of 256, 512 and the number of raw RGBA
+frames fitting in 64 MiB. At 65,536 pixels, each frame consumes 262,144
+bytes and exactly 256 fit. Smaller frames cannot raise the 256 ceiling.
+The larger farm mode fits 54 raw frames. Neither case changes the maximum
+file count or the canonical source bound above.
+
+The managed planner calls the single-survey recording path. The executable
+check rejects campaign-only splitting, landing dwell and simulation
+arithmetic options for each of the three replay models. It accepts a
+256 by 256 calibration and rejects 257 by 256 and 640 by 480 at the
+incident raster check. The scaled distance computation now uses a shared
+helper. The direct computation still sums squares and takes a square root.
+The pose calculation retains its original norm when no campaign arithmetic
+is selected. The exposure helper narrows its input type to the configuration.
+
+On macOS ARM64 with Bun 1.4.4, nominal 10 and 100 second runs in the scaled,
+legacy-scaled and direct models reproduced all 309 file digests and six
+manifest digests from [49ae5ecb](https://github.com/stacksjs/drone/commit/49ae5ecb).
+The size derivation remains independent of those samples. The executable
+check returned 618,273 bytes for the manifest bound and 26,995,930 bytes
+for the managed dataset including its manifest.
