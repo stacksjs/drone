@@ -493,6 +493,11 @@ ground and time measurements. For a completed corrected series,
 [prepare the registration worksheet](mapping.md#prepare-a-pi-camera-series-for-registration)
 before producing a map.
 
+For an optional [Field 6 bench review](mapping.md#review-field-6-markers),
+run `./drone mapping:markers corrected.png`. Review the reported IDs
+and centres against independent observations. Keep the registration
+worksheet separate. A clean exit cannot verify all targets were found.
+
 ## Budget a survey offline
 
 To try a camera mounted forward of the aircraft reference, run the small

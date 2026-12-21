@@ -2626,6 +2626,83 @@ cannot uniquely label 588 or 608 positions. Even 20 pixels span about
 until a larger dictionary with better code separation and measured
 full-resolution optics pass independent farm trials.
 
+### Review Field 6 markers
+
+Field 6 v1 is a separate family for bench trials. Generate one sheet or
+verify all 38 with the compiled command. Use new output paths.
+
+```sh
+bun scripts/field-marker-sheet.ts 592 sheet.png
+./buddy mapping:markers sheet.png
+bun run runtime:cli --farm-ui
+bun scripts/qualify-field-markers.ts storage/runtime-build/cli/drone field-sheets
+bun scripts/benchmark-field-markers.ts
+```
+
+IDs run from 0 to 607. Each 4 × 4 sheet starts at the specified ID and
+reads across each row. Each face has 18 white and 18 black interior
+cells, a black border and white space around it. Read the interior in
+row order, white as 1. The generator fixes the sequence. The tests pin
+its digest and independently compare all 2,432 rotated words. Changing
+any face requires a new version.
+
+Print one sheet without mirroring. Record the visible IDs and centres
+independently before looking at the scanner output. Take a bench photo
+and use the [corrected PNG](payloads.md#prepare-a-still-for-survey-registration).
+Keep masked pixels transparent. The review uses the campaign PNG reader
+and accepts 8-bit RGB or RGBA, 32 to 8,192 pixels per side, up to 16 million
+pixels and 32 MiB. Frame targets at about 32 to 80 pixels per black square
+side. Follow up with rotation, glare, blur, shadows and partial coverage.
+Keep misses, duplicate IDs, unreadable images and wrong IDs in the record.
+
+The command reports a source SHA-256 and candidate centres from the
+top-left outer edge. The first pixel centre is (0.5, 0.5). Exit 0 means
+at least one reading and no detected duplicate. It says nothing about
+missing targets. Exit 2 covers no readings, duplicate IDs and overload.
+Overload discards all readings. Exit 1 indicates an input or command
+failure. No report assigns a physical ID, supplies a registration or
+verifies coordinates. Do not mix in the older 3 × 3 family.
+
+The minimum distance between rotated words is ten cells. Mirrored faces
+differ by at least six cells from every accepted orientation. Only exact
+matches count. All 608 synthetic faces were read at 24 angles. All 21,888
+single-cell inversions were withheld. The scanner also withheld the tested
+half covers, severe horizontal blur, low contrast and masked centres.
+It returned zero Field 6 readings in the five pinned Find-GCP frames
+above. Those photos contain a different family. No real Field 6 recall
+or false match rate has been established.
+
+#### Check framing and repeatability
+
+The replay paints all physical targets, including clipped ones, on blank
+640 × 480 frames from the seven-site plan. The 4.2 m black squares are
+deliberately large to span about 34 pixels. The second visit shifts the
+raster by 0.4 pixel right and 0.35 pixel up. Positions, IDs and roles stay
+fixed within each layout. Only unique readings within one pixel of their
+known synthetic centre count. Missing observations stay missing.
+
+| Layout | Centre inset | Observations found per visit | Complete frames per visit | Largest repeat shift |
+| --- | ---: | ---: | ---: | ---: |
+| Field only | 0.5 m | 5,310 of 5,774 | 360 of 560 | 137.85 mm |
+| Extended | 0.5 m | 4,480 of 4,592 | 504 of 560 | 118.32 mm |
+| Extended | 2.5 m | 4,480 of 4,480 | 560 of 560 | 118.32 mm |
+
+Increasing the inset changes which existing targets each frame requests.
+It removes 112 observations from the extended plan. The field-only grid
+cannot provide enough control at that inset. Extended still requires
+136 positions outside the field. Keep this experiment separate from the
+original budgets and obtain permission before considering those locations.
+
+For complete frames only, four corners fit a diagnostic transform.
+Separate interior checks measure horizontal residuals. In the last row
+each visit has 2,240 checks with maximum error 69.84 mm. Comparing the
+same check in every pair of complete frames from neighbouring strips
+gives 3,552 pairs per visit with a maximum disagreement of 124.38 mm.
+Repeat shifts compare the same check and frame across visits. Pairs
+reuse observations. These are synthetic raster effects without terrain,
+optical distortion, motion or surveying error. They cannot qualify a
+map or establish the required target size on a farm.
+
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and

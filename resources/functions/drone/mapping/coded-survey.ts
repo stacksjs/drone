@@ -1,4 +1,5 @@
 import type { VolumeXY } from '../volumes/types'
+import { fieldMarkerWords, rotateFieldWord } from './field-markers'
 import { fitQuadrilateral } from './registration'
 import type { CheckerImage } from './checker-centres'
 
@@ -33,7 +34,25 @@ function alternatives(word: number, code: number) {
   return [...ids].sort((a, b) => a - b)
 }
 
-const face: VolumeXY[] = [[0, 0], [5, 0], [5, 5], [0, 5]]
+type Family = 'opencv-3' | 'field-6-v1'
+let fieldCodes: Map<number, number> | undefined
+function codesFor(family: Family) {
+  if (family === 'opencv-3') return dictionary
+  if (family !== 'field-6-v1') throw new RangeError('Unknown marker family')
+  if (fieldCodes) return fieldCodes
+  const codes = new Map<number, number>()
+  for (const [id, word] of fieldMarkerWords().entries()) {
+    let turn = word
+    for (let i = 0; i < 4; i++) {
+      const bits = Number.parseInt(turn, 2)
+      if (codes.has(bits)) throw new Error('Ambiguous field marker rotation')
+      codes.set(bits, id)
+      turn = rotateFieldWord(turn)
+    }
+  }
+  fieldCodes = codes
+  return codes
+}
 
 // Estimate the two diagonal extremes then find the furthest pixels
 // on opposite sides of that diagonal in the same dark component.
@@ -54,17 +73,17 @@ function corners(queue: Int32Array, count: number, width: number): VolumeXY[] {
   return [a, extreme(a, c), c, extreme(a, c, -1)]
 }
 
-function readMarker(points: VolumeXY[], grey: Uint8Array, width: number): Reading | undefined {
+function readMarker(points: VolumeXY[], grey: Uint8Array, width: number, cells: number, codes: Map<number, number>): Reading | undefined {
   const sides = points.map(([x, y], i) => Math.hypot(x - points[(i + 1) % 4]![0], y - points[(i + 1) % 4]![1]))
   const side = Math.min(...sides)
-  if (side < 19 || Math.max(...sides) > Math.min(80, side * 1.3)) return
+  if (side < 4 * cells - 1 || Math.max(...sides) > Math.min(80, side * 1.3)) return
   for (const [i, [x, y]] of points.entries()) {
     const [u, v] = points[(i + 1) % 4]!, [s, t] = points[(i + 3) % 4]!
     if ((u - x) * (t - y) - (v - y) * (s - x) < .9 * sides[i]! * sides[(i + 3) % 4]!) return
   }
-  const project = fitQuadrilateral(face, points)
+  const project = fitQuadrilateral([[0, 0], [cells, 0], [cells, cells], [0, cells]], points)
   let word = 0, black = 0, white = 255
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
+  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
     let low = 255, high = 0
     for (const a of [.4, .5, .6]) for (const b of [.4, .5, .6]) {
       const [u, v] = project([x + a, y + b])
@@ -76,23 +95,24 @@ function readMarker(points: VolumeXY[], grey: Uint8Array, width: number): Readin
     const bit = low >= 128 ? 1 : 0
     if (bit) white = Math.min(white, low)
     else black = Math.max(black, high)
-    if (x === 0 || y === 0 || x === 4 || y === 4) {
+    if (x === 0 || y === 0 || x === cells - 1 || y === cells - 1) {
       if (bit) return
     }
     else word = word * 2 + bit
   }
-  const code = dictionary.get(word)
+  const code = codes.get(word)
   if (code === undefined || white - black < 50) return
-  const [x, y] = project([2.5, 2.5])
-  return { code, x, y, oneCellAlternatives: alternatives(word, code) }
+  const [x, y] = project([cells / 2, cells / 2])
+  return { code, x, y, oneCellAlternatives: codes === dictionary ? alternatives(word, code) : [] }
 }
 
 // Review only. Even an exact match can be the wrong physical marker.
-export function codedSurvey({ width, height, data }: CheckerImage) {
+export function codedSurvey({ width, height, data }: CheckerImage, family: Family = 'opencv-3') {
   const size = width * height
   if (![width, height].every(n => Number.isSafeInteger(n) && n >= 32 && n <= 8192)
     || size > 24000000 || data.length !== 4 * size || (!(data instanceof Uint8Array) && !(data instanceof Uint8ClampedArray)))
     throw new RangeError('Expected bounded RGBA image')
+  const codes = codesFor(family), cells = family === 'opencv-3' ? 5 : 8
   const grey = new Uint8Array(size), dark = new Uint8Array(size), queue = new Int32Array(size)
   for (let i = 0; i < size; i++) {
     const value = (data[4 * i]! + 2 * data[4 * i + 1]! + data[4 * i + 2]!) >> 2
@@ -133,7 +153,7 @@ export function codedSurvey({ width, height, data }: CheckerImage) {
     if (count < 220 || count > 7000 || Math.min(w, h) < 20 || Math.max(w, h) > 115
       || count < .29 * w * h || left < 2 || top < 2 || right >= width - 2 || bottom >= height - 2) continue
     if (++inspected > 4096 || readings.length >= 512)
-      return { status: 'overloaded' as const, readings: [], duplicates: [], registrationAllowed: false as const }
+      return { family, status: 'overloaded' as const, readings: [], duplicates: [], registrationAllowed: false as const }
     let valid = true
     for (let y = top; valid && y <= bottom; y++) for (let x = left; x <= right; x++) {
       if (data[(y * width + x) * 4 + 3] !== 255) {
@@ -142,9 +162,9 @@ export function codedSurvey({ width, height, data }: CheckerImage) {
       }
     }
     if (!valid) continue
-    const reading = readMarker(corners(queue, count, width), grey, width)
+    const reading = readMarker(corners(queue, count, width), grey, width, cells, codes)
     if (reading) readings.push(reading)
   }
   const duplicates = [...new Set(readings.map(r => r.code))].filter(code => readings.filter(r => r.code === code).length > 1)
-  return { status: 'review' as const, readings, duplicates, registrationAllowed: false as const }
+  return { family, status: 'review' as const, readings, duplicates, registrationAllowed: false as const }
 }

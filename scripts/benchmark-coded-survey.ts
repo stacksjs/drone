@@ -24,13 +24,13 @@ const results = []
 for (const [path, digest] of files) {
   const image = await decode(checked(join('samples', path), digest))
   assert(image.bitDepth === 8)
-  results.push({ name: path.split('/').pop()!, scan: codedSurvey(image) })
+  results.push({ name: path.split('/').pop()!, scan: codedSurvey(image), foreign: codedSurvey(image, 'field-6-v1') })
 }
 
 // Compare with the other detector only after all images have been scanned.
 // Its authors explicitly identify one false match in sample 4.
 const lines = checked('README.md', '3098d632af8d07fb3d415049fb6ecdccb282728f7b70bbd6f421456f885d7192').toString().split('\n')
-const rows = results.map(({ name, scan }, i) => {
+const rows = results.map(({ name, scan, foreign }, i) => {
   const published = lines.slice(i < 3 ? 394 : 457, i < 3 ? 412 : 479).flatMap((line) => {
     const [x, y, photo, code] = line.trim().split(/\s+/).slice(-4)
     if (photo !== name) return []
@@ -50,7 +50,7 @@ const rows = results.map(({ name, scan }, i) => {
       distances.push(Math.hypot(r.x - p.x, r.y - p.y))
     }
   }
-  return { name, development: i === 0, status: scan.status, published: references.length, found: scan.readings.length,
+  return { name, foreignStatus: foreign.status, foreignReadings: foreign.readings.length, development: i === 0, status: scan.status, published: references.length, found: scan.readings.length,
     matched: distances.length, maxMatchedPx: distances.length ? Math.max(...distances) : null,
     ambiguousByOneCell: scan.readings.filter(r => r.oneCellAlternatives.length).map(r => r.code),
     unmatched, extra: [...unused].map(r => r.code), duplicates: scan.duplicates,

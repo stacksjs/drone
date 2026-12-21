@@ -96,6 +96,22 @@ function unpack({ width, height, channels, scanlines }: ReturnType<typeof readSc
   return { width, height, data: scanlines.subarray(0, output) }
 }
 
+export async function readReviewPng(path: string) {
+  const bytes = await readBytes(path, photoArchiveLimits.single, 57)
+  const image = readScanlines(bytes)
+  const { width, height, data } = unpack(image)
+  const sha256 = pestHash(bytes)
+  if (image.channels === 4) return { width, height, data, sha256 }
+  const rgba = new Uint8Array(width * height * 4)
+  for (let i = 0, j = 0; i < data.length; i += 3, j += 4) {
+    rgba[j] = data[i]!
+    rgba[j + 1] = data[i + 1]!
+    rgba[j + 2] = data[i + 2]!
+    rgba[j + 3] = 255
+  }
+  return { width, height, data: rgba, sha256 }
+}
+
 export function campaignPhotos(campaignPath: string, toleranceMm: number, profile: 'plane-registration-v1' | 'plane-registration-v2' = 'plane-registration-v1', paths?: ReadonlyMap<string, string>) {
   const roles = new Map<string, string>(), locations = new Map<string, string>()
   let remaining = profile === 'plane-registration-v2' ? photoArchiveLimits.bytes : 64 * MiB, decoded = 0
