@@ -96,12 +96,16 @@ const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm 
 const moveMinutes = state(0)
 const fieldWindow = state('120')
 const chargedPacks = state('2')
-const shortfalls = derived(() => siteShortfalls([seed.capacity.split, seed.capacity.dense],
+const sharedAccess = state(false)
+const layouts = derived(() => sharedAccess()
+  ? [seed.capacity.split, seed.capacity.dense, seed.capacity.sharedHome]
+  : [seed.capacity.split, seed.capacity.dense])
+const shortfalls = derived(() => siteShortfalls(layouts(),
   moveMinutes(), fieldWindow(), chargedPacks()))
 const driveTime = state('0')
 const setupTime = state('0')
 const processingTime = state('0')
-const trip = derived(() => priceSiteVisits(seed.sharedLedger, [seed.capacity.split, seed.capacity.dense],
+const trip = derived(() => priceSiteVisits(seed.sharedLedger, layouts(),
   moveMinutes(), driveTime(), setupTime(), processingTime(), fieldWindow(), chargedPacks()))
 const blockedVisit = derived(() => shortfalls()?.every(gap => gap.extraMinutes > 0 || gap.extraPacks > 0))
 const onePack = state(false)
@@ -131,6 +135,7 @@ function resetTrip() {
   plotQuote.set('2150.00')
   onePack.set(false)
   delayedDrive.set(false)
+  sharedAccess.set(false)
   moveMinutes.set(0)
   fieldWindow.set('120')
   chargedPacks.set('2')
@@ -441,6 +446,9 @@ useInterval(() => {
               <div class="flex flex-wrap gap-2">
                 <button :for="move in seed.capacity.transfers" type="button" :id="'move-' + move.delay" :aria-pressed="moveMinutes() === move.delay" @click="moveMinutes.set(move.delay)" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ move.delay }} min</button>
               </div>
+              <p class="font-semibold text-lime-200">Can the crew reach the centre of each strip?</p>
+              <p>Divide the field into six strips. From each centre, survey west and east separately. The same {{ seed.capacity.sharedHome.photos }} photos take {{ seed.capacity.sharedHome.minutes }} minutes with swaps and {{ seed.capacity.sharedHome.packs }} packs, before five moves.</p>
+              <button id="shared-access" type="button" :aria-pressed="sharedAccess()" @click="sharedAccess.set(!sharedAccess())" class="px-3 py-3 aria-pressed:text-emerald-950 aria-pressed:bg-lime-300 border border-emerald-700 rounded-lg">{{ sharedAccess() ? 'Remove shared sites' : 'Assume access to all six centres' }}</button>
               <p class="font-semibold text-lime-200">What is missing for one visit?</p>
               <p>Enter time left for flying, swaps and moves after allowing for setup, the walk back and packing. Count fully charged packs at arrival. Assume no recharging.</p>
               <label class="flex gap-2 items-center justify-between">Available field minutes<input id="field-window" x-model="fieldWindow" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
@@ -449,17 +457,18 @@ useInterval(() => {
                 <p :for="gap in shortfalls() ?? []" :id="'shortfall-' + gap.sites">{{ gap.sites }} sites need {{ gap.minutes }} min and {{ gap.packs }} packs. Extra minutes needed · {{ gap.extraMinutes }}. Extra packs needed · {{ gap.extraPacks }}.</p>
                 <p :if="!shortfalls()" id="invalid-field">Enter whole numbers from 0 to 1440 minutes and 0 to 9999 packs.</p>
               </div>
-              <p>Both layouts still fail simulator checks even with enough time and packs.</p>
+              <p>All layouts still fail simulator checks even with enough time and packs.</p>
               <p class="font-semibold text-lime-200">Other paid minutes per visit</p>
               <p>Enter whole crew minutes at $24 per hour. The $15 travel expense stays separate. Include the walk back after the last site once.</p>
               <label class="flex gap-2 items-center justify-between">Round trip<input id="drive-time" x-model="driveTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Setup and packing<input id="setup-time" x-model="setupTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <label class="flex gap-2 items-center justify-between">Processing and joining maps<input id="processing-time" x-model="processingTime" inputmode="numeric" class="p-2 w-20 text-emerald-950 bg-white rounded-lg"></label>
               <div aria-live="polite">
-                <p :if="blockedVisit()" id="blocked-visit">Neither layout fits. Check the extra minutes and packs above before comparing costs.</p>
+                <p :if="blockedVisit()" id="blocked-visit">No layout fits. Check the extra minutes and packs above before comparing costs.</p>
                 <p :if="shortfalls() && !blockedVisit() && !trip()" role="alert" id="invalid-visit">Enter 0 to 1440 whole minutes in each field.</p>
                 <p :for="bid in trip()?.prices ?? []" :id="'transfer-' + bid.sites">{{ bid.sites }} sites · {{ bid.minutes }} min per visit · ${{ bid.dollars }} per season</p>
                 <p id="trip-comparison" class="font-semibold text-lime-200">{{ trip()?.comparison ?? '' }}</p>
+                <p id="trip-service">{{ trip()?.service ?? '' }}</p>
                 <a :for="offer in trip() ? [trip()] : []" id="save-sites" :href="offer.csv" :download="offer.filename" class="inline-block py-2 underline">Save layout and service forecasts as CSV</a>
               </div>
               <p>Both layouts fail simulator checks. Charging labour and access delays are excluded.</p>

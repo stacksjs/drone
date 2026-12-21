@@ -28,7 +28,7 @@ import { createImageData, encode } from 'ts-images'
 import { importSurveyField } from '../resources/functions/drone/mapping/field'
 import { compareHeadings, headingSummary } from '../resources/functions/drone/mapping/headings'
 import { budgetSurveyPacks } from '../resources/functions/drone/mapping/packs'
-import { farmDetailLimits, farmSiteExample } from './qualify-farm-optics'
+import { farmDetailLimits, farmSiteExample, sharedHomeSurvey } from './qualify-farm-optics'
 
 // Re-run the planning limits at seed time. Never turn a price scenario into flight evidence.
 function mappingCapacity(camera: string, inventory: string, shared: string) {
@@ -66,6 +66,9 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
   })
   const split = farmSiteExample()
   const dense = farmSiteExample('6x5')
+  const paired = sharedHomeSurvey()
+  assert(paired.simulatorBlockers.length && paired.photos === split.photos && paired.sites === 6)
+  const sharedHome = { sites: paired.sites, packs: paired.packs, minutes: paired.minutes, photos: paired.photos }
   // Whole minutes per move commute with rounding the full survey up once.
   const transfers = [0, 2, 3, 4, 5].map((delay) => {
     const price = (plan: typeof split) => {
@@ -78,7 +81,7 @@ function mappingCapacity(camera: string, inventory: string, shared: string) {
     const { seasonalCents, extraCents } = splitCosts(shared, row.lanes)
     return { ...row, seasonalCents: splitCosts(shared, row).seasonalCents, lanes: { ...row.lanes, seasonalCents, extraCents } }
   })
-  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, transfers }
+  return { imageLimit, laneLimit, plots, detail, split, pricing: splitCosts(shared, split), dense, sharedHome, transfers }
 }
 
 // Keep the list-price forecast intact. Reprice all five attempts as full visits

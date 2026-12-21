@@ -64,22 +64,29 @@ export function priceSiteLayouts(shared: string, layouts: readonly SiteLayout[],
       throw new Error('Expected five complete X500 visits per layout')
     return { ...row, sites: plan.sites, packs: plan.packs, minutes: plan.minutes, dollars: (row.seasonalCents / 100).toFixed(2) }
   })
-  return { ledger, plans, prices }
+  const service = report.results.find(row => row.name === 'service')
+  if (!service) throw new Error('Expected the shared service forecast')
+  return { ledger, plans, prices, serviceCents: service.seasonalCents }
 }
 
-export function priceSiteVisits(shared: string, layouts: [SiteLayout, SiteLayout],
+export function priceSiteVisits(shared: string, layouts: readonly SiteLayout[],
   move: number, travel: string, setup: string, processing: string, windowMinutes: string, charged: string) {
   const visit = priceSiteLayouts(shared, layouts, move, travel, setup, processing, windowMinutes, charged)
   if (!visit) return null
   const { ledger, plans, prices } = visit
-  const [first, second] = prices
-  if (!first) throw new Error('Expected a priced layout')
-  const comparison = !second ? 'Only the ' + first.sites + '-site layout fits the time and pack limits.'
-    : first.seasonalCents === second.seasonalCents ? 'Both layouts cost the same.'
-    : (first.seasonalCents < second.seasonalCents ? first : second).sites + ' sites cost less.'
+  const lowest = Math.min(...prices.map(row => row.seasonalCents))
+  const winners = prices.filter(row => row.seasonalCents === lowest).map(row => row.sites)
+  const comparison = prices.length === 1 ? 'Only the ' + winners[0] + '-site layout fits the time and pack limits.'
+    : winners.length === prices.length ? (prices.length === 2 ? 'Both' : 'All') + ' layouts cost the same.'
+    : winners.length > 1 ? winners.join(' and ') + ' sites tie for lowest layout cost.'
+    : winners[0] + (prices.length === 2 ? ' sites cost less.' : ' sites cost least.')
+  const difference = lowest - visit.serviceCents
+  const amount = '$' + (Math.abs(difference) / 100).toFixed(2)
+  const service = difference === 0 ? 'Service matches the lowest layout cost.'
+    : 'Service costs ' + amount + (difference > 0 ? ' less' : ' more') + ' per season than the cheapest included layout.'
   return {
-    prices, comparison, ledger, plans,
-    filename: ['forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
+    prices, comparison, service, ledger, plans,
+    filename: [layouts.some(layout => layout.sites === 6) ? 'forecast-x500-shared' : 'forecast-x500', move, travel, setup, processing, windowMinutes + 'min', charged + 'packs'].join('-') + '.csv',
     csv: 'data:text/csv;charset=utf-8,' + encodeURIComponent(ledger),
   }
 }

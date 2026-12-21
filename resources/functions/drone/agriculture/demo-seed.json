@@ -1603,6 +1603,12 @@
       "reachCeilingM": 227.1,
       "cornerM": 235.8
     },
+    "sharedHome": {
+      "sites": 6,
+      "packs": 24,
+      "minutes": 359,
+      "photos": 480
+    },
     "transfers": [
       {
         "delay": 0,

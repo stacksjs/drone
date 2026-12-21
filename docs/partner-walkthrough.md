@@ -244,7 +244,15 @@ Follow-up _________________________________________________________
   need five more minutes. Neither gets a price or download. Adding five
   minutes restores only the 30-site forecast. Adding two packs instead
   restores only the 16-site forecast. The example service accompanies
-  each download. Both layouts still fail simulation.
+  each download. Leave shared access off for this exercise.
+- Ask whether the crew can safely reach the centre of each of six strips.
+  To model access, set three minutes per move, 540 field minutes, 30 packs
+  and 40, 15 and 45 other paid minutes. Select **Assume access to all six
+  centres**. The six-site layout fits with 374 field minutes and 24 packs.
+  At $1,859.10 per season it still costs $1,027.10 more than service.
+  Ask the partner to save the forecast and explain why the lowest drone
+  cost still exceeds service. Select **Remove shared sites** and check
+  that the download disappears. None of the layouts passes simulation.
 
 - On the 0.1 ha plot, buying starts $8.06 below the fictional $2,150
   service total. A repeat adds $44.76 in crew time and $12 in travel.

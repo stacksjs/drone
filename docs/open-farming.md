@@ -1141,7 +1141,7 @@ Sample counts do not establish continuous coverage or successful stitching.
 The 480 photos exceed the 54-image combined simulator budget, and both
 directions have additional simulator blockers. The 374 minutes still
 exceed the two-hour window. See the [current cost comparison](hardware.md#what-does-the-same-aircraft-cost-on-the-demo-routes)
-for this additional layout. The offline demo retains its original two cases.
+for this additional layout. In the offline demo, enable shared access to include it.
 
 **How the 16-home result changes the price.** In a private copy of
 [the four-farm forecast](../examples/farming-shared-costs.csv), change
@@ -1162,7 +1162,7 @@ price nor the time available for charging has been verified with a grower.
 
 In the partner tour open **Costs**, expand **What if we move the launch
 point?** and select the extra minutes per move. The buttons reprice the
-fixed four-farm example independently of the quote inputs. Both layouts
+fixed four-farm example independently of the quote inputs. Both default layouts
 use the fastest sampled direction at 60 m from 24 headings. The second
 layout divides the same field into six rows and five columns, with 450
 photos and 30 fresh packs. Both still have simulator blockers.
@@ -1193,7 +1193,7 @@ one pack per sortie and no charging in the field. The comparison uses
 rounded survey and swap minutes plus the selected delay for each move.
 It keeps elapsed time separate from paid minutes for multiple people.
 
-Try 540 available minutes, 30 packs and three minutes per move. The 16
+Leave shared access off. Try 540 available minutes, 30 packs and three minutes per move. The 16
 sites need 532 minutes and 32 packs. The 30 sites need 545 minutes and
 30 packs. Each misses a different limit. The seasonal layout prices,
 ranking and download disappear. Try each change separately.
@@ -1236,6 +1236,21 @@ The CSV records total
 crew minutes per attempt. The rejected map and its replacement both count.
 The service covers the same requested area. Confirm equivalent resolution,
 quality, lead time and repeat terms before comparing real quotes.
+
+**Test shared access.** Keep the three-minute moves and the 40, 15 and
+45 other paid minutes above. Set 540 available minutes and 30 charged packs.
+Select **Assume access to all six centres**. The six-site layout needs 374
+field minutes and 24 packs. It is the only included layout. The 474 paid
+minutes per visit give $1,859.10 per season, $1,027.10 above service.
+The fixed two-pack price here is $1,332.39. The connected price check
+substitutes the available parts price and can give a different total.
+
+Set 545 minutes and 32 packs to compare all three layouts and save
+`forecast-x500-shared-3-40-15-45-545min-32packs.csv`. The shared filename
+marks the access assumption. Select **Remove shared sites** to exclude that
+route from the displayed prices, comparison and new downloads. Prior files
+remain unchanged. Ask the grower about access and the cost of verifying
+the joined map. All three layouts still fail simulation.
 
 #### Prepare a seasonal ledger
 

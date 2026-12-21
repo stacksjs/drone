@@ -84,7 +84,7 @@ async function checkSharing() {
   assert(split.includes('480 photos need 32 fresh packs') && split.includes('487 minutes') && split.includes('125 mm'))
   assert(split.includes('30 packs for $1800 once') && split.includes('service costs $832.00'))
   async function noOffer() {
-    await waitFor(async () => await cdp.evaluate('!document.querySelector("#save-sites, #transfer-16, #transfer-30") && !document.querySelector("#trip-comparison").textContent.trim()'),
+    await waitFor(async () => await cdp.evaluate('!document.querySelector("#save-sites, #transfer-16, #transfer-30, #transfer-6") && !document.querySelector("#trip-comparison").textContent.trim() && !document.querySelector("#trip-service").textContent.trim()'),
       budget.remaining(5000), { label: 'clear old layout bids and download' })
   }
   await see('#shortfall-16', '16 sites need 487 min and 32 packs. Extra minutes needed · 367. Extra packs needed · 30.')
@@ -93,19 +93,19 @@ async function checkSharing() {
   await enterPrice('charged-packs', '30')
   await see('#transfer-30', '30 sites · 458 min per visit · $1917.10 per season')
   await press('#move-3')
-  await see('#blocked-visit', 'Neither layout fits. Check the extra minutes and packs above before comparing costs.')
+  await see('#blocked-visit', 'No layout fits. Check the extra minutes and packs above before comparing costs.')
   await noOffer()
   await enterPrice('drive-time', '40')
   await enterPrice('setup-time', '15')
   await enterPrice('processing-time', '45')
   await see('#shortfall-16', '16 sites need 532 min and 32 packs. Extra minutes needed · 0. Extra packs needed · 2.')
   await see('#shortfall-30', '30 sites need 545 min and 30 packs. Extra minutes needed · 5. Extra packs needed · 0.')
-  assert((await label('#split-result')).includes('Both layouts still fail simulator checks'))
+  assert((await label('#split-result')).includes('All layouts still fail simulator checks'))
   const sites = mkdtempSync(join(tmpdir(), 'partner-sites-'))
   try {
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: sites })
     async function download(minutes: number, packs: number, layouts: number[]) {
-      const name = 'forecast-x500-3-40-15-45-' + minutes + 'min-' + packs + 'packs.csv'
+      const name = (layouts.includes(6) ? 'forecast-x500-shared' : 'forecast-x500') + '-3-40-15-45-' + minutes + 'min-' + packs + 'packs.csv'
       await waitFor(async () => await cdp.evaluate('document.querySelector("#save-sites")?.download') === name, budget.remaining(5000), { label: name })
       const href = await cdp.evaluate<string>('document.querySelector("#save-sites").href')
       const csv = decodeURIComponent(href.split(',')[1]!)
@@ -114,9 +114,17 @@ async function checkSharing() {
       await waitFor(async () => await Bun.file(path).exists() && await Bun.file(path).text() === csv, budget.remaining(5000), { label: 'filtered site forecast' })
       const report = calculateFarmCosts(await Bun.file(path).text())
       assert.deepEqual(report.results.map(row => row.name), [...layouts.map(n => 'sites-' + n), 'service'])
-      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 16 ? 229510 : 229110), 83200])
-      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 16 ? 3160 : 3225))
+      assert.deepEqual(report.results.map(row => row.seasonalCents), [...layouts.map(n => n === 6 ? 185910 : n === 16 ? 229510 : 229110), 83200])
+      assert.deepEqual(report.results.slice(0, -1).map(row => row.crewMinutes), layouts.map(n => n === 6 ? 2370 : n === 16 ? 3160 : 3225))
     }
+    await press('#shared-access')
+    await see('#shortfall-6', '6 sites need 374 min and 24 packs. Extra minutes needed · 0. Extra packs needed · 0.')
+    await see('#transfer-6', '6 sites · 474 min per visit · $1859.10 per season')
+    await see('#trip-comparison', 'Only the 6-site layout fits the time and pack limits.')
+    await see('#trip-service', 'Service costs $1027.10 less per season than the cheapest included layout.')
+    await download(540, 30, [6])
+    await press('#shared-access')
+    await noOffer()
     await enterPrice('charged-packs', '32')
     await see('#transfer-16', '16 sites · 632 min per visit · $2295.10 per season')
     await see('#trip-comparison', 'Only the 16-site layout fits the time and pack limits.')
@@ -132,6 +140,12 @@ async function checkSharing() {
     await enterPrice('charged-packs', '32')
     await see('#trip-comparison', '30 sites cost less.')
     await download(545, 32, [16, 30])
+    await press('#shared-access')
+    await see('#trip-comparison', '6 sites cost least.')
+    await download(545, 32, [16, 30, 6])
+    await press('#shared-access')
+    await see('#trip-comparison', '30 sites cost less.')
+    await see('#trip-service', 'Service costs $1459.10 less per season than the cheapest included layout.')
   }
   finally { rmSync(sites, { recursive: true, force: true }) }
   await enterPrice('drive-time', '1441')

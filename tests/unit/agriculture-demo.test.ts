@@ -331,6 +331,7 @@ test('keep the ten hectare cost assumption separate from modeled mapping capacit
   }
   expect(baseline).toEqual({
     imageLimit: 6, laneLimit: 18,
+    sharedHome: { sites: 6, packs: 24, minutes: 359, photos: 480 },
     split: { sites: 16, altitudeAglM: 60, detailMm: 125, packs: 32, photos: 480, minutes: 487, reachCeilingM: 227.1, cornerM: 235.8 },
     pricing: { extraPacks: 30, extraCents: 180000, attempts: 5, seasonalCents: 200510, serviceCents: 83200 },
     plots: [
@@ -496,4 +497,21 @@ test('short pest walk reveals field predictions only after both simulated findin
   expect(shortWalk[2]!.tiles[78]!.fill).not.toBe(shortWalk[1]!.tiles[78]!.fill)
   expect(shortWalk[3]!.tiles.filter(tile => tile.fill === '#ffd178')).toHaveLength(10)
   expect(shortWalk[3]!.action).toContain('False alarms remain unassessed')
+})
+
+test('shared access includes a third layout only within both limits and compares service independently', () => {
+  const { split, dense, sharedHome } = seed.capacity
+  const price = (minutes: string, packs: string, layouts = [split, dense, sharedHome]) =>
+    priceSiteVisits(seed.sharedLedger, layouts, 3, '40', '15', '45', minutes, packs)
+  expect(price('373', '24')).toBeNull()
+  expect(price('374', '23')).toBeNull()
+  const only = price('374', '24')!
+  expect(only.filename).toBe('forecast-x500-shared-3-40-15-45-374min-24packs.csv')
+  expect(only.prices).toHaveLength(1)
+  expect(only.prices[0]).toMatchObject({ sites: 6, minutes: 474, crewMinutes: 2370, seasonalCents: 185910 })
+  expect(only.service).toBe('Service costs $1027.10 less per season than the cheapest included layout.')
+  expect(price('545', '32')!.comparison).toBe('6 sites cost least.')
+  expect(price('545', '32', [split, dense])!.ledger).not.toContain('sites-6')
+  const tied = { ...sharedHome, sites: 7, minutes: sharedHome.minutes - 3 }
+  expect(price('545', '32', [split, tied, sharedHome])!.comparison).toBe('7 and 6 sites tie for lowest layout cost.')
 })
