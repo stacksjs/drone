@@ -176,6 +176,36 @@ function spreadingVisits(route: string) {
   })
 }
 
+function edgeRehearsal(read: (path: string) => string) {
+  const north = JSON.parse(read('survey-strip.json'))
+  const east = JSON.parse(read('survey-strip-east.json'))
+  assert.deepEqual(east, { ...north, headingDeg: 90 })
+  assert.equal(north.headingDeg, 0)
+  // The named rows in the partner chart follow this exact perimeter in order.
+  assert.deepEqual(north.boundary, [[-3, -3], [3, -3], [3, .01], [6.5, .01], [6.5, .04], [3, .04], [3, 3], [-3, 3]])
+  return [north, east].map(input => {
+    const { config, flights } = createSurveyCampaign(input)
+    const map = campaignMap(config)
+    let captures = 0
+    for (let sortie = 1; sortie <= flights.length; sortie++) {
+      const run = simulateSurvey({ config, sortie, seconds: 120 })
+      assert(run.status === 'completed' && run.boardNeutral)
+      map.add(run)
+      captures += run.captures.length
+    }
+    const { multiple, single, missing, edge } = map.summary()
+    assert.equal(single + missing, 0)
+    const points = map.edgeProjectionCounts()
+    assert.equal(points.length, 256)
+    const rows = Array.from({ length: 8 }, (_, index) => points.slice(index * 32, index * 32 + 32)
+      .map(({ ring, segment, step, count }, i) => {
+        assert(ring === 0 && segment === index && step === i)
+        return Math.min(2, count)
+      }).join(''))
+    return { heading: config.headingDeg, flights: flights.length, captures, multiple, edge, rows }
+  })
+}
+
 async function mapRehearsal(read: (path: string) => string) {
   const config = importSurveyField(JSON.parse(read('field-simulation.json')), read('field-simulation.geojson'))
   const { best, simulatorCandidate } = await compareHeadings(createSurveyCampaign(config))
@@ -321,6 +351,7 @@ export async function seedFarmDemo() {
   return {
     flights: surveyReplay(),
     rehearsal: await mapRehearsal(read),
+    perimeter: edgeRehearsal(read),
     survey: { lanes: lanes.length, estimatedPhotos, areaM2: Number(areaM2.toFixed(2)) },
     roots: { profile, trigger: moisture.triggerMm, sites: moisture.sites.map(s => ({ decision: s.decision, range: s.interval })) },
     harvest: harvest.zones.map((s, i) => ({

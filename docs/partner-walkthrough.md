@@ -26,6 +26,15 @@ First answer ______________________________________________________
 
 ☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
 
+Select **Check field edges**. All grid centres have multiple views.
+Where would the partner walk before accepting the map? Ask them to try
+the other sweep and explain what changed, including what is still unknown.
+Return to the lane plan before continuing.
+
+First answer ______________________________________________________
+
+☐ Explained independently   ☐ Needed help   ☐ Misunderstood   ☐ Unobserved
+
 ## Irrigation
 
 Which site would you visit first? What would you do if a range crosses

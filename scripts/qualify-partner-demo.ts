@@ -321,7 +321,24 @@ async function checkMapReplay() {
   assert.deepEqual(await images(), before)
   await press('#single')
   await see('#map-step', 'Show first flight', 10000)
-  await press('#map-replay')
+  await press('#edge-replay')
+  const verifyEdges = async (east: boolean) => {
+    await see('#edge-count', east ? '90° sweep · 160 photos · 3 simulated flights' : '0° sweep · 154 photos · 3 simulated flights')
+    await see('#metric', (east ? 256 : 187) + ' of 256 edge points with multiple views')
+    const rows = await cdp.evaluate<number[][]>(`Array.from(document.querySelectorAll('[data-edge-row]'), row =>
+      [...row.querySelectorAll('rect')].map(rect => Number(rect.getAttribute('height'))))`)
+    assert.deepEqual(rows.map(row => row.length), Array(8).fill(32))
+    assert.deepEqual(rows.map(row => row.filter(h => h === 6).length), east ? Array(8).fill(0) : [0, 0, 17, 32, 18, 0, 0, 0])
+    assert.equal(rows.flat().filter(h => h === 14).length, east ? 0 : 2)
+    assert.equal(rows.flat().filter(h => h === 22).length, east ? 256 : 187)
+    assert(await cdp.evaluate('!document.querySelector("#map-count") && document.documentElement.scrollWidth <= innerWidth'))
+  }
+  await verifyEdges(false)
+  await press('#edge-step')
+  await verifyEdges(true)
+  await press('#edge-step')
+  await verifyEdges(false)
+  await press('#edge-replay')
   await see('#metric', chapters[0]!.metric)
   assert(await cdp.evaluate('!document.querySelector("#map-count")'))
 }

@@ -165,6 +165,12 @@ fixtures and do not represent a single field or measured performance.
    of 148 expected photos, yet every sampled cell has multiple views.
    Green means overlapping views. It says nothing about crop health or
    positional accuracy. Both north-up images come from the same simulation.
+   Select **Check field edges** for a different simulated field. Each row
+   follows a side of the boundary, with the same 32 samples even on the
+   3 cm tip. Ask which parts need a closer look. **Try 90° sweep** or
+   **Replay scene** compares the two three-flight surveys from the
+   [offline examples](#check-the-offline-examples). Even the second
+   sweep cannot verify the ground between samples.
    **Back to lane plan** restores the five-pass example.
    Select **Replay separate PX4 flights** to pause the tour for a PX4 example.
    Pick a flight, press **Replay** or drag the slider. Each recording plays in 25 seconds.

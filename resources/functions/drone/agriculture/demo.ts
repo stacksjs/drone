@@ -15,6 +15,23 @@ function raster(grid: number[], width: number, colors: string[]) {
 }
 
 const { survey, roots, harvest, pests, herd, fence, water } = seed
+const edgeNames = ['West', 'Northwest', 'Strip west', 'Strip tip', 'Strip east', 'Northeast', 'East', 'South']
+export const perimeterReplay = seed.perimeter.map(frame => ({
+  ...frame, tab: 'Mapping', title: 'Did we miss the narrow strip?', tiles: [],
+  metric: frame.edge.multiple + ' of ' + frame.edge.samples + ' edge points with multiple views',
+  detail: 'All ' + frame.multiple + ' grid centres have multiple views. A 3 cm wide strip extends 3.5 m north between grid columns. '
+    + frame.edge.missing + ' edge points are unseen and ' + frame.edge.single + ' have one view.',
+  action: frame.edge.missing
+    ? 'Find the unseen tip. Try the same field with the sweep turned 90 degrees.'
+    : 'Check the strip on foot. Even six extra photos and a different direction cannot prove coverage between samples.',
+  legend: '32 samples per side in walking order · Rows use equal widths regardless of distance',
+  sides: frame.rows.map((row, i) => ({
+    name: edgeNames[i]!,
+    description: edgeNames[i] + ', ' + [...row].filter(v => v === '0').length + ' unseen, ' + [...row].filter(v => v === '1').length + ' single, ' + [...row].filter(v => v === '2').length + ' multiple',
+    marks: [...row].map((v, x) => tile(x * 10, 0, 8, v === '0' ? 6 : v === '1' ? 14 : 22, v === '0' ? '#ff9578' : v === '1' ? yellow : green)),
+  })),
+}))
+
 export const mapReplay = seed.rehearsal.frames.map((frame, i) => ({
   ...frame, tab: 'Mapping', title: 'What did the camera cover?', tiles: [],
   metric: frame.multiple + ' of ' + frame.total + ' cells with multiple views',

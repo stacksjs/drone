@@ -1,6 +1,6 @@
 <script client>
 import { maizeDates, maizeReview } from '../functions/drone/agriculture/demo-maize-review'
-import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
+import { advanceDemo, chapters, compareQuotes, depthReplay, duration, farmForecasts, fenceWalk, harvestReveal, lastWaterStep, mapReplay, perimeterReplay, pestVisits, seasons, spreadingLoss, startDemo, waterFrames, waterMaps } from '../functions/drone/agriculture/demo'
 import { alignmentReview } from '../functions/drone/agriculture/demo-alignment'
 import { priceSiteVisits, siteShortfalls } from '../functions/drone/agriculture/demo-site-costs'
 import { defaultPrices } from '../functions/drone/agriculture/demo-costs'
@@ -23,7 +23,7 @@ function revisitTopic(position: number) {
   const item = report()?.revisit[position]
   if (!item) return
   if (!pausedTour()) pausedTour.set(saveTour())
-  mapOpen.set(false)
+  mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
   spreading.set(false)
@@ -66,10 +66,11 @@ const fenceScene = derived(() => chapters[player().index]!.tab === 'Fences')
 const harvestScene = derived(() => chapters[player().index]!.tab === 'Harvest')
 const irrigationScene = derived(() => chapters[player().index]!.tab === 'Irrigation')
 const profileOpen = state(false)
-const mapOpen = state(false)
-const showingMap = derived(() => player().index === 0 && mapOpen())
-function toggleMap() {
-  mapOpen.set(!mapOpen())
+const mapOpen = state('plan')
+const showingMap = derived(() => player().index === 0 && mapOpen() === 'photos')
+const showingEdges = derived(() => player().index === 0 && mapOpen() === 'edges')
+function toggleMap(view: string) {
+  mapOpen.set(mapOpen() === view ? 'plan' : view)
   player.set(startDemo(0, false))
 }
 const showingDepths = derived(() => irrigationScene() && profileOpen())
@@ -88,6 +89,7 @@ function selectGap(index: number) {
   player.set({ ...startDemo(player().index, false), tick: Math.ceil(index * duration / fenceWalk.length) })
 }
 const later = derived(() => player().tick >= duration / 2)
+const edgeFrame = derived(() => perimeterReplay[later() ? 1 : 0]!)
 const mapFrame = derived(() => mapReplay[later() ? 1 : 0]!)
 const detailMm = state(25)
 const detailLimit = derived(() => seed.capacity.detail.find(row => row.detailMm === detailMm())!)
@@ -130,7 +132,7 @@ const spreading = state(false)
 function selectScene(index: number) {
   topicIndex.set(-1)
   pausedTour.set(null)
-  mapOpen.set(false)
+  mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
   resetTrip()
@@ -166,6 +168,7 @@ const chapter = derived(() => costScene() ? comparison() ?? {
   detail: 'Enter USD from 0 to 99999.99 with up to two decimals. The aircraft price must be positive.',
   action: 'Enter all three prices to compare the same work.', legend: 'Waiting for valid prices',
 } : pestScene() ? (spreading() ? spreadingLoss : pestVisits)[later() ? 1 : 0]!
+  : showingEdges() ? edgeFrame()
   : showingMap() ? mapFrame()
   : harvestScene() && later() ? harvestReveal
   : showingDepths() ? depthReplay[later() ? 1 : 0]!
@@ -182,7 +185,7 @@ function selectWorkload(hectares: number) {
 function restartTour() {
   topicIndex.set(-1)
   pausedTour.set(null)
-  mapOpen.set(false)
+  mapOpen.set('plan')
   profileOpen.set(false)
   walking.set(false)
   resetTrip()
@@ -323,7 +326,17 @@ useInterval(() => {
           </div>
           <p id="map-count" class="mt-3 font-semibold text-center">{{ mapFrame().captures }} of {{ seed.rehearsal.planned }} photos collected</p>
         </div>
-        <svg :if="!showingMap()" class="block my-2 w-full" viewBox="0 0 600 360" role="img" :aria-label="chapter().legend">
+        <div :if="showingEdges()" class="my-4">
+          <p id="edge-count" class="mb-3 font-semibold">{{ edgeFrame().heading }}° sweep · {{ edgeFrame().captures }} photos · {{ edgeFrame().flights }} simulated flights</p>
+          <div :for="side in edgeFrame().sides" class="flex gap-2 items-center mb-2 text-sm">
+            <span class="shrink-0 w-24">{{ side.name }}</span>
+            <svg data-edge-row class="block h-6 min-w-0 w-full" viewBox="0 0 320 22" preserveAspectRatio="none" role="img" :aria-label="side.description">
+              <rect :for="mark in side.marks" :x="mark.x" :y="22 - mark.h" :width="mark.w" :height="mark.h" :fill="mark.fill" rx="1"/>
+            </svg>
+          </div>
+          <p class="mt-3 text-sm">Short orange bars indicate no view, yellow one view and tall green bars multiple views.</p>
+        </div>
+        <svg :if="!showingMap() && !showingEdges()" class="block my-2 w-full" viewBox="0 0 600 360" role="img" :aria-label="chapter().legend">
           <defs><pattern id="mesh" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="#639d87" stroke-width="0.65"/></pattern></defs>
           <rect width="600" height="360" fill="url(#mesh)"/>
           <g :for="cell in chapter().tiles">
@@ -335,7 +348,9 @@ useInterval(() => {
         </svg>
         <div :if="player().index === 0" class="mb-3">
           <div class="flex flex-wrap gap-2">
-            <button id="map-replay" type="button" @click="toggleMap()" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
+            <button id="map-replay" type="button" @click="toggleMap('photos')" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingMap() ? 'Back to lane plan' : 'Explore simulated photo coverage' }}</button>
+            <button id="edge-replay" type="button" @click="toggleMap('edges')" class="px-3 py-3 font-semibold text-emerald-950 text-sm bg-white rounded-lg">{{ showingEdges() ? 'Back to lane plan' : 'Check field edges' }}</button>
+            <button :if="showingEdges()" id="edge-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Return to 0°' : 'Try 90° sweep' }}</button>
             <button :if="showingMap()" id="map-step" type="button" @click="selectVisit(!later())" class="px-3 py-3 font-semibold text-sm border border-emerald-700 rounded-lg">{{ later() ? 'Show first flight' : 'Add second flight' }}</button>
           </div>
           <p :if="showingMap()" class="mt-2 text-emerald-100 text-sm">Separate 6 × 2 m simulation. The {{ seed.rehearsal.blocked }}° route exceeded the time limit. Two flights at {{ seed.rehearsal.direction }}° fit.</p>

@@ -161,5 +161,8 @@ ${links.join('\n')}
   function projectionCounts() {
     return cells.map(cell => cell.included ? cell.count : null)
   }
-  return { add, summary, preview, projectionCounts, exportMap }
+  function edgeProjectionCounts() {
+    return edges.map(({ ring, segment, step, count }) => ({ ring, segment, step, count }))
+  }
+  return { add, summary, preview, projectionCounts, edgeProjectionCounts, exportMap }
 }

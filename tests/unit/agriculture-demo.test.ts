@@ -25,6 +25,15 @@ test('presentation matches all eight synthetic workflows with the dry run as def
     expect(scene.tiles.every(t => t.fill && t.x >= 0 && t.y >= 0 && t.x + t.w <= 600 && t.y + t.h <= 360)).toBe(true)
 }, 30000)
 
+test('the partner comparison exposes a strip missed between fully covered grid samples', () => {
+  expect(seed.perimeter.map(s => [s.heading, s.flights, s.captures, s.multiple, s.edge.missing, s.edge.single, s.edge.multiple]))
+    .toEqual([[0, 3, 154, 2560, 67, 2, 187], [90, 3, 160, 2560, 0, 0, 256]])
+  const complete = '2'.repeat(32)
+  const side = '2'.repeat(14) + '1' + '0'.repeat(17)
+  expect(seed.perimeter[0]!.rows).toEqual([complete, complete, side, '0'.repeat(32), '0'.repeat(18) + '1' + '2'.repeat(13), complete, complete, complete])
+  expect(seed.perimeter[1]!.rows).toEqual(Array(8).fill(complete))
+})
+
 test('partner photo coverage colours agree with cumulative simulated capture counts', async () => {
   const { direction, planned, frames } = seed.rehearsal
   expect([direction, planned]).toEqual([165, 148])
