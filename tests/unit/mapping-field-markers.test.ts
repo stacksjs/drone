@@ -8,6 +8,7 @@ import { encode } from 'ts-images'
 import { codedSurvey } from '../../resources/functions/drone/mapping/coded-survey'
 import { fieldMarkerWords } from '../../resources/functions/drone/mapping/field-markers'
 import { benchmarkFieldMarkers } from '../../scripts/benchmark-field-markers'
+import { rotationTrial } from '../../scripts/benchmark-marker-rotation'
 import { markerSheet } from '../../scripts/field-marker-sheet'
 import { faces, render } from '../../scripts/coded-survey-fixture'
 
@@ -99,6 +100,42 @@ test('interior grid lines locate fractional centres independently of the outer p
     expect(changed!.x).toBeCloseTo((left + Math.ceil(cx + 35.68 / 2 - .5)) / 2)
     expect(changed!.y).toBeCloseTo((14 + 50) / 2)
   }
+})
+
+test('rotated targets retain identity and subpixel repeatability across the printed set', () => {
+  for (const angle of [0, .5, 1, 3, 15, 30, 45]) {
+    const result = rotationTrial(angle)
+    expect(result.pairs).toBe(608)
+    expect(result.missing).toBe(0)
+    expect(result.maximumErrorPx!).toBeLessThan(.22)
+    expect(result.maximumShiftPx!).toBeLessThan(.30)
+  }
+}, 60000)
+
+test('transparent pixels around a rotated face cannot supply outer edge measurements', () => {
+  const source = markerSheet([37], 1, 4)
+  const data = new Uint8Array(64 * 64 * 4).fill(255)
+  const image = { width: 64, height: 64, data }
+  let left = 64
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const dx = x + .5 - 31.7, dy = y + .5 - 32.4
+    const u = Math.floor(24 + .78 * dx + .45 * dy), v = Math.floor(24 - .45 * dx + .78 * dy)
+    if (u < 0 || v < 0 || u >= 48 || v >= 48 || source.data[4 * (48 * v + u)]) continue
+    left = Math.min(left, x)
+    const offset = 4 * (y * 64 + x)
+    data.fill(0, offset, offset + 3)
+  }
+  const [clean] = codedSurvey(image, family).readings
+  expect(Math.hypot(clean!.x - 31.7, clean!.y - 32.4)).toBeLessThan(.1)
+  const outside = 4 * (32 * 64 + left - 1)
+  data[outside + 3] = 0
+  const [withoutEdge] = codedSurvey(image, family).readings
+  expect(withoutEdge!.code).toBe(37)
+  expect(withoutEdge).not.toEqual(clean)
+  data.fill(150, outside, outside + 3)
+  expect(codedSurvey(image, family).readings).toEqual([withoutEdge!])
+  data[outside + 7] = 0
+  expect(codedSurvey(image, family).readings).toEqual([])
 })
 
 test('a changed cell, missing half or transparent support cannot silently assign another field ID', () => {

@@ -18,8 +18,9 @@ function stats(values: number[]) {
     rmsMm: Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length) }
 }
 
-export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode: 'preview' | 'full' = 'preview') {
+export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode: 'preview' | 'full' | 'rotated' = 'preview') {
   const { width, height, sideM } = mode === 'preview' ? preview : full
+  const angles = mode === 'rotated' ? [0, .5, -1, 3, -15, 30, 45] : [0]
   const stations = stripStations()
   const original = sharedControlPlan(stations, layout)
   // Station bounds already reserve 500 mm. Add 2 m for a total of 2.5 m
@@ -51,18 +52,30 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode:
       // Same ground footprint, independently rasterized at the chosen resolution.
       const dx = station.dx * preview.width / width, dy = station.dy * preview.height / height
       const strip = Math.floor(slot / 80)
+      if (mode !== 'preview' && slot % 8 === 0) {
+        Bun.gc(true)
+        if (import.meta.main && slot % 80 === 0)
+          console.error(JSON.stringify({ layout, visit, strip, rssBytes: process.memoryUsage().rss }))
+      }
       data.fill(255)
       const centres = new Map<number, { x: number, y: number }>()
       const w = sideM / dx, h = sideM / dy
       // Paint every physical target in view, including clipped and unrequested faces.
       for (const [code, p] of positions.entries()) {
         const x = (p.eastMm / 1000 - west) / dx + shiftX, y = (p.southMm / 1000 - north) / dy + shiftY
-        const l = x - w / 2, t = y - h / 2
-        if (l >= width || t >= height || l + w <= 0 || t + h <= 0) continue
+        // Fix each target's orientation in ground coordinates across
+        // both visits. Project the full black square, including corners.
+        const angle = angles[code % angles.length]! * Math.PI / 180
+        const c = Math.cos(angle), s = Math.sin(angle), span = Math.abs(c) + Math.abs(s)
+        const l = x - w * span / 2, t = y - h * span / 2
+        if (l >= width || t >= height || l + w * span <= 0 || t + h * span <= 0) continue
         centres.set(code, { x, y })
-        for (let j = Math.max(0, Math.ceil(t - .5)); j < Math.min(height, t + h - .5); j++) {
-          for (let i = Math.max(0, Math.ceil(l - .5)); i < Math.min(width, l + w - .5); i++) {
-            const u = Math.floor(8 * (i + .5 - l) / w), v = Math.floor(8 * (j + .5 - t) / h)
+        for (let j = Math.max(0, Math.ceil(t - .5)); j < Math.min(height, t + h * span - .5); j++) {
+          for (let i = Math.max(0, Math.ceil(l - .5)); i < Math.min(width, l + w * span - .5); i++) {
+            const rx = (i + .5 - x) / w, ry = (j + .5 - y) / h
+            const u = angle ? Math.floor(4 + 8 * (c * rx + s * ry)) : Math.floor(8 * (i + .5 - l) / w)
+            const v = angle ? Math.floor(4 + 8 * (c * ry - s * rx)) : Math.floor(8 * (j + .5 - t) / h)
+            if (u < 0 || v < 0 || u >= 8 || v >= 8) continue
             if (u > 0 && v > 0 && u < 7 && v < 7 && words[code]![(v - 1) * 6 + u - 1] === '1') continue
             const offset = 4 * (j * width + i)
             data.fill(0, offset, offset + 3)
@@ -107,12 +120,16 @@ export function benchmarkFieldMarkers(layout: MarkerLayout, inset = false, mode:
     }
     return { shiftX, shiftY, visible, wrong, four, complete, heldOut: stats(residuals), adjacentStripPairs: stats(joins) }
   })
-  return { layout, width, height, captureVerified: false, decodedPixelsPerVisit: width * height * stations.length,
+  return { layout, angles, width, height, captureVerified: false, decodedPixelsPerVisit: width * height * stations.length,
     insetMm: inset ? 2500 : 500, evidence: 'synthetic', registrationAllowed: false, sideM, photos: stations.length,
     positions: positions.length, requested: plan.summary.observations, runs, repeatedChecks: stats(repeat) }
 }
 
-if (import.meta.main && process.argv[2] === '--full') {
+if (import.meta.main && process.argv[2] === '--rotated') {
+  console.log(JSON.stringify([benchmarkFieldMarkers('inside', false, 'rotated'),
+    benchmarkFieldMarkers('extended', false, 'rotated')], null, 2))
+}
+else if (import.meta.main && process.argv[2] === '--full') {
   console.log(JSON.stringify([benchmarkFieldMarkers('inside', false, 'full'),
     benchmarkFieldMarkers('extended', false, 'full')], null, 2))
 }

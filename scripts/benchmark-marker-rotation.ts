@@ -30,7 +30,7 @@ function read(id: number, angle: number, cx: number, cy: number) {
   return { dx: reading!.x - cx, dy: reading!.y - cy }
 }
 
-function trial(degrees: number) {
+export function rotationTrial(degrees: number) {
   let pairs = 0, missing = 0, maximumErrorPx = 0, maximumShiftPx = 0
   for (let id = 0; id < prints.length; id++) {
     // Distribute all 608 IDs over a repeating 8 by 8 pixel phase grid.
@@ -49,5 +49,5 @@ function trial(degrees: number) {
     maximumShiftPx: pairs ? maximumShiftPx : null }
 }
 
-console.log(JSON.stringify({ synthetic: true, registrationAllowed: false, facePixels: face, ids: prints.length,
-  rotations: [0, .5, 1, 3, 15, 30, 45].map(trial) }, null, 2))
+if (import.meta.main) console.log(JSON.stringify({ synthetic: true, registrationAllowed: false, facePixels: face, ids: prints.length,
+  rotations: [0, .5, 1, 3, 15, 30, 45].map(rotationTrial) }, null, 2))

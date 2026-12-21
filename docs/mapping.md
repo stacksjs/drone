@@ -2721,10 +2721,23 @@ grid fits the observed black and white transitions. Each transition
 locates a grid line within half a pixel under the point sampling model.
 Pairs of lines spanning the centre constrain its position. The scanner
 uses the midpoint of the common interval on each axis only if both
-axes admit a consistent cell pitch. If a row or column disagrees, the
-centre comes from the projected quadrilateral. No print size, expected
-position or survey control enters either estimate. The intervals describe
-quantization alone. They cannot bound errors on a photographed target.
+axes admit a consistent cell pitch.
+
+For an oblique outline, the scanner can instead fit two sets of parallel
+lines. It uses the corners to estimate the direction and spacing, then
+samples transitions away from grid junctions. Each axis requires at
+least 16 transitions with at least three on each outer edge. A fit uses
+at most 1,024 transitions per axis and 64 refinement passes. The final
+lines must agree with every selected transition to within 0.51 pixel
+including a 0.01 pixel numerical tolerance. The intersection of the
+two centre lines must be within one pixel of the mean corner location.
+
+A masked pixel in the surrounding one-pixel border prevents this extra
+fit. A masked pixel inside the bounding box rejects the reading. If
+neither grid fits, the reading keeps the centre from the original
+projected quadrilateral. No print size, expected position or survey
+control enters the estimates. The intervals describe quantization alone.
+They cannot bound errors on a photographed target.
 
 The minimum distance between rotated words is ten cells. Mirrored faces
 differ by at least six cells from every accepted orientation. Only exact
@@ -2772,15 +2785,27 @@ Run `bun scripts/benchmark-marker-rotation.ts` to sample each of the 608
 printable faces at 35.68 pixels across. Each ID takes one position from
 an 8 by 8 subpixel grid. The second image moves by the same 0.4 and
 -0.35 pixels as in the survey comparison. Each pair uses a fixed in-plane
-rotation. All 8,512 synthetic readings matched their ID. The largest
-change in centre error after subtracting the known movement was 0.263
-pixel with no rotation, 0.854 at half a degree and 0.961 at 30 degrees
-(rounded up). Other tested angles were 1, 3, 15 and 45 degrees.
+rotation. All 8,512 synthetic readings matched their ID.
 
-This measures individual readings. A map combines errors from several
-controls and checks. Do not apply the upright results to arbitrary flight
-headings. Check rotation, perspective and blur against independently
-measured targets when bench images become available.
+The table gives the largest change in centre error after subtracting the
+known movement, in pixels rounded up. The earlier reader used the
+quadrilateral centre when an upright grid did not fit.
+
+| In-plane rotation | Earlier reader | With rotated grid fit |
+| ---: | ---: | ---: |
+| 0° | 0.263 | 0.263 |
+| 0.5° | 0.854 | 0.286 |
+| 1° | 0.768 | 0.167 |
+| 3° | 0.778 | 0.130 |
+| 15° | 0.920 | 0.095 |
+| 30° | 0.961 | 0.112 |
+| 45° | 0.899 | 0.147 |
+
+These are individual readings of square faces. A map combines errors
+from several controls and checks. The test does not vary the camera
+heading between exposures or include perspective, lens distortion or
+motion blur. Compare bench images with independent measurements before
+using any centre for survey work.
 
 ### Review one set of full stills
 
@@ -2888,6 +2913,28 @@ in this upright simulation. The [rotation test](#check-sensitivity-to-rotation)
 shows why this cannot establish field accuracy. The stations come from
 the preview plan. These diagnostic transforms use known correspondences
 and do not publish a map.
+
+#### Repeat the full survey with rotated targets
+
+Run `bun scripts/benchmark-field-markers.ts --rotated`. Assign each ID
+one of 0°, 0.5°, -1°, 3°, -15°, 30° or 45° in sequence. Keep the target
+fixed in ground coordinates while rasterizing each camera footprint.
+Both visits found every requested reading with zero wrong IDs. Every
+frame used all its independent checks. Maxima are rounded up.
+
+| Layout | Complete frames per visit | Max held-out error | Max neighbouring strip disagreement | Max repeat shift |
+| --- | ---: | ---: | ---: | ---: |
+| Field only | 560 | 5.84 mm | 8.64 mm | 9.28 mm |
+| Extended | 560 | 5.42 mm | 8.22 mm | 7.57 mm |
+
+The 2,240 synthetic frames took 180.19 seconds together on a loaded
+Mac with peak resident memory of 271,581,184 bytes measured by
+`/usr/bin/time -l` with `BUN_JSC_forceRAMSize=268435456`. The script
+reuses a raster, requests garbage collection every eight frames and
+reports memory at strip starts on stderr. These figures cover marker
+scanning and diagnostic transforms on rendered pixels. They exclude
+camera acquisition, decoding, correction, archive writing and Pi timing.
+
 One visit alone would decode 6,904,934,400 pixels against a 576,000,000
 pixel registration limit. The full-resolution command supports
 [one bench exposure](payloads.md#check-a-full-resolution-still-on-the-bench).

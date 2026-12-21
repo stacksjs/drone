@@ -1,3 +1,4 @@
+import { rotatedGrid } from './rotated-grid'
 import type { VolumeXY } from '../volumes/types'
 import { fieldMarkerWords, rotateFieldWord } from './field-markers'
 import { fitQuadrilateral } from './registration'
@@ -247,7 +248,8 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
       }
     }
     if (!valid) continue
-    const reading = readMarker(corners(queue, count, width), data, width, cells, codes)
+    const points = corners(queue, count, width)
+    const reading = readMarker(points, data, width, cells, codes)
     if (!reading) continue
     if (cells === 8) {
       const origin = top * width + left
@@ -256,6 +258,10 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
       if (x !== undefined && y !== undefined) {
         reading.x = left + x
         reading.y = top + y
+      }
+      else {
+        const refined = rotatedGrid({ data, width, height }, points, left, top, right, bottom)
+        if (refined) Object.assign(reading, refined)
       }
     }
     readings.push(reading)
