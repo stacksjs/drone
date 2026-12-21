@@ -433,6 +433,34 @@ drift, cable reliability or the absolute source age. It does not change
 the device settings, pace the QEMU guest, extend the 1,500 ms heartbeat
 limit or enable physical commands.
 
+#### What if the transmit queue fills?
+
+The second JSON line, `model-8n1-limited`, repeats the same arrivals with
+3,000 byte slots. The [Pixhawk 6C port map](https://docs.px4.io/main/en/flight_controller/pixhawk6c)
+assigns TELEM2 to UART5. The pinned
+[PX4 configuration](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/boards/px4/fmu-v6c/nuttx-config/nsh/defconfig#L237)
+sets that nominal transmit buffer size. The
+[MAVLink sender](https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/modules/mavlink/mavlink_main.cpp#L865-L946)
+checks available space before writing. In this model a byte occupies a
+slot through its stop bit. If the whole packet cannot fit at arrival,
+the model discards it immediately. Both QEMU runs still receive the
+complete original recording.
+
+| Baud | Peak bytes | Packets dropped | Heartbeats of 20 | Known battery reports of 100 | Positions of 600 | Jointly fresh ms / observed ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 57,600 | 3,000 | 5,312 | 20 | 0 | 538 | 0 / 26,019 |
+| 115,200 | 3,000 | 2,490 | 20 | 1 | 599 | 781 / 25,750 |
+| 230,400 | 1,208 | 0 | 20 | 100 | 600 | 19,963 / 25,514 |
+| 460,800 | 1,043 | 0 | 20 | 100 | 600 | 19,974 / 25,508 |
+| 921,600 | 1,041 | 0 | 20 | 100 | 600 | 19,975 / 25,505 |
+
+All five runs kept the heartbeat alive. At 57,600 the reader reported
+zero recovered gaps because it never had all three signals fresh together.
+Check `freshMs` against `durationMs` and the individual counts. Freshness
+uses a one-second local receive window. Source age remains unknown.
+Bench measurements must establish effective capacity and loss with real
+scheduling, rate control, DMA, partial writes and the intended wiring.
+
 #### Check the native monitor
 
 A separate boot tests the native Home monitor with 24 sets of scalar

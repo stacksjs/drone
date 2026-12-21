@@ -109,3 +109,62 @@ test('idle time clears the queue without saving credit or reopening a timed-out 
   expect(() => modelSerialBudget([{ ...packets[0]!, at: NaN }])).toThrow()
   expect(() => modelSerialBudget([])).toThrow()
 })
+
+test('a bounded transmitter can sustain every heartbeat while losing every battery reading', () => {
+  const packets = []
+  for (let n = 0; n < 4; n++) {
+    const at = n * 1000
+    const pos = Buffer.alloc(28), battery = Buffer.alloc(31)
+    pos.writeUInt32LE(1000 + at)
+    pos.writeFloatLE(0.25, 24)
+    battery[30] = 80
+    packets.push({ at, packet: encodeFrameV2(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3), n * 3, 1, 1) },
+      { at, packet: encodeFrameV2(32, pos, n * 3 + 1, 1, 1) },
+      { at, packet: encodeFrameV2(1, battery, n * 3 + 2, 1, 1) })
+  }
+  for (const row of modelSerialBudget(packets, 103)) {
+    expect(row).toMatchObject({
+      reason: 'stopped', packets: 12, packetsRead: 8, heartbeats: 4, positions: 4, batteries: 0,
+      firstDropMs: 0, droppedPackets: 4, droppedBytes: 172, peakBytes: 61,
+      firstFreshMs: null, freshMs: 0, recoveredGaps: 0, physicalCommands: false, positionHealthy: false,
+    })
+  }
+  const control = modelSerialBudget(packets)
+  for (const [i, row] of modelSerialBudget(packets, 104).entries()) {
+    expect(row).toEqual({ ...control[i]!, capacityBytes: 104 })
+    expect(row).toMatchObject({ peakBytes: 104, droppedPackets: 0, firstDropMs: null, knownBatteries: 4 })
+    expect(row.freshMs).toBeGreaterThan(2900)
+  }
+})
+
+test('a partially transmitted byte occupies its slot and a dropped packet consumes no wire time', () => {
+  const first = burst(0)[0]!
+  const packet = first.packet
+  const at = packet.length * 10000 / 115200
+  const row = modelSerialBudget([first, { at: at - 0.001, packet }, { at, packet }], packet.length)[1]!
+  expect(row).toMatchObject({ packetsRead: 2, peakBytes: 21, droppedPackets: 1, droppedBytes: 21,
+    firstDropMs: at - 0.001, maxWaitMs: 0, drainMs: at })
+})
+
+test('late oversize arrivals expire a silent receiver and cannot make drain time negative', () => {
+  const first = burst(0)[0]!
+  const tail = { at: 2000, packet: burst(0)[1]!.packet }
+  for (const row of modelSerialBudget([first, tail], first.packet.length))
+    expect(row).toMatchObject({ reason: 'heartbeat-expired', heartbeats: 1, packetsRead: 1, droppedPackets: 1,
+      firstDropMs: 2000, durationMs: 2000, drainMs: 0 })
+  for (const row of modelSerialBudget([first, tail], 1))
+    expect(row).toMatchObject({ packetsRead: 0, droppedPackets: 2, peakBytes: 0, firstDropMs: 0, drainMs: 0, freshMs: 0 })
+  for (const limit of [0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1])
+    expect(() => modelSerialBudget([first], limit)).toThrow()
+})
+
+test('the transmitter continues accounting after receiver expiry without reopening it', () => {
+  const first = burst(0)[0]!
+  const late = { ...first, at: 2000 }
+  const last = { ...first, at: 3000 }
+  for (const row of modelSerialBudget([first, late, last, last, last], first.packet.length * 2)) {
+    expect(row).toMatchObject({ reason: 'heartbeat-expired', heartbeats: 1, packetsRead: 1,
+      peakBytes: 42, droppedPackets: 1, droppedBytes: 21, firstDropMs: 3000 })
+    expect(row.drainMs).toBeCloseTo(42 * 10000 / row.baud, 8)
+  }
+})

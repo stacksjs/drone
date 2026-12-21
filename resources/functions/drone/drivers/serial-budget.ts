@@ -2,23 +2,38 @@ import { createSerialStream } from './serial-stream'
 import { telemetrySerialRates } from '../serial'
 
 /** Recorded simulator traffic only. Treat each packet as ready at its recorded
- * arrival and deliver it on the final stop bit. No hardware buffers or drops. */
-export function modelSerialBudget(packets: readonly { at: number, packet: Uint8Array }[]) {
+ * arrival and deliver it on the final stop bit. When limited, reserve space
+ * for the entire packet or drop it without delaying later arrivals. */
+export function modelSerialBudget(packets: readonly { at: number, packet: Uint8Array }[], capacityBytes: number | null = null) {
+  if (capacityBytes !== null && (!Number.isSafeInteger(capacityBytes) || capacityBytes < 1))
+    throw new RangeError('Invalid simulated queue capacity')
   if (!packets.length || packets.length > 12000) throw new RangeError('Invalid simulator packet count')
   let previous = 0
   for (const { at, packet } of packets) {
-    if (!Number.isFinite(at) || at < previous || at > 30000 || !packet.length || packet.length > 280)
+    if (!Number.isFinite(at) || at < previous || at > 30000 || !(packet instanceof Uint8Array) || !packet.length || packet.length > 280)
       throw new RangeError('Invalid simulator traffic')
     previous = at
   }
   return telemetrySerialRates.map((baud) => {
     let now = 0, finish = 0, maxWaitMs = 0, packetsRead = 0
+    let peakBytes = 0, droppedPackets = 0, droppedBytes = 0
+    let firstDropMs: number | null = null
     const stream = createSerialStream({ driver: 'px4', now: () => now })
     let listening = true
     for (const { at, packet } of packets) {
       // Carry fractional milliseconds across frames. An idle wire earns no credit.
       const start = Math.max(finish, at * baud)
-      maxWaitMs = Math.max(maxWaitMs, (start - at * baud) / baud)
+      const pending = start - at * baud
+      // A partially transmitted byte occupies one slot through its stop bit.
+      const needed = Math.ceil(pending / 10000) + packet.length
+      if (capacityBytes !== null && needed > capacityBytes) {
+        firstDropMs ??= at
+        droppedPackets++
+        droppedBytes += packet.length
+        continue
+      }
+      peakBytes = Math.max(peakBytes, needed)
+      maxWaitMs = Math.max(maxWaitMs, pending / baud)
       finish = start + packet.length * 10000
       now = finish / baud
       // The wire still drains after a timeout. Never restart the receiver.
@@ -27,11 +42,18 @@ export function modelSerialBudget(packets: readonly { at: number, packet: Uint8A
         if (listening) packetsRead++
       }
     }
+    // A rejected tail can extend the observation beyond the last delivery.
+    now = Math.max(previous, now)
+    if (listening) stream.active()
     stream.close()
     const report = stream.report()
     return {
-      baud, maxWaitMs, drainMs: now - previous, packets: packets.length, packetsRead,
+      baud, capacityBytes, peakBytes, droppedPackets, droppedBytes, firstDropMs,
+      maxWaitMs, drainMs: now - previous, packets: packets.length, packetsRead,
       reason: report.reason, heartbeats: report.heartbeat.count,
+      batteries: report.sysStatus.count, positions: report.localPositionNed.count,
+      knownBatteries: report.knownBattery.count, durationMs: report.durationMs,
+      firstFreshMs: report.jointFreshness.firstFreshMs, freshMs: report.jointFreshness.freshMs,
       maxHeartbeatGapMs: report.heartbeat.maxGapMs, recoveredGaps: report.jointFreshness.recoveredGaps,
       positionTiming: report.positionTiming, positionHealthy: report.positionHealthy, physicalCommands: report.physicalCommands,
     }

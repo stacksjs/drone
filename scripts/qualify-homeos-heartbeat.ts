@@ -749,6 +749,9 @@ try {
   if (process.argv[3]) {
     const capture = await readReplay(process.argv[3])
     console.log(JSON.stringify({ mode: 'model-8n1', rates: modelSerialBudget(capture.replay) }))
+    // Nominal v6C UART5 TX capacity. Only the model drops packets. Both
+    // QEMU runs below must still consume every byte of the original capture.
+    console.log(JSON.stringify({ mode: 'model-8n1-limited', rates: modelSerialBudget(capture.replay, 3000) }))
     const failures: unknown[] = []
     for (const hz of [54000000, 62500000]) {
       try { await probe(elf, 'sih', hz, capture) }
