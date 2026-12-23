@@ -14,6 +14,11 @@ const message = state('')
 const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
+// The selected centre in detail pixels, or null while either half is missing.
+const dot = derived(() => {
+  const point = centre(), box = crop()
+  return point && box ? { x: point.x - box.left, y: point.y - box.top } : null
+})
 const prior = derived(() => frames().find(f => f.manifestSha256 === photo()?.manifestSha256))
 const remaining = state(0)
 let pending: Awaited<ReturnType<typeof labelQueue>> = []
@@ -210,7 +215,7 @@ function finish(unknown: boolean) {
         <div class="relative max-w-sm">
           <img id="detail" :src="crop()?.url" @click="locate($event)" alt="Magnified 96 pixel square" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
-            <circle :if="centre()" :cx="centre()?.x - crop()?.left" :cy="centre()?.y - crop()?.top" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
+            <circle :if="dot()" :cx="dot()?.x" :cy="dot()?.y" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
           </svg>
         </div>
         <p id="position" role="status">{{ centre() ? 'Centre · ' + centre()?.x + ', ' + centre()?.y : 'No centre selected' }}</p>
