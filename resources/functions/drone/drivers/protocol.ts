@@ -1,8 +1,8 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
-import type { DriverCapabilities, DriverParameter, MissionWaypoint, ParameterType } from './messages'
+import type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 import { driverProfiles } from './profiles'
-import { commandPayload, driverProtocolLimits as limits, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseParameter, parseWaypoint, readParameterPayload, setParameterPayload, waypointPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseParameter, parseWaypoint, readParameterPayload, setParameterPayload, waypointPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
@@ -105,7 +105,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       catch (error) { ctx.fail('invalid-response', error instanceof Error ? error.message : String(error)) }
     })
   }
-  function commandStage<T>(o: Operation<T>, command: number, params: readonly number[], accepted: (ack: CommandAcknowledgement) => void) {
+  function commandStage<T>(o: Operation<T>, command: number, transmitCommand: (confirmation: number) => void, accepted: (ack: CommandAcknowledgement) => void) {
     if (quarantine.has(`command:${command}`)) return o.fail('ambiguous', 'Earlier command outcome requires a new session', false)
     pending!.keys.add(`command:${command}`)
     let progress: number | null = null
@@ -117,11 +117,14 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if ((targetSystem !== 0 && targetSystem !== 245) || (targetComponent !== 0 && targetComponent !== 191)) return
       const result = v.getUint8(2)
       if (result === 5) { const percent = frame.payload[3] ?? 0; if (percent > 100 && percent !== 255) return o.fail('invalid-response', 'Invalid command progress'); progress = percent === 255 ? null : percent; o.progress(); return }
-      if (result !== 0) { o.fail('rejected', `COMMAND_ACK rejected command ${command}, result ${result}`, false); return }
+      // 7 and 8 ask for the other command message. Resending would change the request.
+      const reason = result === 7 ? ', COMMAND_LONG required' : result === 8 ? ', COMMAND_INT required' : ''
+      if (result !== 0) { o.fail('rejected', `COMMAND_ACK rejected command ${command}, result ${result}${reason}`, false); return }
       accepted({ command, result: 0, progress, executionConfirmed: false })
     })
-    o.phase(confirmation => emit(76, commandPayload(command, params, systemId, componentId, confirmation)))
+    o.phase(transmitCommand)
   }
+  const long = (command: number, params: readonly number[]) => (confirmation: number) => emit(76, commandPayload(command, params, systemId, componentId, confirmation))
   const missionAddressed = (f: MavlinkFrame, at: number, missionTypeAt: number) => f.payload[at] === 245 && f.payload[at + 1] === 191 && (f.payload[missionTypeAt] ?? 0) === 0
   const requireMission = () => { if (!capabilities?.missionInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised MISSION_INT') }
   const api = {
@@ -174,14 +177,21 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       return run<DriverCapabilities>('command:512', operationOptions, o => {
         let acked = false, version: DriverCapabilities | null = null
         const finish = () => { if (acked && version) { capabilities = version; nextHeartbeat = lastNow; o.success({ ...version }) } }
-        commandStage(o, 512, [148], () => { acked = true; finish() })
+        commandStage(o, 512, long(512, [148]), () => { acked = true; finish() })
         const ackHandler = pending!.receive
         o.receive(frame => { if (frame.id === 148) { version = parseCapabilities(frame, driver); finish() } else ackHandler(frame) })
       }, true)
     },
     async sendCommand(command: number, params: readonly number[] = [], operationOptions: DriverOperationOptions = {}) {
       const parameters = [...params]; commandPayload(command, parameters, systemId, componentId)
-      return run<CommandAcknowledgement>(`command:${command}`, operationOptions, o => commandStage(o, command, parameters, ack => o.success(ack)))
+      return run<CommandAcknowledgement>(`command:${command}`, operationOptions, o => commandStage(o, command, long(command, parameters), ack => o.success(ack)))
+    },
+    /** One acknowledged COMMAND_INT. Acceptance does not show that the vehicle moved. */
+    async sendLocationCommand(input: LocationCommand, operationOptions: DriverOperationOptions = {}) {
+      const { command, payload } = locationCommandPayload(input, driver, systemId, componentId)
+      if (kind === 'sitl' && capabilities && !capabilities.commandInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised COMMAND_INT')
+      // COMMAND_INT has no confirmation counter, so every retry is the same packet.
+      return run<CommandAcknowledgement>(`command:${command}`, operationOptions, o => commandStage(o, command, () => emit(75, payload), ack => o.success(ack)))
     },
     async setMessageRate(messageId: number, hz: number, operationOptions: DriverOperationOptions = {}) {
       if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFFFF || !Number.isFinite(hz) || hz < 0.1 || hz > 50) throw new RangeError('Message rate requires an ID and 0.1..50 Hz')
@@ -277,8 +287,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (!Number.isInteger(index) || index < 0 || knownMissionCount === null || index >= knownMissionCount) throw new RangeError('Resume requires a valid index in a mission transferred this session')
       return run<{ index: number, accepted: true, executionConfirmed: false }>('mission', operationOptions, o => {
         let acked = false, current = false, resumed = false
-        const proceed = () => { if (acked && current && !resumed) { resumed = true; commandStage(o, 193, [1], () => o.success({ index, accepted: true, executionConfirmed: false })) } }
-        commandStage(o, 224, [index, 0], () => { acked = true; proceed() })
+        const proceed = () => { if (acked && current && !resumed) { resumed = true; commandStage(o, 193, long(193, [1]), () => o.success({ index, accepted: true, executionConfirmed: false })) } }
+        commandStage(o, 224, long(224, [index, 0]), () => { acked = true; proceed() })
         const handleAck = pending!.receive
         o.receive(frame => { if (frame.id === 42 && messageView(frame).getUint16(0, true) === index) { current = true; proceed() } else handleAck(frame) })
       })

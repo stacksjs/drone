@@ -13,10 +13,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139268",
+        "bits": "139276",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -77,6 +78,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -90,10 +97,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139268",
+        "bits": "139276",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -154,6 +162,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -167,10 +181,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139268",
+        "bits": "139276",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -231,6 +246,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -244,10 +265,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139268",
+        "bits": "139276",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -309,6 +331,12 @@
         "index": 1,
         "accepted": true,
         "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
+        "executionConfirmed": false
       }
     },
     {
@@ -321,10 +349,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8212",
+        "bits": "8220",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -385,6 +414,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -398,10 +433,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8212",
+        "bits": "8220",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -462,6 +498,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -475,10 +517,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8212",
+        "bits": "8220",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -539,6 +582,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     },
@@ -552,10 +601,11 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8212",
+        "bits": "8220",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
+        "commandInt": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -616,6 +666,12 @@
       "resume": {
         "index": 1,
         "accepted": true,
+        "executionConfirmed": false
+      },
+      "reposition": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
         "executionConfirmed": false
       }
     }

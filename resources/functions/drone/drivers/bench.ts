@@ -20,7 +20,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
   const key = Uint8Array.from({ length: 32 }, (_, i) => i)
   const timestamp = () => BigInt(Math.floor((Date.now() - Date.UTC(2015, 0, 1)) * 100))
   const peerSigning = signed ? createMavlinkSigning({ key, linkId: 1, timestamp }) : undefined
-  let sequence = 0, dropped = 0, integer = 42, peerError: Error | null = null
+  let sequence = 0, dropped = 0, repositions = 0, integer = 42, peerError: Error | null = null
   let mission: Required<MissionWaypoint>[] = [], staged: Required<MissionWaypoint>[] = [], uploadCount = 0
   const confirmations: number[] = []
   const send = (id: number, payload: Uint8Array) => {
@@ -38,7 +38,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           const command = v.getUint16(28, true)
           if (command === 512 && v.getFloat32(0, true) === 148) {
             const version = new Uint8Array(60), vv = new DataView(version.buffer)
-            vv.setBigUint64(0, 8196n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
+            vv.setBigUint64(0, 8204n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
             send(148, version); ack(command)
           }
           else if (command === 511) {
@@ -58,6 +58,12 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           }
           else if (command === 193) ack(command)
           else ack(command, 3)
+        }
+        if (frame.id === 75) {
+          const command = v.getUint16(28, true)
+          if (command !== 192 || v.getInt32(16, true) !== 10000 || v.getInt32(20, true) !== 20000) { ack(command, 3); continue }
+          repositions++
+          ack(command)
         }
         if (frame.id === 20 && new TextDecoder().decode(p.subarray(4, 20)).replace(/\0.*$/, '') === 'BENCH_INT') value()
         if (frame.id === 23 && new TextDecoder().decode(p.subarray(6, 22)).replace(/\0.*$/, '') === 'BENCH_INT') {
@@ -99,9 +105,11 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     const parameterBefore = await protocol.readParameter('BENCH_INT', operation), parameterAfter = await protocol.writeParameter('BENCH_INT', 43, 6, operation)
     const missionItems: MissionWaypoint[] = [{ command: 16, frame: 6, latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10 }, { command: 16, frame: 6, latitudeDeg: 0.003, longitudeDeg: 0.004, altitudeM: 12, yawDeg: 90 }]
     const uploaded = await protocol.uploadMission(missionItems, operation), downloaded = await protocol.downloadMission(operation), resume = await protocol.resumeMission(1, operation)
+    const reposition = await protocol.sendLocationCommand({ action: 'reposition', latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10, altitudeReference: 'msl' }, operation)
     if (peerError) throw peerError
+    if (repositions !== 1) throw new Error('Fixture COMMAND_INT was not received exactly once')
     if (JSON.stringify(downloaded) !== JSON.stringify(missionItems.map(normalizeWaypoint))) throw new Error('Fixture mission readback mismatch')
-    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, resume }
+    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, resume, reposition }
   }
   finally { clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); await peer.close() }
 }

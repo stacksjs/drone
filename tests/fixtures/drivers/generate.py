@@ -16,6 +16,9 @@ def add(name, msg, system=245, component=191, signed=False):
     fixtures[name] = msg.pack(link).hex()
 
 add('command', m.MAVLink_command_long_message(1, 1, 511, 0, 32, 200000, 0, 0, 0, 0, 0))
+add('home', m.MAVLink_command_int_message(1, 1, 0, 179, 0, 0, 0, 0, 0, 0, 473977418, 85455938, 488.25))
+add('reposition', m.MAVLink_command_int_message(1, 1, 3, 192, 0, 0, -1, 1, 0, float('nan'), -353632621, 1491652374, 12.5))
+add('pointAt', m.MAVLink_command_int_message(1, 1, 10, 195, 0, 0, 0, 0, 0, 0, -353632621, -1491652374, 2))
 add('ack', m.MAVLink_command_ack_message(511, 0, 100, 0, 245, 191), 1, 1)
 add('progress', m.MAVLink_command_ack_message(511, 5, 20, 0, 245, 191), 1, 1)
 add('read', m.MAVLink_param_request_read_message(1, 1, b'TEST_INT', -1))

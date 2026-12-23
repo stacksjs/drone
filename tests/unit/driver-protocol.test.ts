@@ -16,7 +16,7 @@ test('MAVLink 2 protocol packets match independent pymavlink fixtures with exten
 
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import { syntheticSurveyItems, verifySyntheticSurvey } from '../../resources/functions/drone/drivers/synthetic-survey'
-import { commandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
+import { commandPayload, locationCommandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
 
@@ -443,4 +443,69 @@ test('receipt stamps cannot move forward past the live clock or regress between 
     expect(protocol.snapshot()).toMatchObject({ fault: 'Invalid transport receipt time', lastHeartbeatAtMs: 100 })
     expect(protocol.heartbeatExpired).toBe(false)
   }
+})
+
+test('location commands match independent COMMAND_INT vectors and keep centimetre coordinates', () => {
+  const home = { action: 'set-home', latitudeDeg: 47.3977418, longitudeDeg: 8.5455938, altitudeM: 488.25, altitudeReference: 'msl' } as const
+  const field = { latitudeDeg: -35.3632621, longitudeDeg: 149.1652374 }
+  const cases = [
+    ['home', 179, locationCommandPayload(home, 'px4', 1, 1)],
+    ['reposition', 192, locationCommandPayload({ action: 'reposition', ...field, altitudeM: 12.5, altitudeReference: 'home', changeMode: true }, 'ardupilot', 1, 1)],
+    ['pointAt', 195, locationCommandPayload({ action: 'point-at', latitudeDeg: field.latitudeDeg, longitudeDeg: -field.longitudeDeg, altitudeM: 2, altitudeReference: 'terrain' }, 'ardupilot', 1, 1)],
+  ] as const
+  for (const [name, command, built] of cases) {
+    expect(built.command).toBe(command)
+    expect(encodeFrameV2(75, built.payload, 11).toHex()).toBe(vectors.packets[name])
+  }
+  // COMMAND_LONG floats cannot tell these points, about 45 cm apart, from each other.
+  const east = field.longitudeDeg + 5e-6
+  expect(Math.fround(east)).toBe(Math.fround(field.longitudeDeg))
+  const at = (longitudeDeg: number) => new DataView(locationCommandPayload({ action: 'point-at', ...field, longitudeDeg, altitudeM: 2, altitudeReference: 'msl' }, 'px4', 1, 1).payload.buffer).getInt32(20, true)
+  expect(at(east) - at(field.longitudeDeg)).toBe(50)
+})
+
+test('location commands refuse altitudes and coordinates that a firmware would silently reinterpret', async () => {
+  const at = { action: 'reposition', latitudeDeg: 47, longitudeDeg: 8, altitudeM: 10 } as const
+  for (const altitudeReference of ['home', 'terrain'] as const) {
+    expect(() => locationCommandPayload({ ...at, altitudeReference }, 'px4', 1, 1)).toThrow('ignores the altitude frame')
+    expect(locationCommandPayload({ ...at, altitudeReference }, 'ardupilot', 1, 1).payload[32]).toBe(altitudeReference === 'home' ? 3 : 10)
+  }
+  expect(() => locationCommandPayload({ ...at, latitudeDeg: 1e-9, longitudeDeg: 0, altitudeReference: 'msl' }, 'ardupilot', 1, 1)).toThrow('current position')
+  expect(() => locationCommandPayload({ ...at, action: 'set-home', changeMode: true, altitudeReference: 'msl' }, 'px4', 1, 1)).toThrow('Only repositioning')
+  for (const bad of [{ latitudeDeg: 90.1 }, { longitudeDeg: -180.1 }, { altitudeM: NaN }, { altitudeM: 10001 }])
+    expect(() => locationCommandPayload({ ...at, altitudeReference: 'msl', ...bad }, 'px4', 1, 1)).toThrow(RangeError)
+  const s = session('px4')
+  await s.discover()
+  const before = s.sent.length
+  await expect(s.protocol.sendLocationCommand({ ...at, altitudeReference: 'home' })).rejects.toThrow('ignores the altitude frame')
+  // This peer advertised mission integers but not COMMAND_INT.
+  await expect(s.protocol.sendLocationCommand({ ...at, altitudeReference: 'msl' })).rejects.toHaveProperty('code', 'unavailable')
+  expect(s.sent).toHaveLength(before)
+})
+
+test('location commands retry identical packets, share command quarantine and name the required message', async () => {
+  const home = { action: 'set-home', latitudeDeg: 47, longitudeDeg: 8, altitudeM: 488, altitudeReference: 'msl' } as const
+  const s = session('px4')
+  await s.discover(8204n)
+  expect(s.protocol.snapshot().capabilities?.commandInt).toBe(true)
+  const sent = () => s.sent.filter(message => message.id === 75).map(message => message.payload.toHex())
+  const accepted = s.protocol.sendLocationCommand(home)
+  s.advance(1000)
+  expect(sent()).toHaveLength(3)
+  expect(new Set(sent()).size).toBe(1)
+  s.ack(192)
+  s.ack(179)
+  expect(await accepted).toEqual({ command: 179, result: 0, progress: null, executionConfirmed: false })
+  const refused = s.protocol.sendLocationCommand(home)
+  s.ack(179, 7)
+  await expect(refused).rejects.toThrow('result 7, COMMAND_LONG required')
+  const long = s.protocol.sendCommand(179, [0])
+  s.ack(179, 8)
+  await expect(long).rejects.toThrow('result 8, COMMAND_INT required')
+  const lost = s.protocol.sendLocationCommand(home).catch(error => error)
+  s.advance(6000)
+  expect(await lost).toHaveProperty('code', 'timeout')
+  // The outcome is unknown, so the same command cannot be repeated in either form.
+  await expect(s.protocol.sendCommand(179, [0])).rejects.toHaveProperty('code', 'ambiguous')
+  await expect(s.protocol.sendLocationCommand(home)).rejects.toHaveProperty('code', 'ambiguous')
 })

@@ -217,8 +217,8 @@ bun tests/fixtures/drivers/evaluate.ts
 
 `drivers:bench` uses native Stacks `defineCommand()` and is shared by Buddy and the compiled CLI.
 It creates a scripted loopback UDP or TCP peer with the selected firmware identity, performs discovery,
-negotiates a requested 5 Hz message interval, reads/writes an integer, uploads/downloads two waypoints
-and requests resume at item 1. The optional ACK drop verifies a retry with confirmation 1.
+negotiates a requested 5 Hz message interval, reads/writes an integer, uploads/downloads two waypoints,
+requests resume at item 1 and sends one `COMMAND_INT` reposition. The optional ACK drop verifies a retry with confirmation 1.
 The public signing key is a test vector, never a deployed credential. All sockets/timers close.
 The [retained report](https://github.com/stacksjs/drone/blob/main/docs/driver-protocol-evidence.json) identifies this as a protocol peer, not actual
 ArduPilot/PX4 firmware, SITL flight, HIL or measured vehicle execution.
@@ -333,8 +333,8 @@ frames. Reconnection is deliberate: close the old adapter, reconcile any uncerta
 then create a new adapter. Nothing automatically reconnects or replays commands. The new session
 requires fresh heartbeat/capability discovery, and PX4 setpoints require fresh explicit priming.
 An already accepted write may still reach the old peer after local failure. Fresh construction
-does not solve stale-ACK ambiguity, exclusive remote plan ownership or persistent signing replay
-state across sessions; those issue #7 gates remain open.
+does not solve stale-ACK ambiguity or exclusive remote plan ownership; those issue #7 gates remain
+open. A [signing store](#signing-and-replay-boundaries) keeps replay state across sessions.
 
 ## Discovery, commands and timing
 
@@ -347,8 +347,26 @@ and chosen firmware profile; it does not infer a vehicle from arbitrary packets.
 
 `sendCommand(id, params, { signal })` sends finite, bounded float32 parameters in `COMMAND_LONG`.
 This generic API is SITL-only and may affect the local simulator, including if a caller explicitly
-chooses an arm/mode command. Command-specific prerequisites and spatial `COMMAND_INT` are not
-implemented. Do not interpret generic serialization as vehicle-specific command support.
+chooses an arm/mode command. Command-specific prerequisites are not checked. Do not interpret
+generic serialization as vehicle-specific command support.
+
+`sendLocationCommand({ action, latitudeDeg, longitudeDeg, altitudeM, altitudeReference })` sends one
+`COMMAND_INT` (75) and is SITL-only too. `action` is `set-home` (179), `reposition` (192) or
+`point-at` (195). Integer degrees keep about 1 cm, while a `COMMAND_LONG` float can be off by most of
+a metre. The peer must advertise the `COMMAND_INT` capability. The packet has no confirmation field,
+so a retry repeats identical bytes. A command ID has one uncertain outcome whichever message carried
+it, so a lost `COMMAND_INT` also blocks the matching `COMMAND_LONG`. An ACK of 7 or 8 names the
+message the autopilot wants, and the driver never switches messages by itself.
+
+Two values are refused because the pinned firmware would quietly change their meaning:
+
+- PX4 1.18.0 [copies z without its frame](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/mavlink/mavlink_receiver.cpp), so PX4 accepts only `msl` altitudes here.
+- ArduPilot Copter 4.7.3 [reads a 0, 0 home as the current position](https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/GCS_MAVLink/GCS_Common.cpp), so that location is refused for both.
+
+Remote cancellation with `COMMAND_CANCEL` (80) is not offered. MAVLink marks it as work in progress,
+and neither pinned firmware handles it. Aborting a local operation stops waiting and leaves the
+remote outcome uncertain.
+
 `setMessageRate(messageId, hz)` uses command 511 and permits 0.1..50 Hz. Its ACK proves acceptance
 of the request, not measured delivery rate. A denied/unsupported ACK is a typed rejection.
 
@@ -445,8 +463,38 @@ Per source-system/component/link timestamps must strictly increase, within a loc
 At most 16 inbound streams are retained. Clock reversal fails closed. Wire sequence wrap does not
 reset the signing watermark. Independent pymavlink vectors verify both signing and verification.
 
-Watermarks are in memory. Restart persistence, secure key provisioning/rotation, deployed timestamp
-initialization and cross-restart replay campaigns remain open. Unsigned loopback mode is not
+Without a store, watermarks stay in memory and restart from nothing. Use a signing store when a key
+outlives one process:
+
+```sh
+./buddy drivers:signing create /private/path/link-key
+./buddy drivers:signing status /private/path/link-key
+./buddy drivers:signing rotate /private/path/link-key
+./buddy drivers:signing export /private/path/link-key --output /private/path/key.hex
+./buddy drivers:signing retire /private/path/link-key
+```
+
+```ts
+const store = openSigningStore('/private/path/link-key')
+const link = store.link(3)
+const driver = await createPx4Driver({ transport: 'tcp', kind: 'sitl', port: 5760, signing: link })
+// Close in the opposite order.
+driver.close(); link.close(); store.close()
+```
+
+- One process holds the store, because two writers with one key and link would repeat timestamps.
+- The store directory is 0700 and its database 0600. The key is not encrypted, so protect the account and disk.
+- Timestamps are reserved on disk before use, 10 s ahead for sending and 2 s for receiving. After a crash,
+  the link refuses to send or accept anything until the clock passes the reserved time. A clean close returns it.
+- Senders choose their own link ID, so every local link shares one replay history.
+- Opening refuses a wall clock behind the last recorded use. A step backwards, or more than 60 s forwards
+  during a session, ends it.
+- Rotation creates a new key with fresh timestamps and permanently refuses the old one. Retirement erases it.
+- A failed write to the store closes the signed session.
+
+These commands never contact a vehicle. Provision the peer by a wired, trusted path. The tests kill a
+real process with SIGKILL and replay its packets after reopening. They do not cover power loss, a
+trusted clock source or a deployed autopilot. Unsigned loopback mode is not
 source authentication or cryptographic replay protection. Wire sequence numbers alone cannot
 supply those guarantees, and a sequence wrap must not discard fresh responses. Never route the conformance peer or its public key to hardware.
 
@@ -456,10 +504,12 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | --- | --- |
 | Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. Accepted resume and ArduCopter uploaded mission execution remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
-| COMMAND_INT, remote command cancellation and command-specific state checks | Deferred under #7 |
+| `COMMAND_INT` location commands | Scripted UDP/TCP peers and independent wire vectors. No firmware SITL run yet. |
+| Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
+| Command-specific state checks | Deferred under #7 |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
 | Serial transport and automatic reconnect policy | Deferred under #7; no serial adapter or transparent transaction replay |
-| Signing key lifecycle and persistent replay state | Deferred under #7/#9 |
+| Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Complete mission commands, fence/rally, terrain, opaque IDs, partial transfers and mission ownership | Deferred under #7/#10/#11 |
 | Parameter list/EXT, metadata, table change tracking and persistence | Deferred under #7 |
 | FTP and log transfer | Deferred under #7/#9 |

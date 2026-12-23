@@ -23,4 +23,4 @@ export function createPx4Driver(options: AutopilotDriverOptions) { return create
 export type { TcpAdapter, TcpTransportSnapshot } from '../tcp'
 
 export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement, DriverProtocolError } from './protocol'
-export type { DriverCapabilities, DriverParameter, MissionWaypoint, ParameterType } from './messages'
+export type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'

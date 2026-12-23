@@ -7,6 +7,7 @@ export interface DriverCapabilities {
   uid: bigint
   flightSoftwareVersion: number
   missionInt: boolean
+  commandInt: boolean
   parameterEncoding: 'bytewise' | 'c-cast'
   encodingEvidence: 'advertised' | 'explicit-driver-profile'
   physicalCommands: false
@@ -33,12 +34,48 @@ export function commandPayload(command: number, params: readonly number[], targe
   v.setUint16(28, command, true); payload.set([targetSystem, targetComponent, confirmation], 30)
   return payload
 }
+export interface LocationCommand {
+  action: 'set-home' | 'reposition' | 'point-at'
+  latitudeDeg: number
+  longitudeDeg: number
+  altitudeM: number
+  altitudeReference: 'msl' | 'home' | 'terrain'
+  /** Only repositioning can ask the simulator to leave its current mode. */
+  changeMode?: boolean
+}
+const locationCommands = { 'set-home': 179, 'reposition': 192, 'point-at': 195 } as const
+const altitudeFrames = { msl: 0, home: 3, terrain: 10 } as const
+/**
+ * Integer coordinates keep about 1 cm. COMMAND_LONG floats can be off by most of a metre.
+ * PX4 1.18 stores z without its frame, so only sea level altitude is unambiguous
+ * there. ArduPilot reads a 0, 0 home as a request for the current position.
+ */
+export function locationCommandPayload(input: LocationCommand, driver: AutopilotDriverId, targetSystem: number, targetComponent: number) {
+  const { action, latitudeDeg, longitudeDeg, altitudeM, altitudeReference, changeMode = false } = input
+  if (!Object.hasOwn(locationCommands, action) || !Object.hasOwn(altitudeFrames, altitudeReference) || typeof changeMode !== 'boolean') throw new TypeError('Unknown location command or altitude reference')
+  if (![latitudeDeg, longitudeDeg, altitudeM].every(Number.isFinite) || Math.abs(latitudeDeg) > 90 || Math.abs(longitudeDeg) > 180 || Math.abs(altitudeM) > 10000) throw new RangeError('Location command outside its coordinate bounds')
+  if (driver === 'px4' && altitudeReference !== 'msl') throw new RangeError('PX4 ignores the altitude frame of COMMAND_INT. Convert the altitude to sea level first.')
+  if (changeMode && action !== 'reposition') throw new TypeError('Only repositioning accepts a mode change')
+  const x = Math.round(latitudeDeg * 1e7), y = Math.round(longitudeDeg * 1e7)
+  if (x === 0 && y === 0) throw new RangeError('A 0, 0 location means the current position to ArduPilot')
+  const command = locationCommands[action]
+  const payload = new Uint8Array(35), v = new DataView(payload.buffer)
+  if (action === 'reposition') {
+    v.setFloat32(0, -1, true) // Default speed.
+    v.setFloat32(4, changeMode ? 1 : 0, true)
+    v.setFloat32(12, NaN, true) // Keep the autopilot's own heading behavior.
+  }
+  v.setInt32(16, x, true); v.setInt32(20, y, true); v.setFloat32(24, altitudeM, true)
+  v.setUint16(28, command, true)
+  payload.set([targetSystem, targetComponent, altitudeFrames[altitudeReference]], 30)
+  return { command, payload }
+}
 export function parseCapabilities(frame: MavlinkFrame, driver: AutopilotDriverId): DriverCapabilities {
   const v = messageView(frame), bits = v.getBigUint64(0, true)
   if (!(bits & 8192n)) throw new Error('Peer does not advertise MAVLink 2')
   const bytewise = (bits & 16n) !== 0n, cast = (bits & 131072n) !== 0n
   if (bytewise && cast) throw new Error('Ambiguous parameter encoding capabilities')
-  return { driver, bits, uid: v.getBigUint64(8, true), flightSoftwareVersion: v.getUint32(16, true), missionInt: (bits & 4n) !== 0n, parameterEncoding: bytewise ? 'bytewise' : cast ? 'c-cast' : driverProfiles[driver].parameterEncodingFallback, encodingEvidence: bytewise || cast ? 'advertised' : 'explicit-driver-profile', physicalCommands: false }
+  return { driver, bits, uid: v.getBigUint64(8, true), flightSoftwareVersion: v.getUint32(16, true), missionInt: (bits & 4n) !== 0n, commandInt: (bits & 8n) !== 0n, parameterEncoding: bytewise ? 'bytewise' : cast ? 'c-cast' : driverProfiles[driver].parameterEncodingFallback, encodingEvidence: bytewise || cast ? 'advertised' : 'explicit-driver-profile', physicalCommands: false }
 }
 export function parameterId(id: string) {
   if (typeof id !== 'string' || !/^[\x21-\x7E]{1,16}$/.test(id)) throw new RangeError('Parameter ID must be 1..16 printable ASCII characters without spaces')
