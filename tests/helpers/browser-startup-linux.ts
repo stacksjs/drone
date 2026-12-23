@@ -16,19 +16,21 @@ async function text(path: string, signal: AbortSignal) {
 const decimal = (value: string | undefined) => value && /^\d{1,20}$/.test(value) ? value : null
 const integer = (value: string | undefined) => { const n = decimal(value); return n !== null && Number.isSafeInteger(Number(n)) ? Number(n) : null }
 async function processState(pid: number, signal: AbortSignal) {
-  const [raw, status, wait, children] = await Promise.all([text(`/proc/${pid}/stat`, signal), text(`/proc/${pid}/status`, signal), text(`/proc/${pid}/wchan`, signal), text(`/proc/${pid}/task/${pid}/children`, signal)])
+  const [raw, status, wait, children, io] = await Promise.all([text(`/proc/${pid}/stat`, signal), text(`/proc/${pid}/status`, signal), text(`/proc/${pid}/wchan`, signal), text(`/proc/${pid}/task/${pid}/children`, signal), text(`/proc/${pid}/io`, signal)])
   signal.throwIfAborted()
   const end = raw.value?.lastIndexOf(') ') ?? -1
   // tcomm may contain spaces/parentheses and is deliberately discarded.
   const fields = end >= 0 ? raw.value!.slice(end + 2).trim().split(/\s+/) : []
   const valid = fields.length >= 22 && /^[RSDZTtXxKWPI]$/.test(fields[0]!) && decimal(fields[19]) !== null
   const rss = status.value?.match(/^VmRSS:\s+(\d+)\s+kB$/m)?.[1]
+  // A cold start reads the program itself from disk: major faults and storage reads rise while user time does not.
+  const rssFile = status.value?.match(/^RssFile:\s+(\d+)\s+kB$/m)?.[1], storageRead = io.value?.match(/^read_bytes: (\d+)$/m)?.[1]
   const ids = children.value?.trim().split(/\s+/).map(integer).filter((n): n is number => n !== null && n > 0) ?? []
   return {
     record: { pid, code: valid ? null : raw.code ?? 'FORMAT', state: valid ? fields[0]! : null,
       parentPid: valid ? integer(fields[1]) : null, group: valid ? integer(fields[2]) : null, session: valid ? integer(fields[3]) : null,
       startTicks: valid ? decimal(fields[19]) : null, userTicks: valid ? decimal(fields[11]) : null, systemTicks: valid ? decimal(fields[12]) : null,
-      threads: valid ? integer(fields[17]) : null, rssKiB: integer(rss), statusCode: status.code,
+      threads: valid ? integer(fields[17]) : null, rssKiB: integer(rss), rssFileKiB: integer(rssFile), majorFaults: valid ? decimal(fields[9]) : null, storageReadBytes: decimal(storageRead), ioCode: io.code, statusCode: status.code,
       wait: wait.value !== null && /^[A-Za-z0-9_.:]{1,80}$/.test(wait.value.trim()) ? wait.value.trim() : null, waitCode: wait.code, childrenCode: children.code },
     children: ids.slice(0, processLimit), childrenCapped: ids.length > processLimit,
   }

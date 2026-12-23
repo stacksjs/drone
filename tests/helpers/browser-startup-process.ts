@@ -54,6 +54,15 @@ export function createBrowserStartupObserver(pid: number, began: number, linux: 
     },
     async finishDiscovery() { sealed = true; await pending; await sample('discovery-ended'); await linux?.settleExecutables(!canceled) },
     async cleanupEnded() { await sample('cleanup-ended') },
+    /** One line per sample for the job log, so a failed start can be read without its artifact. */
+    summary() {
+      return snapshots.map((snapshot) => {
+        const line = { label: snapshot.label, elapsedMs: Math.round(snapshot.elapsedMs), probe: snapshot.root.probe }, sampled = snapshot.linux
+        if (sampled.status !== 'observed') return { ...line, status: sampled.status, code: sampled.code }
+        const { state, wait, userTicks, majorFaults, storageReadBytes, rssFileKiB } = sampled.root
+        return { ...line, state, wait, userTicks, majorFaults, storageReadBytes, rssFileKiB, descendants: sampled.descendants.length, ioStalledMicroseconds: sampled.resources.ioPressure.values.full?.totalMicroseconds ?? null }
+      })
+    },
     recordVersion(value: unknown) { if (typeof value === 'string' && /^(?:HeadlessChrome|Chrome)\/\d{1,6}(?:\.\d{1,8}){3}$/.test(value)) browserVersion = value },
     evidence() { return { method: 'startup-only-process-observation-v1' as const, platform: process.platform, browserVersion, snapshots: structuredClone(snapshots), ...linux?.evidence() ?? { executables: [], identityErrors: [], executableLimitReached: false } } },
   }

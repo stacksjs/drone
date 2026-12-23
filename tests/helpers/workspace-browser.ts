@@ -53,7 +53,7 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
     await Bun.sleep(50)
   }
   await startup.finishDiscovery()
-  if (!port) { await cleanup(); await retain('startup-unavailable'); throw new Error('Fresh browser must start') }
+  if (!port) { await cleanup(); await retain('startup-unavailable'); console.log(JSON.stringify({ oracle: 'browser-startup-unavailable', samples: startup.summary() })); throw new Error('Fresh browser must start') }
   // Keep a browser-level session, as well as page sessions, for the owned lifecycle.
   let browserSocket: WebSocket
   try {

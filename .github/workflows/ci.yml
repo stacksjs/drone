@@ -597,6 +597,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
+      - name: Read the browser from disk before its startup deadline
+        run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify the rendered workspace with real native accounts and routes
         shell: bash
         env:
@@ -659,6 +661,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
+      - name: Read the browser from disk before its startup deadline
+        run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify simulated mapping and agriculture in the native frontend
         shell: bash
         run: |
@@ -694,6 +698,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
+      - name: Read the browser from disk before its startup deadline
+        run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Verify the standalone farm interface without a source server
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
@@ -715,6 +721,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
+      - name: Read the browser from disk before its startup deadline
+        run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise all nine grower tools from an extracted folder offline
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
@@ -733,6 +741,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
+      - name: Read the browser from disk before its startup deadline
+        run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Qualify rendered execution with native authority and a genuine Worker
         shell: bash
         env:
