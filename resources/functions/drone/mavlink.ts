@@ -11,6 +11,7 @@ const definitions: Record<number, { crc: number, length: number, maxLength?: num
   23: { crc: 168, length: 23 },
   32: { crc: 185, length: 28 },
   40: { crc: 230, length: 4, maxLength: 5 },
+  41: { crc: 28, length: 4 },
   42: { crc: 28, length: 2, maxLength: 18 },
   46: { crc: 11, length: 2 },
   43: { crc: 132, length: 2, maxLength: 3 },

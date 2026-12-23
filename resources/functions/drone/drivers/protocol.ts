@@ -57,6 +57,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
+  let armed = false
   let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false
@@ -283,6 +284,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         if (frame.payload[4] === driverProfiles[driver].vehicleType && frame.payload[5] === driverProfiles[driver].autopilotId) {
           if (t - receipt > limits.heartbeatMs) return expireHeartbeat('Autopilot heartbeat expired during decoding')
           heartbeatAt = receipt
+          armed = (frame.payload[6]! & 128) !== 0
         }
         return
       }
@@ -612,7 +614,19 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       requireMission()
       if (!Number.isInteger(index) || index < 0 || plan === null || index >= plan.count) throw new RangeError('Resume requires a valid index in a mission transferred this session')
       requirePlan()
+      // PX4 has no continue command. Its MISSION_START also arms, so this selects the item and then
+      // Mission mode. That would leave a disarmed vehicle ready to fly on its next arming.
+      if (driver === 'px4' && kind === 'sitl' && !armed) throw new DriverProtocolError('unavailable', 'PX4 resumes only an armed vehicle')
       return run<{ index: number, accepted: true, executionConfirmed: false }>('mission', operationOptions, o => {
+        if (driver === 'px4') {
+          o.receive(frame => {
+            if (frame.id !== 42 || messageView(frame).getUint16(0, true) !== index) return
+            if (plan?.changed) return o.fail('unavailable', 'Another client changed the plan. Transfer it again before resuming', false)
+            if (!armed) return o.fail('unavailable', 'Vehicle disarmed before it could resume', false)
+            commandStage(o, 176, long(176, [1, 4, 4]), () => o.success({ index, accepted: true, executionConfirmed: false }))
+          })
+          return o.phase(() => emit(41, new Uint8Array([index & 0xFF, index >> 8, systemId, componentId])))
+        }
         let acked = false, current = false, resumed = false
         const proceed = () => {
           if (plan?.changed) return o.fail('unavailable', 'Another client changed the plan. Transfer it again before resuming', false)

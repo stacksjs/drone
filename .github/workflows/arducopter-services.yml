@@ -8,7 +8,7 @@ on:
       - .github/workflows/arducopter-services.yml
       - scripts/qualify-arducopter.ts
       - scripts/driver-service-checks.ts
-      - scripts/arducopter-mission-flight.ts
+      - scripts/uploaded-mission-flight.ts
       - resources/functions/drone/drivers/**
       - resources/functions/drone/mavlink.ts
       - resources/functions/drone/tcp.ts

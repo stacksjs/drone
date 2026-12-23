@@ -35,7 +35,8 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     peer.send(encodeFrameV2(id, payload, sequence++ % 256, 1, 1, peerSigning))
   }
   const ack = (command: number, result = 0) => { const p = new Uint8Array(10); new DataView(p.buffer).setUint16(0, command, true); p.set([result, 100], 2); p.set([245, 191], 8); send(77, p) }
-  const heartbeat = () => { const p = new Uint8Array(9); p.set([2, driverProfiles[driver].autopilotId, 0, 4, 3], 4); send(0, p) }
+  // The PX4 profile resumes only an armed vehicle, so its scripted peer says it is armed.
+  const heartbeat = () => { const p = new Uint8Array(9); p.set([2, driverProfiles[driver].autopilotId, driver === 'px4' ? 128 : 0, 4, 3], 4); send(0, p) }
   const value = (index = 0) => { const p = new Uint8Array(25), v = new DataView(p.buffer); p.set(parameterBytes(index === 0 ? integer : index, 6, encoding)); v.setUint16(4, tableSize, true); v.setUint16(6, index, true); p.set(new TextEncoder().encode(index === 0 ? 'BENCH_INT' : `BENCH_${index}`), 8); p[24] = 6; send(22, p) }
   /** Like the pinned firmware, only the PX4 profile gives a plan an ID. */
   const withPlan = (bytes: Uint8Array, at: number) => {
@@ -99,6 +100,9 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           }
           else if (command === 510) { const m = new Uint8Array(6), mv = new DataView(m.buffer); mv.setInt32(0, intervalUs, true); mv.setUint16(4, v.getFloat32(0, true), true); send(244, m); ack(command) }
           else if (command === 512 && v.getFloat32(0, true) === 242) { ack(command); send(242, home) }
+          // PX4 has neither command. It selects an item by message and continues in Mission mode.
+          else if (driver === 'px4' && command === 176) ack(command, v.getFloat32(4, true) === 4 && v.getFloat32(8, true) === 4 ? 0 : 2)
+          else if (driver === 'px4' && (command === 224 || command === 193)) ack(command, 3)
           else if (command === 224) {
             const index = v.getFloat32(0, true)
             if (!Number.isInteger(index) || index < 0 || index >= plans[0]!.length) { ack(command, 2); continue }
@@ -108,6 +112,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           else if (command === 193) ack(command)
           else ack(command, 3)
         }
+        if (frame.id === 41 && driver === 'px4' && v.getUint16(0, true) < plans[0]!.length) currentItem(v.getUint16(0, true))
         if (frame.id === 111 && v.getBigInt64(0, true) === 0n) { const c = p.slice(0, 16); new DataView(c.buffer).setBigInt64(0, BigInt(Math.round((performance.now() - bootedAt) * 1e6)), true); send(111, c) }
         // One reply is lost on purpose, so the client has to repeat its request.
         if (frame.id === 110) { const reply = fileServer.answer(p); if (++filePackets === 9) lostFilePackets++; else send(110, reply) }

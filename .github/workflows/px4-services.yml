@@ -8,6 +8,7 @@ on:
       - .github/workflows/px4-services.yml
       - scripts/qualify-px4.ts
       - scripts/driver-service-checks.ts
+      - scripts/uploaded-mission-flight.ts
       - resources/functions/drone/drivers/**
       - resources/functions/drone/mavlink.ts
 permissions:
@@ -53,7 +54,7 @@ jobs:
         with:
           path: simulator
           key: ${{ steps.simulator.outputs.cache-primary-key }}
-      - name: Run the disarmed campaigns against the firmware
+      - name: Run the campaigns against the firmware
         run: |
           set -eu
           docker pull -q oven/bun:1.4.4
@@ -67,6 +68,7 @@ jobs:
           }
           campaign --services | tee "$RUNNER_TEMP/services.json"
           campaign > "$RUNNER_TEMP/disarmed.json"
+          campaign --mission | tee "$RUNNER_TEMP/mission.json"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -75,3 +77,4 @@ jobs:
           path: |
             ${{ runner.temp }}/disarmed.json
             ${{ runner.temp }}/services.json
+            ${{ runner.temp }}/mission.json

@@ -13,7 +13,10 @@ interface MissionPlace {
 /** Climb to the altitude, then continue to the position. */
 export interface MissionTakeoff extends MissionPlace { command: 22 }
 export interface MissionLand extends MissionPlace { command: 21 }
-/** Stay at a position for a whole number of seconds. */
+/**
+ * Stay at a position for a whole number of seconds. PX4 starts counting within NAV_ACC_RAD, 10 m by
+ * default, so it can leave early. There, use a waypoint with holdSeconds and acceptanceRadiusM.
+ */
 export interface MissionHold extends MissionPlace { command: 19, holdSeconds: number }
 /** Return in the way the autopilot is configured to. */
 export interface MissionReturn { command: 20 }

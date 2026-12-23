@@ -50,7 +50,7 @@ The new `driver.protocol` interface adds capability discovery, COMMAND_ACK/retri
 requests, parameter read/write with readback and bounded mission upload/download/resume.
 Read the [protocol contract, native conformance CLI and limits](driver-protocols.md).
 The disarmed ArduCopter TCP test covers firmware negotiation, message timing, parameter
-changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. ArduCopter also [flew an uploaded plan](driver-protocols.md#arducopter-flies-an-uploaded-plan) with a pause and resume. Physical validation remains open. Physical receivers cannot transmit through any of these methods.
+changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. Both firmwares also [flew an uploaded plan](driver-protocols.md#both-firmwares-fly-an-uploaded-plan) with a pause and resume. Physical validation remains open. Physical receivers cannot transmit through any of these methods.
 
 ## PX4 Offboard entry
 

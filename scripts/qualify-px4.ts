@@ -7,6 +7,7 @@ import { DriverProtocolError } from '../resources/functions/drone/drivers/protoc
 import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
 import { decide, defaultLimits } from '../resources/functions/drone/safety'
 import { checkDriverServices } from './driver-service-checks'
+import { flyUploadedMission } from './uploaded-mission-flight'
 
 // Run inside a disposable Linux container with the trusted SIH build mounted read-only.
 const revision = '935addf1d6bec6e955b155494a52e7eb4b750eb3'
@@ -14,7 +15,8 @@ const binary = '/sitl/bin/px4'
 const sitlPort = 14580
 assert.equal(process.platform, 'linux')
 const services = process.argv.length === 3 && process.argv[2] === '--services'
-assert(process.argv.length === 2 || services)
+const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
+assert(process.argv.length === 2 || services || missionFlight)
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const image = readFileSync(binary)
@@ -73,6 +75,23 @@ async function run(cwd: string) {
       for (const [id, expected] of [['SIH_LOC_LAT0', 1], ['SIH_LOC_LON0', 1], ['SIH_LOC_H0', 10]] as const)
         assert.equal((await p.readParameter(id)).value, expected)
       const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
+      if (missionFlight) {
+        // PX4 refuses a remote heartbeat interval, so its own shell sets one the freshness limit accepts.
+        const stream = Bun.spawn(['/sitl/bin/px4-mavlink', 'stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'], { cwd, stdout: 2, stderr: 'inherit' })
+        assert.equal(await stream.exited, 0)
+        await Bun.sleep(10_000)
+        disarmed()
+        // The simulator's own position, read through its shell. The driver never sees it.
+        const truth = async () => {
+          const listener = Bun.spawn(['/sitl/bin/px4-listener', 'vehicle_local_position_groundtruth'], { cwd, stdout: 'pipe', stderr: 'inherit' })
+          const text = await new Response(listener.stdout).text(), north = /^\s*x: (-?[\d.]+)/m.exec(text), east = /^\s*y: (-?[\d.]+)/m.exec(text)
+          assert(await listener.exited === 0 && north && east, text)
+          return { north: Number(north[1]), east: Number(east[1]) }
+        }
+        const flight = await flyUploadedMission(adapter, 'px4', truth)
+        assert(ownsPort(sim.pid), 'Only the isolated PX4 process may own the simulator port')
+        return { evidence: 'px4-sih-uploaded-mission', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
+      }
       if (services) {
         await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')
         const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
@@ -151,7 +170,8 @@ async function run(cwd: string) {
       assert.deepEqual(accepted, { count: 48, accepted: true })
       const returned = await p.downloadMission()
       const surveyTransfer = { ...verifySyntheticSurvey('px4', returned), accepted, returned }
-      const resume = await refusal(p.resumeMission(1), 224, 3)
+      await assert.rejects(p.resumeMission(1), (e: unknown) => e instanceof DriverProtocolError && e.code === 'unavailable')
+      const resume = 'refused-while-disarmed'
       disarmed()
       process.kill(sim.pid, 'SIGSTOP')
       await until(() => p.faulted, 3000, 'Heartbeat did not expire')

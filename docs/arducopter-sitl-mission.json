@@ -17,22 +17,23 @@
   ],
   "modes": [
     "manual",
-    "guided",
     "mission"
   ],
   "nearestM": {
-    "3": 0.5084858522106487,
-    "4": 0.04354301345500061,
-    "6": 0.6643883922433783,
-    "7": 0.020890780715575128
+    "3": 0.5073156244896437,
+    "4": 0.04346941862802713,
+    "6": 0.6918838680091867,
+    "7": 0.04512075360687392
   },
-  "maxSpeedMps": 2.079198684884369,
-  "maxAltitudeM": 11.997917175292969,
-  "elapsedMs": 97625,
+  "returnLegS": 13.59215264300001,
+  "maxReportedSpeedMps": 2.0682594975656032,
+  "maxAltitudeM": 11.998568534851074,
+  "elapsedMs": 102144,
   "pause": {
     "item": 6,
-    "maxDriftM": 0.04805342394112266,
-    "remainingM": 21.883570691766906,
+    "maxDriftM": 0.14176034626711484,
+    "trueDriftM": null,
+    "remainingM": 19.582826383034227,
     "reportedWhilePaused": "paused",
     "resumed": {
       "index": 6,
@@ -41,15 +42,16 @@
     }
   },
   "landed": {
-    "north": -0.020854951813817024,
-    "east": -0.021297065541148186,
-    "down": 0.011278994381427765
+    "north": -0.021048778668045998,
+    "east": -0.021193204447627068,
+    "down": 0.03948969021439552
   },
+  "trueLanding": null,
   "afterDisarm": {
     "currentIndex": 1,
     "itemCount": 8,
     "state": "active",
-    "reportedAtMs": 149102.283338,
+    "reportedAtMs": 153513.234132,
     "reachedIndex": 7
   },
   "minimumReservePercent": 30,

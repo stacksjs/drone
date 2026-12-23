@@ -8,7 +8,7 @@ import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-p
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
-import { flyUploadedMission } from './arducopter-mission-flight'
+import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverServices } from './driver-service-checks'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
@@ -116,7 +116,7 @@ async function run() {
       }
       if (missionFlight) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
-        const flight = await flyUploadedMission(adapter)
+        const flight = await flyUploadedMission(adapter, 'ardupilot')
         return { evidence: 'arducopter-sitl-uploaded-mission', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
       }
       if (surveyPass || pair) {

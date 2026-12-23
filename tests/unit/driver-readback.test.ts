@@ -10,11 +10,11 @@ const place = { latitudeDeg: 47.3977418, longitudeDeg: 8.5455938, altitudeM: 488
 const waypoint = { command: 16 as const, frame: 6 as const, latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10 }
 
 async function session(driver: AutopilotDriverId = 'px4') {
-  let now = 0, seq = 0
+  let now = 0, seq = 0, armed = false
   const sent: { id: number, payload: Uint8Array }[] = []
   const protocol = createDriverProtocol({ driver, kind: 'sitl', systemId: 1, componentId: 1, now: () => now, transmit(id, payload) { if (id !== 0) sent.push({ id, payload: payload.slice() }) } })
   const deliver = (id: number, payload: Uint8Array, system = 1) => protocol.receive(decodeDatagram(encodeFrameV2(id, payload, seq++ % 256, system, 1))[0]!)
-  const heartbeat = () => { const p = new Uint8Array(9); p.set([2, driver === 'ardupilot' ? 3 : 12, 0, 4, 3], 4); deliver(0, p) }
+  const heartbeat = () => { const p = new Uint8Array(9); p.set([2, driver === 'ardupilot' ? 3 : 12, armed ? 128 : 0, 4, 3], 4); deliver(0, p) }
   const ack = (command: number, result = 0) => { const p = new Uint8Array(10); new DataView(p.buffer).setUint16(0, command, true); p[2] = result; p.set([245, 191], 8); deliver(77, p) }
   const home = (at = place, system = 1) => {
     const p = new Uint8Array(52), v = new DataView(p.buffer)
@@ -33,7 +33,8 @@ async function session(driver: AutopilotDriverId = 'px4') {
   new DataView(version.buffer).setBigUint64(0, 8204n | (driver === 'px4' ? 16n : 131072n), true)
   deliver(148, version); ack(512); await discovered
   sent.length = 0
-  return { protocol, sent, deliver, ack, home, parameter, withId, advance }
+  const arm = (state: boolean) => { armed = state; heartbeat() }
+  return { protocol, sent, deliver, ack, home, parameter, withId, advance, arm }
 }
 /** Lets a rejected operation be inspected after more frames arrive. */
 const settle = (operation: Promise<unknown>) => operation.then(value => ({ value }), error => ({ error }))
@@ -175,12 +176,45 @@ test('a plan changed by another client cannot be resumed until it is transferred
 
 test('a change during resume stops before the continue command', async () => {
   const s = await session()
-  await upload(s, 0x1201)
+  await upload(s, 0x1201); s.arm(true)
   s.sent.length = 0
   const resume = settle(s.protocol.resumeMission(0))
-  current(s, 0x99); s.ack(224)
+  current(s, 0x99)
   expect(await resume).toMatchObject({ error: { code: 'unavailable' } })
-  expect(s.sent.map(f => new DataView(f.payload.buffer).getUint16(28, true))).toEqual([224])
+  expect(s.sent.map(f => f.id)).toEqual([41])
+  expect(s.protocol.snapshot().quarantined).toEqual([])
+})
+
+test('PX4 resume selects the item, then Mission mode, and never arms or starts a parked vehicle', async () => {
+  expect(encodeFrameV2(41, new Uint8Array([2, 1, 1, 1]), 11).toHex()).toBe(vectors.packets.setCurrent)
+  const s = await session()
+  await upload(s, 0x1201)
+  s.sent.length = 0
+  await expect(s.protocol.resumeMission(0)).rejects.toMatchObject({ code: 'unavailable' })
+  expect(s.sent).toEqual([])
+
+  s.arm(true)
+  const resume = settle(s.protocol.resumeMission(0))
+  current(s, 0x1201, 3) // Another item is still selected.
+  expect(s.sent.map(f => f.id)).toEqual([41])
+  s.advance(500)
+  expect(s.sent.map(f => f.id)).toEqual([41, 41])
+  current(s, 0x1201)
+  const mode = new DataView(s.sent.at(-1)!.payload.buffer)
+  expect([mode.getUint16(28, true), mode.getFloat32(0, true), mode.getFloat32(4, true), mode.getFloat32(8, true)]).toEqual([176, 1, 4, 4])
+  s.ack(176)
+  expect(await resume).toEqual({ value: { index: 0, accepted: true, executionConfirmed: false } })
+
+  s.sent.length = 0
+  const late = settle(s.protocol.resumeMission(0))
+  s.arm(false); current(s, 0x1201)
+  expect(await late).toMatchObject({ error: { code: 'unavailable' } })
+  expect(s.sent.map(f => f.id)).toEqual([41])
+
+  s.arm(true)
+  const silent = settle(s.protocol.resumeMission(0)); s.advance(5000)
+  expect(await silent).toMatchObject({ error: { code: 'timeout' } })
+  await expect(s.protocol.resumeMission(0)).rejects.toMatchObject({ code: 'ambiguous' })
 })
 
 test('without plan IDs a change is reported as unknown, not as absent', async () => {

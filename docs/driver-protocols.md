@@ -180,7 +180,8 @@ request Offboard mode, arm, take off or trigger a camera.
   command to select altitude mode before it prepares.
 * **Parameters and resume.** The driver read the integer airframe ID
   and changed and restored simulated north wind. PX4 rejected command
-  224 with result 3 (unsupported). No continue command followed.
+  224 with result 3 (unsupported). The driver now resumes PX4
+  [another way](#resume) and refuses while it is disarmed.
 * **Loss.** With PX4 suspended and its socket open, the heartbeat
   expired after the 1,500 ms limit. The final UDP snapshot remained
   available for inspection with unhealthy position. The controller
@@ -565,10 +566,13 @@ peers and pymavlink vectors cover this. No firmware has run it yet.
 ## Resume
 
 `resumeMission(index)` requires a successful upload/download in the current session and an in-range
-index. It sends command 224 to select the item, waits for both accepted ACK and matching
-`MISSION_CURRENT`, then sends command 193 with continue=1 and waits for its ACK. It does not arm,
-take off, select an automatic flight mode or prove motion. Unsupported commands fail explicitly;
-no silent firmware-specific fallback occurs. Autonomous execution must be reconciled by the mission engine.
+index. It never arms and does not prove motion. The mission engine must reconcile what happens next.
+
+* **ArduPilot.** Command 224 selects the item. After its ACK and a matching `MISSION_CURRENT`, command 193
+  continues the plan. It does not change the flight mode.
+* **PX4.** It has neither command, and its `MISSION_START` also arms. The driver sends
+  `MISSION_SET_CURRENT`, waits for a matching `MISSION_CURRENT`, then selects Mission mode. It refuses while
+  the vehicle is disarmed, because Mission mode would start the plan on the next arming.
 
 `snapshot().plan` records the plan this session transferred. PX4 1.18.0 gives each plan an ID, returns it
 with a transfer and streams it in `MISSION_CURRENT`. When the streamed ID differs, `changed` becomes `true`
@@ -583,23 +587,27 @@ item. It is `null` until the first report and again when an upload starts. Ask f
 `setMessageRate(42, 5)`. The values are what the autopilot says. They do not prove the aircraft's position.
 ArduPilot leaves its home item out of the count.
 
-### ArduCopter flies an uploaded plan
+### Both firmwares fly an uploaded plan
 
-[The recorded flight](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-mission.json) ran all of this from one uploaded plan in the
-pinned ArduCopter 4.7.3 simulator. CI repeats it with `--mission` on every driver change.
+CI uploads one plan to each pinned simulator with `--mission`, interrupts it and lets it finish. It repeats
+this on every driver change. Recorded flights: [ArduCopter 4.7.3](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-mission.json),
+[PX4 1.18.0](https://github.com/stacksjs/drone/blob/main/docs/px4-sitl-mission.json).
 
-| Step | Result |
-| --- | --- |
-| Take off, change speed, three waypoints, a hold, a delay and a landing | Flown in order |
-| Closest approach to each point | 0.02 to 0.66 m |
-| Highest speed after setting 2 m/s | 2.08 m/s |
-| Pause in the middle of a leg | Stopped, drifted 5 cm in 6 s, reported `paused` |
-| `resumeMission(6)` | Accepted, moved again and finished the plan |
-| End | Landed 3 cm from home and disarmed itself |
+| Step | ArduCopter | PX4 |
+| --- | --- | --- |
+| Take off, change speed, waypoints, hold, delay, land | Flown in order | Flown in order |
+| Closest approach to each point | 0.04 to 0.69 m | 0.23 to 1.15 m |
+| 24 m leg at the uploaded 2 m/s | 13.6 s | 16.2 s |
+| Drift during a 10 s pause | 0.14 m | 1.0 m, the same in the simulator's ground truth |
+| State during the pause | `paused` | `paused` |
+| `resumeMission` | Accepted, plan finished | Accepted, plan finished |
+| Landing | 3 cm from home, disarmed itself | 0.9 m from home, disarmed itself |
+| State after disarming | `active` at item 1 | `complete` |
 
-After disarming, ArduCopter selects item 1 again and reports `active` on the ground. Check `armed` before
-reading that as a flight. PX4 1.18.0 refuses command 224, so `resumeMission` does not work there. This was
-simulated motion without wind, a camera or a radio link.
+ArduCopter rewinds its plan when it disarms and says `active` on the ground. Check `armed` before reading
+that as a flight. PX4 starts a timed hold within `NAV_ACC_RAD`, 10 m by default, so it can leave before it
+arrives. Use a waypoint with `holdSeconds` and `acceptanceRadiusM` there. These were simulated flights
+without wind, a camera or a radio link.
 
 ## Logs and clock offset
 
@@ -693,7 +701,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. [One uploaded ArduCopter plan](#arducopter-flies-an-uploaded-plan) flew with an accepted resume. Resume on PX4 remains open. |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. [One uploaded plan](#both-firmwares-fly-an-uploaded-plan) flew on both with a pause and an accepted resume. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing at a location has scripted peers only. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
