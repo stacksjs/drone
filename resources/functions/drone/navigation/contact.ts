@@ -1,9 +1,11 @@
 import type { RigidBodyState } from '../controls/physics'
 import { rotateBodyToNed } from '../controls/physics'
 
-export const contactProfiles = ['nominal', 'missing', 'wrong-pad', 'intermittent', 'stale', 'replayed'] as const
+export const contactProfiles = ['nominal', 'missing', 'wrong-pad', 'intermittent', 'stale', 'replayed', 'settles'] as const
 export type ContactProfile = typeof contactProfiles[number]
 export const contactModel = Object.freeze({ radiusM: 0.15, verticalToleranceM: 0.005, periodMs: 20, delayMs: 60, clockUncertaintyMs: 1, dwellMs: 500, maxAgeMs: 100, maxGapMs: 40, windowMs: 5000, rows: 512, transitions: 64, faultAtMs: 50000 })
+/** An operator may check these again. A wrong pad, replayed data or a changed identity stays latched. */
+export const recheckableContactReasons: readonly string[] = Object.freeze(['contact-timeout', 'contact-missing', 'contact-stale', 'contact-open', 'contact-alignment-unqualified'])
 export interface ContactBinding { vehicleId: string, sessionId: string, bootId: string, reference: string }
 export interface ContactPacket extends ContactBinding {
   version: 1
@@ -39,7 +41,7 @@ export function createContactFeed(profile: ContactProfile, binding: ContactBindi
       sequence++
       if (profile === 'missing' || (profile === 'stale' || profile === 'replayed') && atMs >= contactModel.faultAtMs) return
       if (queue.length >= 8) throw new RangeError('Modeled contact queue exhausted')
-      const packet: ContactPacket = { ...binding, version: 1, evidence: 'modeled-selected-contact', model: 'central-shoe-v1', padId: profile === 'wrong-pad' ? 'other-pad' : 'pad', sequence, capturedAtMs: atMs, deliveredAtMs: atMs + contactModel.delayMs, clockUncertaintyMs: contactModel.clockUncertaintyMs, bit: profile === 'intermittent' && Math.floor(atMs / 100) % 2 === 1 ? 0 : contactGeometry(truth).bit }
+      const packet: ContactPacket = { ...binding, version: 1, evidence: 'modeled-selected-contact', model: 'central-shoe-v1', padId: profile === 'wrong-pad' ? 'other-pad' : 'pad', sequence, capturedAtMs: atMs, deliveredAtMs: atMs + contactModel.delayMs, clockUncertaintyMs: contactModel.clockUncertaintyMs, bit: (profile === 'intermittent' || profile === 'settles' && atMs < contactModel.faultAtMs) && Math.floor(atMs / 100) % 2 === 1 ? 0 : contactGeometry(truth).bit }
       penultimate = previousCapture
       previousCapture = packet
       queue.push(packet)

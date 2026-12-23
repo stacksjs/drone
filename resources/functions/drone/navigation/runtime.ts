@@ -1,7 +1,7 @@
 import type { ChargeProfile } from './charge'
 import { createChargeDomain, chargeProfiles, normalizeChargeApproval } from './charge'
 import type { ContactProfile, ContactBinding, ContactPacket, ContactHostObservation, ContactVerification } from './contact'
-import { contactProfiles, contactModel, createContactFeed, initialContactVerification, reduceContactVerification, contactEligibility } from './contact'
+import { contactProfiles, contactModel, createContactFeed, initialContactVerification, reduceContactVerification, contactEligibility, recheckableContactReasons } from './contact'
 import type { WeatherProfile } from './weather'
 import { createWeatherDomain } from './weather'
 import type { ImuMeasurement } from '../sensors/types'
@@ -90,6 +90,8 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
   let contactContext: (ContactBinding & { origin: string }) | null = null
   let contactPacket: ContactPacket | null = null, contactHost: ContactHostObservation | null = null
   let contactVerification: ContactVerification | null = null, contactMonitoring = false
+  interface ContactRecheck { id: string, occurrenceId: string, requestedAtMs: number, state: 'refused' | 'pending' | 'verified' | 'recovery-required', reason: string, verifiedAtMs: number | null }
+  const contactRechecks: ContactRecheck[] = []
   const contactOutcomes: { occurrenceId: string, completedAtMs: number, deadlineMs: number, verifiedAtMs: number | null, phase: ContactVerification['phase'], reason: string, alignment: ContactVerification['alignment'] }[] = []
   function retainContactOutcome() {
     if (contactVerification && contactVerification.phase !== 'pending' && !contactOutcomes.some(item => item.occurrenceId === contactVerification!.binding.occurrenceId)) contactOutcomes.push({ occurrenceId: contactVerification.binding.occurrenceId, completedAtMs: contactVerification.completedAtMs, deadlineMs: contactVerification.deadlineMs, verifiedAtMs: contactVerification.verifiedAtMs, phase: contactVerification.phase, reason: contactVerification.reason, alignment: structuredClone(contactVerification.alignment) })
@@ -168,6 +170,8 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
       contactHost = { nowMs, estimate, interlocks: observation.interlocks, authority: supervisor.snapshot(), board: board.snapshot(), map: rangeMap, packet: contactPacket }
       if (contactMonitoring && contactVerification) {
         contactVerification = reduceContactVerification(contactVerification, contactHost)
+        const recheck = contactRechecks.find(item => item.state === 'pending')
+        if (recheck && contactVerification.phase !== 'pending') Object.assign(recheck, { state: contactVerification.phase, reason: contactVerification.reason, verifiedAtMs: contactVerification.verifiedAtMs })
         retainContactOutcome()
       }
     }
@@ -420,10 +424,34 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     }
     return { state: item.state as 'queued' | 'refused', reason: item.reason }
   }
+  /** Open one more bounded contact window after a dock failure. It never arms, launches or clears the first result. */
+  function requestContactRecheck(input: { id: string, occurrenceId: string, issuedAtMs: number, decision: 'approve' | 'deny' }) {
+    if (!contactProfile || !input || !/^[a-z][a-z0-9-]{0,39}$/.test(input.id) || !/^[a-z][a-z0-9-]{0,39}$/.test(input.occurrenceId) || !Number.isSafeInteger(input.issuedAtMs) || input.issuedAtMs < 0 || !['approve', 'deny'].includes(input.decision)) throw new TypeError('Invalid contact recheck')
+    const nowMs = Math.max(0, lastTickMs), a = supervisor.snapshot(), b = board.snapshot()
+    if (contactRechecks.some(item => item.id === input.id)) return { state: 'refused' as const, reason: 'recheck-consumed' }
+    if (contactRechecks.length >= 4) return { state: 'refused' as const, reason: 'recheck-capacity' }
+    const item: ContactRecheck = { id: input.id, occurrenceId: input.occurrenceId, requestedAtMs: nowMs, state: 'refused', reason: '', verifiedAtMs: null }
+    contactRechecks.push(item)
+    if (input.decision === 'deny') item.reason = 'operator-denied'
+    else if (!hostAvailable) item.reason = 'host-unavailable'
+    else if (input.issuedAtMs > nowMs || nowMs - input.issuedAtMs > authorityPolicy.commandAgeMs) item.reason = 'approval-expired-or-future'
+    else if (queuedOccurrence || !terminal || mission.state !== 'completed' || currentOccurrence?.id !== input.occurrenceId || !contactMonitoring || contactVerification?.phase !== 'recovery-required') item.reason = 'recheck-not-needed'
+    else if (!recheckableContactReasons.includes(contactVerification.reason)) item.reason = 'recheck-not-allowed'
+    else if (contactRechecks.some(other => other.occurrenceId === input.occurrenceId && other.state !== 'refused')) item.reason = 'recheck-consumed'
+    else if (contactHost?.nowMs !== nowMs || a.lastCheckedAtMs !== nowMs) item.reason = 'contact-observation-not-current'
+    else if (a.state !== 'disarmed' || b.fault !== null || b.motorsN.some(n => n !== 0)) item.reason = 'authority-not-neutral'
+    else if (nowMs + contactModel.windowMs > horizonMs) item.reason = 'insufficient-session-time'
+    else {
+      contactVerification = initialContactVerification(contactVerification.binding, nowMs, contactVerification)
+      item.state = 'pending'
+      item.reason = 'contact-pending'
+    }
+    return { state: item.state as 'pending' | 'refused', reason: item.reason }
+  }
   function snapshotOccurrences() {
     const common = { ...snapshot(), horizonMs, occurrences: structuredClone(occurrences) }
     const contact = contactProfile ? structuredClone({ profile: contactProfile, phase: contactMonitoring ? contactVerification!.phase : 'awaiting-completion' as const, source: contactFeed?.snapshot() ?? { nowMs: -1, sequence: 0, queued: 0, latest: null }, hostObservedAtMs: contactHost?.nowMs ?? null, interlocks: contactHost?.interlocks ?? null, verification: contactVerification, outcomes: contactOutcomes, currentEligibility: hostAvailable && contactMonitoring && contactVerification?.phase === 'verified' && contactHost?.nowMs === Math.max(0, lastTickMs) && contactEligibility(contactHost, contactVerification.binding).reason === '' }) : undefined
-    return { ...common, ...(contact ? { contact } : {}), ...(charge ? { charge: charge.snapshot(hostAvailable) } : {}), ...(weather ? { weather: weather.snapshot() } : {}) }
+    return { ...common, ...(contact ? { contact } : {}), ...(charge ? { charge: charge.snapshot(hostAvailable) } : {}), ...(weather ? { weather: weather.snapshot() } : {}), ...(contactRechecks.length ? { contactRechecks: structuredClone(contactRechecks) } : {}) }
   }
   function requestCharge(input: unknown) {
     if (!charge) throw new TypeError('Charging is disabled')
@@ -455,7 +483,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     // No final host update, controller output, disarm or revoke. Only the board can expire.
     return snapshot()
   }
-  return { advanceTo, advanceClock, snapshot, snapshotOccurrences, requestOccurrence, requestCharge, stopCharge, requestStart, stopHost: () => endHost('host-silent'), tick, project, ended: () => terminal !== null }
+  return { advanceTo, advanceClock, snapshot, snapshotOccurrences, requestOccurrence, requestContactRecheck, requestCharge, stopCharge, requestStart, stopHost: () => endHost('host-silent'), tick, project, ended: () => terminal !== null }
 }
 /** Private single-flight experiment, bounded to 120 seconds on an absolute 4 ms clock.
  * Invalid advances permanently end host eligibility; later valid ticks still expire the board.
@@ -481,6 +509,7 @@ export function createNavigationOccurrenceSession(options: { scenario?: Navigati
   const runtime = createNavigationRuntime({ scenario: options.scenario, seconds: 120 }, false, true, options.contact, chargeProfile, options.weather)
   return {
     requestOccurrence: runtime.requestOccurrence,
+    requestContactRecheck: runtime.requestContactRecheck,
     ...(chargeProfile ? { requestCharge: runtime.requestCharge, stopCharge: runtime.stopCharge } : {}),
     advanceTo(nowMs: number) {
       runtime.advanceClock(nowMs)

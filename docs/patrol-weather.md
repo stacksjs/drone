@@ -21,6 +21,21 @@ A decision file must name the same profile. With no decisions, nothing flies.
 | `weather-replay` | A repeated old packet does the same, and the station stays untrusted |
 | `dock-missing` | The dock never reports contact, so the second flight is refused |
 | `dock-wrong-pad` | Contact comes from another pad, so the second flight is refused |
+| `dock-settles` | Contact chatters and then settles. The second flight is refused unless an operator rechecks the dock. |
+
+## Recheck a dock
+
+After a dock failure, a decision can ask for the contact to be checked once more:
+
+```json
+{ "kind": "dock-recheck", "id": "recheck", "atMs": 52000, "occurrenceId": "patrol-slot-zero", "decision": "approve" }
+```
+
+- It opens one more 5 second contact window with the same alignment and dwell limits.
+- Each flight gets one recheck. The vehicle must be landed, disarmed and connected.
+- A wrong pad, replayed data or a changed vehicle identity cannot be rechecked.
+- The first failure stays in the record, and the recheck is listed beside it in `dockRechecks`.
+- A recheck never launches anything. The next flight still needs its own approval.
 
 ## Rules
 
@@ -46,5 +61,5 @@ to find no route from there. It may now plan a way out that never passes closer 
 vehicle already is. The braking clearance that stops a flight is unchanged.
 
 The front and squall cases are kept because they fail. The dock tolerance and the controller were not
-adjusted to make them pass. A real station, measured wind limits, sensor siting and dock recovery remain
+adjusted to make them pass. A real station, measured wind limits, sensor siting and physical docking remain
 open in [#24](https://github.com/stacksjs/drone/issues/24).

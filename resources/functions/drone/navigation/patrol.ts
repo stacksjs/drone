@@ -15,15 +15,16 @@ const profiles = {
   'weather-replay': { contact: 'nominal', weather: 'replayed' },
   'dock-missing': { contact: 'missing' },
   'dock-wrong-pad': { contact: 'wrong-pad' },
+  'dock-settles': { contact: 'settles' },
 } as const satisfies Record<string, { contact: ContactProfile, weather?: WeatherProfile }>
 export type PatrolProfile = keyof typeof profiles
 export const patrolProfiles = Object.freeze(Object.keys(profiles)) as readonly PatrolProfile[]
 const anchorUtcMs = 1767225600000
 const horizonMs = 180000
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(v)
-type Decision = { kind: 'flight', id: string, atMs: number, dueUtcMs: number, decision: 'approve' | 'deny' } | { kind: 'charge', id: string, atMs: number, occurrenceId: 'patrol-slot-zero' | 'patrol-slot-one', decision: 'approve' | 'deny' }
+type Decision = { kind: 'flight', id: string, atMs: number, dueUtcMs: number, decision: 'approve' | 'deny' } | { kind: 'charge' | 'dock-recheck', id: string, atMs: number, occurrenceId: 'patrol-slot-zero' | 'patrol-slot-one', decision: 'approve' | 'deny' }
 type Snapshot = ReturnType<ReturnType<typeof createNavigationOccurrenceSession>['snapshot']>
-interface Outcome { id: string, kind: Decision['kind'], atMs: number, decision: 'approve' | 'deny', tuple: { scheduleId: string, revision: number, dueUtcMs: number } | null, occurrenceId: string | null, reviewOutcome: 'not-called' | 'approved' | 'denied' | 'refused', requestOutcome: 'not-called' | 'queued' | 'refused', reason: string, fulfilled: boolean, fulfillmentReason: string }
+interface Outcome { id: string, kind: Decision['kind'], atMs: number, decision: 'approve' | 'deny', tuple: { scheduleId: string, revision: number, dueUtcMs: number } | null, occurrenceId: string | null, reviewOutcome: 'not-called' | 'approved' | 'denied' | 'refused', requestOutcome: 'not-called' | 'queued' | 'pending' | 'refused', reason: string, fulfilled: boolean, fulfillmentReason: string }
 function inspect(input: unknown) {
   if (!input || typeof input !== 'object' || Object.getPrototypeOf(input) !== Object.prototype) throw new TypeError('Invalid patrol object')
   return Object.getOwnPropertyDescriptors(input)
@@ -51,7 +52,7 @@ export function normalizePatrolInput(input: unknown) {
       const entry = array[String(n)]
       if (!entry?.enumerable || !('value' in entry)) throw new TypeError('Invalid patrol decision index')
       const descriptors = inspect(entry.value), kind = descriptors.kind?.value
-      if (kind !== 'flight' && kind !== 'charge') throw new TypeError('Invalid patrol decision kind')
+      if (kind !== 'flight' && kind !== 'charge' && kind !== 'dock-recheck') throw new TypeError('Invalid patrol decision kind')
       const v = fields(descriptors, ['kind', 'id', 'atMs', kind === 'flight' ? 'dueUtcMs' : 'occurrenceId', 'decision'])
       if (!id(v.id) || ids.has(v.id) || !Number.isSafeInteger(v.atMs) || v.atMs < 0 || v.atMs > horizonMs || v.atMs % 4 !== 0 || v.atMs < previousAtMs || !['approve', 'deny'].includes(v.decision)) throw new TypeError('Invalid patrol decision')
       ids.add(v.id)
@@ -62,7 +63,7 @@ export function normalizePatrolInput(input: unknown) {
         decisions.push(Object.freeze({ kind, id: v.id, atMs: v.atMs, dueUtcMs: v.dueUtcMs, decision: v.decision }))
       }
       else {
-        if (!['patrol-slot-zero', 'patrol-slot-one'].includes(v.occurrenceId) || ++charges > 2 || !enableCharge) throw new TypeError('Invalid patrol charge decision')
+        if (!['patrol-slot-zero', 'patrol-slot-one'].includes(v.occurrenceId) || kind === 'charge' && (++charges > 2 || !enableCharge)) throw new TypeError('Invalid patrol charge decision')
         decisions.push(Object.freeze({ kind, id: v.id, atMs: v.atMs, occurrenceId: v.occurrenceId, decision: v.decision }))
       }
     }
@@ -119,6 +120,17 @@ export function simulatePatrol(input: unknown = {}) {
           row.fulfillmentReason = request.reason
         }
       }
+      else if (d.kind === 'dock-recheck') {
+        row.occurrenceId = d.occurrenceId
+        const request = session.requestContactRecheck({ id: d.id, occurrenceId: d.occurrenceId, issuedAtMs: current.nowMs, decision: d.decision })
+        row.requestOutcome = request.state
+        row.reason = request.reason
+        row.fulfillmentReason = request.reason
+        if (d.decision === 'deny' && request.reason === 'operator-denied') {
+          row.fulfilled = true
+          row.fulfillmentReason = 'operator-denial-recorded'
+        }
+      }
       else {
         row.occurrenceId = d.occurrenceId
         calls.chargeRequests++
@@ -143,13 +155,23 @@ export function simulatePatrol(input: unknown = {}) {
     if (d.kind === 'flight' && d.decision === 'approve' && d.requestOutcome === 'queued') {
       const flight = s.occurrences.find(o => o.id === d.occurrenceId)
       const contact = s.contact!.outcomes.find(o => o.occurrenceId === d.occurrenceId)
+      const rechecked = s.contactRechecks?.some(o => o.occurrenceId === d.occurrenceId && o.verifiedAtMs !== null) === true
       if (flight?.earlyReturn) d.fulfillmentReason = 'patrol-returned-early'
       else if (flight?.state !== 'completed') d.fulfillmentReason = flight && ['refused', 'blocked', 'aborted'].includes(flight.state) ? flight.reason : 'patrol-flight-incomplete'
+      else if (rechecked) {
+        d.fulfilled = true
+        d.fulfillmentReason = 'completed-contact-rechecked'
+      }
       else if (contact?.phase !== 'verified' || contact.verifiedAtMs === null) d.fulfillmentReason = 'patrol-flight-contact-unverified'
       else {
         d.fulfilled = true
         d.fulfillmentReason = 'completed-contact-verified'
       }
+    }
+    if (d.kind === 'dock-recheck' && d.requestOutcome === 'pending') {
+      const recheck = s.contactRechecks!.find(o => o.id === d.id)!
+      d.fulfilled = recheck.verifiedAtMs !== null
+      d.fulfillmentReason = recheck.reason
     }
     if (d.kind === 'charge' && d.decision === 'approve' && d.requestOutcome === 'queued') {
       const episode = c.episodes.find(e => e.id === d.id)
@@ -171,6 +193,7 @@ export function simulatePatrol(input: unknown = {}) {
     recurrence: { scheduleId: l.owner.scheduleId, revision: l.owner.revision, profile: l.profile, slots: l.records.map(r => ({ dueUtcMs: r.tuple.dueUtcMs, reviewDeadlineMs: r.reviewDeadlineMonoMs, state: r.state, reason: r.reason, reviewId: r.review?.reviewId ?? null, reviewedAtMs: r.review?.reviewedAtMonoMs ?? null, reviewConsumed: r.review?.consumed ?? false })), latch: l.latch, summary: l.summary },
     flights: s.occurrences.map(o => ({ id: o.id, state: o.state, reason: o.reason, requestedAtMs: o.requestedAtMs, attemptedAtMs: o.attemptedAtMs, startedAtMs: o.startedAtMs, terminalAtMs: o.terminalAtMs, contactVerifiedAtMs: s.contact!.outcomes.find(v => v.occurrenceId === o.id)?.verifiedAtMs ?? null, ...(o.earlyReturn === undefined ? {} : { earlyReturn: o.earlyReturn }) })),
     ...(s.weather ? { weather: { latch: s.weather.latch, latest: s.weather.accepted, launchReason: s.weather.launchReason, transitions: s.weather.transitions, totalTransitions: s.weather.totalTransitions } } : {}),
+    ...(s.contactRechecks ? { dockRechecks: s.contactRechecks } : {}),
     charge: { phase: c.phase, reason: c.reason, latch: c.latch, episodes: c.episodes.map(e => ({ id: e.id, occurrenceId: e.occurrenceId, state: e.state, reason: e.reason, requestedAtMs: e.requestedAtMs, attemptedAtMs: e.attemptedAtMs, startedAtMs: e.startedAtMs, verifiedAtMs: e.verifiedAtMs, isolatedAtMs: e.isolatedAtMs, creditWh: e.creditWh })), offRequestedAtMs: c.host.offRequestedAtMs, independentOffObservedAtMs: c.independent.offObservedAtMs, hostOffObservedAtMs: c.host.offObservedAtMs, electricalIsolation: c.host.electricalIsolation, currentEligibility: c.currentEligibility,
       output: { values: c.output.values, fault: c.output.fault, sequence: c.output.sequence, epoch: c.output.epoch, expiresAtMs: c.output.expiresAtMs, lastCheckedAtMs: c.output.lastCheckedAtMs, bootId: String(c.output.bootId) }, relay: { closed: c.plant.relayClosed, currentA: c.plant.currentA, nodeV: c.plant.nodeV, batteryV: c.plant.batteryV } },
     energy: { availableWh: s.energy.availableWh!, usedWh: s.energy.usedWh, remainingWh: s.energy.remainingWh, truePackWh: c.plant.storedWh, trueGrossGainWh: c.plant.grossGainWh, verifiedCreditWh: c.host.verifiedCreditWh, model: 'nominal-hover-load-while-powered' as const, idleLoadMeasured: false as const },

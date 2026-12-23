@@ -78,7 +78,8 @@ function summaryBytes(value: unknown, digest: string): string {
     }
   }
   visit(parsed, 0)
-  const summary = data(parsed, Object.hasOwn(data(parsed), 'weather') ? [...summaryKeys, 'weather'] : summaryKeys)
+  const optional = data(parsed)
+  const summary = data(parsed, [...summaryKeys, ...['weather', 'dockRechecks'].filter(key => Object.hasOwn(optional, key))])
   if (summary.version !== 1 || summary.evidence !== 'owned-patrol-simulation' || !patrolProfiles.some(name => name === summary.profile) || summary.physicalFlightEnabled !== false || summary.boardOutputsInhibited !== true || summary.identityAuthenticated !== false || summary.anchorUtcMs !== 1767225600000 || summary.horizonMs !== 180000 || `${JSON.stringify(parsed)}\n` !== value) throw new TypeError('patrol-recording-summary-shape')
   for (const [items, limit] of [[summary.decisions, 4], [summary.flights, 2], [data(summary.recurrence).slots, 2], [data(summary.charge).episodes, 2]] as const) {
     if (!Array.isArray(items) || items.length > limit) throw new TypeError('patrol-recording-array')
