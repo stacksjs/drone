@@ -11,6 +11,7 @@ test('CI qualifies nominal and failure full-route commands outside the checkout'
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario host-loss --phase back --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario cruise-pause-resume --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario front-abort --electrical', directory: '${{ runner.temp }}' },
+    { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario cruise-abort --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario pusher-open-circuit --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario back-recovery-hold --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario headwind-2mps --electrical', directory: '${{ runner.temp }}' },
@@ -128,14 +129,14 @@ test('native full-route host loss binds the selected back phase and independent 
 }, 90000)
 
 test('native named abort and recovery hold retain different failure outcomes with neutral outputs', async () => {
-  for (const [scenario, reason] of [['front-abort', 'vtol-abort-landed'], ['back-recovery-hold', 'mission-endurance-exhausted']]) {
+  for (const [scenario, reason] of [['front-abort', 'vtol-abort-landed'], ['cruise-abort', 'vtol-abort-landed'], ['back-recovery-hold', 'mission-endurance-exhausted']]) {
     const result = await command(['vtol:simulate', '--scenario', scenario!, '--electrical']).withTimeout(60000)
     expect(result.exitCode).toBe(0)
     const report = JSON.parse(result.stdout)
     expect(report.status).toBe('blocked')
     expect(report.mission.reason).toBe(reason)
     expect(report.demonstrationMatched).toBe(true)
-    expect(report.landingContact).toBe(scenario === 'front-abort')
+    expect(report.landingContact).toBe(scenario !== 'back-recovery-hold')
     expect(report.boardNeutral).toBe(true)
   }
 }, 90000)

@@ -15,6 +15,16 @@ export function vehicleMissionContains(plan: VehicleMissionPlan, p: unknown) {
   return validVector(p) && Math.hypot(p[0], p[1]) <= plan.fence.radiusM && p[2] >= plan.fence.minDownM && p[2] <= plan.fence.maxDownM
 }
 export function vehicleTaskTarget(plan: VehicleMissionPlan, task: VehicleMissionTask) { return task.kind === 'return' ? [...plan.rallyM] : task.kind === 'vtol-mode' && task.approach ? [...task.anchorM!] : 'positionM' in task ? [...task.positionM] : null }
+/** A VTOL transition or wing-borne waypoint may declare one hover and landing route for its failure. */
+type RecoverableTask = Extract<VehicleMissionTask, { kind: 'vtol-mode' | 'waypoint' }>
+function recoveryRoute(task: VehicleMissionTask): string | undefined { return task.kind === 'vtol-mode' || task.kind === 'waypoint' ? task.onFailure : undefined }
+/** Every way into the waypoint must come from a confirmed cruise request, so a failure always starts wing-borne. */
+function followsCruise(plan: VehicleMissionPlan, task: VehicleMissionTask, seen = new Set<string>()): boolean {
+  if (seen.has(task.id)) return true
+  seen.add(task.id)
+  const sources = plan.tasks.filter(source => 'next' in source && source.next === task.id || source.kind === 'branch' && [source.then, source.otherwise].includes(task.id))
+  return sources.length > 0 && sources.every(source => source.kind === 'vtol-mode' ? source.mode === 'cruise' : ['waypoint', 'branch', 'payload'].includes(source.kind) && followsCruise(plan, source, seen))
+}
 export function validateVehicleMission(input: unknown): { plan: VehicleMissionPlan, worstCaseMs: number, requiredWh: number } {
   function invalid(): never { throw new TypeError('Invalid vehicle mission or unsupported profile') }
   if (!object(input) || !keys(input, ['version', 'vehicle', 'id', 'frame', 'altitude', 'terrain', 'origin', 'fence', 'rallyM', 'power', 'start', 'tasks']) || input.version !== 2 || !vehicleKinds.some(kind => kind === input.vehicle) || !id(input.id) || input.frame !== 'LOCAL_NED' || input.altitude !== 'ORIGIN_RELATIVE_DOWN' || input.terrain !== 'DECLARED_MODEL_SURFACE' || !id(input.start)) invalid()
@@ -60,8 +70,9 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
       if (t.kind === 'land' && t.maxArrivalSpeedMps > 2) invalid()
       const terminal = t.kind === 'land' || t.kind === 'stop'
       if (!terminal && !id(t.next)) invalid()
+      if (t.kind === 'waypoint') { fields.push('onFailure'); if (t.onFailure !== undefined && (p.vehicle !== 'vtol' || !id(t.onFailure))) invalid() }
       if (t.next !== undefined && !id(t.next)) invalid()
-      durationMs = t.timeoutMs; edges = t.next === undefined ? [] : [t.next]
+      durationMs = t.timeoutMs; edges = [t.next, recoveryRoute(t)].filter(edge => edge !== undefined)
     }
     else invalid()
     if (!keys(t, fields)) invalid()
@@ -75,8 +86,10 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
       if (!land || land.kind !== 'land' || land.next !== undefined || land.positionM[2] !== 0 || land.positionM[0] !== approach.positionM[0] || land.positionM[1] !== approach.positionM[1]) invalid()
       if (p.tasks.some(candidate => 'next' in candidate && candidate.next === approach.id || candidate.kind === 'branch' && [candidate.then, candidate.otherwise].includes(approach.id))) invalid()
     }
-    if (task.kind !== 'vtol-mode' || task.onFailure === undefined) continue
-    const hover = p.tasks.find(candidate => candidate.id === task.onFailure)
+    const route = recoveryRoute(task)
+    if (route === undefined) continue
+    if (task.kind === 'waypoint' && !followsCruise(p, task)) invalid()
+    const hover = p.tasks.find(candidate => candidate.id === route)
     if (!hover || hover.kind !== 'vtol-mode' || hover.mode !== 'hover' || hover.onFailure !== undefined || hover.approach !== undefined) invalid()
     const land = p.tasks.find(candidate => candidate.id === hover.next)
     if (!land || land.kind !== 'land' || land.next !== undefined || land.positionM[2] !== 0) invalid()
@@ -115,7 +128,7 @@ export function createVehicleMissionEngine(input: unknown) {
   const { plan, worstCaseMs } = validateVehicleMission(input)
   const tasks = new Map(plan.tasks.map(t => [t.id, t]))
   const hasTransitions = plan.tasks.some(t => t.kind === 'vtol-mode')
-  const graph = plan.tasks.map(task => ({ id: task.id, durationMs: 'timeoutMs' in task ? task.timeoutMs : 20, edges: task.kind === 'branch' ? [task.then, task.otherwise] : 'next' in task && task.next ? task.kind === 'vtol-mode' && task.onFailure ? [task.next, task.onFailure] : [task.next] : [] }))
+  const graph = plan.tasks.map(task => ({ id: task.id, durationMs: 'timeoutMs' in task ? task.timeoutMs : 20, edges: task.kind === 'branch' ? [task.then, task.otherwise] : 'next' in task && task.next ? [task.next, recoveryRoute(task)].filter(edge => edge !== undefined) : [] }))
   function capturePlanning(task: Extract<VehicleMissionTask, { kind: 'vtol-mode' }>) {
     const roots = task.onFailure ? [task.next, task.onFailure] : [task.next]
     const budgets = roots.map(root => {
@@ -157,11 +170,11 @@ export function createVehicleMissionEngine(input: unknown) {
     transitionObservation = { capturedAtMs: observed.capturedAtMs, measurementCapturedAtMs: observed.measurementCapturedAtMs, signature }
     return observed
   }
-  function beginRecovery(task: Extract<VehicleMissionTask, { kind: 'vtol-mode' }>, o: VehicleMissionObservation, cause: NonNullable<VehicleMissionSnapshot['recovery']>['cause']) {
+  function beginRecovery(task: RecoverableTask, o: VehicleMissionObservation, cause: NonNullable<VehicleMissionSnapshot['recovery']>['cause']) {
     if (!task.onFailure || recovery || !o.healthy || !o.positionM || !o.velocityMps) return false
     const failedEventId = transition?.eventId ?? null, hover = tasks.get(task.onFailure)!
     if (hover.kind !== 'vtol-mode') return false
-    advance(hover.id)
+    advance(hover.id); state = 'running'
     recovery = { failedEventId, failedTaskId: task.id, hoverTaskId: hover.id, triggeredAtMs: o.nowMs, cause, ...(cause === 'operator-abort' ? { abortRequestedAtMs: o.nowMs } : {}) }
     transition = { eventId: `${plan.id}:${reference}:${hover.id}`, taskId: hover.id, mode: 'hover', headingRad: hover.headingRad, issuedAtMs: o.nowMs, expiresAtMs: o.nowMs + hover.timeoutMs, positionM: [...o.positionM], reference: reference!, ...(failedEventId ? { supersedesEventId: failedEventId } : {}) }
     targetM = [...transition.positionM]; reason = 'vtol-transition-recovery-requested'
@@ -207,7 +220,7 @@ export function createVehicleMissionEngine(input: unknown) {
       if (action === 'abort' && (active(state) || state === 'ready')) {
         const task = currentTask
         if (recovery && active(state)) { recovery.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'vtol-recovery-abort-requested' }
-        else if (state === 'running' && task.kind === 'vtol-mode' && task.onFailure) {
+        else if (active(state) && (task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
           if (transition) readTransitionObservation(o)
           if (active(state)) beginRecovery(task, o, 'operator-abort')
         }
@@ -242,6 +255,7 @@ export function createVehicleMissionEngine(input: unknown) {
             readTransitionObservation(o)
             if (active(state) && !beginRecovery(t, o, 'timeout')) block('vtol-transition-outcome-uncertain')
           }
+          else if (t.kind === 'waypoint' && t.onFailure) { if (!beginRecovery(t, o, 'timeout')) block('task-timeout') }
           else block(t.kind === 'payload' ? 'payload-outcome-uncertain' : t.kind === 'vtol-mode' ? 'vtol-transition-outcome-uncertain' : 'task-timeout')
         }
         else if (t.kind === 'abort') { state = 'aborted'; reason = 'mission-abort-task'; targetM = null }

@@ -332,3 +332,124 @@ for (const [sourceTask, atMs, resumeAtMs, northM] of [['initial-hover', 700, 200
     expect(replayVehicleMission(report.trace).snapshot()).toEqual(report.mission)
   })
 }
+
+function cruiseRecovery(landing: [number, number, number] = [180, 0, 0], landingMs = 60000) {
+  const profile = createVtolTransitionProfile(), leg = profile.mission.tasks.find(task => task.id === 'cruise-leg')!
+  if (leg.kind !== 'waypoint') throw new Error('Expected the cruise waypoint')
+  leg.onFailure = 'recover-hover'
+  profile.mission.tasks.push(
+    { id: 'recover-hover', kind: 'vtol-mode', mode: 'hover', headingRad: 0, timeoutMs: 45000, next: 'recover-land' },
+    { id: 'recover-land', kind: 'land', positionM: landing, acceptanceM: 0.3, maxArrivalSpeedMps: 0.2, settleMs: 200, timeoutMs: landingMs },
+  )
+  return { profile, leg }
+}
+
+test('an operator abort in cruise makes one back transition and lands at the declared site', () => {
+  const { profile } = cruiseRecovery()
+  const report = runVehicleSimulation(profile, { seconds: 179, missionActions: [{ atMs: 20000, action: 'abort' }] })
+  expect(report.mission.state).toBe('aborted')
+  expect(report.mission.reason).toBe('vtol-abort-landed')
+  expect(report.mission.recovery).toEqual({ failedEventId: null, failedTaskId: 'cruise-leg', hoverTaskId: 'recover-hover', triggeredAtMs: 20000, cause: 'operator-abort', abortRequestedAtMs: 20000 })
+  // The longest path charges the failed cruise leg in full before the recovery hover and landing.
+  expect(report.budget.worstCaseMs).toBe(166520)
+  const request = report.path.find(row => row.mission.transition?.taskId === 'recover-hover')!.mission.transition!
+  expect(request.supersedesEventId).toBeUndefined()
+  expect(report.path.some(row => row.mission.taskId === 'back' || row.mission.taskId === 'land')).toBe(false)
+  expect(report.transitions.filter(row => row.taskId === 'cruise-leg')).toHaveLength(1)
+  expect(Math.hypot(report.finalTruthPositionM[0] - 180, report.finalTruthPositionM[1])).toBeLessThanOrEqual(0.3)
+  expect(report.finalTruthPositionM[2]).toBe(0)
+  expect(report.path.at(-1)!.measurement!.values.onSurface).toBe(true)
+  expect(report.board.actuators).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+  expect(replayVehicleMission(parseVehicleMissionTrace(JSON.stringify(report.trace))).snapshot()).toEqual(report.mission)
+})
+
+test('a cruise leg that runs out of time takes the same route and is not flown again', () => {
+  const { profile, leg } = cruiseRecovery()
+  leg.timeoutMs = 8000
+  const report = runVehicleSimulation(profile, { seconds: 179 })
+  expect(report.status).toBe('completed')
+  expect(report.mission.reason).toBe('vtol-recovery-landed')
+  expect(report.mission.recovery).toMatchObject({ failedEventId: null, failedTaskId: 'cruise-leg', cause: 'timeout' })
+  expect(report.transitions.filter(row => row.taskId === 'cruise-leg')).toHaveLength(1)
+  expect(report.finalTruthPositionM[2]).toBe(0)
+})
+
+test('an abort during a cruise pause leaves the holding circle through the declared route', () => {
+  const { profile } = cruiseRecovery([90, 100, 0])
+  const report = runVehicleSimulation(profile, { seconds: 179, missionActions: [{ atMs: 20000, action: 'pause' }, { atMs: 34000, action: 'abort' }] })
+  expect(report.path.find(row => row.atMs === 33980)!.mission).toMatchObject({ taskId: 'cruise-leg', state: 'paused' })
+  expect(report.mission.recovery).toMatchObject({ failedTaskId: 'cruise-leg', triggeredAtMs: 34000, cause: 'operator-abort' })
+  expect(report.mission.reason).toBe('vtol-abort-landed')
+  expect(report.finalTruthPositionM[2]).toBe(0)
+})
+
+test('a landing allowance too short for the declared site expires in flight without a contact claim', () => {
+  const { profile } = cruiseRecovery([180, 0, 0], 35000)
+  const report = runVehicleSimulation(profile, { seconds: 179, missionActions: [{ atMs: 20000, action: 'abort' }] })
+  expect(report.mission.state).toBe('blocked')
+  expect(report.mission.reason).toBe('task-timeout')
+  expect(report.finalTruthPositionM[2]).toBeLessThan(-1)
+  expect(report.board.actuators).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+})
+
+test('cruise recovery is accepted only for a VTOL waypoint that follows confirmed cruise', () => {
+  const accepted = cruiseRecovery().profile.mission
+  expect(validateVehicleMission(accepted).requiredWh).toBeCloseTo(55.5067, 3)
+  const outside = structuredClone(accepted), front = outside.tasks.find(task => task.id === 'front')!
+  // Reaching the leg from rotor-borne takeoff would start a back transition that was never wing-borne.
+  const depart = outside.tasks.find(task => task.id === 'depart')!
+  if (depart.kind !== 'takeoff' || front.kind !== 'vtol-mode') throw new Error('Unexpected route')
+  depart.next = 'cruise-leg'
+  expect(() => validateVehicleMission(outside)).toThrow('Invalid vehicle mission')
+  for (const change of [
+    (tasks: typeof accepted.tasks) => { Object.assign(tasks.find(task => task.id === 'depart')!, { onFailure: 'recover-hover' }) },
+    (tasks: typeof accepted.tasks) => { Object.assign(tasks.find(task => task.id === 'land')!, { onFailure: 'recover-hover' }) },
+    (tasks: typeof accepted.tasks) => { Object.assign(tasks.find(task => task.id === 'cruise-leg')!, { onFailure: 'back' }) },
+    (tasks: typeof accepted.tasks) => { Object.assign(tasks.find(task => task.id === 'cruise-leg')!, { onFailure: 'missing' }) },
+    (tasks: typeof accepted.tasks) => { Object.assign(tasks.find(task => task.id === 'recover-hover')!, { next: 'cruise-leg' }) },
+  ]) {
+    const plan = structuredClone(accepted)
+    change(plan.tasks)
+    expect(() => validateVehicleMission(plan)).toThrow()
+  }
+})
+
+test('the flight controller refuses a cruise recovery that names another task, event or cause', () => {
+  const { profile } = cruiseRecovery(), createSession = profile.createSession, inputs: VehicleControllerContext[] = []
+  profile.createSession = () => {
+    const session = createSession(), controller = session.createController()
+    return { ...session, createController: () => ({ step(c) { if (c.nowMs <= 20040) inputs.push(structuredClone(c)); return controller.step(c) } }) }
+  }
+  runVehicleSimulation(profile, { seconds: 60, missionActions: [{ atMs: 20000, action: 'abort' }] })
+  const index = inputs.findIndex(c => c.nowMs === 20000)
+  expect(inputs[index]!.mission.taskId).toBe('recover-hover')
+  for (const change of [
+    (c: VehicleControllerContext) => { c.mission.recovery!.failedTaskId = 'front' },
+    (c: VehicleControllerContext) => { c.mission.recovery!.failedEventId = 'foreign-event' },
+    (c: VehicleControllerContext) => { c.mission.transition!.supersedesEventId = 'foreign-event' },
+    (c: VehicleControllerContext) => { c.mission.recovery!.cause = 'controller-aborted' },
+    (c: VehicleControllerContext) => { c.mission.recovery!.triggeredAtMs -= 20 },
+  ]) {
+    const controller = createVtolFlightController()
+    for (const c of inputs.slice(0, index)) expect(controller.step(c).inhibited).toBe(false)
+    const altered = structuredClone(inputs[index]!)
+    change(altered)
+    const refused = controller.step(altered)
+    expect(refused.inhibited).toBe(true)
+    expect(refused.actuators).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    expect(controller.step(inputs[index + 1]!).inhibited).toBe(true)
+  }
+})
+
+test('a takeoff pause on the full route holds height, then finishes the climb and the route', () => {
+  const report = runVehicleSimulation(createVtolTransitionProfile(), { seconds: 179, missionActions: [{ atMs: 4000, action: 'pause' }, { atMs: 9000, action: 'resume' }] })
+  const held = report.path.filter(row => row.mission.state === 'paused')
+  expect(held.length).toBeGreaterThan(200)
+  expect(held.every(row => row.mission.taskId === 'depart')).toBe(true)
+  const settled = held.filter(row => row.atMs >= 7000).map(row => row.positionM![2])
+  expect(Math.max(...settled)).toBeLessThan(-0.5)
+  expect(Math.max(...settled) - Math.min(...settled)).toBeLessThan(0.5)
+  expect(report.status).toBe('completed')
+  expect(report.mission.reason).toBe('landed')
+  expect(report.transitions.filter(row => row.taskId === 'depart').map(row => row.state)).toEqual(['running', 'paused', 'running'])
+})

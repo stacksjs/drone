@@ -4,7 +4,7 @@ import { createVtolSimulationCase } from '../../resources/functions/drone/vehicl
 
 test('VTOL workspace records the complete modeled route with capture-bound mode acknowledgements', () => {
   const definition = getMissionWorkspaceDefinition('vtol')
-  expect(definition.scenarios).toHaveLength(27)
+  expect(definition.scenarios).toHaveLength(28)
   const run = runMissionWorkspace('vtol')
   expect(run.status).toBe('completed')
   expect(run.physicalActuationEnabled).toBe(false)
@@ -21,6 +21,13 @@ test('VTOL workspace records the complete modeled route with capture-bound mode 
     expect(observation.capturedAtMs).toBeLessThan(request.expiresAtMs)
   }
 }, 60000)
+
+test('VTOL workspace draws the declared failure edge of the cruise leg', () => {
+  const definition = getMissionWorkspaceDefinition('vtol', 'cruise-abort')
+  expect(definition.tasks.find(task => task.id === 'cruise-leg')).toMatchObject({ failureEdge: 'recover-hover', mode: null })
+  expect(definition.tasks.filter(task => task.failureEdge)).toHaveLength(1)
+  expect(definition.budget.worstCaseMs).toBe(166520)
+})
 
 test('VTOL recovery graph includes the counted failure edge and preserves an aborted landing outcome', () => {
   const definition = getMissionWorkspaceDefinition('vtol', 'back-abort')

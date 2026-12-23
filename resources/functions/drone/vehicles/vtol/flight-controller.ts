@@ -141,7 +141,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
         if (replacing && (recovery || superseding)) {
           if (!recovery || incoming.mode !== 'hover' || recovery.hoverTaskId !== incoming.taskId || recovery.triggeredAtMs !== incoming.issuedAtMs || !['timeout', 'controller-aborted', 'operator-abort', 'operator-pause', 'operator-recover'].includes(recovery.cause)) return neutral(c, 'vtol-recovery-request-unqualified')
           if (recovery.failedEventId === null) {
-            if (superseding || recovery.failedTaskId !== priorTask || request && confirmedEvent !== request.eventId || !['operator-abort', 'operator-pause', 'operator-recover'].includes(recovery.cause)) return neutral(c, 'vtol-recovery-request-unqualified')
+            if (superseding || recovery.failedTaskId !== priorTask || request && confirmedEvent !== request.eventId || !(['operator-abort', 'operator-pause', 'operator-recover'].includes(recovery.cause) || recovery.cause === 'timeout' && phase === 'cruise' && request?.mode === 'cruise')) return neutral(c, 'vtol-recovery-request-unqualified')
           }
           else if (!superseding || !request || incoming.supersedesEventId !== request.eventId || recovery.failedEventId !== request.eventId || recovery.failedTaskId !== request.taskId || incoming.reference !== request.reference || incoming.issuedAtMs <= request.issuedAtMs) return neutral(c, 'vtol-recovery-request-unqualified')
           recoveryBinding = { eventId: incoming.eventId, signature: recoverySignature }

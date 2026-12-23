@@ -354,6 +354,7 @@ The remaining named cases use captured schedules and explicit, counted recovery 
 | --- | --- | --- |
 | `cruise-pause-resume` | Pause at 20,000 ms, resume at 40,000 ms in the cruise leg | Completed nominal landing |
 | `front-abort` | Abort at 13,000 ms through front recovery | `aborted`, `vtol-abort-landed` |
+| `cruise-abort` | Abort at 20,000 ms in the cruise leg through cruise recovery | `aborted`, `vtol-abort-landed` |
 | `back-abort` | Abort at 30,000 ms through back recovery | `aborted`, `vtol-abort-landed` |
 | `front-recover-resume` | Recover at 13,000 ms, resume at 40,000 ms | Completed recovery landing |
 | `back-recover-resume` | Recover at 30,000 ms, resume at 80,000 ms | Completed recovery landing |
@@ -361,7 +362,8 @@ The remaining named cases use captured schedules and explicit, counted recovery 
 | `back-recovery-hold` | Recover at 30,000 ms with no resume | Blocked by global endurance, no landing |
 
 Recovery cases require the original event, replacement cancellation and source task to match, plus
-the ordered mode confirmations. `operatorEvidence` retains actual actions, tasks before those actions,
+the ordered mode confirmations. Cruise has no pending request, so `cruise-abort` instead requires an
+empty failed event and no cancellation ID. `operatorEvidence` retains actual actions, tasks before those actions,
 pause and recovery evidence. The hold case defaults to 180 virtual seconds so it reaches the existing
 176,520 ms complete mission allowance. A 160-second run remains duration-exhausted and exits 1.
 The landing task may be queued while paused; it must never run without resume. The open-circuit case
@@ -430,7 +432,8 @@ simulation duration. Validation and capture happen before session resources are 
 are consumed once by the existing mission policy and retained in its replayable trace. An omitted
 or empty schedule preserves prior recordings and report fields.
 
-A qualified hover pause holds the captured estimated position. Wing-borne cruise uses a captured
+A qualified hover pause holds the captured estimated position. That includes the vertical takeoff,
+which holds its height and finishes the climb after `resume`. Wing-borne cruise uses a captured
 clockwise 60 m holding circle, with coordinated bank and radial course feedback. The complete circle
 must fit inside the declared 400 m horizontal envelope. Straight and banked-entry model campaigns
 hold the same 8 m radial-error bound after six seconds, maintain wing support and height, then resume
@@ -489,6 +492,30 @@ and repeated recovery does not reset its deadline. Abort continues to observed c
 `mission.state: 'aborted'` and reason `vtol-abort-landed`. The simulation report keeps its existing
 `blocked` summary for an aborted mission. This is distinct from successful completion of the original
 route. A timeout/controller rejection that recovers to contact ends with `vtol-recovery-landed`.
+
+### Failure while cruising
+
+A `waypoint` task in a VTOL plan can declare the same kind of route with `onFailure`. Validation
+accepts it only when every way into that waypoint follows a confirmed cruise request, because the
+route starts with a back transition. Takeoff, landing and other vehicles cannot declare one.
+
+- A waypoint timeout or an operator `abort` requests one back transition to hover, then lands at the
+  declared site. The cruise leg is never flown again.
+- `pause` and `recover` keep their existing cruise behavior: the aircraft holds the 60 m circle until
+  an explicit `resume`. An `abort` during that hold leaves the circle through the declared route.
+- No mode request is pending in cruise, so `failedEventId` is null and no cancellation ID is invented.
+- The longest path charges the full cruise allowance before the recovery hover and landing. With 25
+  seconds of cruise, 45 seconds of hover and 60 seconds of landing, the plan is 166,520 ms or 55.5067 Wh.
+
+The landing site is fixed in the plan, so its allowance must cover the rotor-borne distance from
+anywhere on the leg. In the model, an abort at 20 seconds is about 100 m from the site and lands in
+about 45 seconds. A 35-second allowance expires in flight and makes no landing claim.
+
+Recovery hover keeps the qualified wind limit. In modeled tailwinds of 2.5 and 3 m/s, above the
+2 m/s cases listed earlier, the cruise leg times out, the route starts, and hover is not confirmed
+before its deadline. The mission then blocks with modeled outputs released.
+
+### Landing allowances
 
 Landing holds the captured estimated approach height until horizontal position and speed qualify
 descent to the selected site. Actual failed-pusher and expired-back campaigns retain rotor-supported

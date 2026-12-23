@@ -87,7 +87,8 @@ export interface VehicleVtolTransitionObservation { evidence: 'modeled-vtol-cont
 export type VehicleMissionTask =
   | { id: string, kind: 'start', next: string }
   | { id: string, kind: 'vtol-mode', mode: VehicleVtolMode, headingRad: number, timeoutMs: number, next: string, onFailure?: string, anchorM?: SensorVector, approach?: 'bounded-approach-v1' }
-  | { id: string, kind: 'takeoff' | 'waypoint' | 'land' | 'stop', positionM: SensorVector, acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number, next?: string }
+  | { id: string, kind: 'waypoint', positionM: SensorVector, acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number, next?: string, onFailure?: string }
+  | { id: string, kind: 'takeoff' | 'land' | 'stop', positionM: SensorVector, acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number, next?: string }
   | { id: string, kind: 'return', acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number, next: string }
   | { id: string, kind: 'loiter', positionM: SensorVector, acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number, next: string }
   | { id: string, kind: 'payload', operation: Exclude<VehiclePayloadOperation, 'material-receive'>, containerId: string | null, timeoutMs: number, next: string, onFailure?: string }
@@ -122,7 +123,7 @@ export interface VehicleMissionSnapshot {
   payload: VehiclePayloadCommand | null
   /** Present only for plans with explicit VTOL mode tasks; legacy recording shapes stay unchanged. */
   transition?: VehicleVtolTransitionCommand | null
-  /** Present after entering an explicitly planned transition-failure hover/landing route. */
+  /** Present after entering an explicitly planned hover/landing route. The event is null when no request was pending. */
   recovery?: { failedEventId: string | null, failedTaskId: string, hoverTaskId: string, triggeredAtMs: number, cause: 'timeout' | 'controller-aborted' | 'operator-abort' | 'operator-pause' | 'operator-recover', abortRequestedAtMs?: number }
   /** A declared one-way payload failure route. Landing it does not confirm delivery. */
   payloadFailure?: { eventId: string, taskId: string, operation: VehiclePayloadOperation, containerId: string | null, reason: 'timeout' | 'rejected' | 'uncertain' | 'scope-mismatch', triggeredAtMs: number, approachTaskId: string, landingTaskId: string }

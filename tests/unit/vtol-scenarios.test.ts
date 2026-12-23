@@ -122,7 +122,7 @@ test('unresumed recovery reaches the global endurance limit without a landing cl
 }, 30000) // Wall budget for two complete virtual runs; modeled deadlines stay unchanged.
 
 for (const electrical of [false, true]) for (const [scenario, reason] of [
-  ['cruise-pause-resume', 'landed'], ['front-abort', 'vtol-abort-landed'], ['back-abort', 'vtol-abort-landed'],
+  ['cruise-pause-resume', 'landed'], ['front-abort', 'vtol-abort-landed'], ['cruise-abort', 'vtol-abort-landed'], ['back-abort', 'vtol-abort-landed'],
   ['front-recover-resume', 'vtol-recovery-landed'], ['back-recover-resume', 'vtol-recovery-landed'],
   ['pusher-open-circuit', 'vtol-recovery-landed'], ['back-recovery-hold', 'mission-endurance-exhausted'],
 ] as const) test(`${scenario} keeps its declared outcome with electrical=${electrical}`, () => {

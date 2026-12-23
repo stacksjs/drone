@@ -6,10 +6,11 @@ import type { VehicleMissionAction } from '../types'
 import type { SensorVector } from '../../sensors/types'
 
 const faults = { 'host-loss': 'hostLost', 'imu-loss': 'dropImu', 'position-loss': 'dropPosition', 'vehicle-sensor-loss': 'dropVehicleSensor', 'rc-override': 'rcOverride', 'kill': 'kill' } as const
-interface OperatorCase { actions: readonly { atMs: number, action: Exclude<VehicleMissionAction, 'start'> }[], recovery?: 'front' | 'back', outcome: 'abort' | 'resume' | 'timeout' | 'hold-expiry', openCircuit?: boolean, seconds?: number }
+interface OperatorCase { actions: readonly { atMs: number, action: Exclude<VehicleMissionAction, 'start'> }[], recovery?: 'front' | 'cruise-leg' | 'back', outcome: 'abort' | 'resume' | 'timeout' | 'hold-expiry', openCircuit?: boolean, seconds?: number }
 const operatorCases = {
   'cruise-pause-resume': { actions: [{ atMs: 20000, action: 'pause' }, { atMs: 40000, action: 'resume' }], outcome: 'resume' },
   'front-abort': { actions: [{ atMs: 13000, action: 'abort' }], recovery: 'front', outcome: 'abort' },
+  'cruise-abort': { actions: [{ atMs: 20000, action: 'abort' }], recovery: 'cruise-leg', outcome: 'abort' },
   'back-abort': { actions: [{ atMs: 30000, action: 'abort' }], recovery: 'back', outcome: 'abort' },
   'front-recover-resume': { actions: [{ atMs: 13000, action: 'recover' }, { atMs: 40000, action: 'resume' }], recovery: 'front', outcome: 'resume' },
   'back-recover-resume': { actions: [{ atMs: 30000, action: 'recover' }, { atMs: 80000, action: 'resume' }], recovery: 'back', outcome: 'resume' },
@@ -71,12 +72,12 @@ export function createVtolSimulationCase(scenario = 'nominal', options: VtolSimu
   const actions = operator?.actions
   if (operator?.recovery) {
     const source = profile.mission.tasks.find(task => task.id === operator.recovery)
-    if (!source || source.kind !== 'vtol-mode') throw new TypeError('Missing VTOL recovery source')
+    if (!source || source.kind !== 'vtol-mode' && source.kind !== 'waypoint') throw new TypeError('Missing VTOL recovery source')
     source.onFailure = 'recover-hover'
-    const back = operator.recovery === 'back'
+    const back = operator.recovery === 'back', cruise = operator.recovery === 'cruise-leg'
     profile.mission.tasks.push(
       { id: 'recover-hover', kind: 'vtol-mode', mode: 'hover', headingRad: 0, timeoutMs: back ? 40000 : 45000, next: 'recover-land' },
-      { id: 'recover-land', kind: 'land', positionM: [back ? 180 : 0, 0, 0], acceptanceM: 0.3, maxArrivalSpeedMps: 0.2, settleMs: 200, timeoutMs: back ? 30000 : 35000 },
+      { id: 'recover-land', kind: 'land', positionM: [back ? 180 : 0, 0, 0], acceptanceM: 0.3, maxArrivalSpeedMps: 0.2, settleMs: 200, timeoutMs: back ? 30000 : cruise ? 60000 : 35000 },
     )
   }
   if (scenario !== 'nominal') { profile.scenario = scenario; profile.scenarios = vtolSimulationScenarios }
@@ -197,9 +198,12 @@ export function createVtolSimulationCase(scenario = 'nominal', options: VtolSimu
     const failedRequest = path.find(row => row.mission.transition?.taskId === operator?.recovery)?.mission.transition
     const replacement = path.find(row => row.mission.transition?.taskId === 'recover-hover')?.mission.transition
     const recovery = result.mission.recovery
-    const recoveryCorrelated = !!operator?.recovery && !!failedRequest && !!replacement && replacement.supersedesEventId === failedRequest.eventId && recovery?.failedEventId === failedRequest.eventId && recovery.failedTaskId === operator.recovery && recovery.triggeredAtMs === (operator.outcome === 'timeout' ? failedRequest.expiresAtMs : actions?.[0]?.atMs) && recovery.cause === (operator.outcome === 'timeout' ? 'timeout' : operator.outcome === 'abort' ? 'operator-abort' : 'operator-recover')
+    // Cruise has no pending request to cancel, so its recovery names the task and leaves the event empty.
+    const cancelled = operator?.recovery === 'cruise-leg' ? !failedRequest && !!replacement && replacement.supersedesEventId === undefined && recovery?.failedEventId === null
+      : !!failedRequest && !!replacement && replacement.supersedesEventId === failedRequest.eventId && recovery?.failedEventId === failedRequest.eventId
+    const recoveryCorrelated = !!operator?.recovery && cancelled && recovery?.failedTaskId === operator.recovery && recovery.triggeredAtMs === (operator.outcome === 'timeout' ? failedRequest?.expiresAtMs : actions?.[0]?.atMs) && recovery.cause === (operator.outcome === 'timeout' ? 'timeout' : operator.outcome === 'abort' ? 'operator-abort' : 'operator-recover')
     const recoveryReason = operator?.outcome === 'abort' ? 'vtol-abort-landed' : 'vtol-recovery-landed'
-    const recoveredRoute = !!operator?.recovery && recoveryCorrelated && confirmed(operator.recovery === 'back' ? ['initial-hover', 'front', 'recover-hover'] : ['initial-hover', 'recover-hover']) && result.mission.taskId === 'recover-land' && result.mission.state === (operator.outcome === 'abort' ? 'aborted' : 'completed') && result.mission.reason === recoveryReason && result.status === (operator.outcome === 'abort' ? 'blocked' : 'completed') && result.fault === (operator.outcome === 'abort' ? recoveryReason : null) && observedFlight && landingContact && boardNeutral
+    const recoveredRoute = !!operator?.recovery && recoveryCorrelated && confirmed(operator.recovery !== 'front' ? ['initial-hover', 'front', 'recover-hover'] : ['initial-hover', 'recover-hover']) && result.mission.taskId === 'recover-land' && result.mission.state === (operator.outcome === 'abort' ? 'aborted' : 'completed') && result.mission.reason === recoveryReason && result.status === (operator.outcome === 'abort' ? 'blocked' : 'completed') && result.fault === (operator.outcome === 'abort' ? recoveryReason : null) && observedFlight && landingContact && boardNeutral
     const pusherOpenCircuitObserved = !!operator?.openCircuit && path.some(row => row.actuators[4]! > 0.1) && path.every(row => row.measurement?.values.pusherThrustN === 0) && !path.some(row => row.mission.taskId === 'cruise-leg') && result.transitions.filter(row => row.taskId === 'front').length === 1
     const lastAtMs = trace.rows.at(-1)?.observation.nowMs ?? 0
     const landingStarted = path.some(row => row.mission.taskId === 'recover-land' && row.mission.state === 'running')
