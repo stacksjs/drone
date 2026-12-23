@@ -5,6 +5,7 @@ import { createArduPilotDriver, createPx4Driver } from './index'
 import { createMavlinkSigning } from './signing'
 import type { MavlinkFrame } from '../mavlink'
 import { normalizeMissionItem } from './mission-items'
+import { downloadVehicleLog, firstLogId } from './vehicle-services'
 import { encodeFrameV2 } from '../mavlink'
 import { createDriverBenchPeer } from './bench-peer'
 import { driverProfiles } from './profiles'
@@ -53,6 +54,27 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     }
     return item
   }
+  // Two logs. The larger one needs several windows, and three of its packets are lost once.
+  const logBytes = Uint8Array.from({ length: 60_000 }, (_, i) => i * 31 + (i >> 8)), logSizes = [90, logBytes.length], lostOffsets = new Set([270, 255 * 90, 59_940])
+  let listed = false, streaming = false
+  const listLogs = () => {
+    listed = true
+    logSizes.forEach((bytes, index) => { const e = new Uint8Array(14), ev = new DataView(e.buffer); ev.setUint32(0, 1_700_000_000 + index, true); ev.setUint32(4, bytes, true); ev.setUint16(8, firstLogId(driver) + index, true); ev.setUint16(10, logSizes.length, true); ev.setUint16(12, firstLogId(driver) + logSizes.length - 1, true); send(118, e) })
+  }
+  const sendLog = async (id: number, from: number, count: number) => {
+    const size = logSizes[id - firstLogId(driver)]
+    // PX4 needs a listing first. ArduPilot ignores a request while it still answers another.
+    if (size === undefined || (driver === 'px4' && !listed) || (driver === 'ardupilot' && streaming)) return
+    streaming = true
+    for (let at = from, sent = 0; at < Math.min(from + count, size) && streaming; at += 90, sent++) {
+      if (sent % 40 === 39) await Bun.sleep(1)
+      if (size > 90 && lostOffsets.delete(at)) continue
+      const data = logBytes.subarray(at, Math.min(at + 90, from + count, size)), d = new Uint8Array(97), dv = new DataView(d.buffer)
+      dv.setUint32(0, at, true); dv.setUint16(4, id, true); d[6] = data.length; d.set(data, 7); send(120, d)
+    }
+    streaming = false
+  }
+  const bootedAt = performance.now() - 5_000
   function receive(frames: MavlinkFrame[]) {
     try {
       for (const frame of frames) {
@@ -81,6 +103,10 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           else if (command === 193) ack(command)
           else ack(command, 3)
         }
+        if (frame.id === 111 && v.getBigInt64(0, true) === 0n) { const c = p.slice(0, 16); new DataView(c.buffer).setBigInt64(0, BigInt(Math.round((performance.now() - bootedAt) * 1e6)), true); send(111, c) }
+        if (frame.id === 117) listLogs()
+        if (frame.id === 119) void sendLog(v.getUint16(8, true), v.getUint32(0, true), v.getUint32(4, true)).catch(error => { peerError = error instanceof Error ? error : new Error(String(error)) })
+        if (frame.id === 122) streaming = false
         if (frame.id === 75) {
           const command = v.getUint16(28, true)
           if (command === 179) {
@@ -155,13 +181,18 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     const rallyUploaded = await protocol.uploadRally(points, operation), rally = await protocol.downloadRally(operation)
     const missionAfter = await protocol.downloadMission(operation)
     const reposition = await protocol.sendLocationCommand({ action: 'reposition', latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10, altitudeReference: 'msl' }, operation)
+    const logs = await protocol.listLogs(operation), copied = new Uint8Array(logBytes.length)
+    const logCopy = await downloadVehicleLog(protocol, logs[1]!, (bytes, offset) => { copied.set(bytes, offset) }, operation)
+    const clock = await protocol.measureClockOffset(operation), clockErrorMs = Math.abs(clock.offsetMs + bootedAt)
     if (peerError) throw peerError
+    if (!Bun.deepEquals(copied, logBytes) || lostOffsets.size > 0) throw new Error('Fixture log copy mismatch')
+    if (clockErrorMs > clock.uncertaintyMs + 0.01) throw new Error('Fixture clock offset is outside its stated uncertainty')
     if (interval.intervalUs !== 200000 || parameters.length !== tableSize || parameters[5]!.id !== 'BENCH_5') throw new Error('Fixture interval or parameter table mismatch')
     if (repositions !== 1) throw new Error('Fixture COMMAND_INT was not received exactly once')
     if (JSON.stringify(downloaded) !== JSON.stringify(missionItems.map(normalizeMissionItem))) throw new Error('Fixture mission readback mismatch')
     if (!Bun.deepEquals(fence, regions) || !Bun.deepEquals(rally, points)) throw new Error('Fixture fence or rally readback mismatch')
     if (JSON.stringify(missionAfter) !== JSON.stringify(downloaded)) throw new Error('A fence or rally transfer changed the mission')
-    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
+    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, logs, logCopy, clockSamples: clock.samples, clockWithinUncertainty: true, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
   }
   finally { clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); await peer.close() }
 }

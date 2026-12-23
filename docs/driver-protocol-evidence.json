@@ -127,6 +127,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 1,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 2,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 2,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -312,6 +332,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 1,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 2,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 2,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -497,6 +537,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 1,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 2,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 2,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -682,6 +742,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 1,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 2,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 2,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -867,6 +947,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 0,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 1,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 1,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -1052,6 +1152,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 0,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 1,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 1,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -1237,6 +1357,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 0,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 1,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 1,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true
@@ -1422,6 +1562,26 @@
           "command": 20
         }
       ],
+      "logs": [
+        {
+          "id": 0,
+          "sizeBytes": 90,
+          "modifiedAtS": 1700000000
+        },
+        {
+          "id": 1,
+          "sizeBytes": 60000,
+          "modifiedAtS": 1700000001
+        }
+      ],
+      "logCopy": {
+        "id": 1,
+        "fromByte": 0,
+        "sizeBytes": 60000,
+        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "clockSamples": 8,
+      "clockWithinUncertainty": true,
       "fenceUploaded": {
         "count": 5,
         "accepted": true

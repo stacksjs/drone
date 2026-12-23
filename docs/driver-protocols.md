@@ -522,6 +522,24 @@ and `resumeMission` refuses until the plan is transferred again, including betwe
 ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null`: an edit by another client cannot
 be seen there. This detects edits. It does not lock the plan, so keep one client in charge of it.
 
+## Logs and clock offset
+
+`listLogs()` lists up to 1024 logs and asks again only from the first missing entry. `readLog(id, offset, length)`
+returns up to 256 KiB of a log listed in this session. Lost packets are requested again by offset, and a log
+that ends before its listed size is refused. `downloadVehicleLog` copies a whole log in those pieces and can
+continue from the last byte written. Its SHA-256 covers the bytes received, because neither firmware sends a
+checksum of the file. When a read fails or is cancelled, the vehicle is told to stop sending. The driver
+cannot erase logs.
+
+[ArduPilot ignores log requests while armed](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp) and ignores a new request while it still answers another, so
+one request is open at a time. [PX4 needs a listing first](https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/mavlink/mavlink_log_handler.cpp) and sends nothing when it has no logs. An
+unanswered request is therefore a timeout, not an empty list. None of these reads leaves anything uncertain.
+
+`measureClockOffset()` compares the autopilot's boot clock with this process's monotonic clock over eight
+`TIMESYNC` round trips and keeps the fastest. The true offset at that moment is within half that round trip,
+even if one direction was slower. Drift afterwards is not covered, so measure again for a long comparison. It
+does not set a clock or provide the date.
+
 ## Signing and replay boundaries
 
 Optional `signing: { key, linkId, timestamp }` requires a 32-byte key, byte link ID and callback returning
@@ -588,8 +606,10 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
 | Parameter list | Bounded list with indexed repair, scripted peers only |
 | Parameter EXT, metadata and persistence | Deferred under #7 |
-| FTP and log transfer | Deferred under #7/#9 |
-| Events, RTC/time synchronization and RTCM corrections | Deferred under #7/#4/#9 |
+| Log listing and download | Bounded and resumable reads for both profiles, scripted peers only. Erasing is not offered. |
+| FTP | Deferred under #7/#9 |
+| Clock offset | `TIMESYNC` round trips with a stated uncertainty, scripted peers only |
+| Events, setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Payload and gimbal protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |
 

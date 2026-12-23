@@ -4,6 +4,8 @@ import type { GeofenceRegion, RallyPoint } from './plan-items'
 import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, ParameterType } from './messages'
 import type { MissionItem } from './mission-items'
 import { driverProfiles } from './profiles'
+import type { DriverClockOffset, DriverLog } from './vehicle-services'
+import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
 import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload } from './messages'
@@ -32,6 +34,8 @@ interface Pending {
   receive: (frame: MavlinkFrame) => void
   reject: (error: DriverProtocolError) => void
   cleanup: () => void
+  /** Tells the peer to stop sending when the operation ends without a result. */
+  abandon?: () => void
   keys: Set<string>
 }
 interface Operation<T> {
@@ -49,6 +53,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
+  let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
@@ -61,6 +66,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     if (!p) return
     if (isPlan(p.key)) completedDownload = null
     pending = null; p.cleanup()
+    p.abandon?.()
     if (uncertain) { for (const key of p.keys) quarantine.add(key); if (quarantine.size >= 64) terminal = new DriverProtocolError('ambiguous', 'Too many ambiguous transactions; reconnect') }
     p.reject(error)
   }
@@ -369,6 +375,87 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           else o.alive()
         })
         o.phase(() => { repairing = count !== null; request() })
+      })
+    },
+    /**
+     * Lists the logs stored on the vehicle. Reading changes nothing there. PX4 sends no answer when
+     * it has no logs, and ArduPilot sends none while armed, so both end as a timeout.
+     */
+    async listLogs(operationOptions: DriverOperationOptions = {}) {
+      return run<DriverLog[]>('logs', operationOptions, o => {
+        pending!.keys.clear(); logs = null
+        const first = firstLogId(driver), found = new Map<number, DriverLog>()
+        let count: number | null = null
+        o.receive(frame => {
+          if (frame.id !== 118) return
+          const entry = parseLogEntry(frame)
+          if (count !== null && entry.count !== count) return o.fail('invalid-response', 'Logs changed while they were listed')
+          if (entry.count > services.logs) return o.fail('invalid-response', 'Log list exceeds its bound')
+          count = entry.count
+          if (count > 0) {
+            if (entry.log.id < first || entry.log.id >= first + count) return o.fail('invalid-response', 'Log outside the declared list')
+            const known = found.get(entry.log.id)
+            // The log being written can grow between two reports, so the first size is kept.
+            if (!known) { found.set(entry.log.id, entry.log); o.alive() }
+          }
+          if (found.size === count) { logs = found; o.success([...found.values()].sort((a, b) => a.id - b.id)) }
+        })
+        o.phase(() => {
+          let missing = first
+          while (found.has(missing)) missing++
+          emit(117, logListPayload(count === null ? 0 : missing, count === null ? 0xFFFF : first + count - 1, systemId, componentId))
+        })
+      })
+    },
+    /** Reads part of a log listed in this session. Lost packets are requested again by offset. */
+    async readLog(id: number, offset: number, length: number, operationOptions: DriverOperationOptions = {}) {
+      const log = logs?.get(id)
+      if (!log) throw new RangeError('Read a log that this session listed')
+      if (![offset, length].every(Number.isInteger) || offset < 0 || length < 1 || length > services.logReadBytes || offset + length > log.sizeBytes) throw new RangeError('Log range is outside the log or its 256 KiB limit')
+      return run<Uint8Array>('logs', operationOptions, o => {
+        pending!.keys.clear()
+        pending!.abandon = () => emit(122, new Uint8Array([systemId, componentId]))
+        const size = services.logPacketBytes, packets = Math.ceil(length / size), bytes = new Uint8Array(length), have = new Uint8Array(packets)
+        let received = 0, next = 0, windowEnd = 0
+        // ArduPilot ignores a request while it still answers the last one, so one window is open at a time.
+        const request = () => {
+          while (have[next]) next++
+          windowEnd = next
+          while (windowEnd < packets && windowEnd - next < services.logWindowPackets && !have[windowEnd]) windowEnd++
+          emit(119, logDataPayload(id, offset + next * size, Math.min(windowEnd * size, length) - next * size, systemId, componentId))
+        }
+        o.receive(frame => {
+          if (frame.id !== 120) return
+          const packet = parseLogData(frame), at = packet.offset - offset
+          if (packet.id !== id || at < 0 || at >= length || at % size !== 0) return
+          const index = at / size
+          if (packet.data.length !== Math.min(size, length - at)) return o.fail('invalid-response', 'Log ended before its listed size')
+          if (!have[index]) { have[index] = 1; received++; bytes.set(packet.data, at); o.alive() }
+          if (received === packets) o.success(bytes)
+          else if (index === windowEnd - 1) o.phase(request)
+        })
+        o.phase(request)
+      })
+    },
+    /** Compares clocks over several round trips and keeps the fastest, which bounds the error best. */
+    async measureClockOffset(operationOptions: DriverOperationOptions = {}) {
+      return run<DriverClockOffset>('clock', operationOptions, o => {
+        pending!.keys.clear()
+        let samples = 0, sentAt = 0, sentNs = 0n, best: DriverClockOffset | null = null
+        // A repeat carries a new time, so a late answer cannot be measured against the wrong request.
+        const request = () => { sentAt = lastNow; const ns = BigInt(Math.round(sentAt * 1e6)); sentNs = ns > sentNs ? ns : sentNs + 1n; emit(111, clockRequestPayload(sentNs)) }
+        o.receive(frame => {
+          if (frame.id !== 111) return
+          const clock = parseClock(frame)
+          if (clock.vehicleNs === 0n || clock.localNs !== sentNs) return
+          if (clock.vehicleNs < 0n) return o.fail('invalid-response', 'Vehicle clock is negative')
+          const roundTripMs = lastNow - sentAt
+          samples++
+          if (!best || roundTripMs / 2 < best.uncertaintyMs) best = { offsetMs: Number(clock.vehicleNs) / 1e6 - (sentAt + roundTripMs / 2), uncertaintyMs: roundTripMs / 2, samples, measuredAtMs: lastNow }
+          if (samples === services.clockSamples) o.success({ ...best, samples })
+          else o.phase(request)
+        })
+        o.phase(request)
       })
     },
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {

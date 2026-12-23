@@ -26,5 +26,7 @@ export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement,
 export type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 export type { MissionDelay, MissionHold, MissionItem, MissionLand, MissionReturn, MissionSpeed, MissionTakeoff, StoredMissionItem } from './mission-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
+export { downloadVehicleLog } from './vehicle-services'
+export type { DriverClockOffset, DriverLog } from './vehicle-services'
 export { createDriverConnection, reconnectLimits } from './reconnect'
 export type { DriverConnection, DriverConnectionSnapshot, DriverConnectionState } from './reconnect'

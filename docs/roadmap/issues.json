@@ -199,6 +199,7 @@
       "resources/functions/drone/drivers/protocol.ts",
       "resources/functions/drone/drivers/messages.ts",
       "resources/functions/drone/drivers/plan-items.ts",
+      "resources/functions/drone/drivers/vehicle-services.ts",
       "resources/functions/drone/drivers/mission-items.ts",
       "resources/functions/drone/drivers/signing.ts",
       "app/Commands/DriversBench.ts",
@@ -206,6 +207,7 @@
       "docs/driver-protocol-evidence.json",
       "tests/unit/driver-protocol.test.ts",
       "tests/unit/driver-plans.test.ts",
+      "tests/unit/driver-services.test.ts",
       "tests/unit/driver-mission-items.test.ts",
       "resources/functions/drone/tcp.ts",
       "resources/functions/drone/drivers/session.ts",
@@ -214,10 +216,10 @@
     ],
     "remaining": [
       "Pinned ArduPilot/PX4 firmware SITL round trips, supported commands, mission variants and measured message rates",
-      "Serial transport, automatic reconnect policy, actual firmware TCP failure campaigns and hardware/HIL authority evidence",
-      "Signing key lifecycle, persistent replay watermarks and cross-restart campaigns",
-      "COMMAND_INT/remote cancellation, full mission/parameter protocols and ownership reconciliation",
-      "Explicit FTP/log/event/time/RTCM, payload/gimbal, DDS/ROS 2 and CAN gateway services"
+      "Writable serial transport, actual firmware transport failure campaigns and hardware/HIL authority evidence",
+      "Signing peer provisioning, trusted time and power-loss evidence",
+      "Remaining mission commands, partial transfers, extended parameters and exclusive mission ownership",
+      "Explicit FTP/event/RTCM, payload/gimbal, DDS/ROS 2 and CAN gateway services"
     ]
   },
   {
