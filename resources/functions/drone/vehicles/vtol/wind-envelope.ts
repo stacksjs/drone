@@ -1,5 +1,6 @@
 import type { SensorVector } from '../../sensors/types'
 import { runVehicleSimulation } from '../runtime'
+import { vtolEnvelopeReasons } from './flight-controller'
 import { createVtolTransitionProfile } from './transition-profile'
 
 /**
@@ -111,7 +112,7 @@ export function runVtolWindCell(cell: VtolWindCell) {
     && confirmed.join(',') === 'initial-hover,front,back' && landingContact && boardNeutral
   const outcome: VtolWindOutcome = exposure.appliedSteps === 0 ? 'onset-unreached'
     : completed ? 'completed-route'
-      : result.status === 'blocked' && result.fault === 'vtol-transition-envelope' ? 'envelope-stop' : 'other-stop'
+      : result.status === 'blocked' && vtolEnvelopeReasons.some(reason => reason === result.fault) ? 'envelope-stop' : 'other-stop'
   const lastAtMs = trace.rows.at(-1)?.observation.nowMs ?? null
   return {
     version: vtolWindEnvelope.version,

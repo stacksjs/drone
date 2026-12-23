@@ -18,6 +18,23 @@ const wrap = (n: number) => Math.atan2(Math.sin(n), Math.cos(n))
 const pauseLoiterRadiusM = 60
 const velocityProportionalGain = 1.6
 
+/** Declared limits of the modeled winged phases. Airflow angles mean little below `airflowMps`. */
+export const vtolEnvelope = Object.freeze({ airspeedMps: 22, rollRad: 0.6, pitchRad: 0.5, airflowMps: 8, alphaRad: 0.32, betaRad: 0.4, altitudeErrorM: 2 })
+export const vtolEnvelopeReasons = Object.freeze(['vtol-envelope-contact', 'vtol-envelope-airspeed', 'vtol-envelope-roll', 'vtol-envelope-pitch', 'vtol-envelope-angle-of-attack', 'vtol-envelope-sideslip', 'vtol-envelope-altitude'] as const)
+
+/** The first exceeded limit, or null inside the envelope. The order is fixed, so one state gives one reason. */
+export function vtolEnvelopeLimit(o: { unexpectedContact: boolean, airspeedMps: number, rollRad: number, pitchRad: number, alphaRad: number, betaRad: number, altitudeErrorM: number }): typeof vtolEnvelopeReasons[number] | null {
+  const e = vtolEnvelope, airflow = o.airspeedMps > e.airflowMps
+  if (o.unexpectedContact) return 'vtol-envelope-contact'
+  if (o.airspeedMps > e.airspeedMps) return 'vtol-envelope-airspeed'
+  if (Math.abs(o.rollRad) > e.rollRad) return 'vtol-envelope-roll'
+  if (Math.abs(o.pitchRad) > e.pitchRad) return 'vtol-envelope-pitch'
+  if (airflow && Math.abs(o.alphaRad) > e.alphaRad) return 'vtol-envelope-angle-of-attack'
+  if (airflow && Math.abs(o.betaRad) > e.betaRad) return 'vtol-envelope-sideslip'
+  if (Math.abs(o.altitudeErrorM) > e.altitudeErrorM) return 'vtol-envelope-altitude'
+  return null
+}
+
 /**
  * Body-frame attitude error for the rate loop. Rotary flight splits the error
  * quaternion into a tilt part followed by a yaw part (q_e = q_tilt * q_yaw) and
@@ -157,7 +174,8 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
       const landing = phase === 'hover' && c.mission.state === 'running' && c.mission.taskKind === 'land'
       if (landing && landingTask !== c.mission.taskId) { landingTask = c.mission.taskId; approachDownM = position![2] }
       const pausedContact = phase === 'hover' && c.mission.state === 'paused' && values.onSurface === true && values.stopped === true
-      if (measurement!.values.onSurface && !landing && !pausedContact || speed > 22 || Math.abs(roll) > 0.6 || Math.abs(pitch) > 0.5 || speed > 8 && (Math.abs(alpha) > 0.32 || Math.abs(beta) > 0.4) || phase !== 'hover' && Math.abs(position![2] - request!.positionM[2]) > 2) return neutral(c, 'vtol-transition-envelope')
+      const exceeded = vtolEnvelopeLimit({ unexpectedContact: values.onSurface === true && !landing && !pausedContact, airspeedMps: speed, rollRad: roll, pitchRad: pitch, alphaRad: alpha, betaRad: beta, altitudeErrorM: phase === 'hover' ? 0 : position![2] - request!.positionM[2] })
+      if (exceeded) return neutral(c, exceeded)
       if (landing && measurement!.values.onSurface || pausedContact) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], pausedContact ? 'ground-paused' : 'vertical-contact')
       const capturedRelative: SensorVector = [speed * Math.cos(alpha) * Math.cos(beta), speed * Math.sin(beta), speed * Math.sin(alpha) * Math.cos(beta)]
       const airNed = rotateBodyToNed(captureQ!, capturedRelative)

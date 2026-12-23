@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import recorded from '../../docs/vtol-wind-envelope.json'
+import { vtolEnvelopeReasons } from '../../resources/functions/drone/vehicles/vtol/flight-controller'
 import { createVtolSimulationCase } from '../../resources/functions/drone/vehicles/vtol/simulation'
 import { runVtolWindCell, summarizeVtolWindCell, vtolBackHeadingRad, vtolWindCellKey, vtolWindCells, vtolWindEnvelope, vtolWindVector } from '../../resources/functions/drone/vehicles/vtol/wind-envelope'
 import type { VtolWindCell } from '../../resources/functions/drone/vehicles/vtol/wind-envelope'
@@ -33,7 +34,10 @@ test('every recorded cell has a closed outcome and a stop never claims contact o
     expect(row.boardNeutral).toBe(true)
     if (row.outcome === 'completed-route') expect(row).toMatchObject({ status: 'completed', fault: null, taskId: 'land', landingContact: true })
     else expect(row.landingContact).toBe(false)
-    if (row.outcome === 'envelope-stop') expect(row).toMatchObject({ status: 'blocked', fault: 'vtol-transition-envelope' })
+    if (row.outcome === 'envelope-stop') {
+      expect(row.status).toBe('blocked')
+      expect(vtolEnvelopeReasons as readonly string[]).toContain(row.fault!)
+    }
     // Startup wind is declared; phase wind begins on the plant step after the observed entry.
     if (row.key.includes('-startup-')) expect(row).toMatchObject({ phaseEnteredAtMs: null, windBeginsAtMs: vtolWindEnvelope.startupOnsetMs })
     else if (row.outcome !== 'onset-unreached') expect(row.windBeginsAtMs).toBe(row.phaseEnteredAtMs! + 4)

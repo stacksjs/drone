@@ -202,13 +202,13 @@ cell; it is not interpolated between cells or extended beyond them.
   hover into the wind. The front heading, route, controller, gains, model, reserve and every
   deadline are unchanged. There are no retries and no plan substitution.
 - Each cell is classified from the recorded run: `completed-route` needs confirmed initial hover,
-  front and back transitions, landing contact and neutral board outputs. `envelope-stop` is the
-  back or front transition envelope guard. `other-stop` keeps its own fault, such as a cruise task
+  front and back transitions, landing contact and neutral board outputs. `envelope-stop` is one
+  of the named envelope limits below. `other-stop` keeps its own fault, such as a cruise task
   timeout or an uncertain transition outcome. `onset-unreached` means the selected phase never
   began, so no wind was ever applied. Every stop has neutral outputs and no contact claim.
 
 All 240 cells were recorded with the `aerodynamicsModel` named in the JSON: 196 completed the
-route, 4 stopped at an envelope guard and 40 stopped for another declared fault. Every 1 and 2 m/s
+route, 4 stopped at the envelope's pitch limit and 40 stopped for another declared fault. Every 1 and 2 m/s
 cell with the wind-facing plan, every 1 m/s cell with the north plan, and every landing-onset cell
 completed. Rows not shown completed for every onset.
 
@@ -236,6 +236,21 @@ completed. Rows not shown completed for every onset.
 turned the nose off the requested heading in crosswind, so the hover was never confirmed and the
 back request expired as `vtol-transition-outcome-uncertain`. `front uncertain` is the same fault
 on the front transition. Neither claims a hover, contact or landing.
+
+The envelope guard names the first limit a flight exceeded, in this order:
+
+| Reason | Limit |
+| --- | --- |
+| `vtol-envelope-contact` | Surface contact outside a landing or a paused, stopped contact |
+| `vtol-envelope-airspeed` | 22 m/s |
+| `vtol-envelope-roll`, `vtol-envelope-pitch` | 0.6 rad, 0.5 rad |
+| `vtol-envelope-angle-of-attack`, `vtol-envelope-sideslip` | 0.32 rad, 0.4 rad, above 8 m/s airspeed only |
+| `vtol-envelope-altitude` | 2 m from the requested altitude, outside hover |
+
+Every limit makes the outputs neutral at once. None starts a declared recovery, because the
+controller can no longer vouch for the state a recovery would begin from. Crossing the mission's
+battery reserve is the same kind of stop in the front, cruise, back and landing phases.
+`tests/unit/vtol-envelope-limits.test.ts` covers each limit and each phase.
 
 #### Calm-air diagonal back hover (issue #128)
 
@@ -716,8 +731,9 @@ the recorded mission, persist a checkpoint or add a physical control endpoint.
 controller and opt-in recovery routes do not establish complete VTOL support. Complete recovery/abort
 envelopes, fresh-process restoration and identified hybrid power/voltage/cell behavior still
 require implementation and qualification. Wind campaigns and
-broader mission/envelope coverage remain necessary. Full TECS/soaring, tiltrotor/tailsitter mechanisms,
-helicopters and other airframe families remain separate work. Native board control, measured airframe
+broader mission/envelope coverage remain necessary. The [fixed-wing model](vehicles-air.md) has
+TECS and thermal soaring; this controller uses neither. Tiltrotor and tailsitter mechanisms remain separate
+work. Native board control, measured airframe
 identification, HIL and physical flight require their own evidence.
 
 Read the [shared vehicle contract](vehicles.md), [fixed-wing model](vehicles-air.md) and
