@@ -295,6 +295,7 @@
       "docs/adr/0029-host-slot-health.md",
       "docs/runtime-updates.md",
       "tests/unit/updates-preparation.test.ts",
+      "tests/unit/updates-storage-faults.test.ts",
       "tests/unit/updates-candidates.test.ts",
       "tests/unit/updates-candidates-cli.test.ts",
       "tests/unit/updates-host-slots.test.ts",

@@ -376,10 +376,25 @@ Host qualification kills actual processes after reservation, image write, stage
 marker completion, prepared-record commit and retirement commit. Each cut observes
 an actual competing process rejected with SQLITE_BUSY, then restarts, checks
 unchanged candidate phase/floors and prepares a distinct fresh ID after explicit
-recovery/retirement. This does not cover every SQLite/filesystem write or sync,
-ENOSPC/EDQUOT/EIO, electrical power loss or actual board boot behavior. The host slot
-operation below adds actual image/session confirmation. Authenticated key repair,
-the full storage-fault campaign and physical board acceptance remain required by #42.
+recovery/retirement. It does not cover electrical power loss or actual board boot
+behavior. The host slot operation below adds actual image/session confirmation.
+Authenticated key repair and physical board acceptance remain required by #42.
+
+`tests/unit/updates-storage-faults.test.ts` fails a reservation at every storage step:
+
+- **Files.** Each directory creation, write and sync of a complete reservation fails
+  in turn: ENOSPC and EIO everywhere, and EDQUOT plus a write that makes no progress
+  on every write. These errors are injected. Each write must also continue after a
+  short write.
+- **Database.** An operating-system file size limit stops the update database at
+  every page it needs to grow. SQLite sees a genuine write failure.
+
+Every failure keeps its original error code. The release floor and metadata generation
+never go down, no attempt is recorded as verified, and any reservation left behind says
+`incomplete`. Explicit recovery and retirement then allow a complete fresh reservation.
+A damaged maintenance handoff closes the store for reading, recovery and refresh. A lost
+host slot directory is reported as `unavailable`, and rollback refuses to start from it.
+The trial confirmation step has the narrower [host storage cases](adr/0030-host-storage-fault-fixtures.md).
 
 ## Owned host slots and observed health
 
@@ -687,8 +702,8 @@ Control-loop freshness still uses its separate monotonic clock.
 
 Initial enrollment, the bounded persistent metadata protocol, protected
 signed-image preparation, owned candidates and observed host slot health are
-available above. Complete the full
-storage-fault campaigns. Add the board image/build attestation,
+available above. Extend the storage-fault
+campaigns to every write of a host trial. Add the board image/build attestation,
 bootloader/install protocol and measured power-loss, full-medium,
 storage-latency and recovery campaigns. Local privileged filesystem tampering
 is outside this host module's protection; it is not secure boot or hardware
@@ -741,4 +756,5 @@ exact-slot abandonment and a fresh host trial in new processes. Retained file
 archives are copied and hashed before unmount. CI executes both cases; a local
 skip is not positive ENOSPC evidence. Failure before any image bytes are written
 does not establish behavior for a write syscall that returns zero without an
-error. Physical-media, EDQUOT, EIO, sync and power-loss acceptance remain separate.
+error. For reservations, injected EDQUOT, EIO, sync and zero-return failures are covered
+[above](#owned-candidate-reservations-and-retirement). Physical media and power loss remain separate.

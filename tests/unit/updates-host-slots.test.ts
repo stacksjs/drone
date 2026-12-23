@@ -1,11 +1,11 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildRuntime } from '../../resources/functions/drone/runtime/build'
 import { enrollRuntimeTrust } from '../../resources/functions/drone/updates/enrollment'
-import { createRuntimeTrustStore, inspectRuntimeFirmwareSlots, recoverRuntimeTrustStore, reserveRuntimeFirmwareCandidate, rollbackRuntimeFirmwareSlot, trialRuntimeFirmwareCandidate } from '../../resources/functions/drone/updates/store'
+import { createRuntimeTrustStore, inspectRuntimeFirmwareSlots, inspectRuntimeTrustStore, recoverRuntimeTrustStore, reserveRuntimeFirmwareCandidate, rollbackRuntimeFirmwareSlot, trialRuntimeFirmwareCandidate } from '../../resources/functions/drone/updates/store'
 import { repository, target } from '../fixtures/updates/repository'
 import { qualifyHostSlotInterruptions } from '../fixtures/updates/host-slot-interruptions'
 import { createHostSourceProject } from '../fixtures/updates/host-project'
@@ -77,6 +77,17 @@ test('an owned signed host image becomes known-good only through its actual fres
     expect(await readFile(goodImage)).toEqual(Buffer.alloc(image.length, 0xff))
     await writeFile(goodImage, image)
     await recoverRuntimeTrustStore(reference)
+    // A lost slot directory is reported as lost. The known-good record stays, and nothing starts from it.
+    for (const lost of [join(directory, 'host-slots', rollback.knownGood!.id), join(directory, 'host-slots')]) {
+      await rename(lost, join(root, 'lost-slots'))
+      const missing = await inspectRuntimeFirmwareSlots(reference)
+      expect(missing.knownGood).toEqual({ ...rollback.knownGood!, integrity: 'unavailable' })
+      await expect(rollbackRuntimeFirmwareSlot({ ...reference, repository: source, clock, project: process.cwd() })).rejects.toThrow('known-good integrity')
+      expect((await inspectRuntimeFirmwareSlots(reference)).retainedSlots).toBe(rollback.retainedSlots)
+      await rename(join(root, 'lost-slots'), lost)
+      if ((await inspectRuntimeTrustStore(reference)).attempt!.phase !== 'verified') await recoverRuntimeTrustStore(reference)
+    }
+    expect((await inspectRuntimeFirmwareSlots(reference)).knownGood).toEqual(rollback.knownGood)
     // Deliberately corrupt retained state through the real file, without using it as a success oracle.
     const db = new Database(join(directory, 'state.sqlite'), { create: false, readwrite: true })
     try {
