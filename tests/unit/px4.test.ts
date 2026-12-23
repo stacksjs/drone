@@ -34,6 +34,9 @@ test('PX4 custom modes are decoded independently of ArduPilot mode values', () =
   expect(decodeAutopilotMode('px4', (4 << 16) | (6 << 24))).toBe('land')
   expect(decodeAutopilotMode('px4', 4)).toBe('manual')
   expect(decodeAutopilotMode('ardupilot', 4)).toBe('guided')
+  // Automatic ArduCopter modes never read as a pilot. Stabilize, Loiter and unknown numbers do.
+  for (const [mode, name] of [[3, 'mission'], [6, 'rtl'], [21, 'rtl'], [27, 'rtl'], [9, 'land'], [7, 'auto'], [17, 'auto'], [18, 'auto'], [19, 'auto'], [23, 'auto'], [0, 'manual'], [5, 'manual'], [99, 'manual']] as const)
+    expect(decodeAutopilotMode('ardupilot', mode)).toBe(name)
 })
 
 test('PX4 prime is explicit, finite, rate-checked and never available for hardware', async () => {

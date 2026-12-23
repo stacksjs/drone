@@ -141,6 +141,23 @@ async function upload(s: Awaited<ReturnType<typeof session>>, id: number) {
   await result
 }
 
+test('mission progress is kept as reported and starts over with a new upload', async () => {
+  const s = await session(), progress = () => s.protocol.snapshot().missionProgress
+  expect(progress()).toBeNull()
+  s.deliver(46, new Uint8Array([2, 1])) // A reached item alone does not say what the mission is doing.
+  expect(progress()).toBeNull()
+  s.deliver(42, packet('current').payload)
+  expect(progress()).toMatchObject({ currentIndex: 1, itemCount: 2, state: 'active', reachedIndex: 258 })
+  s.deliver(42, new Uint8Array([3, 0])) // Older autopilots send only the index.
+  expect(progress()).toMatchObject({ currentIndex: 3, itemCount: null, state: 'unknown' })
+  s.deliver(42, new Uint8Array([3, 0, 0xFF, 0xFF, 1]))
+  expect(progress()).toMatchObject({ itemCount: null, state: 'no-mission' })
+  s.deliver(42, new Uint8Array([3, 0, 7, 0, 9]))
+  expect(progress()).toMatchObject({ itemCount: 7, state: 'unknown' })
+  await upload(s, 0)
+  expect(progress()).toBeNull()
+})
+
 test('a plan changed by another client cannot be resumed until it is transferred again', async () => {
   const s = await session()
   await upload(s, 0x1201)

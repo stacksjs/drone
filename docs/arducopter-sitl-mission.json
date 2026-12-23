@@ -1,0 +1,58 @@
+{
+  "evidence": "arducopter-sitl-uploaded-mission",
+  "revision": "d9c5097c3d8333435712ffed86bca8ce00c4bb46",
+  "firmware": "233dcb96e188f473d84d0bbb929e7ed1fcf58357331615e6632207ffc2731fd4",
+  "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
+  "flightSoftwareVersion": 67568639,
+  "items": 9,
+  "order": [
+    0,
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "modes": [
+    "manual",
+    "guided",
+    "mission"
+  ],
+  "nearestM": {
+    "3": 0.5084858522106487,
+    "4": 0.04354301345500061,
+    "6": 0.6643883922433783,
+    "7": 0.020890780715575128
+  },
+  "maxSpeedMps": 2.079198684884369,
+  "maxAltitudeM": 11.997917175292969,
+  "elapsedMs": 97625,
+  "pause": {
+    "item": 6,
+    "maxDriftM": 0.04805342394112266,
+    "remainingM": 21.883570691766906,
+    "reportedWhilePaused": "paused",
+    "resumed": {
+      "index": 6,
+      "accepted": true,
+      "executionConfirmed": false
+    }
+  },
+  "landed": {
+    "north": -0.020854951813817024,
+    "east": -0.021297065541148186,
+    "down": 0.011278994381427765
+  },
+  "afterDisarm": {
+    "currentIndex": 1,
+    "itemCount": 8,
+    "state": "active",
+    "reportedAtMs": 149102.283338,
+    "reachedIndex": 7
+  },
+  "minimumReservePercent": 30,
+  "photosCaptured": 0,
+  "hardwareValidated": false
+}

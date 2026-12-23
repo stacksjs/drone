@@ -1,7 +1,7 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
 import type { GeofenceRegion, RallyPoint } from './plan-items'
-import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, ParameterType } from './messages'
+import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverMissionProgress, DriverParameter, LocationCommand, ParameterType } from './messages'
 import type { MissionItem } from './mission-items'
 import { driverProfiles } from './profiles'
 import type { DriverClockOffset, DriverLog } from './vehicle-services'
@@ -10,7 +10,7 @@ import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, p
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
-import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
@@ -57,6 +57,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
+  let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false
   const quarantine = new Set<string>()
@@ -169,7 +170,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   function upload(kind: PlanKind, count: number, item: (seq: number) => Uint8Array, operationOptions: DriverOperationOptions) {
     const type = planTypes[kind]
     return run<{ count: number, accepted: true }>(kind, operationOptions, o => {
-      if (kind === 'mission') plan = null
+      if (kind === 'mission') { plan = null; progress = null; reached = null }
       completedDownload = null
       let next = 0
       o.receive(frame => {
@@ -263,7 +264,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     transportLost: (message = 'Autopilot transport failed') => close('transport-lost', message),
     get heartbeatExpired() { return heartbeatExpired },
     get faulted() { return terminal !== null },
-    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], knownMissionCount: plan?.count ?? null, plan: plan ? { ...plan } : null, physicalCommands: false as const } },
+    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], missionProgress: progress ? { ...progress, reachedIndex: reached } : null, knownMissionCount: plan?.count ?? null, plan: plan ? { ...plan } : null, physicalCommands: false as const } },
     /** Settles one outcome inherited from an earlier session, after checking the remote state. */
     reconcile(key: string) {
       if (quarantine.has(key) || !inherited.delete(key)) throw new DriverProtocolError('ambiguous', 'Only an outcome from an earlier session can be reconciled')
@@ -291,6 +292,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         try { const next = parseCapabilities(frame, driver); if (JSON.stringify({ ...next, bits: String(next.bits), uid: String(next.uid) }) !== JSON.stringify({ ...capabilities, bits: String(capabilities.bits), uid: String(capabilities.uid) })) close('transport-lost', 'Autopilot identity/capabilities changed') }
         catch { close('transport-lost', 'Invalid updated capabilities') }
       }
+      if (frame.id === 42) progress = { ...parseMissionProgress(frame), reportedAtMs: receipt }
+      else if (frame.id === 46) reached = messageView(frame).getUint16(0, true)
       if (frame.id === 42 && plan && plan.id !== null) plan.changed = planId(frame, 6) !== plan.id
       if (completedDownload) {
         let matching = false

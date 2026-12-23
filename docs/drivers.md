@@ -40,6 +40,8 @@ Main 6 is Offboard, represented by the shared `guided` value. For main 4,
 submode 4 means `mission`, 5 means `rtl`, and 6 means `land`. Other AUTO
 submodes report `auto`. Every AUTO heartbeat cancels simulator Offboard
 preparation. Returning to Offboard requires a fresh preparation period.
+ArduCopter reports `mission` in Auto, `rtl` in RTL, Smart RTL and Auto RTL, `land` in Land, and `auto` in
+Circle, Brake, Throw, Avoid ADSB and Follow. Its other modes report `manual`, except Guided.
 Neither `mission` nor `auto` confirms which waypoints were reached.
 
 ## Acknowledged protocol services
@@ -48,7 +50,7 @@ The new `driver.protocol` interface adds capability discovery, COMMAND_ACK/retri
 requests, parameter read/write with readback and bounded mission upload/download/resume.
 Read the [protocol contract, native conformance CLI and limits](driver-protocols.md).
 The disarmed ArduCopter TCP test covers firmware negotiation, message timing, parameter
-changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. ArduCopter uploaded mission execution and physical validation remain open. Physical receivers cannot transmit through any of these methods.
+changes, mission readback and heartbeat loss. A separate [Guided test](driver-protocols.md#isolated-guided-survey-pass) covers one simulated lane through landing and automatic disarm. A [12-run campaign](driver-protocols.md#guided-crosshatch-campaign) covers all 24 lanes. ArduCopter also [flew an uploaded plan](driver-protocols.md#arducopter-flies-an-uploaded-plan) with a pause and resume. Physical validation remains open. Physical receivers cannot transmit through any of these methods.
 
 ## PX4 Offboard entry
 

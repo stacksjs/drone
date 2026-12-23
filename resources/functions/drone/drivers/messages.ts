@@ -63,6 +63,19 @@ export function parseMessageInterval(frame: MavlinkFrame): DriverMessageInterval
   if (interval < -1) throw new Error('Invalid message interval')
   return { messageId, state: interval > 0 ? 'streaming' : interval === 0 ? 'unavailable' : 'disabled', intervalUs: interval > 0 ? interval : null }
 }
+const missionStates = ['unknown', 'no-mission', 'not-started', 'active', 'paused', 'complete'] as const
+export interface DriverMissionProgress {
+  currentIndex: number
+  /** As reported. ArduPilot leaves its home item out, PX4 counts every item. */
+  itemCount: number | null
+  /** As reported. ArduCopter rewinds on disarm and says `active` on the ground, so check `armed` too. */
+  state: typeof missionStates[number]
+}
+export function parseMissionProgress(frame: MavlinkFrame): DriverMissionProgress {
+  // Trailing zero bytes can be missing, and older autopilots send only the index.
+  const total = (frame.payload[2] ?? 0) + (frame.payload[3] ?? 0) * 256
+  return { currentIndex: messageView(frame).getUint16(0, true), itemCount: total === 0 || total === 0xFFFF ? null : total, state: missionStates[frame.payload[4] ?? 0] ?? 'unknown' }
+}
 const locationCommands = { 'set-home': 179, 'reposition': 192, 'point-at': 195 } as const
 const altitudeFrames = { msl: 0, home: 3, terrain: 10 } as const
 /**

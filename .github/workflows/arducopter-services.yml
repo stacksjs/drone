@@ -8,6 +8,7 @@ on:
       - .github/workflows/arducopter-services.yml
       - scripts/qualify-arducopter.ts
       - scripts/driver-service-checks.ts
+      - scripts/arducopter-mission-flight.ts
       - resources/functions/drone/drivers/**
       - resources/functions/drone/mavlink.ts
       - resources/functions/drone/tcp.ts
@@ -59,7 +60,7 @@ jobs:
         with:
           path: simulator
           key: ${{ steps.simulator.outputs.cache-primary-key }}
-      - name: Run the disarmed campaigns against the firmware
+      - name: Run the campaigns against the firmware
         run: |
           set -eu
           docker pull -q oven/bun:1.4.4
@@ -71,6 +72,7 @@ jobs:
           }
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
+          campaign --mission | tee "$RUNNER_TEMP/mission.json"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -79,3 +81,4 @@ jobs:
           path: |
             ${{ runner.temp }}/disarmed.json
             ${{ runner.temp }}/services.json
+            ${{ runner.temp }}/mission.json

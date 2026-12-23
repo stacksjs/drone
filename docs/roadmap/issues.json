@@ -212,6 +212,8 @@
       "tests/unit/driver-files.test.ts",
       "scripts/driver-service-checks.ts",
       "docs/arducopter-sitl-services.json",
+      "docs/arducopter-sitl-mission.json",
+      "scripts/arducopter-mission-flight.ts",
       "docs/px4-sitl-services.json",
       ".github/workflows/arducopter-services.yml",
       ".github/workflows/px4-services.yml",

@@ -23,7 +23,7 @@ export function createPx4Driver(options: AutopilotDriverOptions) { return create
 export type { TcpAdapter, TcpTransportSnapshot } from '../tcp'
 
 export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement, DriverProtocolError } from './protocol'
-export type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
+export type { DriverCapabilities, DriverMissionProgress, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 export type { MissionDelay, MissionHold, MissionItem, MissionLand, MissionReturn, MissionSpeed, MissionTakeoff, StoredMissionItem } from './mission-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
 export { downloadVehicleFile } from './vehicle-files'

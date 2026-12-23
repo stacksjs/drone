@@ -576,6 +576,31 @@ and `resumeMission` refuses until the plan is transferred again, including betwe
 ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null`: an edit by another client cannot
 be seen there. This detects edits. It does not lock the plan, so keep one client in charge of it.
 
+### Mission progress
+
+`snapshot().missionProgress` holds the latest report: current item, item count, state and the last reached
+item. It is `null` until the first report and again when an upload starts. Ask for it with
+`setMessageRate(42, 5)`. The values are what the autopilot says. They do not prove the aircraft's position.
+ArduPilot leaves its home item out of the count.
+
+### ArduCopter flies an uploaded plan
+
+[The recorded flight](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-mission.json) ran all of this from one uploaded plan in the
+pinned ArduCopter 4.7.3 simulator. CI repeats it with `--mission` on every driver change.
+
+| Step | Result |
+| --- | --- |
+| Take off, change speed, three waypoints, a hold, a delay and a landing | Flown in order |
+| Closest approach to each point | 0.02 to 0.66 m |
+| Highest speed after setting 2 m/s | 2.08 m/s |
+| Pause in the middle of a leg | Stopped, drifted 5 cm in 6 s, reported `paused` |
+| `resumeMission(6)` | Accepted, moved again and finished the plan |
+| End | Landed 3 cm from home and disarmed itself |
+
+After disarming, ArduCopter selects item 1 again and reports `active` on the ground. Check `armed` before
+reading that as a flight. PX4 1.18.0 refuses command 224, so `resumeMission` does not work there. This was
+simulated motion without wind, a camera or a radio link.
+
 ## Logs and clock offset
 
 `listLogs()` lists up to 1024 logs and asks again only from the first missing entry. `readLog(id, offset, length)`
@@ -668,7 +693,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 
 | Sub-capability | Status |
 | --- | --- |
-| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. Accepted resume and ArduCopter uploaded mission execution remain open. |
+| Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. [One uploaded ArduCopter plan](#arducopter-flies-an-uploaded-plan) flew with an accepted resume. Resume on PX4 remains open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing at a location has scripted peers only. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |

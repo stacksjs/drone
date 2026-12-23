@@ -8,6 +8,7 @@ import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-p
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+import { flyUploadedMission } from './arducopter-mission-flight'
 import { checkDriverServices } from './driver-service-checks'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
@@ -22,7 +23,8 @@ assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pass'
 const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(process.argv[2]!) : null
 const services = process.argv.length === 3 && process.argv[2] === '--services'
-assert(process.argv.length === 2 || surveyPass || pair || services)
+const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
+assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight)
 const root = mkdtempSync('/tmp/copter-')
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
@@ -111,6 +113,11 @@ async function run() {
         const checked = await qualifyServices(adapter)
         if (checked.failures.length) process.exitCode = 1
         return { evidence: 'disarmed-arducopter-sitl-services', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...checked, flightValidated: false, hardwareValidated: false }
+      }
+      if (missionFlight) {
+        assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
+        const flight = await flyUploadedMission(adapter)
+        return { evidence: 'arducopter-sitl-uploaded-mission', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
       }
       if (surveyPass || pair) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
