@@ -114,6 +114,15 @@ export function budgetSurveyPacks(campaign: Campaign, input: unknown) {
   }
 }
 
+/** Keep the declared costs visible when no flight plan exists to price. */
+export function unscheduledPackBudget(availableWh: number, input: unknown) {
+  const { raw } = surveyPackInputs(availableWh, input)
+  return {
+    profile: raw.profile, evidence: 'planned-only', physicalFlightEnabled: false, inputs: raw, selected: null,
+    unsupported: ['flight count', 'pack inventory', 'time on site', 'crew cost', 'supervision', 'price'],
+  }
+}
+
 /** One extra full trip on the selected schedule, with the same pack inventory. */
 export function fullRemapCost(budget: ReturnType<typeof budgetSurveyPacks>) {
   const { selected, inputs } = budget

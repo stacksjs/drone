@@ -5,7 +5,7 @@ import { compareBenchSeries } from '../../resources/functions/drone/mapping/benc
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
 import { prepareDirections } from '../../resources/functions/drone/mapping/headings'
 import { createSurveyCampaign, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
-import { budgetSurveyPacks } from '../../resources/functions/drone/mapping/packs'
+import { budgetSurveyPacks, unscheduledPackBudget } from '../../resources/functions/drone/mapping/packs'
 import { exampleSurveyConfig } from '../../resources/functions/drone/mapping/fixtures'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -59,7 +59,8 @@ export default defineCommand({
           const headings = await directions.compare()
           await printAsync(JSON.stringify({
             evidence: 'planned-only', physicalFlightEnabled: false, requestedHeadingDeg: directions.requested,
-            rejection: directions.rejection, ...(fieldSha256 && { field: { sha256: fieldSha256 } }), headings,
+            rejection: directions.rejection, ...(fieldSha256 && { field: { sha256: fieldSha256 } }),
+            ...(packs !== undefined && { packBudget: unscheduledPackBudget((input as { power: { availableWh: number } }).power.availableWh, packs) }), headings,
           }, null, 2))
           process.exitCode = 2
           return

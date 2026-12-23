@@ -95,6 +95,16 @@ test('native planning binds the exact input polygon and returns a planning-only 
   expect((await command(args)).exitCode).toBe(1)
 }, 90000)
 
+test('a rejected direction keeps the declared visit costs and names what has no price', async () => {
+  const result = await command(['mapping:plan', '--sorties', '--compare-headings', '--field', 'examples/field-plot.geojson',
+    '--config', 'examples/field-camera.json', '--series', 'examples/limited/survey-series.json', '--packs', 'examples/visit/survey-packs.json']).withTimeout(60000)
+  expect(result.exitCode).toBe(2)
+  const report = JSON.parse(result.stdout)
+  expect(report.rejection).toContain('series images 23 > 10')
+  expect(report.packBudget).toMatchObject({ selected: null, physicalFlightEnabled: false, inputs: { visit: { roundTripCents: 1200, processingSeconds: 900 } } })
+  expect(report.packBudget.unsupported).toContain('price')
+}, 90000)
+
 test('Buddy carries disk limits through ranking and keeps recorded evidence out of alternative plans', async () => {
   const args = ['mapping:plan', '--sorties', '--compare-headings', '--field', 'examples/field-plot.geojson',
     '--config', 'examples/field-camera.json', '--series', 'examples/survey-series.json', '--packs', 'examples/survey-packs.json']

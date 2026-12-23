@@ -103,21 +103,21 @@ export function analyzeFarmCosts(text: string) {
     work.set(key, size)
     requested += size
   }
-  const attempts = new Map<string, { option: string, outcome: string, crewMinutes: number }>()
+  const attempts = new Map<string, { option: string, outcome: string, crewMinutes: number, travelCents: number, serviceCents: number, otherCents: number }>()
   for (const row of rows.slice(attemptStart + 1)) {
     const fields = row.split(','), attempt = id(fields[0]), item = options.get(id(fields[1])), key = id(fields[2]), outcome = fields[3]
     if (fields.length !== 8 || attempts.has(attempt) || !item || !work.has(key) || item.outcomes.get(key) === 'accepted'
       || (outcome !== 'accepted' && outcome !== 'rejected' && outcome !== 'unknown')) invalid()
-    const crewMinutes = count(fields[4], 100000)
-    attempts.set(attempt, { option: item.name, outcome, crewMinutes })
+    const crewMinutes = count(fields[4], 100000), travelCents = count(fields[5]), serviceCents = count(fields[6]), otherCents = count(fields[7])
+    attempts.set(attempt, { option: item.name, outcome, crewMinutes, travelCents, serviceCents, otherCents })
     item.outcomes.set(key, outcome)
     item.attempts++
     if (outcome === 'rejected') item.rejected++
     if (outcome === 'unknown') item.unknown++
     item.crewMinutes += crewMinutes
-    item.travelCents += count(fields[5])
-    item.serviceCents += count(fields[6])
-    item.otherCents += count(fields[7])
+    item.travelCents += travelCents
+    item.serviceCents += serviceCents
+    item.otherCents += otherCents
   }
   const scale = task === 'fence' ? 1000 : 10000
   const complete: Budget[] = []
@@ -153,5 +153,5 @@ export function analyzeFarmCosts(text: string) {
     purchaseLimits: purchaseLimits(complete),
     growerAcceptanceVerified: false, physicalPerformanceVerified: false,
   }
-  return { report, attempts }
+  return { report, attempts, work }
 }

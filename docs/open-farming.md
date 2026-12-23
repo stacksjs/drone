@@ -847,6 +847,30 @@ with no comparison for that incomplete option. A null limit means equipment disc
 make the offer match service. These calculations cannot establish
 coverage, a usable route or an acceptable visit window.
 
+#### Link the cost to a survey plan
+
+A mapping ledger alone reports `"survey": {"status": "not-linked"}`. It is a forecast, and nothing
+has checked whether the trips can be flown. To check one aircraft option, supply the survey itself:
+
+```sh
+./buddy farming:costs ledger.csv --survey examples/survey-74wh.json --survey-option drone --survey-packs examples/visit/survey-packs.json
+```
+
+Add `--survey-field` for a GeoJSON plot and `--survey-series` for storage limits. The command
+computes the plan from those files and never accepts a saved plan. The packs file must include
+the [visit times](mapping.md), and the ledger must be in USD. It then checks that:
+
+- each work item has the planned area, to the nearest square metre
+- each trip, failed ones included, pays for the full visit time, the return travel and any battery supervision
+- the hourly rate is at least the planned rate, and shared purchases cover the battery packs
+- the survey has full planned coverage and a pack schedule that fits the visit window
+
+The result is `checked` or `unsupported`. Each unsupported item gives a reason with the planned and
+ledger figures. If the survey cannot be scheduled at all, the reason and the declared visit costs
+are still shown. An unsupported option is left out of `purchaseLimits`, so it cannot set an aircraft
+price, and the command returns exit 2. `simulatorBlockers` is listed beside the result, because a
+checked cost does not mean the simulator or an aircraft can fly the visit.
+
 #### Check the mapping workload
 
 For a [complete simulator visit with a priced schedule](mapping.md#price-a-simulated-visit),

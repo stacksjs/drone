@@ -343,6 +343,8 @@ The synthetic 41 MiB series allows just ten photos per flight. The first
 northbound lane needs 23. Six directions fit and 18 are rejected. Buddy
 returns exit 2, the requested angle, the reason, the field digest and the
 comparison. It exports no lanes or flights for the rejected direction.
+With `--packs`, `packBudget` keeps your declared costs and lists what could
+not be priced.
 Without `--compare-headings` this request still stops with exit 1.
 
 Choose **Preview best** to inspect 90° and save its settings. No replacement
