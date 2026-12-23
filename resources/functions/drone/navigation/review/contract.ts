@@ -61,7 +61,8 @@ export function normalizeInput(value: unknown) {
     entries.push(data(d.value, ['kind', 'id', 'atMs', 'dueUtcMs', 'decision']))
   }
   const normalized = normalizePatrolInput({ profile: v.profile, unsignedLocalReview: v.unsignedLocalReview, enableCharge: v.enableCharge, decisions: entries })
-  if (!normalized.unsignedLocalReview || normalized.enableCharge) throw new TypeError('Invalid authenticated patrol intent')
+  // Reviews cover only the windless model. Another case must be refused, never stored as nominal.
+  if (normalized.profile !== 'nominal' || !normalized.unsignedLocalReview || normalized.enableCharge) throw new TypeError('Invalid authenticated patrol intent')
   const decisions = normalized.decisions.map(d => {
     if (d.kind !== 'flight' || d.decision !== 'approve' || d.atMs !== (d.dueUtcMs === anchorUtcMs ? 2000 : 60000)) throw new TypeError('Invalid authenticated flight intent')
     return Object.freeze({ kind: 'flight' as const, id: d.id, atMs: d.atMs, dueUtcMs: d.dueUtcMs, decision: 'approve' as const })

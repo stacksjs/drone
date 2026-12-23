@@ -99,3 +99,13 @@ test('patrol busy classification accepts only the two observed native Error iden
   }
   for (const value of [null, undefined, 'SQLITE_BUSY_SNAPSHOT', new Error('SQLITE_BUSY 5')]) expect(isPatrolDatabaseBusy(value)).toBe(false)
 })
+
+test('a review of any other modeled patrol case is refused instead of being stored as nominal', async () => {
+  const { patrolProfiles } = await import('../../resources/functions/drone/navigation/patrol')
+  expect(patrolProfiles.length).toBeGreaterThan(1)
+  for (const profile of patrolProfiles) {
+    const body = { ...vectors.body, input: { ...vectors.body.input, profile } }
+    if (profile === 'nominal') expect(normalizeCreate(body).input.profile).toBe('nominal')
+    else expect(() => normalizeCreate(body)).toThrow('Invalid authenticated patrol intent')
+  }
+})
