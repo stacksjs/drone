@@ -28,6 +28,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": null,
+        "changed": null
+      },
       "confirmations": [
         0,
         1
@@ -37,14 +54,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -112,6 +129,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": null,
+        "changed": null
+      },
       "confirmations": [
         0,
         1
@@ -121,14 +155,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -196,6 +230,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": null,
+        "changed": null
+      },
       "confirmations": [
         0,
         1
@@ -205,14 +256,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -280,6 +331,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": null,
+        "changed": null
+      },
       "confirmations": [
         0,
         1
@@ -289,14 +357,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -364,6 +432,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": 4610,
+        "changed": false
+      },
       "confirmations": [
         0,
         1
@@ -373,14 +458,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -448,6 +533,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": 4610,
+        "changed": false
+      },
       "confirmations": [
         0,
         1
@@ -457,14 +559,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -532,6 +634,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": 4610,
+        "changed": false
+      },
       "confirmations": [
         0,
         1
@@ -541,14 +660,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {
@@ -616,6 +735,23 @@
         "progress": null,
         "executionConfirmed": false
       },
+      "interval": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "parameterCount": 24,
+      "confirmedHome": {
+        "latitudeDeg": 0.001,
+        "longitudeDeg": 0.002,
+        "altitudeM": 10,
+        "confirmed": true
+      },
+      "plan": {
+        "count": 2,
+        "id": 4610,
+        "changed": false
+      },
       "confirmations": [
         0,
         1
@@ -625,14 +761,14 @@
         "id": "BENCH_INT",
         "type": 6,
         "value": 42,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "parameterAfter": {
         "id": "BENCH_INT",
         "type": 6,
         "value": 43,
-        "count": 1,
+        "count": 24,
         "index": 0
       },
       "uploaded": {

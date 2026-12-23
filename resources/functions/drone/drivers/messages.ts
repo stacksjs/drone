@@ -25,7 +25,7 @@ export interface MissionWaypoint {
   passRadiusM?: number
   yawDeg?: number | null
 }
-export const driverProtocolLimits = Object.freeze({ heartbeatMs: 1500, retryMs: 500, retries: 3, progressMs: 5000, operationMs: 30000, completionMs: 10000, missionItems: 128 })
+export const driverProtocolLimits = Object.freeze({ heartbeatMs: 1500, retryMs: 500, retries: 3, progressMs: 5000, operationMs: 30000, completionMs: 10000, missionItems: 128, parameters: 4096, parameterRequests: 10 })
 export const messageView = (f: MavlinkFrame) => new DataView(f.payload.buffer, f.payload.byteOffset, f.payload.byteLength)
 export function commandPayload(command: number, params: readonly number[], targetSystem: number, targetComponent: number, confirmation = 0) {
   if (!Number.isInteger(command) || command < 0 || command > 65535 || params.length > 7 || params.some(n => !Number.isFinite(n) || !Number.isFinite(Math.fround(n)))) throw new RangeError('Invalid COMMAND_LONG id or parameters')
@@ -42,6 +42,24 @@ export interface LocationCommand {
   altitudeReference: 'msl' | 'home' | 'terrain'
   /** Only repositioning can ask the simulator to leave its current mode. */
   changeMode?: boolean
+}
+/** Home as the autopilot reports it. Altitude is above mean sea level. */
+export interface DriverHome { latitudeDeg: number, longitudeDeg: number, altitudeM: number }
+export function parseHome(frame: MavlinkFrame): DriverHome {
+  const v = messageView(frame), home = { latitudeDeg: v.getInt32(0, true) / 1e7, longitudeDeg: v.getInt32(4, true) / 1e7, altitudeM: v.getInt32(8, true) / 1000 }
+  if (Math.abs(home.latitudeDeg) > 90 || Math.abs(home.longitudeDeg) > 180) throw new Error('Home position outside its coordinate bounds')
+  return home
+}
+/** PX4 truncates the seventh decimal and ArduPilot stores whole centimetres. */
+export function sameHome(a: DriverHome, b: DriverHome) {
+  return Math.abs(Math.round((a.latitudeDeg - b.latitudeDeg) * 1e7)) <= 1 && Math.abs(Math.round((a.longitudeDeg - b.longitudeDeg) * 1e7)) <= 1 && Math.abs(a.altitudeM - b.altitudeM) <= 0.02
+}
+/** `intervalUs` is null when the message is off or the autopilot cannot stream it. */
+export interface DriverMessageInterval { messageId: number, state: 'streaming' | 'disabled' | 'unavailable', intervalUs: number | null }
+export function parseMessageInterval(frame: MavlinkFrame): DriverMessageInterval {
+  const v = messageView(frame), interval = v.getInt32(0, true), messageId = v.getUint16(4, true)
+  if (interval < -1) throw new Error('Invalid message interval')
+  return { messageId, state: interval > 0 ? 'streaming' : interval === 0 ? 'unavailable' : 'disabled', intervalUs: interval > 0 ? interval : null }
 }
 const locationCommands = { 'set-home': 179, 'reposition': 192, 'point-at': 195 } as const
 const altitudeFrames = { msl: 0, home: 3, terrain: 10 } as const
@@ -124,6 +142,9 @@ export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities
 }
 export function readParameterPayload(id: string, system: number, component: number) {
   const bytes = new Uint8Array(20); new DataView(bytes.buffer).setInt16(0, -1, true); bytes.set([system, component], 2); bytes.set(parameterId(id), 4); return bytes
+}
+export function readParameterIndexPayload(index: number, system: number, component: number) {
+  const bytes = new Uint8Array(20); new DataView(bytes.buffer).setInt16(0, index, true); bytes.set([system, component], 2); return bytes
 }
 export function setParameterPayload(id: string, value: number, type: ParameterType, encoding: DriverCapabilities['parameterEncoding'], system: number, component: number) {
   const bytes = new Uint8Array(23); bytes.set(parameterBytes(value, type, encoding)); bytes.set([system, component], 4); bytes.set(parameterId(id), 6); bytes[22] = type; return bytes

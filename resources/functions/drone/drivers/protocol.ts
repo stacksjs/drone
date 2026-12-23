@@ -1,13 +1,18 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
-import type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
+import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 import { driverProfiles } from './profiles'
-import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseParameter, parseWaypoint, readParameterPayload, setParameterPayload, waypointPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, parseWaypoint, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, waypointPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
 }
 export interface DriverOperationOptions { signal?: AbortSignal }
+/**
+ * The plan this session transferred. PX4 gives each plan an ID and streams it. ArduPilot does not,
+ * so `changed` stays null there and an edit by another client cannot be seen.
+ */
+export interface DriverPlan { count: number, id: number | null, changed: boolean | null }
 export interface CommandAcknowledgement { command: number, result: 0, progress: number | null, executionConfirmed: false }
 interface Pending {
   key: string
@@ -25,6 +30,8 @@ interface Operation<T> {
   phase: (send: (confirmation: number) => void) => void
   receive: (callback: (frame: MavlinkFrame) => void) => void
   progress: () => void
+  /** A streamed reply made progress. The hard deadline does not move. */
+  alive: () => void
   success: (value: T) => void
   fail: (code: DriverErrorCode, message: string, uncertain?: boolean) => void
 }
@@ -33,7 +40,7 @@ interface Operation<T> {
 export function createDriverProtocol(options: { driver: AutopilotDriverId, kind: 'sitl' | 'telemetry-only', systemId: number, componentId: number, now: () => number, transmit: (id: number, payload: Uint8Array) => void, uncertain?: readonly string[] }) {
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
-  let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, knownMissionCount: number | null = null
+  let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
@@ -102,6 +109,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         phase(send) { if (pending !== p) return; p.resend = send; p.attempts = 0; p.inProgress = false; p.due = lastNow + limits.retryMs; send(0) },
         receive(callback) { p.receive = callback },
         progress() { p.inProgress = true; p.due = lastNow + limits.progressMs },
+        alive() { p.attempts = 0; p.due = lastNow + limits.retryMs },
         success(value) { if (pending !== p) return; pending = null; p.cleanup(); resolve(value) },
         fail(code, message, uncertain = true) { if (pending === p) end(new DriverProtocolError(code, message), uncertain) },
       }
@@ -131,13 +139,18 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const long = (command: number, params: readonly number[]) => (confirmation: number) => emit(76, commandPayload(command, params, systemId, componentId, confirmation))
   const missionAddressed = (f: MavlinkFrame, at: number, missionTypeAt: number) => f.payload[at] === 245 && f.payload[at + 1] === 191 && (f.payload[missionTypeAt] ?? 0) === 0
   const requireMission = () => { if (!capabilities?.missionInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised MISSION_INT') }
+  const requirePlan = () => {
+    if (plan?.changed) throw new DriverProtocolError('unavailable', 'Another client changed the plan. Transfer it again before resuming')
+  }
+  // MAVLink 2 drops trailing zero bytes, so the end of an ID can be missing.
+  const planId = (frame: MavlinkFrame, at: number) => [0, 1, 2, 3].reduce((id, i) => id + (frame.payload[at + i] ?? 0) * 256 ** i, 0) || null
   const api = {
     tick,
     close: () => close(),
     transportLost: (message = 'Autopilot transport failed') => close('transport-lost', message),
     get heartbeatExpired() { return heartbeatExpired },
     get faulted() { return terminal !== null },
-    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], knownMissionCount, physicalCommands: false as const } },
+    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], knownMissionCount: plan?.count ?? null, plan: plan ? { ...plan } : null, physicalCommands: false as const } },
     /** Settles one outcome inherited from an earlier session, after checking the remote state. */
     reconcile(key: string) {
       if (quarantine.has(key) || !inherited.delete(key)) throw new DriverProtocolError('ambiguous', 'Only an outcome from an earlier session can be reconciled')
@@ -165,6 +178,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         try { const next = parseCapabilities(frame, driver); if (JSON.stringify({ ...next, bits: String(next.bits), uid: String(next.uid) }) !== JSON.stringify({ ...capabilities, bits: String(capabilities.bits), uid: String(capabilities.uid) })) close('transport-lost', 'Autopilot identity/capabilities changed') }
         catch { close('transport-lost', 'Invalid updated capabilities') }
       }
+      if (frame.id === 42 && plan && plan.id !== null) plan.changed = planId(frame, 6) !== plan.id
       if (completedDownload) {
         let matching = false
         try {
@@ -205,6 +219,79 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFFFF || !Number.isFinite(hz) || hz < 0.1 || hz > 50) throw new RangeError('Message rate requires an ID and 0.1..50 Hz')
       return api.sendCommand(511, [messageId, 1e6 / hz], operationOptions)
     },
+    /** What the autopilot says it streams. It can round or limit the requested rate. */
+    async readMessageInterval(messageId: number, operationOptions: DriverOperationOptions = {}) {
+      if (!Number.isInteger(messageId) || messageId < 0 || messageId > 0xFFFF) throw new RangeError('Message interval requires an ID that fits its 16-bit reply')
+      return run<DriverMessageInterval>('command:510', operationOptions, o => {
+        let acked = false, interval: DriverMessageInterval | null = null
+        const finish = () => { if (acked && interval) o.success(interval) }
+        commandStage(o, 510, long(510, [messageId]), () => { acked = true; finish() })
+        const ackHandler = pending!.receive
+        o.receive(frame => {
+          if (frame.id !== 244) return ackHandler(frame)
+          const value = parseMessageInterval(frame)
+          if (value.messageId === messageId) { interval = value; finish() }
+        })
+      })
+    },
+    async readHome(operationOptions: DriverOperationOptions = {}) {
+      return run<DriverHome>('command:512', operationOptions, o => {
+        let acked = false, home: DriverHome | null = null
+        const finish = () => { if (acked && home) o.success(home) }
+        commandStage(o, 512, long(512, [242]), () => { acked = true; finish() })
+        const ackHandler = pending!.receive
+        o.receive(frame => { if (frame.id === 242) { home = parseHome(frame); finish() } else ackHandler(frame) })
+      })
+    },
+    /** Sets home, then waits until the autopilot reports that same position. */
+    async setHome(target: DriverHome, operationOptions: DriverOperationOptions = {}) {
+      const { latitudeDeg, longitudeDeg, altitudeM } = target, expected = { latitudeDeg, longitudeDeg, altitudeM }
+      const { command, payload } = locationCommandPayload({ action: 'set-home', ...expected, altitudeReference: 'msl' }, driver, systemId, componentId)
+      if (kind === 'sitl' && capabilities && !capabilities.commandInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised COMMAND_INT')
+      return run<DriverHome & { confirmed: true }>(`command:${command}`, operationOptions, o => commandStage(o, command, () => emit(75, payload), () => {
+        // An older home may already be on its way, so only a matching report settles this.
+        o.receive(frame => {
+          if (frame.id === 242) { const home = parseHome(frame); if (sameHome(home, expected)) o.success({ ...home, confirmed: true }) }
+          else if (frame.id === 77 && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'Home was accepted but its position could not be read back')
+        })
+        o.phase(long(512, [242]))
+      }))
+    },
+    /**
+     * Reads the whole table. Missing entries are requested by index, so a lost packet does not
+     * restart the list. A failed listing changes nothing on the vehicle and leaves nothing uncertain.
+     */
+    async listParameters(operationOptions: DriverOperationOptions = {}) {
+      return run<DriverParameter[]>('parameters', operationOptions, o => {
+        pending!.keys.clear()
+        const table = new Map<number, DriverParameter>(), names = new Map<string, number>(), asked = new Set<number>()
+        let count: number | null = null, repairing = false
+        const request = () => {
+          asked.clear()
+          if (count === null) return emit(21, new Uint8Array([systemId, componentId]))
+          for (let index = 0; index < count && asked.size < limits.parameterRequests; index++) if (!table.has(index)) asked.add(index)
+          for (const index of asked) emit(20, readParameterIndexPayload(index, systemId, componentId))
+        }
+        o.receive(frame => {
+          // PX4 opens its list with a table hash that has no index.
+          if (frame.id !== 22 || parameterResponseId(frame) === '_HASH_CHECK') return
+          const value = parseParameter(frame, capabilities!.parameterEncoding, driver)
+          if (value.index === null) return
+          if (value.count > limits.parameters) return o.fail('invalid-response', 'Parameter table exceeds its bound')
+          const named = names.get(value.id)
+          if (count !== null && value.count !== count || named !== undefined && named !== value.index || (table.get(value.index)?.id ?? value.id) !== value.id) return o.fail('invalid-response', 'Parameter table changed while it was listed')
+          count = value.count
+          const fresh = !table.has(value.index)
+          table.set(value.index, value); names.set(value.id, value.index)
+          if (table.size === count) return o.success([...table.values()].sort((a, b) => a.index! - b.index!))
+          if (!fresh) return
+          asked.delete(value.index)
+          if (repairing && asked.size === 0) o.phase(request)
+          else o.alive()
+        })
+        o.phase(() => { repairing = count !== null; request() })
+      })
+    },
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
       parameterId(id)
       return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
@@ -240,7 +327,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 waypoint budget')
       const waypoints = items.map(normalizeWaypoint)
       return run<{ count: number, accepted: true }>('mission', operationOptions, o => {
-        knownMissionCount = null; completedDownload = null
+        plan = null; completedDownload = null
         let next = 0
         o.receive(frame => {
           const v = messageView(frame)
@@ -253,7 +340,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           if (frame.id === 47 && missionAddressed(frame, 0, 3)) {
             if (frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
             if (next !== waypoints.length) return // A premature ACK cannot commit an incomplete upload.
-            knownMissionCount = next; o.success({ count: next, accepted: true })
+            const id = planId(frame, 4)
+            plan = { count: next, id, changed: id === null ? null : false }; o.success({ count: next, accepted: true })
           }
         })
         o.phase(() => emit(44, missionCountPayload(waypoints.length, systemId, componentId)))
@@ -262,19 +350,19 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
       requireMission()
       return run<Required<MissionWaypoint>[]>('mission', operationOptions, o => {
-        knownMissionCount = null; completedDownload = null
-        let count: number | null = null
+        plan = null; completedDownload = null
+        let count: number | null = null, id: number | null = null
         const items: Required<MissionWaypoint>[] = []
         const request = () => emit(51, missionCountPayload(items.length, systemId, componentId))
-        const finish = () => { completedDownload = { untilMs: lastNow + limits.completionMs, count: items.length, finalItem: items.length ? JSON.stringify(items.at(-1)) : null }; emit(47, missionAckPayload(0, systemId, componentId)); knownMissionCount = items.length; o.success(items) }
+        const finish = () => { completedDownload = { untilMs: lastNow + limits.completionMs, count: items.length, finalItem: items.length ? JSON.stringify(items.at(-1)) : null }; emit(47, missionAckPayload(0, systemId, componentId)); plan = { count: items.length, id, changed: id === null ? null : false }; o.success(items) }
         o.receive(frame => {
           const v = messageView(frame)
           if (frame.id === 47 && missionAddressed(frame, 0, 3) && frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
           if (frame.id === 44 && missionAddressed(frame, 2, 4)) {
             const n = v.getUint16(0, true)
-            if (n > limits.missionItems || (count !== null && n !== count)) return o.fail('invalid-response', 'Mission count invalid or changed')
+            if (n > limits.missionItems || (count !== null && (n !== count || planId(frame, 5) !== id))) return o.fail('invalid-response', 'Mission count invalid or changed')
             if (count !== null) return
-            count = n
+            count = n; id = planId(frame, 5)
             if (count === 0) finish(); else o.phase(request)
           }
           if (frame.id === 73 && missionAddressed(frame, 32, 37) && count !== null) {
@@ -292,10 +380,16 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     async resumeMission(index: number, operationOptions: DriverOperationOptions = {}) {
       requireMission()
-      if (!Number.isInteger(index) || index < 0 || knownMissionCount === null || index >= knownMissionCount) throw new RangeError('Resume requires a valid index in a mission transferred this session')
+      if (!Number.isInteger(index) || index < 0 || plan === null || index >= plan.count) throw new RangeError('Resume requires a valid index in a mission transferred this session')
+      requirePlan()
       return run<{ index: number, accepted: true, executionConfirmed: false }>('mission', operationOptions, o => {
         let acked = false, current = false, resumed = false
-        const proceed = () => { if (acked && current && !resumed) { resumed = true; commandStage(o, 193, long(193, [1]), () => o.success({ index, accepted: true, executionConfirmed: false })) } }
+        const proceed = () => {
+          if (plan?.changed) return o.fail('unavailable', 'Another client changed the plan. Transfer it again before resuming', false)
+          if (!acked || !current || resumed) return
+          resumed = true
+          commandStage(o, 193, long(193, [1]), () => o.success({ index, accepted: true, executionConfirmed: false }))
+        }
         commandStage(o, 224, long(224, [index, 0]), () => { acked = true; proceed() })
         const handleAck = pending!.receive
         o.receive(frame => { if (frame.id === 42 && messageView(frame).getUint16(0, true) === index) { current = true; proceed() } else handleAck(frame) })

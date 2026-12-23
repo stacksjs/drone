@@ -216,7 +216,7 @@ test('every protocol API remains receive-only on physical drivers, including aft
     try {
       const hb = new Uint8Array(9); hb.set([2, d.driver === 'px4' ? 12 : 3, 0, 4, 3], 4)
       peer.send(encodeFrame(0, hb, 1, 1, 1), d.localPort, '127.0.0.1'); await Bun.sleep(25)
-      for (const operation of [() => d.protocol.discover(), () => d.protocol.sendCommand(400, [1]), () => d.protocol.setMessageRate(32, 5), () => d.protocol.readParameter('TEST'), () => d.protocol.writeParameter('TEST', 1, 6), () => d.protocol.uploadMission([waypoint]), () => d.protocol.downloadMission(), () => d.protocol.resumeMission(0)]) await expect(operation()).rejects.toBeInstanceOf(Error)
+      for (const operation of [() => d.protocol.discover(), () => d.protocol.sendCommand(400, [1]), () => d.protocol.setMessageRate(32, 5), () => d.protocol.readMessageInterval(32), () => d.protocol.readHome(), () => d.protocol.setHome({ latitudeDeg: 1, longitudeDeg: 1, altitudeM: 1 }), () => d.protocol.listParameters(), () => d.protocol.readParameter('TEST'), () => d.protocol.writeParameter('TEST', 1, 6), () => d.protocol.uploadMission([waypoint]), () => d.protocol.downloadMission(), () => d.protocol.resumeMission(0)]) await expect(operation()).rejects.toBeInstanceOf(Error)
       await Bun.sleep(40); expect(transmitted).toBe(0); expect(d.protocol.snapshot().kind).toBe('telemetry-only')
     }
     finally { d.close(); peer.close() }

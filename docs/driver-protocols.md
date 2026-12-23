@@ -217,7 +217,8 @@ bun tests/fixtures/drivers/evaluate.ts
 
 `drivers:bench` uses native Stacks `defineCommand()` and is shared by Buddy and the compiled CLI.
 It creates a scripted loopback UDP or TCP peer with the selected firmware identity, performs discovery,
-negotiates a requested 5 Hz message interval, reads/writes an integer, uploads/downloads two waypoints,
+negotiates a requested 5 Hz message interval and reads it back, lists 24 parameters with one lost entry,
+sets and confirms home, reads/writes an integer, uploads/downloads two waypoints,
 requests resume at item 1 and sends one `COMMAND_INT` reposition. The optional ACK drop verifies a retry with confirmation 1.
 The public signing key is a test vector, never a deployed credential. All sockets/timers close.
 The [retained report](https://github.com/stacksjs/drone/blob/main/docs/driver-protocol-evidence.json) identifies this as a protocol peer, not actual
@@ -391,6 +392,18 @@ remote outcome uncertain.
 `setMessageRate(messageId, hz)` uses command 511 and permits 0.1..50 Hz. Its ACK proves acceptance
 of the request, not measured delivery rate. A denied/unsupported ACK is a typed rejection.
 
+Three operations compare the autopilot's own report instead of trusting an ACK:
+
+- `setHome({ latitudeDeg, longitudeDeg, altitudeM })` sends `set-home`, waits for its ACK, then requests
+  `HOME_POSITION` until a report matches. Reports that arrive before the ACK do not count. The match allows
+  one unit in the seventh decimal and 2 cm of height, because PX4 truncates and ArduPilot stores whole
+  centimetres. If no match arrives, the operation times out and stays uncertain.
+- `readHome()` returns the home the autopilot reports, above mean sea level.
+- `readMessageInterval(messageId)` returns `streaming` with its interval, `disabled` or `unavailable`.
+  An autopilot can round or limit a requested rate, so compare the two yourself.
+
+Other commands still end at their ACK. A matching report is protocol evidence, not proof of motion.
+
 | Bound | Behavior |
 | --- | --- |
 | Active operations | One per driver session, no unbounded queue |
@@ -416,7 +429,7 @@ state. This does not establish exactly-once execution or eliminate all stale-res
 
 All operations accept `AbortSignal`. An already aborted signal sends nothing. Active cancellation
 stops local retries and rejects; mission cancellation sends a best-effort `MISSION_ACK` cancellation.
-There is no `COMMAND_CANCEL`/remote cancellation guarantee yet. A remote command or partial write
+There is no remote cancellation. A remote command or partial write
 may already have taken effect, even when the local result is cancelled or timed out.
 
 ## Parameters
@@ -428,7 +441,11 @@ is visible, not inferred from whichever packet arrives first. Verify it against 
 version during the outstanding SITL campaign.
 
 IDs are 1..16 printable ASCII characters without spaces, with exact handling of a full 16-byte name.
-Reads are by name; no index-based cache or full-table synchronization is claimed. A write first reads
+Single reads are by name and nothing is cached. `listParameters()` reads the whole table, up to 4096
+entries, and returns it in index order. Entries that go missing are requested by index, ten at a time, so
+one lost packet does not restart the list. The 30 s operation limit still applies. A changed count, a
+name under two indices or an index under two names is refused, because the table changed during the read.
+A failed list changes nothing on the vehicle and leaves nothing uncertain. A write first reads
 metadata, requires the same type, sends `PARAM_SET`, then explicitly requests/readbacks the value.
 This supports ArduPilot implementations that omit a set echo. Old/mismatched values cannot confirm
 a write; retries remain bounded. Unrelated parameter broadcasts are ignored by ID.
@@ -469,8 +486,13 @@ plan, so call it deliberately. Cancellation/failed transfer makes remote plan st
 index. It sends command 224 to select the item, waits for both accepted ACK and matching
 `MISSION_CURRENT`, then sends command 193 with continue=1 and waits for its ACK. It does not arm,
 take off, select an automatic flight mode or prove motion. Unsupported commands fail explicitly;
-no silent firmware-specific fallback occurs. External plan edits and autonomous execution must be
-reconciled by the future mission engine. Use exclusive plan ownership during a transfer/resume.
+no silent firmware-specific fallback occurs. Autonomous execution must be reconciled by the mission engine.
+
+`snapshot().plan` records the plan this session transferred. PX4 1.18.0 gives each plan an ID, returns it
+with a transfer and streams it in `MISSION_CURRENT`. When the streamed ID differs, `changed` becomes `true`
+and `resumeMission` refuses until the plan is transferred again, including between its two commands.
+ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null`: an edit by another client cannot
+be seen there. This detects edits. It does not lock the plan, so keep one client in charge of it.
 
 ## Signing and replay boundaries
 
@@ -527,13 +549,15 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | `COMMAND_INT` location commands | Scripted UDP/TCP peers and independent wire vectors. No firmware SITL run yet. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
-| Command-specific state checks | Deferred under #7 |
+| Command-specific state checks | Home and message interval are read back. Scripted peers and wire vectors only. Other commands end at their ACK. |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
 | Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. No restarted firmware run yet. |
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
-| Complete mission commands, fence/rally, terrain, opaque IDs, partial transfers and mission ownership | Deferred under #7/#10/#11 |
-| Parameter list/EXT, metadata, table change tracking and persistence | Deferred under #7 |
+| Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
+| Complete mission commands, fence/rally, terrain, partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
+| Parameter list | Bounded list with indexed repair, scripted peers only |
+| Parameter EXT, metadata and persistence | Deferred under #7 |
 | FTP and log transfer | Deferred under #7/#9 |
 | Events, RTC/time synchronization and RTCM corrections | Deferred under #7/#4/#9 |
 | Payload and gimbal protocols | Deferred under #7/#8/#26 |
