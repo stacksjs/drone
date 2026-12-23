@@ -8,7 +8,9 @@ import { validVector } from '../controls/model'
 import type { DistanceModel, MissionPlan, MissionTask, ReadinessMissionPlan, ReadinessMissionTask, TaskMotionMissionPlan } from './plan'
 import { distanceModels, missionDistance, validateMission, validateReadinessMission, validateTaskMotionMission } from './plan'
 
-export type MissionAction = 'start' | 'pause' | 'resume' | 'abort' | 'recover'
+/** `return` skips the remaining route and enters the plan's only return task. */
+export type MissionAction = 'start' | 'pause' | 'resume' | 'abort' | 'recover' | 'return'
+const missionActions: readonly unknown[] = ['start', 'pause', 'resume', 'abort', 'recover', 'return']
 export type MissionState = 'ready' | 'running' | 'paused' | 'completed' | 'aborted' | 'blocked'
 export interface MissionObservation {
   kind: 'simulation'
@@ -56,7 +58,7 @@ type PolicyTask = (MissionTask | ReadinessMissionTask) & { rate: PolicyRate }
 type PolicyPlan = Omit<MissionPlan, 'version' | 'tasks'> & { tasks: PolicyTask[] }
 function globalPolicy(plan: MissionPlan | ReadinessMissionPlan): PolicyPlan { return { ...plan, tasks: plan.tasks.map((t): PolicyTask => ({ ...t, rate: { kind: 'global' } })) } }
 function taskMotionPolicy(plan: TaskMotionMissionPlan): PolicyPlan { return { ...plan, tasks: plan.tasks.map((t): PolicyTask => ({ ...t, rate: t.kind === 'abort' || t.kind === 'payload' || t.kind === 'branch' ? { kind: 'global' } : { kind: 'task', speedMps: t.speedMps } })) } }
-type PolicyReason = ReadinessMissionReason | 'operator-pause' | 'operator-resume' | 'checkpoint-recovered-awaiting-resume'
+type PolicyReason = ReadinessMissionReason | 'operator-pause' | 'operator-resume' | 'operator-return' | 'checkpoint-recovered-awaiting-resume'
 interface PolicyState { state: MissionState, taskId: string, lastNow: number | null, startedAt: number | null, taskEnteredAt: number | null, reference: string | null, taskElapsedMs: number, settledMs: number, holdM: SensorVector | null, targetM: SensorVector | null, payload: MissionSnapshot['payload'], reason: PolicyReason }
 function initialPolicy(plan: PolicyPlan): PolicyState { return { state: 'ready', taskId: plan.start, lastNow: null, startedAt: null, taskEnteredAt: null, reference: null, taskElapsedMs: 0, settledMs: 0, holdM: null, targetM: null, payload: null, reason: 'awaiting-operator-start' } }
 function blockedPolicy(s: PolicyState, reason: PolicyReason): PolicyState { return { ...s, state: 'blocked', reason, targetM: null, payload: null } }
@@ -91,6 +93,11 @@ function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: Polic
   }
   else if ((action === 'pause' && state === 'running') || (action === 'recover' && active(state))) { state = 'paused'; holdM = [...o.positionM]; settledMs = 0; reason = action === 'recover' ? 'checkpoint-recovered-awaiting-resume' : 'operator-pause' }
   else if (action === 'resume' && state === 'paused') { state = 'running'; settledMs = 0; reason = 'operator-resume' }
+  else if (action === 'return' && active(state)) {
+    // A vehicle that is already returning or landing continues.
+    if (!['return', 'land'].includes(tasks.get(taskId)!.kind)) advance(plan.tasks.find(t => t.kind === 'return')!.id)
+    state = 'running'; reason = 'operator-return'
+  }
   if (state === 'paused') targetM = holdM ? [...holdM] : null
   if (state === 'running') {
     const t = tasks.get(taskId)!
@@ -135,10 +142,12 @@ export function createMissionEngine(input: unknown, model: DistanceModel = 'scal
     trace(): MissionTrace { return structuredClone({ version: 1, evidence: 'owned-mission-simulation', plan, rows }) },
     step(observation: MissionObservation, action?: MissionAction): MissionSnapshot {
       if (rows.length >= missionLimits.rows) { current = blockedPolicy(current, 'mission-trace-capacity'); throw new RangeError('Mission trace capacity exhausted') }
+      // Refusing leaves the flight running. Several return tasks would be ambiguous.
+      if (action === 'return' && plan.tasks.filter(t => t.kind === 'return').length !== 1) throw new TypeError('This plan has no single return task')
       const o = structuredClone(observation)
       if (!o || !exactKeys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround']) || !o.origin || !exactKeys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (current.lastNow !== null && o.nowMs <= current.lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference)
         || !validVector(o.positionM) || !validVector(o.velocityMps) || !sameOrigin(o.origin, plan.origin) || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !authorityStates.includes(o.authority) || !Number.isFinite(o.batteryPercent) || o.batteryPercent < 0 || o.batteryPercent > 100
-        || (action !== undefined && !['start', 'pause', 'resume', 'abort', 'recover'].includes(action))) { current = blockedPolicy(current, 'invalid-observation-or-clock'); throw new TypeError('Invalid mission observation or clock') }
+        || (action !== undefined && !missionActions.includes(action))) { current = blockedPolicy(current, 'invalid-observation-or-clock'); throw new TypeError('Invalid mission observation or clock') }
       current = transitionPolicy(policy, worstCaseMs, current, o, action, null, model)
       const result = snapshot()
       rows.push({ observation: o, action: action ?? null, result: structuredClone(result) })
@@ -154,7 +163,7 @@ export function replayMission(trace: MissionTrace, models: readonly DistanceMode
   let engines = distanceModels.filter(model => models.includes(model)).map(model => createMissionEngine(trace.plan, model))
   if (!engines.length) throw new TypeError('Invalid mission distance model')
   for (const row of trace.rows) {
-    if (!row || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover'].includes(row.action))) throw new TypeError('Invalid mission trace row')
+    if (!row || (row.action !== null && !missionActions.includes(row.action))) throw new TypeError('Invalid mission trace row')
     const expected = JSON.stringify(row.result)
     engines = engines.filter(engine => JSON.stringify(engine.step(row.observation, row.action ?? undefined)) === expected)
     if (!engines.length) throw new TypeError('Mission trace decision mismatch')

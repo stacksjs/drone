@@ -127,7 +127,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       const allowedPosition = Math.hypot(o.positionM[0], o.positionM[1]) + envelope.clearanceM <= options.fenceRadiusM && o.positionM[2] >= options.minDownM && o.positionM[2] <= 0
       if (!allowedPosition || !navigationSegmentClear(o.positionM, o.positionM, map, envelope.clearanceM)) return blocked('navigation-braking-envelope')
       if (o.nowMs - plannedAt >= navigationPolicy.planPeriodMs || !previousGoal || Math.hypot(...goal.map((n, i) => n - previousGoal![i]!)) > 0.15 || !route.length || !observed(route[0]!) || !navigationSegmentClear(o.positionM, route[0]!, map, envelope.clearanceM)) {
-        const planned = planNavigationPath({ map, startM: o.positionM, goalM: goal, marginM: planMarginM, ...options })
+        const planned = planNavigationPath({ map, startM: o.positionM, goalM: goal, marginM: planMarginM, startMarginM: envelope.clearanceM, ...options })
         if (!planned) return blocked('navigation-no-observed-route')
         route = planned.slice(1); plannedAt = o.nowMs; previousGoal = [...goal]; replans++
         if (terrain && intent.mode !== 'land') {

@@ -139,6 +139,7 @@ const config: BunPressOptions = {
             { text: 'Explicit partial-charge experiment', link: '/patrol-charge' },
             { text: 'Finite patrol recurrence and explicit review', link: '/patrol-recurrence' },
             { text: 'Finite patrol simulation command', link: '/patrol-cli' },
+            { text: 'Patrol weather and dock faults', link: '/patrol-weather' },
             { text: 'Finite patrol recording and replay', link: '/patrol-recording' },
             { text: 'Authenticated patrol review ledger', link: '/patrol-review' },
           ],

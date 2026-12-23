@@ -44,7 +44,7 @@ The model reports mains, pack/charger temperature and enclosure/precipitation ob
 Qualification requires the declared quantized 14.8 V model, mains, dry conditions, no
 precipitation, pack temperature 5..40 C and charger temperature 5..50 C. Mains loss is an
 integrated fault scenario; other unsafe environment values have pure qualification tests.
-A dynamic weather or thermal model remains future work.
+The charge case has no moving weather or thermal model. [Patrol weather](patrol-weather.md) covers launch and return.
 
 Host energy accounting uses fresh distinct samples from one uninterrupted eligible-on
 segment, beginning at the first qualified current of at least 1.5 A. The voltage/current

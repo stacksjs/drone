@@ -2,14 +2,14 @@ import { defineCommand } from '@stacksjs/cli'
 import { resolve } from 'node:path'
 import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
-import { simulatePatrol } from '../../resources/functions/drone/navigation/patrol'
+import { patrolProfiles, simulatePatrol } from '../../resources/functions/drone/navigation/patrol'
 import { writePatrolDataset } from '../../resources/functions/drone/navigation/recording'
 
 export default defineCommand({
   name: 'patrol:simulate',
   description: 'Preview a finite owned patrol model with optional explicit unsigned local decisions',
   options: {
-    '--profile <name>': { description: 'Closed modeled profile: nominal', default: 'nominal' },
+    '--profile <name>': { description: `Modeled case: ${patrolProfiles.join(', ')}`, default: 'nominal' },
     '--decisions <path>': { description: 'Regular local JSON decision file, at most 8192 bytes' },
     '--unsigned-local-review': { description: 'Explicitly opt in to unsigned local decision metadata', default: false },
     '--enable-charge': { description: 'Permit separately supplied modeled charge decisions', default: false },
@@ -18,7 +18,7 @@ export default defineCommand({
   async handle(options) {
     try {
       const { profile, decisions: path, unsignedLocalReview, enableCharge, output } = options
-      if (profile !== 'nominal' || typeof unsignedLocalReview !== 'boolean' || typeof enableCharge !== 'boolean' || (path !== undefined && (typeof path !== 'string' || !path.length)) || (path !== undefined) !== unsignedLocalReview || enableCharge && !unsignedLocalReview) throw new TypeError('Invalid patrol options')
+      if (!patrolProfiles.some(name => name === profile) || typeof unsignedLocalReview !== 'boolean' || typeof enableCharge !== 'boolean' || (path !== undefined && (typeof path !== 'string' || !path.length)) || (path !== undefined) !== unsignedLocalReview || enableCharge && !unsignedLocalReview) throw new TypeError('Invalid patrol options')
       if (output !== undefined && (typeof output !== 'string' || !output.length || output.length > 4096 || output.includes('\0') || resolve(output).length > 4096)) throw new TypeError('Invalid patrol output')
       let decisions: unknown = []
       if (path !== undefined) {

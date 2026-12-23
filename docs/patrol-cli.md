@@ -23,7 +23,8 @@ See the [recurrence](patrol-recurrence.md), [contact](patrol-contact.md) and
 
 ## Decisions and native options
 
-A file has exactly `version: 1`, `profile: "nominal"` and `decisions`. It contains at most
+A file has exactly `version: 1`, `profile` and `decisions`. The profile must match `--profile`, which
+defaults to `nominal`. See [weather and dock faults](patrol-weather.md) for the other cases. It contains at most
 four ordered events, with at most two flight and two charge events. Each event has five fields:
 
 - Flight: `kind`, `id`, `atMs`, `dueUtcMs`, `decision`.
@@ -76,6 +77,6 @@ The retained model continues to the horizon without a fabricated final stop or r
 
 The separate [authenticated review ledger](patrol-review.md) persists owner-only intent,
 decisions and consumption metadata without invoking this command or handing off to a runtime.
-Issue #24 remains open for a patrol workspace, production scheduling, runtime recovery, broader
-weather behavior and physical qualification. This command adds no physical transport, unattended
+Issue #24 remains open for a patrol workspace, production scheduling, runtime recovery and
+physical qualification. This command adds no physical transport, unattended
 operation, physical battery ratings or endurance evidence.

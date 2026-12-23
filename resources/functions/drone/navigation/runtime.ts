@@ -2,6 +2,8 @@ import type { ChargeProfile } from './charge'
 import { createChargeDomain, chargeProfiles, normalizeChargeApproval } from './charge'
 import type { ContactProfile, ContactBinding, ContactPacket, ContactHostObservation, ContactVerification } from './contact'
 import { contactProfiles, contactModel, createContactFeed, initialContactVerification, reduceContactVerification, contactEligibility } from './contact'
+import type { WeatherProfile } from './weather'
+import { createWeatherDomain } from './weather'
 import type { ImuMeasurement } from '../sensors/types'
 import type { Motors } from '../controls/model'
 import type { MissionAction, MissionSnapshot } from '../missions/engine'
@@ -21,10 +23,12 @@ import { exampleMission, validateMission } from '../missions/plan'
 export const navigationScenarios = ['avoid-land', 'replan', 'range-loss', 'range-delay', 'position-loss', 'landing-loss', 'rc-override'] as const
 export type NavigationScenario = typeof navigationScenarios[number]
 /** One owned experiment. The legacy script is selected only by its fixed adapter below. */
-function createNavigationRuntime(options: { scenario?: NavigationScenario, seconds?: number }, legacy: boolean, multiple = false, contactProfile?: ContactProfile, chargeProfile?: ChargeProfile) {
+function createNavigationRuntime(options: { scenario?: NavigationScenario, seconds?: number }, legacy: boolean, multiple = false, contactProfile?: ContactProfile, chargeProfile?: ChargeProfile, weatherProfile?: WeatherProfile) {
   if (contactProfile !== undefined && (!multiple || !contactProfiles.includes(contactProfile))) throw new TypeError('Invalid contact profile')
   if (chargeProfile !== undefined && (!contactProfile || !chargeProfiles.includes(chargeProfile))) throw new TypeError('Charge requires a closed contact profile')
+  if (weatherProfile !== undefined && !multiple) throw new TypeError('Weather requires an occurrence session')
   const charge = chargeProfile ? createChargeDomain(chargeProfile) : null
+  const weather = weatherProfile === undefined ? null : createWeatherDomain(weatherProfile)
   const scenario = options.scenario ?? 'avoid-land'
   const seconds = options.seconds ?? 70
   if (!navigationScenarios.includes(scenario) || !Number.isInteger(seconds) || seconds < 8 || seconds > 120) throw new RangeError('Invalid navigation scenario or duration (8..120 seconds)')
@@ -77,6 +81,8 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     attemptedAtMs: number | null, startedAtMs: number | null, terminalAtMs: number | null,
     state: 'queued' | 'refused' | 'running' | 'completed' | 'blocked' | 'aborted', reason: string,
     binding: string | null, result: ReturnType<typeof project> | null,
+    /** Present only with weather. The route was cut short and must not count as flown. */
+    earlyReturn?: { atMs: number, taskId: string, reason: string } | null,
   }
   const occurrences: Occurrence[] = []
   let queuedOccurrence: Occurrence | null = null, currentOccurrence: Occurrence | null = null
@@ -103,10 +109,11 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
   function policyRemainingWh() { return charge ? charge.remainingWh(usedWh) : plan.power.availableWh - usedWh }
   function tick(nowMs: number) {
     const priorUsedWh = usedWh
+    weather?.tick(nowMs)
     command = board.tick(nowMs).motorsN
     if (nowMs > (legacy ? 600 : 0)) {
       if (!legacy && (command.some(n => n > 0) || truth.motorsN.some(n => n >= 0.01))) usedWh += plan.power.hoverW * 4 / 3600000
-      truth = body.step(command, 0.004)
+      truth = weather ? body.step(command, 0.004, weather.disturbance(nowMs, truth)) : body.step(command, 0.004)
     }
     charge?.tick(nowMs, usedWh - priorUsedWh)
     if (contactFeed) {
@@ -139,6 +146,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     if (legacy && nowMs < 600 || nowMs % 20 !== 0) return
     lastHostAtMs = nowMs
     counts.hostUpdates++
+    weather?.observe(nowMs)
     const batteryPercent = charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - (legacy ? plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 : usedWh) / plan.power.availableWh * 100
     const runtime = board.snapshot()
     const observation = {
@@ -256,7 +264,14 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
       return
     }
     const missionInput = observeMission({ estimate, authority: supervisor.snapshot().state, batteryPercent, onGround: observation.interlocks.onGround })
-    const action: MissionAction | undefined = legacy && nowMs === 600 ? 'start' : explicitAction
+    let action: MissionAction | undefined = legacy && nowMs === 600 ? 'start' : explicitAction
+    if (weather && currentOccurrence && !currentOccurrence.earlyReturn && ['running', 'paused'].includes(mission.state) && !['return', 'land'].includes(mission.taskId)) {
+      const reason = weather.returnReason(nowMs)
+      if (reason) {
+        currentOccurrence.earlyReturn = { atMs: nowMs, taskId: mission.taskId, reason }
+        action = 'return'
+      }
+    }
     mission = engine.step(missionInput, action)
     const task = plan.tasks.find(t => t.id === mission.taskId)!
     const goal = 'positionM' in task ? task.positionM : plan.rallyM
@@ -349,6 +364,8 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     const a = supervisor.snapshot(), b = board.snapshot()
     if (!hostAvailable) return { binding: null, reason: 'host-unavailable' }
     if (currentOccurrence && (!terminal || mission.state !== 'completed')) return { binding: null, reason: terminal ? 'recovery-required' : 'occurrence-busy' }
+    const weatherReason = weather?.launchReason(nowMs)
+    if (weatherReason) return { binding: null, reason: weatherReason }
     const chargeEligibility = charge?.launchEligibility(nowMs)
     if (chargeEligibility) return { binding: null, reason: chargeEligibility }
     if (contactProfile && currentOccurrence) {
@@ -383,7 +400,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     if (occurrences.some(item => item.id === value.id)) return { state: 'refused' as const, reason: 'occurrence-consumed' }
     if (occurrences.length >= 2) return { state: 'refused' as const, reason: 'occurrence-capacity' }
     const nowMs = Math.max(0, lastTickMs)
-    const item: Occurrence = { id: value.id, issuedAtMs: value.issuedAtMs, decision: value.decision, requestedAtMs: nowMs, attemptedAtMs: null, startedAtMs: null, terminalAtMs: null, state: 'refused', reason: '', binding: null, result: null }
+    const item: Occurrence = { id: value.id, issuedAtMs: value.issuedAtMs, decision: value.decision, requestedAtMs: nowMs, attemptedAtMs: null, startedAtMs: null, terminalAtMs: null, state: 'refused', reason: '', binding: null, result: null, ...(weather ? { earlyReturn: null } : {}) }
     occurrences.push(item)
     const qualification = qualifyOccurrence(nowMs)
     if (value.decision === 'deny') item.reason = 'operator-denied'
@@ -406,7 +423,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
   function snapshotOccurrences() {
     const common = { ...snapshot(), horizonMs, occurrences: structuredClone(occurrences) }
     const contact = contactProfile ? structuredClone({ profile: contactProfile, phase: contactMonitoring ? contactVerification!.phase : 'awaiting-completion' as const, source: contactFeed?.snapshot() ?? { nowMs: -1, sequence: 0, queued: 0, latest: null }, hostObservedAtMs: contactHost?.nowMs ?? null, interlocks: contactHost?.interlocks ?? null, verification: contactVerification, outcomes: contactOutcomes, currentEligibility: hostAvailable && contactMonitoring && contactVerification?.phase === 'verified' && contactHost?.nowMs === Math.max(0, lastTickMs) && contactEligibility(contactHost, contactVerification.binding).reason === '' }) : undefined
-    return { ...common, ...(contact ? { contact } : {}), ...(charge ? { charge: charge.snapshot(hostAvailable) } : {}) }
+    return { ...common, ...(contact ? { contact } : {}), ...(charge ? { charge: charge.snapshot(hostAvailable) } : {}), ...(weather ? { weather: weather.snapshot() } : {}) }
   }
   function requestCharge(input: unknown) {
     if (!charge) throw new TypeError('Charging is disabled')
@@ -459,9 +476,9 @@ export function runNavigationFixture(options: { scenario?: NavigationScenario, s
 }
 
 /** Two manual flight approvals on one retained plant, with optional modeled contact and partial charge. */
-export function createNavigationOccurrenceSession(options: { scenario?: NavigationScenario, contact?: ContactProfile, charge?: ChargeProfile } = {}) {
+export function createNavigationOccurrenceSession(options: { scenario?: NavigationScenario, contact?: ContactProfile, charge?: ChargeProfile, weather?: WeatherProfile } = {}) {
   const chargeProfile = options.charge
-  const runtime = createNavigationRuntime({ scenario: options.scenario, seconds: 120 }, false, true, options.contact, chargeProfile)
+  const runtime = createNavigationRuntime({ scenario: options.scenario, seconds: 120 }, false, true, options.contact, chargeProfile, options.weather)
   return {
     requestOccurrence: runtime.requestOccurrence,
     ...(chargeProfile ? { requestCharge: runtime.requestCharge, stopCharge: runtime.stopCharge } : {}),

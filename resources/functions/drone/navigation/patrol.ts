@@ -1,6 +1,23 @@
+import type { ContactProfile } from './contact'
+import type { WeatherProfile } from './weather'
 import { createNavigationOccurrenceSession } from './runtime'
 import { createPatrolRecurrence } from './recurrence'
 
+/** `nominal` keeps its recorded windless model, without a weather station. */
+const profiles = {
+  'nominal': { contact: 'nominal' },
+  'fair-weather': { contact: 'nominal', weather: 'calm' },
+  'shower': { contact: 'nominal', weather: 'shower' },
+  'front': { contact: 'nominal', weather: 'front' },
+  'squall': { contact: 'nominal', weather: 'squall' },
+  'high-wind': { contact: 'nominal', weather: 'high-wind' },
+  'station-loss': { contact: 'nominal', weather: 'station-loss' },
+  'weather-replay': { contact: 'nominal', weather: 'replayed' },
+  'dock-missing': { contact: 'missing' },
+  'dock-wrong-pad': { contact: 'wrong-pad' },
+} as const satisfies Record<string, { contact: ContactProfile, weather?: WeatherProfile }>
+export type PatrolProfile = keyof typeof profiles
+export const patrolProfiles = Object.freeze(Object.keys(profiles)) as readonly PatrolProfile[]
 const anchorUtcMs = 1767225600000
 const horizonMs = 180000
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(v)
@@ -25,7 +42,7 @@ export function normalizePatrolInput(input: unknown) {
     const unsignedLocalReview = d.unsignedLocalReview ? d.unsignedLocalReview.value : false
     const enableCharge = d.enableCharge ? d.enableCharge.value : false
     const original = d.decisions ? d.decisions.value : []
-    if (profile !== 'nominal' || typeof unsignedLocalReview !== 'boolean' || typeof enableCharge !== 'boolean' || enableCharge && !unsignedLocalReview || !Array.isArray(original) || Object.getPrototypeOf(original) !== Array.prototype) throw new TypeError('Invalid patrol options')
+    if (!patrolProfiles.some(name => name === profile) || typeof unsignedLocalReview !== 'boolean' || typeof enableCharge !== 'boolean' || enableCharge && !unsignedLocalReview || !Array.isArray(original) || Object.getPrototypeOf(original) !== Array.prototype) throw new TypeError('Invalid patrol options')
     const array = Object.getOwnPropertyDescriptors<object>(original), length = array.length
     if (!length || !('value' in length) || length.enumerable || !Number.isSafeInteger(length.value) || length.value < 0 || length.value > 4 || Reflect.ownKeys(array).length !== length.value + 1) throw new TypeError('Invalid patrol decision list')
     const decisions: Decision[] = [], ids = new Set<string>(), tuples = new Set<number>()
@@ -50,7 +67,7 @@ export function normalizePatrolInput(input: unknown) {
       }
     }
     if (decisions.length && !unsignedLocalReview) throw new TypeError('Unsigned local review opt-in required')
-    return Object.freeze({ profile: 'nominal' as const, unsignedLocalReview, enableCharge, decisions: Object.freeze(decisions) })
+    return Object.freeze({ profile: profile as PatrolProfile, unsignedLocalReview, enableCharge, decisions: Object.freeze(decisions) })
   }
   catch { throw new TypeError('Invalid patrol input') }
 }
@@ -66,7 +83,7 @@ const decimal = (value: bigint | null) => value === null ? null : String(value)
 /** Finite model only. Native scans create review metadata, never automatic authority. */
 export function simulatePatrol(input: unknown = {}) {
   const options = normalizePatrolInput(input)
-  const session = createNavigationOccurrenceSession({ contact: 'nominal', charge: 'nominal' })
+  const session = createNavigationOccurrenceSession({ charge: 'nominal', ...profiles[options.profile] })
   const ledger = createPatrolRecurrence({ scheduleId: 'patrol-demo', revision: 1, profile: 'minute-zero-one-v1', anchorUtcMs, anchorMonoMs: 0 })
   const decisions: Outcome[] = []
   const calls = { flightReviewCalls: 0, flightRequests: 0, chargeRequests: 0 }
@@ -126,7 +143,8 @@ export function simulatePatrol(input: unknown = {}) {
     if (d.kind === 'flight' && d.decision === 'approve' && d.requestOutcome === 'queued') {
       const flight = s.occurrences.find(o => o.id === d.occurrenceId)
       const contact = s.contact!.outcomes.find(o => o.occurrenceId === d.occurrenceId)
-      if (flight?.state !== 'completed') d.fulfillmentReason = flight && ['refused', 'blocked', 'aborted'].includes(flight.state) ? flight.reason : 'patrol-flight-incomplete'
+      if (flight?.earlyReturn) d.fulfillmentReason = 'patrol-returned-early'
+      else if (flight?.state !== 'completed') d.fulfillmentReason = flight && ['refused', 'blocked', 'aborted'].includes(flight.state) ? flight.reason : 'patrol-flight-incomplete'
       else if (contact?.phase !== 'verified' || contact.verifiedAtMs === null) d.fulfillmentReason = 'patrol-flight-contact-unverified'
       else {
         d.fulfilled = true
@@ -151,7 +169,8 @@ export function simulatePatrol(input: unknown = {}) {
     version: 1 as const, evidence: 'owned-patrol-simulation' as const, profile: options.profile, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const, anchorUtcMs, horizonMs,
     status: (reasons.length ? 'failed' : !decisions.length ? 'neutral-preview' : decisions.every(d => d.decision === 'deny') ? 'reviewed-denials' : 'completed') as 'failed' | 'neutral-preview' | 'reviewed-denials' | 'completed', reasons, decisions,
     recurrence: { scheduleId: l.owner.scheduleId, revision: l.owner.revision, profile: l.profile, slots: l.records.map(r => ({ dueUtcMs: r.tuple.dueUtcMs, reviewDeadlineMs: r.reviewDeadlineMonoMs, state: r.state, reason: r.reason, reviewId: r.review?.reviewId ?? null, reviewedAtMs: r.review?.reviewedAtMonoMs ?? null, reviewConsumed: r.review?.consumed ?? false })), latch: l.latch, summary: l.summary },
-    flights: s.occurrences.map(o => ({ id: o.id, state: o.state, reason: o.reason, requestedAtMs: o.requestedAtMs, attemptedAtMs: o.attemptedAtMs, startedAtMs: o.startedAtMs, terminalAtMs: o.terminalAtMs, contactVerifiedAtMs: s.contact!.outcomes.find(v => v.occurrenceId === o.id)?.verifiedAtMs ?? null })),
+    flights: s.occurrences.map(o => ({ id: o.id, state: o.state, reason: o.reason, requestedAtMs: o.requestedAtMs, attemptedAtMs: o.attemptedAtMs, startedAtMs: o.startedAtMs, terminalAtMs: o.terminalAtMs, contactVerifiedAtMs: s.contact!.outcomes.find(v => v.occurrenceId === o.id)?.verifiedAtMs ?? null, ...(o.earlyReturn === undefined ? {} : { earlyReturn: o.earlyReturn }) })),
+    ...(s.weather ? { weather: { latch: s.weather.latch, latest: s.weather.accepted, launchReason: s.weather.launchReason, transitions: s.weather.transitions, totalTransitions: s.weather.totalTransitions } } : {}),
     charge: { phase: c.phase, reason: c.reason, latch: c.latch, episodes: c.episodes.map(e => ({ id: e.id, occurrenceId: e.occurrenceId, state: e.state, reason: e.reason, requestedAtMs: e.requestedAtMs, attemptedAtMs: e.attemptedAtMs, startedAtMs: e.startedAtMs, verifiedAtMs: e.verifiedAtMs, isolatedAtMs: e.isolatedAtMs, creditWh: e.creditWh })), offRequestedAtMs: c.host.offRequestedAtMs, independentOffObservedAtMs: c.independent.offObservedAtMs, hostOffObservedAtMs: c.host.offObservedAtMs, electricalIsolation: c.host.electricalIsolation, currentEligibility: c.currentEligibility,
       output: { values: c.output.values, fault: c.output.fault, sequence: c.output.sequence, epoch: c.output.epoch, expiresAtMs: c.output.expiresAtMs, lastCheckedAtMs: c.output.lastCheckedAtMs, bootId: String(c.output.bootId) }, relay: { closed: c.plant.relayClosed, currentA: c.plant.currentA, nodeV: c.plant.nodeV, batteryV: c.plant.batteryV } },
     energy: { availableWh: s.energy.availableWh!, usedWh: s.energy.usedWh, remainingWh: s.energy.remainingWh, truePackWh: c.plant.storedWh, trueGrossGainWh: c.plant.grossGainWh, verifiedCreditWh: c.host.verifiedCreditWh, model: 'nominal-hover-load-while-powered' as const, idleLoadMeasured: false as const },

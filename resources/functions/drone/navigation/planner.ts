@@ -17,14 +17,19 @@ function segmentClear(a: SensorVector, b: SensorVector, map: NavigationMap, marg
   }
   return true
 }
-/** Bounded visibility graph around inflated cylindrical columns. It never routes through unknown coverage. */
-export function planNavigationPath(input: { map: NavigationMap, startM: SensorVector, goalM: SensorVector, fenceRadiusM: number, minDownM: number, marginM: number }): SensorVector[] | null {
-  const { map, startM, goalM, marginM, fenceRadiusM, minDownM } = input
+/**
+ * Bounded visibility graph around inflated cylindrical columns. It never routes through unknown coverage.
+ * A disturbance can push a vehicle slightly inside the planning margin. Down to `startMarginM`, it may
+ * still leave, but its first leg never passes closer to an obstacle than it already is.
+ */
+export function planNavigationPath(input: { map: NavigationMap, startM: SensorVector, goalM: SensorVector, fenceRadiusM: number, minDownM: number, marginM: number, startMarginM?: number }): SensorVector[] | null {
+  const { map, startMarginM = input.marginM, startM, goalM, marginM, fenceRadiusM, minDownM } = input
   validateNavigationMap(map)
-  if (!map || map.evidence !== 'modeled-range' || !Array.isArray(map.obstacles) || map.obstacles.length > 8 || !validVector(startM) || !validVector(goalM) || !Number.isFinite(marginM) || marginM < 0.3 || marginM > 4 || !Number.isFinite(fenceRadiusM) || fenceRadiusM < 1 || fenceRadiusM > 19 || !Number.isFinite(minDownM) || minDownM < -9.5 || minDownM > -0.5) throw new TypeError('Invalid navigation path request')
-  const allowed = (p: SensorVector) => Math.hypot(p[0], p[1]) + marginM <= fenceRadiusM && p[2] >= minDownM && p[2] <= 0 && Math.hypot(...p.map((n, i) => n - map.coverage.centerM[i]!)) + marginM <= map.coverage.radiusM && segmentClear(p, p, map, marginM)
-  if (!allowed(startM) || !allowed(goalM)) return null
-  if (segmentClear(startM, goalM, map, marginM)) return [[...startM], [...goalM]]
+  if (!map || map.evidence !== 'modeled-range' || !Array.isArray(map.obstacles) || map.obstacles.length > 8 || !validVector(startM) || !validVector(goalM) || !Number.isFinite(marginM) || marginM < 0.3 || marginM > 4 || !Number.isFinite(startMarginM) || startMarginM < 0.3 || startMarginM > marginM || !Number.isFinite(fenceRadiusM) || fenceRadiusM < 1 || fenceRadiusM > 19 || !Number.isFinite(minDownM) || minDownM < -9.5 || minDownM > -0.5) throw new TypeError('Invalid navigation path request')
+  const allowed = (p: SensorVector, margin = marginM) => Math.hypot(p[0], p[1]) + margin <= fenceRadiusM && p[2] >= minDownM && p[2] <= 0 && Math.hypot(...p.map((n, i) => n - map.coverage.centerM[i]!)) + margin <= map.coverage.radiusM && segmentClear(p, p, map, margin)
+  const firstLegM = Math.min(marginM, ...map.obstacles.map(c => Math.hypot(startM[0] - c.northM, startM[1] - c.eastM) - c.radiusM))
+  if (!allowed(startM, startMarginM) || !allowed(goalM)) return null
+  if (segmentClear(startM, goalM, map, firstLegM)) return [[...startM], [...goalM]]
   const vertices: SensorVector[] = [[...startM], [...goalM]]
   for (const obstacle of map.obstacles) {
     const r = (obstacle.radiusM + marginM + 0.03) / Math.cos(Math.PI / 16)
@@ -48,7 +53,7 @@ export function planNavigationPath(input: { map: NavigationMap, startM: SensorVe
     }
     visited.add(next)
     for (let i = 0; i < vertices.length; i++) {
-      if (visited.has(i) || !segmentClear(vertices[next]!, vertices[i]!, map, marginM)) continue
+      if (visited.has(i) || !segmentClear(vertices[next]!, vertices[i]!, map, next === 0 ? firstLegM : marginM)) continue
       const candidate = distance[next]! + Math.hypot(...vertices[next]!.map((n, j) => n - vertices[i]![j]!))
       if (candidate < distance[i]!) { distance[i] = candidate; previous[i] = next }
     }
