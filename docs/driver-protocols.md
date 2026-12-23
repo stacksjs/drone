@@ -309,7 +309,11 @@ paused loopback peer; they do not establish kernel buffer capacity or hardware l
 Native loopback campaigns distinguish the drain timeout from callback progress below the watermark,
 and verify recovery within budget without resending accepted bytes.
 Drain and write callbacks check expiry before crediting progress, so a delayed event loop cannot
-reset an already expired output budget. These host observations do not establish real-time scheduling.
+reset an already expired output budget. A backpressured stream still holds unsettled writes, so both
+500 ms limits can run at once. If nothing settles, the older callback expires first and a poll landing
+between the two deadlines reports write progress. A poll after both reports the drain.
+`transportSnapshot().expiry` retains the reported cause, the clock value used for the decision and
+both deadlines it compared, or null for a limit that was not running. These host observations do not establish real-time scheduling.
 
 An explicitly typed TCP factory result also provides `transportSnapshot()`. Its detached, read-only
 record reports connection state, backpressure, pending callback bytes, runtime writable bytes and

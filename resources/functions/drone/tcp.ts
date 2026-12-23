@@ -1,6 +1,8 @@
 import type { Socket } from 'node:net'
 import { createConnection } from 'node:net'
 import type { AutopilotAdapter, AutopilotSessionOptions } from './drivers/session'
+import type { OutputExpiry } from './drivers/output-deadlines'
+import { createOutputDeadlines } from './drivers/output-deadlines'
 import { createAutopilotSession } from './drivers/session'
 import { createMavlinkSigning } from './drivers/signing'
 import { createMavlinkStreamDecoder } from './mavlink'
@@ -14,6 +16,8 @@ export interface TcpTransportSnapshot {
   readonly runtimeWritableBytes: number
   readonly blockedSinceMs: number | null
   readonly lastWriteProgressAtMs: number | null
+  /** The retained output deadline decision, with both deadlines it compared. */
+  readonly expiry: OutputExpiry | null
 }
 export interface TcpAdapter extends AutopilotAdapter {
   transportSnapshot(): TcpTransportSnapshot
@@ -24,27 +28,27 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new RangeError('Invalid TCP port')
   const signing = options.signing ? createMavlinkSigning(options.signing) : undefined
   const decoder = createMavlinkStreamDecoder(signing)
-  let socket: Socket | undefined, connected = false, closed = false, failed = false, blocked = false, matchedHeartbeat = false
+  let socket: Socket | undefined, connected = false, closed = false, failed = false, matchedHeartbeat = false
   let timer: ReturnType<typeof setInterval> | undefined
-  let blockedSince = 0, queuedBytes = 0, lastWriteProgress = 0, heartbeatDeadline = Infinity
+  let heartbeatDeadline = Infinity
+  const output = createOutputDeadlines(() => performance.now())
   const session = createAutopilotSession(options, signing, {
     available: () => connected && !closed && !failed,
     write(bytes) {
-      if (expireIo() || !socket || !connected || closed || failed || blocked || Math.max(socket.writableLength, queuedBytes) + bytes.length > 16_384) {
+      const { backpressured, pendingCallbackBytes } = output.snapshot()
+      if (expireIo() || !socket || !connected || closed || failed || backpressured || Math.max(socket.writableLength, pendingCallbackBytes) + bytes.length > 16_384) {
         fail('TCP output unavailable or backpressured; remote outcome is uncertain'); throw new Error('TCP output unavailable or backpressured; remote outcome is uncertain')
       }
-      if (queuedBytes === 0) lastWriteProgress = performance.now()
-      queuedBytes += bytes.length
+      output.accepted(bytes.length)
       // Bound outstanding write callbacks as well as the runtime's writableLength.
       // false means accepted by the stream. Never resend these bytes on drain.
       try {
         if (!socket.write(bytes, error => {
           const expired = expireIo()
-          queuedBytes -= bytes.length
+          output.settled(bytes.length, !expired)
           if (expired) return
-          lastWriteProgress = performance.now()
           if (error) fail('TCP write failed; remote outcome is uncertain')
-        })) { blocked = true; blockedSince = performance.now() }
+        })) output.blocked()
       }
       catch (error) { fail('TCP write failed; remote outcome is uncertain'); throw error }
     },
@@ -53,11 +57,11 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   function fail(message = 'TCP connection closed') { if (!failed && !closed) { failed = true; connected = false; stopPolling(); decoder.reset(); session.transportLost(message); socket?.destroy() } }
   function expireIo() {
     if (closed || failed) return true
-    const now = performance.now()
-    if (!matchedHeartbeat && connected && now >= heartbeatDeadline) { fail('TCP matching heartbeat deadline expired'); return true }
-    if (blocked && now - blockedSince >= 500) { fail('TCP output drain deadline expired; remote outcome is uncertain'); return true }
-    if (queuedBytes > 0 && now - lastWriteProgress >= 500) { fail('TCP write progress deadline expired; remote outcome is uncertain'); return true }
-    return false
+    if (!matchedHeartbeat && connected && performance.now() >= heartbeatDeadline) { fail('TCP matching heartbeat deadline expired'); return true }
+    const expiry = output.check()
+    if (!expiry) return false
+    fail(`TCP ${expiry.cause === 'drain' ? 'output drain' : 'write progress'} deadline expired; remote outcome is uncertain`)
+    return true
   }
   const connectionDeadline = performance.now() + 2000
   // Observe stream pressure before the independent 16 KiB outstanding-callback cap.
@@ -68,7 +72,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
   transport.on('error', () => fail('TCP socket error'))
   transport.on('end', () => fail())
   transport.on('close', () => fail())
-  transport.on('drain', () => { if (!expireIo()) blocked = false })
+  transport.on('drain', () => { if (!expireIo()) output.drained() })
   transport.on('data', bytes => {
     if (expireIo()) return
     if (typeof bytes === 'string') { fail('TCP byte stream unexpectedly decoded as text'); return }
@@ -118,9 +122,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
     send: session.send, primeOffboard: session.primeOffboard,
     startTelemetryWindow: session.startTelemetryWindow, telemetryWindow: session.telemetryWindow,
     transportSnapshot() {
-      return { state: closed ? 'closed' : failed ? 'failed' : 'connected', backpressured: blocked,
-        pendingCallbackBytes: queuedBytes, runtimeWritableBytes: transport.writableLength,
-        blockedSinceMs: blocked ? blockedSince : null, lastWriteProgressAtMs: queuedBytes > 0 ? lastWriteProgress : null }
+      return { state: closed ? 'closed' : failed ? 'failed' : 'connected', runtimeWritableBytes: transport.writableLength, ...output.snapshot() }
     },
     close() { if (!closed) { closed = true; connected = false; stopPolling(); decoder.reset(); session.close(); transport.destroy() } },
   }

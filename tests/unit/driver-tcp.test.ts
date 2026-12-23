@@ -6,6 +6,7 @@ import { expect, test } from 'bun:test'
 import { createArduPilotDriver, createPx4Driver } from '../../resources/functions/drone/drivers'
 import { createMavlinkStreamDecoder, encodeFrame, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { runDriverProtocolBench } from '../../resources/functions/drone/drivers/bench'
+import { createOutputDeadlines } from '../../resources/functions/drone/drivers/output-deadlines'
 import { createCadenceWindow } from '../../resources/functions/drone/drivers/cadence'
 import vectors from '../fixtures/drivers/wire.json'
 import telemetryVectors from '../fixtures/mavlink.json'
@@ -303,25 +304,90 @@ async function observeNativeOutputExpiry(driver: TcpAdapter, mode: 'drain' | 'pr
   finally { console.log(JSON.stringify({ campaign: `native-tcp-${mode}-phases`, attempted, phases, retainedPhaseLimit: 16, history })) }
 }
 
+// The fault must name exactly what the retained operands show had passed.
+function expectExplainedExpiry(driver: TcpAdapter) {
+  const { expiry } = driver.transportSnapshot()
+  if (!expiry) throw new Error('No output deadline decision was retained')
+  const { cause, decidedAtMs, drainDeadlineMs, writeProgressDeadlineMs } = expiry
+  const drained = drainDeadlineMs !== null && decidedAtMs >= drainDeadlineMs
+  const stalled = writeProgressDeadlineMs !== null && decidedAtMs >= writeProgressDeadlineMs
+  expect(drained || stalled).toBe(true)
+  expect(cause).toBe(drained ? 'drain' : 'write-progress')
+  expect(driver.protocol.snapshot().fault).toBe(`TCP ${drained ? 'output drain' : 'write progress'} deadline expired; remote outcome is uncertain`)
+  return expiry
+}
+
 test('native TCP backpressure expires the drain deadline without an additional write', async () => {
-  const remote = await createPressurePeer(telemetry(3))
-  let driver: TcpAdapter | undefined
-  try {
-    driver = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: remote.port })
-    await until(() => driver!.read()?.batteryPercent === 90)
-    const { attempted, pressure: blocked } = await observeNativeOutputExpiry(driver, 'drain')
-    console.log(JSON.stringify({ campaign: 'native-tcp-drain', attempted, blocked, receivedBytes: remote.receivedBytes(), fault: driver.protocol.snapshot().fault }))
-    expect(blocked.backpressured).toBe(true)
-    expect(blocked.state).toBe('connected')
-    expect(blocked.pendingCallbackBytes).toBeLessThanOrEqual(16384)
-    expect(remote.receivedBytes()).toBe(0)
-    expect(driver.protocol.snapshot().fault).toContain('TCP output drain deadline expired')
-    expect(performance.now() - blocked.blockedSinceMs!).toBeGreaterThanOrEqual(500)
-    expect(driver.read()).toBeUndefined()
-    expect(driver.transportSnapshot().state).toBe('failed')
+  // The callback that preceded the blocking write expires a fraction of a
+  // millisecond earlier. A 25 ms poll landing in that interval has observed the
+  // progress limit, not the drain, and leaves this case unqualified. Verify that
+  // decision from its own operands and stall a new connection.
+  for (let connection = 1; connection <= 4; connection++) {
+    const remote = await createPressurePeer(telemetry(3))
+    let driver: TcpAdapter | undefined
+    try {
+      driver = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: remote.port })
+      await until(() => driver!.read()?.batteryPercent === 90)
+      const { attempted, pressure: blocked } = await observeNativeOutputExpiry(driver, 'drain')
+      const expiry = expectExplainedExpiry(driver)
+      console.log(JSON.stringify({ campaign: 'native-tcp-drain', connection, attempted, blocked, expiry, receivedBytes: remote.receivedBytes(), fault: driver.protocol.snapshot().fault }))
+      expect(blocked.backpressured).toBe(true)
+      expect(blocked.state).toBe('connected')
+      expect(blocked.pendingCallbackBytes).toBeLessThanOrEqual(16384)
+      expect(remote.receivedBytes()).toBe(0)
+      expect(driver.read()).toBeUndefined()
+      expect(driver.transportSnapshot().state).toBe('failed')
+      expect(expiry.drainDeadlineMs).toBe(blocked.blockedSinceMs! + 500)
+      if (expiry.cause === 'write-progress') {
+        expect(expiry.writeProgressDeadlineMs!).toBeLessThan(expiry.drainDeadlineMs!)
+        expect(expiry.decidedAtMs).toBeLessThan(expiry.drainDeadlineMs!)
+        continue
+      }
+      expect(expiry.decidedAtMs - blocked.blockedSinceMs!).toBeGreaterThanOrEqual(500)
+      return
+    }
+    finally { driver?.close(); await remote.close() }
   }
-  finally { driver?.close(); await remote.close() }
-}, 15000)
+  throw new Error('Every connection reached its progress deadline before a drain expiry could be observed')
+}, 30000)
+
+test('output deadlines name the limit that passed and retain both when they overlap', () => {
+  let now = 0
+  const at = (time: number, step: () => void) => { now = time; step() }
+  const open = () => { now = 0; return createOutputDeadlines(() => now) }
+
+  // Issue 129: an older callback leaves its deadline 0.25 ms ahead of the drain.
+  const stall = () => {
+    const output = open()
+    at(1000, () => output.accepted(61))
+    at(1000.25, () => { output.accepted(61); output.blocked() })
+    return output
+  }
+  const between = stall()
+  at(1499.75, () => expect(between.check()).toBeNull())
+  at(1500.125, () => expect(between.check()).toEqual({ cause: 'write-progress', decidedAtMs: 1500.125, drainDeadlineMs: 1500.25, writeProgressDeadlineMs: 1500 }))
+  // Neither a later poll nor late callbacks may rewrite the retained decision.
+  at(1600, () => { between.settled(61, false); between.drained() })
+  expect(between.check()).toMatchObject({ cause: 'write-progress', decidedAtMs: 1500.125 })
+
+  const both = stall()
+  at(1550, () => expect(both.check()).toEqual({ cause: 'drain', decidedAtMs: 1550, drainDeadlineMs: 1500.25, writeProgressDeadlineMs: 1500 }))
+
+  // Callbacks keep settling while the stream never drains.
+  const trickle = stall()
+  at(1400, () => trickle.settled(61, true))
+  at(1500.25, () => expect(trickle.check()).toEqual({ cause: 'drain', decidedAtMs: 1500.25, drainDeadlineMs: 1500.25, writeProgressDeadlineMs: 1900 }))
+
+  // Below the watermark there is no drain limit to report.
+  const quiet = open()
+  at(1000, () => quiet.accepted(61))
+  at(1500, () => expect(quiet.check()).toEqual({ cause: 'write-progress', decidedAtMs: 1500, drainDeadlineMs: null, writeProgressDeadlineMs: 1500 }))
+
+  const recovered = stall()
+  at(1499, () => { recovered.settled(122, true); recovered.drained() })
+  at(9000, () => expect(recovered.check()).toBeNull())
+  expect(recovered.snapshot()).toEqual({ backpressured: false, pendingCallbackBytes: 0, blockedSinceMs: null, lastWriteProgressAtMs: null, expiry: null })
+})
 
 test('late native drain callbacks cannot erase an expired output deadline', async () => {
   const remote = await createPressurePeer(telemetry(3))
@@ -337,7 +403,11 @@ test('late native drain callbacks cannot erase an expired output deadline', asyn
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 550)
     await Bun.sleep(25)
     console.log(JSON.stringify({ campaign: 'late-native-tcp-drain', attempted, blocked, after: driver.transportSnapshot(), fault: driver.protocol.snapshot().fault }))
-    expect(driver.protocol.snapshot().fault).toContain('TCP output drain deadline expired')
+    // The blocked event loop passes both deadlines before the adapter can decide.
+    const expiry = expectExplainedExpiry(driver)
+    expect(expiry.cause).toBe('drain')
+    expect(expiry.decidedAtMs).toBeGreaterThanOrEqual(expiry.drainDeadlineMs!)
+    expect(expiry.decidedAtMs).toBeGreaterThanOrEqual(expiry.writeProgressDeadlineMs!)
     expect(driver.read()).toBeUndefined()
   }
   finally { driver?.close(); await remote.close() }
@@ -399,8 +469,8 @@ test('native TCP writes below the watermark expire when their callbacks make no 
     expect(pending.pendingCallbackBytes).toBeGreaterThan(0)
     expect(pending.runtimeWritableBytes).toBeLessThan(4096)
     expect(remote.receivedBytes()).toBe(0)
-    expect(driver.protocol.snapshot().fault).toContain('TCP write progress deadline expired')
-    expect(performance.now() - pending.lastWriteProgressAtMs!).toBeGreaterThanOrEqual(500)
+    const expiry = expectExplainedExpiry(driver)
+    expect(expiry).toMatchObject({ cause: 'write-progress', drainDeadlineMs: null, writeProgressDeadlineMs: pending.lastWriteProgressAtMs! + 500 })
     expect(driver.read()).toBeUndefined()
     expect(driver.transportSnapshot().state).toBe('failed')
   }
