@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pestHash } from '../../resources/functions/drone/agriculture/pests'
@@ -48,6 +49,38 @@ test('two linked visits replay exact ties, cell sources and independent checks a
     const result = await registerRgbCampaign(route, worksheet, maps)
     expect(result).toMatchObject({ profile: 'plane-archive-v1', images: 4, visits: 2, unknownPixels: 0, archives: visits })
     const digest = result.manifestSha256
+    expect(result.checkpoints).toMatchObject({ observations: 12, repeatedLocations: 3, maxErrorMm: 0, comparisons: [{ from: 0, to: 1, locations: 3, maxShiftMm: 0 }] })
+    // Move one held-out mark by two pixels, 8 mm, in the second visit. It must appear in both
+    // reports without changing the fit, because held-out marks never enter it.
+    const moved = marks.map(row => row.startsWith('linked-2:1,') && row.includes(',mark-4,') ? row.replace(/,[^,]*,[^,]*$/, ',630,1020') : row)
+    expect(moved.filter((row, i) => row !== marks[i])).toHaveLength(1)
+    writeFileSync(join(root, 'marks.csv'), moved.join('\n'))
+    const drifted = await registerRgbCampaign(route, worksheet, join(root, 'drifted'))
+    expect(drifted.checkpoints.maxErrorMm).toBeCloseTo(8, 6)
+    expect(drifted.checkpoints.comparisons[0]!.maxShiftMm).toBeCloseTo(8, 6)
+    for (const visit of ['before', 'after'])
+      expect(readFileSync(join(root, 'drifted', visit + '.png'))).toEqual(readFileSync(join(maps, visit + '.png')))
+    writeFileSync(join(root, 'marks.csv'), marks.join('\n'))
+    // The real command, stopped by a full disk or a real SIGKILL at each publication boundary.
+    const publish = (fault: string, target: string) => spawnSync(process.execPath,
+      ['--no-install', '--preload', './tests/fixtures/artifacts/storage-fault.ts', 'bin/drone.ts', 'mapping:register', route, worksheet, target],
+      { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL', env: { ...process.env, DRONE_STORAGE_FAULT: fault } })
+    const full = publish('full', invalid)
+    expect(full.status).toBe(1)
+    expect(full.stderr).toContain('not enough free space')
+    expect(existsSync(invalid)).toBe(false)
+    for (const fault of ['open:after.png', 'before-manifest', 'after-manifest']) {
+      const partial = join(root, fault.replace(/[^a-z]/g, '-'))
+      expect(publish(fault, partial).signal).toBe('SIGKILL')
+      expect(existsSync(partial)).toBe(true)
+      expect(existsSync(join(partial, 'manifest.json'))).toBe(fault === 'after-manifest')
+      await expect(verifyRgbCampaign(partial, digest)).rejects.toThrow()
+      // A retry cannot adopt or overwrite the partial copy.
+      expect(publish('', partial).status).toBe(1)
+    }
+    const retried = publish('', join(root, 'retried'))
+    expect(retried.status).toBe(0)
+    expect(JSON.parse(retried.stdout).manifestSha256).toBe(digest)
     const trace = await traceRgbPixel(maps, digest, 'after', 2, 3)
     expect(trace.point).toMatchObject({ views: 2, photo: { origin: { requestId: 'linked-2:1' } } })
     expect(pestHash(trace.original!)).toBe(hash)

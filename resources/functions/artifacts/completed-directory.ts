@@ -11,6 +11,11 @@ export async function writeSynced(path: string, data: Uint8Array | string) {
   finally { await file.close() }
 }
 
+/** Raised before anything is created, so the destination is still free to use. */
+export class ArtifactSpaceError extends RangeError {
+  constructor() { super('Insufficient space for this artifact'); this.name = 'ArtifactSpaceError' }
+}
+
 export interface CompletedArtifactEntry { path: string, contents: string | Uint8Array }
 export const completedArtifactLimits = Object.freeze({ files: 1024, bytes: 128 * 1024 * 1024, manifestBytes: 16 * 1024 * 1024, depth: 4 })
 /**
@@ -146,12 +151,12 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     try { await folder.sync() }
     finally { await folder.close() }
   }
-  if (visit) {
-    const fs = await statfs(dirname(target))
-    const available = fs.bavail * fs.bsize
-    const needed = total + photoBytes + visitArchiveLimits.reserve + fs.bsize * (directories.length + originals.length + 3)
-    if (!Number.isFinite(available) || available < needed) throw new RangeError('Insufficient space for visit archive')
-  }
+  // Each file can waste part of a block, and the manifest exists twice for a moment.
+  // Visit copies are large and run on the flight computer, so they also keep a reserve.
+  const fs = await statfs(dirname(target))
+  const available = fs.bavail * fs.bsize
+  const needed = total + manifestSize + photoBytes + (visit ? visitArchiveLimits.reserve : 0) + fs.bsize * (directories.length + files.length + originals.length + 3)
+  if (!Number.isFinite(available) || available < needed) throw new ArtifactSpaceError()
   await mkdir(target, { mode: 0o700 })
   for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })
   for (const file of snapshot) await writeSynced(join(target, file.path), file.bytes)

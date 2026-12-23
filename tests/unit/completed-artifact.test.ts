@@ -219,3 +219,18 @@ test('blind review publishes only complete ordered pairs and fails closed on cha
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
+
+test('a destination without enough free space is refused before it is created', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'artifact-space-'))
+  try {
+    const target = join(root, 'data')
+    const script = `import { writeCompletedArtifact } from ${JSON.stringify(join(process.cwd(), 'resources/functions/artifacts/completed-directory.ts'))}
+      await writeCompletedArtifact(${JSON.stringify(target)}, [{ path: 'a.txt', contents: 'a' }], '{}').then(() => console.log('written'), error => console.log(error.name))`
+    for (const [fault, expected] of [['full', 'ArtifactSpaceError'], ['', 'written']] as const) {
+      const run = Bun.spawnSync([process.execPath, '--preload', './tests/fixtures/artifacts/storage-fault.ts', '-e', script], { env: { ...process.env, DRONE_STORAGE_FAULT: fault } })
+      expect(run.stdout.toString().trim()).toBe(expected)
+      expect(await stat(target).then(() => true, () => false)).toBe(expected === 'written')
+    }
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
