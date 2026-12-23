@@ -1,0 +1,81 @@
+{
+  "format": "drone-commissioning-plan",
+  "version": 1,
+  "source": "synthetic",
+  "aircraft": "example airframe",
+  "createdAtMs": 1798000000000,
+  "validDays": 30,
+  "provenance": {
+    "firmwareSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "configurationSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+    "modelSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "calibrationSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "runtimeProtocol": 1
+  },
+  "accept": {
+    "controllerSupplyMv": {
+      "min": 4900,
+      "max": 5300
+    },
+    "companionSupplyMv": {
+      "min": 4900,
+      "max": 5250
+    },
+    "bootPulseUs": {
+      "min": 0,
+      "max": 0
+    },
+    "idlePulseUs": {
+      "min": 0,
+      "max": 1000
+    },
+    "stoppedPulseUs": {
+      "min": 0,
+      "max": 1000
+    },
+    "hangToNeutralMs": {
+      "min": 0,
+      "max": 100
+    },
+    "resetToNeutralMs": {
+      "min": 0,
+      "max": 100
+    },
+    "companionLossToNeutralMs": {
+      "min": 0,
+      "max": 500
+    },
+    "attitudeErrorMdeg": {
+      "min": 0,
+      "max": 2000
+    },
+    "positionErrorMm": {
+      "min": 0,
+      "max": 2000
+    },
+    "overrideMs": {
+      "min": 0,
+      "max": 200
+    },
+    "rcLossToNeutralMs": {
+      "min": 0,
+      "max": 1000
+    },
+    "killToNeutralMs": {
+      "min": 0,
+      "max": 200
+    },
+    "lowBatteryResponseMs": {
+      "min": 0,
+      "max": 2000
+    },
+    "lossReportedMs": {
+      "min": 0,
+      "max": 1000
+    },
+    "rollbackMs": {
+      "min": 0,
+      "max": 60000
+    }
+  }
+}

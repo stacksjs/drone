@@ -80,6 +80,67 @@ An older or unfinished recording shows `not-recorded`. Tests compile the real
 runtime with an added abort, exit or hang and check each row. These are host
 processes. Board reset causes still need a board capture.
 
+## Commissioning record
+
+A commissioning folder compares bench measurements with limits chosen before
+testing. The commands read files only. They never open a device.
+
+1. Copy `examples/commissioning/plan.json`. Set `source` to `bench`, your own
+   limits, the current time and the digests of the installed firmware,
+   configuration, model and calibration. The example limits are placeholders,
+   not recommendations.
+2. Run `./buddy commissioning:plan plan.json` and keep the printed digest.
+   Changing a limit later changes the digest, and the review refuses it.
+3. Remove the propellers and disable the motor loads. Measure each item at
+   least three times with an instrument that is independent of the software.
+4. Put `plan.json`, `record.json`, the evidence files and the board's
+   `journal.ndjson` in one folder. Run
+   `./buddy commissioning:review folder <digest>`.
+
+| Check | Readings |
+| --- | --- |
+| `power-wiring` | `controllerSupplyMv`, `companionSupplyMv` |
+| `neutral-outputs` | `bootPulseUs`, `idlePulseUs`, `stoppedPulseUs` |
+| `watchdog` | `hangToNeutralMs` |
+| `board-reset` | `resetToNeutralMs` |
+| `companion-loss` | `companionLossToNeutralMs` |
+| `sensor-calibration` | `attitudeErrorMdeg`, `positionErrorMm` |
+| `rc-override` | `overrideMs`, `rcLossToNeutralMs` |
+| `physical-kill` | `killToNeutralMs` |
+| `low-battery` | `lowBatteryResponseMs` |
+| `storage-full` | `lossReportedMs` |
+| `update-rollback` | `rollbackMs` |
+| `board-recording` | A clean board journal whose versions match the plan |
+
+`record.json` has this shape. Readings are whole numbers in the named unit.
+
+```json
+{
+  "format": "drone-commissioning-record",
+  "version": 1,
+  "planSha256": "<printed digest>",
+  "propellersRemoved": true,
+  "loadsDisabled": true,
+  "results": [{
+    "check": "watchdog",
+    "measuredAtMs": 1798086400000,
+    "measuredBy": "bench A",
+    "instrument": "logic analyser 1",
+    "readings": { "hangToNeutralMs": [41, 43, 42] },
+    "evidence": [{ "path": "watchdog.csv", "sha256": "<file digest>" }]
+  }]
+}
+```
+
+Every reading and every result counts, so a later good run cannot replace a
+failure under the same plan. After a repair, start a new plan. Exit 0 means all
+checks passed on a bench plan. Exit 2 means something is missing, failed or
+expired. Exit 1 means the files could not be read or do not belong together.
+
+A complete record shows that the written values fit the limits. It cannot show
+that they were measured well. `measurementsVerified`, `commissioningReady` and
+`physicalFlightEnabled` stay false. No aircraft has completed this record yet.
+
 ## Journal format and privacy boundary
 
 A newline commits each JSON record. A canonical, strict header identifies the format, schema version,
@@ -187,8 +248,8 @@ Physical flash power-loss, full-medium and electrical I/O fault campaigns are st
   qualification before flashing. Standalone staging/inspection still need explicit
   trust and remain separate from protected-current-policy selection. Host evidence
   does not satisfy physical update/rollback or hardware anti-rollback acceptance.
-- Implement a commissioning workflow backed by measured wiring, neutral outputs, watchdog,
-  estimator calibration, RC override/kill and recovery evidence from #2/#3/#4/#6.
+- Complete a [commissioning record](#commissioning-record) on the aircraft with measured wiring, neutral
+  outputs, watchdog, estimator calibration, RC override/kill and recovery evidence from #2/#3/#4/#6.
 
 These remain in [#9](https://github.com/stacksjs/drone/issues/9). Passing file checks, a host
 recording or a green CI run does not satisfy physical commissioning or update acceptance.

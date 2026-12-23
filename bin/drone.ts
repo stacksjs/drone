@@ -32,6 +32,8 @@ import DiagnosticsRecord from '../app/Commands/DiagnosticsRecord'
 import DiagnosticsReplay from '../app/Commands/DiagnosticsReplay'
 import DiagnosticsInspect from '../app/Commands/DiagnosticsInspect'
 import DiagnosticsExport from '../app/Commands/DiagnosticsExport'
+import CommissioningPlan from '../app/Commands/CommissioningPlan'
+import CommissioningReview from '../app/Commands/CommissioningReview'
 import UpdatesStage from '../app/Commands/UpdatesStage'
 import UpdatesInspect from '../app/Commands/UpdatesInspect'
 import UpdatesEnroll from '../app/Commands/UpdatesEnroll'
@@ -164,6 +166,8 @@ DiagnosticsRecord(app)
 DiagnosticsReplay(app)
 DiagnosticsInspect(app)
 DiagnosticsExport(app)
+CommissioningPlan(app)
+CommissioningReview(app)
 UpdatesStage(app)
 UpdatesInspect(app)
 UpdatesEnroll(app)

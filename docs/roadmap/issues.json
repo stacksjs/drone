@@ -289,6 +289,9 @@
       "docs/diagnostics.md",
       "public/diagnostics/runtime-deadline.ndjson",
       "tests/unit/diagnostics.test.ts",
+      "resources/functions/drone/diagnostics/commissioning.ts",
+      "app/Commands/CommissioningReview.ts",
+      "tests/unit/commissioning.test.ts",
       "resources/functions/drone/updates/",
       "app/Commands/UpdatesPrepare.ts",
       "app/Commands/UpdatesReserve.ts",
@@ -331,7 +334,7 @@
       "Physical crash, reset cause, power loss, ENOSPC/EDQUOT and electrical storage fault evidence",
       "Measured board logging deadlines, memory, rotation and long-mission retention",
       "Complete coordinator key/clock maintenance, storage-fault recovery and board image/install/boot health and rollback qualification",
-      "Commissioning workflow backed by independent physical interlock, calibration and recovery evidence"
+      "A completed commissioning record from the aircraft with independent interlock, calibration and recovery measurements"
     ]
   },
   {
