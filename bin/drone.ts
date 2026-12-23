@@ -8,6 +8,7 @@ import SensorsReplay from '../app/Commands/SensorsReplay'
 import SensorsInspect from '../app/Commands/SensorsInspect'
 import EstimatorReplay from '../app/Commands/EstimatorReplay'
 import DriversBench from '../app/Commands/DriversBench'
+import DriversSigning from '../app/Commands/DriversSigning'
 import TelemetryReceive from '../app/Commands/TelemetryReceive'
 import TelemetryInspectCurrent from '../app/Commands/TelemetryInspectCurrent'
 import TelemetryInspectCompass from '../app/Commands/TelemetryInspectCompass'
@@ -149,6 +150,7 @@ CargoFleet(app)
 CargoFleetControl(app)
 AuthoritySimulate(app)
 DriversBench(app)
+DriversSigning(app)
 TelemetryReceive(app)
 TelemetryInspectCurrent(app)
 TelemetryInspectCompass(app)

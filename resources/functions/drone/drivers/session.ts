@@ -1,6 +1,6 @@
 import type { Decision, FlightAdapter, Telemetry } from '../types'
 import type { MavlinkFrame } from '../mavlink'
-import type { MavlinkSigning } from './signing'
+import type { MavlinkSigning, MavlinkSigningOptions } from './signing'
 import type { AutopilotDriverId } from './profiles'
 import type { AutopilotProtocol } from './protocol'
 import { zero, finiteVector } from '../geometry'
@@ -16,7 +16,7 @@ export interface AutopilotSessionOptions {
   componentId?: number
   now?: () => number
   /** Strict MAVLink 2 signing. Unsigned input is rejected when configured. Never log the key. */
-  signing?: { key: Uint8Array, linkId: number, timestamp: () => bigint }
+  signing?: MavlinkSigningOptions
 }
 export interface AutopilotAdapter extends FlightAdapter {
   readonly driver: AutopilotDriverId
