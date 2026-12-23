@@ -33,6 +33,20 @@ test('do not bridge diagonal pixels, wrap rows, fill missing pixels or borrow ma
   expect(check([1, 2, 3, 3])).toMatchObject({ edges: 3, beyondReach: 2, pairsOverTolerance: 0 })
 })
 
+test('shift since an earlier visit counts only marks that reach a join and stays unknown without a match', () => {
+  const at = (x: number, y: number) => [grid.westMm + x, -grid.northMm + y].join()
+  const check = (radius: number, earlier: Parameters<typeof reviewJoins>[6]) => reviewJoins(grid, 'visit', radius, 20,
+    Uint8Array.from([1, 2, 0, 0]), [mark(1, 0, 10), mark(100, 0, 500)], earlier).sinceEarlierVisits
+  expect(check(5, new Map())).toBeNull()
+  const before = (eastMm: number) => [{ visitId: 'before', eastMm, northMm: 0 }]
+  // The far mark moved half a metre, but it says nothing about this join.
+  const far = [at(100, 0), before(0)] as const
+  expect(check(5, new Map([[at(1, 0), before(-10)], far]))).toEqual({ marksAtJoins: 1, compared: 1, overTolerance: 0, largest: { image: 0, check: 0, visitId: 'before', shiftMm: 20 } })
+  expect(check(5, new Map([[at(1, 0), [...before(-10), { visitId: 'later', eastMm: -11, northMm: 0 }]], far]))).toMatchObject({ overTolerance: 1, largest: { visitId: 'later', shiftMm: 21 } })
+  expect(check(5, new Map([far]))).toEqual({ marksAtJoins: 1, compared: 0, overTolerance: 0, largest: null })
+  expect(check(4, new Map([[at(1, 0), before(-10)]]))).toMatchObject({ marksAtJoins: 0, compared: 0 })
+})
+
 test('verify all sources before reporting common checks, disagreement or unavailable evidence', async () => {
   const root = mkdtempSync(join(tmpdir(), 'joins-'))
   try {
@@ -50,6 +64,10 @@ test('verify all sources before reporting common checks, disagreement or unavail
       expect(JSON.parse(command.stdout)).toEqual(report)
       expect(report.joins).toMatchObject({ edges: 34, beyondReach: beyond, physicalAlignmentVerified: false })
       expect(report.joins.pairs[0]!.shared).toBe(shared)
+      // The 30 mm join error is two opposite 15 mm shifts since the first visit.
+      const since = visit === 'visit-0' ? null : { overTolerance: 0, largest: { visitId: 'visit-0', shiftMm: visit === 'visit-1' ? 15 : 0 } }
+      if (since) expect(report.joins.sinceEarlierVisits).toMatchObject(since)
+      else expect(report.joins.sinceEarlierVisits).toBeNull()
       expect(report.joins.pairs[0]!.largest?.shiftMm ?? null).toBe(shift)
     }
     expect((await verifyRgbJoins(maps, manifestSha256, 'visit-0', 1000)).joins.beyondReach).toBeGreaterThan(0)

@@ -11,7 +11,7 @@ export default defineCommand({
       const result = await verifyRgbJoins(maps, digest, visit, Number(radius))
       await printAsync(JSON.stringify(result))
       const { joins, receipt } = result
-      process.exitCode = !joins.edges || joins.beyondReach || joins.pairsOverTolerance
+      process.exitCode = !joins.edges || joins.beyondReach || joins.pairsOverTolerance || joins.sinceEarlierVisits?.overTolerance
         || receipt.unknownPixels || receipt.reusedPixelCells || receipt.unsupportedLossCells ? 2 : 0
     }
     catch {

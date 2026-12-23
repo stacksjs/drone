@@ -2011,10 +2011,16 @@ differ between photos. A null `largest` means there is no common check.
   pair count toward this maximum, including marks farther from the join.
   The comparison uses the declared campaign tolerance. It does not
   propagate measurement uncertainty or prove positional accuracy.
+- `sinceEarlierVisits` compares held-out marks near a join with the same
+  surveyed locations in every earlier visit. A mark counts if it alone
+  reaches both ends of a joined edge. It is null on the first visit.
+  `compared: 0` means the shift at the joins is unknown. In the example,
+  the 30 mm separation in visit-1 is two opposite 15 mm shifts.
 
 Exit 1 indicates invalid inputs or failed verification. Exit 2 means
 there were no joins to assess, an edge lacked a nearby common check,
-a pair exceeded tolerance, or the campaign had an existing map warning.
+a pair or a shift since an earlier visit exceeded tolerance, or the
+campaign had an existing map warning.
 Exit 0 only covers the stated tests. This separate operator check does
 not change the map, the scouting score or the registration receipt.
 Keep suspect boundaries out of farm decisions pending independent
@@ -3702,6 +3708,28 @@ Either condition or any mismatch returns exit 2, including when the
 expected ID list alone would pass. A changed image digest returns exit 1.
 The completed review retains the exact annotations and their digest.
 No score authorizes automatic registration.
+
+#### How damage affects the marks
+
+Run `bun scripts/marker-degradation.ts`. It damages all 608 printed faces by
+known amounts and scores them against the print layout. Faces are 48 pixels
+wide. The table lists the last level where every face is still read, and the
+first level tested where some are lost.
+
+| Damage | All 608 read | Some or all lost |
+| --- | --- | --- |
+| Horizontal motion | 8 px | 12 px, none read |
+| Blur radius | 2 px | 3 px, 459 read |
+| Highlight radius | None | 1 px, 30 read |
+| Ink to paper contrast | 60 grey levels | 40, none read |
+| Missing corner | 2 px | 4 px, none matched |
+| Dark stem across the face | None | 1 px, none read |
+
+No face was read as a different ID at any level. With a 4 px corner missing,
+three faces kept their ID but their centre moved by up to 1.48 px, so they
+count as misplaced and not as matches. The highlight fades over eight further
+pixels. These are synthetic prints. They cannot predict real photographs, and
+readings still never supply registration.
 
 Run `bun scripts/qualify-marker-annotations.ts storage/runtime-build/cli/drone`
 after building the CLI. The synthetic 4056 × 3040 replay places two marks

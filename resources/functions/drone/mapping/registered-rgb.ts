@@ -11,7 +11,8 @@ import { pestHash, pestLimit, pestRoute } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
 import { prepareArchivedRegistration } from './archive-registration'
 import { registeredGeoTiff } from './geotiff'
-import { joinMarks, reviewJoins } from './joins'
+import type { EarlierMarks } from './joins'
+import { addEarlierMarks, joinMarks, reviewJoins } from './joins'
 import { fullStill } from '../payloads/types'
 import { prepareStillRegistration, stillIds } from './still-registration'
 import { prepareSeriesRegistration, seriesIds } from './series-registration'
@@ -277,6 +278,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
   if (archive) emit(...archive.tables)
   const visits = [], results = []
   let joins: ReturnType<typeof reviewJoins> | undefined
+  const earlierMarks: EarlierMarks = new Map()
   const checkpoints = campaignCheckpoints(toleranceMm)
   const readPhoto = archive?.readPhoto ?? campaignPhotos(campaignPath, toleranceMm, wide ? 'plane-registration-v2' : 'plane-registration-v1', series?.paths)
   let baseline: ReturnType<typeof colourSupport> | undefined
@@ -352,6 +354,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       decodedBytes += raster.data.byteLength
       checkpoints.add(plane, results.length, evidence.length)
       if (request?.visitId === visitId) marks.push(joinMarks(plane))
+      else if (request && !joins) addEarlierMarks(earlierMarks, visitId, plane)
       const { sample, residuals, maxControl } = plane
       const original = { path: 'images/' + filename, bytes: bytes.length, sha256: trigger.sha256 }
       if (!archive) files.push(original)
@@ -429,7 +432,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       }
     }
     releasePhotos()
-    if (request?.visitId === visitId) joins = reviewJoins(plan, visitId, request.radiusMm, toleranceMm, sources, marks)
+    if (request?.visitId === visitId) joins = reviewJoins(plan, visitId, request.radiusMm, toleranceMm, sources, marks, earlierMarks)
     const unknown = sources.filter(n => !n).length, overlap = counts.filter(n => n > 1).length
     if (unknown === sources.length || log.size) invalid()
     const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
