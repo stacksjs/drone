@@ -69,7 +69,7 @@ test('native resume writes a separate private replayable trace and publishes not
     const source = simulateMission({ scenario: 'recovery' }).trace
     const at = (epoch: number) => structuredClone(source.rows.find(row => row.observation.nowMs === epoch)!.observation)
     const paused = recoverMission(checkpointMission(source, 4980), at(6000)).trace()
-    const path = await writeMissionTrace(join(root, 'paused'), paused)
+    const path = await writeMissionTrace(join(root, 'paused'), paused, { command: 'test' })
     const before = await readFile(path, 'utf8')
     const observationPath = join(root, 'observation.json')
     const invoke = (output: string) => command(['missions:resume', path, observationPath, '--output', output]).withTimeout(60000)
@@ -100,7 +100,7 @@ test('native resume writes a separate private replayable trace and publishes not
     expect(invalid.stderr).not.toContain('private-invalid-observation')
     expect((await command(['missions:resume', path, observationPath]).withTimeout(60000)).exitCode).toBe(1)
     const abort = pausedAbortTask()
-    const abortPath = await writeMissionTrace(join(root, 'abort-paused'), abort.trace)
+    const abortPath = await writeMissionTrace(join(root, 'abort-paused'), abort.trace, { command: 'test' })
     await writeFile(observationPath, JSON.stringify(abort.fresh))
     const ending = await command(['missions:resume', abortPath, observationPath, '--output', join(root, 'abort-resumed')]).withTimeout(60000)
     expect(ending.exitCode).toBe(0)

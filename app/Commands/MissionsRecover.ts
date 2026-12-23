@@ -10,14 +10,14 @@ export default defineCommand({
   async handle(options, checkpoint, observation) {
     try {
       if (!options.output) throw new TypeError('Recovery requires --output')
-      const trace = parseOwnedMissionTrace(await readMissionFile(checkpoint, { maxBytes: 16 * 1024 * 1024 }))
+      const source = await readMissionFile(checkpoint, { maxBytes: 16 * 1024 * 1024 }), trace = parseOwnedMissionTrace(source)
       const text = await readMissionFile(observation)
       let fresh: unknown
       try { fresh = JSON.parse(text) }
       catch { throw new TypeError('Invalid mission observation JSON') }
       const engine = recoverOwnedMission(trace, fresh)
       const recovered = engine.trace()
-      const tracePath = await writeMissionTrace(options.output, recovered)
+      const tracePath = await writeMissionTrace(options.output, recovered, { command: 'missions:recover', files: { checkpoint: source, observation: text } })
       print(JSON.stringify({ ...engine.snapshot(), rows: recovered.rows.length, tracePath }, null, 2))
     }
     catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }

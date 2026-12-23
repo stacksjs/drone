@@ -10,6 +10,7 @@ function freshBootId() {
   while (value === 0n) value = randomBytes(8).readBigUInt64BE()
   return value
 }
+export interface RuntimeHarnessEnding { exitCode: number, signal: string | null, endedBy: 'runtime' | 'host' }
 export interface RuntimeHarnessExit { exitCode: number, signal: string | number | null }
 
 /** Own both descriptors before unlinking the private FIFO. No buffered async writer survives a deadline. */
@@ -78,6 +79,9 @@ export function openRuntimeHarness(artifact: string) {
   let closing: Promise<Readonly<RuntimeHarnessExit>> | undefined
   let activeCompletion = Promise.resolve()
   let stderrFinished = false
+  // A process that closed its output had already ended before any kill of ours could reach it.
+  let killSent = false, outputEnded = false
+  function kill() { killSent = killSent || !outputEnded; child.kill('SIGKILL') }
   const inputFailures: unknown[] = []
   function stopInput() {
     if (inputFd < 0) return
@@ -101,7 +105,7 @@ export function openRuntimeHarness(artifact: string) {
   })().then(() => { stderrFinished = true; return { ok: true } as const }, error => {
     stderrFinished = true
     failed = true
-    child.kill('SIGKILL')
+    kill()
     return { ok: false, error } as const
   })
   async function exchange(line: string) {
@@ -115,7 +119,7 @@ export function openRuntimeHarness(artifact: string) {
     const deadline = new Promise<{ ok: false, error: Error }>(resolve => {
       timeout = setTimeout(() => {
         deadlineHit = true; failed = true
-        child.kill('SIGKILL'); stopInput()
+        kill(); stopInput()
         resolve({ ok: false, error: deadlineError })
         responseCancellation = reader.cancel().then(() => ({ ok: true } as const), error => ({ ok: false, error } as const))
       }, 2000)
@@ -138,7 +142,10 @@ export function openRuntimeHarness(artifact: string) {
       }
       while (!pending.includes('\n')) {
         const { value, done } = await reader.read()
-        if (done) throw new Error('Native harness exited without a response')
+        if (done) {
+          outputEnded = true
+          throw new Error('Native harness exited without a response')
+        }
         pending += new TextDecoder('utf-8', { fatal: true }).decode(value)
         if (pending.length > 1024) throw new Error('Native harness output exceeded bounds')
       }
@@ -164,7 +171,7 @@ export function openRuntimeHarness(artifact: string) {
       if (!outcome.ok) throw outcome.error
       return outcome.value
     }
-    catch (error) { failed = true; child.kill('SIGKILL'); stopInput(); throw error }
+    catch (error) { failed = true; kill(); stopInput(); throw error }
     finally {
       active = false; clearTimeout(timeout!)
       if (responseCancellation) await responseCancellation
@@ -173,11 +180,18 @@ export function openRuntimeHarness(artifact: string) {
   }
   return {
     get bootId() { return bootId },
+    /** How the process ended. Resolves only once it has. */
+    async ending(): Promise<Readonly<RuntimeHarnessEnding> | null> {
+      const exit = await exited
+      if (!exit.ok) return null
+      const signal = exit.value.signal === null ? null : String(exit.value.signal)
+      return Object.freeze({ exitCode: exit.value.exitCode, signal, endedBy: killSent && signal === 'SIGKILL' ? 'host' : 'runtime' })
+    },
     exchange,
     async close(): Promise<Readonly<RuntimeHarnessExit>> {
       if (closing) return closing
       closed = true
-      if (active) child.kill('SIGKILL')
+      if (active) kill()
       closing = (async () => {
         const failures: unknown[] = []
         const retain = (error: unknown) => { if (!failures.includes(error)) failures.push(error) }
@@ -186,7 +200,7 @@ export function openRuntimeHarness(artifact: string) {
           timeout = setTimeout(() => {
             failed = true
             deadlineHit = true
-            child.kill('SIGKILL'); stopInput()
+            kill(); stopInput()
             reject(new Error('Native harness close deadline exceeded'))
           }, 1000)
         })
@@ -211,7 +225,7 @@ export function openRuntimeHarness(artifact: string) {
         catch (error) { retain(error) }
         finally {
           clearTimeout(timeout!)
-          if (failures.length) { failed = true; child.kill('SIGKILL'); stopInput() }
+          if (failures.length) { failed = true; kill(); stopInput() }
           try { await reader.cancel() }
           catch (error) { retain(error) }
           if (!stderrFinished) {

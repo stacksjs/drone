@@ -162,7 +162,7 @@ test('native checkpoint and recovery commands persist verified paused artifacts 
   const root = await mkdtemp(join(tmpdir(), 'drone-mission-checkpoint-'))
   try {
     const run = simulateMission({ scenario: 'recovery' })
-    const source = await writeMissionTrace(join(root, 'source'), run.trace)
+    const source = await writeMissionTrace(join(root, 'source'), run.trace, { command: 'test' })
     const original = await readMissionFile(source)
     const saved = await cliCommand(['missions:checkpoint', source, '--at-ms', '4980', '--output', join(root, 'checkpoint')]).withTimeout(60000)
     expect(saved.exitCode).toBe(0)
@@ -221,7 +221,7 @@ test('private recorded traces survive the native CLI validate, simulate and repl
     expect(JSON.parse(replayed.stdout).state).toBe('paused')
     expect((await cliCommand(['missions:replay', path, '--at-ms', 'nan']).withTimeout(60000)).exitCode).toBe(1)
     expect((await cliCommand(['missions:simulate', '--seconds', 'nan']).withTimeout(60000)).exitCode).toBe(1)
-    await expect(writeMissionTrace(join(root, 'recording'), trace)).rejects.toThrow()
+    await expect(writeMissionTrace(join(root, 'recording'), trace, { command: 'test' })).rejects.toThrow()
     await symlink(path, join(root, 'link'))
     await expect(readMissionFile(join(root, 'link'))).rejects.toThrow()
     await expect(readMissionFile('/dev/null')).rejects.toThrow('regular')

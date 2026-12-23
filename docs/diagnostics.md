@@ -59,9 +59,30 @@ Its random run/session identifiers and platform-specific firmware digest identif
 capture. Re-recording the same experiment should reproduce the fault and counters, not identical
 file bytes or identifiers. It is host virtual-clock evidence, not a board timing measurement.
 
-## Version 1 journal and privacy boundary
+## Runtime exit and recorded deadlines
 
-A newline commits each JSON record. A canonical, strict header identifies the format, v1 schema,
+New recordings use journal version 2. Version 1 files, including the retained
+example, still open. A version 1 reader rejects version 2.
+
+- `limits` in the header holds the tick period, execution deadline, lateness,
+  freshness and lease limits that applied. Replay judges the recording by those
+  limits, even if the source later changes them.
+- `exit` in the completion marker holds the exit code, signal and `endedBy`.
+  The marker has reserved space, so a full event window cannot displace it.
+
+| Recorded exit | Replay reports |
+| --- | --- |
+| Code 0 and no signal | Nothing |
+| Any other end of its own, such as `SIGABRT` or code 3 | `runtime-crash` |
+| `SIGKILL` from the recorder after a missed response | `runtime-stopped-by-host` |
+
+An older or unfinished recording shows `not-recorded`. Tests compile the real
+runtime with an added abort, exit or hang and check each row. These are host
+processes. Board reset causes still need a board capture.
+
+## Journal format and privacy boundary
+
+A newline commits each JSON record. A canonical, strict header identifies the format, schema version,
 UUID run ID, declared evidence, byte/event budgets and provenance. Each event carries an increasing
 attempt sequence, local relative milliseconds, typed payload, previous digest and SHA-256 digest.
 The header's canonical SHA-256 seeds the chain. The completion marker seals final attempt/write/drop
@@ -73,6 +94,7 @@ Only these payloads are accepted:
 - Runtime command attempts and status frames with numeric fields and exact decimal uint64 IDs.
   Commands contain no opaque payload fields. A transmit record is an attempt, not proof of delivery.
 - Virtual board tick epochs.
+- The runtime's exit code, signal name and which side ended it.
 - Enumerated health events: transport loss, host error, clock discontinuity, watchdog reset,
   deadline miss and rejected protocol input. Malformed/version-incompatible commands contribute
   a fixed rejection code instead of raw unknown bytes or exception messages.

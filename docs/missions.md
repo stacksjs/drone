@@ -19,6 +19,23 @@ are operator scripts, not live aircraft controls. The standalone compiled CLI ex
 commands outside the checkout. `--plan` accepts a validated JSON plan; `--seconds` bounds virtual
 execution and exits unsuccessfully if the expected terminal state was not reached.
 
+## What produced a recording
+
+Each command that writes `mission.json` also writes `run.json` beside it:
+
+- the command and its options
+- the source revision, and whether that checkout had changes. It is null when
+  neither a checkout nor a compiled revision is available
+- the Bun version, platform and architecture
+- SHA-256 digests of the plan, checkpoint, observation or trace it read. Paths
+  are left out because they are private
+- the format version and SHA-256 of `mission.json`
+
+To reproduce a run, use the same revision and options, then compare
+`trace.sha256`. `run.json` is written last, so a folder without it holds an
+unfinished recording. The digests detect damage. They do not prove who made
+the recording.
+
 ## Version 1 plan and task semantics
 
 The plan has an immutable ID, `version: 1`, explicit LOCAL_NED frame, fixed geodetic origin in

@@ -1,12 +1,13 @@
 import type { RuntimeFrame } from './protocol'
 import { buildRuntime } from './build'
+import type { RuntimeHarnessEnding } from './harness'
 import { openRuntimeHarness } from './harness'
 import { createRuntimeSession } from './session'
 import { decodeRuntimeFrame, encodeRuntimeFrame, runtimeCrc32, runtimeFlags } from './protocol'
 
 export const runtimeBenchFaults = ['none', 'deadline', 'stale', 'expiry', 'replay', 'version'] as const
 export type RuntimeBenchFault = typeof runtimeBenchFaults[number]
-export async function runRuntimeBench(options: { project?: string, ticks?: number, fault?: RuntimeBenchFault, onBuild?: (artifact: string) => Promise<void>, onRequest?: (line: string, atMs: number) => void | Promise<void>, onStatus?: (status: Readonly<RuntimeFrame>, atMs: number) => void | Promise<void> } = {}) {
+export async function runRuntimeBench(options: { project?: string, ticks?: number, fault?: RuntimeBenchFault, onBuild?: (artifact: string) => Promise<void>, onExit?: (exit: Readonly<RuntimeHarnessEnding>) => void, onRequest?: (line: string, atMs: number) => void | Promise<void>, onStatus?: (status: Readonly<RuntimeFrame>, atMs: number) => void | Promise<void> } = {}) {
   const ticks = options.ticks ?? 1000
   const fault = options.fault ?? 'none'
   if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 100000 || !runtimeBenchFaults.includes(fault)) throw new RangeError('Use 1..100000 ticks and a supported bench fault')
@@ -74,8 +75,13 @@ export async function runRuntimeBench(options: { project?: string, ticks?: numbe
   catch (error) { operationFailed = true; operationError = error; throw error }
   finally {
     let exit
-    try { exit = await harness.close() }
+    const report = async () => {
+      const ending = await harness.ending()
+      if (ending) options.onExit?.(ending)
+    }
+    try { exit = await harness.close(); await report() }
     catch (error) {
+      await report()
       if (operationFailed) throw new AggregateError([operationError, error], 'Native bench operation and process cleanup failed')
       throw error
     }

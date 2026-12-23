@@ -33,16 +33,17 @@ export default defineCommand({
         if (options.plan) throw new TypeError('--plan is supported only by the quadcopter v1 simulation')
         const profile = options.profile === 'fixed-wing' ? createAirProfile(options.scenario) : options.profile === 'ground' ? createGroundProfile(options.scenario) : options.profile === 'surface' ? createSurfaceProfile(options.scenario as SurfaceScenario) : options.profile === 'airship' ? createAirshipProfile(options.scenario as AirshipScenario) : options.profile === 'helicopter' ? createHelicopterProfile(options.scenario as HelicopterScenario) : createSubseaProfile(options.scenario as SubseaScenario)
         const { trace, path, ...result } = runVehicleSimulation(profile, { scenario: options.scenario, seconds })
-        const tracePath = options.output ? await writeMissionTrace(options.output, trace) : null
+        const tracePath = options.output ? await writeMissionTrace(options.output, trace, { command: 'missions:simulate', options: { profile: options.profile, scenario: options.scenario, seconds } }) : null
         print(JSON.stringify({ ...result, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length, tracePath }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
         const completing = options.profile === 'airship' ? airshipCompletingScenarios : options.profile === 'helicopter' ? helicopterCompletingScenarios : ['nominal', 'crosswind', 'logistics', 'current', 'harbour-return']
         const expected = (completing as readonly string[]).includes(options.scenario) ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
         if (result.status !== expected) process.exitCode = 1
         return
       }
-      const plan = options.plan ? parseMissionPlan(await readMissionFile(options.plan)).plan : undefined
+      const planText = options.plan ? await readMissionFile(options.plan) : undefined
+      const plan = planText === undefined ? undefined : parseMissionPlan(planText).plan
       const { trace, ...result } = simulateMission({ scenario: options.scenario as MissionScenario, seconds, plan })
-      const tracePath = options.output ? await writeMissionTrace(options.output, trace) : null
+      const tracePath = options.output ? await writeMissionTrace(options.output, trace, { command: 'missions:simulate', options: { profile: options.profile, scenario: options.scenario, seconds }, files: planText === undefined ? {} : { plan: planText } }) : null
       // eslint-disable-next-line
       print(JSON.stringify({ ...result, tracePath }, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = options.scenario === 'abort' ? 'aborted' : ['rc-override', 'reserve'].includes(options.scenario) ? 'blocked' : 'completed'

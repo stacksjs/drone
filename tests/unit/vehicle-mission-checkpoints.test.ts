@@ -209,7 +209,7 @@ test('native replay reads a persisted version-3 navigation-loss recording', asyn
     engine.step({ ...observation, nowMs: 20, healthy: false, positionM: null, velocityMps: null })
     const trace = engine.trace()
     expect(trace.version).toBe(3)
-    const path = await writeMissionTrace(join(root, 'loss'), trace)
+    const path = await writeMissionTrace(join(root, 'loss'), trace, { command: 'test' })
     const text = await readMissionFile(path, { maxBytes: 16 * 1024 * 1024 })
     expect(parseOwnedMissionTrace(text)).toEqual(trace)
     expect(replayOwnedMission(parseOwnedMissionTrace(text)).snapshot()).toEqual(engine.snapshot())

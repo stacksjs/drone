@@ -1,5 +1,5 @@
 import type { RuntimeBenchFault } from '../runtime/bench'
-import type { DiagnosticEvent } from './types'
+import type { DiagnosticEvent, DiagnosticExit } from './types'
 import type { DiagnosticsRecorder } from './recorder'
 import { join, resolve } from 'node:path'
 import { runRuntimeBench } from '../runtime/bench'
@@ -11,10 +11,11 @@ import { diagnoseDiagnostics } from './replay'
 
 /** Actual native host HAL transcript; virtual board epochs, not hardware timing evidence. */
 export async function recordRuntimeDiagnostics(options: { directory: string, project?: string, ticks?: number, fault?: RuntimeBenchFault }) {
-  let recorder: DiagnosticsRecorder | null = null
+  let recorder: DiagnosticsRecorder | null = null, exit: DiagnosticExit | null = null
   const project = resolve(options.project ?? process.cwd()), ticks = options.ticks ?? 1000, fault = options.fault ?? 'deadline'
   try {
     const bench = await runRuntimeBench({ project, ticks, fault,
+      onExit(ending) { exit = ending },
       async onBuild(artifact) {
         recorder = await openDiagnosticsRecorder({ directory: options.directory, evidence: 'host-harness', provenance: {
           firmwareSha256: await hashDiagnostic(new Uint8Array(await Bun.file(artifact).arrayBuffer())),
@@ -43,7 +44,7 @@ export async function recordRuntimeDiagnostics(options: { directory: string, pro
     if (!recorder) throw new Error('Diagnostic recorder was not initialized')
     // TypeScript does not track assignments made inside the onBuild callback.
     const active = recorder as DiagnosticsRecorder
-    await active.close()
+    await active.close('completed', exit)
     recorder = null
     const journal = await parseDiagnosticsJournal(await readDiagnosticsFile(active.path))
     return { bench, path: active.path, diagnostics: diagnoseDiagnostics(journal) }
@@ -52,7 +53,7 @@ export async function recordRuntimeDiagnostics(options: { directory: string, pro
     const active = recorder as DiagnosticsRecorder | null
     if (active?.stats().accepting) {
       active.append({ kind: 'health', code: 'host-error' }, active.stats().lastAtMs)
-      await active.close('host-error').catch(() => {})
+      await active.close('host-error', exit).catch(() => {})
     }
     throw error
   }

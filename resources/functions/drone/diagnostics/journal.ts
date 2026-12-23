@@ -1,4 +1,4 @@
-import type { DiagnosticEntry, DiagnosticEvent, DiagnosticFooter, DiagnosticHeader, DiagnosticJournal, DiagnosticProvenance, RecordedRuntimeFrame } from './types'
+import type { DiagnosticEntry, DiagnosticEvent, DiagnosticExit, DiagnosticFooter, DiagnosticHeader, DiagnosticJournal, DiagnosticLimits, DiagnosticProvenance, RecordedRuntimeFrame } from './types'
 import type { RuntimeFrame } from '../runtime/protocol'
 import { encodeRuntimeFrame } from '../runtime/protocol'
 import { diagnosticHealthCodes, diagnosticLimits } from './types'
@@ -30,11 +30,24 @@ export function validateDiagnosticProvenance(input: unknown): DiagnosticProvenan
   if (p.runtimeProtocol !== 1) throw new TypeError('Unsupported runtime provenance version')
   return { firmwareSha256: diagnosticHash(p.firmwareSha256), configurationSha256: diagnosticHash(p.configurationSha256), modelSha256: diagnosticHash(p.modelSha256), calibrationSha256: diagnosticHash(p.calibrationSha256), runtimeProtocol: 1 }
 }
+const limitKeys = ['periodUs', 'deadlineUs', 'maxLatenessUs', 'freshnessUs', 'maxLeaseUs'] as const
+function validateDiagnosticLimits(input: unknown): DiagnosticLimits {
+  const limits = diagnosticObject(input)
+  diagnosticKeys(limits, limitKeys)
+  return Object.fromEntries(limitKeys.map(key => [key, diagnosticInteger(limits[key], 1)])) as unknown as DiagnosticLimits
+}
+export function validateDiagnosticExit(input: unknown): DiagnosticExit | null {
+  if (input === null) return null
+  const exit = diagnosticObject(input)
+  diagnosticKeys(exit, ['exitCode', 'signal', 'endedBy'])
+  if ((exit.signal !== null && (typeof exit.signal !== 'string' || !/^SIG[A-Z0-9]{2,8}$/.test(exit.signal))) || (exit.endedBy !== 'runtime' && exit.endedBy !== 'host')) throw new TypeError('Invalid diagnostic exit result')
+  return { exitCode: diagnosticInteger(exit.exitCode, 0, 255), signal: exit.signal as string | null, endedBy: exit.endedBy }
+}
 export function validateDiagnosticHeader(input: unknown): DiagnosticHeader {
   const h = diagnosticObject(input)
-  diagnosticKeys(h, ['kind', 'format', 'version', 'runId', 'evidence', 'provenance', 'maxBytes', 'maxEvents', 'privacy', 'physicalFlightEnabled'])
-  if (h.kind !== 'header' || h.format !== 'drone-diagnostics' || h.version !== 1 || typeof h.runId !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/.test(h.runId) || (typeof h.evidence !== 'string' || !['host-harness', 'fixture', 'board-capture'].includes(h.evidence)) || h.privacy !== 'runtime-only' || h.physicalFlightEnabled !== false) throw new TypeError('Invalid diagnostic header')
-  return { kind: 'header', format: 'drone-diagnostics', version: 1, runId: h.runId, evidence: h.evidence as DiagnosticHeader['evidence'], provenance: validateDiagnosticProvenance(h.provenance), maxBytes: diagnosticInteger(h.maxBytes, 8192, diagnosticLimits.fileBytes), maxEvents: diagnosticInteger(h.maxEvents, 1, diagnosticLimits.events), privacy: 'runtime-only', physicalFlightEnabled: false }
+  diagnosticKeys(h, ['kind', 'format', 'version', 'runId', 'evidence', 'provenance', 'maxBytes', 'maxEvents', 'privacy', 'physicalFlightEnabled', ...(h.version === 2 ? ['limits'] : [])])
+  if (h.kind !== 'header' || h.format !== 'drone-diagnostics' || (h.version !== 1 && h.version !== 2) || typeof h.runId !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/.test(h.runId) || (typeof h.evidence !== 'string' || !['host-harness', 'fixture', 'board-capture'].includes(h.evidence)) || h.privacy !== 'runtime-only' || h.physicalFlightEnabled !== false) throw new TypeError('Invalid diagnostic header')
+  return { kind: 'header', format: 'drone-diagnostics', version: h.version, runId: h.runId, evidence: h.evidence as DiagnosticHeader['evidence'], provenance: validateDiagnosticProvenance(h.provenance), ...(h.version === 2 ? { limits: validateDiagnosticLimits(h.limits) } : {}), maxBytes: diagnosticInteger(h.maxBytes, 8192, diagnosticLimits.fileBytes), maxEvents: diagnosticInteger(h.maxEvents, 1, diagnosticLimits.events), privacy: 'runtime-only', physicalFlightEnabled: false }
 }
 function decimal(value: unknown): string {
   if (typeof value !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(value) || BigInt(value) > 0xFFFFFFFFFFFFFFFFn) throw new TypeError('Invalid diagnostic uint64')
@@ -97,8 +110,8 @@ export async function parseDiagnosticsJournal(text: string): Promise<DiagnosticJ
       events.push({ ...body, hash: previousHash })
     }
     else {
-      diagnosticKeys(p, ['kind', 'atMs', 'attempted', 'written', 'droppedQueue', 'droppedCapacity', 'droppedStorage', 'reason', 'previousHash', 'hash'])
-      const body = { kind: 'end' as const, atMs: diagnosticTime(p.atMs), attempted: diagnosticInteger(p.attempted), written: diagnosticInteger(p.written), droppedQueue: diagnosticInteger(p.droppedQueue), droppedCapacity: diagnosticInteger(p.droppedCapacity), droppedStorage: diagnosticInteger(p.droppedStorage), reason: p.reason as DiagnosticFooter['reason'], previousHash }
+      diagnosticKeys(p, ['kind', 'atMs', 'attempted', 'written', 'droppedQueue', 'droppedCapacity', 'droppedStorage', 'reason', ...(header.version === 2 ? ['exit'] : []), 'previousHash', 'hash'])
+      const body = { kind: 'end' as const, atMs: diagnosticTime(p.atMs), attempted: diagnosticInteger(p.attempted), written: diagnosticInteger(p.written), droppedQueue: diagnosticInteger(p.droppedQueue), droppedCapacity: diagnosticInteger(p.droppedCapacity), droppedStorage: diagnosticInteger(p.droppedStorage), reason: p.reason as DiagnosticFooter['reason'], ...(header.version === 2 ? { exit: validateDiagnosticExit(p.exit) } : {}), previousHash }
       if (p.kind !== 'end' || !['completed', 'interrupted', 'host-error'].includes(body.reason) || body.atMs < atMs || body.attempted < sequence || body.written !== events.length || body.attempted - body.written !== body.droppedQueue + body.droppedCapacity + body.droppedStorage) throw new TypeError('Diagnostic completion/loss accounting invalid')
       if (await hashDiagnostic(JSON.stringify(body)) !== diagnosticHash(p.hash)) throw new TypeError('Diagnostic completion digest mismatch')
       previousHash = p.hash as string; footer = { ...body, hash: previousHash }

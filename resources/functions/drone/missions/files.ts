@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import type { OwnedMissionTrace } from './recording'
 import { missionLimits } from './engine'
 import { parseOwnedMissionTrace } from './recording'
+import { missionRunRecord } from './provenance'
 /** Private local simulation artifacts only. No application storage or hardware transport is opened. */
 export async function readMissionFile(path: string, options: { preserveBom?: boolean, maxBytes?: number } = {}): Promise<string> {
   const maxBytes = options.maxBytes ?? missionLimits.bytes
@@ -24,15 +25,19 @@ export async function readMissionFile(path: string, options: { preserveBom?: boo
   }
   finally { await file.close() }
 }
-export async function writeMissionTrace(directory: string, trace: OwnedMissionTrace): Promise<string> {
-  const text = JSON.stringify(trace)
+/** `run.json` is written last, so its presence and digest show that the trace beside it is complete. */
+export async function writeMissionTrace(directory: string, trace: OwnedMissionTrace, run: Parameters<typeof missionRunRecord>[0]): Promise<string> {
+  const text = `${JSON.stringify(trace)}\n`
   // Recompute before persistence. A completed write remains an unsigned simulator artifact.
-  parseOwnedMissionTrace(`${text}\n`)
+  parseOwnedMissionTrace(text)
+  const record = await missionRunRecord(run, trace, text)
   const root = resolve(directory)
   await mkdir(root, { mode: 0o700 })
   const path = resolve(root, 'mission.json')
-  const file = await open(path, 'wx', 0o600)
-  try { await file.writeFile(`${text}\n`); await file.sync() }
-  finally { await file.close() }
+  for (const [target, contents] of [[path, text], [resolve(root, 'run.json'), `${JSON.stringify(record, null, 2)}\n`]] as const) {
+    const file = await open(target, 'wx', 0o600)
+    try { await file.writeFile(contents); await file.sync() }
+    finally { await file.close() }
+  }
   return path
 }

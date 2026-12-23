@@ -1,8 +1,9 @@
-import type { DiagnosticEvent, DiagnosticHeader, DiagnosticProvenance, DiagnosticFooter } from './types'
+import type { DiagnosticEvent, DiagnosticExit, DiagnosticHeader, DiagnosticProvenance, DiagnosticFooter } from './types'
 import { mkdir, open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { diagnosticLimits } from './types'
-import { diagnosticInteger, diagnosticTime, hashDiagnostic, sealDiagnostic, validateDiagnosticEvent, validateDiagnosticHeader } from './journal'
+import { runtimeProtocol } from '../runtime/protocol'
+import { diagnosticInteger, diagnosticTime, hashDiagnostic, sealDiagnostic, validateDiagnosticEvent, validateDiagnosticExit, validateDiagnosticHeader } from './journal'
 
 /** External byte-storage boundary. A valid recorder owns close after admission, including startup failures. */
 export interface DiagnosticStorage {
@@ -70,14 +71,16 @@ export async function createDiagnosticsRecorder(options: { header: DiagnosticHea
       }
       return stats()
     },
-    async close(reason: DiagnosticFooter['reason'] = 'completed') {
+    async close(reason: DiagnosticFooter['reason'] = 'completed', result: DiagnosticExit | null = null) {
       if (!accepting) throw new Error('Diagnostic recorder already closed')
       if (!['completed', 'interrupted', 'host-error'].includes(reason)) throw new TypeError('Invalid diagnostic completion reason')
+      const exit = validateDiagnosticExit(result)
+      if (exit && header.version === 1) throw new TypeError('Version 1 recordings cannot hold an exit result')
       accepting = false
       try {
         while (draining) await draining
         if (storageFault) throw new Error('Diagnostic storage failed; recover the verified prefix')
-        const footer = await sealDiagnostic({ kind: 'end' as const, atMs: lastAtMs, attempted, written, droppedQueue, droppedCapacity, droppedStorage, reason, previousHash })
+        const footer = await sealDiagnostic({ kind: 'end' as const, atMs: lastAtMs, attempted, written, droppedQueue, droppedCapacity, droppedStorage, reason, ...(header.version === 2 ? { exit } : {}), previousHash })
         const line = JSON.stringify(footer)
         if (new TextEncoder().encode(line).length + 1 > diagnosticLimits.footerReserveBytes) throw new Error('Diagnostic completion reserve exceeded')
         await write(line); await storage.sync()
@@ -90,7 +93,8 @@ export async function createDiagnosticsRecorder(options: { header: DiagnosticHea
 }
 /** Host-side exclusive local file adapter. Logging is outside the firmware tick and grants no authority. */
 export async function openDiagnosticsRecorder(options: { directory: string, evidence: DiagnosticHeader['evidence'], provenance: DiagnosticProvenance, maxBytes?: number, maxEvents?: number, queueDepth?: number }) {
-  const header = validateDiagnosticHeader({ kind: 'header', format: 'drone-diagnostics', version: 1, runId: crypto.randomUUID(), evidence: options.evidence, provenance: options.provenance, maxBytes: options.maxBytes ?? diagnosticLimits.fileBytes, maxEvents: options.maxEvents ?? diagnosticLimits.events, privacy: 'runtime-only', physicalFlightEnabled: false })
+  const { periodUs, deadlineUs, maxLatenessUs, freshnessUs, maxLeaseUs } = runtimeProtocol, limits = { periodUs, deadlineUs, maxLatenessUs, freshnessUs, maxLeaseUs }
+  const header = validateDiagnosticHeader({ kind: 'header', format: 'drone-diagnostics', version: 2, runId: crypto.randomUUID(), evidence: options.evidence, provenance: options.provenance, limits, maxBytes: options.maxBytes ?? diagnosticLimits.fileBytes, maxEvents: options.maxEvents ?? diagnosticLimits.events, privacy: 'runtime-only', physicalFlightEnabled: false })
   const queueDepth = diagnosticInteger(options.queueDepth ?? diagnosticLimits.queue, 1, 64), directory = resolve(options.directory)
   await mkdir(directory, { mode: 0o700 })
   const path = join(directory, 'journal.ndjson'), file = await open(path, 'wx', 0o600)
