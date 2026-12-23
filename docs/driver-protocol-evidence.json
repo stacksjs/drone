@@ -13,11 +13,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139276",
+        "bits": "188428",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -90,6 +92,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {
@@ -114,11 +165,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139276",
+        "bits": "188428",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -191,6 +244,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {
@@ -215,11 +317,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139276",
+        "bits": "188428",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -292,6 +396,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {
@@ -316,11 +469,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "139276",
+        "bits": "188428",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "c-cast",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -395,6 +550,55 @@
           "yawDeg": 90
         }
       ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
+        }
+      ],
       "resume": {
         "index": 1,
         "accepted": true,
@@ -417,11 +621,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8220",
+        "bits": "57372",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -494,6 +700,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {
@@ -518,11 +773,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8220",
+        "bits": "57372",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -595,6 +852,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {
@@ -619,11 +925,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8220",
+        "bits": "57372",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -698,6 +1006,55 @@
           "yawDeg": 90
         }
       ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
+        }
+      ],
       "resume": {
         "index": 1,
         "accepted": true,
@@ -720,11 +1077,13 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "8220",
+        "bits": "57372",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
         "commandInt": true,
+        "fence": true,
+        "rally": true,
         "parameterEncoding": "bytewise",
         "encodingEvidence": "advertised",
         "physicalCommands": false
@@ -797,6 +1156,55 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        }
+      ],
+      "fenceUploaded": {
+        "count": 5,
+        "accepted": true
+      },
+      "fence": [
+        {
+          "kind": "polygon",
+          "rule": "stay-inside",
+          "vertices": [
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0
+            },
+            {
+              "latitudeDeg": 0,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0.01
+            },
+            {
+              "latitudeDeg": 0.01,
+              "longitudeDeg": 0
+            }
+          ]
+        },
+        {
+          "kind": "circle",
+          "rule": "stay-outside",
+          "center": {
+            "latitudeDeg": 0.005,
+            "longitudeDeg": 0.005
+          },
+          "radiusM": 12.5
+        }
+      ],
+      "rallyUploaded": {
+        "count": 1,
+        "accepted": true
+      },
+      "rally": [
+        {
+          "latitudeDeg": 0.002,
+          "longitudeDeg": 0.002,
+          "frame": 6,
+          "altitudeM": 30
         }
       ],
       "resume": {

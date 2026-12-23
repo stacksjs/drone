@@ -1,7 +1,9 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
+import type { GeofenceRegion, RallyPoint } from './plan-items'
 import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
 import { driverProfiles } from './profiles'
+import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
 import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, parseWaypoint, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, waypointPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
@@ -14,6 +16,10 @@ export interface DriverOperationOptions { signal?: AbortSignal }
  */
 export interface DriverPlan { count: number, id: number | null, changed: boolean | null }
 export interface CommandAcknowledgement { command: number, result: 0, progress: number | null, executionConfirmed: false }
+/** The three plans a vehicle stores, by their MAV_MISSION_TYPE. */
+const planTypes = { mission: 0, fence: 1, rally: 2 } as const
+type PlanKind = keyof typeof planTypes
+const isPlan = (key: string): key is PlanKind => Object.hasOwn(planTypes, key)
 interface Pending {
   key: string
   deadline: number
@@ -45,13 +51,13 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
   const inherited = new Set(options.uncertain)
-  if (inherited.size > 64 || [...inherited].some(key => typeof key !== 'string' || !/^(?:command:\d{1,5}|parameter:[\x21-\x7E]{1,16}|mission)$/.test(key))) throw new TypeError('Invalid uncertain transaction keys')
+  if (inherited.size > 64 || [...inherited].some(key => typeof key !== 'string' || !/^(?:command:\d{1,5}|parameter:[\x21-\x7E]{1,16}|mission|fence|rally)$/.test(key))) throw new TypeError('Invalid uncertain transaction keys')
   const uncertainKey = (key: string) => quarantine.has(key) || inherited.has(key)
-  let completedDownload: { untilMs: number, count: number, finalItem: string | null } | null = null
+  let completedDownload: { kind: PlanKind, untilMs: number, count: number, matchesFinal: (frame: MavlinkFrame) => boolean } | null = null
   function end(error: DriverProtocolError, uncertain = true) {
     const p = pending
     if (!p) return
-    if (p.key === 'mission') completedDownload = null
+    if (isPlan(p.key)) completedDownload = null
     pending = null; p.cleanup()
     if (uncertain) { for (const key of p.keys) quarantine.add(key); if (quarantine.size >= 64) terminal = new DriverProtocolError('ambiguous', 'Too many ambiguous transactions; reconnect') }
     p.reject(error)
@@ -99,7 +105,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     return new Promise<T>((resolve, reject) => {
       const signal = operationOptions.signal
       const abort = () => {
-        if (key === 'mission' && pending === p) emit(47, missionAckPayload(15, systemId, componentId))
+        if (isPlan(key) && pending === p) emit(47, missionAckPayload(15, systemId, componentId, planTypes[key]))
         end(new DriverProtocolError('cancelled', 'Cancelled locally; remote state may have changed'))
       }
       const p: Pending = { keys: new Set([key]), key, deadline: lastNow + limits.operationMs, due: Infinity, attempts: 0, inProgress: false, resend: () => {}, receive: () => {}, reject, cleanup: () => signal?.removeEventListener('abort', abort) }
@@ -137,13 +143,84 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     o.phase(transmitCommand)
   }
   const long = (command: number, params: readonly number[]) => (confirmation: number) => emit(76, commandPayload(command, params, systemId, componentId, confirmation))
-  const missionAddressed = (f: MavlinkFrame, at: number, missionTypeAt: number) => f.payload[at] === 245 && f.payload[at + 1] === 191 && (f.payload[missionTypeAt] ?? 0) === 0
+  const planAddressed = (f: MavlinkFrame, at: number, typeAt: number, kind: PlanKind) => f.payload[at] === 245 && f.payload[at + 1] === 191 && (f.payload[typeAt] ?? 0) === planTypes[kind]
   const requireMission = () => { if (!capabilities?.missionInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised MISSION_INT') }
+  const requirePlanKind = (kind: 'fence' | 'rally') => {
+    requireMission()
+    if (!capabilities?.[kind]) throw new DriverProtocolError('unavailable', `Peer has not advertised ${kind} plans`)
+  }
   const requirePlan = () => {
     if (plan?.changed) throw new DriverProtocolError('unavailable', 'Another client changed the plan. Transfer it again before resuming')
   }
   // MAVLink 2 drops trailing zero bytes, so the end of an ID can be missing.
   const planId = (frame: MavlinkFrame, at: number) => [0, 1, 2, 3].reduce((id, i) => id + (frame.payload[at + i] ?? 0) * 256 ** i, 0) || null
+  function upload(kind: PlanKind, count: number, item: (seq: number) => Uint8Array, operationOptions: DriverOperationOptions) {
+    const type = planTypes[kind]
+    return run<{ count: number, accepted: true }>(kind, operationOptions, o => {
+      if (kind === 'mission') plan = null
+      completedDownload = null
+      let next = 0
+      o.receive(frame => {
+        const v = messageView(frame)
+        if ((frame.id === 51 || frame.id === 40) && planAddressed(frame, 2, 4, kind)) {
+          const seq = v.getUint16(0, true)
+          if (seq >= count || seq > next) { emit(47, missionAckPayload(13, systemId, componentId, type)); o.fail('invalid-response', `Out-of-order ${kind} upload request`); return }
+          if (seq === next) { next++; o.phase(() => emit(73, item(seq))) }
+          else emit(73, item(seq))
+        }
+        if (frame.id === 47 && planAddressed(frame, 0, 3, kind)) {
+          if (frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
+          if (next !== count) return // A premature ACK cannot commit an incomplete upload.
+          const id = planId(frame, 4)
+          if (kind === 'mission') plan = { count, id, changed: id === null ? null : false }
+          o.success({ count, accepted: true })
+        }
+      })
+      o.phase(() => emit(44, missionCountPayload(count, systemId, componentId, type)))
+    })
+  }
+  function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions) {
+    const type = planTypes[kind]
+    return run<Plan>(kind, operationOptions, o => {
+      if (kind === 'mission') plan = null
+      completedDownload = null
+      let count: number | null = null, id: number | null = null
+      const items: Item[] = []
+      const request = () => emit(51, missionCountPayload(items.length, systemId, componentId, type))
+      const finish = () => {
+        const final = JSON.stringify(items.at(-1))
+        completedDownload = { kind, untilMs: lastNow + limits.completionMs, count: items.length, matchesFinal: frame => JSON.stringify(parse(frame)) === final }
+        emit(47, missionAckPayload(0, systemId, componentId, type))
+        if (kind === 'mission') plan = { count: items.length, id, changed: id === null ? null : false }
+        // The transfer itself is complete, so contents this driver cannot represent leave nothing uncertain.
+        let built: Plan
+        try { built = build(items) }
+        catch (error) { return o.fail('invalid-response', error instanceof Error ? error.message : String(error), false) }
+        o.success(built)
+      }
+      o.receive(frame => {
+        const v = messageView(frame)
+        if (frame.id === 47 && planAddressed(frame, 0, 3, kind) && frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
+        if (frame.id === 44 && planAddressed(frame, 2, 4, kind)) {
+          const n = v.getUint16(0, true)
+          if (n > limits.missionItems || (count !== null && (n !== count || planId(frame, 5) !== id))) return o.fail('invalid-response', 'Mission count invalid or changed')
+          if (count !== null) return
+          count = n; id = planId(frame, 5)
+          if (count === 0) finish(); else o.phase(request)
+        }
+        if (frame.id === 73 && planAddressed(frame, 32, 37, kind) && count !== null) {
+          const seq = v.getUint16(28, true)
+          if (seq >= count) return o.fail('invalid-response', 'Mission item outside declared count')
+          if (seq > items.length) return
+          const item = parse(frame)
+          if (seq < items.length) { if (JSON.stringify(item) !== JSON.stringify(items[seq])) o.fail('invalid-response', 'Mission changed during download'); return }
+          items.push(item)
+          if (items.length === count) finish(); else o.phase(request)
+        }
+      })
+      o.phase(() => emit(43, new Uint8Array([systemId, componentId, type])))
+    })
+  }
   const api = {
     tick,
     close: () => close(),
@@ -183,11 +260,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         let matching = false
         try {
           matching = completedDownload.count === 0
-            ? frame.id === 44 && missionAddressed(frame, 2, 4) && messageView(frame).getUint16(0, true) === 0
-            : frame.id === 73 && missionAddressed(frame, 32, 37) && messageView(frame).getUint16(28, true) === completedDownload.count - 1 && JSON.stringify(parseWaypoint(frame, driver)) === completedDownload.finalItem
+            ? frame.id === 44 && planAddressed(frame, 2, 4, completedDownload.kind) && messageView(frame).getUint16(0, true) === 0
+            : frame.id === 73 && planAddressed(frame, 32, 37, completedDownload.kind) && messageView(frame).getUint16(28, true) === completedDownload.count - 1 && completedDownload.matchesFinal(frame)
         }
         catch { matching = false } // Malformed or different-plan traffic never receives a completion ACK.
-        if (matching) { emit(47, missionAckPayload(0, systemId, componentId)); return }
+        if (matching) { emit(47, missionAckPayload(0, systemId, componentId, planTypes[completedDownload.kind])); return }
       }
       if (!pending) return
       try { pending.receive(frame) }
@@ -326,57 +403,31 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       requireMission()
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 waypoint budget')
       const waypoints = items.map(normalizeWaypoint)
-      return run<{ count: number, accepted: true }>('mission', operationOptions, o => {
-        plan = null; completedDownload = null
-        let next = 0
-        o.receive(frame => {
-          const v = messageView(frame)
-          if ((frame.id === 51 || frame.id === 40) && missionAddressed(frame, 2, 4)) {
-            const seq = v.getUint16(0, true)
-            if (seq >= waypoints.length || seq > next) { emit(47, missionAckPayload(13, systemId, componentId)); o.fail('invalid-response', 'Out-of-order mission upload request'); return }
-            if (seq === next) { next++; o.phase(() => emit(73, waypointPayload(waypoints[seq]!, seq, systemId, componentId))) }
-            else emit(73, waypointPayload(waypoints[seq]!, seq, systemId, componentId))
-          }
-          if (frame.id === 47 && missionAddressed(frame, 0, 3)) {
-            if (frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
-            if (next !== waypoints.length) return // A premature ACK cannot commit an incomplete upload.
-            const id = planId(frame, 4)
-            plan = { count: next, id, changed: id === null ? null : false }; o.success({ count: next, accepted: true })
-          }
-        })
-        o.phase(() => emit(44, missionCountPayload(waypoints.length, systemId, componentId)))
-      })
+      return upload('mission', waypoints.length, seq => waypointPayload(waypoints[seq]!, seq, systemId, componentId), operationOptions)
     },
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
       requireMission()
-      return run<Required<MissionWaypoint>[]>('mission', operationOptions, o => {
-        plan = null; completedDownload = null
-        let count: number | null = null, id: number | null = null
-        const items: Required<MissionWaypoint>[] = []
-        const request = () => emit(51, missionCountPayload(items.length, systemId, componentId))
-        const finish = () => { completedDownload = { untilMs: lastNow + limits.completionMs, count: items.length, finalItem: items.length ? JSON.stringify(items.at(-1)) : null }; emit(47, missionAckPayload(0, systemId, componentId)); plan = { count: items.length, id, changed: id === null ? null : false }; o.success(items) }
-        o.receive(frame => {
-          const v = messageView(frame)
-          if (frame.id === 47 && missionAddressed(frame, 0, 3) && frame.payload[2] !== 0) return o.fail('rejected', `MISSION_ACK result ${frame.payload[2]}`)
-          if (frame.id === 44 && missionAddressed(frame, 2, 4)) {
-            const n = v.getUint16(0, true)
-            if (n > limits.missionItems || (count !== null && (n !== count || planId(frame, 5) !== id))) return o.fail('invalid-response', 'Mission count invalid or changed')
-            if (count !== null) return
-            count = n; id = planId(frame, 5)
-            if (count === 0) finish(); else o.phase(request)
-          }
-          if (frame.id === 73 && missionAddressed(frame, 32, 37) && count !== null) {
-            const seq = v.getUint16(28, true)
-            if (seq >= count) return o.fail('invalid-response', 'Mission item outside declared count')
-            if (seq > items.length) return
-            const item = parseWaypoint(frame, driver)
-            if (seq < items.length) { if (JSON.stringify(item) !== JSON.stringify(items[seq])) o.fail('invalid-response', 'Mission changed during download'); return }
-            items.push(item)
-            if (items.length === count) finish(); else o.phase(request)
-          }
-        })
-        o.phase(() => emit(43, new Uint8Array([systemId, componentId, 0])))
-      })
+      return download('mission', frame => parseWaypoint(frame, driver), items => items, operationOptions)
+    },
+    /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */
+    async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions = {}) {
+      requirePlanKind('fence')
+      const items = fenceItems(regions)
+      return upload('fence', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.fence, systemId, componentId), operationOptions)
+    },
+    async downloadFence(operationOptions: DriverOperationOptions = {}) {
+      requirePlanKind('fence')
+      return download('fence', parsePlanItem, fenceRegions, operationOptions)
+    },
+    /** Replaces every stored rally point. The autopilot's own settings decide whether a return uses one. */
+    async uploadRally(points: readonly RallyPoint[], operationOptions: DriverOperationOptions = {}) {
+      requirePlanKind('rally')
+      const items = rallyItems(points, driver)
+      return upload('rally', items.length, seq => planItemPayload(items[seq]!, seq, planTypes.rally, systemId, componentId), operationOptions)
+    },
+    async downloadRally(operationOptions: DriverOperationOptions = {}) {
+      requirePlanKind('rally')
+      return download('rally', parsePlanItem, rallyPoints, operationOptions)
     },
     async resumeMission(index: number, operationOptions: DriverOperationOptions = {}) {
       requireMission()

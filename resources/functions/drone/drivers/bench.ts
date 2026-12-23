@@ -1,12 +1,13 @@
 import type { AutopilotDriverId } from './profiles'
 import type { MissionWaypoint } from './messages'
+import type { GeofenceRegion, RallyPoint } from './plan-items'
 import { createArduPilotDriver, createPx4Driver } from './index'
 import { createMavlinkSigning } from './signing'
 import type { MavlinkFrame } from '../mavlink'
 import { encodeFrameV2 } from '../mavlink'
 import { createDriverBenchPeer } from './bench-peer'
 import { driverProfiles } from './profiles'
-import { messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parseWaypoint, waypointPayload } from './messages'
+import { messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes } from './messages'
 
 /** Scripted protocol peer, not an ArduPilot/PX4 firmware process or a flight simulator. */
 export async function runDriverProtocolBench(options: { driver: AutopilotDriverId, transport?: 'udp' | 'tcp', dropFirstAck?: boolean, signed?: boolean }) {
@@ -21,7 +22,9 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
   const timestamp = () => BigInt(Math.floor((Date.now() - Date.UTC(2015, 0, 1)) * 100))
   const peerSigning = signed ? createMavlinkSigning({ key, linkId: 1, timestamp }) : undefined
   let sequence = 0, dropped = 0, repositions = 0, integer = 42, peerError: Error | null = null
-  let mission: Required<MissionWaypoint>[] = [], staged: Required<MissionWaypoint>[] = [], uploadCount = 0, planId = 0, intervalUs = -1
+  // One stored plan per mission type, kept as the bytes that arrived.
+  const plans: Uint8Array[][] = [[], [], []]
+  let staged: Uint8Array[] = [], uploadCount = 0, uploadType = 0, planId = 0, intervalUs = -1
   const home = new Uint8Array(52), tableSize = 24
   const confirmations: number[] = []
   const send = (id: number, payload: Uint8Array) => {
@@ -35,7 +38,14 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     if (driver !== 'px4') return bytes
     const p = new Uint8Array(at + 4); p.set(bytes); new DataView(p.buffer).setUint32(at, planId, true); return p
   }
-  const currentItem = (index: number) => { const p = new Uint8Array(6), v = new DataView(p.buffer); v.setUint16(0, index, true); v.setUint16(2, mission.length, true); p.set([3, 1], 4); send(42, withPlan(p, 6)) }
+  const currentItem = (index: number) => { const p = new Uint8Array(6), v = new DataView(p.buffer); v.setUint16(0, index, true); v.setUint16(2, plans[0]!.length, true); p.set([3, 1], 4); send(42, withPlan(p, 6)) }
+  const store = (items: Uint8Array[]) => { plans[uploadType] = items; if (uploadType === 0) planId = items.length ? 0x1200 + items.length : 0 }
+  /** ArduPilot answers with float frames, and leaves autocontinue off for fences and rally points. */
+  const storedItem = (bytes: Uint8Array) => {
+    const item = new Uint8Array(38); item.set(bytes); item.set([245, 191], 32)
+    if (driver === 'ardupilot') { item[34] = item[34] === 5 ? 0 : 3; if (item[37] !== 0) item[36] = 0 }
+    return item
+  }
   function receive(frames: MavlinkFrame[]) {
     try {
       for (const frame of frames) {
@@ -45,7 +55,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           const command = v.getUint16(28, true)
           if (command === 512 && v.getFloat32(0, true) === 148) {
             const version = new Uint8Array(60), vv = new DataView(version.buffer)
-            vv.setBigUint64(0, 8204n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
+            vv.setBigUint64(0, 57356n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
             send(148, version); ack(command)
           }
           else if (command === 511) {
@@ -57,7 +67,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           else if (command === 512 && v.getFloat32(0, true) === 242) { ack(command); send(242, home) }
           else if (command === 224) {
             const index = v.getFloat32(0, true)
-            if (!Number.isInteger(index) || index < 0 || index >= mission.length) { ack(command, 2); continue }
+            if (!Number.isInteger(index) || index < 0 || index >= plans[0]!.length) { ack(command, 2); continue }
             ack(command)
             currentItem(index)
           }
@@ -84,19 +94,27 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           // Deliberately omit PARAM_SET echo, exercising explicit readback for both profiles.
         }
         if (frame.id === 44) {
-          uploadCount = v.getUint16(0, true); staged = []
-          if (uploadCount > 128) throw new Error('Fixture mission budget exceeded')
-          if (uploadCount === 0) { mission = []; planId = 0; send(47, missionAckPayload(0, 245, 191)) }
-          else send(51, missionCountPayload(0, 245, 191))
+          uploadCount = v.getUint16(0, true); uploadType = p[4] ?? 0; staged = []
+          if (uploadCount > 128 || !plans[uploadType]) throw new Error('Fixture plan budget exceeded')
+          if (uploadCount === 0) { store([]); send(47, missionAckPayload(0, 245, 191, uploadType)) }
+          else send(51, missionCountPayload(0, 245, 191, uploadType))
         }
         if (frame.id === 73) {
           const index = v.getUint16(28, true)
-          if (index === staged.length) staged.push(parseWaypoint(frame))
-          if (staged.length === uploadCount) { mission = staged.map(i => ({ ...i })); planId = 0x1200 + mission.length; send(47, withPlan(missionAckPayload(0, 245, 191), 4)) }
-          else send(51, missionCountPayload(staged.length, 245, 191))
+          if ((p[37] ?? 0) !== uploadType) throw new Error('Fixture item belongs to another plan')
+          if (index === staged.length) staged.push(storedItem(p))
+          if (staged.length === uploadCount) {
+            store(staged)
+            const accepted = missionAckPayload(0, 245, 191, uploadType)
+            send(47, uploadType === 0 ? withPlan(accepted, 4) : accepted)
+          }
+          else send(51, missionCountPayload(staged.length, 245, 191, uploadType))
         }
-        if (frame.id === 43) send(44, withPlan(missionCountPayload(mission.length, 245, 191), 5))
-        if (frame.id === 51) { const index = v.getUint16(0, true); if (mission[index]) send(73, waypointPayload(mission[index]!, index, 245, 191)) }
+        if (frame.id === 43) {
+          const type = p[2] ?? 0, count = missionCountPayload(plans[type]!.length, 245, 191, type)
+          send(44, type === 0 ? withPlan(count, 5) : count)
+        }
+        if (frame.id === 51) { const item = plans[p[4] ?? 0]![v.getUint16(0, true)]; if (item) send(73, item) }
         if (frame.id === 47 && p[2] === 15) staged = []
       }
     }
@@ -119,12 +137,22 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     const parameterBefore = await protocol.readParameter('BENCH_INT', operation), parameterAfter = await protocol.writeParameter('BENCH_INT', 43, 6, operation)
     const missionItems: MissionWaypoint[] = [{ command: 16, frame: 6, latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10 }, { command: 16, frame: 6, latitudeDeg: 0.003, longitudeDeg: 0.004, altitudeM: 12, yawDeg: 90 }]
     const uploaded = await protocol.uploadMission(missionItems, operation), downloaded = await protocol.downloadMission(operation), resume = await protocol.resumeMission(1, operation)
+    const regions: GeofenceRegion[] = [
+      { kind: 'polygon', rule: 'stay-inside', vertices: [{ latitudeDeg: 0, longitudeDeg: 0 }, { latitudeDeg: 0, longitudeDeg: 0.01 }, { latitudeDeg: 0.01, longitudeDeg: 0.01 }, { latitudeDeg: 0.01, longitudeDeg: 0 }] },
+      { kind: 'circle', rule: 'stay-outside', center: { latitudeDeg: 0.005, longitudeDeg: 0.005 }, radiusM: 12.5 },
+    ]
+    const points: RallyPoint[] = [{ frame: 6, latitudeDeg: 0.002, longitudeDeg: 0.002, altitudeM: 30 }]
+    const fenceUploaded = await protocol.uploadFence(regions, operation), fence = await protocol.downloadFence(operation)
+    const rallyUploaded = await protocol.uploadRally(points, operation), rally = await protocol.downloadRally(operation)
+    const missionAfter = await protocol.downloadMission(operation)
     const reposition = await protocol.sendLocationCommand({ action: 'reposition', latitudeDeg: 0.001, longitudeDeg: 0.002, altitudeM: 10, altitudeReference: 'msl' }, operation)
     if (peerError) throw peerError
     if (interval.intervalUs !== 200000 || parameters.length !== tableSize || parameters[5]!.id !== 'BENCH_5') throw new Error('Fixture interval or parameter table mismatch')
     if (repositions !== 1) throw new Error('Fixture COMMAND_INT was not received exactly once')
     if (JSON.stringify(downloaded) !== JSON.stringify(missionItems.map(normalizeWaypoint))) throw new Error('Fixture mission readback mismatch')
-    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, resume, reposition }
+    if (!Bun.deepEquals(fence, regions) || !Bun.deepEquals(rally, points)) throw new Error('Fixture fence or rally readback mismatch')
+    if (JSON.stringify(missionAfter) !== JSON.stringify(downloaded)) throw new Error('A fence or rally transfer changed the mission')
+    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
   }
   finally { clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); await peer.close() }
 }

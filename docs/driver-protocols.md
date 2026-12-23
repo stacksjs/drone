@@ -461,7 +461,7 @@ echoes the request's index of -1 in an unsigned field. The ArduPilot driver
 represents this as `index: null`. A zero count, other out-of-range indices
 and an unsolicited sentinel on the PX4 profile remain invalid.
 
-## Missions and resume
+## Missions
 
 [ArduCopter firmware](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Mission/AP_Mission.cpp#L2003-L2007)
 returns frames 0 and 3 in integer waypoint messages. On ArduPilot downloads
@@ -481,6 +481,26 @@ final ACK. A bounded completion record re-ACKs matching final-item/empty-COUNT r
 10 seconds, including during a following resume request. New uploads/downloads clear it. Ahead-of-order items cannot advance progress; conflicting duplicates/count changes fail.
 A zero-item transfer is supported. Uploading an empty list replaces the simulator plan with an empty
 plan, so call it deliberately. Cancellation/failed transfer makes remote plan state uncertain.
+
+## Fences and rally points
+
+`uploadFence`/`downloadFence` and `uploadRally`/`downloadRally` use the same bounded exchange with mission
+types 1 and 2. The autopilot must advertise each plan type. Each plan has its own uncertainty key, so an
+unknown fence outcome does not block the mission, and a message for one plan never advances another.
+
+A fence is a list of regions to stay inside or outside: polygons of at least three vertices, or circles.
+A MAVLink fence region has no height. A download rebuilds the regions and refuses a polygon that is cut
+short or mixed with another. Fence return points are not supported, so a stored fence that has one is
+reported as unsupported. It can still be replaced. A rally point has an altitude above sea level or above
+home. [ArduPilot stores it in whole metres](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Rally/AP_Rally.h#L30),
+so its driver refuses a fraction before sending.
+
+An accepted upload shows that the plan was stored. It does not show that fence checking is enabled, what
+the autopilot does at a boundary, or that a return will use a rally point. Those are autopilot settings
+this driver does not change. An empty list removes the stored plan, so send one deliberately. The scripted
+peers and pymavlink vectors cover this. No firmware has run it yet.
+
+## Resume
 
 `resumeMission(index)` requires a successful upload/download in the current session and an in-range
 index. It sends command 224 to select the item, waits for both accepted ACK and matching
@@ -555,7 +575,8 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
-| Complete mission commands, fence/rally, terrain, partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
+| Fence and rally plans | Transfer and readback for both profiles, scripted peers only. Return points are not supported. |
+| Complete mission commands, terrain, partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
 | Parameter list | Bounded list with indexed repair, scripted peers only |
 | Parameter EXT, metadata and persistence | Deferred under #7 |
 | FTP and log transfer | Deferred under #7/#9 |

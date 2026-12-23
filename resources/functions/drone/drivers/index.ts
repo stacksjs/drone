@@ -24,5 +24,6 @@ export type { TcpAdapter, TcpTransportSnapshot } from '../tcp'
 
 export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement, DriverProtocolError } from './protocol'
 export type { DriverCapabilities, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
+export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
 export { createDriverConnection, reconnectLimits } from './reconnect'
 export type { DriverConnection, DriverConnectionSnapshot, DriverConnectionState } from './reconnect'

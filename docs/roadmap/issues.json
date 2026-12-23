@@ -198,11 +198,13 @@
     "evidence": [
       "resources/functions/drone/drivers/protocol.ts",
       "resources/functions/drone/drivers/messages.ts",
+      "resources/functions/drone/drivers/plan-items.ts",
       "resources/functions/drone/drivers/signing.ts",
       "app/Commands/DriversBench.ts",
       "docs/driver-protocols.md",
       "docs/driver-protocol-evidence.json",
       "tests/unit/driver-protocol.test.ts",
+      "tests/unit/driver-plans.test.ts",
       "resources/functions/drone/tcp.ts",
       "resources/functions/drone/drivers/session.ts",
       "tests/unit/driver-tcp.test.ts",

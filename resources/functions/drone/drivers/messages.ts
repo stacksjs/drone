@@ -8,6 +8,8 @@ export interface DriverCapabilities {
   flightSoftwareVersion: number
   missionInt: boolean
   commandInt: boolean
+  fence: boolean
+  rally: boolean
   parameterEncoding: 'bytewise' | 'c-cast'
   encodingEvidence: 'advertised' | 'explicit-driver-profile'
   physicalCommands: false
@@ -93,7 +95,7 @@ export function parseCapabilities(frame: MavlinkFrame, driver: AutopilotDriverId
   if (!(bits & 8192n)) throw new Error('Peer does not advertise MAVLink 2')
   const bytewise = (bits & 16n) !== 0n, cast = (bits & 131072n) !== 0n
   if (bytewise && cast) throw new Error('Ambiguous parameter encoding capabilities')
-  return { driver, bits, uid: v.getBigUint64(8, true), flightSoftwareVersion: v.getUint32(16, true), missionInt: (bits & 4n) !== 0n, commandInt: (bits & 8n) !== 0n, parameterEncoding: bytewise ? 'bytewise' : cast ? 'c-cast' : driverProfiles[driver].parameterEncodingFallback, encodingEvidence: bytewise || cast ? 'advertised' : 'explicit-driver-profile', physicalCommands: false }
+  return { driver, bits, uid: v.getBigUint64(8, true), flightSoftwareVersion: v.getUint32(16, true), missionInt: (bits & 4n) !== 0n, commandInt: (bits & 8n) !== 0n, fence: (bits & 16384n) !== 0n, rally: (bits & 32768n) !== 0n, parameterEncoding: bytewise ? 'bytewise' : cast ? 'c-cast' : driverProfiles[driver].parameterEncodingFallback, encodingEvidence: bytewise || cast ? 'advertised' : 'explicit-driver-profile', physicalCommands: false }
 }
 export function parameterId(id: string) {
   if (typeof id !== 'string' || !/^[\x21-\x7E]{1,16}$/.test(id)) throw new RangeError('Parameter ID must be 1..16 printable ASCII characters without spaces')
@@ -149,10 +151,11 @@ export function readParameterIndexPayload(index: number, system: number, compone
 export function setParameterPayload(id: string, value: number, type: ParameterType, encoding: DriverCapabilities['parameterEncoding'], system: number, component: number) {
   const bytes = new Uint8Array(23); bytes.set(parameterBytes(value, type, encoding)); bytes.set([system, component], 4); bytes.set(parameterId(id), 6); bytes[22] = type; return bytes
 }
-export function missionCountPayload(count: number, system: number, component: number) {
-  const bytes = new Uint8Array(5); new DataView(bytes.buffer).setUint16(0, count, true); bytes.set([system, component], 2); return bytes
+/** `missionType` is 0 for the mission, 1 for the fence and 2 for rally points. */
+export function missionCountPayload(count: number, system: number, component: number, missionType = 0) {
+  const bytes = new Uint8Array(5); new DataView(bytes.buffer).setUint16(0, count, true); bytes.set([system, component, missionType], 2); return bytes
 }
-export function missionAckPayload(result: number, system: number, component: number) { return new Uint8Array([system, component, result, 0]) }
+export function missionAckPayload(result: number, system: number, component: number, missionType = 0) { return new Uint8Array([system, component, result, missionType]) }
 export function normalizeWaypoint(item: MissionWaypoint): Required<MissionWaypoint> {
   if (!item || item.command !== 16 || ![5, 6].includes(item.frame) || ![item.latitudeDeg, item.longitudeDeg, item.altitudeM].every(Number.isFinite) || Math.abs(item.latitudeDeg) > 90 || Math.abs(item.longitudeDeg) > 180 || Math.abs(item.altitudeM) > 10000) throw new RangeError('Only bounded global NAV_WAYPOINT items are supported')
   const holdSeconds = item.holdSeconds ?? 0, acceptanceRadiusM = item.acceptanceRadiusM ?? 2, passRadiusM = item.passRadiusM ?? 0, yawDeg = item.yawDeg ?? null
