@@ -8,6 +8,41 @@ on:
 permissions:
   contents: read
 jobs:
+  # Separate from the suite so one failed gate cannot leave the tests unobserved.
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: cp .env.example .env
+      - id: setup
+        run: ./buddy key:generate
+      - run: ./buddy lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: ./buddy typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: bun run typecheck:runtime
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: bun run typecheck:views
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: ./buddy build:docs
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: test -f dist/docs/.bunpress/index.html
+      - run: bun run roadmap:check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: bun run parity:check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: bun scripts/qualify-public-safety-managed-budget.ts
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: python3 -m py_compile resources/functions/drone/camera/imx500_worker.py
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: python3 -m unittest discover -s tests/hardware
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
     runs-on: ubuntu-latest
     steps:
@@ -20,17 +55,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cp .env.example .env
       - run: ./buddy key:generate
-      - run: ./buddy lint
-      - run: ./buddy typecheck
-      - run: bun run typecheck:runtime
-      - run: bun run typecheck:views
-      - run: ./buddy build:docs
-      - run: test -f dist/docs/.bunpress/index.html
-      - run: bun run roadmap:check
-      - run: bun run parity:check
-      - run: bun scripts/qualify-public-safety-managed-budget.ts
-      - run: python3 -m py_compile resources/functions/drone/camera/imx500_worker.py
-      - run: python3 -m unittest discover -s tests/hardware
       - name: Qualify startup observations with actual exited and live native processes
         env:
           BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
