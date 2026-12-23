@@ -467,11 +467,19 @@ and an unsolicited sentinel on the PX4 profile remain invalid.
 returns frames 0 and 3 in integer waypoint messages. On ArduPilot downloads
 only, normalize these to 5 and 6 respectively, preserving the altitude datum.
 
-This first profile transfers mission type 0 with up to 128 `NAV_WAYPOINT` items. Frames 5/6 mean
-GLOBAL_INT MSL or GLOBAL_RELATIVE_ALT_INT home-relative altitude; latitude/longitude use 1e7 scaled
+A mission holds up to 128 items: waypoints, takeoff, landing, a timed hold, return, a delay and ground
+speed. Each reads back exactly or fails. A stored item with a setting this driver does not model, such as a
+loiter radius, a clock-time delay, a landing heading or a throttle, is refused instead of being simplified.
+Hold and delay take whole seconds because ArduPilot stores a hold as an integer. Takeoff and landing leave
+the heading to the autopilot, since ArduPilot does not keep one. ArduPilot also
+[keeps home in the first item](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Mission/AP_Mission.cpp#L824-L828),
+so its driver refuses anything but a waypoint there.
+
+Frames 5/6 mean GLOBAL_INT MSL or GLOBAL_RELATIVE_ALT_INT home-relative altitude; latitude/longitude use 1e7 scaled
 integers. These frames are distinct from the owned controller's LOCAL_NED. Latitude, longitude,
 altitude and waypoint parameters are bounded; yaw `null` encodes the standard NaN “use current yaw”.
 Other NaNs/infinities, local/terrain frames, other commands and non-autocontinue items are unsupported.
+A mission item is not a flight command: uploading one does not arm the simulator or start the mission.
 This is a transport subset, not an airspace, terrain or mission safety validator.
 
 Upload is COUNT, ordered REQUEST_INT/ITEM_INT, then accepted ACK only after all items were requested.
@@ -576,7 +584,8 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
 | Fence and rally plans | Transfer and readback for both profiles, scripted peers only. Return points are not supported. |
-| Complete mission commands, terrain, partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
+| Mission commands | Waypoint, takeoff, landing, hold, return, delay and ground speed, scripted peers only. Loiter turns, regions of interest, cameras, jumps and terrain altitude are not supported. |
+| Partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
 | Parameter list | Bounded list with indexed repair, scripted peers only |
 | Parameter EXT, metadata and persistence | Deferred under #7 |
 | FTP and log transfer | Deferred under #7/#9 |

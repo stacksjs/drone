@@ -145,7 +145,7 @@ test('mission upload/download/resume use bounded INT waypoints, request ordering
   const download = s.protocol.downloadMission(); s.deliver(44, missionCountPayload(2, 245, 191))
   s.deliver(73, waypointPayload(items[1]!, 1, 245, 191)); expect(s.protocol.snapshot().active).not.toBeNull()
   s.deliver(73, waypointPayload(items[0]!, 0, 245, 191)); s.deliver(73, waypointPayload(items[1]!, 1, 245, 191))
-  const received = await download; expect(received.map(i => i.latitudeDeg)).toEqual([0.001, 0.003])
+  const received = await download; expect(received.map(i => i.command === 16 && i.latitudeDeg)).toEqual([0.001, 0.003])
   expect(s.sent.at(-1)!.id).toBe(47)
   const resume = s.protocol.resumeMission(1)
   s.ack(224); expect(s.sent.at(-1)!.id).toBe(76)
@@ -198,7 +198,7 @@ test('both public UDP factories complete unsigned and signed protocol round trip
       expect(r.firmwareSitlValidated).toBe(false)
       expect(r.confirmations).toEqual([0, 1])
       expect(r.parameterBefore.value).toBe(42); expect(r.parameterAfter.value).toBe(43)
-      expect(r.downloaded.length).toBe(2); expect(r.resume.index).toBe(1)
+      expect(r.downloaded.map(item => item.command)).toEqual([16, 16, 22, 178, 19, 93, 21, 20]); expect(r.resume.index).toBe(1)
       expect(r.physicalFlightEnabled).toBe(false)
     }
   }

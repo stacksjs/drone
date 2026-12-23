@@ -169,6 +169,7 @@ async function run() {
       assert.deepEqual(upload, { count: 2, accepted: true })
       assert.equal(items.length, 2)
       const home = items[0]!
+      assert(home.command === 16)
       assert.equal(home.frame, 5)
       assert(Math.abs(home.latitudeDeg - 1) < 0.0001 && Math.abs(home.longitudeDeg - 1) < 0.0001 && Math.abs(home.altitudeM - 10) < 2)
       assert.deepEqual(items[1], point)

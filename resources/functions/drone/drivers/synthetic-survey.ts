@@ -1,4 +1,5 @@
 import type { MissionWaypoint } from './messages'
+import type { StoredMissionItem } from './mission-items'
 import type { AutopilotDriverId } from './profiles'
 import { exampleAgricultureConfig } from '../agriculture/fixtures'
 import { createAgriculturePlan } from '../agriculture/planner'
@@ -50,7 +51,7 @@ function expectedSurvey(driver: AutopilotDriverId) {
 export function syntheticSurveyItems(driver: AutopilotDriverId) { return expectedSurvey(driver).items }
 
 /** Independently rebuild the expected rows so a mutation of the upload cannot bless the return. */
-export function verifySyntheticSurvey(driver: AutopilotDriverId, rows: readonly Required<MissionWaypoint>[]) {
+export function verifySyntheticSurvey(driver: AutopilotDriverId, rows: readonly StoredMissionItem[]) {
   const { plan, endpoints, items, offset } = expectedSurvey(driver)
   const { config, lanes, areaM2, estimatedPhotos } = plan.survey
   if (rows.length !== items.length) throw new Error('Survey item count mismatch')
@@ -60,7 +61,7 @@ export function verifySyntheticSurvey(driver: AutopilotDriverId, rows: readonly 
   let maxHorizontalErrorM = 0
   for (let i = offset; i < items.length; i++) {
     const actual = rows[i], expected = items[i]!
-    if (!actual || (Object.keys(expected) as (keyof MissionWaypoint)[]).some(key => actual[key] !== expected[key]))
+    if (!actual || actual.command !== 16 || (Object.keys(expected) as (keyof MissionWaypoint)[]).some(key => actual[key] !== expected[key]))
       throw new Error('Survey waypoint mismatch at row ' + i)
     const [north, east] = geodeticToNed({ latitudeDeg: actual.latitudeDeg, longitudeDeg: actual.longitudeDeg,
       ellipsoidHeightM: config.origin.ellipsoidHeightM + actual.altitudeM }, config.origin)

@@ -43,7 +43,7 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
+        "count": 8,
         "id": null,
         "changed": null
       },
@@ -67,7 +67,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -92,6 +92,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -195,7 +228,7 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
+        "count": 8,
         "id": null,
         "changed": null
       },
@@ -219,7 +252,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -244,6 +277,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -347,7 +413,7 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
+        "count": 8,
         "id": null,
         "changed": null
       },
@@ -371,7 +437,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -396,6 +462,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -499,7 +598,7 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
+        "count": 8,
         "id": null,
         "changed": null
       },
@@ -523,7 +622,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -548,6 +647,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -651,8 +783,8 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
-        "id": 4610,
+        "count": 8,
+        "id": 4616,
         "changed": false
       },
       "confirmations": [
@@ -675,7 +807,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -700,6 +832,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -803,8 +968,8 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
-        "id": 4610,
+        "count": 8,
+        "id": 4616,
         "changed": false
       },
       "confirmations": [
@@ -827,7 +992,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -852,6 +1017,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -955,8 +1153,8 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
-        "id": 4610,
+        "count": 8,
+        "id": 4616,
         "changed": false
       },
       "confirmations": [
@@ -979,7 +1177,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -1004,6 +1202,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {
@@ -1107,8 +1338,8 @@
         "confirmed": true
       },
       "plan": {
-        "count": 2,
-        "id": 4610,
+        "count": 8,
+        "id": 4616,
         "changed": false
       },
       "confirmations": [
@@ -1131,7 +1362,7 @@
         "index": 0
       },
       "uploaded": {
-        "count": 2,
+        "count": 8,
         "accepted": true
       },
       "downloaded": [
@@ -1156,6 +1387,39 @@
           "acceptanceRadiusM": 2,
           "passRadiusM": 0,
           "yawDeg": 90
+        },
+        {
+          "command": 22,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 10
+        },
+        {
+          "command": 178,
+          "speedMps": 2.5
+        },
+        {
+          "command": 19,
+          "frame": 6,
+          "latitudeDeg": 0.003,
+          "longitudeDeg": 0.004,
+          "altitudeM": 12,
+          "holdSeconds": 15
+        },
+        {
+          "command": 93,
+          "delaySeconds": 5
+        },
+        {
+          "command": 21,
+          "frame": 6,
+          "latitudeDeg": 0.001,
+          "longitudeDeg": 0.002,
+          "altitudeM": 0
+        },
+        {
+          "command": 20
         }
       ],
       "fenceUploaded": {

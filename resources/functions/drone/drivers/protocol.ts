@@ -1,10 +1,12 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
 import type { GeofenceRegion, RallyPoint } from './plan-items'
-import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
+import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParameter, LocationCommand, ParameterType } from './messages'
+import type { MissionItem } from './mission-items'
 import { driverProfiles } from './profiles'
+import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
-import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, normalizeWaypoint, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, parseWaypoint, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, waypointPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
@@ -399,15 +401,15 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
       })
     },
-    async uploadMission(items: readonly MissionWaypoint[], operationOptions: DriverOperationOptions = {}) {
+    async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions = {}) {
       requireMission()
-      if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 waypoint budget')
-      const waypoints = items.map(normalizeWaypoint)
-      return upload('mission', waypoints.length, seq => waypointPayload(waypoints[seq]!, seq, systemId, componentId), operationOptions)
+      if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 item budget')
+      const plan = missionItems(items, driver)
+      return upload('mission', plan.length, seq => missionItemPayload(plan[seq]!, seq, systemId, componentId), operationOptions)
     },
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
       requireMission()
-      return download('mission', frame => parseWaypoint(frame, driver), items => items, operationOptions)
+      return download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
     },
     /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */
     async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions = {}) {
