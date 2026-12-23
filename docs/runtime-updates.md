@@ -4,8 +4,7 @@ Issue [#9](https://github.com/stacksjs/drone/issues/9) now has offline signed-im
 staging, independent candidate verification, protected initial trust enrollment
 and a persistent host metadata protocol with protected image preparation. The host
 coordinator also retains image slots and observes owned neutral runtime health for
-confirmation and fresh-policy rollback. Key repair, complete storage-fault coverage
-and board installation/boot recovery remain part of the full coordinator. Physical
+confirmation and fresh-policy rollback. Key repair and board installation/boot recovery remain part of the full coordinator. Physical
 deployment is disabled.
 
 ## Explicit trust and policy
@@ -81,7 +80,7 @@ writes cache files in place; a host write-limit probe truncated its cached root.
 Never refresh against the enrollment directory. Staging/inspection still require
 their explicit policy and do not load or advance this enrollment automatically.
 The metadata-store functions below retain verified metadata/release floors.
-Authenticated key repair, complete storage-fault campaigns and board image/install/boot
+Authenticated key repair and board image/install/boot
 qualification remain in [issue #42](https://github.com/stacksjs/drone/issues/42).
 The host coordinator below adds protected image preparation and observed known-good slots.
 Do not discard or re-enroll over failed state to reset a security floor.
@@ -182,7 +181,7 @@ cuts do not cover every write/sync boundary or actual physical power loss.
 The metadata format is bounded to 256 attempts, 10,000 metadata advances and a 128 MiB
 state database. Each attempt allows 64 inputs, 32 MiB of metadata and 512 KiB per
 file. Exhaustion fails closed; history is not automatically deleted or compacted.
-Capacity migration, the full storage-fault campaign and authenticated repair/key
+Capacity migration and authenticated repair/key
 revocation remain in #42. [Owned host slots](#owned-host-slots-and-observed-health)
 below add durable host roles and observed boot/session health. Physical board
 selection, boot health and recovery still require their separate qualification.
@@ -394,7 +393,22 @@ never go down, no attempt is recorded as verified, and any reservation left behi
 `incomplete`. Explicit recovery and retirement then allow a complete fresh reservation.
 A damaged maintenance handoff closes the store for reading, recovery and refresh. A lost
 host slot directory is reported as `unavailable`, and rollback refuses to start from it.
-The trial confirmation step has the narrower [host storage cases](adr/0030-host-storage-fault-fixtures.md).
+
+The same file fails a complete host trial, from the selected slot to the verified attempt:
+
+- **Every kind of write.** Each directory, image write, sync, database statement and commit
+  fails in turn. The runtime stores 214 messages the same way, so the first, a middle and
+  the last one stand for all of them.
+- **One failure or lasting failure.** One run fails a single write. The other also fails every
+  write after it, so the trial cannot record that it failed and stays open for
+  `updates:recover` and an explicit abandon.
+- **A lost reply.** Each commit is also reported as failed after it succeeded. A confirmation
+  that really committed stays confirmed with its health evidence.
+
+The known-good image changes only with a committed confirmation, and its bytes never change.
+A later confirmation always needs another real run of the runtime. These errors are injected.
+The [host storage cases](adr/0030-host-storage-fault-fixtures.md) cover a real short write and
+a real full volume.
 
 ## Owned host slots and observed health
 
@@ -702,8 +716,7 @@ Control-loop freshness still uses its separate monotonic clock.
 
 Initial enrollment, the bounded persistent metadata protocol, protected
 signed-image preparation, owned candidates and observed host slot health are
-available above. Extend the storage-fault
-campaigns to every write of a host trial. Add the board image/build attestation,
+available above. Add the board image/build attestation,
 bootloader/install protocol and measured power-loss, full-medium,
 storage-latency and recovery campaigns. Local privileged filesystem tampering
 is outside this host module's protection; it is not secure boot or hardware

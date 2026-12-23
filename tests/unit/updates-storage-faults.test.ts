@@ -10,9 +10,9 @@ import { platform, repository, target } from '../fixtures/updates/repository'
 
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function campaign(name: string) {
+async function campaign(name: string, args: string[] = [], timeoutMs = 90000) {
   const root = await mkdtemp(join(tmpdir(), `drone-update-${name}-`)); roots.push(root)
-  const result = await runBoundedHostProcess([process.execPath, '--no-env-file', `tests/fixtures/updates/${name}.ts`, join(root, 'run')], { cwd: process.cwd(), env: process.env, timeoutMs: 90000, stdoutBytes: 16384, stderrBytes: 65536, label: `Update ${name} campaign` })
+  const result = await runBoundedHostProcess([process.execPath, '--no-env-file', `tests/fixtures/updates/${name}.ts`, join(root, 'run'), ...args], { cwd: process.cwd(), env: process.env, timeoutMs, stdoutBytes: 16384, stderrBytes: 65536, label: `Update ${name} campaign` })
   if (result.exitCode !== 0) throw new Error(result.stderr)
   return JSON.parse(result.stdout)
 }
@@ -31,6 +31,20 @@ test('a database that cannot grow stops the reservation at each page and can be 
   expect(result.refused).toBe(result.completedPages - result.initialPages)
   expect(result.refused).toBeGreaterThan(0)
 }, 100_000)
+
+for (const [half, states] of [
+  // A recorded failure, and a confirmation that committed before its reply was lost.
+  ['single', ['maintenance/failed', 'maintenance/confirmed']],
+  // Storage that stays broken cannot even record the failure, so the trial is left open for explicit recovery.
+  ['persistent', ['pending/none', 'pending/selected', 'pending/running', 'pending/confirmed']],
+] as const) test(`a ${half} storage error at any write of a host trial keeps the known-good image until a real confirmation commits`, async () => {
+  const result = await campaign('host-slot-faults', [half], 120_000)
+  expect(result.transcript).toBe(214)
+  for (const write of ['INSERT INTO host_slots', 'INSERT INTO host_inputs', "SET phase = 'running'", 'SET installed_id', 'SET checked_ms', 'SET clock_floor_ms', "SET phase = 'confirmed'", 'SET good_id', "SET phase = 'retired'", "SET phase = 'verified'", 'mkdir', 'write: image', 'sync', 'commit']) expect(result.covered.some((item: string) => item.includes(write)), write).toBe(true)
+  // Three runtime messages stand for the 214. The single half also loses the reply to each of the three commits.
+  expect(result.refused).toBe(result.operations - result.transcript + 3 + (half === 'single' ? 3 : 0))
+  for (const state of states) expect(result.states[state], state).toBeGreaterThan(0)
+}, 130_000)
 
 test('a damaged maintenance handoff closes the store instead of hiding the unresolved attempt', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-update-handoff-')); roots.push(root)
