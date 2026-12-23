@@ -3,10 +3,10 @@
 The executable audit accounts for the 274 pinned PX4 module/driver and ArduPilot library directories
 and six ArduPilot vehicle programs. Directory assignment is work ownership. It is not feature parity.
 
-The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **93 behavior
-cases**, including **30 bounded support claims** backed by **29 distinct executable test selectors**
-and **63 explicitly unsupported cases**. There are **1,313 unclassified detail dimensions**.
-The audit retains **49 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
+The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **101 behavior
+cases**, including **37 bounded support claims** backed by **36 distinct executable test selectors**
+and **64 explicitly unsupported cases**. There are **1,307 unclassified detail dimensions**.
+The audit retains **55 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
 validation is claimed by this audit.
 
 Every assignment classifies parameters, modes, protocols, hardware and failures separately. A
@@ -142,6 +142,18 @@ limitations name what differs. There is no thermal Kalman estimator or McCready 
 underspeed hysteresis or flare exemption, and the loiter uses radial heading guidance rather than
 L1. Three new source records hold the five anchors. `modes` is now reviewed for all three
 directories, and `failures` for AP_TECS. No firmware SITL evidence is claimed.
+
+Eight driver cases sample fence, rally, log and clock services. Seven are adapter-subset
+claims and one is an explicit gap:
+
+- **AC_Fence:** fence items transfer. Breach actions stay in the autopilot and are unsupported here.
+- **AP_Rally:** rally points transfer as their own plan.
+- **GCS_MAVLink:** another plan type cannot advance a transfer, and `TIMESYNC` gives a bounded offset.
+- **AP_Logger and the PX4 log handler:** listing, windowed reads with gap filling, and refusal of a
+  log that ends early.
+
+Six new source records hold the cited lines. The evidence is scripted peers and independent
+pymavlink vectors, not firmware.
 
 The companion TCP client is distinct from those HAL backends. Its 4 KiB stream watermark and 16 KiB
 outstanding-write cap do not implement configurable UART rings, hardware parity, electrical RTS/CTS,

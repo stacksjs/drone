@@ -1631,11 +1631,12 @@
       "unclassified": [
         "parameters",
         "modes",
+        "hardware"
+      ],
+      "reviewed": [
         "protocols",
-        "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -2637,11 +2638,12 @@
       "unclassified": [
         "parameters",
         "modes",
+        "hardware"
+      ],
+      "reviewed": [
         "protocols",
-        "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3094,11 +3096,12 @@
       "unclassified": [
         "parameters",
         "modes",
-        "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
+      "reviewed": [
+        "protocols"
+      ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3498,12 +3501,12 @@
       "issueKey": "protocols",
       "unclassified": [
         "modes",
-        "hardware",
-        "failures"
+        "hardware"
       ],
       "reviewed": [
         "parameters",
-        "protocols"
+        "protocols",
+        "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
@@ -4394,6 +4397,78 @@
       "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_L1_Control/AP_L1_Control.cpp",
       "license": "GPL-3.0-or-later",
       "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AC_Fence/AC_PolyFence_loader.cpp",
+      "sha256": "aa1d85c979e4c5601720538f20b350fe6eb5dea7ca0c167bd0845cc1d9c155a8",
+      "blobSha": "9843fafafc781c040c8362ae2e4caf9d08d5fbc5",
+      "lines": 1413,
+      "id": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AC_Fence/AC_PolyFence_loader.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Rally/AP_Rally.h",
+      "sha256": "f1bb7c2da82221e35e83be70ec2429f62286117efcab60d940f051152f1be314",
+      "blobSha": "8a55135a1943c5ddf1d08d501d2fa70e188ec91a",
+      "lines": 111,
+      "id": "ardupilot:libraries/AP_Rally/AP_Rally.h",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Rally/AP_Rally.h",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "sha256": "8cb435d5488f20732107429dca0621b7c2c73eceda0abce21d6882f5c8494ffa",
+      "blobSha": "abbb57c6192dc86921c6a2b3e8ce5c0754817549",
+      "lines": 415,
+      "id": "ardupilot:libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/GCS_MAVLink/GCS_Common.cpp",
+      "sha256": "345233ce691a29f21e66d50b81ce75db9672eb29e9d39ac2d0e9e139e92836ec",
+      "blobSha": "310c4debab0f2df72265592eb8955518e86011ed",
+      "lines": 7826,
+      "id": "ardupilot:libraries/GCS_MAVLink/GCS_Common.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/GCS_MAVLink/GCS_Common.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+      "sha256": "14ffdb5545fd6af2a7e5ebd9ad56d3e49e67feb7103ad898945c33c757c45283",
+      "blobSha": "ad9fb5629434d633e77ba9c39204f52ada7d81ff",
+      "lines": 349,
+      "id": "ardupilot:libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/mavlink/mavlink_log_handler.cpp",
+      "sha256": "97dcc0d6935fa7b500e5c4454abed5833b0abca056037138f08e02142a85a551",
+      "blobSha": "d899b5205a65d0f128469acd16d1dab5ef654ab9",
+      "lines": 589,
+      "id": "px4:src/modules/mavlink/mavlink_log_handler.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/mavlink/mavlink_log_handler.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
     }
   ],
   "cases": [
@@ -6885,6 +6960,261 @@
       "limitations": [
         "Guidance is a radial heading law with a circle bank feedforward, not the L1 nonlinear guidance law or its capture logic.",
         "A fixed 45 m radius and direction; no loiter radius parameter, wind-aware bank limit or loiter-to-altitude.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-fence-items",
+      "entry": "ardupilot:libraries/AC_Fence",
+      "dimension": "protocols",
+      "behavior": "Inclusion and exclusion polygons and circles, plus the fence return point, are encoded and decoded as fence mission items.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+          "line": 1169,
+          "symbol": "AC_PolyFence_loader::write_fence"
+        },
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+          "line": 1026,
+          "symbol": "AC_PolyFence_loader::validate_fence"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-plans.test.ts",
+          "testName": "fence and rally messages match independent pymavlink vectors",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Only the item transfer is covered. Fence storage, breach detection and breach actions stay in the autopilot.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "fence-breach-actions",
+      "entry": "ardupilot:libraries/AC_Fence",
+      "dimension": "failures",
+      "behavior": "The driver does not configure, enable or report autopilot fence breach actions.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+          "line": 542,
+          "symbol": "AC_PolyFence_loader::index_eeprom"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Uploading a fence does not show that the autopilot enforces it. FENCE_ACTION, FENCE_ENABLE and FENCE_STATUS are not handled.",
+        "This is a sampled source-backed gap, not exhaustive review of this dimension."
+      ]
+    },
+    {
+      "id": "protocol-ap-rally-items",
+      "entry": "ardupilot:libraries/AP_Rally",
+      "dimension": "protocols",
+      "behavior": "Rally points are transferred as their own plan and never change the known mission.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.h",
+          "line": 27,
+          "symbol": "struct PACKED RallyLocation"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-plans.test.ts",
+          "testName": "a repeated final item is acknowledged for its own plan only",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Break altitude, landing heading and automatic landing flags are not represented. Selecting the nearest rally point stays in the autopilot.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-plan-type-mismatch",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "failures",
+      "behavior": "Requests and acknowledgements for another plan type cannot advance or complete a transfer.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+          "line": 264,
+          "symbol": "MissionItemProtocol::handle_mission_item"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/MissionItemProtocol.cpp",
+          "line": 41,
+          "symbol": "MissionItemProtocol::mavlink2_requirement_met"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-plans.test.ts",
+          "testName": "only messages for the same plan can advance or accept a fence upload",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Partial plan writes are unsupported.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-timesync",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "protocols",
+      "behavior": "TIMESYNC round trips give a clock offset bounded by half of the fastest accepted round trip.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Common.cpp",
+          "line": 3674,
+          "symbol": "GCS_MAVLINK::handle_timesync"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-services.test.ts",
+          "testName": "clock offset keeps the fastest round trip and ignores late or unrelated answers",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "The driver asks and measures. It does not answer TIMESYNC requests or set the vehicle clock.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-log-download",
+      "entry": "ardupilot:libraries/AP_Logger",
+      "dimension": "protocols",
+      "behavior": "A log is read in bounded windows, missing ranges are requested again and the exact byte count is returned.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+          "line": 107,
+          "symbol": "AP_Logger::handle_log_request_data"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+          "line": 299,
+          "symbol": "AP_Logger::handle_log_send_data"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-services.test.ts",
+          "testName": "a log read fills gaps after each window and returns exact bytes",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "LOG_ERASE is deliberately absent. Log contents are not decoded here.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-log-short",
+      "entry": "ardupilot:libraries/AP_Logger",
+      "dimension": "failures",
+      "behavior": "Data for another log, range or alignment is ignored and a log that ends early is refused.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger_MAVLinkLogTransfer.cpp",
+          "line": 299,
+          "symbol": "AP_Logger::handle_log_send_data"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-services.test.ts",
+          "testName": "packets for another log, range or alignment are ignored and a short log is refused",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-px4-log-list",
+      "entry": "px4:src/modules/mavlink",
+      "dimension": "protocols",
+      "behavior": "A log listing is accepted only when every entry arrived and the reported count stayed the same.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "px4:src/modules/mavlink/mavlink_log_handler.cpp",
+          "line": 136,
+          "symbol": "MavlinkLogHandler::state_listing"
+        },
+        {
+          "source": "px4:src/modules/mavlink/mavlink_log_handler.cpp",
+          "line": 259,
+          "symbol": "MavlinkLogHandler::handle_log_request_list"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-services.test.ts",
+          "testName": "an empty, changing or impossible list never becomes a partial one",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "MAVLink FTP log access and LOG_ERASE are unsupported.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     }
