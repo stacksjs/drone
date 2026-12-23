@@ -1267,6 +1267,14 @@ Save the returned `manifestSha256` as `MAP_SHA256` before replay.
 ./buddy mapping:trace survey/maps "$MAP_SHA256" field 0 0 survey/trace
 ```
 
+Registration checks free space before it creates the output folder and
+stops with a clear message if the finished map would not fit. It keeps no
+reserve, and free space can change after the check. If registration is
+interrupted, the folder has no `manifest.json` and cannot be verified or
+reused. Register again into a new folder. The same inputs give the same
+digest. Tests stop the real command with SIGKILL at three points of the
+write. They do not cover power loss.
+
 The `plane-archive-v1` map keeps the route, worksheet and original field
 tables, plus the map outputs and per-frame acquisition evidence. It uses
 the same 16-bit source indices as version 2. The receipt lists archive
@@ -1614,8 +1622,22 @@ When the original cover drop reaches the route's absolute loss threshold,
 compare the cell means of `2G - R - B` at those extra points against
 the baseline. Each 8-bit channel rounded to the nearest integer can
 contribute up to half a unit of rounding error. With weights 2, −1 and −1
-that allows two units per visit. Require a drop **greater than four**
-between visits in all four measurements.
+that allows two units per visit, so subtract four from every drop.
+
+In all four measurements the remaining drop must then reach both:
+
+- the route's loss share of the baseline colour. With `minLossBp: 4000` that is 40%.
+- the colour of the smallest reportable loss, which is that share of `excessGreenDn`. With a
+  threshold of 35 that is 14 units.
+
+Removing 40% of a cell also removes that share of its colour. A smaller drop means the centres
+moved across the rows, so the cell stays unknown.
+
+The same test works the other way. If the centres report no loss while all four measurements
+dropped this far, the rows may have fallen between the centres. The cell is then unknown and
+not clear, and its trace says **Loss may be hidden** with `lossMayBeHidden: true`. Brightness
+can still explain the drop, but only if the darkest factor at a centre also accounts for the
+missing colour. Centres on bare soil do not change, so they explain nothing.
 
 1. Read the pixel containing each of the four quarter-pitch points.
 2. At the same location, interpolate excess green between the adjacent
@@ -1645,7 +1667,7 @@ This margin covers the rounding model only. It cannot
 correct illumination, sensor noise, registration or differences in scale.
 
 A missing, transparent or clipped extra point on either visit also
-withholds the candidate. The history marks every centre in that cell
+withholds a candidate loss. The history marks every centre in that cell
 invalid for that follow-up. Other cells still need enough comparable
 coverage and contrast. Registration preserves the original photos,
 preview and trace. `unsupportedLossCells` counts withheld cell visits.
@@ -1819,6 +1841,32 @@ features or repeat a different row spacing. More sampling adds work
 at each winning projection. A previously accepted loss may now be
 withheld on replay. Keep the originals and regenerate the map and
 scouting report in new directories if verification differs.
+
+#### Lose part of a striped crop
+
+Run `./buddy test tests/unit/mapping-striped-loss.test.ts`. Rows 50 mm apart, with plants 15 or
+30 mm wide, are photographed at 25 mm per pixel. The sweep uses four row positions, three camera
+shifts and both grids. Six cells lose plants and six matching cells never change. The table
+counts the 288 changed cells of each case, before and after the rule above.
+
+| Loss | Flagged | Unknown | Wrongly clear |
+| --- | ---: | ---: | ---: |
+| Every row removed | 270 → 270 | 6 → 18 | 12 → 0 |
+| Two of three rows removed | 194 → 194 | 6 → 94 | 88 → 0 |
+| Every plant thinned by 75% | 237 → 237 | 30 → 51 | 21 → 0 |
+| Every plant thinned by 50% | 98 → 94 | 150 → 192 | 40 → 2 |
+
+Two unchanged cells were flagged in each case before. None is now. Losing one row in three stays
+clear, because it is below the 40% limit. The two cells still wrongly clear lost 50% and fell
+inside the four-unit rounding allowance. An unknown cell needs a ground check and never counts
+as a correct result.
+
+#### Published imagery, measured with the earlier rule
+
+The tables from here to the landmark section, and the maize table above, predate the rule that
+the colour drop must match the loss. That rule can only turn a flagged or clear cell into an
+unknown one, so unknown counts can rise and flags can fall. They have not been rerun, because the
+dataset is not kept in this repository.
 
 #### Interpolation check across all three splits
 
@@ -2220,7 +2268,7 @@ interpolation. **Fine grid excess green** uses the sixteen smaller squares
 around each center. **Staggered excess green** moves the sampling points
 with the row and column to check for repeating patterns.
 A measurement is unavailable when its readings or the
-centers lack usable support. A decline of at most four units in any
+centers lack usable support. A [decline that is too small](#check-the-colour-behind-an-apparent-loss) in any
 measurement cannot corroborate an apparent
 loss. A withheld visit has a null green count. These are sample checks
 only. They do not establish a pest, a cause of change or a treatment.

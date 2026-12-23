@@ -93,7 +93,7 @@ export function weightedGreen(data: Uint8Array, width: number, channels: number,
 // Intersect possible latest / baseline ratios with half a digital unit
 // of rounding uncertainty at BOTH endpoints. A shared factor is ambiguous.
 function brightnessFit(before: Buffer, after: Buffer, start: number, width: number, side: number, threshold: number) {
-  let low = 0, high = Infinity
+  let low = 0, high = Infinity, darkest = Infinity
   let allFit = true, ambiguousLosses = 0
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const offset = 4 * (start + y * width + x)
@@ -113,8 +113,9 @@ function brightnessFit(before: Buffer, after: Buffer, start: number, width: numb
     // Keep checking every centre before accepting either explanation.
     low = Math.max(low, localLow)
     high = Math.min(high, localHigh)
+    darkest = Math.min(darkest, localLow)
   }
-  return { fit: !allFit ? null : low <= high ? 'uniform' as const : 'varying' as const, ambiguousLosses }
+  return { fit: !allFit ? null : low <= high ? 'uniform' as const : 'varying' as const, ambiguousLosses, darkest }
 }
 
 // Midpoints of a second, finer grid. A row pattern can alias with the
@@ -142,6 +143,12 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
   const withheld: number[] = []
   const gainAmbiguous = new Map<number, 'uniform' | 'varying'>()
   const partialGain = new Map<number, { ambiguousLosses: number, remainingNetLoss: number, requiredLoss: number }>()
+  const concealed: number[] = []
+  function withhold(cell: number, start: number) {
+    withheld.push(cell)
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
+      pixels[4 * (start + y * width + x) + 3] = 0
+  }
   for (let cell = 0; cell < cover.length; cell++) {
     const start = Math.floor(cell / plan.width) * n * width + cell % plan.width * n
     let votes = 0, sum = 0, weightedSum = 0
@@ -158,28 +165,40 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
     cover[cell] = votes
     colour[cell] = sum
     weighted[cell] = weightedSum
-    if (!baseline || votes < 0 || baseline.cover[cell]! < 0
-      || (baseline.cover[cell]! - votes) * 10000 < plan.minLossBp * n * n) continue
+    if (!baseline || votes < 0 || baseline.cover[cell]! < 0) continue
     // Nearest-integer channel rounding alone can change 2G-R-B by up to
     // two units per visit. Missing, clipped or inconclusive samples fail closed.
     // Round the two fractional totals against claiming a decline.
     const margin = 4 * (4 * n * n)
-    const { fit, ambiguousLosses } = brightnessFit(baseline.pixels, pixels, start, width, n, plan.excessGreenDn)
+    // Rows can fall on the centres of one visit and between those of the next. The centres
+    // then invent a loss or hide one. A loss that covers this share of a cell also takes this
+    // share of its colour, so all four totals must agree before a cell is flagged or cleared.
+    const least = plan.excessGreenDn * 4 * n * n
+    const fell = (before: number, after: number, scale: number) => {
+      const loss = (before - after - scale * margin) * 10000
+      return loss >= plan.minLossBp * scale * least && loss >= plan.minLossBp * before
+    }
+    const colourFell = fell(baseline.colour[cell]!, sum, 1) && fell(baseline.staggered[cell]!, staggered[cell]!, 1)
+      && fell(baseline.dense[cell]!, dense[cell]!, 4) && fell(Math.floor(baseline.weighted[cell]!), Math.ceil(weightedSum), 1)
+    const { fit, ambiguousLosses, darkest } = brightnessFit(baseline.pixels, pixels, start, width, n, plan.excessGreenDn)
+    if ((baseline.cover[cell]! - votes) * 10000 < plan.minLossBp * n * n) {
+      // Centres on bare soil fit an unchanged factor. That cannot explain colour lost
+      // between them, so the darkest factor at any centre must also reach the total.
+      if (!colourFell || (fit && dense[cell]! + 4 * margin >= darkest * baseline.dense[cell]!)) continue
+      concealed.push(cell)
+      withhold(cell, start)
+      continue
+    }
     // Remove only losses that local light could explain. Keep all gains
     // and the original denominator, even when a single pixel changes hue.
     const remainingNetLoss = baseline.cover[cell]! - votes - ambiguousLosses
     const requiredLoss = Math.ceil(plan.minLossBp * n * n / 10000)
     if (fit) gainAmbiguous.set(cell, fit)
     else if (remainingNetLoss < requiredLoss) partialGain.set(cell, { ambiguousLosses, remainingNetLoss, requiredLoss })
-    else if (baseline.colour[cell]! - sum > margin
-      && baseline.staggered[cell]! - staggered[cell]! > margin
-      && baseline.dense[cell]! - dense[cell]! > 4 * margin
-      && Math.floor(baseline.weighted[cell]!) - Math.ceil(weightedSum) > margin) continue
-    withheld.push(cell)
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
-      pixels[4 * (start + y * width + x) + 3] = 0
+    else if (colourFell) continue
+    withhold(cell, start)
   }
-  return { pixels, cover, colour, weighted, dense, staggered, withheld, gainAmbiguous, partialGain }
+  return { pixels, cover, colour, weighted, dense, staggered, withheld, gainAmbiguous, partialGain, concealed }
 }
 
 // Collect after winner selection and repeated-pixel checks, before the
@@ -436,7 +455,7 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const staggered = support.staggered[cell]!
       const staggeredMeanDn = votes < 0 || !Number.isFinite(staggered) ? null : staggered / (4 * plan.samplesPerSide ** 2)
       const partialGain = support.partialGain.get(cell)
-      inspections.push({ ...inspect, withheld, ...(partialGain && { partialGain }), commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
+      inspections.push({ ...inspect, withheld, ...(partialGain && { partialGain }), ...(support.concealed.includes(cell) && { lossMayBeHidden: true as const }), commonGainPossible: support.gainAmbiguous.get(cell) === 'uniform',
         varyingGainOnly: support.gainAmbiguous.get(cell) === 'varying', surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, green: withheld || votes < 0 ? null : votes })
     }
     baseline ??= support

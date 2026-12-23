@@ -142,7 +142,7 @@ test('four units of colour difference stay uncertain and clipped quadrant data c
     const campaign = JSON.parse(readFileSync(path, 'utf8'))
     for (const visit of campaign.visits) {
       const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
-      const green = [118, 116, 115][visit.sequence]!
+      const green = [118, 116, 108][visit.sequence]!
       for (let i = 0; i < 3600; i++) image.data.set([100, green, 100, 255], i * 4)
       // The first centre maps to (6, 6) on a follow-up. Its NW quarter
       // lands at (5, 6), which is never used as a centre.
@@ -168,9 +168,9 @@ test('one gain must explain all three channels with rounding uncertainty on both
     await samplingInputs(root, 3, 'dimming')
     const path = join(root, 'campaign.json')
     const campaign = JSON.parse(readFileSync(path, 'utf8'))
-    // 101 and 130 can both round from values scaled by 0.502 to 50 and 66.
-    // Dropping only blue to 49 rules out the common factor.
-    const colours = [[101, 130, 101, 255], [50, 66, 50, 255], [50, 66, 49, 255]]
+    // 101 and 130 can both round from values scaled by 0.468 to 47 and 61.
+    // Dropping only blue to 46 rules out the common factor.
+    const colours = [[101, 130, 101, 255], [47, 61, 47, 255], [47, 61, 46, 255]]
     for (const visit of campaign.visits) {
       const image = createImageData(60, 60, { hasAlpha: true, bitDepth: 8 })
       for (let i = 0; i < 3600; i++) image.data.set(colours[visit.sequence]!, i * 4)

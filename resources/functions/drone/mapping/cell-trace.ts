@@ -13,7 +13,7 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
   const frames = []
   const visits = []
   for (const [index, visit] of inspections.entries()) {
-    const { visitId, green, withheld, partialGain, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, points } = visit
+    const { visitId, green, withheld, partialGain, lossMayBeHidden, commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, points } = visit
     const role = index === 0 ? 'Baseline' : 'Latest'
     const tiles = []
     const linked = new Set<string>()
@@ -36,8 +36,8 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       else tiles.push(tile)
     }
     frames.push(...visit.frames)
-    visits.push({ visitId, green, withheld, ...(partialGain && { partialGain }), commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, missing, repeated, clipped, photos: linked.size })
-    const label = commonGainPossible ? 'Brightness change fits' : varyingGainOnly ? 'Uneven light fits' : partialGain ? 'Light may explain loss' : withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
+    visits.push({ visitId, green, withheld, ...(partialGain && { partialGain }), ...(lossMayBeHidden && { lossMayBeHidden }), commonGainPossible, varyingGainOnly, surroundingMeanDn, weightedMeanDn, fineMeanDn, staggeredMeanDn, missing, repeated, clipped, photos: linked.size })
+    const label = commonGainPossible ? 'Brightness change fits' : varyingGainOnly ? 'Uneven light fits' : partialGain ? 'Light may explain loss' : lossMayBeHidden ? 'Loss may be hidden' : withheld ? 'Loss lacks color support' : green === null ? 'Unknown cover' : green + ' of ' + side ** 2 + ' green'
     const mean = surroundingMeanDn === null ? 'unavailable' : surroundingMeanDn.toFixed(2)
     const staggered = staggeredMeanDn === null ? 'unavailable' : staggeredMeanDn.toFixed(2)
     const fine = fineMeanDn === null ? 'unavailable' : fineMeanDn.toFixed(2)

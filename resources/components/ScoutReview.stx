@@ -202,7 +202,7 @@ async function openFiles(event: Event) {
         <div data-scout-detail aria-live="polite" class="min-w-0 text-sm">
           <h3 class="font-semibold text-xl">{{ focus()?.sample }} · {{ focus()?.status }}</h3>
           <p class="mt-3">Survey {{ focus()?.prediction }} · Ground {{ focus()?.finding }}</p>
-          <p :if="focus()?.unsupportedLoss" data-scout-loss class="mt-2 text-amber-200">The apparent loss lacks supporting colour measurements. This cell stays unknown.</p>
+          <p :if="focus()?.unsupportedLoss" data-scout-loss class="mt-2 text-amber-200">The sampling points and the wider colour measurements disagree about a loss. This cell stays unknown.</p>
           <p :if="focus()?.pixelReuse" data-scout-pixel class="mt-2 text-amber-200">Multiple points sampled the same photo pixel ({{ focus()?.pixelReuse }}). Check image resolution before comparing visits.</p>
           <p :if="result()?.crop" class="mt-2">Weeds {{ focus()?.weeds }} · Crop damage {{ focus()?.damage }}</p>
           <p :if="result()?.crop" class="mt-2">{{ focus()?.count ? focus()?.count?.pests + ' pests on ' + focus()?.count?.checked + ' ' + focus()?.count?.unit : 'No count recorded' }}</p>
