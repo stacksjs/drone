@@ -153,5 +153,8 @@ test('system memory observations keep the first minimum and separate CMA and swa
 })
 
 test.skipIf(process.platform !== 'linux')('read the running Linux kernel memory counters', () => {
-  expect(piMemory(readFileSync('/proc/meminfo', 'utf8')).totalKiB).toBeGreaterThan(0)
+  const source = readFileSync('/proc/meminfo', 'utf8')
+  const counters = source.split('\n').filter(line => /^(Mem|Swap|Cma)/.test(line)).join('\n')
+  try { expect(piMemory(source).totalKiB).toBeGreaterThan(0) }
+  catch (cause) { throw new Error('Kernel counters rejected\n' + counters, { cause }) }
 })
