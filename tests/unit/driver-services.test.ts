@@ -76,6 +76,16 @@ test('a log read fills gaps after each window and returns exact bytes', async ()
   expect(s.requests()).toEqual([[0, 23040], [180, 180], [22950, 4067]])
 })
 
+test('a full packet past the requested range keeps only the bytes that were asked for', async () => {
+  // PX4 always fills a packet up to the end of the log. ArduPilot stops at the requested range.
+  const s = await session('px4'), id = await s.listed(1000), read = settle(s.protocol.readLog(id, 0, 100))
+  s.data(id, 0, 90); s.data(id, 90, 90)
+  expect(await read).toEqual({ value: Uint8Array.from({ length: 100 }, (_, at) => content(at)) })
+  // The range after it starts where the first one stopped, not where the packet stopped.
+  const next = settle(s.protocol.readLog(id, 100, 50)); s.data(id, 100, 90)
+  expect(await next).toEqual({ value: Uint8Array.from({ length: 50 }, (_, at) => content(100 + at)) })
+})
+
 test('packets for another log, range or alignment are ignored and a short log is refused', async () => {
   const s = await session(), id = await s.listed(1000), read = settle(s.protocol.readLog(id, 90, 180))
   s.data(id + 1, 90, 90); s.data(id, 0, 90); s.data(id, 270, 90); s.data(id, 100, 90)

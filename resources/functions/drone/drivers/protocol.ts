@@ -457,8 +457,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           const packet = parseLogData(frame), at = packet.offset - offset
           if (packet.id !== id || at < 0 || at >= length || at % size !== 0) return
           const index = at / size
-          if (packet.data.length !== Math.min(size, length - at)) return o.fail('invalid-response', 'Log ended before its listed size')
-          if (!have[index]) { have[index] = 1; received++; bytes.set(packet.data, at); o.alive() }
+          // PX4 fills the last packet past the requested range, so a longer one is normal and a shorter one is not.
+          const needed = Math.min(size, length - at)
+          if (packet.data.length < needed) return o.fail('invalid-response', 'Log ended before its listed size')
+          if (!have[index]) { have[index] = 1; received++; bytes.set(packet.data.subarray(0, needed), at); o.alive() }
           if (received === packets) o.success(bytes)
           else if (index === windowEnd - 1) o.phase(request)
         })

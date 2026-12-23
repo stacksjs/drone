@@ -56,8 +56,8 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     }
     return item
   }
-  // Two logs. The larger one needs several windows, and three of its packets are lost once.
-  const logBytes = Uint8Array.from({ length: 60_000 }, (_, i) => i * 31 + (i >> 8)), logSizes = [90, logBytes.length], lostOffsets = new Set([270, 255 * 90, 59_940])
+  // Two logs. The larger one needs two reads, and three of its packets are lost once.
+  const logBytes = Uint8Array.from({ length: 270_000 }, (_, i) => i * 31 + (i >> 8)), logSizes = [90, logBytes.length], lostOffsets = new Set([270, 255 * 90, 59_940])
   let listed = false, streaming = false
   const listLogs = () => {
     listed = true
@@ -71,7 +71,8 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     for (let at = from, sent = 0; at < Math.min(from + count, size) && streaming; at += 90, sent++) {
       if (sent % 40 === 39) await Bun.sleep(1)
       if (size > 90 && lostOffsets.delete(at)) continue
-      const data = logBytes.subarray(at, Math.min(at + 90, from + count, size)), d = new Uint8Array(97), dv = new DataView(d.buffer)
+      // PX4 fills every packet up to the end of the log, even past the requested range.
+      const data = logBytes.subarray(at, Math.min(at + 90, size, driver === 'px4' ? size : from + count)), d = new Uint8Array(97), dv = new DataView(d.buffer)
       dv.setUint32(0, at, true); dv.setUint16(4, id, true); d[6] = data.length; d.set(data, 7); send(120, d)
     }
     streaming = false

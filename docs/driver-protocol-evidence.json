@@ -135,15 +135,15 @@
         },
         {
           "id": 2,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 2,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -358,15 +358,15 @@
         },
         {
           "id": 2,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 2,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -581,15 +581,15 @@
         },
         {
           "id": 2,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 2,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -804,15 +804,15 @@
         },
         {
           "id": 2,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 2,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -1027,15 +1027,15 @@
         },
         {
           "id": 1,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 1,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -1250,15 +1250,15 @@
         },
         {
           "id": 1,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 1,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -1473,15 +1473,15 @@
         },
         {
           "id": 1,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 1,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
@@ -1696,15 +1696,15 @@
         },
         {
           "id": 1,
-          "sizeBytes": 60000,
+          "sizeBytes": 270000,
           "modifiedAtS": 1700000001
         }
       ],
       "logCopy": {
         "id": 1,
         "fromByte": 0,
-        "sizeBytes": 60000,
-        "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+        "sizeBytes": 270000,
+        "receivedSha256": "811c492733ace0c661ea7c0888e55316941777816c327403753fc52b2aef695d"
       },
       "files": [
         {
