@@ -8,6 +8,7 @@ const boardOrigin = 1000000n
  * Declared synthetic sensor errors. Biases are constant and noise is white Gaussian per sample, both in
  * SI units before quantization. Jitter adds a uniform 0..jitterMs to each packet's delivery, never
  * reordering it before an earlier packet. One seed fixes every draw, so a run is repeatable.
+ * `startsAtMs` keeps captures before it clean, to model navigation that degrades during a flight.
  */
 export interface PhysicsSensorErrors {
   seed: number
@@ -18,9 +19,10 @@ export interface PhysicsSensorErrors {
   gnssPositionNoiseM?: number
   gnssVelocityNoiseMps?: number
   jitterMs?: number
+  startsAtMs?: number
 }
 
-const errorLimits = { gyroBiasRadS: 0.2, accelBiasMps2: 2, gyroNoiseRadS: 0.2, accelNoiseMps2: 2, gnssPositionNoiseM: 10, gnssVelocityNoiseMps: 2, jitterMs: 100 } as const
+const errorLimits = { gyroBiasRadS: 0.2, accelBiasMps2: 2, gyroNoiseRadS: 0.2, accelNoiseMps2: 2, gnssPositionNoiseM: 10, gnssVelocityNoiseMps: 2, jitterMs: 100, startsAtMs: 180000 } as const
 
 /** Mulberry32 uniform draws and Box-Muller normals: small, seeded and platform independent. */
 function seededNormal(seed: number) {
@@ -43,7 +45,7 @@ export function capturePhysicsSensorErrors(input: PhysicsSensorErrors | undefine
     || !vector(input.gyroBiasRadS, errorLimits.gyroBiasRadS) || !vector(input.accelBiasMps2, errorLimits.accelBiasMps2)
     || !scalar(input.gyroNoiseRadS, errorLimits.gyroNoiseRadS) || !scalar(input.accelNoiseMps2, errorLimits.accelNoiseMps2)
     || !scalar(input.gnssPositionNoiseM, errorLimits.gnssPositionNoiseM) || !scalar(input.gnssVelocityNoiseMps, errorLimits.gnssVelocityNoiseMps)
-    || !scalar(input.jitterMs, errorLimits.jitterMs) || Object.keys(input).some(key => key !== 'seed' && !(key in errorLimits))) throw new RangeError('Invalid declared sensor errors')
+    || !scalar(input.jitterMs, errorLimits.jitterMs) || !scalar(input.startsAtMs, errorLimits.startsAtMs) || Object.keys(input).some(key => key !== 'seed' && !(key in errorLimits))) throw new RangeError('Invalid declared sensor errors')
   return structuredClone(input)
 }
 
@@ -54,7 +56,8 @@ const declaredNoise = (floor: number, injected: number | undefined): [number, nu
 export function createPhysicsSensorFeed(additionalDelayMs: number, bootId = 55n, errorsInput?: PhysicsSensorErrors) {
   if (typeof bootId !== 'bigint' || bootId < 1n || bootId > 0xffffffffffffffffn) throw new TypeError('Invalid synthetic sensor boot scope')
   if (!Number.isFinite(additionalDelayMs) || additionalDelayMs < 0 || additionalDelayMs > 200) throw new RangeError('Sensor delay must be 0..200 ms')
-  const errors = capturePhysicsSensorErrors(errorsInput), draw = errors ? seededNormal(errors.seed) : null
+  const declared = capturePhysicsSensorErrors(errorsInput), draw = declared ? seededNormal(declared.seed) : null
+  const errorsAt = (atMs: number) => declared && atMs >= (declared.startsAtMs ?? 0) ? declared : null
   const noisy = (n: number, bias: number | undefined, sigma: number | undefined) => n + (bias ?? 0) + (sigma ? sigma * draw!.normal() : 0)
   let lastDeliveryMs = -Infinity
   const pipeline = createSensorPipeline({ anchor: { bootId, boardUs: boardOrigin, localMs: 0, uncertaintyUs: 0, driftPpm: 0, source: 'fixture' }, calibrations: { imu: {
@@ -71,12 +74,14 @@ export function createPhysicsSensorFeed(additionalDelayMs: number, bootId = 55n,
     v.setUint32(32, valid ? 9 : 10, true); v.setUint16(36, kind, true); v.setUint16(38, payload.length, true); v.setUint32(40, 1000, true)
     bytes.set(payload, 44); v.setUint32(124, runtimeCrc32(bytes.subarray(0, 124)), true)
     const nominal = atMs + 4 + additionalDelayMs
+    const errors = errorsAt(atMs)
     const deliveryMs = errors?.jitterMs ? Math.max(lastDeliveryMs, nominal + Math.floor(draw!.uniform() * (errors.jitterMs + 1))) : nominal
     lastDeliveryMs = deliveryMs
     queue.push({ atMs: deliveryMs, bytes })
   }
   return {
     capture(state: Pick<RigidBodyState, 'positionM' | 'velocityMps' | 'accelerationMps2' | 'quaternionWxyz' | 'angularRateRadS'>, atMs: number, dropImu = false, dropPosition = false) {
+      const errors = errorsAt(atMs)
       if (atMs % 20 === 0 && !dropImu) {
         const p = new Uint8Array(16), v = new DataView(p.buffer)
         let specific = rotateNedToBody(state.quaternionWxyz, [state.accelerationMps2[0], state.accelerationMps2[1], state.accelerationMps2[2] - multirotorModel.gravityMps2])

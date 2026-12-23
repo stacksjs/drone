@@ -143,11 +143,38 @@ The coordinator implements the existing `VehiclePayloadPort` over an explicitly 
 synchronous mechanism adapter and returns detached custody/readiness snapshots.
 Full simulation results retain the complete runtime path and replayable mission trace.
 
-Energy is the existing declared maximum-power budget, including the worst normal or
-alternate graph and reserve. It is not a motor/battery electrical model, measured Wh,
-temperature limit, voltage-sag prediction or Pi performance result. Changing mass changes
-the actual modeled dynamics; it does not identify an electrical load law. A successful
-budget is conditional on that ceiling and is not measured endurance qualification.
+Admission still uses the declared maximum-power budget: the worst normal or
+alternate graph plus the reserve must fit `availableWh`. In flight, a fictional
+electrical model then charges the pack from the motors' actual thrust, so a
+heavier parcel costs more until it is released. The mission reserve and authority
+checks use that observed charge, with its age counted against it.
+
+| Example route | Mean power with parcel | After release |
+| --- | ---: | ---: |
+| 50 g | 133.9 W | 126.1 W |
+| 150 g | 145.1 W | 126.1 W |
+| 250 g | 157.3 W | 126.2 W |
+
+`energy.modeled` reports the energy used and both means. `energy.worstCaseRequiredWh`
+remains the admission budget. The law is 12 W plus 4 W per motor for each newton of
+thrust to the power 1.5, with a 20 to 24 V pack and 0.04 ohm. It is not an identified
+motor, propeller or cell, and it predicts no temperature or endurance. Because
+consumption cannot exceed the admitted ceiling, an admitted route cannot run into its
+reserve in this model. Failures that exceed the ceiling stop the run instead.
+
+## Degraded navigation
+
+| Scenario | Declared sensor errors | Result |
+| --- | --- | --- |
+| `navigation-degraded` | From the start: GNSS noise 0.05 m and 0.02 m/s, gyro bias up to 0.01 rad/s, accelerometer bias up to 0.1 m/s², noise on both, 10 ms jitter | Delivered and received |
+| `navigation-unusable` | From 10 s: GNSS noise 1 m and 0.3 m/s | No release is requested. The carrier stops at the site task's time limit |
+
+The estimator receives these errors and is told their GNSS accuracy. The carrier learns
+tilt and gyro bias in flight from [GNSS acceleration](estimation.md). Alignment at
+standstill cannot learn a bias smaller than its own noise. That left a steady 0.2 m
+offset, and most of eight seeded runs never settled. With in-flight learning all eight
+completed. After an unusable-navigation stop the outputs go neutral, which is not a
+controlled landing.
 
 ## Point-load intake prerequisite
 

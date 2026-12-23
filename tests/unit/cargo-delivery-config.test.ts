@@ -33,7 +33,7 @@ test('an explicit cargo configuration drives its own load, destination, release 
   expect(run.runtime.board.actuators).toEqual([0, 0, 0, 0])
   const summary = cargoDeliverySummary(run)
   expect(summary.model).toMatchObject({ loadMassKg: .15, loadForwardM: -.04 })
-  expect(summary.energy).toMatchObject({ capacityWh: 50, maximumDeclaredW: 700, reservePercent: 35, measured: false, electricalModel: false })
+  expect(summary.energy).toMatchObject({ capacityWh: 50, maximumDeclaredW: 700, reservePercent: 35, measured: false, electricalModel: true })
   expect(summary.demonstrationMatched).toBe(true)
   expect(run.physicalFlightEnabled).toBe(false)
   expect(run.identityAuthenticated).toBe(false)

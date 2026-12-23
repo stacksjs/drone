@@ -1,9 +1,12 @@
 import type { SensorVector } from '../sensors/types'
 import type { CargoBodySeparation, CargoLoadSnapshot } from './types'
-import type { VehicleControllerContext, VehiclePayloadCommand, VehiclePlant, VehicleSession } from '../vehicles/types'
+import type { VehicleControllerContext, VehicleMeasurement, VehiclePayloadCommand, VehiclePlant, VehicleSession } from '../vehicles/types'
+import type { PhysicsSensorErrors } from '../controls/sensors'
 import { createRigidBody } from '../controls/physics'
 import { multirotorModel } from '../controls/model'
 import { createMultirotorPlant, createMultirotorProfile } from '../vehicles/multirotor/profile'
+import { createElectricalMultirotorPlant, multirotorBatteryModel } from '../vehicles/multirotor/power'
+import { renderElectricalMeasurement } from '../vehicles/electrical'
 import { runVehicleSimulation } from '../vehicles/runtime'
 import { createRedundantVehicleLinks } from '../vehicles/links'
 import type { CargoDeliveryConfiguration } from './plan'
@@ -25,8 +28,13 @@ const phaseFaultDefinitions = {
   'after-receipt-position-loss': { phase: 'after-receipt', fault: 'dropPosition' },
 } as const
 const phaseFaults = Object.keys(phaseFaultDefinitions) as (keyof typeof phaseFaultDefinitions)[]
+/** Usable errors still allow a delivery. Unusable ones must stop the release, never move it. */
+const navigationErrors = {
+  'navigation-degraded': { seed: 1, gnssPositionNoiseM: .05, gnssVelocityNoiseMps: .02, gyroBiasRadS: [.01, -.01, .005], accelBiasMps2: [.1, -.1, .05], gyroNoiseRadS: .01, accelNoiseMps2: .1, jitterMs: 10 },
+  'navigation-unusable': { seed: 1, gnssPositionNoiseM: 1, gnssVelocityNoiseMps: .3, startsAtMs: 10000 },
+} satisfies Record<string, PhysicsSensorErrors>
 function phaseFault(scenario: string) { return Object.hasOwn(phaseFaultDefinitions, scenario) ? phaseFaultDefinitions[scenario as keyof typeof phaseFaultDefinitions] : null }
-export const cargoDeliveryScenarios = ['nominal', 'recipient-absent', 'site-blocked', 'mechanism-jam', 'receipt-loss', 'foreign-receipt', 'primary-link-loss', 'both-links-loss', 'authority-containment', 'diversion-position-loss', 'diversion-kill', ...flightFaults, ...phaseFaults] as const
+export const cargoDeliveryScenarios = ['nominal', 'recipient-absent', 'site-blocked', 'mechanism-jam', 'receipt-loss', 'foreign-receipt', 'primary-link-loss', 'both-links-loss', 'authority-containment', 'navigation-degraded', 'navigation-unusable', 'diversion-position-loss', 'diversion-kill', ...flightFaults, ...phaseFaults] as const
 type CargoDeliveryScenario = typeof cargoDeliveryScenarios[number]
 interface Parcel { massKg: number, positionM: SensorVector, velocityMps: SensorVector, onSurface: boolean, capturedAtMs: number }
 type DeliveryRelease = CargoBodySeparation & { atMs: number, eventId: string }
@@ -72,6 +80,10 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
   profile.scenario = scenario
   profile.scenarios = [...cargoDeliveryScenarios]
   profile.name = 'Owned modeled cargo delivery'
+  profile.batteryModel = multirotorBatteryModel(configuration.power.availableWh)
+  // Standstill alignment cannot learn a gyro bias smaller than its noise, which leaves a steady hover offset.
+  profile.gravityCorrection = 'gnss-acceleration'
+  profile.sensorErrors = scenario === 'navigation-degraded' || scenario === 'navigation-unusable' ? navigationErrors[scenario] : undefined
   if (scenario === 'authority-containment') profile.authorityFence = { ...profile.authorityFence, radiusM: 2 }
   profile.faults = (selected, atMs, phase) => {
     if (selected !== scenario) throw new TypeError('cargo-delivery-scenario-changed')
@@ -84,7 +96,7 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
       hostLost: base.hostLost || fault === 'hostLost', dropImu: base.dropImu || fault === 'dropImu', dropVehicleSensor: base.dropVehicleSensor || fault === 'dropVehicleSensor', rcOverride: base.rcOverride || fault === 'rcOverride' }
   }
   const body = createRigidBody({ positionM: [0, 0, -.1], groundDownM: -.1, carriedPointLoad: { id: site.containerId, ...configuration.load } })
-  const initialLoad = body.loadSnapshot(), adapted = createMultirotorPlant(body)
+  const initialLoad = body.loadSnapshot(), adapted = createElectricalMultirotorPlant(createMultirotorPlant(body), configuration.power.availableWh)
   let physicalAtMs = 600, parcel: Parcel | null = null, release: DeliveryRelease | null = null
   let armed: VehiclePayloadCommand | null = null, observed: VehicleControllerContext | null = null
   let receiptAtMs: number | null = null
@@ -156,7 +168,7 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
       renderMeasurement(state, atMs, reference) {
         const m = base.renderMeasurement(state, atMs, reference)
         const receiptCaptured = receiptAtMs !== null && atMs >= receiptAtMs + 100
-        return { ...m, values: { ...m.values, loadAttached: state.details.loadAttached === true, loadMassKg: Number(state.details.loadMassKg), siteId: site.id, recipientId: receiptCaptured && scenario === 'foreign-receipt' ? 'fixture-other-recipient' : site.recipientId,
+        return { ...m, values: { ...m.values, ...renderElectricalMeasurement(state), loadAttached: state.details.loadAttached === true, loadMassKg: Number(state.details.loadMassKg), siteId: site.id, recipientId: receiptCaptured && scenario === 'foreign-receipt' ? 'fixture-other-recipient' : site.recipientId,
           siteClear: scenario !== 'site-blocked', recipientPresent: scenario !== 'recipient-absent' && !scenario.startsWith('diversion-'), mechanismOpen: release?.outcome === 'separated', mechanismJammed: mechanismAttempt?.jammed ?? false, mechanismEventId: mechanismAttempt?.eventId ?? '',
           receiptEventId: receiptCaptured && scenario !== 'receipt-loss' ? release?.eventId ?? '' : '', receiptContainerId: site.containerId } }
       },
@@ -180,6 +192,16 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
     ...(captured.explicit ? { configuration } : {}), ...(faultInjection ? { faultInjection: { ...faultInjection, finalPhysicalAtMs: physicalAtMs } } : {}), delivery, initialLoad, finalLoad: body.loadSnapshot(), release, parcel, links, linkEvents, runtime })
 }
 
+/** What the fictional pack supplied, from qualified measurements. Null where the carrier never flew that way. */
+function modeledEnergy(measurements: readonly VehicleMeasurement[]) {
+  const last = measurements.at(-1), round = (n: number) => Math.round(n * 1000) / 1000
+  const mean = (attached: boolean) => {
+    const rows = measurements.filter(m => m.values.onSurface === false && m.values.loadAttached === attached)
+    return rows.length ? round(rows.reduce((sum, m) => sum + Number(m.values.batterySourcePowerW), 0) / rows.length) : null
+  }
+  return { evidence: 'modeled-vehicle-battery-v1', usedWh: last ? Number(last.values.batteryEnergyUsedWh) : null, meanLoadedW: mean(true), meanUnloadedW: mean(false) }
+}
+
 /** A bounded command projection. Matches describe these model cases, never physical delivery. */
 export function cargoDeliverySummary(run: CargoDeliveryResult) {
   const configuration = run.configuration ?? fixtureConfiguration, selectedSite = configuration.delivery.site
@@ -192,7 +214,7 @@ export function cargoDeliverySummary(run: CargoDeliveryResult) {
   const receiptEvent = run.release?.eventId
   const selectedFault = phaseFault(run.scenario)
   let worldMatched = false
-  if (run.scenario === 'nominal' || run.scenario === 'primary-link-loss') worldMatched = separationSeen && run.delivery.outcome === 'received' && run.status === 'completed'
+  if (run.scenario === 'nominal' || run.scenario === 'primary-link-loss' || run.scenario === 'navigation-degraded') worldMatched = separationSeen && run.delivery.outcome === 'received' && run.status === 'completed'
     && (run.scenario !== 'primary-link-loss' || run.linkEvents.some(event => event.selectedSource === 'backup') && run.links.selectedSource === 'backup' && !run.links.latchedLoss)
   else if (run.scenario === 'recipient-absent') worldMatched = run.release === null && measurements.some(m => m.values.recipientPresent === false) && run.delivery.outcome === 'not-released'
   else if (run.scenario === 'site-blocked') worldMatched = run.release === null && measurements.some(m => m.values.siteClear === false) && run.delivery.outcome === 'not-released'
@@ -201,6 +223,8 @@ export function cargoDeliverySummary(run: CargoDeliveryResult) {
     && measurements.every(m => m.values.receiptEventId === '') && run.delivery.outcome === 'uncertain'
   else if (run.scenario === 'foreign-receipt') worldMatched = separationSeen && measurements.some(m => m.values.recipientId === 'fixture-other-recipient' && m.values.receiptEventId === receiptEvent) && run.delivery.outcome === 'uncertain'
   else if (run.scenario === 'both-links-loss') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && run.links.latchedLoss && !run.links.authority.connected && rt.authority.events.some(event => event.reason === 'link-loss')
+  // The carrier never settles over the site, so it must run out of time there without ever requesting a release.
+  else if (run.scenario === 'navigation-unusable') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && run.delivery.requestedAtMs === null && rt.mission.taskId === 'site' && rt.mission.reason === 'task-timeout'
   else if (run.scenario === 'position-loss') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && rt.authority.events.some(event => ['estimator-loss', 'stale-estimator'].includes(event.reason))
   else if (run.scenario === 'imu-loss') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && rt.authority.events.some(event => event.reason === 'stale-interlocks') && rt.mission.reason === 'estimator-reference-changed'
   else if (run.scenario === 'vehicle-sensor-loss') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && rt.authority.events.some(event => event.reason === 'stale-interlocks')
@@ -218,14 +242,14 @@ export function cargoDeliverySummary(run: CargoDeliveryResult) {
   else if (run.scenario === 'authority-containment') worldMatched = run.release === null && run.delivery.outcome === 'not-released' && rt.authority.events.some(event => event.reason === 'invalid-target-or-lease') && rt.path.every(row => Math.hypot(row.truthPositionM[0], row.truthPositionM[1]) <= 2)
   else if (run.scenario.startsWith('diversion-')) worldMatched = run.release === null && run.delivery.outcome === 'not-released' && rt.mission.payloadFailure?.reason === 'rejected'
     && rt.authority.events.some(event => event.atMs !== null && event.atMs >= rt.mission.payloadFailure!.triggeredAtMs + 200 && (run.scenario === 'diversion-kill' ? event.to === 'killed' : ['estimator-loss', 'stale-estimator'].includes(event.reason)))
-  const expectedStatus = run.scenario === 'nominal' || run.scenario === 'primary-link-loss' ? 'completed' : run.scenario === 'host-loss' || selectedFault?.fault === 'hostLost' ? 'host-lost' : selectedFault || run.scenario === 'both-links-loss' || run.scenario === 'authority-containment' || run.scenario.startsWith('diversion-') || flightFaults.some(value => value === run.scenario) ? 'blocked' : 'diverted'
+  const expectedStatus = run.scenario === 'nominal' || run.scenario === 'primary-link-loss' || run.scenario === 'navigation-degraded' ? 'completed' : run.scenario === 'host-loss' || selectedFault?.fault === 'hostLost' ? 'host-lost' : selectedFault || run.scenario === 'both-links-loss' || run.scenario === 'navigation-unusable' || run.scenario === 'authority-containment' || run.scenario.startsWith('diversion-') || flightFaults.some(value => value === run.scenario) ? 'blocked' : 'diverted'
   const summary = structuredClone({ version: 1, evidence: run.evidence, scenario: run.scenario, status: run.status, demonstrationMatched: worldMatched && run.status === expectedStatus && (!['completed', 'diverted'].includes(expectedStatus) || landingContact) && neutral,
     physicalFlightEnabled: false, boardOutputsInhibited: true, identityAuthenticated: false, ...(run.configuration ? { configuration } : {}), ...(run.faultInjection ? { faultInjection: run.faultInjection } : {}), delivery: run.delivery, landingContact,
     load: { initial: run.initialLoad.properties, final: run.finalLoad.properties },
     release: run.release ? { atMs: run.release.atMs, eventId: run.release.eventId, outcome: run.release.outcome, reason: run.release.reason } : null,
     parcel: run.parcel, links: run.links, linkEvents: run.linkEvents,
     mission: { state: rt.mission.state, taskId: rt.mission.taskId, reason: rt.mission.reason, payloadFailure: rt.mission.payloadFailure ?? null, traceRows: rt.trace.rows.length },
-    energy: { evidence: 'declared-mission-power-budget', measured: false, electricalModel: false, capacityWh: power.availableWh, maximumDeclaredW: power.maxW, reservePercent: power.reservePercent,
+    energy: { evidence: 'declared-mission-power-budget', measured: false, electricalModel: true, modeled: modeledEnergy(measurements), capacityWh: power.availableWh, maximumDeclaredW: power.maxW, reservePercent: power.reservePercent,
       worstCaseMs: rt.budget.worstCaseMs, worstCaseRequiredWh: rt.budget.requiredWh, marginAboveReserveWh: power.availableWh * (1 - power.reservePercent / 100) - rt.budget.requiredWh },
     board: { actuators: [...rt.board.actuators], expiresAtMs: rt.board.expiresAtMs, fault: rt.board.fault, physicalActuationEnabled: rt.board.physicalActuationEnabled },
     authority: { hostAvailable: rt.status !== 'host-lost', state: rt.authority.state, reason: rt.authority.reason, lastCheckedAtMs: rt.authority.lastCheckedAtMs, leaseUntilMs: rt.authority.leaseUntilMs },

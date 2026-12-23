@@ -51,7 +51,8 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
   const runtimeFaults = profileInput.faults.bind(profileInput)
   const scenario = options.scenario ?? profileInput.scenario, seconds = options.seconds ?? 120
   const neutralTailMs = options.neutralTailMs ?? 0
-  const positionPrediction = profileInput.positionPrediction
+  const positionPrediction = profileInput.positionPrediction, gravityCorrection = profileInput.gravityCorrection ?? 'initialization-only'
+  if (gravityCorrection !== 'initialization-only' && gravityCorrection !== 'gnss-acceleration') throw new TypeError('Invalid vehicle gravity correction')
   if (positionPrediction !== undefined && positionPrediction !== 'fixture-imu') throw new TypeError('Invalid vehicle position prediction')
   let missionActionIndex = 0
   if (!Number.isSafeInteger(neutralTailMs) || neutralTailMs < 0 || neutralTailMs > 15000 || neutralTailMs % 4 !== 0) throw new RangeError('Invalid independent vehicle neutral tail')
@@ -73,7 +74,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
   const plantSnapshot = plant.snapshot.bind(plant), stepPlant = plant.step.bind(plant), stepController = controller.step.bind(controller)
   const supervisor = createVehicleAuthoritySupervisor({ ...scope, vehicle: vehicle, actuators, fence })
   const board = createVehicleOutputWatchdog({ ...scope, vehicle: vehicle, actuators })
-  const feed = createPhysicsSensorFeed(0, scope.bootId), estimator = createEstimator({ origin: plan.origin, gravityCorrection: 'initialization-only', positionPrediction })
+  const feed = createPhysicsSensorFeed(0, scope.bootId, profileInput.sensorErrors), estimator = createEstimator({ origin: plan.origin, gravityCorrection, positionPrediction })
   const qualifier = createVehicleMeasurementQualifier(vehicle, batteryModel ?? undefined)
   const observedSensors = { imu: 0, gnss: 0 }, sensorSequences = { imu: 0, gnss: 0 }
   let truth = structuredClone(plantSnapshot()), mission = engine.snapshot()

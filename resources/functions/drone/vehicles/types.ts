@@ -1,3 +1,4 @@
+import type { PhysicsSensorErrors } from '../controls/sensors'
 import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { GeodeticOrigin, Quaternion } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
@@ -199,6 +200,10 @@ export interface VehicleProfile {
   mission: VehicleMissionPlan
   /** Optional captured source envelope. Legacy profiles retain declared-ceiling energy accounting. */
   batteryModel?: VehicleBatteryModel
+  /** Declared synthetic IMU/GNSS errors. The estimator receives them and is told their accuracy. */
+  sensorErrors?: PhysicsSensorErrors
+  /** Learn tilt and gyro bias in flight from GNSS acceleration. Default: only at standstill before departure. */
+  gravityCorrection?: 'initialization-only' | 'gnss-acceleration'
   /** Explicit modeled-only IMU-aided prediction, with an assumed initial north heading. */
   positionPrediction?: 'fixture-imu'
   scenarios: readonly string[]
