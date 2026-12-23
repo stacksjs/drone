@@ -17,6 +17,8 @@ export interface AutopilotSessionOptions {
   now?: () => number
   /** Strict MAVLink 2 signing. Unsigned input is rejected when configured. Never log the key. */
   signing?: MavlinkSigningOptions
+  /** Transactions from an earlier session whose remote outcome is unknown. */
+  uncertain?: readonly string[]
 }
 export interface AutopilotAdapter extends FlightAdapter {
   readonly driver: AutopilotDriverId
@@ -40,7 +42,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   let sequence = 0, closed = false, transportError = false
   let heartbeatAt = -Infinity, positionAt = -Infinity, batteryAt = -Infinity, primeStarted = -Infinity, lastSetpointAt = -Infinity
   let telemetry: Telemetry = { position: zero(), velocity: zero(), batteryPercent: -1, positionHealthy: false, armed: false, mode: 'manual', receivedAtMs: -Infinity }
-  const protocol = createDriverProtocol({ driver, kind, systemId, componentId, now, transmit(id, payload) {
+  const protocol = createDriverProtocol({ driver, kind, systemId, componentId, now, uncertain: options.uncertain, transmit(id, payload) {
     if (closed || transportError || kind !== 'sitl' || !transport.available()) throw new Error('No writable simulator peer')
     transport.write(encodeFrameV2(id, payload, sequence++ % 256, 245, 191, signing))
   } })

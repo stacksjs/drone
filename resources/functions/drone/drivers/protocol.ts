@@ -30,12 +30,16 @@ interface Operation<T> {
 }
 
 /** Poll-driven microservices. One transaction, one pinned source, no physical output path. */
-export function createDriverProtocol(options: { driver: AutopilotDriverId, kind: 'sitl' | 'telemetry-only', systemId: number, componentId: number, now: () => number, transmit: (id: number, payload: Uint8Array) => void }) {
+export function createDriverProtocol(options: { driver: AutopilotDriverId, kind: 'sitl' | 'telemetry-only', systemId: number, componentId: number, now: () => number, transmit: (id: number, payload: Uint8Array) => void, uncertain?: readonly string[] }) {
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, knownMissionCount: number | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false
   const quarantine = new Set<string>()
+  // Unknown outcomes from earlier sessions. Only the caller can settle these.
+  const inherited = new Set(options.uncertain)
+  if (inherited.size > 64 || [...inherited].some(key => typeof key !== 'string' || !/^(?:command:\d{1,5}|parameter:[\x21-\x7E]{1,16}|mission)$/.test(key))) throw new TypeError('Invalid uncertain transaction keys')
+  const uncertainKey = (key: string) => quarantine.has(key) || inherited.has(key)
   let completedDownload: { untilMs: number, count: number, finalItem: string | null } | null = null
   function end(error: DriverProtocolError, uncertain = true) {
     const p = pending
@@ -84,7 +88,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     if (operationOptions.signal?.aborted) return Promise.reject(new DriverProtocolError('cancelled', 'Operation cancelled before transmission'))
     if (pending) return Promise.reject(new DriverProtocolError('busy', 'One protocol transaction is allowed at a time'))
     if (!Number.isFinite(heartbeatAt) || (!discovery && !capabilities)) return Promise.reject(new DriverProtocolError('unavailable', 'Fresh matching heartbeat and capability discovery required'))
-    if (quarantine.has(key)) return Promise.reject(new DriverProtocolError('ambiguous', 'Earlier uncertain transaction requires a new session'))
+    if (uncertainKey(key)) return Promise.reject(new DriverProtocolError('ambiguous', inherited.has(key) ? 'Reconcile this uncertain transaction from an earlier session first' : 'Earlier uncertain transaction requires a new session'))
     return new Promise<T>((resolve, reject) => {
       const signal = operationOptions.signal
       const abort = () => {
@@ -106,7 +110,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     })
   }
   function commandStage<T>(o: Operation<T>, command: number, transmitCommand: (confirmation: number) => void, accepted: (ack: CommandAcknowledgement) => void) {
-    if (quarantine.has(`command:${command}`)) return o.fail('ambiguous', 'Earlier command outcome requires a new session', false)
+    if (uncertainKey(`command:${command}`)) return o.fail('ambiguous', 'Earlier command outcome requires a new session', false)
     pending!.keys.add(`command:${command}`)
     let progress: number | null = null
     o.receive(frame => {
@@ -133,7 +137,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     transportLost: (message = 'Autopilot transport failed') => close('transport-lost', message),
     get heartbeatExpired() { return heartbeatExpired },
     get faulted() { return terminal !== null },
-    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...quarantine], knownMissionCount, physicalCommands: false as const } },
+    snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], knownMissionCount, physicalCommands: false as const } },
+    /** Settles one outcome inherited from an earlier session, after checking the remote state. */
+    reconcile(key: string) {
+      if (quarantine.has(key) || !inherited.delete(key)) throw new DriverProtocolError('ambiguous', 'Only an outcome from an earlier session can be reconciled')
+    },
     receive(frame: MavlinkFrame, readAt?: number) {
       if (terminal || frame.systemId !== systemId || frame.componentId !== componentId) return
       const t = clock(); if (t === null) return

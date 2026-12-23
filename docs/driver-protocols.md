@@ -329,12 +329,33 @@ telemetry snapshot. UDP retains its last sample with position health
 inhibited. TCP withdraws it on transport failure.
 
 EOF, socket failure, heartbeat expiry and explicit close reject pending work and discard partial
-frames. Reconnection is deliberate: close the old adapter, reconcile any uncertain remote effects,
-then create a new adapter. Nothing automatically reconnects or replays commands. The new session
+frames. An adapter never reconnects by itself. Close the old adapter, reconcile any uncertain remote
+effects, then create a new one, or use the supervised connection below. The new session
 requires fresh heartbeat/capability discovery, and PX4 setpoints require fresh explicit priming.
 An already accepted write may still reach the old peer after local failure. Fresh construction
 does not solve stale-ACK ambiguity or exclusive remote plan ownership; those issue #7 gates remain
 open. A [signing store](#signing-and-replay-boundaries) keeps replay state across sessions.
+
+### Automatic reconnection
+
+`createDriverConnection('px4', options)` replaces a lost adapter with a new one over TCP or UDP. It is
+opt-in, and it never repeats a command, parameter write, mission transfer or setpoint.
+
+```ts
+const connection = createDriverConnection('px4', { transport: 'tcp', kind: 'sitl', port: 5760 })
+const driver = connection.current() // null until ready. Fetch it again after every change.
+```
+
+- Each session needs a matching heartbeat within 2 s and, for a simulator, its own discovery.
+- Retries wait 250 ms, then double up to 8 s. The eighth failure in a row stops the connection.
+  Only a connection that stays ready for 10 s resets that count.
+- A transaction with an unknown outcome stays blocked in later sessions. Read the vehicle's real state,
+  then call `reconcile(key)`. After a timeout on a working link, call `restart()` first.
+- A different UID, software version or capability set stops the connection instead of adopting it.
+- Signed connections need a [signing store](#signing-and-replay-boundaries), so packets from the earlier session stay refused.
+- `telemetry-only` connections come back without sending a byte.
+
+Tests use scripted TCP and UDP peers. Reconnecting to restarted simulator firmware has not been run.
 
 ## Discovery, commands and timing
 
@@ -508,7 +529,8 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
 | Command-specific state checks | Deferred under #7 |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
-| Serial transport and automatic reconnect policy | Deferred under #7; no serial adapter or transparent transaction replay |
+| Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. No restarted firmware run yet. |
+| Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Complete mission commands, fence/rally, terrain, opaque IDs, partial transfers and mission ownership | Deferred under #7/#10/#11 |
 | Parameter list/EXT, metadata, table change tracking and persistence | Deferred under #7 |
