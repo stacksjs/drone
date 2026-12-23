@@ -304,6 +304,11 @@ trial=$(mktemp -d)
 ./buddy farming:pests examples/pests/route.json examples/pests/history.json 1796518500000 "$trial/reviewed" --review examples/pests/review.json
 ```
 
+A history holds one green vote per cell and no photos. A narrow loss can
+fall between samples without leaving a trace in it. The report, map and
+command output therefore say `not-checked-without-images`. Use
+[registered images](mapping.md) to have that checked.
+
 The synthetic history uses one baseline and two revisits. Open
 `inspection.svg` to see the total flagged area grow from 4 to 10 m².
 The larger patch grows from 3 to 8 m² and crosses the example's six-cell

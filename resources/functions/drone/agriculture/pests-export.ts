@@ -23,7 +23,13 @@ function blindLocations(plan: Report['plan'], surveySha256: string) {
   return JSON.stringify({ type: 'FeatureCollection', features }) + '\n'
 }
 
-function map(report: Report) {
+/**
+ * A bare history holds one vote per cell and no pixels, so nothing can tell whether its sampling
+ * could have stepped over a narrow loss. Only a replay of the registered images checks that.
+ */
+export const uncheckedSampling = 'not-checked-without-images'
+
+function map(report: Report, samplingChecked: boolean) {
   const { width, height, cellMm } = report.plan
   const text = (x: number, y: number, label: string, size = 16, color = '#153f39') =>
     `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
@@ -34,6 +40,7 @@ function map(report: Report) {
     text(40, 84, 'Green cover loss between surveys', 33),
     text(40, 118, 'North up   /   ' + cellMm / 1000 + ' m cells   /   Both views compared with the same baseline'),
   ]
+  if (!samplingChecked) parts.push(text(40, 140, 'No survey images supplied. Narrow losses between samples were not checked for.', 14, '#9d3924'))
   const scale = Math.min(470 / width, 305 / height)
   const active = new Set(report.alerts.map(e => e.trackId))
   const views = report.timeline.slice(-2)
@@ -82,12 +89,14 @@ async function publishReview(directory: string, route: string, history: string, 
   const registration = replay?.receipt
   const { report, summary, survey } = analyzePests(route, history, asOfMs, replay)
   const reviews = pestReviews(report, review)
+  // Registered reports carry their own per-visit sampling result, so only a bare history is labelled.
+  const sampling = replay ? {} : { samplingSupport: uncheckedSampling }
   const handled = new Set(reviews.map(r => r.alertId))
   const pending = report.alerts.filter(e => !handled.has(e.alertId))
   const entries = [
     { path: 'route.json', contents: route }, { path: 'history.json', contents: history },
-    { path: 'report.json', contents: JSON.stringify({ ...report, reviews, pending, reviewerAuthenticated: false }) + '\n' },
-    { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: map(report) },
+    { path: 'report.json', contents: JSON.stringify({ ...report, ...sampling, reviews, pending, reviewerAuthenticated: false }) + '\n' },
+    { path: 'survey.csv', contents: survey }, { path: 'inspection.svg', contents: map(report, replay !== undefined) },
   ]
   if (review !== undefined) entries.push({ path: 'review.json', contents: review })
   if (registration) {
@@ -101,5 +110,5 @@ async function publishReview(directory: string, route: string, history: string, 
   const manifest = JSON.stringify({ profile: report.plan.profile, files }) + '\n'
   progress?.('publication')
   await writeCompletedArtifact(directory, entries, manifest)
-  return { kind: 'canopy-loss-review', ...summary, pending: pending.length, manifestSha256: pestHash(manifest) }
+  return { kind: 'canopy-loss-review', ...summary, ...sampling, pending: pending.length, manifestSha256: pestHash(manifest) }
 }
