@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import limits from '../../../config/execution'
 import type { ExecutionView } from '../../../resources/functions/drone/public-safety/execution/types'
 
 const scenario = Bun.argv[2]
@@ -177,14 +178,17 @@ try {
       console.log(JSON.stringify({ oracle: 'terminal-preparation-completed', scenario, nativeRoutes, remainingMs: deadline - Date.now(), phase: slot.phase, reason: slot.reason, producer: slot.producer, credit: Atomics.load(slot.control, executionWords.credit), emitted: Atomics.load(slot.control, executionWords.emitted), returned: Atomics.load(slot.control, executionWords.returned) }))
       if (scenario === 'chunk') {
         live.abort.abort(); await live.reader.cancel()
-        // Leave no native queue idle while waiting. Reconnect the SAME retained
-        // execution within one heartbeat of expiry, then hold its final read.
-        await observe('terminal-reconnect-wait', () => Bun.sleep(Math.max(1, deadline - Date.now() - 1500)))
+        // Reconnect the SAME retained execution while most of its retention remains, so a slow
+        // host cannot spend the final window on opening. The native queue holds two frames and
+        // gains one per heartbeat, so keep reading until the last two are due before expiry.
         const final = await open({ 'x-fixture-execution-final-chunk': '1' })
-        await Bun.sleep(10)
+        await observe('terminal-reconnect-drain', async () => {
+          while (deadline - Date.now() > 2 * limits.heartbeatMs + 800) assert(!(await final.reader.read()).done, 'A current terminal reader stays open until its final chunk')
+        })
         await wait(() => executionOwner().pendingChecks === 0, 'Terminal reconnect setup native checks must settle', 500)
         assert.equal(executionOwner().slot, slot, 'Deadline reconnect cannot restart the completed producer')
-        await Bun.sleep(Math.max(1, deadline - Date.now() - 500))
+        // The held check must cross expiry before its own two second limit.
+        await Bun.sleep(Math.max(1, deadline - Date.now() - 1200))
         f.database.db.primary.setTransactionDefaults({ afterCommit: async () => {
           if (!crossed && getCurrentRequest()?.headers.has('x-fixture-execution-final-chunk')) await cross()
         } })
