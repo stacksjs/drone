@@ -21,6 +21,16 @@ All four endpoints require a current personal user token. Cookie credentials use
 
 Every operation also requires web permission `patrol:access`. Token scope `*` satisfies scopes; it does not bypass permissions. Authority is rechecked inside the transaction rather than relying only on the first middleware result. Schedules are visible only to their owner. A replacement token with read authority may read history, but cannot adopt an original token's mutation receipts or approval.
 
+## Review page
+
+Open `/patrols` to create or open a schedule, decide each flight, record that an approval was used and read the history. It uses the same four endpoints and needs the same personal credential.
+
+- The credential is sent in request headers only. It is not stored, and it is forgotten when you disconnect or leave the page.
+- The page reads the schedule every 10 seconds. If a read fails, the last state stays visible and decisions pause. If access is refused, the records are cleared.
+- If an answer is lost, the page looks for the request ID in the history. Until the result is known, other decisions wait. Retry sends the same request ID and body, and only when you press it.
+- A refused decision is not sent again. The page reads the current state first.
+- The page cannot start a flight, a simulation or charging.
+
 ## Create immutable intent
 
 Send JSON with exactly `requestId`, `scheduleKey`, `input` and `binding`. A request ID is a lowercase canonical UUID v4. A schedule key starts with a lowercase letter and contains at most 40 lowercase letters, digits or hyphens.

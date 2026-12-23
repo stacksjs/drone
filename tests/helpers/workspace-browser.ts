@@ -18,7 +18,11 @@ async function openSocket(url: string): Promise<WebSocket> {
   return socket
 }
 
-export async function startWorkspaceBrowser(root: string) {
+/** The field and status text that show a page is ready before a check starts. */
+export interface WorkspaceReadyMarkers { field: string, status: string, text: string }
+const incidentMarkers: WorkspaceReadyMarkers = { field: '#incident-key', status: '[data-workspace-status]', text: 'disconnected' }
+
+export async function startWorkspaceBrowser(root: string, markers = incidentMarkers) {
   const profile = join(root, 'browser-profile')
   await mkdir(profile)
   const child = Bun.spawn([process.env.BROWSE_BROWSER ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-dev-shm-usage', '--disable-extensions', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdout: 'ignore', stderr: Bun.file(join(root, 'chrome.log')) })
@@ -86,7 +90,7 @@ export async function startWorkspaceBrowser(root: string) {
       if (!javascript) await send('Emulation.setScriptExecutionDisabled', { value: true })
       const evaluate = async <T = any>(expression: string): Promise<T> => {
         const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-        assert(!result.exceptionDetails, 'Browser evaluation must complete')
+        assert(!result.exceptionDetails, `Browser evaluation must complete: ${phase}`)
         return result.result.value as T
       }
       const page = {
@@ -105,7 +109,7 @@ export async function startWorkspaceBrowser(root: string) {
       }
       pages.push(page)
       await send('Page.navigate', { url })
-      await page.wait(javascript ? "document.querySelector('#incident-key') !== null && document.querySelector('[data-workspace-status]')?.textContent.trim() === 'disconnected'" : "document.querySelector('#incident-key') !== null", 'Compiled workspace must initialize')
+      await page.wait(`document.querySelector(${JSON.stringify(markers.field)}) !== null${javascript ? ` && document.querySelector(${JSON.stringify(markers.status)})?.textContent.trim() === ${JSON.stringify(markers.text)}` : ''}`, 'Compiled workspace must initialize')
       return page
     },
     async close() { console.log(`QA browser.close requested, elapsedMs:${Date.now() - started}`); clearInterval(keepAlive); browserSocket.close(); for (const page of pages) page.close(); await cleanup(); await retain('closed') },

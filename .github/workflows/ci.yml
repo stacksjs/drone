@@ -607,6 +607,7 @@ jobs:
           export BROWSE_BROWSER="$(command -v google-chrome)"
           test -x "$BROWSE_BROWSER"
           bun test tests/unit/public-safety-workspace-browser.test.ts
+          bun test tests/unit/patrol-review-browser.test.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

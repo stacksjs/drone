@@ -1,0 +1,28 @@
+import { expect, test } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawnWorkspaceFixture } from '../helpers/workspace-process'
+
+// Opt-in because a host may have no Chromium. CI runs it in the workspace-browser job.
+test.skipIf(process.env.WORKSPACE_BROWSER_QA !== 'true')('patrol reviews are created, decided and resolved in a real browser with native accounts', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'drone-patrol-review-'))
+  let owned: ReturnType<typeof spawnWorkspaceFixture> | undefined
+  try {
+    const config = join(directory, 'bunfig.toml')
+    await writeFile(config, 'preload=[]\n')
+    owned = spawnWorkspaceFixture([process.execPath, `--config=${config}`, '--no-env-file', `${import.meta.dir}/../fixtures/patrol-review/browser.ts`], directory, { ...process.env, APP_ENV: 'test', APP_DEBUG: 'false', NODE_ENV: 'test', DB_CONNECTION: 'sqlite', DB_DATABASE_PATH: join(directory, 'review.sqlite'), STX_DIR: join(directory, 'stx') })
+    const current = owned, timeout = setTimeout(() => { void current.stop().catch(() => {}) }, 85000)
+    try {
+      const [code, stdout, stderr] = await Promise.all([current.child.exited, new Response(current.child.stdout as ReadableStream).text(), new Response(current.child.stderr as ReadableStream).text()])
+      expect(code, `${stdout}\n${stderr}`).toBe(0)
+      expect(stdout).toContain('PASS patrol review browser')
+      expect(stdout).toContain('PASS stored patrol decisions match the page')
+    }
+    finally { clearTimeout(timeout) }
+  }
+  finally {
+    await owned?.stop()
+    await rm(directory, { recursive: true, force: true })
+  }
+}, 95000)

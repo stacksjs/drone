@@ -4,7 +4,7 @@ import { basename } from 'node:path'
 /** Own the isolated fixture process group, including its driver and browser. */
 export function spawnWorkspaceFixture(command: string[], directory: string, env: NodeJS.ProcessEnv) {
   assert(process.platform !== 'win32', 'Workspace browser qualification requires POSIX process groups')
-  assert(basename(directory).startsWith('drone-incident-access-'))
+  assert(['drone-incident-access-', 'drone-patrol-review-'].some(prefix => basename(directory).startsWith(prefix)))
   const child = Bun.spawn(command, { cwd: directory, env, detached: true, stdout: 'pipe', stderr: 'pipe' })
   const signal = (value: NodeJS.Signals | 0) => {
     try { process.kill(-child.pid, value); return true }

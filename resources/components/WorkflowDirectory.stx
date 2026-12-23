@@ -19,6 +19,7 @@
           <a href="/agriculture" class="underline underline-offset-4 hover:text-white">Crop and livestock observations</a>
           <a href="/application" class="underline underline-offset-4 hover:text-white">Inert-material application</a>
           <a href="/incidents" class="underline underline-offset-4 hover:text-white">Authorized incident workspace</a>
+          <a href="/patrols" class="underline underline-offset-4 hover:text-white">Patrol reviews</a>
         </nav>
       </div>
       <div>

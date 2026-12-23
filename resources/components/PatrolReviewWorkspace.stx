@@ -1,0 +1,114 @@
+<script client>
+import type { PatrolReviewOccurrence, PatrolReviewOperation } from '../functions/drone/navigation/review/client'
+import { openPatrolReview, patrolReviewTimes } from '../functions/drone/navigation/review/client'
+const model = openPatrolReview()
+const review = state(model.get())
+const unsubscribe = model.subscribe(value => review.set(value))
+const mode = state<'open' | 'create'>('open')
+const scheduleKey = state('')
+const token = state('')
+const sessionId = state('')
+const bootId = state('')
+const resets = state('0,0,0,0,0')
+const first = state(true)
+const second = state(true)
+const record = derived(() => review().record)
+const connected = derived(() => review().status !== 'disconnected' && review().status !== 'refused')
+const ready = derived(() => review().status === 'current' && !review().busy && !review().unresolved)
+const statusText = derived(() => ({ disconnected: 'Not connected', connecting: 'Connecting', current: 'Up to date', stale: 'Decisions paused', refused: 'Not connected' })[review().status])
+onDestroy(() => { unsubscribe(); token.set(''); model.close() })
+function submit() {
+  const credential = token(), key = scheduleKey().trim()
+  token.set('')
+  if (mode() === 'open') void model.connect(key, credential)
+  else void model.create(key, credential, { sessionId: sessionId().trim(), bootId: bootId().trim(), resets: resets().trim(), first: first(), second: second() })
+}
+function disconnect() { token.set(''); model.disconnect() }
+function decide(occurrence: PatrolReviewOccurrence, operation: PatrolReviewOperation) { void model.decide(occurrence.dueUtcMs, operation) }
+function flightName(dueUtcMs: number | null) {
+  const index = patrolReviewTimes.findIndex(time => time.dueUtcMs === dueUtcMs)
+  return index < 0 ? 'Schedule' : `Flight ${index + 1}`
+}
+function stateText(value: string) {
+  return ({ 'awaiting-review': 'Waiting for review', 'approved': 'Approved', 'denied': 'Denied', 'consumed': 'Approval used' } as Record<string, string>)[value] ?? value
+}
+function actionText(value: string) {
+  return ({ created: 'Created', approved: 'Approved', denied: 'Denied', consumed: 'Approval used' } as Record<string, string>)[value] ?? value
+}
+function utc(value: string | number | null) { return value === null ? '' : `${new Date(value).toISOString().replace('T', ' ').slice(0, 19)} UTC` }
+</script>
+
+<template>
+  <section aria-labelledby="patrol-title" :aria-busy="review().busy">
+    <div class="flex flex-wrap gap-5 items-start justify-between">
+      <div><h1 id="patrol-title" class="font-semibold text-3xl tracking-tight">Patrol reviews</h1><p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Review each scheduled flight and see who decided what, and when.</p></div>
+      <p role="status" aria-live="polite" class="px-3 py-2 text-emerald-200 text-sm bg-neutral-900 border border-neutral-700 rounded" data-patrol-status>{{ statusText() }}</p>
+    </div>
+    <p class="mt-4 max-w-4xl leading-relaxed text-emerald-200 text-sm">This page records decisions about a simulated patrol. It cannot start a flight, a simulation or charging.</p>
+
+    <form method="post" @submit.prevent="submit()" :if="!connected()" class="grid gap-5 sm:grid-cols-2 mt-8 p-5 bg-neutral-900 border border-neutral-700 rounded" aria-label="Open or create a patrol schedule">
+      <div class="sm:col-span-2"><label for="patrol-mode" class="block mb-2 text-sm">What do you want to do?</label><select id="patrol-mode" x-model="mode" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="open">Open a schedule</option><option value="create">Create a schedule</option></select></div>
+      <div><label for="patrol-key" class="block mb-2 text-sm">Schedule key</label><input id="patrol-key" x-model="scheduleKey" required maxlength="40" pattern="[a-z][a-z0-9-]{0,39}" autocomplete="off" spellcheck="false" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+      <div><label for="patrol-token" class="block mb-2 text-sm">Personal patrol credential</label><input id="patrol-token" x-model="token" type="password" required maxlength="4096" autocomplete="off" spellcheck="false" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200" aria-describedby="patrol-token-help"></div>
+      <p id="patrol-token-help" class="sm:col-span-2 leading-relaxed text-neutral-400 text-sm">The credential is sent only in request headers and is forgotten when you disconnect or leave this page.</p>
+      <fieldset :if="mode() === 'create'" class="grid gap-5 sm:col-span-2 sm:grid-cols-2 pt-5 border-neutral-700 border-t">
+        <legend class="font-medium text-sm">New schedule</legend>
+        <p class="sm:col-span-2 leading-relaxed text-neutral-400 text-sm">A schedule cannot be edited or deleted. Each account can create 16. The session and boot details are stored as you enter them. They are not checked against a vehicle.</p>
+        <div><label for="patrol-session" class="block mb-2 text-sm">Session ID</label><input id="patrol-session" x-model="sessionId" :required="mode() === 'create'" maxlength="20" pattern="[1-9][0-9]{0,19}" inputmode="numeric" autocomplete="off" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="patrol-boot" class="block mb-2 text-sm">Boot ID</label><input id="patrol-boot" x-model="bootId" :required="mode() === 'create'" maxlength="20" pattern="[1-9][0-9]{0,19}" inputmode="numeric" autocomplete="off" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="patrol-resets" class="block mb-2 text-sm">Estimator reset counts</label><input id="patrol-resets" x-model="resets" :required="mode() === 'create'" maxlength="84" pattern="[0-9]+(,[0-9]+){4}" autocomplete="off" class="px-3 py-3 w-full bg-neutral-950 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div class="space-y-3 text-sm"><p>Flights to include</p><label class="flex gap-3 items-center"><input id="patrol-first" type="checkbox" x-model="first"> Flight 1, {{ utc(patrolReviewTimes[0]!.dueUtcMs) }}</label><label class="flex gap-3 items-center"><input id="patrol-second" type="checkbox" x-model="second"> Flight 2, {{ utc(patrolReviewTimes[1]!.dueUtcMs) }}</label></div>
+      </fieldset>
+      <button type="submit" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Continue</button>
+    </form>
+    <div :if="connected()" class="flex flex-wrap gap-4 items-center mt-6">
+      <button type="button" @click="disconnect()" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Disconnect and clear</button>
+      <button type="button" @click="model.refresh()" :disabled="review().busy" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Refresh</button>
+      <span class="text-neutral-400 text-sm">{{ review().scheduleKey }}</span>
+    </div>
+    <p :if="review().error" role="alert" class="mt-5 p-4 leading-relaxed text-red-200 border border-red-400 rounded">{{ review().error }}</p>
+    <p :if="review().notice" role="status" class="mt-4 text-neutral-300 text-sm">{{ review().notice }}</p>
+    <div :if="review().unresolved" class="mt-4 p-4 border border-emerald-200 rounded" data-patrol-unresolved>
+      <p class="leading-relaxed text-sm">The request to {{ review().unresolved }} has no confirmed result. Other decisions wait until it does. Retrying sends the same request, so it cannot be saved twice.</p>
+      <button type="button" @click="model.retry()" :disabled="review().busy" class="mt-4 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Retry the same request</button>
+    </div>
+
+    <div :if="record()" class="mt-8">
+      <section aria-labelledby="patrol-flights" class="py-5 border-neutral-700 border-t">
+        <h2 id="patrol-flights" class="font-semibold text-lg">Flights</h2>
+        <p class="mt-2 max-w-3xl leading-relaxed text-neutral-400 text-sm">An approval lasts up to two minutes and can be used once, with the credential that approved it. Denying a flight is final.</p>
+        <ul class="grid gap-5 md:grid-cols-2 mt-5">
+          <li :for="occurrence in record()?.occurrences ?? []" class="p-5 min-w-0 bg-neutral-900 border border-neutral-700 rounded" data-patrol-flight>
+            <h3 class="font-medium">{{ flightName(occurrence.dueUtcMs) }}</h3>
+            <p class="mt-1 text-emerald-200 text-sm" data-patrol-state>{{ stateText(occurrence.state) }}</p>
+            <dl class="grid gap-3 mt-4 text-sm">
+              <div><dt class="text-neutral-400">Model time</dt><dd class="mt-1">{{ utc(occurrence.dueUtcMs) }}</dd></div>
+              <div :if="occurrence.reviewedAt"><dt class="text-neutral-400">Reviewed</dt><dd class="mt-1">{{ utc(occurrence.reviewedAt) }} by account {{ occurrence.reviewerUserId }}</dd></div>
+              <div :if="occurrence.expiresAt"><dt class="text-neutral-400">Approval ends</dt><dd class="mt-1">{{ utc(occurrence.expiresAt) }}</dd></div>
+              <div :if="occurrence.consumedAt"><dt class="text-neutral-400">Used</dt><dd class="mt-1">{{ utc(occurrence.consumedAt) }}</dd></div>
+            </dl>
+            <div :if="occurrence.state === 'awaiting-review'" class="flex flex-wrap gap-3 mt-5">
+              <button type="button" @click="decide(occurrence, 'approve')" :disabled="!ready()" :aria-label="'Approve ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Approve</button>
+              <button type="button" @click="decide(occurrence, 'deny')" :disabled="!ready()" :aria-label="'Deny ' + flightName(occurrence.dueUtcMs)" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Deny</button>
+            </div>
+            <button :if="occurrence.state === 'approved'" type="button" @click="decide(occurrence, 'consume')" :disabled="!ready()" :aria-label="'Record approval used for ' + flightName(occurrence.dueUtcMs)" class="mt-5 px-4 py-3 text-sm border border-emerald-200 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Record approval used</button>
+          </li>
+        </ul>
+      </section>
+      <section aria-labelledby="patrol-audit" class="mt-6 py-6 border-neutral-700 border-t">
+        <h2 id="patrol-audit" class="font-semibold text-lg">History</h2>
+        <ol class="mt-5 space-y-5"><li :for="entry in record()?.audit ?? []" class="pl-4 border-l border-neutral-600" data-patrol-audit><p class="text-sm">{{ entry.sequence }}. {{ actionText(entry.action) }}, {{ flightName(entry.details.dueUtcMs) }}</p><p class="mt-1 text-neutral-400 text-sm">{{ utc(entry.at) }} by account {{ entry.actorUserId }}</p><p class="mt-1 break-all text-neutral-400 text-xs">Request {{ entry.requestId }}</p></li></ol>
+      </section>
+      <section aria-labelledby="patrol-details" class="mt-6 py-6 border-neutral-700 border-t">
+        <h2 id="patrol-details" class="font-semibold text-lg">Declared details</h2>
+        <p class="mt-2 text-neutral-400 text-sm">Entered when the schedule was created and not checked against a vehicle.</p>
+        <dl class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 mt-4 text-sm">
+          <div class="min-w-0"><dt class="text-neutral-400">Vehicle and pad</dt><dd class="mt-1 break-words">{{ record()?.binding.vehicleId }}, {{ record()?.binding.padId }}</dd></div>
+          <div class="min-w-0"><dt class="text-neutral-400">Plan</dt><dd class="mt-1 break-words">{{ record()?.binding.planId }}</dd></div>
+          <div class="min-w-0"><dt class="text-neutral-400">Session ID</dt><dd class="mt-1 break-all">{{ record()?.binding.sessionId }}</dd></div>
+          <div class="min-w-0"><dt class="text-neutral-400">Boot and resets</dt><dd class="mt-1 break-all">{{ record()?.binding.reference }}</dd></div>
+        </dl>
+      </section>
+    </div>
+  </section>
+</template>
