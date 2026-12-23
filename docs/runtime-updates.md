@@ -4,7 +4,7 @@ Issue [#9](https://github.com/stacksjs/drone/issues/9) now has offline signed-im
 staging, independent candidate verification, protected initial trust enrollment
 and a persistent host metadata protocol with protected image preparation. The host
 coordinator also retains image slots and observes owned neutral runtime health for
-confirmation and fresh-policy rollback. Key repair and board installation/boot recovery remain part of the full coordinator. Physical
+confirmation and fresh-policy rollback. Trusted-clock repair and board installation/boot recovery remain part of the full coordinator. Physical
 deployment is disabled.
 
 ## Explicit trust and policy
@@ -80,8 +80,8 @@ writes cache files in place; a host write-limit probe truncated its cached root.
 Never refresh against the enrollment directory. Staging/inspection still require
 their explicit policy and do not load or advance this enrollment automatically.
 The metadata-store functions below retain verified metadata/release floors.
-Authenticated key repair and board image/install/boot
-qualification remain in [issue #42](https://github.com/stacksjs/drone/issues/42).
+A lost root key has [its own procedure](#replace-a-store-after-losing-its-root-key).
+Board image/install/boot qualification remains in [issue #42](https://github.com/stacksjs/drone/issues/42).
 The host coordinator below adds protected image preparation and observed known-good slots.
 Do not discard or re-enroll over failed state to reset a security floor.
 
@@ -181,8 +181,7 @@ cuts do not cover every write/sync boundary or actual physical power loss.
 The metadata format is bounded to 256 attempts, 10,000 metadata advances and a 128 MiB
 state database. Each attempt allows 64 inputs, 32 MiB of metadata and 512 KiB per
 file. Exhaustion fails closed; history is not automatically deleted or compacted.
-Capacity migration and authenticated repair/key
-revocation remain in #42. [Owned host slots](#owned-host-slots-and-observed-health)
+Moving a full history into a larger store remains in #42. [Owned host slots](#owned-host-slots-and-observed-health)
 below add durable host roles and observed boot/session health. Physical board
 selection, boot health and recovery still require their separate qualification.
 
@@ -229,10 +228,44 @@ Subsequent selection and rollback still require their own current verification
 and observed runtime session. Existing known-good files remain retained.
 
 This supports corrected metadata and authenticated key rotation through existing
-root continuity. It cannot replace a lost root, reduce an erroneous clock floor,
+root continuity. It cannot [replace a lost root](#replace-a-store-after-losing-its-root-key), reduce an erroneous clock floor,
 repair corrupt history or authorize expired/revoked images. Those maintenance and
 physical acceptance gates remain open. See the
 [continuation decision](adr/0032-runtime-maintenance-continuations.md).
+
+## Replace a store after losing its root key
+
+A store cannot approve a new root on its own. Create a new root with new keys for every role, check it
+through a channel you trust and enroll it with `updates:enroll`. Then close the old store:
+
+```sh
+./buddy updates:replace /path/to/old-store \
+  --enrollment /path/to/old-trust \
+  --enrollment-sha256 "$OLD_ENROLLMENT_SHA256" \
+  --store-sha256 "$OLD_STORE_SHA256" \
+  --new-enrollment /path/to/new-trust \
+  --new-enrollment-sha256 "$NEW_ENROLLMENT_SHA256" \
+  --output /path/to/new-store \
+  --acknowledge-replaced-trust
+```
+
+Keep the `storeSha256` it prints as the pin of the new store. The library function is
+`replaceRuntimeTrustStore`.
+
+- The new store starts at the higher of the two release floors and at the old clock floor.
+- The new root must not list any key the old store ever accepted, including revoked ones. Metadata
+  versions start again, so an old key could otherwise replay what it signed before.
+- Run `updates:recover` first if an attempt is pending. If recovery cannot finish, name that attempt
+  with `--unresolved-attempt`.
+- The old store keeps its history and can still be inspected. It can never change again.
+- No image or known-good slot carries over. The new store needs its own verified image and trial.
+
+If the command is interrupted, run `updates:store` on the old store. A `successor` there is the finished
+replacement with its pin. Without one, the output is unfinished, so run the command again with a new
+output path.
+
+`tests/unit/updates-replacement.test.ts` covers this, including killed processes at both commit points.
+Power loss is not covered. See the [decision](adr/0037-replacement-update-stores.md).
 
 ## Protected signed-image preparation
 
@@ -377,7 +410,7 @@ an actual competing process rejected with SQLITE_BUSY, then restarts, checks
 unchanged candidate phase/floors and prepares a distinct fresh ID after explicit
 recovery/retirement. It does not cover electrical power loss or actual board boot
 behavior. The host slot operation below adds actual image/session confirmation.
-Authenticated key repair and physical board acceptance remain required by #42.
+Physical board acceptance remains required by #42.
 
 `tests/unit/updates-storage-faults.test.ts` fails a reservation at every storage step:
 
@@ -565,8 +598,7 @@ phase error alone does not prove that input was invalid, that a prefix is safe
 to discard, or that recovery may continue. Unknown crypto, resource or other
 causes must fail closed pending investigation. Error objects and type names do
 not establish authenticated trust or permit firmware use. The recovery
-coordinator's broader failure classification and authenticated maintenance repair
-remain to be implemented. The metadata protocol above only recognizes its own
+coordinator's broader failure classification remains to be implemented. The metadata protocol above only recognizes its own
 pre-delivery replay marker and completed domain-policy rejection.
 
 The seam alone does not persist a protected prefix or make SDK cache writes
@@ -633,6 +665,7 @@ process at any point. They do not hold a current signing key.
 | Skip a root to hide a revocation | Roots are accepted one version at a time |
 | Sign with a revoked key | The accepted root no longer lists that key |
 | Offer an older signed release | The release floor never falls, including after recovery |
+| Replay old metadata after a root replacement | The new root may not list any key of the replaced store, and both floors carry over |
 | Offer an image for another board | Platform and protocol must match enrolled policy, and a mismatch raises no floor |
 | Stop between metadata and the release floor | Refresh stays blocked, and recovery credits the authenticated release |
 | Damage or substitute a store file | The store stops and leaves the file for investigation |
@@ -674,14 +707,15 @@ release that was already authenticated. Use `updates:maintain` only if recovery
 cannot finish, because it verifies fresh metadata and does not credit the
 earlier attempt.
 
-**Lost or compromised root key.** This is not supported. A store cannot
-authenticate a replacement, by design. A new enrollment is a new trust decision
-that needs an independently authenticated root and a release floor at least as
-high as the old one. Keep the old store. Nothing carries its floors over for you.
+**Lost or compromised root key.** A store cannot authenticate a replacement, by
+design. A new enrollment is a new trust decision that needs an independently
+authenticated root. `updates:replace` then
+[carries the floors over and closes the old store](#replace-a-store-after-losing-its-root-key).
 
 ## Store state reference
 
-`store.json` binds the store ID to the enrollment and is never rewritten.
+`store.json` binds the store ID to the enrollment and is never rewritten. In a
+replacement store it also names the closed store and the floors kept from it.
 `writer.sqlite` holds one row and exists for the exclusive lock. `state.sqlite`
 holds the rest. `PRAGMA user_version` gives its format.
 
@@ -696,6 +730,7 @@ holds the rest. `PRAGMA user_version` gives its format.
 | `host_roles` | 3 | One row: the installed and known-good slots |
 | `host_inputs` | 3 | Frames exchanged with each trial |
 | `maintenance_handoffs` | 4 | Which unresolved attempt each continuation follows |
+| `successor` | 5 | One row: the store that replaced this closed one |
 
 | Record | Phases |
 | --- | --- |

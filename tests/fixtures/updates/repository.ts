@@ -9,20 +9,20 @@ export const platform = 'pico2-neutral-bench-v1'
 export const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const fields = { version: 1, specVersion: '1.0.31', expires: '2035-01-01T00:00:00Z' }
 
-export function signer(nonCanonical = false) {
-  const pair = generateKeyPairSync('ed25519')
-  const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex')
+export function signer(nonCanonical = false, pair = generateKeyPairSync('ed25519'), pem = false) {
+  const hex = pair.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('hex')
+  const publicKey = pem ? pair.publicKey.export({ format: 'pem', type: 'spki' }).toString() : hex
   const keyObject = { keytype: 'ed25519', scheme: 'ed25519', keyval: { public: publicKey } }
-  const keyID = digest(nonCanonical ? Buffer.from(publicKey, 'hex') : Buffer.from(canonicalize(keyObject)))
+  const keyID = digest(nonCanonical ? Buffer.from(hex, 'hex') : Buffer.from(canonicalize(keyObject)))
   const key = new Key({ keyID, keyType: 'ed25519', scheme: 'ed25519', keyVal: { public: publicKey } })
-  return { key, sign: (data: Buffer) => new Signature({ keyID: key.keyID, sig: sign(null, data, pair.privateKey).toString('hex') }) }
+  return { key, pair, sign: (data: Buffer) => new Signature({ keyID: key.keyID, sig: sign(null, data, pair.privateKey).toString('hex') }) }
 }
 
 /** Throwaway keys stay in memory. The default text payload must never be executed or flashed. */
-export async function repository(directory: string, options: { image?: Uint8Array, custom?: Record<string, string | number | boolean>, expires?: string, metadataFields?: Partial<Record<'root' | 'rotatedRoot' | 'timestamp' | 'snapshot' | 'targets', { expires?: string, version?: number }>>, rotate?: boolean, consistentSnapshot?: boolean, badRotation?: boolean, badTargetsSignature?: boolean, nonCanonicalRoot?: boolean, nonCanonicalRotation?: boolean, nonCanonicalDelegation?: boolean } = {}) {
+export async function repository(directory: string, options: { image?: Uint8Array, keys?: Partial<Record<'root' | 'targets' | 'snapshot' | 'timestamp', ReturnType<typeof signer>>>, custom?: Record<string, string | number | boolean>, expires?: string, metadataFields?: Partial<Record<'root' | 'rotatedRoot' | 'timestamp' | 'snapshot' | 'targets', { expires?: string, version?: number }>>, rotate?: boolean, consistentSnapshot?: boolean, badRotation?: boolean, badTargetsSignature?: boolean, nonCanonicalRoot?: boolean, nonCanonicalRotation?: boolean, nonCanonicalDelegation?: boolean } = {}) {
   await mkdir(join(directory, 'metadata'), { recursive: true })
   await mkdir(join(directory, 'targets/runtime'), { recursive: true })
-  const keys = { root: signer(options.nonCanonicalRoot), targets: signer(), snapshot: signer(), timestamp: signer() }
+  const keys = { root: signer(options.nonCanonicalRoot), targets: signer(), snapshot: signer(), timestamp: signer(), ...options.keys }
   const root = new Root({ ...fields, ...options.metadataFields?.root, consistentSnapshot: options.consistentSnapshot ?? true })
   for (const role of ['root', 'targets', 'snapshot', 'timestamp'] as const) root.addKey(keys[role].key, role)
   const rootMetadata = new Metadata(root)
@@ -85,5 +85,5 @@ export async function repository(directory: string, options: { image?: Uint8Arra
     await writeFile(join(directory, 'metadata/timestamp.json'), JSON.stringify(nextTimestamp.toJSON()))
     return { image: bytes, imageHash: hash, imagePath }
   }
-  return { rootPath: join(directory, 'trusted-root.json'), rootSha256: digest(rootBytes), imageHash, image, custom, imagePath, publish }
+  return { rootPath: join(directory, 'trusted-root.json'), rootSha256: digest(rootBytes), imageHash, image, custom, imagePath, keys, publish }
 }

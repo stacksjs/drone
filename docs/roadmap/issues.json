@@ -330,13 +330,17 @@
       "tests/unit/updates-maintenance-host.test.ts",
       "tests/fixtures/updates/maintenance-scenario.ts",
       "tests/fixtures/updates/maintenance-interruptions.ts",
-      "tests/fixtures/updates/qualify-maintenance.ts"
+      "tests/fixtures/updates/qualify-maintenance.ts",
+      "docs/adr/0037-replacement-update-stores.md",
+      "app/Commands/UpdatesReplace.ts",
+      "tests/unit/updates-replacement.test.ts",
+      "tests/fixtures/updates/replace-worker.ts"
     ],
     "remaining": [
       "Live runtime/sensor/estimator/authority/mission/payload correlation and measured clock relations",
       "Physical crash, reset cause, power loss, ENOSPC/EDQUOT and electrical storage fault evidence",
       "Measured board logging deadlines, memory, rotation and long-mission retention",
-      "Complete coordinator key/clock maintenance and board image/install/boot health and rollback qualification",
+      "Trusted-clock acquisition and repair, and board image/install/boot health and rollback qualification",
       "A completed commissioning record from the aircraft with independent interlock, calibration and recovery measurements"
     ]
   },

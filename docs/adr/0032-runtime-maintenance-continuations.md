@@ -51,6 +51,6 @@ qualification. Missing or corrupt state continues to fail closed.
 This supplies a supported path after unresolved repository input, including
 authenticated key rotation through existing root continuity. It does not invent
 authority to replace a lost root, decrease a poisoned clock floor, repair corrupt
-history or bypass revoked/expired metadata. Independent recovery authority and
-trusted-clock repair still need their own design and acceptance. Physical board
+history or bypass revoked/expired metadata. [ADR 0037](0037-replacement-update-stores.md) later added
+replacement after a lost root. Trusted-clock repair still needs its own design and acceptance. Physical board
 installation, anti-rollback and electrical power-loss qualification remain open.
