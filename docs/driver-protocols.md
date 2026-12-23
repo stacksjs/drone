@@ -540,6 +540,29 @@ unanswered request is therefore a timeout, not an empty list. None of these read
 even if one direction was slower. Drift afterwards is not covered, so measure again for a long comparison. It
 does not set a clock or provide the date.
 
+## Files on the vehicle
+
+These read the vehicle's files over MAVLink FTP. The driver cannot write, create, rename or delete one.
+
+- `listFiles(directory)` returns up to 1024 names with their sizes.
+- `readFile(path, offset, length)` returns up to 64 KiB. `ended` means the vehicle had no more bytes.
+- `readFileChecksum(path)` asks the vehicle to calculate the CRC32 of its own copy.
+- `downloadVehicleFile(protocol, path, write)` copies a file of up to 16 MiB and compares that checksum.
+  Each piece comes with a point to continue from. Bytes are confirmed only when the copy returns, so
+  keep a partial copy apart from finished files.
+
+ArduPilot builds paths such as `@PARAM/param.pck` while they are read, so two reads can differ. Those are
+copied in one read of at most 64 KiB and returned with `verified: false`.
+
+[ArduPilot](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/GCS_MAVLink/GCS_FTP.cpp) and
+[PX4](https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/mavlink/mavlink_ftp.cpp)
+repeat their last answer when they see its sequence number again. The driver repeats the same packet after
+a loss, starts at a random number and resets its file session before each open. An answer for another client,
+request or offset is never accepted as file bytes. These reads leave nothing uncertain.
+
+CRC32 finds transfer errors and most edits. It does not prove who wrote a file. Scripted peers and pymavlink
+vectors cover this. No firmware has run it yet.
+
 ## Signing and replay boundaries
 
 Optional `signing: { key, linkId, timestamp }` requires a 32-byte key, byte link ID and callback returning
@@ -607,7 +630,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Parameter list | Bounded list with indexed repair, scripted peers only |
 | Parameter EXT, metadata and persistence | Deferred under #7 |
 | Log listing and download | Bounded and resumable reads for both profiles, scripted peers only. Erasing is not offered. |
-| FTP | Deferred under #7/#9 |
+| Reading files (MAVLink FTP) | Listing, bounded reads and checksummed copies for both profiles, scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty, scripted peers only |
 | Events, setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Payload and gimbal protocols | Deferred under #7/#8/#26 |

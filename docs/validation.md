@@ -62,7 +62,7 @@ not explain an earlier failure whose Chrome evidence was removed.
 - This is scripted protocol-peer conformance, not actual autopilot firmware SITL, flight or HIL.
   [Issue #7](https://github.com/stacksjs/drone/issues/7) remains open for pinned-firmware campaigns,
   serial, complete command/mission/parameter variants, persistent signing/key lifecycle and the
-  explicit FTP/log/event/time/RTCM/payload/ROS/CAN sub-capabilities. Physical writes remain disabled.
+  explicit FTP write/event/time/RTCM/payload/ROS/CAN sub-capabilities. Physical writes remain disabled.
 
 ## TCP transport software slice
 

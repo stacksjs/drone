@@ -5,6 +5,8 @@ import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverParam
 import type { MissionItem } from './mission-items'
 import { driverProfiles } from './profiles'
 import type { DriverClockOffset, DriverLog } from './vehicle-services'
+import type { DriverFile, DriverFilePart, FileRequest } from './vehicle-files'
+import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, parseFileEntries, parseFileReply, vehicleFileLimits as files } from './vehicle-files'
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
@@ -29,6 +31,7 @@ interface Pending {
   deadline: number
   due: number
   attempts: number
+  retryMs: number
   inProgress: boolean
   resend: (confirmation: number) => void
   receive: (frame: MavlinkFrame) => void
@@ -39,7 +42,8 @@ interface Pending {
   keys: Set<string>
 }
 interface Operation<T> {
-  phase: (send: (confirmation: number) => void) => void
+  /** A slow answer can ask for a longer wait between its retries. */
+  phase: (send: (confirmation: number) => void, retryMs?: number) => void
   receive: (callback: (frame: MavlinkFrame) => void) => void
   progress: () => void
   /** A streamed reply made progress. The hard deadline does not move. */
@@ -99,7 +103,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     if (t >= p.deadline) { end(new DriverProtocolError('timeout', 'Operation deadline expired; remote state may have changed')); return }
     if (t >= p.due) {
       if (p.inProgress || p.attempts >= limits.retries) { end(new DriverProtocolError('timeout', 'Response timeout; remote state may have changed')); return }
-      p.attempts++; p.due = t + limits.retryMs; p.resend(p.attempts)
+      p.attempts++; p.due = t + p.retryMs; p.resend(p.attempts)
     }
   }
   function run<T>(key: string, operationOptions: DriverOperationOptions, setup: (o: Operation<T>) => void, discovery = false): Promise<T> {
@@ -116,14 +120,14 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         if (isPlan(key) && pending === p) emit(47, missionAckPayload(15, systemId, componentId, planTypes[key]))
         end(new DriverProtocolError('cancelled', 'Cancelled locally; remote state may have changed'))
       }
-      const p: Pending = { keys: new Set([key]), key, deadline: lastNow + limits.operationMs, due: Infinity, attempts: 0, inProgress: false, resend: () => {}, receive: () => {}, reject, cleanup: () => signal?.removeEventListener('abort', abort) }
+      const p: Pending = { keys: new Set([key]), key, deadline: lastNow + limits.operationMs, due: Infinity, attempts: 0, retryMs: limits.retryMs, inProgress: false, resend: () => {}, receive: () => {}, reject, cleanup: () => signal?.removeEventListener('abort', abort) }
       pending = p
       signal?.addEventListener('abort', abort, { once: true })
       const ctx: Operation<T> = {
-        phase(send) { if (pending !== p) return; p.resend = send; p.attempts = 0; p.inProgress = false; p.due = lastNow + limits.retryMs; send(0) },
+        phase(send, retryMs = limits.retryMs) { if (pending !== p) return; p.resend = send; p.attempts = 0; p.retryMs = retryMs; p.inProgress = false; p.due = lastNow + retryMs; send(0) },
         receive(callback) { p.receive = callback },
         progress() { p.inProgress = true; p.due = lastNow + limits.progressMs },
-        alive() { p.attempts = 0; p.due = lastNow + limits.retryMs },
+        alive() { p.attempts = 0; p.due = lastNow + p.retryMs },
         success(value) { if (pending !== p) return; pending = null; p.cleanup(); resolve(value) },
         fail(code, message, uncertain = true) { if (pending === p) end(new DriverProtocolError(code, message), uncertain) },
       }
@@ -229,6 +233,30 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       o.phase(() => emit(43, new Uint8Array([systemId, componentId, type])))
     })
   }
+  // Both firmwares repeat their last reply when they see its sequence number again. A random start and a
+  // reset before each open keep an answer meant for an earlier session from being taken for this one.
+  let fileSequence = Math.floor(Math.random() * 0x10000)
+  type FileReply = ReturnType<typeof parseFileReply>
+  type FileStep = (request: Omit<FileRequest, 'sequence'>, answer: (reply: FileReply) => void, retryMs?: number) => void
+  function runFiles<T>(operationOptions: DriverOperationOptions, setup: (o: Operation<T>, step: FileStep) => void) {
+    if (kind === 'sitl' && capabilities && !(capabilities.bits & 32n)) return Promise.reject<T>(new DriverProtocolError('unavailable', 'Peer has not advertised file transfer'))
+    return run<T>('files', operationOptions, o => {
+      pending!.keys.clear()
+      setup(o, (request, answer, retryMs) => {
+        const sequence = fileSequence
+        fileSequence = (fileSequence + 1) & 0xFFFF
+        o.receive(frame => {
+          if (frame.id !== 110) return
+          const reply = parseFileReply(frame)
+          if (!reply.addressed || reply.sequence !== ((sequence + 1) & 0xFFFF) || reply.operation !== request.operation || !reply.accepted && reply.refusal === null) return
+          answer(reply)
+        })
+        // Every retry repeats the same packet, so a repeated open cannot open a second file.
+        o.phase(() => emit(110, fileRequestPayload({ ...request, sequence }, systemId, componentId)), retryMs)
+      })
+    })
+  }
+  const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
   const api = {
     tick,
     close: () => close(),
@@ -436,6 +464,63 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         })
         o.phase(request)
       })
+    },
+    /** Lists one directory. An entry added or removed meanwhile can shift the rest, because offsets count entries. */
+    async listFiles(directory: string, operationOptions: DriverOperationOptions = {}) {
+      const data = filePath(directory)
+      return runFiles<DriverFile[]>(operationOptions, (o, step) => {
+        const found: DriverFile[] = []
+        let offset = 0
+        const next = () => step({ session: 0, operation: fileOperations.list, offset, data }, reply => {
+          if (reply.refusal === endOfFile) return o.success(found)
+          if (!reply.accepted) return refusedFile(o, reply)
+          const page = parseFileEntries(reply.data)
+          offset += page.count
+          if (offset > files.entries) return o.fail('invalid-response', 'Directory exceeds its bound')
+          found.push(...page.files)
+          next()
+        })
+        next()
+      })
+    },
+    /** Reads part of a file in one open session. Fewer bytes than asked for means the file ended. */
+    async readFile(path: string, offset: number, length: number, operationOptions: DriverOperationOptions = {}) {
+      const data = filePath(path)
+      if (![offset, length].every(Number.isInteger) || offset < 0 || offset > 0xFFFFFFFF || length < 1 || length > files.readBytes) throw new RangeError('File range is invalid or above its 64 KiB limit')
+      return runFiles<DriverFilePart>(operationOptions, (o, step) => {
+        const bytes = new Uint8Array(length)
+        let session = 0, sizeBytes = 0, received = 0
+        const terminate = () => { emit(110, fileRequestPayload({ sequence: fileSequence, session, operation: fileOperations.terminate }, systemId, componentId)); fileSequence = (fileSequence + 1) & 0xFFFF }
+        // A lost terminate is harmless: the next read resets the session and both firmwares close idle ones.
+        const finish = (ended: boolean) => { terminate(); o.success({ bytes: bytes.slice(0, received), sizeBytes, ended }) }
+        const read = () => step({ session, operation: fileOperations.read, offset: offset + received, size: Math.min(files.dataBytes, length - received) }, reply => {
+          if (reply.refusal === endOfFile) return finish(true)
+          if (!reply.accepted) return refusedFile(o, reply)
+          if (reply.session !== session || reply.offset !== offset + received || reply.data.length < 1 || reply.data.length > length - received) return o.fail('invalid-response', 'File bytes do not match the request')
+          bytes.set(reply.data, received); received += reply.data.length
+          if (received === length || offset + received === sizeBytes) finish(false); else read()
+        })
+        step({ session: 0, operation: fileOperations.reset }, cleared => {
+          if (!cleared.accepted) return refusedFile(o, cleared)
+          step({ session: 0, operation: fileOperations.open, data }, opened => {
+            if (!opened.accepted) return refusedFile(o, opened)
+            if (opened.data.length !== 4) return o.fail('invalid-response', 'Vehicle did not report the file size')
+            session = opened.session
+            sizeBytes = new DataView(opened.data.buffer, opened.data.byteOffset, 4).getUint32(0, true)
+            pending!.abandon = terminate
+            if (offset >= sizeBytes) finish(true); else read()
+          })
+        })
+      })
+    },
+    /** The vehicle reads its whole file to answer, so this waits longer between retries. */
+    async readFileChecksum(path: string, operationOptions: DriverOperationOptions = {}) {
+      const data = filePath(path)
+      return runFiles<number>(operationOptions, (o, step) => step({ session: 0, operation: fileOperations.checksum, data }, reply => {
+        if (!reply.accepted) return refusedFile(o, reply)
+        if (reply.data.length !== 4) return o.fail('invalid-response', 'Vehicle did not report a checksum')
+        o.success(new DataView(reply.data.buffer, reply.data.byteOffset, 4).getUint32(0, true))
+      }, files.checksumRetryMs))
     },
     /** Compares clocks over several round trips and keeps the fastest, which bounds the error best. */
     async measureClockOffset(operationOptions: DriverOperationOptions = {}) {

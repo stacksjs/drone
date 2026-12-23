@@ -6,6 +6,8 @@ import { createMavlinkSigning } from './signing'
 import type { MavlinkFrame } from '../mavlink'
 import { normalizeMissionItem } from './mission-items'
 import { downloadVehicleLog, firstLogId } from './vehicle-services'
+import { downloadVehicleFile } from './vehicle-files'
+import { createFileBenchServer } from './bench-files'
 import { encodeFrameV2 } from '../mavlink'
 import { createDriverBenchPeer } from './bench-peer'
 import { driverProfiles } from './profiles'
@@ -74,6 +76,8 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     }
     streaming = false
   }
+  const fileBytes = Uint8Array.from({ length: 70_000 }, (_, i) => i * 13 + (i >> 7)), fileServer = createFileBenchServer(driver, new Map([['/bench/notes.txt', new TextEncoder().encode('bench')], ['/bench/data/record.bin', fileBytes]]))
+  let filePackets = 0, lostFilePackets = 0
   const bootedAt = performance.now() - 5_000
   function receive(frames: MavlinkFrame[]) {
     try {
@@ -84,7 +88,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           const command = v.getUint16(28, true)
           if (command === 512 && v.getFloat32(0, true) === 148) {
             const version = new Uint8Array(60), vv = new DataView(version.buffer)
-            vv.setBigUint64(0, 57356n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
+            vv.setBigUint64(0, 57388n | (driver === 'px4' ? 16n : 131072n), true); vv.setBigUint64(8, 48879n, true)
             send(148, version); ack(command)
           }
           else if (command === 511) {
@@ -104,6 +108,8 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
           else ack(command, 3)
         }
         if (frame.id === 111 && v.getBigInt64(0, true) === 0n) { const c = p.slice(0, 16); new DataView(c.buffer).setBigInt64(0, BigInt(Math.round((performance.now() - bootedAt) * 1e6)), true); send(111, c) }
+        // One reply is lost on purpose, so the client has to repeat its request.
+        if (frame.id === 110) { const reply = fileServer.answer(p); if (++filePackets === 9) lostFilePackets++; else send(110, reply) }
         if (frame.id === 117) listLogs()
         if (frame.id === 119) void sendLog(v.getUint16(8, true), v.getUint32(0, true), v.getUint32(4, true)).catch(error => { peerError = error instanceof Error ? error : new Error(String(error)) })
         if (frame.id === 122) streaming = false
@@ -184,7 +190,10 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     const logs = await protocol.listLogs(operation), copied = new Uint8Array(logBytes.length)
     const logCopy = await downloadVehicleLog(protocol, logs[1]!, (bytes, offset) => { copied.set(bytes, offset) }, operation)
     const clock = await protocol.measureClockOffset(operation), clockErrorMs = Math.abs(clock.offsetMs + bootedAt)
+    const files = await protocol.listFiles('/bench', operation), copiedFile = new Uint8Array(fileBytes.length)
+    const fileCopy = await downloadVehicleFile(protocol, '/bench/data/record.bin', (bytes, offset) => { copiedFile.set(bytes, offset) }, operation)
     if (peerError) throw peerError
+    if (files.length !== 2 || !Bun.deepEquals(copiedFile, fileBytes) || lostFilePackets !== 1) throw new Error('Fixture file copy mismatch')
     if (!Bun.deepEquals(copied, logBytes) || lostOffsets.size > 0) throw new Error('Fixture log copy mismatch')
     if (clockErrorMs > clock.uncertaintyMs + 0.01) throw new Error('Fixture clock offset is outside its stated uncertainty')
     if (interval.intervalUs !== 200000 || parameters.length !== tableSize || parameters[5]!.id !== 'BENCH_5') throw new Error('Fixture interval or parameter table mismatch')
@@ -192,7 +201,7 @@ export async function runDriverProtocolBench(options: { driver: AutopilotDriverI
     if (JSON.stringify(downloaded) !== JSON.stringify(missionItems.map(normalizeMissionItem))) throw new Error('Fixture mission readback mismatch')
     if (!Bun.deepEquals(fence, regions) || !Bun.deepEquals(rally, points)) throw new Error('Fixture fence or rally readback mismatch')
     if (JSON.stringify(missionAfter) !== JSON.stringify(downloaded)) throw new Error('A fence or rally transfer changed the mission')
-    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, logs, logCopy, clockSamples: clock.samples, clockWithinUncertainty: true, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
+    return { evidence: 'scripted-loopback-protocol-peer' as const, driver, transport, signed, physicalFlightEnabled: false as const, firmwareSitlValidated: false as const, hardwareValidated: false as const, capabilities, rate, interval, parameterCount: parameters.length, confirmedHome, plan: protocol.snapshot().plan, confirmations, droppedAcks: dropped, parameterBefore, parameterAfter, uploaded, downloaded, logs, logCopy, files, fileCopy, clockSamples: clock.samples, clockWithinUncertainty: true, fenceUploaded, fence, rallyUploaded, rally, resume, reposition }
   }
   finally { clearTimeout(timeout); if (heartbeatTimer) clearInterval(heartbeatTimer); adapter?.close(); await peer.close() }
 }

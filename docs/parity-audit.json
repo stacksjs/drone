@@ -7214,7 +7214,7 @@
         }
       ],
       "limitations": [
-        "MAVLink FTP log access and LOG_ERASE are unsupported.",
+        "Copying logs over MAVLink FTP is not tested and LOG_ERASE is unsupported.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     }

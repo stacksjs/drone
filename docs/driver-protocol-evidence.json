@@ -13,7 +13,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "188428",
+        "bits": "188460",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -144,6 +144,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -218,7 +236,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "188428",
+        "bits": "188460",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -349,6 +367,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -423,7 +459,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "188428",
+        "bits": "188460",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -554,6 +590,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -628,7 +682,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "ardupilot",
-        "bits": "188428",
+        "bits": "188460",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -760,6 +814,24 @@
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
       },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
+      },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
       "fenceUploaded": {
@@ -833,7 +905,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "57372",
+        "bits": "57404",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -964,6 +1036,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -1038,7 +1128,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "57372",
+        "bits": "57404",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -1169,6 +1259,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -1243,7 +1351,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "57372",
+        "bits": "57404",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -1374,6 +1482,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,
@@ -1448,7 +1574,7 @@
       "hardwareValidated": false,
       "capabilities": {
         "driver": "px4",
-        "bits": "57372",
+        "bits": "57404",
         "uid": "48879",
         "flightSoftwareVersion": 0,
         "missionInt": true,
@@ -1579,6 +1705,24 @@
         "fromByte": 0,
         "sizeBytes": 60000,
         "receivedSha256": "872b9505e78f859f1bba5cb310c3489aed86ee557979dead072946fcc026e060"
+      },
+      "files": [
+        {
+          "name": "notes.txt",
+          "kind": "file",
+          "sizeBytes": 5
+        },
+        {
+          "name": "data",
+          "kind": "directory",
+          "sizeBytes": null
+        }
+      ],
+      "fileCopy": {
+        "path": "/bench/data/record.bin",
+        "sizeBytes": 70000,
+        "checksum": 1895887379,
+        "verified": true
       },
       "clockSamples": 8,
       "clockWithinUncertainty": true,

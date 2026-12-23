@@ -200,6 +200,7 @@
       "resources/functions/drone/drivers/messages.ts",
       "resources/functions/drone/drivers/plan-items.ts",
       "resources/functions/drone/drivers/vehicle-services.ts",
+      "resources/functions/drone/drivers/vehicle-files.ts",
       "resources/functions/drone/drivers/mission-items.ts",
       "resources/functions/drone/drivers/signing.ts",
       "app/Commands/DriversBench.ts",
@@ -208,6 +209,7 @@
       "tests/unit/driver-protocol.test.ts",
       "tests/unit/driver-plans.test.ts",
       "tests/unit/driver-services.test.ts",
+      "tests/unit/driver-files.test.ts",
       "tests/unit/driver-mission-items.test.ts",
       "resources/functions/drone/tcp.ts",
       "resources/functions/drone/drivers/session.ts",
@@ -219,7 +221,7 @@
       "Writable serial transport, actual firmware transport failure campaigns and hardware/HIL authority evidence",
       "Signing peer provisioning, trusted time and power-loss evidence",
       "Remaining mission commands, partial transfers, extended parameters and exclusive mission ownership",
-      "Explicit FTP/event/RTCM, payload/gimbal, DDS/ROS 2 and CAN gateway services"
+      "File writes over FTP, event/RTCM, payload/gimbal, DDS/ROS 2 and CAN gateway services"
     ]
   },
   {
