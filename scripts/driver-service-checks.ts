@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { downloadVehicleFile, downloadVehicleLog } from '../resources/functions/drone/drivers'
+import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
+import { normalizeMissionItem } from '../resources/functions/drone/drivers/mission-items'
+import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+
+export interface ServiceReference {
+  /** Folder the simulator treats as `/`. Its files are the reference for everything it sends. */
+  root: string
+  /** A parameter whose value is known, and the smallest believable table. */
+  parameter: { id: string, value: number, atLeast: number }
+  /** ArduPilot keeps the first item for home and drops waypoint details that PX4 keeps. */
+  mission: { home: boolean, keepsWaypointDetails: boolean }
+  /** A disarmed ArduCopter refuses to move. PX4 can accept the request and wait. */
+  repositionRefused: boolean
+  /** Writes one log while disarmed. */
+  record: () => Promise<void>
+  logFolder: string
+  logName: RegExp
+  /** Prefix that reaches the log folder over file transfer. */
+  logPrefix: string
+}
+
+const rejected = (error: unknown) => error instanceof DriverProtocolError && error.code === 'rejected'
+const place = { latitudeDeg: 1.0001, longitudeDeg: 1 }
+
+/**
+ * Runs every bounded driver service against real firmware. Each check reports on its own, so one
+ * surprise does not hide the rest. The vehicle has to stay disarmed throughout.
+ */
+export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, reference: ServiceReference) {
+  const p = adapter.protocol, { root } = reference, steps: Record<string, unknown> = {}, failures: string[] = []
+  const step = async (name: string, check: () => Promise<unknown>) => {
+    const started = performance.now()
+    try { steps[name] = { result: await check(), elapsedMs: Math.round(performance.now() - started) } }
+    catch (error) {
+      failures.push(name)
+      steps[name] = { failed: error instanceof Error ? error.message : String(error) }
+      console.error('SITL service failed', name, error)
+    }
+    assert.equal(adapter.read()?.armed, false)
+  }
+  await step('interval', async () => {
+    const interval = await p.readMessageInterval(32)
+    assert.equal(interval.intervalUs, 200000)
+    return interval
+  })
+  await step('clock', async () => {
+    const clock = await p.measureClockOffset()
+    assert(clock.uncertaintyMs < 250)
+    return clock
+  })
+  await step('parameters', async () => {
+    const list = await p.listParameters(), known = list.find(item => item.id === reference.parameter.id)
+    assert(list.length >= reference.parameter.atLeast && new Set(list.map(item => item.id)).size === list.length)
+    assert.equal(known?.value, reference.parameter.value)
+    return { count: list.length }
+  })
+  await step('home', async () => {
+    const home = await p.setHome({ latitudeDeg: 1.00002, longitudeDeg: 1.00001, altitudeM: 11 })
+    assert.deepEqual(await p.readHome(), { latitudeDeg: home.latitudeDeg, longitudeDeg: home.longitudeDeg, altitudeM: home.altitudeM })
+    return home
+  })
+  await step('reposition', async () => {
+    const request = p.sendLocationCommand({ action: 'reposition', ...place, altitudeM: 20, altitudeReference: 'msl' })
+    if (reference.repositionRefused) { await assert.rejects(request, rejected); return 'rejected' }
+    return request.then(ack => ack, error => { assert(rejected(error)); return 'rejected' })
+  })
+  await step('mission', async () => {
+    const { home, keepsWaypointDetails } = reference.mission
+    const details = keepsWaypointDetails ? { acceptanceRadiusM: 3, yawDeg: 90 } : { acceptanceRadiusM: 0, yawDeg: 0 }
+    const items: MissionItem[] = [
+      ...home ? [{ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 } as const] : [],
+      { command: 22, frame: 6, ...place, altitudeM: 12 }, { command: 178, speedMps: 2.5 },
+      { command: 16, frame: 6, latitudeDeg: 1.0002, longitudeDeg: 1, altitudeM: 12, ...details },
+      { command: 19, frame: 6, latitudeDeg: 1.0002, longitudeDeg: 1.0001, altitudeM: 12, holdSeconds: 15 },
+      { command: 93, delaySeconds: 5 }, { command: 21, frame: 6, ...place, altitudeM: 0 }, { command: 20 },
+    ]
+    await p.uploadMission(items)
+    const stored = await p.downloadMission(), from = home ? 1 : 0
+    assert.equal(stored.length, items.length)
+    assert.deepEqual(stored.slice(from), items.slice(from).map(normalizeMissionItem))
+    return { commands: stored.map(item => item.command) }
+  })
+  await step('fence', async () => {
+    const regions: GeofenceRegion[] = [
+      { kind: 'polygon', rule: 'stay-inside', vertices: [{ latitudeDeg: 0.999, longitudeDeg: 0.999 }, { latitudeDeg: 0.999, longitudeDeg: 1.001 }, { latitudeDeg: 1.001, longitudeDeg: 1.001 }, { latitudeDeg: 1.001, longitudeDeg: 0.999 }] },
+      { kind: 'circle', rule: 'stay-outside', center: { latitudeDeg: 1.0005, longitudeDeg: 1.0005 }, radiusM: 12.5 },
+    ]
+    await p.uploadFence(regions)
+    assert.deepEqual(await p.downloadFence(), regions)
+    await p.uploadFence([])
+    assert.deepEqual(await p.downloadFence(), [])
+    return { regions: regions.length, cleared: true }
+  })
+  await step('rally', async () => {
+    const points: RallyPoint[] = [{ frame: 6, ...place, altitudeM: 30 }]
+    await p.uploadRally(points)
+    assert.deepEqual(await p.downloadRally(), points)
+    await p.uploadRally([])
+    assert.deepEqual(await p.downloadRally(), [])
+    return { points: points.length, cleared: true }
+  })
+  await step('files', async () => {
+    // ArduPilot's simulator leaves files directly in `/` out of its listing, so this uses folders.
+    const names = Array.from({ length: 30 }, (_, i) => `sample-${String(i).padStart(2, '0')}.bin`)
+    const original = Buffer.from(Uint8Array.from({ length: 70_000 }, (_, i) => i * 13 + (i >> 7))), copied: Uint8Array[] = []
+    mkdirSync(join(root, 'bench/older'), { recursive: true })
+    names.forEach((name, i) => writeFileSync(join(root, 'bench', name), i ? original.subarray(0, i) : original))
+    assert((await p.listFiles('/')).some(item => item.name === 'bench' && item.kind === 'directory'))
+    const listed = (await p.listFiles('/bench')).filter(item => !item.name.startsWith('.')).sort((a, b) => a.name.localeCompare(b.name))
+    assert.deepEqual(listed, [{ name: 'older', kind: 'directory', sizeBytes: null }, ...names.map((name, i) => ({ name, kind: 'file', sizeBytes: i || original.length }))])
+    const copy = await downloadVehicleFile(p, `/bench/${names[0]}`, bytes => { copied.push(bytes) })
+    assert(copy.verified && Buffer.concat(copied).equals(original))
+    await assert.rejects(p.readFile('/bench/missing.bin', 0, 10), rejected)
+    return { listed: listed.length, copy }
+  })
+  await step('logs', async () => {
+    const folder = join(root, reference.logFolder)
+    const files = () => (readdirSync(folder, { recursive: true }) as string[]).filter(name => reference.logName.test(name)).sort()
+    await reference.record()
+    let last = '', stableSince = performance.now()
+    const deadline = stableSince + 20_000
+    while (performance.now() - stableSince < 2000) {
+      const sizes = JSON.stringify(files().map(name => [name, statSync(join(folder, name)).size]))
+      if (sizes !== last || sizes === '[]') { last = sizes; stableSince = performance.now() }
+      assert(performance.now() < deadline, 'Simulated log never settled')
+      await Bun.sleep(100)
+    }
+    const logs = await p.listLogs(), log = logs.at(-1)!, name = files().at(-1)!, original = readFileSync(join(folder, name))
+    assert(logs.length === files().length && log.sizeBytes > 1000 && log.sizeBytes <= original.length)
+    const copied: Uint8Array[] = [], copy = await downloadVehicleLog(p, log, bytes => { copied.push(bytes) })
+    assert(Buffer.concat(copied).equals(original.subarray(0, log.sizeBytes)))
+    const byFile: Uint8Array[] = [], fileCopy = await downloadVehicleFile(p, `${reference.logPrefix}/${name}`, bytes => { byFile.push(bytes) })
+    assert(fileCopy.verified && Buffer.concat(byFile).equals(original.subarray(0, fileCopy.sizeBytes)))
+    return { logs: logs.length, copy, fileCopy }
+  })
+  return { steps, failures }
+}

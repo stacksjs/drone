@@ -1,0 +1,111 @@
+{
+  "evidence": "disarmed-px4-sih-services",
+  "revision": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
+  "firmware": "af97ffe568339d4f881c99dbc0eb1d16fcb7f88f6cd2bc2dd944f71500a8192a",
+  "arch": "x64",
+  "flightSoftwareVersion": 17957119,
+  "steps": {
+    "interval": {
+      "result": {
+        "messageId": 32,
+        "state": "streaming",
+        "intervalUs": 200000
+      },
+      "elapsedMs": 4
+    },
+    "clock": {
+      "result": {
+        "offsetMs": -214.11690599999997,
+        "uncertaintyMs": 0.03703100000006998,
+        "samples": 8,
+        "measuredAtMs": 1398.153937
+      },
+      "elapsedMs": 1
+    },
+    "parameters": {
+      "result": {
+        "count": 970
+      },
+      "elapsedMs": 922
+    },
+    "home": {
+      "result": {
+        "latitudeDeg": 1.00002,
+        "longitudeDeg": 1.00001,
+        "altitudeM": 11,
+        "confirmed": true
+      },
+      "elapsedMs": 10
+    },
+    "reposition": {
+      "result": {
+        "command": 192,
+        "result": 0,
+        "progress": null,
+        "executionConfirmed": false
+      },
+      "elapsedMs": 12
+    },
+    "mission": {
+      "result": {
+        "commands": [
+          22,
+          178,
+          16,
+          19,
+          93,
+          21,
+          20
+        ]
+      },
+      "elapsedMs": 7
+    },
+    "fence": {
+      "result": {
+        "regions": 2,
+        "cleared": true
+      },
+      "elapsedMs": 4
+    },
+    "rally": {
+      "result": {
+        "points": 1,
+        "cleared": true
+      },
+      "elapsedMs": 511
+    },
+    "files": {
+      "result": {
+        "listed": 31,
+        "copy": {
+          "path": "/bench/sample-00.bin",
+          "sizeBytes": 70000,
+          "checksum": 1895887379,
+          "verified": true
+        }
+      },
+      "elapsedMs": 32
+    },
+    "logs": {
+      "result": {
+        "logs": 1,
+        "copy": {
+          "id": 0,
+          "fromByte": 0,
+          "sizeBytes": 1989381,
+          "receivedSha256": "64df11b879bd43a5335358dd5bd84ee8e7480646bd19df4bd1a711c76e464244"
+        },
+        "fileCopy": {
+          "path": "@MAV_LOG/2026-12-23/22_59_40.ulg",
+          "sizeBytes": 1989381,
+          "checksum": 2568981722,
+          "verified": true
+        }
+      },
+      "elapsedMs": 10319
+    }
+  },
+  "failures": [],
+  "flightValidated": false,
+  "hardwareValidated": false
+}

@@ -6,13 +6,15 @@ import { driverProtocolLimits } from '../resources/functions/drone/drivers/messa
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
 import { decide, defaultLimits } from '../resources/functions/drone/safety'
+import { checkDriverServices } from './driver-service-checks'
 
 // Run inside a disposable Linux container with the trusted SIH build mounted read-only.
 const revision = '935addf1d6bec6e955b155494a52e7eb4b750eb3'
 const binary = '/sitl/bin/px4'
 const sitlPort = 14580
 assert.equal(process.platform, 'linux')
-assert.equal(process.argv.length, 2)
+const services = process.argv.length === 3 && process.argv[2] === '--services'
+assert(process.argv.length === 2 || services)
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const image = readFileSync(binary)
@@ -71,6 +73,18 @@ async function run(cwd: string) {
       for (const [id, expected] of [['SIH_LOC_LAT0', 1], ['SIH_LOC_LON0', 1], ['SIH_LOC_H0', 10]] as const)
         assert.equal((await p.readParameter(id)).value, expected)
       const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
+      if (services) {
+        await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')
+        const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
+        const checked = await checkDriverServices(adapter, {
+          root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false,
+          logFolder: 'log', logName: /\.ulg$/, logPrefix: '@MAV_LOG',
+          async record() { await shell('on'); await Bun.sleep(5000); await shell('off') },
+        })
+        disarmed()
+        if (checked.failures.length) process.exitCode = 1
+        return { evidence: 'disarmed-px4-sih-services', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion, ...checked, flightValidated: false, hardwareValidated: false }
+      }
       const heartbeatRate = await refusal(p.setMessageRate(0, 2), 511, 4)
       await until(() => {
         const sample = adapter.read()
@@ -102,13 +116,23 @@ async function run(cwd: string) {
       disarmed()
       // The remote rate command was refused. Exercise a separate PX4-local configuration explicitly.
       await local(['/sitl/bin/px4-mavlink', 'stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'])
+      // PX4 starts in Hold. The driver never prepares Offboard while the autopilot has control, so the
+      // simulated pilot takes over first. Production code has no command for this.
+      assert.equal(adapter.read()?.mode, 'auto')
+      assert.equal(adapter.primeOffboard().ready, false)
+      await local(['/sitl/bin/px4-commander', 'mode', 'altctl'])
+      await until(() => adapter.read()?.mode === 'manual', 5000, 'Simulated pilot did not take over')
+      const preparation = { refusedInHold: true, localMode: 'altctl' }
       await Bun.sleep(1000)
       adapter.startTelemetryWindow()
       const observations = []
       for (let i = 0; i < 50; i++) {
         assert.equal(adapter.read()?.armed, false)
         const prime = adapter.primeOffboard()
-        if (i > 10) assert(prime.ready, prime.reason)
+        if (i > 10 && !prime.ready) {
+          const sample = adapter.read()
+          assert.fail(JSON.stringify({ step: i, reason: prime.reason, ageMs: sample && performance.now() - sample.receivedAtMs, batteryPercent: sample?.batteryPercent, mode: sample?.mode, fault: p.snapshot().fault, cadence: adapter.telemetryWindow() }))
+        }
         await Bun.sleep(200)
         if (i === 20 || i === 49) observations.push(await observe())
       }
@@ -140,7 +164,7 @@ async function run(cwd: string) {
       assert.equal(decision.kind, 'release')
       await assert.rejects(p.readParameter(before.id), (e: unknown) => e instanceof DriverProtocolError && e.code === 'transport-lost')
       return { evidence: 'disarmed-px4-sih-udp', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion,
-        airframe, rates, heartbeatRate, baseline, configured, observations, before, changed, restored, surveyTransfer, resume,
+        airframe, rates, heartbeatRate, baseline, configured, preparation, observations, before, changed, restored, surveyTransfer, resume,
         silence: { lastHeartbeatAgeMs, fault: p.snapshot().fault, decision }, flightValidated: false, hardwareValidated: false }
     }
     finally { sim.kill('SIGKILL'); await sim.exited }

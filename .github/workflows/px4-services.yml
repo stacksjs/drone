@@ -1,0 +1,77 @@
+name: PX4 firmware
+# Runs a simulator built from a pinned commit, without a network. Nothing here can reach a vehicle.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/px4-services.yml
+      - scripts/qualify-px4.ts
+      - scripts/driver-service-checks.ts
+      - resources/functions/drone/drivers/**
+      - resources/functions/drone/mavlink.ts
+permissions:
+  contents: read
+env:
+  PX4: 935addf1d6bec6e955b155494a52e7eb4b750eb3
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - id: simulator
+        uses: actions/cache/restore@v4
+        with:
+          path: simulator
+          key: px4-sih-${{ env.PX4 }}-1
+      - name: Build the simulator from the pinned commit
+        if: steps.simulator.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          git clone --quiet --depth 1 --branch v1.18.0 https://github.com/PX4/PX4-Autopilot.git "$RUNNER_TEMP/px4"
+          cd "$RUNNER_TEMP/px4"
+          test "$(git rev-parse HEAD)" = "$PX4"
+          git submodule --quiet update --init --recursive --depth 1 src/modules/mavlink/mavlink
+          git submodule --quiet update --init --depth 1 src/drivers/gps/devices src/lib/events/libevents \
+            src/modules/uxrce_dds_client/Micro-XRCE-DDS-Client src/lib/cdrstream/cyclonedds \
+            src/lib/cdrstream/rosidl src/lib/heatshrink/heatshrink src/lib/crypto/monocypher
+          python3 -m venv "$RUNNER_TEMP/python"
+          . "$RUNNER_TEMP/python/bin/activate"
+          pip install --quiet -r Tools/setup/requirements.txt
+          make -j4 px4_sitl_sih
+          mkdir "$GITHUB_WORKSPACE/simulator"
+          cp -RL build/px4_sitl_sih/bin build/px4_sitl_sih/etc "$GITHUB_WORKSPACE/simulator/"
+      - uses: actions/cache/save@v4
+        if: steps.simulator.outputs.cache-hit != 'true'
+        with:
+          path: simulator
+          key: ${{ steps.simulator.outputs.cache-primary-key }}
+      - name: Run the disarmed campaigns against the firmware
+        run: |
+          set -eu
+          docker pull -q oven/bun:1.4.4
+          mkdir "$RUNNER_TEMP/campaign"
+          bun build scripts/qualify-px4.ts --target bun --outfile "$RUNNER_TEMP/campaign/qualify.js"
+          chmod -R a+rX simulator "$RUNNER_TEMP/campaign"
+          campaign() {
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp \
+              -v "$PWD/simulator:/sitl:ro" -v "$RUNNER_TEMP/campaign:/campaign:ro" oven/bun:1.4.4 \
+              timeout 300 bun /campaign/qualify.js "$@"
+          }
+          campaign --services | tee "$RUNNER_TEMP/services.json"
+          campaign > "$RUNNER_TEMP/disarmed.json"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: px4-firmware
+          path: |
+            ${{ runner.temp }}/disarmed.json
+            ${{ runner.temp }}/services.json

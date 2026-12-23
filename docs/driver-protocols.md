@@ -13,18 +13,39 @@ under x86-64 emulation in a Linux ARM64 container. The native Bun driver
 connected to the simulator on loopback TCP. The network namespace had
 only loopback. The simulator had no physical links.
 
-Run from the repository root on Docker with x86-64 Linux execution support.
-The test uses an unprivileged, disposable container. The two downloaded
-inputs are hash checked before use. No external endpoint is accepted.
+ArduPilot replaced that download with a rebuild of the same source commit on
+19 December 2026, so its hash no longer matches the retained result. Build the
+pinned commit instead. The script accepts the original file or a build of that
+commit, and reports the hash that ran. No external endpoint is accepted.
+
+Build on x86-64 Linux with a C++ compiler and Python, outside Drone:
 
 ```sh
 set -eu
-inputs=$(mktemp -d)
-curl -fL https://firmware.ardupilot.org/Copter/stable-4.7.3/SITL_x86_64_linux_gnu/arducopter -o "$inputs/arducopter"
-curl -fL https://raw.githubusercontent.com/ArduPilot/ardupilot/d9c5097c3d8333435712ffed86bca8ce00c4bb46/Tools/autotest/default_params/copter.parm -o "$inputs/copter.parm"
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - resources/functions/drone scripts/qualify-arducopter.ts -C "$inputs" arducopter copter.parm |
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 125 bun scripts/qualify-arducopter.ts'
+git clone --depth 1 --branch Copter-4.7.3 --recurse-submodules --shallow-submodules https://github.com/ArduPilot/ardupilot.git
+cd ardupilot
+test "$(git rev-parse HEAD)" = d9c5097c3d8333435712ffed86bca8ce00c4bb46
+python3 -m venv ../python && . ../python/bin/activate
+pip install empy==3.3.4 pexpect setuptools
+./waf configure --board sitl --static
+./waf copter
+export inputs="$PWD/../inputs"
+mkdir "$inputs"
+cp build/sitl/bin/arducopter Tools/autotest/default_params/copter.parm "$inputs/"
 ```
+
+Then run from the Drone root in the same shell. The container is disposable and
+has no network:
+
+```sh
+set -eu
+bun build scripts/qualify-arducopter.ts --target bun --outfile "$inputs/qualify.js"
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$inputs" arducopter copter.parm qualify.js |
+  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 125 bun qualify.js'
+```
+
+The [ArduCopter workflow](https://github.com/stacksjs/drone/blob/main/.github/workflows/arducopter-services.yml)
+does the same on every driver change.
 
 The test checks the child process owns the listener, discovers version and
 capabilities and requests local position at 5 Hz, system status at 2 Hz
@@ -61,8 +82,8 @@ require separate evidence.
 ## Isolated Guided survey pass
 
 Repeat the container command above with the same pinned inputs. Inside
-the container replace `timeout 125 bun scripts/qualify-arducopter.ts`
-with `timeout 330 bun scripts/qualify-arducopter.ts --survey-pass`.
+the container replace `timeout 125 bun qualify.js`
+with `timeout 330 bun qualify.js --survey-pass`.
 The default run stays disarmed. The optional test checks that the pinned
 child process owns both the listener and the connected loopback socket
 before requesting Guided mode. It uses normal simulator arming checks.
@@ -104,8 +125,8 @@ set -eu
 results=$(mktemp -d)
 for pair in 1 2 3 4 5 6 7 8 9 10 11 12
 do
-  COPYFILE_DISABLE=1 tar --no-xattrs -cf - resources/functions/drone scripts/qualify-arducopter.ts -C "$inputs" arducopter copter.parm |
-    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 440 bun scripts/qualify-arducopter.ts "--survey-pair=$1"' sh "$pair" > "$results/pair-$pair.json"
+  COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$inputs" arducopter copter.parm qualify.js |
+    docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 sh -ec 'tar xf -; timeout 440 bun qualify.js "--survey-pair=$1"' sh "$pair" > "$results/pair-$pair.json"
 done
 bun scripts/replay-survey-camera.ts "$results/map" --crosshatch "$results"
 ```
@@ -119,7 +140,8 @@ The observer now uses the midpoint of the two endpoints on the lateral
 axis to avoid trigonometric roundoff at the exact one-metre threshold.
 All retained samples are checked again using that calculation.
 
-The offline verifier requires the pinned simulator and defaults, ordered
+The offline verifier accepts only the original simulator file behind the retained
+results, so it refuses runs of your own build. It also requires the pinned defaults, ordered
 lane identities, fresh telemetry samples, the original lane endpoints,
 clock and frame ordering within each run, landing near home, reserve and
 disarm. The combined JSON is unsigned. It supports repeatable offline
@@ -152,7 +174,10 @@ request Offboard mode, arm, take off or trigger a camera.
 * **Preparation.** In the second window two successive PX4 topic samples
   reported velocity mode requests with advancing timestamps. This
   confirms receipt of the preparation stream. It cannot prove that
-  the aircraft would enter Offboard or follow the path.
+  the aircraft would enter Offboard or follow the path. PX4 starts in
+  Hold, where the driver has refused preparation since 16 December 2026.
+  The current campaign checks that refusal, then uses a simulator-local
+  command to select altitude mode before it prepares.
 * **Parameters and resume.** The driver read the integer airframe ID
   and changed and restored simulated north wind. PX4 rejected command
   224 with result 3 (unsupported). No continue command followed.
@@ -191,10 +216,12 @@ authenticate an arbitrary third-party binary.
 
 ```sh
 set -eu
-tar cf - resources/functions/drone scripts/qualify-px4.ts |
-  docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
-    --user 1000:1000 -w /tmp -i -v "$sitl:/sitl:ro" oven/bun:1.4.4 \
-    sh -ec 'tar xf -; timeout 80 bun scripts/qualify-px4.ts'
+campaign=$(mktemp -d)
+chmod 755 "$campaign"
+bun build scripts/qualify-px4.ts --target bun --outfile "$campaign/qualify.js"
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  --user 1000:1000 -w /tmp -v "$sitl:/sitl:ro" -v "$campaign:/campaign:ro" oven/bun:1.4.4 \
+  timeout 80 bun /campaign/qualify.js
 ```
 
 Treat the JSON on stdout as evidence only after exit zero. PX4 logs
@@ -203,6 +230,33 @@ and simulator home is 10 m MSL. Every survey altitude is relative
 to home. Never send this fixture to a physical controller. A booting
 Pixhawk, Pi serial timing, loaded flight and real imagery need
 separate tests.
+
+## Driver services on real firmware
+
+`--services` runs every bounded driver service against the simulated firmware while it stays disarmed.
+Two workflows build the pinned commits and repeat this on every driver change. The retained results are
+[ArduCopter 4.7.3](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-services.json) and
+[PX4 1.18.0](https://github.com/stacksjs/drone/blob/main/docs/px4-sitl-services.json).
+
+| Service | ArduCopter | PX4 |
+| --- | --- | --- |
+| Message interval readback | 5 Hz as requested | 5 Hz as requested |
+| Clock offset | 8 round trips | 8 round trips |
+| Parameter table | 1,370 entries | 970 entries |
+| Setting home | Confirmed by its own report | Confirmed by its own report |
+| `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
+| Seven mission commands | Exact readback after its home item | Exact readback |
+| Fence and rally plans | Stored, read back, cleared | Stored, read back, cleared |
+| Listing and copying files | 31 entries over several pages, 70,000 bytes | 31 entries over several pages, 70,000 bytes |
+| Copying a flight log | Equal to the simulator's own file, two ways | Equal to the simulator's own file, two ways |
+
+Copied files and logs are compared with the files the simulator itself wrote. The first PX4 run found a
+driver fault: PX4 sends full log packets past the end of the requested range, so a log above 256 KiB was
+refused. The driver now keeps only the bytes it asked for, and the scripted peer behaves the same way.
+
+ArduPilot's simulator does not list files that sit directly in `/`. Folders and everything inside them are
+listed. These are loopback runs of a simulator. They show protocol behavior, not flight, radio links or
+storage on a real board.
 
 ## Native Stacks tooling
 
@@ -560,8 +614,8 @@ repeat their last answer when they see its sequence number again. The driver rep
 a loss, starts at a random number and resets its file session before each open. An answer for another client,
 request or offset is never accepted as file bytes. These reads leave nothing uncertain.
 
-CRC32 finds transfer errors and most edits. It does not prove who wrote a file. Scripted peers and pymavlink
-vectors cover this. No firmware has run it yet.
+CRC32 finds transfer errors and most edits. It does not prove who wrote a file.
+[Both simulated firmwares](#driver-services-on-real-firmware) return the exact bytes.
 
 ## Signing and replay boundaries
 
@@ -616,22 +670,22 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | --- | --- |
 | Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. Accepted resume and ArduCopter uploaded mission execution remain open. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
-| `COMMAND_INT` location commands | Scripted UDP/TCP peers and independent wire vectors. No firmware SITL run yet. |
+| `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing at a location has scripted peers only. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
-| Command-specific state checks | Home and message interval are read back. Scripted peers and wire vectors only. Other commands end at their ACK. |
+| Command-specific state checks | Home and message interval are read back on both simulated firmwares. Other commands end at their ACK. |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
 | Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. No restarted firmware run yet. |
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
-| Fence and rally plans | Transfer and readback for both profiles, scripted peers only. Return points are not supported. |
-| Mission commands | Waypoint, takeoff, landing, hold, return, delay and ground speed, scripted peers only. Loiter turns, regions of interest, cameras, jumps and terrain altitude are not supported. |
+| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Their effect in flight is untested. Return points are not supported. |
+| Mission commands | Waypoint, takeoff, landing, hold, return, delay and ground speed read back exactly on both simulated firmwares. Loiter turns, regions of interest, cameras, jumps and terrain altitude are not supported. |
 | Partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
-| Parameter list | Bounded list with indexed repair, scripted peers only |
+| Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
 | Parameter EXT, metadata and persistence | Deferred under #7 |
-| Log listing and download | Bounded and resumable reads for both profiles, scripted peers only. Erasing is not offered. |
-| Reading files (MAVLink FTP) | Listing, bounded reads and checksummed copies for both profiles, scripted peers only. Writing is not offered. |
-| Clock offset | `TIMESYNC` round trips with a stated uncertainty, scripted peers only |
+| Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
+| Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
+| Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
 | Events, setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Payload and gimbal protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |

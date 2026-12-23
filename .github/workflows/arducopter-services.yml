@@ -1,0 +1,81 @@
+name: ArduCopter firmware
+# Runs a simulator built from a pinned commit, without a network. Nothing here can reach a vehicle.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/arducopter-services.yml
+      - scripts/qualify-arducopter.ts
+      - scripts/driver-service-checks.ts
+      - resources/functions/drone/drivers/**
+      - resources/functions/drone/mavlink.ts
+      - resources/functions/drone/tcp.ts
+permissions:
+  contents: read
+env:
+  ARDUPILOT: d9c5097c3d8333435712ffed86bca8ce00c4bb46
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - id: simulator
+        uses: actions/cache/restore@v4
+        with:
+          path: simulator
+          key: arducopter-sitl-${{ env.ARDUPILOT }}-static-1
+      - uses: actions/checkout@v4
+        if: steps.simulator.outputs.cache-hit != 'true'
+        with:
+          repository: ArduPilot/ardupilot
+          ref: ${{ env.ARDUPILOT }}
+          submodules: recursive
+          persist-credentials: false
+          path: ardupilot
+      - name: Build the simulator from the pinned commit
+        if: steps.simulator.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/python"
+          . "$RUNNER_TEMP/python/bin/activate"
+          pip install --quiet empy==3.3.4 pexpect setuptools
+          cd ardupilot
+          test "$(git rev-parse HEAD)" = "$ARDUPILOT"
+          ./waf configure --board sitl --static
+          ./waf copter
+          mkdir ../simulator
+          cp build/sitl/bin/arducopter Tools/autotest/default_params/copter.parm ../simulator/
+      # Saved before the check, so a failed check does not cost another build.
+      - uses: actions/cache/save@v4
+        if: steps.simulator.outputs.cache-hit != 'true'
+        with:
+          path: simulator
+          key: ${{ steps.simulator.outputs.cache-primary-key }}
+      - name: Run the disarmed campaigns against the firmware
+        run: |
+          set -eu
+          docker pull -q oven/bun:1.4.4
+          bun build scripts/qualify-arducopter.ts --target bun --outfile simulator/qualify.js
+          campaign() {
+            tar -cf - -C simulator arducopter copter.parm qualify.js |
+              docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 \
+                sh -ec 'tar xf -; timeout 300 bun qualify.js "$@"' sh "$@"
+          }
+          campaign > "$RUNNER_TEMP/disarmed.json"
+          campaign --services | tee "$RUNNER_TEMP/services.json"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arducopter-firmware
+          path: |
+            ${{ runner.temp }}/disarmed.json
+            ${{ runner.temp }}/services.json

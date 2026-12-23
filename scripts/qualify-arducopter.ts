@@ -2,27 +2,38 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createArduPilotDriver } from '../resources/functions/drone/drivers'
+import { createArduPilotDriver, downloadVehicleFile } from '../resources/functions/drone/drivers'
 import { syntheticSurveyItems, syntheticSurveyLane, syntheticSurveyPair, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
 import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-pass'
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+import { checkDriverServices } from './driver-service-checks'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
-const firmware = '0cab7ddc9e9f1ef7f7c88138fcf925824fb952eb15e4f69cd6c8ef9210e25bf0'
+// ArduPilot replaced its published binary with a rebuild of the same commit on 19 December 2026.
+// Accept the original file or a build of that commit, and always report the hash that ran.
+const published = '0cab7ddc9e9f1ef7f7c88138fcf925824fb952eb15e4f69cd6c8ef9210e25bf0'
+const revision = 'd9c5097c3d8333435712ffed86bca8ce00c4bb46'
 const defaults = '5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e'
 assert.equal(process.platform, 'linux')
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pass'
 const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(process.argv[2]!) : null
-assert(process.argv.length === 2 || surveyPass || pair)
+const services = process.argv.length === 3 && process.argv[2] === '--services'
+assert(process.argv.length === 2 || surveyPass || pair || services)
 const root = mkdtempSync('/tmp/copter-')
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
   assert.equal(createHash('sha256').update(bytes).digest('hex'), digest)
   writeFileSync(join(root, name), bytes, { flag: 'wx', mode: 0o700 })
+}
+function stageFirmware() {
+  const bytes = readFileSync('arducopter'), digest = createHash('sha256').update(bytes).digest('hex')
+  assert(digest === published || bytes.includes(Buffer.from(revision.slice(0, 8))), 'Expected the pinned ArduPilot release')
+  writeFileSync(join(root, 'arducopter'), bytes, { flag: 'wx', mode: 0o700 })
+  return digest
 }
 async function waitFor(check: () => boolean, timeout: number, reason: string) {
   const start = performance.now()
@@ -45,8 +56,26 @@ function ownsSimulatorSocket(pid: number, clientPort?: number) {
   })
 }
 
+async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilotDriver>>) {
+  const p = adapter.protocol
+  const checked = await checkDriverServices(adapter, {
+    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true,
+    logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
+    async record() {
+      const before = await p.readParameter('LOG_DISARMED')
+      await p.writeParameter(before.id, 1, before.type)
+      await Bun.sleep(5000)
+      await p.writeParameter(before.id, before.value, before.type)
+    },
+  })
+  // ArduPilot builds this table while it is read. It starts with a fixed number and its counts.
+  const parts: Uint8Array[] = [], copy = await downloadVehicleFile(p, '@PARAM/param.pck', bytes => { parts.push(bytes) }), head = Buffer.concat(parts)
+  assert(!copy.verified && head.readUInt16LE(0) === 0x671B && head.readUInt16LE(2) > 500)
+  return { ...checked, generatedFile: { ...copy, parameters: head.readUInt16LE(2) } }
+}
+
 async function run() {
-  stage('arducopter', firmware)
+  const firmware = stageFirmware()
   stage('copter.parm', defaults)
   const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', 'copter.parm', '--model', 'quad',
     '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdout: 'ignore', stderr: 'inherit' })
@@ -78,6 +107,11 @@ async function run() {
       const withinFreshnessBudget = Math.max(cadence.heartbeat.maxGapMs, cadence.localPosition.maxGapMs,
         cadence.systemStatus.maxGapMs) <= defaultLimits.maxTelemetryAgeMs
       assert(withinFreshnessBudget, JSON.stringify(cadence))
+      if (services) {
+        const checked = await qualifyServices(adapter)
+        if (checked.failures.length) process.exitCode = 1
+        return { evidence: 'disarmed-arducopter-sitl-services', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...checked, flightValidated: false, hardwareValidated: false }
+      }
       if (surveyPass || pair) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
         const lanes = pair ? syntheticSurveyPair(Number(pair[1])) : [syntheticSurveyLane()]
