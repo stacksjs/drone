@@ -85,6 +85,7 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
 ./drone farming:herd-split examples/herd/split.csv --inventory-sha256 "$inventory" --predictions examples/herd/predictions.csv --predictions-sha256 "$predictions" --labels examples/herd/labels.csv
 ./drone farming:herd-boxes examples/herd/labels.csv examples/herd/predictions.csv
 ./drone farming:costs examples/farming-x500-costs.csv
+./drone farming:costs examples/farming-x500-costs.csv --airframes examples/farming-airframes.csv
 ./drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip.json --packs examples/survey-strip-packs.json
 ./drone mapping:simulate --sorties --seconds 120 --config examples/survey-strip-east.json --packs examples/survey-strip-packs.json
 ```
@@ -105,6 +106,10 @@ predictions=ff4d750324329361e658863685d1f6582cfed78cd1d75bc1f3560d67b62e68db
   installation. Open each `map.svg` offline. Orange dots mark missing
   views and yellow dots mark single views. These simulated samples
   cannot establish real field coverage or accuracy.
+- The [airframe comparison](hardware.md#compare-installed-aircraft-and-repeated-labour)
+  adds assembly, mounting and extra crew time to both airframes. The S500
+  costs $7.01 more over four seasons in this forecast. It checks no
+  listing, delivered cost or hardware.
 - The [installed mass](hardware.md#cross-check-the-installed-mass) example
   exits 2. The increase exceeds the module by 7,500 to 11,500 mg. The
   inputs are fictional and do not establish payload capacity.
