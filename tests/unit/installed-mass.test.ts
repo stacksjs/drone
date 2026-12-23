@@ -47,7 +47,7 @@ test('reject incomplete, ambiguous and oversized mass records', () => {
 })
 
 test('standalone command reports a discrepancy separately from unreadable input', () => {
-  const run = (name: string) => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'payloads:inspect-mass', name],
+  const run = (name: string) => spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'payloads:inspect-mass', name],
     { encoding: 'utf8', timeout: 30000 })
   const result = run(file)
   expect(result.status).toBe(2)

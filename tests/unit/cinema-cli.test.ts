@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 // Native Stacks definitions through bin/drone.ts, executed as source with this pinned Bun.
 // This is not a compiled-portable or hardware qualification.
 async function sourceCommand(args: string[]) {
-  const child = Bun.spawn([process.execPath, 'bin/drone.ts', 'cinema:simulate', ...args], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate', ...args], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
   let timedOut = false
   const guard = setTimeout(() => { timedOut = true; child.kill() }, 60000)
   try {
@@ -76,7 +76,7 @@ test('native final cinema options reject arrays invalid strings and usage withou
 }, 70000)
 
 test('native source cinema closed stdout exits failure with only the fixed error', async () => {
-  const child = spawn(process.execPath, ['bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.destroy()
   let stderr = '', timedOut = false
   child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); if (Buffer.byteLength(stderr) > 8192) child.kill('SIGKILL') })
@@ -90,7 +90,7 @@ test('native source cinema closed stdout exits failure with only the fixed error
 }, 70000)
 
 test('native source cinema delayed stdout consumption retains the complete single JSON line through EOF', async () => {
-  const child = Bun.spawn([process.execPath, 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:simulate'], { cwd: process.cwd(), stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
   let timedOut = false
   const guard = setTimeout(() => { timedOut = true; child.kill() }, 60000)
   try {
@@ -128,7 +128,7 @@ test('Buddy discovers the same cinema command and delivers its bounded source su
 // It does not replace the independent full-image, readiness, replay or tail oracles.
 const countedError = 'Counted cinema simulation failed: invalid input, unavailable result or output failure\n'
 async function countedCommand(flags: string[], entry: 'source' | 'buddy' = 'source', output: 'normal' | 'delayed' | 'closed' = 'normal') {
-  const args = entry === 'source' ? ['--no-install', 'bin/drone.ts', 'cinema:translate', ...flags] : ['cinema:translate', ...flags]
+  const args = entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cinema:translate', ...flags] : ['cinema:translate', ...flags]
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
   const child = spawn(entry === 'source' ? process.execPath : './buddy', args, { cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = '', stdoutBytes = 0, stderrBytes = 0, overflow = false, timedOut = false

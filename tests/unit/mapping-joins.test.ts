@@ -53,7 +53,7 @@ test('verify all sources before reporting common checks, disagreement or unavail
     const maps = join(root, 'registered')
     const { manifestSha256 } = await registerRgbCampaign(route, 'examples/registration/joins.json', maps)
     const run = (visit: string, radius = '3000') => spawnSync(process.execPath,
-      ['--no-install', 'bin/drone.ts', 'mapping:joins', maps, manifestSha256, visit, radius],
+      ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'mapping:joins', maps, manifestSha256, visit, radius],
       { encoding: 'utf8', timeout: 30000 })
     for (const [visit, status, shared, shift, beyond] of [
       ['visit-0', 0, 3, 0, 0], ['visit-1', 2, 3, 30, 0], ['visit-2', 2, 0, null, 34],

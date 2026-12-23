@@ -51,7 +51,7 @@ test('standalone compass review distinguishes a mismatch from a malformed privat
   const file = join(root, 'private.csv')
   function run(text: string) {
     writeFileSync(file, text)
-    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-compass', file, '12040'], { encoding: 'utf8', timeout: 30000 })
+    return spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-compass', file, '12040'], { encoding: 'utf8', timeout: 30000 })
   }
   try {
     const result = run(other)

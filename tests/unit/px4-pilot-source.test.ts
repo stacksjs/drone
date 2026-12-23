@@ -114,7 +114,7 @@ test('offline CLI distinguishes an export match, keep-first and a malformed expo
   const path = join(dir, 'test.params')
   function inspect(text: string, ...flags: string[]) {
     writeFileSync(path, text)
-    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-px4', path, ...flags], { encoding: 'utf8', timeout: 30000 })
+    return spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-px4', path, ...flags], { encoding: 'utf8', timeout: 30000 })
   }
   try {
     const match = inspect('\uFEFF' + sample)

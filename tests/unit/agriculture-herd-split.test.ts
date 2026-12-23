@@ -51,7 +51,7 @@ test('reject undisclosed origins, a reused farm, a flight crossing roles and a r
 
 test('standalone entrypoint requires both prior digests before returning any score', () => {
   const run = (...args: string[]) => spawnSync(process.execPath,
-    ['--no-install', 'bin/drone.ts', 'farming:herd-split', path + 'split.csv', ...args], { encoding: 'utf8', timeout: 30000 })
+    ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:herd-split', path + 'split.csv', ...args], { encoding: 'utf8', timeout: 30000 })
   const bind = ['--inventory-sha256', sha, '--predictions', path + 'predictions.csv']
   const seal = ['--predictions-sha256', herdDigest(predictions), '--labels', path + 'labels.csv']
   for (const args of [seal, bind.slice(2), [...bind, ...seal.slice(2)], [...bind, ...seal.map(x => x === herdDigest(predictions) ? sha : x)]]) {

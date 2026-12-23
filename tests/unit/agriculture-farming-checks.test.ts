@@ -72,12 +72,12 @@ test('Buddy and the standalone app agree and refuse a mismatched ground file wit
   const args = ['farming:compare', survey, checks]
   const options = { encoding: 'utf8' as const, timeout: 30000 }
   const buddy = spawnSync('./buddy', args, options)
-  const cli = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], options)
+  const cli = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], options)
   expect(buddy.status).toBe(0)
   expect(cli.status).toBe(0)
   expect(buddy.stdout).toBe(cli.stdout)
   expect(JSON.parse(cli.stdout)).toEqual(compareScouting(source, reference))
-  const refused = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'farming:compare', survey, survey], options)
+  const refused = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:compare', survey, survey], options)
   expect(refused.status).toBe(1)
   expect(refused.stdout).toBe('')
   expect(refused.stderr).not.toMatch(/plot-|visit-|\.csv/)
@@ -165,7 +165,7 @@ test('Buddy creates a private worksheet once and the CLI compares the returned g
     expect(created.status).toBe(0)
     expect(JSON.parse(created.stdout)).toEqual(scoutingWorksheet(source).receipt)
     expect(statSync(sheet).mode & 0o077).toBe(0)
-    const compare = () => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'farming:compare', survey, sheet], options)
+    const compare = () => spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:compare', survey, sheet], options)
     expect(compare().status).toBe(2)
     const completed = readFileSync(sheet, 'utf8').replace('plot-01,unchecked', 'plot-01,present').replace('plot-03,unchecked', 'plot-03,absent')
     writeFileSync(sheet, completed)
@@ -279,7 +279,7 @@ test('saved draw plan binds the roster and isolates unassessed groups from extra
 
 test('CLI draw requires completed group coverage and rejects invalid plans without publishing a sheet', () => {
   const root = mkdtempSync(join(tmpdir(), 'short-walk-'))
-  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], {
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], {
     encoding: 'utf8', timeout: 30000,
   })
   try {

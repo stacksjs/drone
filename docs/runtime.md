@@ -11,6 +11,8 @@ sensor-to-neutral-output bench target, with no arming, PWM, flight modes or actu
   build orchestration and host bench runner. Mission/application policy remains TypeScript.
 - `app/Commands/Runtime*.ts`: native `defineCommand()` commands, automatically discovered by Buddy.
 - `bin/drone.ts`: the same Stacks command definitions in a standalone CLI. No separate argument parser.
+- `bin/bunfig.toml`: runs that CLI from source without the application preloader, as the compiled CLI does:
+  `bun --config=bin/bunfig.toml --no-install bin/drone.ts runtime:bench`.
 
 The [language and board decision](adr/0002-bench-runtime.md) records the firmware exception.
 The Pico 2 is an additional development board, not the existing Pi 5 and not yet an approved

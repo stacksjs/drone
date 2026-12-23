@@ -9,7 +9,7 @@ const example = resolve('examples/farming-collection.json')
 
 async function command(request: string, directory: string, entry: 'source' | 'buddy' = 'source', mode: 'normal' | 'delayed' | 'closed' | 'both-closed' = 'normal') {
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
-  const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', 'bin/drone.ts', 'farming:collect', request, directory] : ['farming:collect', request, directory], {
+  const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:collect', request, directory] : ['farming:collect', request, directory], {
     cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   const stdout: Buffer[] = [], stderr: Buffer[] = []

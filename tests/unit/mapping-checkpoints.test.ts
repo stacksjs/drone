@@ -86,7 +86,7 @@ test('Buddy and standalone CLI distinguish a valid shortfall from a privately re
     const result = spawnSync('./buddy', args, options)
     expect(result.status).toBe(2)
     expect(JSON.parse(result.stdout).counts.uncertain).toBe(2)
-    const cli = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], options)
+    const cli = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], options)
     expect(cli.status).toBe(2)
     expect(cli.stdout).toBe(result.stdout)
     writeFileSync(points, checks)

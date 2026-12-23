@@ -78,7 +78,7 @@ test('native delivery final options reject coercion without echoing caller detai
 }, 130000)
 
 test('a closed delivery stdout exits with an awaited fixed error and no success payload', async () => {
-  const child = spawn(process.execPath, ['bin/drone.ts', 'cargo:deliver'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'cargo:deliver'], { stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.destroy()
   let stderr = '', timedOut = false
   child.stderr.on('data', (chunk: Buffer) => {

@@ -39,7 +39,7 @@ async function fixture(duplicate = false) {
     return path
   }
   const path = save('inventory.csv', inventory)
-  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'farming:herd-split', path, ...args],
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:herd-split', path, ...args],
     { encoding: 'utf8', timeout: 30000 })
   return { run, root, folder, names, inventory, predictions, labels, save, cleanup: () => rmSync(root, { recursive: true, force: true }) }
 }

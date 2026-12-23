@@ -63,7 +63,7 @@ test('the command withholds an aircraft price when its plan does not support the
     writeFileSync(pack, JSON.stringify(packs))
     const run = (text: string, ...extra: string[]) => {
       writeFileSync(path, text)
-      const result = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'farming:costs', path, ...extra], { encoding: 'utf8' })
+      const result = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:costs', path, ...extra], { encoding: 'utf8' })
       return { status: result.status, stderr: result.stderr, report: result.stdout ? JSON.parse(result.stdout) : null }
     }
     const survey = ['--survey', 'examples/survey-74wh.json', '--survey-option', 'drone', '--survey-packs', pack]

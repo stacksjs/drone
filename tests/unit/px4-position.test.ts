@@ -94,7 +94,7 @@ test('all receiver records are checked even after the last update and problems c
 
 test('position CLI needs the GPS file and limit together and preserves a timing concern on exit 2', () => {
   function inspect(...options: string[]) {
-    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-position',
+    return spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-position',
       'tests/fixtures/px4-position.csv', '2500', ...options], { encoding: 'utf8', timeout: 30000 })
   }
   const file = ['--gps', 'tests/fixtures/px4-gps.csv']

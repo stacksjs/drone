@@ -8,7 +8,7 @@ import { missionDigest, readMissionSource } from '../../resources/functions/dron
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 async function folder() { const root = await mkdtemp(join(tmpdir(), 'drone-run-')); roots.push(root); return root }
-const cli = [process.execPath, '--no-install', 'bin/drone.ts']
+const cli = [process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts']
 const run = (...args: string[]) => Bun.spawnSync([...cli, ...args], { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 })
 const record = async (directory: string) => JSON.parse(await readFile(join(directory, 'run.json'), 'utf8'))
 

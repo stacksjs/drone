@@ -10,7 +10,7 @@ const example = resolve('examples/farming-plan.json')
 
 async function command(args: string[], entry: 'source' | 'buddy' = 'source', output: 'normal' | 'delayed' | 'closed' | 'both-closed' = 'normal') {
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
-  const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', 'bin/drone.ts', 'farming:plan', ...args] : ['farming:plan', ...args], {
+  const child = spawn(entry === 'source' ? process.execPath : './buddy', entry === 'source' ? ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'farming:plan', ...args] : ['farming:plan', ...args], {
     cwd: process.cwd(), env: { ...process.env, PATH: path }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   const stdout: Buffer[] = [], stderr: Buffer[] = []

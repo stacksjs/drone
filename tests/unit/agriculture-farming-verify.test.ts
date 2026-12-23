@@ -11,7 +11,7 @@ const hash = (content: Uint8Array) => createHash('sha256').update(content).diges
 
 function run(args: string[], expected: 0 | 1 | 2, entry: 'source' | 'buddy' = 'source') {
   const command = entry === 'buddy' ? './buddy' : process.execPath
-  const argv = entry === 'buddy' ? args : ['--no-install', 'bin/drone.ts', ...args]
+  const argv = entry === 'buddy' ? args : ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args]
   const path = process.execPath.slice(0, process.execPath.lastIndexOf('/')) + ':' + (process.env.PATH ?? '')
   const start = performance.now()
   const result = spawnSync(command, argv, {

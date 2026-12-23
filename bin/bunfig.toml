@@ -1,0 +1,6 @@
+# The standalone CLI ships as one compiled file and never loads the application's preloader.
+# Running its source with this file starts it the same way. The project's own bunfig.toml would
+# first load about 2,000 framework modules that no standalone command uses.
+#
+#   bun --config=bin/bunfig.toml --no-install bin/drone.ts runtime:bench
+preload = []

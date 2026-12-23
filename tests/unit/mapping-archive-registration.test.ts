@@ -63,7 +63,7 @@ test('two linked visits replay exact ties, cell sources and independent checks a
     writeFileSync(join(root, 'marks.csv'), marks.join('\n'))
     // The real command, stopped by a full disk or a real SIGKILL at each publication boundary.
     const publish = (fault: string, target: string) => spawnSync(process.execPath,
-      ['--no-install', '--preload', './tests/fixtures/artifacts/storage-fault.ts', 'bin/drone.ts', 'mapping:register', route, worksheet, target],
+      ['--no-install', '--preload', './tests/fixtures/artifacts/storage-fault.ts', '--config=bin/bunfig.toml', 'bin/drone.ts', 'mapping:register', route, worksheet, target],
       { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL', env: { ...process.env, DRONE_STORAGE_FAULT: fault } })
     const full = publish('full', invalid)
     expect(full.status).toBe(1)

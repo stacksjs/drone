@@ -164,7 +164,7 @@ test('Buddy and the onboard CLI agree on the PNG and retain duplicate and empty 
   const file = join(dir, 'sheet.png')
   const args = ['mapping:markers', file]
   const options = { timeout: 30000, encoding: 'utf8' as const }
-  const run = () => spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], options)
+  const run = () => spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], options)
   try {
     const png = await encode(markerSheet([0, 607], 2), 'png')
     writeFileSync(file, png)

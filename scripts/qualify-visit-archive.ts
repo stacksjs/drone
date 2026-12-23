@@ -68,7 +68,7 @@ if (import.meta.main) {
     const { path, digest, frames } = await makeVisit(source, 560)
     Bun.gc(true)
     const args = ['mapping:archive-visit', path, digest]
-    const child = spawn(process.execPath, ['--no-install', 'bin/drone.ts', ...args, partial], { stdio: 'ignore' })
+    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args, partial], { stdio: 'ignore' })
     const closed = new Promise(resolve => child.once('close', resolve))
     while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode)
       await Bun.sleep(5)
@@ -83,7 +83,7 @@ if (import.meta.main) {
     const copied = performance.now()
     assert.equal(archived.count, 560)
     rmSync(source, { recursive: true })
-    const verify = ['--no-install', 'bin/drone.ts', 'mapping:verify-visit', output, archived.manifestSha256]
+    const verify = ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'mapping:verify-visit', output, archived.manifestSha256]
     const replay = spawnSync(process.execPath, verify, { encoding: 'utf8' })
     assert.equal(replay.status, 0, replay.stderr)
     const checked = performance.now()

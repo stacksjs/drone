@@ -68,7 +68,7 @@ test('native IMU review distinguishes a sensor concern and a bad file without ec
   const file = join(dir, 'vendor-private.csv')
   function review(data: string) {
     writeFileSync(file, data)
-    return spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'telemetry:inspect-imu', file], { encoding: 'utf8', timeout: 30000 })
+    return spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-imu', file], { encoding: 'utf8', timeout: 30000 })
   }
   try {
     const loss = edit(['gyro_healthy[1]', 0])

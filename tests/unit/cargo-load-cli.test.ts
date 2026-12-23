@@ -98,7 +98,7 @@ test('actual closed cargo stdout fails with the fixed awaited generic stderr and
 }, 40000)
 
 async function cargoBin(args: string[], closeStdout = false) {
-  const child = spawn(process.execPath, ['bin/drone.ts', ...args], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = '', timedOut = false, overBudget = false
   if (closeStdout) child.stdout.destroy()
   else child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); if (Buffer.byteLength(stdout) > 32768) { overBudget = true; child.kill('SIGKILL') } })

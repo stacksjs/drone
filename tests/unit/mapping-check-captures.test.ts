@@ -34,7 +34,7 @@ test('a wholly lost batch is visible even without an acquisition log and cannot 
     const text = schedule([{ flight: 16, directories }])
     const path = join(root, 'schedule.json'), output = join(root, 'archive')
     writeFileSync(path, text)
-    const result = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', 'mapping:check-captures', path, pestHash(text),
+    const result = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'mapping:check-captures', path, pestHash(text),
       '--archive', output], { encoding: 'utf8', timeout: 30000 })
     expect(result.status).toBe(1)
     expect(JSON.parse(result.stdout)).toMatchObject({ complete: false, expected: 20, verified: 0, archive: null,

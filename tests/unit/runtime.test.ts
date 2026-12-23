@@ -237,9 +237,17 @@ describe('actual native kernel process', () => {
     }
   }, 20000)
   test('invalid CLI parameters cannot silently execute a default bench run', async () => {
-    const child = Bun.spawn([process.execPath, 'bin/drone.ts', 'runtime:bench', '--ticks', 'nan'], { stdout: 'pipe', stderr: 'pipe' })
+    const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'runtime:bench', '--ticks', 'nan'], { stdout: 'pipe', stderr: 'pipe' })
     expect(await child.exited).toBe(1)
     expect(await new Response(child.stderr).text()).toContain('1..100000')
+  })
+  test('the source CLI starts like the shipped one, without the application preloader', () => {
+    const count = (...flags: string[]) => {
+      const child = Bun.spawnSync([process.execPath, '--no-install', ...flags, '--print', 'Object.keys(require.cache).length'], { cwd: import.meta.dir + '/../..' })
+      expect(child.exitCode).toBe(0)
+      return Number(child.stdout.toString())
+    }
+    expect(count('--config=bin/bunfig.toml')).toBeLessThan(20)
   })
   test('the harness rejects concurrent requests and reports early process exit', async () => {
     await withNative(async harness => {

@@ -21,7 +21,7 @@ test('actual closed stdout reports failure while its already published neutral d
   const directory = await mkdtemp(join(tmpdir(), 'patrol-response-withheld-'))
   try {
     const target = join(directory, 'dataset')
-    const child = spawn(process.execPath, ['bin/drone.ts', 'patrol:simulate', '--output', target], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'patrol:simulate', '--output', target], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] })
     child.stdout.destroy()
     let stderr = '', timedOut = false
     child.stderr.on('data', (chunk: Buffer) => {

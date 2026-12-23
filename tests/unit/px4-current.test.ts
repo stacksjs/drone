@@ -67,7 +67,7 @@ test('reject replay, malformed input and nonpositive or fractional gap budgets',
 
 test('offline command separates review from invalid input without echoing private paths', () => {
   const run = (path: string, limit: string, ...args: string[]) => spawnSync(process.execPath,
-    ['--no-install', 'bin/drone.ts', 'telemetry:inspect-current', path, limit, ...args], { encoding: 'utf8', timeout: 30000 })
+    ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-current', path, limit, ...args], { encoding: 'utf8', timeout: 30000 })
   const review = run(file, '200000')
   expect(review.status).toBe(2)
   expect(JSON.parse(review.stdout)).toEqual(inspectPx4Current(csv, 200000))
@@ -216,7 +216,7 @@ test('standalone review distinguishes measured scope, short peaks, missing inter
         sample(1000000 + i * 100000, String(i === 300 ? special : amps), { voltage_v: '14' }))
       writeFileSync(path, [header, ...rows].join('\n'))
       const result = spawnSync(process.execPath,
-        ['--no-install', 'bin/drone.ts', 'telemetry:inspect-current', path, '100000', '--survey', scope], { encoding: 'utf8', timeout: 30000 })
+        ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'telemetry:inspect-current', path, '100000', '--survey', scope], { encoding: 'utf8', timeout: 30000 })
       expect(result.status).toBe(expected)
       return JSON.parse(result.stdout)
     }

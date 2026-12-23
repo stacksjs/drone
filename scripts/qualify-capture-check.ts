@@ -39,7 +39,7 @@ try {
       for (const name of [directory, directory + '.receipt.json']) renameSync(join(from, name), join(to, name))
   }
   function run(args: string[], expected = 0) {
-    const result = spawnSync(process.execPath, ['--no-install', 'bin/drone.ts', ...args], { encoding: 'utf8', timeout: 180000 })
+    const result = spawnSync(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { encoding: 'utf8', timeout: 180000 })
     if (result.error) throw result.error
     assert.equal(result.status, expected, result.stderr)
     return JSON.parse(result.stdout)

@@ -17,7 +17,7 @@ const root = mkdtempSync(join(tmpdir(), 'archive-map-'))
 if (retain) console.error(JSON.stringify({ privateDirectory: root }))
 function run(args: string[], expected = 0) {
   const started = performance.now()
-  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024 })
+  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024 })
   console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode,
     elapsedMs: Math.round(performance.now() - started), maxRSS: result.resourceUsage.maxRSS }))
   assert.equal(result.exitCode, expected, result.stderr.toString())

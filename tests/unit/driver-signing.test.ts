@@ -279,7 +279,7 @@ test('a stored key signs a live PX4 driver session and survives its reconnection
 test('the signing command manages a private store without printing the key', () => {
   const path = location(), exported = `${path}.export`
   const run = (...args: string[]) => {
-    const child = Bun.spawnSync([process.execPath, 'bin/drone.ts', 'drivers:signing', ...args], { cwd: join(import.meta.dir, '../..'), timeout: 30000 })
+    const child = Bun.spawnSync([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'drivers:signing', ...args], { cwd: join(import.meta.dir, '../..'), timeout: 30000 })
     return { code: child.exitCode, text: child.stdout.toString() + child.stderr.toString() }
   }
   const created = run('create', path)

@@ -67,7 +67,7 @@ test('missing captures leave no report from Buddy or the standalone entry point'
     ] })
     const input = join(root, 'visit.json'), output = join(root, 'new')
     writeFileSync(input, text)
-    for (const prefix of [['./buddy'], [process.execPath, '--no-install', 'bin/drone.ts']]) {
+    for (const prefix of [['./buddy'], [process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts']]) {
       const result = spawnSync(prefix[0]!, [...prefix.slice(1), 'mapping:marker-visit', input, pestHash(text), output],
         { encoding: 'utf8', timeout: 30000 })
       expect(result.status).toBe(1)
