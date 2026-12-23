@@ -26,7 +26,7 @@ test('the saved perimeter rows match both complete simulated sweeps', () => {
 
 test('presentation matches all eight synthetic workflows with the dry run as default', async () => {
   const { rehearsal: _rehearsal, perimeter: _perimeter, ...workflows } = seed
-  expect(await seedFarmWorkflows()).toEqual(workflows)
+  expect<unknown>(await seedFarmWorkflows()).toEqual(workflows)
   expect(seed.water.emitted).toBe(0)
   expect(seed.roots.sites.map(site => site.decision)).toEqual(['review-irrigation', 'below-trigger', 'recheck', 'unavailable'])
   expect(seed.harvest.map(plot => plot.decision)).toEqual(['ready', 'hold', 'unknown', 'unknown'])

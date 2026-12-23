@@ -175,8 +175,9 @@ function shutdownRecording(name: string, run: ReturnType<typeof simulateAerialAp
   assert.equal(tail.at(-1)![0], ml(emittedAfterRequest))
   return {
     name, stopMs, endMs, verified, tail,
-    // Keep positive values below display precision distinct from zero.
-    arrivals: arrivals.map(({ atMs, amount }) => ({ step: Math.max(0, Math.ceil((atMs - stopMs) / 20)), ml: amount * 1000 })),
+    // Keep positive values below display precision distinct from zero. Trigonometry
+    // differs in the last digits between platforms, so save six significant digits.
+    arrivals: arrivals.map(({ atMs, amount }) => ({ step: Math.max(0, Math.ceil((atMs - stopMs) / 20)), ml: Number((amount * 1000).toPrecision(6)) })),
     // North first. Preserve both kinds of deposition in mixed cells.
     grid: report.cells.map((cell, index) => {
       assert.equal(cell.id, `cell-${Math.floor(index / 8)}-${index % 8}`)
