@@ -591,6 +591,91 @@ subsequent power loss preserved bytes. A process can fail after the marker was
 written. Inspection must always re-authenticate the candidate; no consumer may
 treat marker existence alone as permission to install or boot it.
 
+## Threat model
+
+The attacker may control the offline repository, the medium that carries it and
+every byte in it. They may replay old files, withhold new ones or stop the
+process at any point. They do not hold a current signing key.
+
+| Attack | What stops it |
+| --- | --- |
+| Replay an older signed repository | Timestamp, snapshot and targets versions in the store cannot fall within an epoch |
+| Withhold updates forever | Expired metadata authorizes nothing, judged by the trusted clock |
+| Skip a root to hide a revocation | Roots are accepted one version at a time |
+| Sign with a revoked key | The accepted root no longer lists that key |
+| Offer an older signed release | The release floor never falls, including after recovery |
+| Offer an image for another board | Platform and protocol must match enrolled policy, and a mismatch raises no floor |
+| Stop between metadata and the release floor | Refresh stays blocked, and recovery credits the authenticated release |
+| Damage or substitute a store file | The store stops and leaves the file for investigation |
+
+`tests/unit/updates-attacks.test.ts` performs each attack and checks the reason
+for the refusal. Withholding is only noticed at expiry, so choose short timestamp
+lifetimes. These protections do not cover:
+
+- someone who holds a current signing key. A threshold above one on the root and
+  targets roles limits this
+- the user account that runs the updater, or an administrator. They can restore
+  an older copy of the entire store
+- a trusted clock that is wrong. A clock set too far ahead raises the clock floor
+  permanently
+- power loss, board boot and physical flash, which have no evidence yet
+
+## Signing key lifecycle
+
+Keep the root key offline and separate from the keys that sign releases.
+
+**Planned rotation or revocation of a targets, snapshot or timestamp key**
+
+1. Create the next root version with the new key and without the old one.
+2. Sign it with the current root key. Publish it as `metadata/N.root.json`,
+   where N is exactly one more than the current version. Keep every earlier root.
+3. Sign new metadata for the affected role with the new key.
+4. Run `updates:refresh`. Check that `updates:store` lists the new root version.
+
+The old key can sign nothing further for that store. A store that has not yet
+refreshed still trusts it, so a revocation is complete only when every store
+reports the new root. After a compromise also raise the release sequence, so
+anything the old key signed falls below the floor.
+
+**Rotation of the root key.** The new root needs signatures from both the old
+and the new root key. Role versions carry on unchanged.
+
+**A rejected or interrupted refresh.** Run `updates:recover` first. It credits a
+release that was already authenticated. Use `updates:maintain` only if recovery
+cannot finish, because it verifies fresh metadata and does not credit the
+earlier attempt.
+
+**Lost or compromised root key.** This is not supported. A store cannot
+authenticate a replacement, by design. A new enrollment is a new trust decision
+that needs an independently authenticated root and a release floor at least as
+high as the old one. Keep the old store. Nothing carries its floors over for you.
+
+## Store state reference
+
+`store.json` binds the store ID to the enrollment and is never rewritten.
+`writer.sqlite` holds one row and exists for the exclusive lock. `state.sqlite`
+holds the rest. `PRAGMA user_version` gives its format.
+
+| Table | From format | Contents |
+| --- | ---: | --- |
+| `store_state` | 1 | One row: metadata generation, release floor and clock floor |
+| `attempts` | 1 | Each refresh: start time, clock source, phase and credited release |
+| `inputs` | 1 | Every repository response, in order, including absent files |
+| `metadata` | 1 | Append-only accepted metadata by generation, role, version and epoch |
+| `candidates` | 2 | Prepared images. At most one is reserved or prepared |
+| `host_slots` | 3 | Host trials and their health. At most one is selected or running |
+| `host_roles` | 3 | One row: the installed and known-good slots |
+| `host_inputs` | 3 | Frames exchanged with each trial |
+| `maintenance_handoffs` | 4 | Which unresolved attempt each continuation follows |
+
+| Record | Phases |
+| --- | --- |
+| Attempt | `pending`, then `verified`, `recovered` or `maintenance` |
+| Candidate | `reserved`, then `prepared`. Either can become `retired` |
+| Host slot | `selected`, then `running`, then `confirmed`, `failed` or `abandoned` |
+
+Do not edit these files. A changed schema, format or identity stops the store.
+
 ## Remaining update and operations acceptance
 
 The separate image-stage/inspection path still starts from its supplied root.
@@ -602,8 +687,8 @@ Control-loop freshness still uses its separate monotonic clock.
 
 Initial enrollment, the bounded persistent metadata protocol, protected
 signed-image preparation, owned candidates and observed host slot health are
-available above. Complete authenticated key maintenance/repair and the full
-revocation/storage-fault campaigns. Add the board image/build attestation,
+available above. Complete the full
+storage-fault campaigns. Add the board image/build attestation,
 bootloader/install protocol and measured power-loss, full-medium,
 storage-latency and recovery campaigns. Local privileged filesystem tampering
 is outside this host module's protection; it is not secure boot or hardware
