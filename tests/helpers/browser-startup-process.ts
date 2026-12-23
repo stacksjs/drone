@@ -60,7 +60,7 @@ export function createBrowserStartupObserver(pid: number, began: number, linux: 
         const line = { label: snapshot.label, elapsedMs: Math.round(snapshot.elapsedMs), probe: snapshot.root.probe }, sampled = snapshot.linux
         if (sampled.status !== 'observed') return { ...line, status: sampled.status, code: sampled.code }
         const { state, wait, userTicks, majorFaults, storageReadBytes, rssFileKiB } = sampled.root
-        return { ...line, state, wait, userTicks, majorFaults, storageReadBytes, rssFileKiB, descendants: sampled.descendants.length, ioStalledMicroseconds: sampled.resources.ioPressure.values.full?.totalMicroseconds ?? null }
+        return { ...line, state, wait, userTicks, majorFaults, storageReadBytes, rssFileKiB, descendants: sampled.descendants.length, ioStalledMicroseconds: sampled.resources.ioPressure?.values.full?.totalMicroseconds ?? null }
       })
     },
     recordVersion(value: unknown) { if (typeof value === 'string' && /^(?:HeadlessChrome|Chrome)\/\d{1,6}(?:\.\d{1,8}){3}$/.test(value)) browserVersion = value },
