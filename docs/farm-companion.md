@@ -1533,7 +1533,8 @@ system-wide estimate. Record the installed board size separately because
 `totalKiB` measures usable RAM. `highestSwapUsedKiB` includes existing swap
 usage and cannot tell you how much data moved during the run.
 `lowestCmaFreeKiB` tracks free pages in the contiguous memory allocator
-when reported, otherwise it is null. Do not add these pages to available
+when the kernel reserves a pool. It is null without one, including when
+`CmaTotal` is 0, whatever `CmaFree` then says. Do not add these pages to available
 memory or assume a camera buffer of that size can be allocated.
 
 For a board comparison, keep the OS, swap settings, camera, serial receiver

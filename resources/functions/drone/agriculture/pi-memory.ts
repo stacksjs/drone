@@ -24,10 +24,16 @@ export function piMemory(source: string) {
     if (!match || fields.has(match[1]!)) invalid()
     fields.set(match[1]!, Number(match[2]))
   }
+  const cmaTotalKiB = fields.get('CmaTotal') ?? null, cmaFreeKiB = fields.get('CmaFree') ?? null
+  // A kernel that reports one CMA counter must report both.
+  if ((cmaTotalKiB === null) !== (cmaFreeKiB === null)) invalid()
+  // Without a reserved pool the free counter measures nothing in one, and real kernels
+  // still report gigabytes there. Record that there is no pool, not a pool of that size.
+  const pool = cmaTotalKiB !== null && cmaTotalKiB > 0
   return memoryReading({
     totalKiB: fields.get('MemTotal'), availableKiB: fields.get('MemAvailable'),
     swapTotalKiB: fields.get('SwapTotal'), swapFreeKiB: fields.get('SwapFree'),
-    cmaTotalKiB: fields.get('CmaTotal') ?? null, cmaFreeKiB: fields.get('CmaFree') ?? null,
+    cmaTotalKiB: pool ? cmaTotalKiB : null, cmaFreeKiB: pool ? cmaFreeKiB : null,
   })
 }
 

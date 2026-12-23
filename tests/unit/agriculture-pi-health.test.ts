@@ -148,8 +148,17 @@ test('system memory observations keep the first minimum and separate CMA and swa
     expect(() => memorySummary([{ memory: first }, { memory: other }])).toThrow()
   for (const bad of [info + info, info.replace('MemAvailable', 'MemFree'), info.replace('500000', '900001'),
     info.replace('kB', 'MB'), info.replace('2048', '0'), info.replace('500000', '-1'),
-    info + 'CmaFree: 0 kB', info + 'CmaTotal: 0 kB', info + 'CmaTotal: 0 kB\nCmaFree: 1 kB'])
+    info + 'CmaFree: 0 kB', info + 'CmaTotal: 0 kB', info + 'CmaTotal: 1 kB\nCmaFree: 2 kB'])
     expect(() => piMemory(bad)).toThrow()
+})
+
+test('a kernel without a CMA pool is recorded as having none', () => {
+  // Counters printed by a hosted Linux x64 runner on 2026-12-23.
+  const hosted = ['MemTotal:       16366604 kB', 'MemFree:        12493780 kB', 'MemAvailable:   14913688 kB', 'SwapCached:            0 kB',
+    'SwapTotal:       3145724 kB', 'SwapFree:        3145724 kB', 'CmaTotal:              0 kB', 'CmaFree:         1478656 kB'].join('\n')
+  expect(piMemory(hosted)).toEqual({ totalKiB: 16366604, availableKiB: 14913688, swapTotalKiB: 3145724, swapFreeKiB: 3145724, cmaTotalKiB: null, cmaFreeKiB: null })
+  expect(piMemory(info + 'CmaTotal: 0 kB\nCmaFree: 0 kB')).toEqual(piMemory(info))
+  expect(() => piMemory(hosted.replace(/\nCmaFree.*/, ''))).toThrow()
 })
 
 test.skipIf(process.platform !== 'linux')('read the running Linux kernel memory counters', () => {
