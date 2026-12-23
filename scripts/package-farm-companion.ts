@@ -207,7 +207,7 @@ try {
   })
   if (late.error) throw late.error
   assert.equal(late.status, 1, late.stderr)
-  const split = late.stderr.match(/Camera sync failed before capture 1 \(round trip ([\d.]+) ms exceeds 10 ms, before worker timestamp \[([\d.]+), ([\d.]+)\] ms, after worker timestamp \[([\d.]+), ([\d.]+)\] ms\)/)
+  const split = late.stderr.match(/Camera sync failed before capture 1 \(round trip ([\d.]+) ms exceeds 10 ms, before worker timestamp \[([\d.]+), ([\d.]+)\] ms, after worker timestamp \[([\d.]+), ([\d.]+)\] ms, reading 4 of 4\)/)
   assert(split, late.stderr)
   const [elapsed, earliest, latest, minimum, maximum] = split.slice(1).map(Number)
   assert(elapsed! >= 25 && earliest! >= 0 && latest! >= earliest! && maximum! >= 25 && maximum! >= minimum! && minimum! >= 0, late.stderr)

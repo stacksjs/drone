@@ -8,6 +8,8 @@ interface PendingCapture {
   command: PayloadCaptureCommand
   phase: 'sync' | 'capture'
   syncSentAtMs: number
+  /** Clock readings requested so far. Only a slow one is repeated, always before the trigger. */
+  readings: number
   offsetMs: number
   uncertaintyMs: number
   resolve: (ack: PayloadCaptureAck) => void
@@ -53,6 +55,9 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     try { child.stdin.write(`${JSON.stringify(value)}\n`); const flushed = child.stdin.flush(); if (flushed instanceof Promise) void flushed.catch(fail) }
     catch (error) { fail(error) }
   }
+  function requestClock(active: PendingCapture) {
+    emit({ version: 1, kind: 'sync', sessionId, bootId: descriptor!.bootId, sequence: active.command.sequence, attempt: active.readings })
+  }
   function packet(data: unknown) {
     if (!data || typeof data !== 'object') throw new PayloadCaptureError('invalid', 'Invalid camera process packet')
     const p = data as Record<string, unknown>
@@ -72,12 +77,22 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       const roundTrip = received - active.syncSentAtMs
       const rejectSync = (reason: string) => new PayloadCaptureError('invalid', 'Camera sync failed before capture ' + active.command.sequence + ' (' + reason + ')')
       if (p.kind !== 'sync') throw rejectSync('unexpected packet kind')
+      if (p.attempt !== active.readings) throw rejectSync('unexpected clock reading')
       if (typeof p.monotonicMs !== 'number' || !Number.isFinite(p.monotonicMs) || p.monotonicMs < 0)
         throw rejectSync('invalid worker timestamp')
       if (!Number.isFinite(roundTrip) || roundTrip < 0) throw rejectSync('invalid host interval')
       if (roundTrip / 2 > payloadLimits.clockUncertaintyMs) {
+        // A busy scheduler can delay one exchange. Reading a clock triggers nothing, so it can be
+        // repeated under the same limit. The capture deadline still bounds every reading together.
+        if (active.readings < payloadLimits.clockReadings) {
+          const sentAtMs = now()
+          validateCaptureCommand(active.command, descriptor, sentAtMs)
+          active.readings++; active.syncSentAtMs = sentAtMs
+          requestClock(active)
+          return
+        }
         const detail = host ? describeRejectedSync(active.syncSentAtMs, received, p.monotonicMs, now, host) : ''
-        throw rejectSync('round trip ' + roundTrip + ' ms exceeds ' + 2 * payloadLimits.clockUncertaintyMs + ' ms' + detail)
+        throw rejectSync('round trip ' + roundTrip + ' ms exceeds ' + 2 * payloadLimits.clockUncertaintyMs + ' ms' + detail + ', reading ' + active.readings + ' of ' + payloadLimits.clockReadings)
       }
       validateCaptureCommand(active.command, descriptor, received)
       active.offsetMs = (received + active.syncSentAtMs) / 2 - p.monotonicMs
@@ -136,9 +151,9 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       return new Promise<PayloadCaptureAck>((resolve, reject) => {
         const abort = () => fail(new PayloadCaptureError('cancelled', 'Capture cancelled; shutter outcome may be unknown'))
         const syncSentAtMs = now(), timer = setTimeout(() => fail(new PayloadCaptureError('timeout', 'Camera ACK expired; shutter outcome may be unknown')), Math.max(1, c.deadlineMs - syncSentAtMs))
-        pending = { command: { ...c }, phase: 'sync', syncSentAtMs, offsetMs: 0, uncertaintyMs: Infinity, resolve, reject, cleanup() { clearTimeout(timer); signal?.removeEventListener('abort', abort) } }
+        pending = { command: { ...c }, phase: 'sync', syncSentAtMs, readings: 1, offsetMs: 0, uncertaintyMs: Infinity, resolve, reject, cleanup() { clearTimeout(timer); signal?.removeEventListener('abort', abort) } }
         signal?.addEventListener('abort', abort, { once: true })
-        emit({ version: 1, kind: 'sync', sessionId, bootId: descriptor!.bootId, sequence: c.sequence })
+        requestClock(pending)
       })
     },
   }

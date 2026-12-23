@@ -103,7 +103,7 @@ class PayloadContract(unittest.TestCase):
 
 
 class PayloadSdkBoundary(unittest.TestCase):
-    def run_worker(self, broken_metadata=False, no_camera=False, timeout=False, encoding_failure=False, negotiated=None, model="imx500"):
+    def run_worker(self, broken_metadata=False, no_camera=False, attempts=(1,), timeout=False, encoding_failure=False, negotiated=None, model="imx500"):
         class Request:
             released = False
             def get_metadata(self):
@@ -151,8 +151,8 @@ class PayloadSdkBoundary(unittest.TestCase):
 
         command = {"version": 1, "kind": "capture", "sessionId": "session", "bootId": "boot", "sequence": 1,
                    "notBeforeMonotonicMs": 1000, "deadlineMonotonicMs": 2000}
-        sync = {**command, "kind": "sync"}
-        source = io.TextIOWrapper(io.BytesIO((json.dumps(sync) + "\n" + json.dumps(command) + "\n").encode()))
+        syncs = "".join(json.dumps({**command, "kind": "sync", "attempt": attempt}) + "\n" for attempt in attempts)
+        source = io.TextIOWrapper(io.BytesIO((syncs + json.dumps(command) + "\n").encode()))
         output = io.StringIO()
         with patch.dict(sys.modules, {"cv2": SimpleNamespace(IMWRITE_JPEG_QUALITY=1, imencode=lambda *args: (not encoding_failure, b"fixture-jpeg")), "picamera2": SimpleNamespace(Picamera2=Pi)}), \
                 patch.object(bridge.sys, "stdin", source), patch.object(bridge.sys, "stdout", output), \
@@ -172,6 +172,14 @@ class PayloadSdkBoundary(unittest.TestCase):
             else:
                 bridge.payload_main("session")
         return request, camera, [json.loads(line) for line in output.getvalue().splitlines()]
+
+    def test_clock_reading_can_repeat_only_in_order_and_only_four_times(self):
+        _, _, packets = self.run_worker(attempts=(1, 2, 3, 4))
+        self.assertEqual([p.get("attempt") for p in packets], [None, 1, 2, 3, 4, None])
+        self.assertEqual(packets[-1]["kind"], "capture")
+        for attempts in ((2,), (1, 1), (1, 3), (1, 2, 3, 4, 5), (True,), (None,)):
+            with self.subTest(attempts=attempts), self.assertRaisesRegex(ValueError, "clock sync"):
+                self.run_worker(attempts=attempts)
 
     def test_still_acquisition_publishes_identity_and_releases_request(self):
         request, camera, packets = self.run_worker()

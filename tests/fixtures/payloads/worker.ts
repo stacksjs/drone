@@ -17,8 +17,8 @@ else {
     const c = JSON.parse(line)
     if (fault === 'exit') process.exit(1)
     if (c.kind === 'sync') {
-      if (fault === 'slow-sync') await Bun.sleep(30)
-      await send({ version: 1, kind: 'sync', sessionId, bootId, sequence: c.sequence, monotonicMs: Number(process.hrtime.bigint()) / 1000000 })
+      if (fault === 'slow-sync' || (fault === 'slow-first-sync' && c.attempt === 1)) await Bun.sleep(30)
+      await send({ version: 1, kind: 'sync', sessionId, bootId, sequence: c.sequence, attempt: c.attempt, monotonicMs: Number(process.hrtime.bigint()) / 1000000 })
       continue
     }
     while (Number(process.hrtime.bigint()) / 1000000 < c.notBeforeMonotonicMs) await Bun.sleep(1)

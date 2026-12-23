@@ -239,19 +239,22 @@ The dedicated `--payload` mode of `imx500_worker.py` uses version 1 NDJSON on lo
 Vendor diagnostics go to stderr. Startup has a 15 second deadline. A handshake reports session,
 worker boot, actual camera device identity, model, evidence and dimensions. Each capture uses
 one increasing uint32 sequence scoped to that session and boot. The parent first sends a `sync`
-request; the child echoes that sequence with its monotonic timestamp. Parent send/receipt times
+request; the child echoes that sequence and the reading number with its monotonic timestamp. Parent send/receipt times
 bound the offset and half-round-trip uncertainty. On Linux the Pi adapter also
 brackets a local CLOCK_MONOTONIC sample between two parent clock reads.
 It intersects that offset range with the transit bounds before choosing the
 midpoint. This uses the same [Linux monotonic clock as Python](https://docs.python.org/3/library/time.html#time.monotonic)
 without assuming equal Bun and Python clock origins. Disjoint intervals fail
 before capture. The original half-round-trip uncertainty is retained.
-There is one synchronization attempt and no shutter retry. A round trip over 10 ms is rejected
-before sending a trigger; worker mapping plus round-trip uncertainty must fit the 5 ms budget.
+A round trip over 10 ms is never used. Reading a clock triggers nothing, so the parent asks again,
+up to four readings in total, all inside the capture's own deadline and before any trigger. Each
+reading is judged alone against the same limit and an answer to an earlier reading is refused.
+The fourth slow reading closes the session. Any other fault closes it at once. The shutter is never
+retried. Worker mapping plus round-trip uncertainty must fit the 5 ms budget.
 For a failed sync, record the capture sequence and reported reason. The
 parent distinguishes a wrong reply kind, invalid worker timestamp, invalid
-host interval and excessive round trip. The last includes elapsed milliseconds
-and the limit. On Linux the hardware adapter takes a fresh monotonic sample
+host interval, an unexpected reading number and excessive round trip. The last includes elapsed
+milliseconds, the limit and the reading count. On Linux the hardware adapter takes a fresh monotonic sample
 only after rejecting that exchange to estimate the delay on either side of
 the worker timestamp. For example, if a 16 ms exchange places that timestamp
 2 to 3 ms after the request began, the remaining 13 to 14 ms include worker

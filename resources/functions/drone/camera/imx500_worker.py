@@ -95,7 +95,7 @@ def payload_main(session, full_still=False):
             raise RuntimeError("Select exactly one connected IMX500; stop the tracking worker first")
         info = cameras[0]
         camera = Picamera2(info["Num"])
-    boot_id, sequence, sync_sequence = uuid.uuid4().hex, 0, 0
+    boot_id, sequence, sync_sequence, sync_attempt = uuid.uuid4().hex, 0, 0, 0
     try:
         with contextlib.redirect_stdout(sys.stderr):
             size = (4056, 3040) if full_still else (WIDTH, HEIGHT)
@@ -123,13 +123,15 @@ def payload_main(session, full_still=False):
                 raise ValueError("Capture command exceeds packet budget")
             value = json.loads(line)
             if isinstance(value, dict) and value.get("kind") == "sync":
-                seq = value.get("sequence")
+                seq, attempt = value.get("sequence"), value.get("attempt")
+                # A slow clock reading may be repeated, but only before its capture is triggered.
                 if (value.get("version") != 1 or value.get("sessionId") != session or value.get("bootId") != boot_id
-                        or type(seq) is not int or not max(sequence, sync_sequence) < seq <= 0xFFFFFFFF):
+                        or type(seq) is not int or not sequence < seq <= 0xFFFFFFFF or type(attempt) is not int or not 1 <= attempt <= 4
+                        or not ((seq > sync_sequence and attempt == 1) or (seq == sync_sequence and attempt == sync_attempt + 1))):
                     raise ValueError("Invalid/replayed clock sync")
-                sync_sequence = seq
+                sync_sequence, sync_attempt = seq, attempt
                 print(json.dumps({"version": 1, "kind": "sync", "sessionId": session, "bootId": boot_id,
-                                  "sequence": seq, "monotonicMs": time.monotonic_ns() / 1000000}), flush=True)
+                                  "sequence": seq, "attempt": attempt, "monotonicMs": time.monotonic_ns() / 1000000}), flush=True)
                 continue
             if not isinstance(value, dict) or value.get("sequence") != sync_sequence:
                 raise ValueError("Capture requires fresh clock synchronization")

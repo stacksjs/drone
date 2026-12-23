@@ -52,7 +52,7 @@ export interface CameraPayloadAdapter {
   capture: (command: PayloadCaptureCommand, signal?: AbortSignal) => Promise<PayloadCaptureAck>
   close: () => void
 }
-export const payloadLimits = Object.freeze({ maxImageBytes: 524288, packetCharacters: 750000, captureTimeoutMs: 2000, startupTimeoutMs: 15000, clockUncertaintyMs: 5, poseOffsetMs: 40, poseSamples: 128, poseWindowMs: 5000 })
+export const payloadLimits = Object.freeze({ maxImageBytes: 524288, packetCharacters: 750000, captureTimeoutMs: 2000, startupTimeoutMs: 15000, clockUncertaintyMs: 5, clockReadings: 4, poseOffsetMs: 40, poseSamples: 128, poseWindowMs: 5000 })
 export const fullStill = Object.freeze({ width: 4056, height: 3040, modeId: 'imx500-rgb888-4056x3040-10',
   maxImageBytes: 8 * 1024 * 1024, packetCharacters: 12 * 1024 * 1024 })
 

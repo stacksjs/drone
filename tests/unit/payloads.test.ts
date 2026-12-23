@@ -147,7 +147,7 @@ const worker = resolve(import.meta.dir, '../fixtures/payloads/worker.ts')
 const workerConfig = resolve(import.meta.dir, '../fixtures/process/bunfig.toml')
 const peerCommand = (fault: string, ...args: string[]) => [process.execPath, '--no-env-file', `--config=${workerConfig}`, worker, fault, ...args]
 const openPeer = (fault = 'none') => openCameraPayloadProcess({ command: peerCommand(fault), evidence: 'fixture' })
-type ClockScenario = 'positive' | 'sync-kind' | 'sync-stamp' | 'sync-rtt' | 'future-ack' | 'combined-boundary' | 'combined-over'
+type ClockScenario = 'positive' | 'sync-kind' | 'sync-stamp' | 'sync-rtt' | 'sync-late' | 'future-ack' | 'combined-boundary' | 'combined-over'
 // Real fragmented IPC, with authored samples at the existing public clock seam.
 async function clockPeer(scenario: ClockScenario, samples: readonly number[]) {
   const directory = await mkdtemp(join(tmpdir(), 'drone-payload-clock-')), trace = join(directory, 'commands.jsonl')
@@ -192,7 +192,6 @@ for (const [scenario, received, reason] of [
   ['sync-kind', 1002, 'unexpected packet kind'],
   ['sync-stamp', 1002, 'invalid worker timestamp'],
   ['sync-rtt', 999, 'invalid host interval'],
-  ['sync-rtt', 1012, 'round trip 12 ms exceeds 10 ms'],
 ] as const) {
   test('controlled child IPC stops before capture on ' + reason, async () => {
     const peer = await clockPeer(scenario, [1000, 1000, 1000, received])
@@ -207,6 +206,40 @@ for (const [scenario, received, reason] of [
     finally { await peer.close() }
   }, 60000)
 }
+
+test('a slow clock reading is repeated before the trigger under the same limit', async () => {
+  // The first reading takes 12 ms. The second takes 4 ms and gives the mapping the worker checks.
+  const peer = await clockPeer('positive', [1000, 1000, 984, 996, 1000, 1004, 1010, 1010])
+  try {
+    const capture = await peer.session.capture()
+    expect(capture.capturedAtMs).toBe(1006)
+    expect(capture.clockUncertaintyMs).toBe(2.5)
+    expect(await peer.trace()).toEqual([{ kind: 'sync', sequence: 1 }, { kind: 'sync', sequence: 1, attempt: 2 }, { kind: 'capture', sequence: 1 }])
+  }
+  finally { await peer.close() }
+}, 60000)
+
+test('four slow readings stop before capture, and an answer to an earlier reading is refused', async () => {
+  const slow = await clockPeer('sync-rtt', [1000, 1000, 1000, 1012, 1013, 1025, 1026, 1038, 1039, 1052])
+  try {
+    await expect(slow.session.capture()).rejects.toMatchObject({ code: 'invalid', message: 'Camera sync failed before capture 1 (round trip 13 ms exceeds 10 ms, reading 4 of 4)' })
+    await expect(slow.session.capture()).rejects.toThrow('closed')
+    expect(await slow.trace()).toEqual([1, 2, 3, 4].map(attempt => ({ kind: 'sync', sequence: 1, ...(attempt > 1 ? { attempt } : {}) })))
+  }
+  finally { await slow.close() }
+  const late = await clockPeer('sync-late', [1000, 1000, 1000, 1012, 1013, 1014])
+  try {
+    await expect(late.session.capture()).rejects.toMatchObject({ message: 'Camera sync failed before capture 1 (unexpected clock reading)' })
+    expect(await late.trace()).toEqual([{ kind: 'sync', sequence: 1 }, { kind: 'sync', sequence: 1, attempt: 2 }])
+  }
+  finally { await late.close() }
+}, 60000)
+
+test('a real worker that is slow once still captures', async () => {
+  const session = createPayloadCaptureSession({ adapter: await openPeer('slow-first-sync'), poses: createPayloadPoseTimeline() })
+  try { expect((await session.capture()).clockUncertaintyMs).toBeLessThanOrEqual(5) }
+  finally { session.close() }
+}, 60000)
 
 test('controlled child IPC rejects a mapped future ACK and retires after one capture request', async () => {
   const peer = await clockPeer('future-ack', [1000, 1000, 1000, 1004, 1010])
