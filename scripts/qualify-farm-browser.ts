@@ -1,3 +1,4 @@
+import { saveDownload as downloadFile } from './browser-download'
 import { harvestRevisit } from './harvest-revisit-fixture'
 import { groundWalk, serializeGround } from '../resources/functions/drone/agriculture/ground-client'
 import { readMissionFile } from '../resources/functions/drone/missions/files'
@@ -10,7 +11,7 @@ import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -65,19 +66,7 @@ async function restoreNetwork() {
 
 const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
 
-async function saveDownload(path: string, text: string) {
-  assert(!existsSync(path), 'Download target already exists')
-  const expected = await cdp.evaluate<number[]>(`(async () => {
-    const link = Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(basename(path))})
-    if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
-    const response = await fetch(link.href)
-    return Array.from(new Uint8Array(await response.arrayBuffer()))
-  })()`)
-  assert(expected.length > 0)
-  const bytes = Buffer.from(expected)
-  await click(cdp, { selector: 'a', text })
-  await waitFor(() => existsSync(path) && readFileSync(path).equals(bytes), 5000, { label: 'Completed ' + basename(path) })
-}
+const saveDownload = (path: string, text: string) => downloadFile(cdp, path, { selector: 'a', text })
 
 async function waitForText(selector: string, expected: string) {
   await waitFor(async () => (await visibleText(selector))?.includes(expected), 15000, { label: `${selector}: ${expected}` })

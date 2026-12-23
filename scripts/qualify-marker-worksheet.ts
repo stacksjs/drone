@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { prepareStillCorrection } from '../resources/functions/drone/payloads/rectify'
+import { saveDownload } from './browser-download'
 import { exportMarkerReview } from './export-marker-review'
 import { markerSheet } from './field-marker-sheet'
 import { fullStillFixture } from './qualify-full-still'
@@ -113,9 +114,8 @@ try {
   await wait('document.querySelector("#full")?.naturalWidth === 4056')
   await press('#record')
   await wait('!!document.querySelector("#save")')
-  await press('#save')
   const saved = join(root, 'annotations.json')
-  await waitFor(() => existsSync(saved), 7000)
+  await saveDownload(cdp, saved, { selector: '#save' }, 7000)
   const plan = join(root, 'plan.json')
   const run = spawnSync(cli, ['mapping:marker-visit', plan, pestHash(readFileSync(plan)), join(root, 'score'), '--annotations', saved],
     { encoding: 'utf8', timeout: 120000 })

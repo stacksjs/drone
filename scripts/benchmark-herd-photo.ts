@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { saveDownload } from './browser-download'
 import { exportObserverPage } from './export-farm-demo'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { jpegFrame } from '../resources/functions/drone/agriculture/herd-jpeg'
@@ -139,9 +140,8 @@ try {
   await tap(points[0]!)
   await count(points.length)
   await press('Prepare count')
-  await click(cdp, { selector: 'a', text: 'Download marks' })
   const saved = join(scratch, 'herd-photo-marks.json')
-  await waitFor(() => existsSync(saved), 5000)
+  await saveDownload(cdp, saved, { selector: 'a', text: 'Download marks' })
   const result = photoMarks(photo, JSON.parse(readFileSync(saved, 'utf8')))
   assert.equal(result.visibility, 'partial')
   assert.equal(result.marks.length, points.length)
@@ -202,9 +202,8 @@ try {
   await check('document.querySelectorAll("#compare-photo circle[stroke=white]").length === 2')
   await click(cdp, { selector: '#compare-next' })
   await check('document.querySelector("[data-focus]")?.textContent.includes("A · unpaired")')
-  await click(cdp, { selector: 'a', text: 'Download comparison' })
   const comparison = join(scratch, 'herd-photo-comparison.json')
-  await waitFor(() => existsSync(comparison), 5000)
+  await saveDownload(cdp, comparison, { selector: 'a', text: 'Download comparison' })
   const report = JSON.parse(readFileSync(comparison, 'utf8'))
   assert.equal(report.observerASha256, hash(readFileSync(saved)))
   assert.equal(report.observerBSha256, hash(readFileSync(second)))
