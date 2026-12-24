@@ -64,6 +64,7 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
         }
         emit()
         timer = setInterval(emit, 100)
+        timer.unref()
       }
     }
     catch {

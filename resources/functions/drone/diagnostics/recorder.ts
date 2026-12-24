@@ -1,6 +1,9 @@
 import type { DiagnosticEvent, DiagnosticExit, DiagnosticHeader, DiagnosticProvenance, DiagnosticFooter } from './types'
+import { constants } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+
+const encoder = new TextEncoder()
 import { diagnosticLimits } from './types'
 import { runtimeProtocol } from '../runtime/protocol'
 import { diagnosticInteger, diagnosticTime, hashDiagnostic, sealDiagnostic, validateDiagnosticEvent, validateDiagnosticExit, validateDiagnosticHeader } from './journal'
@@ -22,7 +25,8 @@ export async function createDiagnosticsRecorder(options: { header: DiagnosticHea
   let accepting = true, storageFault: 'full' | 'io' | null = null, draining: Promise<void> | null = null, inFlight = false
   const queue: { sequence: number, atMs: number, event: DiagnosticEvent }[] = []
   async function write(line: string) {
-    const buffer = new TextEncoder().encode(`${line}\n`)
+    const buffer = encoder.encode(`${line}\n`)
+    if (buffer.length - 1 > diagnosticLimits.lineBytes) throw new RangeError('Diagnostic line exceeds byte limit')
     for (let offset = 0; offset < buffer.length;) {
       const bytesWritten = await storage.write(buffer, offset, buffer.length - offset)
       if (!Number.isSafeInteger(bytesWritten) || bytesWritten <= 0 || bytesWritten > buffer.length - offset) throw new Error('No diagnostic write progress')
@@ -40,7 +44,8 @@ export async function createDiagnosticsRecorder(options: { header: DiagnosticHea
       try {
         const entry = await sealDiagnostic({ kind: 'event' as const, ...item, previousHash })
         const line = JSON.stringify(entry)
-        if (written >= header.maxEvents || bytes + new TextEncoder().encode(line).length + 1 > header.maxBytes - diagnosticLimits.footerReserveBytes) { droppedCapacity++; continue }
+        const lineBytes = Buffer.byteLength(line, 'utf8')
+        if (written >= header.maxEvents || lineBytes > diagnosticLimits.lineBytes || bytes + lineBytes + 1 > header.maxBytes - diagnosticLimits.footerReserveBytes) { droppedCapacity++; continue }
         await write(line)
         previousHash = entry.hash; written++
       }
@@ -82,7 +87,7 @@ export async function createDiagnosticsRecorder(options: { header: DiagnosticHea
         if (storageFault) throw new Error('Diagnostic storage failed; recover the verified prefix')
         const footer = await sealDiagnostic({ kind: 'end' as const, atMs: lastAtMs, attempted, written, droppedQueue, droppedCapacity, droppedStorage, reason, ...(header.version === 2 ? { exit } : {}), previousHash })
         const line = JSON.stringify(footer)
-        if (new TextEncoder().encode(line).length + 1 > diagnosticLimits.footerReserveBytes) throw new Error('Diagnostic completion reserve exceeded')
+        if (Buffer.byteLength(line, 'utf8') + 1 > diagnosticLimits.footerReserveBytes) throw new Error('Diagnostic completion reserve exceeded')
         await write(line); await storage.sync()
         return stats()
       }
@@ -98,6 +103,13 @@ export async function openDiagnosticsRecorder(options: { directory: string, evid
   const queueDepth = diagnosticInteger(options.queueDepth ?? diagnosticLimits.queue, 1, 64), directory = resolve(options.directory)
   await mkdir(directory, { mode: 0o700 })
   const path = join(directory, 'journal.ndjson'), file = await open(path, 'wx', 0o600)
+  const dirHandle = await open(directory, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+  try { await dirHandle.sync() }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'EINVAL' && code !== 'EBADF' && code !== 'EROFS' && code !== 'EPERM') throw error
+  }
+  finally { await dirHandle.close() }
   const recorder = await createDiagnosticsRecorder({ header, queueDepth, storage: {
     async write(buffer, offset, length) { return (await file.write(buffer, offset, length)).bytesWritten },
     sync: () => file.sync(), close: () => file.close(),

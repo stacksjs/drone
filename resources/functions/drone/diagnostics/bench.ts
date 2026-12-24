@@ -52,7 +52,7 @@ export async function recordRuntimeDiagnostics(options: { directory: string, pro
   catch (error) {
     const active = recorder as DiagnosticsRecorder | null
     if (active?.stats().accepting) {
-      active.append({ kind: 'health', code: 'host-error' }, active.stats().lastAtMs)
+      try { active.append({ kind: 'health', code: 'host-error' }, active.stats().lastAtMs) } catch { /* preserve original bench error */ }
       await active.close('host-error', exit).catch(() => {})
     }
     throw error

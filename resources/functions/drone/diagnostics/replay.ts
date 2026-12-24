@@ -6,7 +6,7 @@ import { runtimeFlags, runtimeProtocol } from '../runtime/protocol'
 export function createDiagnosticsReplay(input: DiagnosticJournal) {
   const journal = structuredClone(input)
   let cursor = 0, now = 0, latest: RecordedRuntimeFrame | null = null, receivedAtMs: number | null = null, commands = 0, boots = 0, wireGaps = 0, replayedStatus = 0
-  const statusHighWater = new Map<string, { sequence: number, boardUs: bigint }>()
+  const statusHighWater = new Map<string, { sequence: number, boardUs: bigint, ticks: number }>()
   const limits = journal.header.limits ?? runtimeProtocol, exit = journal.footer?.exit ?? null
   const health = new Set<string>(), transitions: { atMs: number, code: string }[] = []
   function event(atMs: number, code: string) { if (!health.has(code)) { health.add(code); transitions.push({ atMs, code }) } }
@@ -30,9 +30,13 @@ export function createDiagnosticsReplay(input: DiagnosticJournal) {
           else {
             if (high) {
               wireGaps += f.sequence - high.sequence - 1
-              if (boardUs < high.boardUs) event(at, 'board-clock-reversal')
+              if (boardUs < high.boardUs || f.ticks < high.ticks || (boardUs > high.boardUs) !== (f.ticks > high.ticks)) event(at, 'board-clock-reversal')
             }
-            statusHighWater.set(f.bootId, { sequence: f.sequence, boardUs: high && high.boardUs > boardUs ? high.boardUs : boardUs })
+            statusHighWater.set(f.bootId, {
+              sequence: f.sequence,
+              boardUs: high && high.boardUs > boardUs ? high.boardUs : boardUs,
+              ticks: high && high.ticks > f.ticks ? high.ticks : f.ticks,
+            })
           }
           if (f.bootId === '0' || f.sequence === 0) event(at, 'invalid-runtime-identity')
           if (!(f.flags & runtimeFlags.sampleValid) || f.ticks === 0) event(at, 'runtime-sample-invalid')

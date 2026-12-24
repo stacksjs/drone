@@ -33,6 +33,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
   let startupResolve: (value: CameraPayloadDescriptor) => void = () => {}, startupReject: (error: unknown) => void = () => {}
   const ready = new Promise<CameraPayloadDescriptor>((resolve, reject) => { startupResolve = resolve; startupReject = reject })
   let killTimer: ReturnType<typeof setTimeout> | undefined
+  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   const startupTimer = setTimeout(() => fail(new PayloadCaptureError('timeout', 'Camera startup timed out')), payloadLimits.startupTimeoutMs)
   function close() {
     if (closed) return
@@ -40,7 +41,8 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     const error = new PayloadCaptureError('closed', 'Camera process closed; capture outcome may be unknown')
     startupReject(error)
     if (pending) { const p = pending; pending = null; p.cleanup(); p.reject(error) }
-    child.stdin.end()
+    try { child.stdin.end() } catch { /* stdin may already be broken */ }
+    if (activeReader) { void activeReader.cancel().catch(() => {}) }
     if (exited) return
     child.kill()
     killTimer = setTimeout(() => child.kill('SIGKILL'), 1000); killTimer.unref()
@@ -106,14 +108,15 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
         if (!(before >= received && after >= before && after - before <= 2 * payloadLimits.clockUncertaintyMs && low <= high))
           throw new PayloadCaptureError('invalid', 'Camera process does not match Linux monotonic clock')
         active.offsetMs = (low + high) / 2
+        active.uncertaintyMs = (high - low) / 2
         validateCaptureCommand(active.command, descriptor, after)
       }
       active.phase = 'capture'
       emit({ version: 1, kind: 'capture', sessionId, bootId: descriptor.bootId, sequence: active.command.sequence, notBeforeMonotonicMs: active.command.issuedAtMs - active.offsetMs + active.uncertaintyMs, deadlineMonotonicMs: active.command.deadlineMs - active.offsetMs - active.uncertaintyMs })
       return
     }
-    if (p.kind !== 'capture' || typeof p.jpeg !== 'string' || p.jpeg.length > 4 * Math.ceil(limits.maxImageBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.jpeg) || p.jpeg.length % 4 !== 0 || typeof p.capturedMonotonicMs !== 'number' || typeof p.acknowledgedMonotonicMs !== 'number' || typeof p.clockUncertaintyMs !== 'number' || p.clockUncertaintyMs < 0 || typeof p.exposureTimeUs !== 'number') throw new PayloadCaptureError('invalid', 'Malformed camera capture packet')
-    const ack: PayloadCaptureAck = { ...active.command, deviceId: descriptor.deviceId, evidence, capturedAtMs: p.capturedMonotonicMs + active.offsetMs, acknowledgedAtMs: p.acknowledgedMonotonicMs + active.offsetMs, clockUncertaintyMs: p.clockUncertaintyMs + active.uncertaintyMs, timestampReference: evidence === 'hardware' ? 'sensor-first-row' : 'fixture', sensorTimingCalibrated: false, exposureTimeUs: p.exposureTimeUs, width: Number(p.width), height: Number(p.height), jpeg: Uint8Array.fromBase64(p.jpeg) }
+    if (p.kind !== 'capture' || typeof p.jpeg !== 'string' || p.jpeg.length > 4 * Math.ceil(limits.maxImageBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.jpeg) || p.jpeg.length % 4 !== 0 || typeof p.capturedMonotonicMs !== 'number' || typeof p.acknowledgedMonotonicMs !== 'number' || typeof p.clockUncertaintyMs !== 'number' || p.clockUncertaintyMs < 0 || typeof p.exposureTimeUs !== 'number' || !Number.isInteger(p.width) || !Number.isInteger(p.height)) throw new PayloadCaptureError('invalid', 'Malformed camera capture packet')
+    const ack: PayloadCaptureAck = { ...active.command, deviceId: descriptor.deviceId, evidence, capturedAtMs: p.capturedMonotonicMs + active.offsetMs, acknowledgedAtMs: p.acknowledgedMonotonicMs + active.offsetMs, clockUncertaintyMs: p.clockUncertaintyMs + active.uncertaintyMs, timestampReference: evidence === 'hardware' ? 'sensor-first-row' : 'fixture', sensorTimingCalibrated: false, exposureTimeUs: p.exposureTimeUs, width: p.width as number, height: p.height as number, jpeg: Uint8Array.fromBase64(p.jpeg) }
     validateCaptureAck(ack, active.command, descriptor, received)
     pending = null
     active.cleanup()
@@ -121,6 +124,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
   }
   void (async () => {
     const reader = child.stdout.getReader(), decoder = new TextDecoder('utf-8', { fatal: true })
+    activeReader = reader
     let text = ''
     try {
       while (!closed) {
@@ -130,12 +134,19 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
         if (text.length > limits.packetCharacters) throw new PayloadCaptureError('invalid', 'Camera packet exceeded budget')
         if (!chunk.includes('\n')) continue
         let index
-        while ((index = text.indexOf('\n')) >= 0) { const line = text.slice(0, index); text = text.slice(index + 1); if (line) packet(JSON.parse(line)) }
+        while ((index = text.indexOf('\n')) >= 0) {
+          const line = text.slice(0, index); text = text.slice(index + 1)
+          if (!line) continue
+          let parsed: unknown
+          try { parsed = JSON.parse(line) }
+          catch { throw new PayloadCaptureError('invalid', 'Malformed JSON camera packet') }
+          packet(parsed)
+        }
       }
       if (!closed) fail(new PayloadCaptureError('device', 'Camera process stream ended'))
     }
     catch (error) { fail(error) }
-    finally { reader.releaseLock() }
+    finally { activeReader = null; reader.releaseLock() }
   })()
   void child.exited.then(code => { exited = true; if (killTimer) clearTimeout(killTimer); if (!closed) fail(new PayloadCaptureError('device', `Camera process exited (${code})`)) })
   await ready

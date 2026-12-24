@@ -27,12 +27,15 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     catch (error) { clock.close(); throw error }
   }
   const child = launch()
-  let stopped = false
+  let stopped = false, exited = false
   let termination: ReturnType<typeof setTimeout> | undefined
+  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   function terminate() {
     clock.close()
+    if (activeReader) { void activeReader.cancel().catch(() => {}) }
+    if (exited) return
     child.kill()
-    termination = setTimeout(() => { child.kill('SIGKILL') }, 1000)
+    termination = setTimeout(() => { if (!exited) child.kill('SIGKILL') }, 1000)
     termination.unref()
   }
   function fail(message: string) {
@@ -43,6 +46,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
   }
   void (async () => {
     const reader = child.stdout.getReader()
+    activeReader = reader
     const decoder = new TextDecoder('utf-8', { fatal: true })
     let pending = ''
     try {
@@ -68,9 +72,10 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     catch {
       fail('Camera worker failed or supplied invalid/stale inference; restart explicitly')
     }
-    finally { reader.releaseLock() }
+    finally { activeReader = null; reader.releaseLock() }
   })()
   void child.exited.then(code => {
+    exited = true
     if (termination) clearTimeout(termination)
     if (!stopped) fail(`Camera worker exited (${code}); inspect Pi diagnostics`)
   })

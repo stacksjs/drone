@@ -108,8 +108,9 @@ export function openRuntimeHarness(artifact: string) {
     kill()
     return { ok: false, error } as const
   })
+  const stdoutDecoder = new TextDecoder('utf-8', { fatal: true })
   async function exchange(line: string) {
-    if (closed || failed || active || line.length > 150 || line.includes('\n')) throw new Error('Invalid, failed or concurrent harness request')
+    if (closed || failed || active || line.length > 150 || /[\r\n\0]/.test(line)) throw new Error('Invalid, failed or concurrent harness request')
     active = true
     let finish!: () => void
     activeCompletion = new Promise<void>(resolve => { finish = resolve })
@@ -146,7 +147,7 @@ export function openRuntimeHarness(artifact: string) {
           outputEnded = true
           throw new Error('Native harness exited without a response')
         }
-        pending += new TextDecoder('utf-8', { fatal: true }).decode(value)
+        pending += stdoutDecoder.decode(value, { stream: true })
         if (pending.length > 1024) throw new Error('Native harness output exceeded bounds')
       }
       const end = pending.indexOf('\n')

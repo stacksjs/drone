@@ -18,7 +18,7 @@ async function space(path: string, required: number) {
 }
 
 /** Bench throughput measurement. One acknowledged exposure is synced before the next trigger. */
-export async function captureStillSeries(session: Session, correction: Correction, directory: string, input: unknown, count: number, monitor?: ReturnType<typeof piSeriesMonitor>) {
+export async function captureStillSeries(session: Session, correction: Correction, directory: string, input: unknown, count: number, monitor?: ReturnType<typeof piSeriesMonitor>, now: () => number = () => performance.now()) {
   try {
     const storage = seriesCapacity(input), root = resolve(directory)
     if (!Number.isSafeInteger(count) || count < 2 || count > storage.photoLimit) throw new RangeError('Invalid series count or capacity')
@@ -34,7 +34,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
     for (let sequence = 1; sequence <= count; sequence++) {
       await space(root, storage.indexBytes + (count - sequence + 1) * storage.frameBytes)
       const previous = frames.at(-1)
-      if (previous && performance.now() - previous.capturedAtMs >= storage.maxCycleMs)
+      if (previous && now() - previous.capturedAtMs >= storage.maxCycleMs)
         throw new RangeError('Series stalled before next exposure')
       const capture = await session.capture()
       if (capture.command.sequence !== sequence) throw new TypeError('Series requires a new capture session')
@@ -48,7 +48,7 @@ export async function captureStillSeries(session: Session, correction: Correctio
         { path: 'calibration.json', contents: correction.text }, { path: 'image.png', contents: png },
       ], manifestJson)
       monitor?.sample(sequence)
-      const cycleMs = performance.now() - capture.command.issuedAtMs
+      const cycleMs = now() - capture.command.issuedAtMs
       const gapMs = previous ? capture.capturedAtMs - previous.capturedAtMs + previous.uncertaintyMs + capture.clockUncertaintyMs : 0
       if (!(cycleMs >= 0 && cycleMs <= storage.maxCycleMs && gapMs <= storage.maxCycleMs)
         || previous && capture.capturedAtMs <= previous.capturedAtMs) throw new RangeError('Series timing exceeded or regressed')

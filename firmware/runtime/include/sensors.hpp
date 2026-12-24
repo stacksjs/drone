@@ -64,6 +64,7 @@ struct Bmp280 {
     template<class Bus> int sample(Bus& bus, uint64_t now, SensorFrame& f) {
         if (!initialized) return -1;
         if (!pending || now < triggered_us || now - triggered_us < 10000) return 0;
+        if (now - triggered_us > 45000) { pending = false; return -1; }
         uint8_t status = 0;
         if (!bus.read(0xf3, &status, 1)) { pending = false; return -1; }
         if (status & 9) { if (now - triggered_us > 20000) { pending = false; return -1; } return 0; }
@@ -71,7 +72,9 @@ struct Bmp280 {
         if (!bus.read(0xf7, f.payload, 6)) return -1;
         std::memcpy(f.payload + 6, trim, 24);
         f.kind = SensorKind::barometer; f.device = 2; f.length = 30;
-        f.captured_us = triggered_us; f.uncertainty_us = uint32_t(now - triggered_us);
+        f.captured_us = triggered_us;
+        const uint64_t elapsed = now - triggered_us;
+        f.uncertainty_us = elapsed > UINT32_MAX ? UINT32_MAX : uint32_t(elapsed);
         f.flags = sensor_valid | sensor_estimated_time;
         return 1;
     }

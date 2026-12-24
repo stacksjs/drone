@@ -140,6 +140,8 @@ def payload_main(session, full_still=False):
                 if time.monotonic_ns() / 1000000 >= deadline_ms:
                     raise TimeoutError("Capture deadline expired")
                 request = camera.capture_request(wait=0.25)
+                if request is None:
+                    raise TimeoutError("Camera capture request returned empty")
                 try:
                     metadata = request.get_metadata()
                     mono_before = time.monotonic_ns()
@@ -176,16 +178,19 @@ def main():
     # Do not leave a camera process holding the device after its Bun parent dies.
     parent = os.getppid()
     libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl.restype = ctypes.c_int
     if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
         raise RuntimeError("Unable to establish camera worker parent-death handling")
     if "--payload" in sys.argv:
-        if "--session" not in sys.argv:
+        session_idx = sys.argv.index("--session") if "--session" in sys.argv else -1
+        if session_idx < 0 or session_idx + 1 >= len(sys.argv):
             raise ValueError("Payload session missing")
         def stop_payload(_signal, _frame):
             raise SystemExit(0)
         signal.signal(signal.SIGTERM, stop_payload)
         signal.signal(signal.SIGINT, stop_payload)
-        payload_main(sys.argv[sys.argv.index("--session") + 1], "--full-still" in sys.argv)
+        payload_main(sys.argv[session_idx + 1], "--full-still" in sys.argv)
         return
     # Vendor diagnostics must not contaminate the bounded NDJSON protocol on stdout.
     with contextlib.redirect_stdout(sys.stderr):
@@ -208,9 +213,12 @@ def main():
     finally:
         with contextlib.redirect_stdout(sys.stderr):
             try:
-                camera.stop()
+                camera.cancel_all_and_flush()
             finally:
-                camera.close()
+                try:
+                    camera.stop()
+                finally:
+                    camera.close()
 
 
 def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
@@ -233,7 +241,12 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
     signal.signal(signal.SIGTERM, stop)
     last_counter, sequence = None, 0
     while running:
-        request = camera.capture_request()
+        try:
+            request = camera.capture_request(wait=0.25)
+        except TimeoutError:
+            continue
+        if request is None:
+            continue
         try:
             metadata = request.get_metadata()
             sensor_timestamp = metadata.get("SensorTimestamp")

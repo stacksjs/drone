@@ -1,8 +1,9 @@
 #include "runtime.hpp"
-#include <limits>
 namespace drone {
 Runtime::Runtime(uint64_t boot, bool reset, uint64_t start)
-    : boot_(boot), last_now_(start), next_due_(start + period_us), watchdog_(reset) {}
+    : boot_(boot), last_now_(start), next_due_(start > UINT64_MAX - period_us ? UINT64_MAX : start + period_us), watchdog_(reset) {
+    if (start > UINT64_MAX - period_us) faults_ |= clock_fault;
+}
 void Runtime::invalidate() { session_ = 0; expiry_ = 0; last_command_ = 0; }
 bool Runtime::clock(uint64_t now) {
     if (now < last_now_) { faults_ |= clock_fault; invalidate(); return false; }
@@ -35,7 +36,7 @@ bool Runtime::finish_tick(uint64_t start, uint64_t finish) {
 }
 void Runtime::receive(const Frame& c, uint64_t now) {
     if (!clock(now) || faulted() || c.sequence == 0 || c.sample != 0 || c.ticks || c.misses || c.flags || c.max_execution_us || c.state_bytes) { invalidate(); return; }
-    if (c.kind == Kind::hello && c.boot == 0 && c.session != 0 && c.sample_time_us == 0 && c.lease_us == 0) {
+    if (c.kind == Kind::hello && c.boot == 0 && c.session != 0 && c.session != session_ && c.sequence == 1 && c.sample_time_us == 0 && c.lease_us == 0) {
         invalidate(); session_ = c.session; session_since_ = now; last_command_ = c.sequence; return;
     }
     if (c.boot != boot_ || c.session == 0 || c.session != session_ || c.sequence <= last_command_
