@@ -1,6 +1,7 @@
 import type { IncidentRequest } from '../access/http'
 import type { ManagedListOptions } from './types'
 import { PublicSafetyAccessError } from '../access/errors'
+import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from '../access/deadline'
 import { execute, failure, privateHeaders, readBody } from '../access/http'
 import { authorizePublicSafetyManaged } from './policy'
 import { associateManagedDownload } from './download-deadline'
@@ -25,7 +26,10 @@ export async function createManagedDatasetHttp(request: IncidentRequest): Promis
     await authorizePublicSafetyManaged(key, 'create')
     query(request, [])
     const receipt = await createPublicSafetyManagedDataset(key, await readBody(request, 8192))
-    return Response.json(receipt, { status: receipt.replayed ? 200 : receipt.artifact.state === 'complete' ? 201 : 202, headers: privateHeaders })
+    assertIncidentDeadline(receipt)
+    const result = associateIncidentDeadline(Response.json(receipt, { status: receipt.replayed ? 200 : receipt.artifact.state === 'complete' ? 201 : 202, headers: privateHeaders }), incidentDeadline(receipt))
+    assertIncidentDeadline(result)
+    return result
   }
   catch (error) { return failure(error) }
 }

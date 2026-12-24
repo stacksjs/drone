@@ -140,10 +140,10 @@ export async function enrollPublicSafetyRetention(key: string, input: unknown): 
   const body = exactRecord(input, ['expectedVersion', 'policyVersion', 'inventoryDigest', 'requestId']), expected = expectedVersion(body.expectedVersion)
   requestId(body.requestId)
   if (body.policyVersion !== 'local-managed-v1' || typeof body.inventoryDigest !== 'string' || body.inventoryDigest.length !== 64 || !/^[a-f0-9]{64}$/.test(body.inventoryDigest)) throw new PublicSafetyAccessError(422, 'Invalid custody enrollment')
-  const fingerprint = hash(JSON.stringify(['enroll', body]))
   await authorizePublicSafetyRetention(key, 'manage')
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage')
+    const fingerprint = hash(JSON.stringify(['enroll', key, body]))
     const existing = asRow<ScopeRow>(await lockRow(tx, 'public_safety_retention_scopes', { incident_id: access.incident.id }))
     if (existing) return await replay(tx, existing, access, body.requestId as string, fingerprint) ?? conflict()
     if (access.incident.version !== expected || (await inventory(tx, access)).inventoryDigest !== body.inventoryDigest) conflict()
@@ -151,7 +151,7 @@ export async function enrollPublicSafetyRetention(key: string, input: unknown): 
     const at = new Date().toISOString()
     await tx.insertInto('public_safety_retention_scopes').values({ incident_id: access.incident.id, version: 1, policy_version: 'local-managed-v1', inventory_digest: body.inventoryDigest, original_hold: access.originalHold, hold_state: access.originalHold === 'none' ? 'none' : 'pending-review', case_reference: null, review_due_at: null, reviewer_user_id: null, reviewed_at_iso: null, enrolled_by_user_id: access.principal.userId, enrolled_at_iso: at, created_at: at, updated_at: at }).execute()
     return appendEvent(tx, await scopeRow(tx, access.incident.id), access, { action: 'enrolled', requestId: body.requestId as string, fingerprint })
-  })
+  }, { retries: 0 }))
 }
 export async function readPublicSafetyRetention(key: string): Promise<RetentionScopeProjection | PurgedCustodyProjection> {
   await authorizePublicSafetyRetention(key, 'read')
@@ -167,11 +167,12 @@ export async function reviewPublicSafetyRetentionHold(key: string, input: unknow
   requestId(body.requestId)
   if (body.decision !== 'retain' && body.decision !== 'release' || typeof body.caseReference !== 'string' || body.caseReference.length < 1 || body.caseReference.length > 128 || body.caseReference.match(/^[A-Za-z0-9._:-]+$/)?.[0] !== body.caseReference) throw new PublicSafetyAccessError(422, 'Invalid custody hold declaration')
   if (body.decision === 'release' ? body.reviewDueAt !== null : typeof body.reviewDueAt !== 'string' || body.reviewDueAt.length !== 24 || !Number.isFinite(Date.parse(body.reviewDueAt)) || new Date(body.reviewDueAt).toISOString() !== body.reviewDueAt) throw new PublicSafetyAccessError(422, 'Invalid custody review deadline')
-  const decision = body.decision, caseReference = body.caseReference, reviewDueAt = body.reviewDueAt as string | null, fingerprint = hash(JSON.stringify(['hold', body]))
+  const decision = body.decision, caseReference = body.caseReference, reviewDueAt = body.reviewDueAt as string | null
   await authorizePublicSafetyRetention(key, 'manage')
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') conflict()
+    const fingerprint = hash(JSON.stringify(['hold', key, body]))
     const existing = await replay(tx, scope, access, body.requestId as string, fingerprint)
     if (existing) return existing
     if (scope.version !== expected) conflict()
@@ -180,7 +181,7 @@ export async function reviewPublicSafetyRetentionHold(key: string, input: unknow
     const next = await nextScope(tx, scope, { hold_state: decision === 'retain' ? 'held' : 'released', case_reference: caseReference, review_due_at: reviewDueAt, reviewer_user_id: access.principal.userId, reviewed_at_iso: new Date(now).toISOString() })
     access.incident = await advance(tx, access.incident)
     return appendEvent(tx, next, access, { action: 'hold-reviewed', requestId: body.requestId as string, fingerprint, decision, caseReference, reviewDueAt })
-  })
+  }, { retries: 0 }))
 }
 export async function listPublicSafetyRetentionEvents(key: string, options: RetentionEventOptions = {}): Promise<RetentionEventPage & { historyRetired?: true }> {
   const { after, limit } = pagination(options)
@@ -197,11 +198,12 @@ export async function revokePublicSafetyCustodyMember(key: string, input: unknow
   const body = exactRecord(input, ['expectedRetentionVersion', 'userId', 'requestId']), expected = expectedVersion(body.expectedRetentionVersion)
   requestId(body.requestId)
   if (!Number.isSafeInteger(body.userId) || (body.userId as number) < 1) throw new PublicSafetyAccessError(422, 'Invalid custody membership')
-  const userId = body.userId as number, fingerprint = hash(JSON.stringify(['revoke', body]))
+  const userId = body.userId as number
   await authorizePublicSafetyRetention(key, 'revoke')
   return checkedIncidentResult(transaction(async tx => {
     const access = await lockedAccess(tx, key, 'revoke'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') return revokeFrozen(tx, scope, access, body, expected, userId)
+    const fingerprint = hash(JSON.stringify(['revoke', key, body]))
     const existing = await replay(tx, scope, access, body.requestId as string, fingerprint)
     if (existing) return existing
     if (scope.version !== expected || userId === access.incident.coordinator_id || userId === access.principal.userId) conflict()

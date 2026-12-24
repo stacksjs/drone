@@ -4,7 +4,6 @@ import { publicSafetySectorGate } from '../resources/functions/drone/public-safe
 import { publicSafetyRetentionGate } from '../resources/functions/drone/public-safety/retention/policy'
 import { publicSafetyManagedGate } from '../resources/functions/drone/public-safety/managed/policy'
 import { publicSafetyPurgeGate } from '../resources/functions/drone/public-safety/purge/policy'
-import type { GateUser } from '@stacksjs/auth'
 import { defineGates } from '@stacksjs/auth'
 import { publicSafetyCreateGate, publicSafetyIncidentGate } from '../resources/functions/drone/public-safety/access/policy'
 
@@ -65,21 +64,6 @@ export default defineGates({
     'public-safety:source-register': (user, key: string) => publicSafetyIncidentGate(user, key, 'source-register'),
     'public-safety:observation-create': (user, key: string) => publicSafetyIncidentGate(user, key, 'observation-create'),
     'public-safety:review-append': (user, key: string) => publicSafetyIncidentGate(user, key, 'review-append'),
-    /** Check if user can access admin area */
-    'access-admin': (user: GateUser | null) => {
-      return user?.email?.endsWith('@stacksjs.com') ?? false
-    },
-
-    /** Check if user can edit application settings */
-    'edit-settings': (user: GateUser | null) => {
-      // Add your logic here
-      return user !== null
-    },
-
-    /** Check if user can view dashboard */
-    'view-dashboard': (user: GateUser | null) => {
-      return user !== null
-    },
 
     /**
      * Whether a user may run a configured operation on a configured host

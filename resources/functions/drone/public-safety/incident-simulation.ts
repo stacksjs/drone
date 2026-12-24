@@ -23,6 +23,7 @@
  * alarms are dismissed and the search resumes. A confirmed find is handed to people on the ground:
  * the simulation never follows, tracks or acts on a person.
  */
+import { mulberry32 } from '../internal/math'
 import type { SearchAssignment, SearchModality, SearchResource, SearchSector } from './search-allocation'
 import type { SectorLedgerConfig, SectorLedgerEvent, SectorView } from './sector-responsibility'
 import { volumeSignedArea } from '../volumes/geometry'
@@ -92,16 +93,6 @@ export interface IncidentSimulation {
 /** A ledger event before the simulation stamps its id and time. */
 type UnsentEvent = SectorLedgerEvent extends infer E ? E extends SectorLedgerEvent ? Omit<E, 'eventId' | 'atMs'> : never : never
 
-function mulberry32(seed: number) {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 function fail(reason: string): never { throw new RangeError(`Invalid incident simulation: ${reason}`) }
 

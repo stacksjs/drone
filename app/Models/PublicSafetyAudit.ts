@@ -4,7 +4,7 @@ import { schema } from '@stacksjs/validation/runtime'
 /** Append-only through the domain API. No automatic row API, copied imagery or credential values. */
 export default defineModel({
   name: 'PublicSafetyAudit', table: 'public_safety_audits',
-  traits: { useTimestamps: true }, dashboard: { enabled: false },
+  traits: { useTimestamps: true, useApi: false, useSearch: false, useSeeder: false }, dashboard: { enabled: false },
   indexes: [
     { name: 'public_safety_audit_sequence_unique', columns: ['incident_id', 'sequence'], unique: true },
     { name: 'public_safety_handover_step_unique', columns: ['incident_id', 'handover_key', 'handover_step'], unique: true },

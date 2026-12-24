@@ -131,8 +131,9 @@ export default {
 
   /**
    * The token abilities that are granted by default.
+   * Keep empty so callers must request explicit least-privilege scopes.
    */
-  defaultAbilities: ['*'],
+  defaultAbilities: [],
 
   /**
    * The token name used when creating new tokens.

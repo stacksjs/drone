@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { cameraSession } from './session'
 
@@ -10,9 +10,8 @@ export function authorizeCamera(request: Pick<CameraRequest, 'headers'>, secret 
   if (!secret || secret.length < 32) return Response.json({ error: 'Configure DRONE_CAMERA_TOKEN with at least 32 characters on the server' }, { status: 503, headers })
   const supplied = request.headers.get('authorization') ?? ''
   const expected = `Bearer ${secret}`
-  const suppliedBytes = Buffer.from(supplied)
-  const expectedBytes = Buffer.from(expected)
-  if (suppliedBytes.length > 512 || suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes))
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest()
+  if (!timingSafeEqual(digest(supplied), digest(expected)))
     return Response.json({ error: 'Camera operator authorization required' }, { status: 401, headers })
 }
 
