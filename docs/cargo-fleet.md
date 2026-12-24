@@ -23,6 +23,8 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario receiver-kill-after-intake
 ./buddy cargo:fleet --scenario receiver-pad-motion-during-rail
 ./buddy cargo:fleet --scenario receiver-containment-breach-after-intake-receipt
+./buddy cargo:fleet --scenario receiver-navigation-degraded
+./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ```
 
 The command emits one JSON line, at most 16 KiB. Exit 0 means the modeled routes and
@@ -102,6 +104,7 @@ station reports mechanical work; each vehicle's reserve remains the shared longe
 | `receiver-kill-after-intake` | Incomplete | Kill follows actual intake by 4 ms, before receipt capture; B retains the attached mass with uncertain custody and no final release |
 | `receiver-pad-motion-during-rail` | Incomplete | A declared constant 4 N northward force moves B; native receiving interlocks stop its mission before fence breach or intake, and the station brakes |
 | `receiver-containment-breach-after-intake-receipt` | Incomplete | After captured intake, an 8 N northward force ramps over 2 s. B's qualified estimated position breaches its 12 m fence; authority fails and outputs neutral while attached mass and received custody remain |
+| `receiver-navigation-degraded` | Completed | B flies the whole handover with GNSS noise, IMU noise and bias, and 10 ms jitter, the same errors as the single-carrier case |
 
 The loaded containment case explicitly opts into the existing `fixture-imu` position
 prediction model, including its assumed initial north heading and synthetic uncertainty.
@@ -119,6 +122,35 @@ connected fixture. Link loss takes effect through the declared freshness contrac
 Vehicle host termination retains a 1,000 ms independent board/plant tail. The other peer
 continues its own mission. Both routes and their failure alternatives count toward the
 native finite graph/reserve budget; the world is bounded by the 180 s host limit and tails.
+
+Both carriers correct tilt and gyro bias in flight from [GNSS acceleration](estimation.md). Without that,
+B's bias built up while it waited a minute on its pad, and it left its 12 m fence within five seconds of
+takeoff. The loaded containment case keeps its own IMU position model for B, which does not combine with
+that correction.
+
+## Settle uncertain custody after landing
+
+A lost receipt leaves custody `uncertain`, and no later flight evidence can change that. Add `--inspect`
+to weigh every place once both carriers have finished:
+
+```sh
+./buddy cargo:fleet --scenario intake-receipt-loss --inspect
+```
+
+The report adds `reconciliation`. It names one place only when its tag and weight both show the parcel and
+every other place is confirmed empty.
+
+| Case | Recorded intake | Inspection |
+| --- | --- | --- |
+| `intake-receipt-loss`, `receiver-kill-after-intake` | `uncertain` | On the receiver |
+| `receiver-host-loss-before-intake` | `uncertain` | At the station |
+| `receiver-joint-shift-before-intake` | `rejected` | On the ground, which the record did not show |
+| A carrier that is still moving | Any | Unresolved, because it was not weighed |
+
+The original record stays in the report. The inspection starts no flight and repeats no transfer. A parcel
+that is not with the recipient needs a new mission. In code, `inspectCargoFleet` produces the modeled
+readings and `reconcileCargoCustody` checks any set of readings, including contradictory ones. The scale,
+tag and inspector are modeled and nobody's identity is checked.
 
 ## Retained world and explicit transport decisions
 
@@ -206,13 +238,12 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 `tests/unit/cargo-fleet-operator.test.ts` exercises same-session recovery, braking,
 foreign/stale/replayed decisions, close reentry, retained output observations and the
 grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
-exits and bounded reports. `scripts/qualify-cargo-fleet-cli.ts` exercises all eleven
-fault cases and four operator cases through a copied standalone binary outside the
+exits and bounded reports. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
+fault cases, four operator cases and four inspections through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, general vehicle abort/replan and
-uncertain-intake reconciliation, durable whole-world checkpoints, general rendezvous, collision avoidance and richer fleet planning
+wider late/foreign/replayed receipt campaigns, general vehicle abort/replan, durable whole-world checkpoints, general rendezvous, collision avoidance and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
 The wider measured hardware, endurance and operational evidence requirements remain open.

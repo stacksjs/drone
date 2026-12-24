@@ -29,7 +29,7 @@ const phaseFaultDefinitions = {
 } as const
 const phaseFaults = Object.keys(phaseFaultDefinitions) as (keyof typeof phaseFaultDefinitions)[]
 /** Usable errors still allow a delivery. Unusable ones must stop the release, never move it. */
-const navigationErrors = {
+export const cargoNavigationErrors = {
   'navigation-degraded': { seed: 1, gnssPositionNoiseM: .05, gnssVelocityNoiseMps: .02, gyroBiasRadS: [.01, -.01, .005], accelBiasMps2: [.1, -.1, .05], gyroNoiseRadS: .01, accelNoiseMps2: .1, jitterMs: 10 },
   'navigation-unusable': { seed: 1, gnssPositionNoiseM: 1, gnssVelocityNoiseMps: .3, startsAtMs: 10000 },
 } satisfies Record<string, PhysicsSensorErrors>
@@ -83,7 +83,7 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
   profile.batteryModel = multirotorBatteryModel(configuration.power.availableWh)
   // Standstill alignment cannot learn a gyro bias smaller than its noise, which leaves a steady hover offset.
   profile.gravityCorrection = 'gnss-acceleration'
-  profile.sensorErrors = scenario === 'navigation-degraded' || scenario === 'navigation-unusable' ? navigationErrors[scenario] : undefined
+  profile.sensorErrors = scenario === 'navigation-degraded' || scenario === 'navigation-unusable' ? cargoNavigationErrors[scenario] : undefined
   if (scenario === 'authority-containment') profile.authorityFence = { ...profile.authorityFence, radiusM: 2 }
   profile.faults = (selected, atMs, phase) => {
     if (selected !== scenario) throw new TypeError('cargo-delivery-scenario-changed')

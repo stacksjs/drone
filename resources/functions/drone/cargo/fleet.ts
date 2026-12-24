@@ -10,6 +10,7 @@ import { createVehicleSimulationSession } from '../vehicles/runtime'
 import { createCargoStationHandler } from './station'
 import { createCargoDeliveryCoordinator } from './coordinator'
 import { createCargoIntakeCoordinator } from './intake'
+import { cargoNavigationErrors } from './delivery'
 import { planCargoDelivery } from './plan'
 
 type Progress = ReturnType<ReturnType<typeof createVehicleSimulationSession>['step']>
@@ -29,7 +30,7 @@ export interface CargoFleetOperatorDecision {
   sourceEventId: string
   action: 'cancel' | 'resume'
 }
-export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt'] as const
+export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt', 'receiver-navigation-degraded'] as const
 export type CargoFleetScenario = typeof cargoFleetScenarios[number]
 function captureScenario(input: unknown): CargoFleetScenario {
   try {
@@ -130,7 +131,16 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   const profileA = createMultirotorProfile(), profileB = createMultirotorProfile(), createA = profileA.createSession, createB = profileB.createSession
   profileA.mission = planCargoDelivery({ version: 1, id: 'cargo-fleet-source', delivery: { origin, site: stationSite, releaseHeightM: 1 }, load: { massKg: point.massKg, forwardM: point.forwardM }, alternateM: [1.5, -2, 0], power: { availableWh: 40, maxW: 600, reservePercent: 30 } }).mission
   profileB.mission = receiverMission()
+  // A carrier can wait a minute on its pad. Tilt from alignment alone drifts too far in that time to take off.
+  profileA.gravityCorrection = 'gnss-acceleration'
+  // The containment case predicts position from its own IMU model, which does not combine with that correction.
+  if (scenario !== 'receiver-containment-breach-after-intake-receipt') profileB.gravityCorrection = 'gnss-acceleration'
   if (scenario === 'receiver-containment-breach-after-intake-receipt') profileB.positionPrediction = 'fixture-imu'
+  if (scenario === 'receiver-navigation-degraded') {
+    // The receiver flies the whole handover on usable but noisy, biased sensors.
+    profileB.sensorErrors = cargoNavigationErrors['navigation-degraded']
+    faultInjection!.anchoredAtMs = 0; faultInjection!.triggeredAtMs = 0
+  }
   const baseFaultsA = profileA.faults
   if (scenario === 'source-kill-after-station-receipt') {
     profileA.scenario = scenario; profileA.scenarios = [scenario]

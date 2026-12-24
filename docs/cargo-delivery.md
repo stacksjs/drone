@@ -243,10 +243,10 @@ receiving body in its own raw-sensor, estimator and authority runtime. With ACK 
 it stays at the declared pad with zero actual motor thrust and no phantom parcel mass.
 A caller-invented ACK is not proof of mechanical transfer. The
 [two-carrier model](cargo-fleet.md) now binds its receipt port to actual intake, same-epoch
-receiver authority and eleven bounded fleet cases through `cargo:fleet`. The retained
+receiver authority and twelve bounded fleet cases through `cargo:fleet`. The retained
 world and `cargo:fleet-control` add same-session station cancellation and bounded
-recovery before intake is attempted. General vehicle abort/replan, uncertain-intake
-reconciliation and the wider fault/recovery and operational matrix remain open under #25.
+recovery before intake is attempted. An [inspection](cargo-fleet.md#settle-uncertain-custody-after-landing)
+settles uncertain custody after landing. General vehicle abort/replan and the wider fault/recovery and operational matrix remain open under #25.
 
 ## BVLOS operations evidence
 

@@ -22,6 +22,7 @@ for (const [scenario, status, owner, massKg, custody] of [
   ['receiver-kill-after-intake', 'unqualified', 'receiver-body', 1.6, 'uncertain'],
   ['receiver-pad-motion-during-rail', 'unqualified', 'station-actor', 1.5, 'rejected'],
   ['receiver-containment-breach-after-intake-receipt', 'unqualified', 'receiver-body', 1.6, 'received'],
+  ['receiver-navigation-degraded', 'completed', 'final-parcel-actor', 1.5, 'received'],
 ] as const) {
   const r = await runBoundedHostProcess([binary, 'cargo:fleet', '--scenario', scenario], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo fleet ' + scenario })
   const bytes = Buffer.from(r.stdout, 'utf8')
@@ -75,5 +76,15 @@ for (const name of ['cancel', 'cancel-resume', 'cancel-after-grant', 'resume-aft
   }
   operatorRows.push({ case: name, exit: r.exitCode, status: s.status, owner: s.ownership.owner, stdoutBytes: bytes.length, stdoutSha256: hash(bytes) })
   console.log('operator-' + name + ' PASS')
+}
+for (const [scenario, exit, outcome, place, recorded] of [
+  ['nominal', 0, 'located', 'recipient', 'received'], ['intake-receipt-loss', 2, 'located', 'receiver', 'uncertain'],
+  ['receiver-joint-shift-before-intake', 2, 'located', 'ground', 'rejected'], ['receiver-containment-breach-after-intake-receipt', 2, 'unresolved', 'receiver', 'received'],
+] as const) {
+  const r = await runBoundedHostProcess([binary, 'cargo:fleet', '--scenario', scenario, '--inspect'], { cwd: output, timeoutMs: 30000, stdoutBytes: 16384, stderrBytes: 1024, strictUtf8: true, label: 'Compiled cargo inspection ' + scenario })
+  const found = JSON.parse(r.stdout).reconciliation
+  await Bun.write(join(output, 'inspect-' + scenario + '.stdout'), r.stdout)
+  if (r.exitCode !== exit || r.stderr !== '' || found.outcome !== outcome || found.place !== place || found.recorded.intake !== recorded || found.identityAuthenticated !== false) throw new Error('Unqualified copied cargo inspection: ' + scenario)
+  console.log('inspect-' + scenario + ' PASS')
 }
 await Bun.write(join(output, 'receipt.json'), JSON.stringify({ evidence: 'copied-cargo-fleet-cli-consistency', binarySha256: hash(new Uint8Array(await Bun.file(binary).arrayBuffer())), physicalFlightEnabled: false, identityAuthenticated: false, rows, operatorRows }, null, 2))

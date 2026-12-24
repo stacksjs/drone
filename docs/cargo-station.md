@@ -112,6 +112,6 @@ ACK or coordinate two live vehicle mission engines. Those operations must use ea
 vehicle's own sensor, estimator and current authority scope on the common clock. The
 [receiving mission task](cargo-delivery.md#receiving-mission-task-prerequisite) now holds
 a declared pad under the shared engine. The [two-carrier world and CLI](cargo-fleet.md) now connect physical intake, current
-authority and captured acknowledgement for eleven bounded fault cases and explicit
+authority and captured acknowledgement for twelve bounded fault cases and explicit
 transport cancellation/recovery. A complete cancellation,
 fault/recovery and general fleet matrix remains open under [#25](https://github.com/stacksjs/drone/issues/25).
