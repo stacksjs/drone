@@ -38,6 +38,8 @@ function equivalent(a: unknown, b: unknown): boolean {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && equivalent(a[key], b[key]))
 }
+const encoder = new TextEncoder()
+
 /** Bounded plain data only; no typed/shared memory, prototypes, accessors or implicit scalar conversion. */
 function bounded(input: unknown) {
   let bytes = 0, nodes = 0
@@ -47,7 +49,7 @@ function bounded(input: unknown) {
     if (++nodes > 4 * 1024 * 1024 || depth > 32) fail('recording structure resource bound')
     if (typeof v === 'number') { if (!Number.isFinite(v)) fail('non-finite number'); add(String(v).length) }
     else if (typeof v === 'bigint') { if (v < 0n || v > 0xFFFFFFFFFFFFFFFFn) fail('uint64 diagnostic range'); add(v.toString().length + 25) }
-    else if (typeof v === 'string') { if (v.length > 4096) fail('text resource bound'); add(new TextEncoder().encode(JSON.stringify(v)).length) }
+    else if (typeof v === 'string') { if (v.length > 4096) fail('text resource bound'); add(encoder.encode(JSON.stringify(v)).length) }
     else if (typeof v === 'boolean' || v === null) add(v === true ? 4 : 5)
     else if (Array.isArray(v) || record(v)) {
       const array = Array.isArray(v)
@@ -63,7 +65,7 @@ function bounded(input: unknown) {
         if (array && key !== String(count)) fail('sparse or extended recording array')
         if (++count > applicationEvidenceLimits.probes) fail('object resource bound')
         if (key.length > 4096) fail('field name resource bound')
-        add((count > 1 ? 1 : 0) + (array ? 0 : new TextEncoder().encode(JSON.stringify(key)).length + 1)); visit(descriptor.value, depth + 1)
+        add((count > 1 ? 1 : 0) + (array ? 0 : encoder.encode(JSON.stringify(key)).length + 1)); visit(descriptor.value, depth + 1)
       }
       if (array && count !== v.length) fail('sparse recording array')
       // Non-enumerable application data has no wire representation and cannot hide a getter or scalar override.
@@ -196,7 +198,7 @@ export function validateApplicationRun(input: unknown): RecordedApplicationRun {
   if (!equivalent(transitions, vehicle.transitions)) fail('vehicle transition log differs from mission replay')
   fields(run.shutdown, ['requestedAtMs', 'finalAtMs', 'emittedAfterRequest', 'closureVerified', 'evidence'])
   if (!epoch(run.shutdown.requestedAtMs) || !epoch(run.shutdown.finalAtMs) || run.shutdown.requestedAtMs > run.shutdown.finalAtMs || run.shutdown.finalAtMs < previousMs || !finite(run.shutdown.emittedAfterRequest, 0) || typeof run.shutdown.closureVerified !== 'boolean' || run.shutdown.evidence !== 'independent-modeled-plant-tail') fail('shutdown declaration')
-  let previousPlant: ApplicationPlantSnapshot | undefined, emitted = 0, emittedBeforeRequest = 0, releaseIndex = 0
+  let previousPlant: ApplicationPlantSnapshot | undefined, emitted = 0, emittedBeforeRequest = 0, releaseIndex = 0, decisionCursor = 0
   let previousFlight: AerialApplicationProbe['flight'] | null = null
   const probesByEpoch = new Map<number, ApplicationProbe | AerialApplicationProbe>()
   let firstUnavailableAtMs: number | null = null
@@ -226,7 +228,8 @@ export function validateApplicationRun(input: unknown): RecordedApplicationRun {
     if (next && next.atMs < probe.atMs) fail('release has no matching plant probe')
     if (next?.atMs === probe.atMs) {
       fields(next, ['atMs', 'amount', 'positionM', 'yawRad', 'windMps', 'taskId', 'hostAvailable', 'positionEvidence', ...(aerial ? ['releaseVelocityMps'] : [])])
-      const decision = run.decisions.findLast(item => item.atMs < next.atMs)
+      while (decisionCursor < run.decisions.length && run.decisions[decisionCursor]!.atMs < next.atMs) decisionCursor++
+      const decision = decisionCursor > 0 ? run.decisions[decisionCursor - 1] : undefined
       if (!finite(next.amount, Number.MIN_VALUE) || !equivalent(next.amount, delta) || !equivalent(next.positionM, probe.positionM) || !equivalent(next.yawRad, probe.yawRad) || next.hostAvailable !== probe.hostAvailable || next.positionEvidence !== 'modeled-plant-truth' || !vector(next.windMps, 2) || !equivalent(next.windMps, config.weather.windMps) || next.taskId !== (probe.hostAvailable ? decision?.taskId ?? null : null)) fail('release differs from actual probe delta, position or pass scope')
       if (flight && !equivalent(next.releaseVelocityMps, flight.velocityMps.slice(0, 2))) fail('release velocity differs from independent flight probe')
       emitted += next.amount
@@ -276,7 +279,7 @@ export function applicationRecordingJson(input: RecordedApplicationRun): string 
 }
 export function parseApplicationRecording(text: string): RecordedApplicationRun {
   if (typeof text !== 'string' || text.length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
-  if (new TextEncoder().encode(text).length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
+  if (encoder.encode(text).length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid application recording JSON') }

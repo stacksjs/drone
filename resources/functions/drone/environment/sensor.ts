@@ -79,7 +79,10 @@ export function createEnvironmentDetector(profile: EnvironmentProfile) {
       }
     },
     receive(atMs: number): PacketRecord | null {
-      const due = packets.find(record => record.dueAtMs === atMs)
+      const idx = Math.floor((atMs - 660) / 100)
+      const due = (atMs - 660) % 100 === 0 && idx >= 0 && idx < packets.length && packets[idx]!.dueAtMs === atMs
+        ? packets[idx]!
+        : packets.find(record => record.dueAtMs === atMs)
       if (!due) return null
       if (!pending || pending.record !== due) return due
       const p = pending; pending = null

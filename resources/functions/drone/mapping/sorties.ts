@@ -96,7 +96,9 @@ function partition(plan: SurveyPlan, stills: boolean, series?: unknown, timing?:
       || !Number.isFinite(pass.elapsedMs) || pass.elapsedMs <= 0)
       throw new TypeError('Recorded pass does not match planned lane')
     const stations = recordedStations(plan, lane, pass.trace)
-    const minIntervalMs = Math.min(...stations.slice(1).map((s, j) => s.issuedAtMs - stations[j]!.issuedAtMs))
+    const minIntervalMs = stations.length > 1
+      ? Math.min(...stations.slice(1).map((s, j) => s.issuedAtMs - stations[j]!.issuedAtMs))
+      : Math.max(1, Math.round(pass.elapsedMs))
     if (storage && storage.maxCycleMs > minIntervalMs) throw new RangeError('Series cycle exceeds recorded trigger interval')
     const extraSeconds = Math.max(0, pass.elapsedMs / 1000 - lane.lengthM / speedMps)
     return { pair: pass.pair, elapsedMs: pass.elapsedMs, extraSeconds, minIntervalMs,

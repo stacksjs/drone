@@ -20,8 +20,15 @@ export function indexGeoTiff(plan: Grid, float32LE: Uint8Array) {
 }
 
 function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boolean) {
+  if (!Number.isSafeInteger(plan.width) || plan.width < 1 || !Number.isSafeInteger(plan.height) || plan.height < 1
+    || !Number.isSafeInteger(plan.samplesPerSide) || plan.samplesPerSide < 1
+    || !Number.isFinite(plan.cellMm) || plan.cellMm <= 0
+    || (plan.rowMm !== undefined && (!Number.isFinite(plan.rowMm) || plan.rowMm <= 0))
+    || !Number.isFinite(plan.westMm) || !Number.isFinite(plan.northMm)
+    || !/^EPSG:32[67](0[1-9]|[1-5][0-9]|60)$/.test(plan.crs)) throw new RangeError('Invalid GeoTIFF grid or CRS')
   const width = plan.width * plan.samplesPerSide, height = plan.height * plan.samplesPerSide
   const spacing = plan.cellMm / plan.samplesPerSide / 1000
+  const rowSpacing = plan.rowMm !== undefined ? plan.rowMm / plan.samplesPerSide / 1000 : spacing
   if (pixels.length !== width * height * 4) throw new RangeError('Unexpected map size')
   const short = 3, long = 4, double = 12
   const tags: [number, number, number[]][] = [
@@ -36,7 +43,7 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     [279, long, [pixels.length]],
     [284, short, [1]],
     numeric ? [339, short, [3]] : [338, short, [2]], // IEEE float or unassociated alpha
-    [33550, double, [spacing, numeric && plan.rowMm !== undefined ? plan.rowMm / plan.samplesPerSide / 1000 : spacing, 0]],
+    [33550, double, [spacing, rowSpacing, 0]],
     [33922, double, [0, 0, 0, plan.westMm / 1000, plan.northMm / 1000, 0]],
     [34735, short, [
       1, 1, 1, 3, // GeoTIFF 1.1
@@ -53,6 +60,7 @@ function raster(plan: Grid, pixels: Uint8Array | Uint8ClampedArray, numeric: boo
     const length = values.length * size(type)
     if (length > 4) strip += length
   }
+  if (strip + pixels.length > 0xFFFFFFFF) throw new RangeError('GeoTIFF exceeds 32-bit TIFF offset limit')
   const bytes = Buffer.alloc(strip + pixels.length)
   bytes.write('II')
   bytes.writeUInt16LE(42, 2)

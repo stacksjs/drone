@@ -4,10 +4,16 @@ import { soilCentre, soilReading } from './soil-reading'
 
 function invalid(): never { throw new TypeError('Invalid root-zone survey') }
 
+function parseBounded(text: string, maxBytes = 4 * 1024 * 1024): unknown {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > maxBytes) invalid()
+  try { return JSON.parse(text) }
+  catch { invalid() }
+}
+
 // Thickness in tenths of a millimetre supports 12 inch reference layers.
 // Ppm times tenths stays integral through the whole depth profile.
 export function rootInputs(text: string, planSha256: string) {
-  const p = record(JSON.parse(text), 'profile evidence visitId crop stage soilId grower approvedAtMs crs westM southM width height cellSizeM indices maxOffsetM maxAgeMs maxSpanMs depletionLimitPpm layers')
+  const p = record(parseBounded(text), 'profile evidence visitId crop stage soilId grower approvedAtMs crs westM southM width height cellSizeM indices maxOffsetM maxAgeMs maxSpanMs depletionLimitPpm layers')
   if (p.profile !== 'root-zone-v1' || !Array.isArray(p.layers) || !p.layers.length || p.layers.length > 12
     || !Array.isArray(p.indices) || !p.indices.length || p.indices.length > 2000 || p.indices.length * p.layers.length > 10000) invalid()
   const visits = p.layers.map(raw => {
@@ -86,7 +92,7 @@ export function assessRoots(plan: ReturnType<typeof bindPlan>, checks: Map<numbe
     const rows = new Map<number, ReturnType<typeof soilReading>>()
     const text = checks.get(walk.grid.depthMm)
     if (text === undefined) return rows
-    const input = record(JSON.parse(text), 'version planSha256 visitSha256 readings')
+    const input = record(parseBounded(text), 'version planSha256 visitSha256 readings')
     const pending = new Set(plan.indices)
     if (input.version !== 1 || input.planSha256 !== plan.planSha256 || input.visitSha256 !== walk.visitSha256
       || !Array.isArray(input.readings) || input.readings.length > pending.size) invalid()

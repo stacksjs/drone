@@ -62,6 +62,7 @@ function vector(v: unknown, name: string): asserts v is SensorVector {
 /** A catenary between heights hA (at 0) and hB (at L), both measured up, with parameter a = H / w. */
 export function powerLineCatenary(spanM: number, heightAM: number, heightBM: number, parameterM: number) {
   bounded(spanM, 1, 2000, 'span'); bounded(parameterM, 10, 1e6, 'catenary parameter')
+  if (spanM / (2 * parameterM) > 10) fail('catenary steepness')
   const lowestAlongM = spanM / 2 - parameterM * Math.asinh((heightBM - heightAM) / (2 * parameterM * Math.sinh(spanM / (2 * parameterM))))
   const lowestHeightM = heightAM - parameterM * (Math.cosh(lowestAlongM / parameterM) - 1)
   const heightAt = (x: number) => lowestHeightM + parameterM * (Math.cosh((x - lowestAlongM) / parameterM) - 1)
@@ -93,6 +94,10 @@ function validate(input: unknown): PowerLineInspectionConfig {
     bounded(k.attachmentHeightM, 3, 150, 'attachment height')
   }
   bounded(c.horizontalTensionN, 500, 200000, 'horizontal tension'); bounded(c.minimumApproachM, 0.5, 15, 'minimum approach distance')
+  for (const k of c.conductors) {
+    const a = c.horizontalTensionN / k.unitWeightNpm
+    if (!Number.isFinite(a) || a < 10 || a > 1e6) fail('tension-to-weight ratio')
+  }
   if (c.side !== 'left' && c.side !== 'right') fail('side')
   bounded(c.standOffM, 0, 100, 'stand-off'); bounded(c.heightOffsetM, -20, 20, 'height offset')
   if (!Array.isArray(c.stationFractions) || c.stationFractions.length < 1 || c.stationFractions.length > 32) fail('station count')

@@ -102,7 +102,7 @@ export function recordSoilSample(walk: SoilWalk, samples: SoilSample[], form: HT
   const utc = text('utc')
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(utc)) invalid()
   const measuredAtMs = Date.parse(utc)
-  if (new Date(measuredAtMs).toISOString() !== (utc.includes('.') ? utc : utc.replace('Z', '.000Z'))) invalid()
+  if (!Number.isFinite(measuredAtMs) || new Date(measuredAtMs).toISOString() !== (utc.includes('.') ? utc : utc.replace('Z', '.000Z'))) invalid()
   return samplesFor(walk, [...samples, {
     index: number('index'), readingId: text('readingId'), probeId: text('probeId'), calibrationId: text('calibrationId'),
     depthMm: number('depthMm'), eastM: number('eastM'), northM: number('northM'), positionBoundM: number('positionBoundM'),

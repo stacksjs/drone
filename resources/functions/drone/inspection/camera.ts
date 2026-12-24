@@ -10,17 +10,19 @@ export function renderInspectionImage(plan: InspectionPlan, body: RigidBodyState
   const rgba = new Uint8Array(width * height * 4), thermalCentiKelvin = new Uint16Array(width * height)
   const camera = inspectionProjector(plan, body, centerM)
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const index = y * width + x, hit = camera.project([x + .5, y + .5])
-    let color = [15, 23, 32]
+    const index = y * width + x, hit = camera.project([x + .5, y + .5]), out = index * 4
+    let r = 15, g = 23, b = 32
     if (hit) {
       const [u, v] = hit.uvM
       const hot = Math.abs(u - .4) <= .12 && Math.abs(v - .2) <= .12
       const central = Math.abs(u) < .08 || Math.abs(v) < .04
       const seam = Math.abs(((u + 10) % .4) - .2) < .014
-      color = central ? [38, 49, 61] : seam ? [95, 104, 113] : [180, 186, 190]
+      if (central) { r = 38; g = 49; b = 61 }
+      else if (seam) { r = 95; g = 104; b = 113 }
+      else { r = 180; g = 186; b = 190 }
       thermalCentiKelvin[index] = hot ? 31315 : 29315
     }
-    rgba.set([...color, 255], index * 4)
+    rgba[out] = r; rgba[out + 1] = g; rgba[out + 2] = b; rgba[out + 3] = 255
   }
   return { width, height, rgba, thermalCentiKelvin }
 }
@@ -41,22 +43,46 @@ export function inspectCaptureQuality(plan: InspectionPlan, capture: Omit<Inspec
   const station = plan.stations.find(s => s.id === capture.stationId)
   if (!station) throw new RangeError('Unknown inspection capture station')
   const camera = inspectionProjector(plan, capture.pose, capture.assetObservation.centerM), reasons: string[] = []
-  let gsdM = 0, visible = 0, incidence = 0, mismatches = 0
-  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
-    const index = y * image.width + x, temperature = image.thermalCentiKelvin[index]!
+  const w = image.width, h = image.height
+  const projected: (ReturnType<typeof camera.project> | undefined)[] = new Array(w * h)
+  const projectedUnclipped: (ReturnType<typeof camera.project> | undefined)[] = new Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const index = y * w + x, temperature = image.thermalCentiKelvin[index]!
     if (image.rgba[index * 4 + 3] !== 255 || temperature !== 0 && (temperature < 15000 || temperature > 50000)) throw new RangeError('Invalid inspection image values')
     const hit = camera.project([x + .5, y + .5])
+    projected[index] = hit
+    if (hit) projectedUnclipped[index] = hit
+  }
+  const neighborPoint = (nx: number, ny: number) => {
+    if (nx < w && ny < h) {
+      const idx = ny * w + nx
+      let cached = projectedUnclipped[idx]
+      if (cached === undefined) {
+        cached = camera.project([nx + .5, ny + .5], false)
+        projectedUnclipped[idx] = cached
+      }
+      return cached
+    }
+    return camera.project([Math.min(nx + .5, w), Math.min(ny + .5, h)], false)
+  }
+  let gsdM = 0, visible = 0, incidence = 0, mismatches = 0
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const index = y * w + x, temperature = image.thermalCentiKelvin[index]!
+    const hit = projected[index]!
     if ((temperature !== 0) !== !!hit) mismatches++
     if (temperature === 0) continue
     visible++
     if (!hit) continue
     incidence = Math.max(incidence, hit.incidenceRad)
-    for (const neighbor of [[Math.min(x + 1.5, image.width), y + .5], [x + .5, Math.min(y + 1.5, image.height)]] as [number, number][]) {
-      const next = camera.project(neighbor, false)
-      if (next) {
-        const pixelStep = Math.hypot(neighbor[0] - x - .5, neighbor[1] - y - .5)
-        gsdM = Math.max(gsdM, Math.hypot(...next.pointM.map((n, i) => n - hit.pointM[i]!)) / pixelStep)
-      }
+    const right = neighborPoint(x + 1, y)
+    if (right) {
+      const step = Math.min(x + 1.5, w) - (x + .5)
+      gsdM = Math.max(gsdM, Math.hypot(right.pointM[0] - hit.pointM[0], right.pointM[1] - hit.pointM[1], right.pointM[2] - hit.pointM[2]) / step)
+    }
+    const down = neighborPoint(x, y + 1)
+    if (down) {
+      const step = Math.min(y + 1.5, h) - (y + .5)
+      gsdM = Math.max(gsdM, Math.hypot(down.pointM[0] - hit.pointM[0], down.pointM[1] - hit.pointM[1], down.pointM[2] - hit.pointM[2]) / step)
     }
   }
   if (!visible || gsdM <= 0) reasons.push('asset not resolved')

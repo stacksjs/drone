@@ -66,10 +66,13 @@ export function checkPowerLineStationHold(plan: PowerLinePlan, options: PowerLin
   const holdEndMs = outageMs > 0 ? outageFromMs : seconds * 1000 + 1
   const within = (from: number, to: number) => run.trace.filter(row => row.atMs >= from && row.atMs < to)
   const peak = (rows: typeof run.trace) => Math.max(0, ...rows.map(excursion))
-  const onsetExcursionM = peak(within(windFromMs, windFromMs + 8000))
-  const settledRows = within(Math.max(windFromMs + 8000, holdEndMs / 2), holdEndMs)
+  const onsetEndMs = Math.min(windFromMs + 8000, holdEndMs)
+  const onsetExcursionM = peak(within(windFromMs, onsetEndMs))
+  const settledStartMs = Math.min(Math.max(windFromMs + 8000, holdEndMs / 2), Math.max(windFromMs, holdEndMs - 2000))
+  const settledRows = within(settledStartMs, holdEndMs)
   const settledExcursionM = peak(settledRows)
-  const finalExcursionM = Math.max(0, excursion(settledRows.at(-1)!))
+  const finalRow = settledRows.at(-1) ?? run.trace.at(-1)
+  const finalExcursionM = finalRow ? Math.max(0, excursion(finalRow)) : 0
   const positionBoundM = plan.config.clearance.positionBoundM
   const worst = Math.max(onsetExcursionM, settledExcursionM)
   const spareClearanceM = plan.minimumConductorClearanceM - plan.requiredConductorClearanceM - Math.max(0, worst - positionBoundM)

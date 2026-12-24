@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { id, int, record } from '../agriculture/patrol-input'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
-import { readFullStill } from './full-still'
+import { fullStillLens, readFullStill } from './full-still'
 import { archiveCheckedFrames, verifiedVisitIndex } from './visit-archive'
 
 function check(value: unknown): asserts value {
@@ -80,7 +80,7 @@ async function exists(path: string) {
 }
 
 // Inspect on the original host. Never follow any path printed in a receipt.
-async function inspect(root: string, directory: string, calibration: string, scheduleDigest?: string) {
+async function inspect(root: string, directory: string, calibration: string, lens: ReturnType<typeof fullStillLens>, scheduleDigest?: string) {
   const target = join(root, directory), path = target + '.receipt.json'
   if (!await exists(path)) return { status: await exists(target) ? 'no-receipt' : 'absent' } as const
   const text = await readMissionFile(path, { maxBytes: 65536, preserveBom: true })
@@ -88,7 +88,7 @@ async function inspect(root: string, directory: string, calibration: string, sch
   const receipt = JSON.parse(text)
   const manifestSha256 = hash(receipt.corrected.manifestSha256)
   if (!await exists(target)) return { status: 'no-directory' } as const
-  const { capture, saved, sourceBytes } = await readFullStill(root, { directory, manifestSha256 })
+  const { capture, saved, sourceBytes } = await readFullStill(root, { directory, manifestSha256 }, lens)
   record(saved, 'profile width height masked georeferenced physicalAccuracyVerified requestId jpegSha256 captureSha256 calibrationSha256 report imageSha256')
   const corrected = join(target, 'corrected')
   check(isDeepStrictEqual(receipt, {
@@ -106,10 +106,10 @@ async function inspect(root: string, directory: string, calibration: string, sch
 export async function checkCaptures(path: string, digest: string, destination?: string) {
   const root = dirname(resolve(path))
   const schedule = await readCaptureSchedule(path, digest)
-  const rows = [], requests = new Set<string>(), repeated = new Set<string>()
+  const rows = [], requests = new Set<string>(), repeated = new Set<string>(), lens = fullStillLens()
   let bytes = 0
   for (const slot of schedule.slots) {
-    const result = await inspect(root, slot.directory, schedule.calibrationSha256, schedule.bound ? digest : undefined).catch(() => ({ status: 'invalid' as const }))
+    const result = await inspect(root, slot.directory, schedule.calibrationSha256, lens, schedule.bound ? digest : undefined).catch(() => ({ status: 'invalid' as const }))
     if (result.status === 'verified') {
       if (requests.has(result.requestId)) repeated.add(result.requestId)
       requests.add(result.requestId)

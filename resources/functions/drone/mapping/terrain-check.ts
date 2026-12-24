@@ -166,7 +166,9 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
 
   const home = place([0, 0, homeDownM]), homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
   const requiredClearanceM = request.clearanceM + request.verticalM, legs: TerrainLeg[] = []
-  let lowGround = Infinity, highGround = -Infinity, imagingUnknown = false, samples = 0, overlapping = 0
+  let lowGround = Infinity, highGround = -Infinity, imagingUnknown = false, samples = 0, laneSamples = 0, overlapping = 0
+  const maxUnderSamples = 16384
+  let underStride = 1
   const under: [number, number, number][] = []
   for (const leg of flightLegs(survey)) {
     const lengthM = Math.hypot(...leg.toM.map((n, i) => n - leg.fromM[i]!)), steps = Math.max(1, Math.ceil(lengthM / (cell / 2)))
@@ -183,7 +185,16 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
       if (Number.isNaN(top) || Number.isNaN(bottom)) { imagingUnknown = true; continue }
       lowGround = Math.min(lowGround, top); highGround = Math.max(highGround, bottom)
       if (overlapAt(config.overlap.front, top) >= request.minimumOverlap.front && overlapAt(config.overlap.side, top) >= request.minimumOverlap.side) overlapping++
-      under.push([p[0], p[1], homeZ - look(exact, here.eastM, here.northM)])
+      const index = laneSamples++
+      if (index % underStride === 0) {
+        if (under.length >= maxUnderSamples) {
+          underStride *= 2
+          let write = 0
+          for (let k = 0; k < under.length; k += 2) under[write++] = under[k]!
+          under.length = write
+        }
+        under.push([p[0], p[1], homeZ - look(exact, here.eastM, here.northM)])
+      }
     }
     const point = lost ?? at, [longitude, latitude] = utmPoint(crs.id, point.eastM, point.northM)
     legs.push({ id: leg.id, clearanceM: lost ? null : worst, status: lost ? 'unknown' : worst < requiredClearanceM ? 'too-low' : 'clear', at: { eastM: point.eastM, northM: point.northM, longitude, latitude } })
@@ -191,8 +202,8 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
 
   const known = legs.every(l => l.clearanceM !== null), minimumClearanceM = known ? Math.min(...legs.map(l => l.clearanceM!)) : null
   // Scale the planner's own bound by depth. On a declared slope that bound already includes some relief.
-  const gsdAt = (heightM: number) => plan.gsdM * (heightM - lensM) / plannedDepthM
-  const imaging = imagingUnknown || !under.length ? null : { groundHeightM: [lowGround, highGround] as [number, number], gsdM: gsdAt(highGround), frontOverlap: overlapAt(config.overlap.front, lowGround), sideOverlap: overlapAt(config.overlap.side, lowGround), shareWithinOverlap: overlapping / under.length }
+  const gsdAt = (heightM: number) => heightM <= lensM ? Infinity : plan.gsdM * (heightM - lensM) / plannedDepthM
+  const imaging = imagingUnknown || !laneSamples ? null : { groundHeightM: [lowGround, highGround] as [number, number], gsdM: gsdAt(highGround), frontOverlap: overlapAt(config.overlap.front, lowGround), sideOverlap: overlapAt(config.overlap.side, lowGround), shareWithinOverlap: overlapping / laneSamples }
   const byM = minimumClearanceM === null ? 0 : requiredClearanceM - minimumClearanceM, raisedGsdM = imaging ? gsdAt(imaging.groundHeightM[1] + byM) : null
 
   const reasons: string[] = []
@@ -202,7 +213,7 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   if (legs.some(l => l.status === 'too-low')) reasons.push('clearance')
   if (!imaging) reasons.push('imaging-outside-known-surface')
   else {
-    if (imaging.gsdM > config.maxGsdM) reasons.push('gsd')
+    if (!Number.isFinite(imaging.gsdM) || imaging.gsdM > config.maxGsdM) reasons.push('gsd')
     if (imaging.shareWithinOverlap < request.minimumOverlap.share) reasons.push('overlap')
   }
   const blocked = reasons.some(r => ['launch-obstructed', 'clearance', 'gsd', 'overlap'].includes(r))

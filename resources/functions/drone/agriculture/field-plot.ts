@@ -60,6 +60,9 @@ export function tappedSite(shapes: Shape[], event: MouseEvent) {
   const point = svg.createSVGPoint()
   point.x = event.clientX
   point.y = event.clientY
-  const local = point.matrixTransform(transform.inverse())
+  let inverse: DOMMatrix
+  try { inverse = transform.inverse() }
+  catch { return null }
+  const local = point.matrixTransform(inverse)
   return pickSite(shapes, local.x, local.y)
 }
