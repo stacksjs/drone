@@ -1,7 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseJsonText } from '@stacksjs/router/json'
-import { printAsync } from '@stacksjs/cli/output'
 import { planAerialApplication, planApplication } from '../../resources/functions/drone/application/planner'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -19,6 +18,6 @@ export default defineCommand({
       const plan = options.vehicle === 'quadcopter' ? planAerialApplication(config) : planApplication(config)
       await printAsync(JSON.stringify(plan, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

@@ -12,6 +12,7 @@ import { modelSerialBudget } from '../resources/functions/drone/drivers/serial-b
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { buildVirt, run } from './homeos-virt'
+import { reapProcessGroup } from './reap-process'
 
 const work = mkdtempSync(join(tmpdir(), 'homeos-heartbeat-'))
 
@@ -96,7 +97,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
     '-machine', 'virt,memory-backend=mem', '-cpu', 'cortex-a76,cntfrq=' + hz, '-m', '128M',
     '-object', 'memory-backend-file,id=mem,size=128M,mem-path=' + file + ',share=on',
     ...loader, '-display', 'none', '-monitor', 'none', ...serial, '-kernel', elf,
-  ], { stdio: ['pipe', 'pipe', 'inherit'] })
+  ], { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
   let output = 0, fd: number | undefined
   child.stdout.on('data', chunk => { output += chunk.length })
   const closed = once(child, 'close')
@@ -730,7 +731,7 @@ async function probe(elf: string, mode: 'timing' | 'sih' | 'abi' | 'silence' | '
   }
   finally {
     if (fd !== undefined) closeSync(fd)
-    child.kill('SIGKILL')
+    reapProcessGroup(child, 'SIGKILL')
     await closed
     assert.equal(output, 0, 'Guest must never transmit')
   }

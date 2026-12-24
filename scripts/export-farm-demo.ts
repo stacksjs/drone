@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { buildFarmPages } from './build-farm-workspace'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
 import { farmAsset, farmIcon, participantPages } from '../resources/functions/drone/agriculture/workspace'
@@ -70,5 +70,5 @@ else if (import.meta.main) {
   const page = process.argv.length === 3 ? 'demo' : options.find(([flag]) => flag === process.argv[3])?.[1]
   assert(target && target.endsWith('.html') && process.argv.length <= 4 && page,
     'Supply a new .html file and optionally --marking, --mapping, --irrigation, --soil, --harvest, --moisture, --ground or --scouting')
-  writeFileSync(target, exportFarmDemo(page), { flag: 'wx', mode: 0o600 })
+  await writePrivateFile(target, exportFarmDemo(page), { exclusive: true, syncDir: true })
 }

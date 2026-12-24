@@ -78,7 +78,7 @@ function utc(value: string | number | null) { return value === null ? '' : `${ne
         <h2 id="patrol-flights" class="font-semibold text-lg">Flights</h2>
         <p class="mt-2 max-w-3xl leading-relaxed text-neutral-400 text-sm">An approval lasts up to two minutes and can be used once, with the credential that approved it. Denying a flight is final.</p>
         <ul class="grid gap-5 md:grid-cols-2 mt-5">
-          <li :for="occurrence in record()?.occurrences ?? []" class="p-5 min-w-0 bg-neutral-900 border border-neutral-700 rounded" data-patrol-flight>
+          <li :for="occurrence in record()?.occurrences ?? []" :key="occurrence.dueUtcMs" class="p-5 min-w-0 bg-neutral-900 border border-neutral-700 rounded" data-patrol-flight>
             <h3 class="font-medium">{{ flightName(occurrence.dueUtcMs) }}</h3>
             <p class="mt-1 text-emerald-200 text-sm" data-patrol-state>{{ stateText(occurrence.state) }}</p>
             <dl class="grid gap-3 mt-4 text-sm">
@@ -97,7 +97,7 @@ function utc(value: string | number | null) { return value === null ? '' : `${ne
       </section>
       <section aria-labelledby="patrol-audit" class="mt-6 py-6 border-neutral-700 border-t">
         <h2 id="patrol-audit" class="font-semibold text-lg">History</h2>
-        <ol class="mt-5 space-y-5"><li :for="entry in record()?.audit ?? []" class="pl-4 border-l border-neutral-600" data-patrol-audit><p class="text-sm">{{ entry.sequence }}. {{ actionText(entry.action) }}, {{ flightName(entry.details.dueUtcMs) }}</p><p class="mt-1 text-neutral-400 text-sm">{{ utc(entry.at) }} by account {{ entry.actorUserId }}</p><p class="mt-1 break-all text-neutral-400 text-xs">Request {{ entry.requestId }}</p></li></ol>
+        <ol class="mt-5 space-y-5"><li :for="entry in record()?.audit ?? []" :key="entry.sequence" class="pl-4 border-l border-neutral-600" data-patrol-audit><p class="text-sm">{{ entry.sequence }}. {{ actionText(entry.action) }}, {{ flightName(entry.details.dueUtcMs) }}</p><p class="mt-1 text-neutral-400 text-sm">{{ utc(entry.at) }} by account {{ entry.actorUserId }}</p><p class="mt-1 break-all text-neutral-400 text-xs">Request {{ entry.requestId }}</p></li></ol>
       </section>
       <section aria-labelledby="patrol-details" class="mt-6 py-6 border-neutral-700 border-t">
         <h2 id="patrol-details" class="font-semibold text-lg">Declared details</h2>

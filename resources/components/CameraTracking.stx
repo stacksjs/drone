@@ -6,16 +6,24 @@ const token = state('')
 const current = state<CameraSnapshot | null>(null)
 const connected = state(false)
 const busy = state(false)
+const refreshing = state(false)
 const error = state('')
 
-let refreshing = false
 let revision = 0
+let activeRequest: AbortController | null = null
+function abortActive() {
+  activeRequest?.abort()
+  activeRequest = null
+}
 async function refresh() {
-  if (busy() || refreshing) return
-  refreshing = true
+  if (busy() || refreshing()) return
+  refreshing.set(true)
   const requestedRevision = revision
+  abortActive()
+  const controller = new AbortController()
+  activeRequest = controller
   try {
-    const response = await cameraRequest(token())
+    const response = await cameraRequest(token(), undefined, controller.signal)
     if (requestedRevision !== revision) return
     current.set(response); connected.set(true); error.set('')
   }
@@ -23,23 +31,39 @@ async function refresh() {
     if (requestedRevision !== revision) return
     current.set(null); connected.set(false); error.set(failure instanceof Error ? failure.message : 'Camera connection failed')
   }
-  finally { refreshing = false }
+  finally {
+    if (activeRequest === controller) activeRequest = null
+    if (requestedRevision === revision) refreshing.set(false)
+  }
 }
 async function command(body: Record<string, unknown>) {
   if (busy()) return
   busy.set(true)
-  revision++
-  try { current.set(await cameraRequest(token(), body)); error.set('') }
-  catch (failure) { error.set(failure instanceof Error ? failure.message : 'Camera command failed') }
-  finally { busy.set(false) }
+  const requestedRevision = ++revision
+  abortActive()
+  const controller = new AbortController()
+  activeRequest = controller
+  try {
+    const response = await cameraRequest(token(), body, controller.signal)
+    if (requestedRevision !== revision) return
+    current.set(response); error.set('')
+  }
+  catch (failure) {
+    if (requestedRevision !== revision) return
+    error.set(failure instanceof Error ? failure.message : 'Camera command failed')
+  }
+  finally {
+    if (activeRequest === controller) activeRequest = null
+    if (requestedRevision === revision) busy.set(false)
+  }
 }
 function select(candidateId: string) {
   const frame = current()
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
 }
-function disconnect() { revision++; connected.set(false); current.set(null); token.set(''); error.set('') }
-onDestroy(() => { revision++; token.set('') })
-useInterval(() => { if (connected() && !busy()) void refresh() }, 750, { whileVisible: true })
+function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); error.set('') }
+onDestroy(() => { revision++; abortActive(); token.set('') })
+useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true })
 </script>
 
 <template>
@@ -49,16 +73,16 @@ useInterval(() => { if (connected() && !busy()) void refresh() }, 750, { whileVi
     <form :if="!connected()" method="post" @submit.prevent="refresh()" class="mt-8 space-y-3 max-w-lg">
       <label for="camera-token" class="block text-sm">Camera operator token</label>
       <input id="camera-token" x-model="token" type="password" autocomplete="off" minlength="32" maxlength="128" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
-      <button type="submit" :disabled="busy()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Connect</button>
+      <button type="submit" :disabled="busy() || refreshing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Connect</button>
       <p class="text-neutral-400 text-sm">Use the token configured on your Pi. It stays in this tab's memory.</p>
     </form>
     <p :if="error()" class="mt-5 p-3 text-sm border border-neutral-600 rounded" role="alert">{{ error() }}</p>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">
       <div class="min-w-0">
-        <div class="overflow-hidden relative border border-neutral-700 rounded-lg camera-view" aria-label="Camera target selection">
+        <div class="aspect-[4/3] overflow-hidden relative bg-[#1b1f1d] border border-neutral-700 rounded-lg" aria-label="Camera target selection">
           <img :if="current()?.image" :src="current()?.image" width="640" height="480" alt="Live Pi AI Camera preview" class="absolute inset-0 object-contain h-full w-full">
           <p :if="!current()?.image" class="absolute left-4 right-4 top-4 text-neutral-400 text-sm">{{ current()?.source === 'replay' ? 'REPLAY / schematic detections, no camera image' : 'Waiting for fresh camera inference and preview' }}</p>
-          <button :for="candidate in current()?.tracking.candidates || []" type="button" @click="select(candidate.id)" :disabled="busy()" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :aria-label="`Select person candidate ${candidate.id}`" class="absolute text-left bg-transparent border-2 border-emerald-200 focus-visible:outline-white">
+          <button :for="candidate in current()?.tracking.candidates || []" :key="candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :style="`left:${candidate.box.x * 100}%;top:${candidate.box.y * 100}%;width:${candidate.box.width * 100}%;height:${candidate.box.height * 100}%`" :aria-label="`Select person candidate ${candidate.id}`" class="absolute text-left bg-transparent border-2 border-emerald-200 focus-visible:outline-white">
             <span class="absolute bottom-0 left-0 right-0 p-1 font-mono text-emerald-200 text-xs bg-neutral-950">Select person / {{ Math.round(candidate.confidence * 100) }}%</span>
           </button>
         </div>
@@ -86,7 +110,3 @@ useInterval(() => { if (connected() && !busy()) void refresh() }, 750, { whileVi
     </div>
   </section>
 </template>
-<style>
-.camera-view { aspect-ratio: 4 / 3; background: #1b1f1d; }
-button:focus-visible { outline: 2px solid #a7f3d0; outline-offset: 4px; }
-</style>

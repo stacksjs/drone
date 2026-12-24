@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import { runRuntimeBench, runtimeBenchFaults, type RuntimeBenchFault } from '../../resources/functions/drone/runtime/bench'
 
 export default defineCommand({
@@ -13,7 +14,7 @@ export default defineCommand({
   async handle(options) {
     try {
       if (!runtimeBenchFaults.includes(options.fault as RuntimeBenchFault)) throw new Error('Unsupported runtime bench fault')
-      await printAsync(JSON.stringify(await runRuntimeBench({ project: options.project, ticks: Number(options.ticks), fault: options.fault as RuntimeBenchFault }), null, 2))
+      await printAsync(JSON.stringify(await runRuntimeBench({ project: options.project, ticks: parseIntOption(options.ticks, { name: 'ticks', min: 1, max: 100000 }), fault: options.fault as RuntimeBenchFault }), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

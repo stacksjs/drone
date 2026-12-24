@@ -12,6 +12,7 @@ import { DriverProtocolError } from '../resources/functions/drone/drivers/protoc
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
+import { reapProcessGroup } from './reap-process'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
 // ArduPilot replaced its published binary with a rebuild of the same commit on 19 December 2026.
@@ -304,7 +305,7 @@ async function run() {
     }
     finally { adapter.close() }
   }
-  finally { sim.kill('SIGKILL'); await sim.exited }
+  finally { reapProcessGroup(sim, 'SIGKILL'); await sim.exited }
 }
 try { console.log(JSON.stringify(await run())) }
 finally { rmSync(root, { recursive: true, force: true }) }

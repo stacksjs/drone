@@ -1,7 +1,7 @@
 <script client>
 import { releaseHerdFile } from '../functions/drone/agriculture/herd-client'
 import type { MarkerPoint } from '../functions/drone/mapping/marker-labels'
-import { frameLabels, labelDownload, labelQueue, labelPosition, markerDetail, openLabelPhoto, resumeLabels, type LabelFrame, type LabelPhoto } from '../functions/drone/mapping/marker-client'
+import { frameLabels, labelDownload, labelPosition, labelQueue, markerDetail, openLabelPhoto, resumeLabels, type LabelFrame, type LabelPhoto } from '../functions/drone/mapping/marker-client'
 
 const frames = state<LabelFrame[]>([])
 const photo = state<LabelPhoto | null>(null)
@@ -32,12 +32,14 @@ async function folder(event: Event) {
   busy.set(true)
   message.set('')
   try {
-    pending = await labelQueue(files, frames())
+    const queued = await labelQueue(files, frames())
+    if (closed) return
+    pending = queued
     remaining.set(pending.length)
     if (!pending.length) message.set('All photos in this folder are already recorded.')
   }
-  catch { message.set('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
-  finally { busy.set(false) }
+  catch { if (!closed) message.set('Choose a visit folder with one folder per photo, each containing only image.png and manifest.json. Include all previously recorded pairs.') }
+  finally { if (!closed) busy.set(false) }
 }
 
 async function nextPhoto() {
@@ -53,8 +55,8 @@ async function nextPhoto() {
     }
     photo.set(image)
   }
-  catch { message.set('Could not verify ' + next.name + '. Save your progress and check this pair before continuing.') }
-  finally { busy.set(false) }
+  catch { if (!closed) message.set('Could not verify ' + next.name + '. Save your progress and check this pair before continuing.') }
+  finally { if (!closed) busy.set(false) }
 }
 
 function unload() {
@@ -95,8 +97,8 @@ async function load(event: Event, resume: boolean) {
     photo.set(image)
     marks.set(saved?.marks ?? [])
   }
-  catch { message.set(resume ? 'Choose one saved annotations file.' : 'Choose the matching corrected image.png and manifest.json. Use each image only once per visit of up to 640 photos.') }
-  finally { busy.set(false) }
+  catch { if (!closed) message.set(resume ? 'Choose one saved annotations file.' : 'Choose the matching corrected image.png and manifest.json. Use each image only once per visit of up to 640 photos.') }
+  finally { if (!closed) busy.set(false) }
 }
 
 function resetDetail() {
@@ -117,6 +119,14 @@ function locate(event: MouseEvent) {
   message.set('')
   try { centre.set(labelPosition(crop()!, event)) }
   catch { message.set('Tap inside the detail after it loads.') }
+}
+
+function imageCenterKey(event: KeyboardEvent, handler: (mouse: MouseEvent) => void) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  const target = event.currentTarget as HTMLImageElement
+  const rect = target.getBoundingClientRect()
+  handler({ target, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 } as unknown as MouseEvent)
 }
 
 function shift(dx: number, dy: number) {
@@ -202,9 +212,9 @@ function finish(unknown: boolean) {
       <button type="button" @click="enlarged.set(!enlarged())" class="py-2 underline">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
-        <img id="full" @load="loaded($event)" :src="photo()?.url" @click="zoom($event)" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
+        <img id="full" @load="loaded($event)" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or press Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
-          <circle :for="p in marks()" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
+          <circle :for="p in marks()" :key="p.code" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
         </svg>
       </div>
       </div>
@@ -213,7 +223,7 @@ function finish(unknown: boolean) {
       <form :if="crop()" @submit.prevent="add($event)" autocomplete="off" class="grid gap-3">
         <label for="code">Tap the centre, then enter its ID</label>
         <div class="relative max-w-sm">
-          <img id="detail" :src="crop()?.url" @click="locate($event)" alt="Magnified 96 pixel square" draggable="false" class="block w-full cursor-crosshair">
+          <img id="detail" :src="crop()?.url" @click="locate($event)" @keydown="imageCenterKey($event, locate)" tabindex="0" role="button" aria-label="Magnified 96 pixel square, click or press Enter to place centre" alt="Magnified 96 pixel square" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 96 96">
             <circle :if="dot()" :cx="dot()?.x" :cy="dot()?.y" r="2" fill="none" stroke="#f43f5e" stroke-width=".5" />
           </svg>
@@ -235,7 +245,7 @@ function finish(unknown: boolean) {
       <div :if="!crop()" class="grid gap-3">
         <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
         <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
-        <button :for="p in marks()" type="button" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
+        <button :for="p in marks()" :key="p.code" type="button" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
         <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
         <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
         <button type="button" @click="leave()" class="py-3 underline">Discard edits</button>

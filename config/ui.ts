@@ -11,6 +11,8 @@ export default {
   // component, layout and partial resolution stable for CLI, dev and build
   // processes instead of asking each process to infer the same root.
   root: 'resources',
+  pagesDir: 'views',
+  strict: true,
 
   // Where stx keeps everything it generates: the compiled-template cache, the
   // ts-css CSS cache, client-script bundles, the route manifest and route

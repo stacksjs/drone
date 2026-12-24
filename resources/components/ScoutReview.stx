@@ -118,7 +118,7 @@ async function openFiles(event: Event) {
       <section :if="result()?.counts" data-scout-counts class="mt-4 text-sm">
         <h3 class="font-semibold">Pest counts by image result</h3>
         <div class="grid gap-2 md:grid-cols-3 mt-2">
-          <div :for="row in countRows()" class="p-3 bg-neutral-900 rounded">
+          <div :for="row in countRows()" :key="row.heading" class="p-3 bg-neutral-900 rounded">
             <p class="font-semibold">{{ row.heading }}</p>
             <p>{{ row.detail }}</p>
             <p class="text-emerald-200">{{ row.zeroes }}</p>
@@ -144,13 +144,13 @@ async function openFiles(event: Event) {
         <p>Fully flagged {{ grower()?.fullyFlagged }} · Partly flagged {{ grower()?.partlyFlagged }} · Stable throughout {{ grower()?.stable }} · Unknown {{ grower()?.unknown }}</p>
         <p>Smaller gaps {{ grower()?.belowMinimum }} · Spans with a reported problem but no measurements {{ grower()?.unmeasuredPresent }}</p>
         <p :if="grower()?.followUp.length">Check these spans on foot. Some gaps lack full camera coverage or a measured length.</p>
-        <button :for="sample in grower()?.followUp ?? []" type="button" @click="selected.set(sample)" class="p-3 text-emerald-200 underline">Review {{ sample }}</button>
+        <button :for="sample in grower()?.followUp ?? []" :key="sample" type="button" @click="selected.set(sample)" class="p-3 text-emerald-200 underline">Review {{ sample }}</button>
       </div>
       <div :if="result()?.coverage?.measured.gaps" data-rail-result class="mt-3 text-sm">
         <p class="font-semibold">Measured damage {{ result()?.coverage?.measured.measuredMm }} mm · {{ result()?.coverage?.measured.gaps }} recorded gaps</p>
         <p>Contrast loss {{ result()?.coverage?.measured.lossMm }} mm · Stable {{ result()?.coverage?.measured.stableMm }} mm · Unknown {{ result()?.coverage?.measured.unknownMm }} mm</p>
         <h3 class="mt-3 font-semibold">Did the flags cover the measured gaps?</h3>
-        <div :for="group in gapGroups()" class="mt-2" data-gap-group>
+        <div :for="group in gapGroups()" :key="group.label" class="mt-2" data-gap-group>
           <p class="font-semibold">{{ group.label }}</p>
           <p>Fully flagged {{ group.fullyFlagged }} · Partly flagged {{ group.partlyFlagged }} · Stable throughout {{ group.stable }} · Unknown {{ group.unknown }}</p>
         </div>
@@ -171,7 +171,7 @@ async function openFiles(event: Event) {
           <div data-scout-bounds class="mb-5 text-sm">
             <h3 class="font-semibold">What could the remaining checks change?</h3>
             <p class="mt-1 text-neutral-300">The lower count includes confirmed errors. The upper count assumes every unchecked prediction in that group is wrong. These counts apply only to this sheet.</p>
-            <div :for="row in followUp()" class="mt-3 pt-2 border-neutral-700 border-t">
+            <div :for="row in followUp()" :key="row.prediction" class="mt-3 pt-2 border-neutral-700 border-t">
               <p><strong>{{ row.label }}</strong> · {{ row.detail }}</p>
               <button :if="row.pending" type="button" :id="'scout-pending-' + row.prediction" @click="selected.set(row.next)" class="py-3 text-emerald-200 underline underline-offset-4">
                 Next unchecked site · {{ row.label }} · {{ row.position ? row.position + ' of ' : '' }}{{ row.pending }}
@@ -182,18 +182,18 @@ async function openFiles(event: Event) {
             <p>Choose a group to move the white marker to its next sample. Groups can overlap.</p>
             <p :if="!result()?.detailed" class="mt-1 text-neutral-400">This sheet has no weed or crop damage columns.</p>
             <div class="flex flex-wrap gap-2 mt-2">
-              <button :for="group in shortcuts()" :id="'scout-next-' + group.id" type="button" :disabled="!group.total" @click="selected.set(group.next)" class="p-3 text-emerald-200 border border-neutral-600 rounded disabled:opacity-60">
+              <button :for="group in shortcuts()" :key="group.id" :id="'scout-next-' + group.id" type="button" :disabled="!group.total" @click="selected.set(group.next)" class="p-3 text-emerald-200 border border-neutral-600 rounded disabled:opacity-60">
                 {{ group.label }} · {{ group.position ? group.position + ' of ' : '' }}{{ group.total }}
               </button>
             </div>
           </div>
           <label for="scout-site" class="block text-sm">Inspect a sample · Misses and false alarms first</label>
           <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
-            <option :for="site in result()?.sites ?? []" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
+            <option :for="site in result()?.sites ?? []" :key="site.sample" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
           </select>
           <svg data-scout-map viewBox="0 0 320 320" role="img" aria-label="North-up overview of survey samples with the selected sample outlined in white" class="block mt-4 w-full bg-neutral-900 rounded">
-            <path :for="site in result()?.sites ?? []" :d="site.path" stroke="transparent" fill="none" stroke-linecap="round" stroke-width="24" class="cursor-pointer" @click="selected.set(site.sample)" />
-            <path :for="site in result()?.sites ?? []" data-scout-site :d="site.path" :stroke="site.color" fill="none" stroke-linecap="round" stroke-width="8" class="cursor-pointer" @click="selected.set(site.sample)" />
+            <path :for="site in result()?.sites ?? []" :key="'hit-' + site.sample" :d="site.path" stroke="transparent" fill="none" stroke-linecap="round" stroke-width="24" class="cursor-pointer" @click="selected.set(site.sample)" />
+            <path :for="site in result()?.sites ?? []" :key="'site-' + site.sample" data-scout-site :d="site.path" :stroke="site.color" fill="none" stroke-linecap="round" stroke-width="8" class="cursor-pointer" @click="selected.set(site.sample)" />
             <path :d="focus()?.path" fill="none" stroke="white" stroke-width="14" stroke-linecap="round" class="pointer-events-none" />
             <path :d="focus()?.path" fill="none" :stroke="focus()?.color" stroke-width="8" stroke-linecap="round" class="pointer-events-none" />
           </svg>
@@ -211,12 +211,12 @@ async function openFiles(event: Event) {
           <div :if="focus()?.section" data-fence-intervals class="mt-4">
             <h4 class="font-semibold">From the first endpoint</h4>
             <p>Contrast loss {{ focus()?.section?.flaggedM }} m · Unknown {{ focus()?.section?.unknownM }} m</p>
-            <p :for="interval in focus()?.section?.intervals ?? []" class="mt-2">{{ interval }}</p>
-            <p :for="gap in focus()?.section?.measurements ?? []" data-rail-detail class="mt-2 text-amber-200">Walk {{ gap.fromMm }} to {{ gap.toMm }} mm · Loss {{ gap.lossMm }} mm · Stable {{ gap.stableMm }} mm · Unknown {{ gap.unknownMm }} mm</p>
+            <p :for="interval in focus()?.section?.intervals ?? []" :key="interval" class="mt-2">{{ interval }}</p>
+            <p :for="gap in focus()?.section?.measurements ?? []" :key="gap.fromMm + '-' + gap.toMm" data-rail-detail class="mt-2 text-amber-200">Walk {{ gap.fromMm }} to {{ gap.toMm }} mm · Loss {{ gap.lossMm }} mm · Stable {{ gap.stableMm }} mm · Unknown {{ gap.unknownMm }} mm</p>
             <div :if="focus()?.section?.unflagged.length" data-rail-unflagged class="mt-3 text-amber-200">
               <h4 class="font-semibold">Measured breaks outside the flags</h4>
               <p>Check these distances from the start of this span, including breaks below the review size.</p>
-              <p :for="part in focus()?.section?.unflagged ?? []" class="mt-1">{{ part.fromMm }} to {{ part.toMm }} mm · {{ part.state === 'stable' ? 'Stable contrast' : 'Unknown · ' + part.state.replaceAll('-', ' ') }}</p>
+              <p :for="part in focus()?.section?.unflagged ?? []" :key="part.fromMm + '-' + part.toMm" class="mt-1">{{ part.fromMm }} to {{ part.toMm }} mm · {{ part.state === 'stable' ? 'Stable contrast' : 'Unknown · ' + part.state.replaceAll('-', ' ') }}</p>
             </div>
             <p data-fence-sampling class="mt-3">Samples about {{ focus()?.section?.pitchMm }} mm apart · Minimum loss run {{ focus()?.section?.minSpanMm }} mm · Consecutive samples needed {{ focus()?.section?.requiredColumns }}</p>
             <p class="mt-2 text-neutral-300">A narrow break can fall between samples. Near the minimum, moving a gap slightly can change the flag. Distances are rounded to whole millimetres.</p>

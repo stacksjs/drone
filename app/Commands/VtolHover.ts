@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import { createVtolHoverProfile, vtolHoverScenarios } from '../../resources/functions/drone/vehicles/vtol'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
 
@@ -13,7 +14,7 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = runVehicleSimulation(createVtolHoverProfile(options.scenario, { electrical: options.electrical }), { scenario: options.scenario, seconds: Number(options.seconds) })
+      const result = runVehicleSimulation(createVtolHoverProfile(options.scenario, { electrical: options.electrical }), { scenario: options.scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
       const { trace, path, ...report } = result
       const expectedStatus = options.scenario === 'hover' ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
       const observedFlight = path.some(row => row.truthPositionM[2] < -1 && row.actuators.slice(0, 4).some(n => n > 0))

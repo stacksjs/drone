@@ -99,6 +99,13 @@ function mark(event: MouseEvent) {
   }
   catch { error.set(moving() ? 'Choose an unmarked pixel inside the photo.' : 'Mark a different pixel inside the image. The limit is 2000 marks.') }
 }
+function markKey(event: KeyboardEvent) {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  const target = event.currentTarget as HTMLImageElement
+  const rect = target.getBoundingClientRect()
+  mark({ target, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 } as unknown as MouseEvent)
+}
 function undo() {
   if (editing()) return
   invalidate()
@@ -147,9 +154,9 @@ function prepare(event: Event) {
       </div>
       <div class="overflow-auto max-h-[65vh] w-full">
         <div :class="enlarged() ? 'relative w-[200%]' : 'relative w-full'" :style="enlarged() && !registered() ? 'min-width:' + sheet()?.width + 'px' : ''">
-          <img id="herd-photo" :src="image()" @click="mark($event)" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
+          <img id="herd-photo" :src="image()" @click="mark($event)" @keydown="markKey($event)" tabindex="0" role="button" aria-label="Pasture photograph, click or press Enter to mark an animal centre" alt="Pasture photograph for marking animal centres" draggable="false" class="block w-full cursor-crosshair">
           <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-            <circle :for="point in markers()" :cx="point.x" :cy="point.y" :r="enlarged() && !registered() ? 3 : 11" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 4" />
+            <circle :for="point in markers()" :key="point.x + ',' + point.y" :cx="point.x" :cy="point.y" :r="enlarged() && !registered() ? 3 : 11" fill="#5eead4" stroke="#042f2e" :stroke-width="enlarged() && !registered() ? 1 : 4" />
             <circle :if="focusPoint()" data-edit-ring :cx="focusPoint()?.x" :cy="focusPoint()?.y" :r="enlarged() && !registered() ? 4 : 15" fill="none" stroke="#ffffff" stroke-width="3" vector-effect="non-scaling-stroke" />
           </svg>
         </div>

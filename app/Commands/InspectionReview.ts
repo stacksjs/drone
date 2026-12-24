@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { InspectionReview, InspectionReviewInput } from '../../resources/functions/drone/inspection/types'
 import { createInspectionReview, parseInspectionRecording, validateInspectionReview } from '../../resources/functions/drone/inspection/evidence'
 import { writeInspectionDataset } from '../../resources/functions/drone/inspection/export'
@@ -33,7 +34,7 @@ export default defineCommand({
         if (!Array.isArray(retained) || retained.length >= 64) throw new RangeError('Retained reviews must be an array of at most 63 records')
         for (const review of retained) reviews.push(await validateInspectionReview(run, review))
       }
-      const review = await createInspectionReview(run, { id: options.id!, captureId: options.capture!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as InspectionReviewInput['decision'], modality: options.modality as InspectionReviewInput['modality'], pixel: [Number(options.x), Number(options.y)], note: options.note! })
+      const review = await createInspectionReview(run, { id: options.id!, captureId: options.capture!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as InspectionReviewInput['decision'], modality: options.modality as InspectionReviewInput['modality'], pixel: [parseIntOption(options.x, { name: 'x', min: 0 }), parseIntOption(options.y, { name: 'y', min: 0 })], note: options.note! })
       const dataset = await writeInspectionDataset(options.output!, run, [...reviews, review])
       await printAsync(JSON.stringify({ review, retainedReviews: reviews.length, dataset }, null, 2))
     }

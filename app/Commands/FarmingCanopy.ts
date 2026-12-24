@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { analyzeCanopy, canopyByteLimit } from '../../resources/functions/drone/agriculture/canopy'
 import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-map'
 import { compareCanopySoil } from '../../resources/functions/drone/agriculture/canopy-soil'
@@ -29,9 +29,7 @@ export default defineCommand({
       let mapSha256: string | null = null
       if (options.map !== undefined && report.supported) {
         const svg = canopyMap(report)
-        const file = await open(options.map, 'wx', 0o600)
-        try { await file.writeFile(svg); await file.sync() }
-        finally { await file.close() }
+        await writePrivateFile(options.map, svg, { exclusive: true, syncDir: true })
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
       const walk = options.walk === undefined ? undefined : await writeCanopyWalk(options.walk, report, soil)

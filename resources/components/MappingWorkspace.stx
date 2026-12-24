@@ -63,7 +63,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
     <p class="mt-3 max-w-3xl leading-relaxed text-neutral-400">Inspect clipped survey lanes, exposure records and estimated camera footprints on the owned mission runtime.</p>
     <p class="mt-3 text-emerald-200 text-sm">Synthetic collection only. Reconstruction has not been performed. Physical outputs remain inhibited.</p>
     <div class="flex flex-wrap gap-4 items-end mt-8">
-      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :value="name">{{ name }}</option></select></div>
+      <div><label for="mapping-scenario" class="block mb-2 text-sm">Operator scenario</label><select id="mapping-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in surveyScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <div class="min-w-0"><label for="mapping-shutter" class="block mb-2 text-sm">Synthetic shutter</label>
         <select id="mapping-shutter" x-model="shutter" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
           <option value="midpoint">Instantaneous midpoint</option>
@@ -105,9 +105,9 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
         <svg width="360" height="360" viewBox="0 0 360 360" role="img" aria-label="North-up survey plot of planned boundary and lanes, estimated flight track, and acknowledged exposure footprints" class="mt-4 max-h-96 w-full bg-neutral-900 border border-neutral-700 rounded">
           <text x="180" y="18" text-anchor="middle" fill="#a3a3a3" font-size="11">North</text><text x="340" y="184" text-anchor="middle" fill="#a3a3a3" font-size="11">East</text>
           <polygon :points="polygon(recording()?.plan.config.boundary ?? [])" fill="#262626" stroke="#a3a3a3" stroke-width="1.5" />
-          <polygon :for="hole in recording()?.plan.config.holes ?? []" :points="polygon(hole)" fill="#171717" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="3 3" />
-          <polyline :for="lane in recording()?.plan.lanes ?? []" :points="plotPoint(lane.fromM) + ' ' + plotPoint(lane.toM)" fill="none" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4" />
-          <polygon :for="capture in captures()" :points="polygon(capture.footprintM)" fill="none" stroke="#fde68a" stroke-width="1" opacity="0.55" />
+          <polygon :for="hole in recording()?.plan.config.holes ?? []" :key="polygon(hole)" :points="polygon(hole)" fill="#171717" stroke="#a3a3a3" stroke-width="1" stroke-dasharray="3 3" />
+          <polyline :for="lane in recording()?.plan.lanes ?? []" :key="lane.id" :points="plotPoint(lane.fromM) + ' ' + plotPoint(lane.toM)" fill="none" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4" />
+          <polygon :for="capture in captures()" :key="capture.filename" :points="polygon(capture.footprintM)" fill="none" stroke="#fde68a" stroke-width="1" opacity="0.55" />
           <polyline :points="track()" fill="none" stroke="#a7f3d0" stroke-width="2" />
         </svg>
         <p class="mt-2 text-neutral-400 text-xs">{{ plotExtent().span.toFixed(1) }} m square extent, north up. Grey: plan. Emerald: vehicle estimate. Amber: acknowledged exposure footprints from estimated camera poses.</p>
@@ -127,7 +127,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
           <p class="mt-3 font-mono text-emerald-200 text-xs" data-mapping-quality>{{ quality()?.status }}</p>
           <dl class="grid gap-4 grid-cols-2 mt-4 text-sm"><div><dt class="text-neutral-400">Sampled area covered</dt><dd class="mt-1">{{ quality()?.observed.coverage.coveredFraction === null ? 'unavailable' : ((quality()?.observed.coverage.coveredFraction ?? 0) * 100).toFixed(1) + '%' }}</dd></div><div><dt class="text-neutral-400">Spacing gaps</dt><dd class="mt-1">{{ quality()?.observed.lanes.filter(lane => lane.plannedSpacingExceeded).length }} lanes</dd></div></dl>
           <p class="mt-3 text-neutral-400 text-xs">Coverage samples estimated footprints on the declared terrain plane. It does not measure image registration or reconstructed surface accuracy.</p>
-          <ul :if="quality()?.issues.length" class="mt-3 space-y-2 text-amber-200 text-xs"><li :for="issue in quality()?.issues ?? []" class="break-words">{{ issue }}</li></ul>
+          <ul :if="quality()?.issues.length" class="mt-3 space-y-2 text-amber-200 text-xs"><li :for="issue in quality()?.issues ?? []" :key="issue" class="break-words">{{ issue }}</li></ul>
         </div>
         <div :if="latestCapture()" class="mt-7 pt-5 border-neutral-700 border-t">
           <h3 class="font-semibold text-sm">Latest acknowledged exposure</h3>
@@ -142,7 +142,7 @@ function clear() { computation.stop(); result.set(null); resultScenario.set(null
         </div>
         <p :if="!latestCapture()" class="mt-7 text-neutral-400 text-sm">No acknowledged image at this playback time.</p>
         <h3 class="mt-7 font-semibold text-sm">Recorded mission transitions</h3>
-        <ol class="mt-3 space-y-3 text-xs"><li :for="row in transitions()" class="break-words"><span class="font-mono text-emerald-200">{{ row.atMs }} ms / {{ row.state }}</span><span class="block mt-1 text-neutral-400">{{ row.taskId }}</span></li></ol>
+        <ol class="mt-3 space-y-3 text-xs"><li :for="row in transitions()" :key="row.atMs + '-' + row.state + '-' + row.taskId" class="break-words"><span class="font-mono text-emerald-200">{{ row.atMs }} ms / {{ row.state }}</span><span class="block mt-1 text-neutral-400">{{ row.taskId }}</span></li></ol>
         <p class="mt-5 leading-relaxed text-neutral-400 text-xs">A collection fault latches loss and releases modeled thrust. A neutral board after an airborne abort does not establish a safe landing. Survey accuracy needs measured calibration and field evidence.</p>
       </div>
     </div>

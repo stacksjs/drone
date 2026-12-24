@@ -13,6 +13,7 @@ import { DriverProtocolError } from '../resources/functions/drone/drivers/protoc
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSigningStore, openSigningStore } from '../resources/functions/drone/drivers/signing-store'
 import { createMavlinkStreamDecoder, encodeFrameV2 } from '../resources/functions/drone/mavlink'
+import { reapProcessGroup } from './reap-process'
 
 export interface RecoveryReference {
   driver: AutopilotDriverId
@@ -58,7 +59,7 @@ export async function checkDriverRecovery({ driver, root, options, start, parame
   const base: AutopilotDriverOptions = { ...options, kind: 'sitl' }, create = driver === 'px4' ? createPx4Driver : createArduPilotDriver
   const encoding = driver === 'px4' ? 'bytewise' : 'c-cast', cleanups: (() => unknown)[] = []
   let sim = start()
-  const kill = async () => { sim.kill('SIGKILL'); await sim.exited }
+  const kill = async () => { reapProcessGroup(sim, 'SIGKILL'); await sim.exited }
   // UDP shows a fast restart only by a boot clock that steps back, so the vehicle needs some uptime first.
   const killAfterUptime = async () => { await Bun.sleep(5000); await kill() }
   const connect = (signing?: Link) => {

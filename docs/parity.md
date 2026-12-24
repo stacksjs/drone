@@ -3,8 +3,8 @@
 The executable audit accounts for the 274 pinned PX4 module/driver and ArduPilot library directories
 and six ArduPilot vehicle programs. Directory assignment is work ownership. It is not feature parity.
 
-The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **149 behavior
-cases**, including **46 bounded support claims** backed by **45 distinct executable test selectors**
+The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains
+**149 behavior cases**, including **46 bounded support claims** backed by **45 distinct executable test selectors**
 and **103 explicitly unsupported cases**. There are **1,267 unclassified detail dimensions**.
 The audit retains **73 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
 validation is claimed by this audit.

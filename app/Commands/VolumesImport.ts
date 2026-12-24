@@ -56,8 +56,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(options.format === 'las' ? lasDiagnostic(error) : error instanceof Error ? error.message : 'Volume import unavailable') }
-      catch { /* Preserve failure when the diagnostic pipe is closed. */ }
+      await printErrorAsyncSafe(options.format === 'las' ? lasDiagnostic(error) : error instanceof Error ? error.message : 'Volume import unavailable')
     }
   },
 })

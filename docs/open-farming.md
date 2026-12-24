@@ -456,8 +456,8 @@ Only the aggregate goes to standard output. Keep it private.
    response. The app keeps no automatic backup.
 2. Reopen the observer page from the same local build. After the page loads
    you can disconnect. Select the same task set and session type, enter
-   the same revision and choose the latest original file under **Resume
-   between tasks**. Confirm permission again and choose **Open task cards**.
+   the same revision and choose the latest original file under
+   **Resume between tasks**. Confirm permission again and choose **Open task cards**.
    Verify the count and next prompt before starting the timer.
 3. Use this only to continue the same session with the same person.
    The checksum detects changes to the file but cannot authenticate it or

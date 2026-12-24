@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { PowerLineReview, PowerLineReviewInput } from '../../resources/functions/drone/inspection/power-line-evidence'
 import { createPowerLineReview, parsePowerLineRecording } from '../../resources/functions/drone/inspection/power-line-evidence'
 import { writePowerLineDataset } from '../../resources/functions/drone/inspection/power-line-export'
@@ -32,7 +33,7 @@ export default defineCommand({
         catch { throw new TypeError('Invalid retained power-line reviews JSON or file') }
         if (!Array.isArray(retained) || retained.length >= 64) throw new RangeError('Retained reviews must be an array of at most 63 records')
       }
-      const review = await createPowerLineReview(run, { id: options.id!, captureId: options.capture!, conductorId: options.conductor!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as PowerLineReviewInput['decision'], modality: options.modality as PowerLineReviewInput['modality'], pixel: [Number(options.x), Number(options.y)], note: options.note! })
+      const review = await createPowerLineReview(run, { id: options.id!, captureId: options.capture!, conductorId: options.conductor!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as PowerLineReviewInput['decision'], modality: options.modality as PowerLineReviewInput['modality'], pixel: [parseIntOption(options.x, { name: 'x', min: 0 }), parseIntOption(options.y, { name: 'y', min: 0 })], note: options.note! })
       const dataset = await writePowerLineDataset(options.output!, run, [...retained as PowerLineReview[], review])
       await printAsync(JSON.stringify({ review, retainedReviews: (retained as PowerLineReview[]).length, dataset }, null, 2))
     }

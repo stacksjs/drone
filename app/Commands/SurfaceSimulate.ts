@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
-import { parseNumberOption } from '@stacksjs/cli/parse'
+import { parseNumberOption, parseOptionalNumberOption } from '@stacksjs/cli/parse'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { createSurfaceProfile, reduceSurfaceSurvey, surfaceScenarios } from '../../resources/functions/drone/vehicles/surface/index'
 import type { SurfaceScenario } from '../../resources/functions/drone/vehicles/surface/index'
@@ -30,7 +30,7 @@ export default defineCommand({
           timeSigmaMs: parseNumberOption(options.clockSigma, { name: 'clock-sigma', min: 0, max: 100 }),
           attitudeSigmaRad: parseNumberOption(options.attitudeSigma, { name: 'attitude-sigma', min: 0, max: 0.1 }),
         }
-        const heaveSigmaM = options.heaveSigma === undefined ? undefined : parseNumberOption(options.heaveSigma, { name: 'heave-sigma', min: 0, max: 1 })
+        const heaveSigmaM = parseOptionalNumberOption(options.heaveSigma, { name: 'heave-sigma', min: 0, max: 1 })
         const survey = reduceSurfaceSurvey(run.path, uncertainty, { ...(options.skipTiltedPings ? { tiltedPings: 'skip' as const } : {}), ...(heaveSigmaM === undefined ? {} : { heave: { source: 'estimated-position' as const, sigmaM: heaveSigmaM } }) })
         await writePrivateFile(options.survey, `${JSON.stringify(survey, null, 2)}\n`, { exclusive: false, syncDir: true })
         exportedSoundings = survey.soundings.length

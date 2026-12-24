@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseOptionalIntOption } from '@stacksjs/cli/parse'
 import { parsePublicSafetyRecording, publicSafetyEvidenceLimits } from '../../resources/functions/drone/public-safety/evidence'
 import { writePublicSafetyDataset } from '../../resources/functions/drone/public-safety/export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -12,13 +12,12 @@ export default defineCommand({
   async handle(options, path) {
     try {
       const run = parsePublicSafetyRecording(await readMissionFile(path, { maxBytes: publicSafetyEvidenceLimits.recordingBytes }))
-      if (options.atMs !== undefined && !/^\d+$/.test(options.atMs)) throw new TypeError('Replay requires an exact integer observation epoch')
-      const atMs = options.atMs === undefined ? run.epochs.at(-1)!.atMs : Number(options.atMs)
+      const atMs = parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0 }) ?? run.epochs.at(-1)!.atMs
       const epoch = run.epochs.find(row => row.atMs === atMs)
       if (!epoch) throw new RangeError('Requested time is not a retained incident observation epoch')
       const dataset = options.output ? await writePublicSafetyDataset(options.output, run) : null
       await printAsync(JSON.stringify({ replayProfile: run.replayProfile, verified: true, authentication: 'unsigned-synthetic-consistency', epoch, confirmedCaptures: run.captures.filter(c => c.acknowledgedAtMs <= atMs).length, events: run.events.filter(event => event.atMs === atMs), dataset }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

@@ -3,6 +3,7 @@
 <html lang="en">
 <head><meta charset="utf-8"><link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Play eight synthetic farm scenarios offline."><title>Farm workspace / Partner demo</title></head>
 <body class="min-h-[100dvh] antialiased font-sans text-emerald-950 bg-stone-100">
-<main class="mx-auto px-4 py-6 sm:px-8 max-w-6xl"><FarmDemo /></main>
+<a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-white focus:bg-emerald-950 focus:rounded sr-only focus:not-sr-only">Skip to content</a>
+<main id="main" tabindex="-1" class="mx-auto px-4 py-6 sm:px-8 max-w-6xl"><FarmDemo /></main>
 </body>
 </html>

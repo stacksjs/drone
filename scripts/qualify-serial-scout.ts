@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { defaultLimits } from '../resources/functions/drone/safety'
+import { reapProcessGroup } from './reap-process'
 
 // The PTY and camera API are synthetic. Both processes use the installed
 // executable. Only the host fixture can write to the master end of this tty.
@@ -13,10 +14,10 @@ export async function qualifySerialScout(installed: string, root: string) {
   const executable = join(installed, 'drone'), helper = join(root, 'peer'), series = join(root, 'concurrent')
   const build = spawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { encoding: 'utf8' })
   assert.equal(build.status, 0, build.stderr)
-  const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'] })
+  const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
   const finished = once(peer, 'close')
   const lines = createInterface({ input: peer.stdout })[Symbol.asyncIterator]()
-  const timeout = setTimeout(() => peer.kill('SIGKILL'), 180000)
+  const timeout = setTimeout(() => reapProcessGroup(peer, 'SIGKILL'), 180000)
   async function command(input: string, expected: string) {
     peer.stdin.write(input + '\n')
     assert.equal((await lines.next()).value, expected)
@@ -26,7 +27,7 @@ export async function qualifySerialScout(installed: string, root: string) {
     assert(device)
     assert.match(device, /^\/dev\/pts\/\d+$/)
     const receiver = spawn(executable, ['telemetry:receive', 'px4', '--serial', device, '--summary'],
-      { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000 })
+      { cwd: installed, stdio: ['ignore', 'pipe', 'pipe'], timeout: 180000, detached: true })
     const ended = once(receiver, 'close')
     const output = createInterface({ input: receiver.stdout })[Symbol.asyncIterator]()
     let errors = ''
@@ -58,7 +59,7 @@ export async function qualifySerialScout(installed: string, root: string) {
       await send()
       const camera = spawn(executable, ['payloads:capture', '--driver', 'imx500', '--project', installed, '--output', series,
         '--rectify', join(root, 'lens.json'), '--series', join(installed, 'examples/survey-series.json'), '--frames', '134'],
-      { cwd: root, timeout: 150000, stdio: ['ignore', 'pipe', 'pipe'],
+      { cwd: root, timeout: 150000, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
         env: { HOME: root, DRONE_CAMERA_PYTHON: resolve('tests/fixtures/camera/still.py'), FIXTURE_CAMERA_COUNT: '1',
           FIXTURE_JPEG: join(root, 'scene.jpg'), FIXTURE_SYNC_DELAY: '1' } })
       const captured = once(camera, 'close')
@@ -75,7 +76,7 @@ export async function qualifySerialScout(installed: string, root: string) {
         assert.equal((await captured)[0], 0, failure)
       }
       finally {
-        if (camera.exitCode === null && camera.signalCode === null) camera.kill('SIGKILL')
+        if (camera.exitCode === null && camera.signalCode === null) reapProcessGroup(camera, 'SIGKILL')
         await captured
       }
       const capture = JSON.parse(receipt)
@@ -119,13 +120,13 @@ export async function qualifySerialScout(installed: string, root: string) {
       return { synthetic: true, positionBatchesDuringCapture: during, telemetry, bench }
     }
     finally {
-      if (receiver.exitCode === null && receiver.signalCode === null) receiver.kill('SIGKILL')
+      if (receiver.exitCode === null && receiver.signalCode === null) reapProcessGroup(receiver, 'SIGKILL')
       await ended
     }
   }
   finally {
     clearTimeout(timeout)
-    if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
+    if (peer.exitCode === null && peer.signalCode === null) reapProcessGroup(peer, 'SIGKILL')
     await finished
   }
 }

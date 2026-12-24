@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseOptionalIntOption } from '@stacksjs/cli/parse'
 import { runVtolSimulation, vtolSimulationPhases, vtolSimulationScenarios } from '../../resources/functions/drone/vehicles/vtol/simulation'
 
 export default defineCommand({
@@ -13,14 +14,13 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const report = runVtolSimulation(options.scenario, { seconds: options.seconds === undefined ? undefined : Number(options.seconds), electrical: options.electrical, phase: options.phase })
+      const report = runVtolSimulation(options.scenario, { seconds: parseOptionalIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }), electrical: options.electrical, phase: options.phase })
       await printAsync(JSON.stringify(report, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       if (!report.demonstrationMatched) process.exitCode = 1
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
-      catch { /* Keep the failure status when the error pipe cannot receive a diagnostic. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
     }
   },
 })

@@ -60,8 +60,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
-      catch { /* Keep failure status on a closed stream. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
     }
   },
 })

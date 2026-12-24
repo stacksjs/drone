@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { reapProcessGroup } from './reap-process'
 import { createReadStream } from 'node:fs'
 import { resolve } from 'node:path'
 import { decode } from 'ts-images'
@@ -76,9 +77,9 @@ try {
 }
 finally {
   if (reader.exitCode === null) {
-    reader.kill('SIGTERM')
+    reapProcessGroup(reader, 'SIGTERM')
     await Promise.race([reader.exited, Bun.sleep(1000)])
-    if (reader.exitCode === null) reader.kill('SIGKILL')
+    if (reader.exitCode === null) reapProcessGroup(reader, 'SIGKILL')
     await reader.exited
   }
 }

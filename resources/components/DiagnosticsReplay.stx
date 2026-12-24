@@ -13,10 +13,13 @@ const replay = derived(() => current() ? createDiagnosticsReplay(current()!).adv
 const diagnosticReport = derived(() => current() ? diagnoseDiagnostics(current()!) : null)
 const duration = derived(() => current()?.footer?.atMs ?? current()?.events.at(-1)?.atMs ?? 0)
 const rows = derived(() => (current()?.events ?? []).filter(row => row.atMs <= offset()).slice(-24))
+const maxExampleBytes = 4 * 1024 * 1024
 let revision = 0
+let exampleAbort: AbortController | null = null
 async function openSelected(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file || busy()) return
+  exampleAbort?.abort(); exampleAbort = null
   const epoch = ++revision
   busy.set(true); error.set(''); current.set(null); offset.set(0)
   try { const journal = await loadDiagnosticFile(file); if (epoch === revision) current.set(journal) }
@@ -25,19 +28,30 @@ async function openSelected(event: Event) {
 }
 async function example() {
   if (busy()) return
+  exampleAbort?.abort()
+  const controller = new AbortController()
+  exampleAbort = controller
   const epoch = ++revision
   busy.set(true); error.set(''); current.set(null); offset.set(0)
   try {
-    const response = await fetch('/diagnostics/runtime-deadline.ndjson', { cache: 'no-store' })
+    const response = await fetch('/diagnostics/runtime-deadline.ndjson', { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) })
     if (!response.ok) throw new Error('Example recording unavailable')
-    const journal = await parseDiagnosticsJournal(await response.text())
+    const declared = Number(response.headers.get('content-length') ?? '')
+    if (Number.isFinite(declared) && declared > maxExampleBytes) throw new Error('Example recording exceeds 4 MiB')
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > maxExampleBytes) throw new Error('Example recording exceeds 4 MiB')
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    const journal = await parseDiagnosticsJournal(text)
     if (epoch === revision) current.set(journal)
   }
   catch (failure) { if (epoch === revision) error.set(failure instanceof Error ? failure.message : 'Example verification failed') }
-  finally { if (epoch === revision) { if (fileInput.current) fileInput.current.value = ''; busy.set(false) } }
+  finally {
+    if (exampleAbort === controller) exampleAbort = null
+    if (epoch === revision) { if (fileInput.current) fileInput.current.value = ''; busy.set(false) }
+  }
 }
-function forget() { if (fileInput.current) fileInput.current.value = ''; revision++; current.set(null); offset.set(0); error.set(''); busy.set(false) }
-onDestroy(() => { revision++ })
+function forget() { exampleAbort?.abort(); exampleAbort = null; if (fileInput.current) fileInput.current.value = ''; revision++; current.set(null); offset.set(0); error.set(''); busy.set(false) }
+onDestroy(() => { exampleAbort?.abort(); exampleAbort = null; revision++ })
 </script>
 
 <template>
@@ -61,9 +75,9 @@ onDestroy(() => { revision++ })
       <div class="grid gap-8 lg:grid-cols-[1.5fr_1fr] mt-8">
         <div class="min-w-0"><h2 class="font-semibold text-lg">Runtime at this epoch</h2><dl class="grid gap-5 grid-cols-2 sm:grid-cols-3 mt-5 text-sm"><div><dt class="text-neutral-400">Consumed records</dt><dd class="mt-2 font-mono">{{ replay()?.consumed }}</dd></div><div><dt class="text-neutral-400">Board ticks</dt><dd class="mt-2 font-mono">{{ replay()?.latest?.ticks ?? 'none' }}</dd></div><div><dt class="text-neutral-400">Deadline misses</dt><dd class="mt-2 font-mono">{{ replay()?.latest?.deadlineMisses ?? 'none' }}</dd></div><div><dt class="text-neutral-400">Maximum execution</dt><dd class="mt-2 font-mono">{{ replay()?.latest?.maxExecutionUs ?? 'none' }} us</dd></div><div><dt class="text-neutral-400">Boot segments</dt><dd class="mt-2 font-mono">{{ replay()?.bootSegments }}</dd></div><div><dt class="text-neutral-400">Recorded commands</dt><dd class="mt-2 font-mono">{{ replay()?.commands }}</dd></div></dl>
           <p class="mt-5 text-neutral-400 text-sm">Observed faults: <span class="font-mono text-neutral-100" data-replay-faults>{{ replay()?.health.join(', ') || 'none at this epoch' }}</span></p>
-          <h3 class="mt-8 text-neutral-400 text-sm">Last 24 records at this epoch</h3><div class="overflow-x-auto mt-3"><table class="w-full text-left text-xs"><thead><tr class="text-neutral-400 border-b border-neutral-700"><th scope="col" class="pr-4 py-3">Seq</th><th scope="col" class="pr-4 py-3">Time / ms</th><th scope="col" class="py-3">Event</th></tr></thead><tbody><tr :for="row in rows()" class="border-b border-neutral-800"><td class="pr-4 py-3 font-mono">{{ row.sequence }}</td><td class="pr-4 py-3 font-mono">{{ row.atMs }}</td><td class="py-3 font-mono">{{ row.event.kind === 'runtime' ? row.event.direction + ' / ' + row.event.frame.kind : row.event.kind === 'health' ? row.event.code : 'board tick' }}</td></tr></tbody></table></div>
+          <h3 class="mt-8 text-neutral-400 text-sm">Last 24 records at this epoch</h3><div class="overflow-x-auto mt-3"><table class="w-full text-left text-xs"><thead><tr class="text-neutral-400 border-b border-neutral-700"><th scope="col" class="pr-4 py-3">Seq</th><th scope="col" class="pr-4 py-3">Time / ms</th><th scope="col" class="py-3">Event</th></tr></thead><tbody><tr :for="row in rows()" :key="row.sequence" class="border-b border-neutral-800"><td class="pr-4 py-3 font-mono">{{ row.sequence }}</td><td class="pr-4 py-3 font-mono">{{ row.atMs }}</td><td class="py-3 font-mono">{{ row.event.kind === 'runtime' ? row.event.direction + ' / ' + row.event.frame.kind : row.event.kind === 'health' ? row.event.code : 'board tick' }}</td></tr></tbody></table></div>
         </div>
-        <aside class="min-w-0"><h2 class="font-semibold text-lg">Recording checks</h2><p class="mt-2 text-neutral-400 text-sm">These checks diagnose the file. Hardware commissioning remains blocked.</p><dl class="mt-5 text-sm"><div :for="check in diagnosticReport()?.checks || []" class="py-3 border-b border-neutral-700"><dt class="flex gap-3 justify-between"><span>{{ check.id }}</span><span class="font-mono">{{ check.state }}</span></dt><dd class="mt-2 break-words text-neutral-400 text-xs">{{ check.detail }}</dd></div></dl>
+        <aside class="min-w-0"><h2 class="font-semibold text-lg">Recording checks</h2><p class="mt-2 text-neutral-400 text-sm">These checks diagnose the file. Hardware commissioning remains blocked.</p><dl class="mt-5 text-sm"><div :for="check in diagnosticReport()?.checks || []" :key="check.id" class="py-3 border-b border-neutral-700"><dt class="flex gap-3 justify-between"><span>{{ check.id }}</span><span class="font-mono">{{ check.state }}</span></dt><dd class="mt-2 break-words text-neutral-400 text-xs">{{ check.detail }}</dd></div></dl>
           <details class="mt-6"><summary class="text-sm cursor-pointer">Firmware and configuration provenance</summary><dl class="mt-4 space-y-4 text-xs"><div><dt class="text-neutral-400">Firmware SHA-256</dt><dd class="mt-1 break-all font-mono">{{ current()?.header.provenance.firmwareSha256 }}</dd></div><div><dt class="text-neutral-400">Configuration SHA-256</dt><dd class="mt-1 break-all font-mono">{{ current()?.header.provenance.configurationSha256 }}</dd></div><div><dt class="text-neutral-400">Model SHA-256</dt><dd class="mt-1 break-all font-mono">{{ current()?.header.provenance.modelSha256 }}</dd></div><div><dt class="text-neutral-400">Calibration SHA-256</dt><dd class="mt-1 break-all font-mono">{{ current()?.header.provenance.calibrationSha256 }}</dd></div><div><dt class="text-neutral-400">Recorded deadlines</dt><dd class="mt-1 break-words font-mono" data-recorded-limits>{{ current()?.header.limits ? 'tick ' + replay()?.limits.periodUs + ' us, execution ' + replay()?.limits.deadlineUs + ' us, lateness ' + replay()?.limits.maxLatenessUs + ' us' : 'not in this recording' }}</dd></div></dl></details>
         </aside>
       </div>

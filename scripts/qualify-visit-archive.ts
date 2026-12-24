@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { reapProcessGroup } from './reap-process'
 import { createImageData, encode } from 'ts-images'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { verifyFullStill } from '../resources/functions/drone/mapping/full-still'
@@ -68,18 +69,18 @@ if (import.meta.main) {
     const { path, digest, frames } = await makeVisit(source, 560)
     Bun.gc(true)
     const args = ['mapping:archive-visit', path, digest]
-    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args, partial], { stdio: 'ignore' })
+    const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args, partial], { stdio: 'ignore', detached: true })
     const closed = new Promise(resolve => child.once('close', resolve))
     const waitDeadline = performance.now() + 60_000
     while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode) {
       if (performance.now() > waitDeadline) {
-        child.kill('SIGKILL')
+        reapProcessGroup(child, 'SIGKILL')
         await closed
         throw new Error('Timed out waiting for partial archive write')
       }
       await Bun.sleep(5)
     }
-    if (child.exitCode === null && !child.signalCode) assert(child.kill('SIGKILL'))
+    if (child.exitCode === null && !child.signalCode) assert(reapProcessGroup(child, 'SIGKILL'))
     await closed
     assert(existsSync(join(partial, 'photo-0/capture.jpg')))
     assert(!existsSync(join(partial, 'manifest.json')))

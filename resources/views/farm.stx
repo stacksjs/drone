@@ -4,11 +4,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Practice with simulated farm surveys or review offline field observations on this device.">
   <link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml">
   <title>Farm workspace / Stacks Drone</title>
 </head>
 <body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950">
-  <main class="mx-auto px-5 py-12 sm:py-20 max-w-6xl">
+  <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-950 focus:bg-emerald-200 focus:rounded sr-only focus:not-sr-only">Skip to content</a>
+  <main id="main" tabindex="-1" class="mx-auto px-5 py-12 sm:py-20 max-w-6xl">
     <p class="font-mono text-emerald-200 text-xs">STACKS / DRONE</p>
     <h1 class="mt-4 font-semibold text-4xl">Farm workspace</h1>
     <p class="mt-4 max-w-2xl text-neutral-300">Practice with a simulated survey or review files on this device. Save your work before leaving a page. These tools cannot fly an aircraft or release water.</p>
@@ -17,27 +19,27 @@
         <h2 class="font-semibold text-xl">Practice a mission</h2>
         <p class="mt-2 text-neutral-300 text-sm">Use the built-in examples. No aircraft or files needed.</p>
         <div class="flex flex-col mt-4 text-emerald-200">
-          <a href="/mapping" class="py-3 underline">Inspect mapping coverage</a>
-          <a href="/agriculture" class="py-3 underline">Compare crop survey results</a>
-          <a href="/application" class="py-3 underline">Review simulated water coverage</a>
+          <a href="/mapping" class="py-3 underline" data-no-router>Inspect mapping coverage</a>
+          <a href="/agriculture" class="py-3 underline" data-no-router>Compare crop survey results</a>
+          <a href="/application" class="py-3 underline" data-no-router>Review simulated water coverage</a>
         </div>
       </section>
       <section class="p-6 border border-neutral-700 rounded-xl">
         <h2 class="font-semibold text-xl">Collect observations</h2>
         <p class="mt-2 text-neutral-300 text-sm">Use the matching files from the blind survey folder.</p>
         <div class="flex flex-col mt-4 text-emerald-200">
-          <a href="/ground" class="py-3 underline">Check pests or fence damage</a>
-          <a href="/moisture" class="py-3 underline">Record independent crop moisture</a>
-          <a href="/soil" class="py-3 underline">Record soil moisture</a>
-          <a href="/herd" class="py-3 underline">Count animals in a photo</a>
+          <a href="/ground" class="py-3 underline" data-no-router>Check pests or fence damage</a>
+          <a href="/moisture" class="py-3 underline" data-no-router>Record independent crop moisture</a>
+          <a href="/soil" class="py-3 underline" data-no-router>Record soil moisture</a>
+          <a href="/herd" class="py-3 underline" data-no-router>Count animals in a photo</a>
         </div>
       </section>
       <section class="p-6 border border-neutral-700 rounded-xl">
         <h2 class="font-semibold text-xl">Review a field visit</h2>
         <div class="flex flex-col mt-4 text-emerald-200">
-          <a href="/scouting" class="py-3 underline">Compare surveys with ground checks</a>
-          <a href="/irrigation" class="py-3 underline">Review irrigation evidence</a>
-          <a href="/harvest" class="py-3 underline">Review harvest samples</a>
+          <a href="/scouting" class="py-3 underline" data-no-router>Compare surveys with ground checks</a>
+          <a href="/irrigation" class="py-3 underline" data-no-router>Review irrigation evidence</a>
+          <a href="/harvest" class="py-3 underline" data-no-router>Review harvest samples</a>
         </div>
       </section>
     </div>

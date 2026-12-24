@@ -1,6 +1,6 @@
-import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { scoutingByteLimit, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -12,9 +12,7 @@ export default defineCommand({
     try {
       const input = await readMissionFile(survey, { maxBytes: scoutingByteLimit, preserveBom: true })
       const { csv, receipt } = scoutingWorksheet(input, options.draw)
-      const file = await open(destination, 'wx', 0o600)
-      try { await file.writeFile(csv); await file.sync() }
-      finally { await file.close() }
+      await writePrivateFile(destination, csv, { exclusive: true, syncDir: true })
       await printAsync(JSON.stringify(receipt))
       process.exitCode = 0
     }

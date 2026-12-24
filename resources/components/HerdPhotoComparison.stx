@@ -68,7 +68,7 @@ async function compare(event: Event) {
       <p class="my-3 text-neutral-300 text-sm">A pair requires exactly one possible match in each direction. Nearby marks can belong to different animals. Agreement cannot prove independent reviews, a herd size or an empty pasture.</p>
       <svg id="compare-photo" :viewBox="photoWindow(report(), pair() ?? focusMark())" width="100%" role="img" aria-label="Pasture with small green A rings and larger gold B rings. White rings highlight the selected mark or pair.">
         <image :href="comparison()?.image" :width="report()?.width" :height="report()?.height" />
-        <circle :for="point in comparison()?.points ?? []" :cx="point.x + 0.5" :cy="point.y + 0.5" :r="point.side === 'A' ? ring() : ring() * 1.7" :stroke="point.side === 'A' ? '#34d399' : '#fbbf24'" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
+        <circle :for="point in comparison()?.points ?? []" :key="point.side + '-' + point.x + '-' + point.y" :cx="point.x + 0.5" :cy="point.y + 0.5" :r="point.side === 'A' ? ring() : ring() * 1.7" :stroke="point.side === 'A' ? '#34d399' : '#fbbf24'" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="focusMark()" :cx="(focusMark()?.x ?? 0) + 0.5" :cy="(focusMark()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="pair()" :cx="(pair()?.x ?? 0) + 0.5" :cy="(pair()?.y ?? 0) + 0.5" :r="ring() * 3" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />
         <circle :if="pair()" :cx="(pair()?.peer.x ?? 0) + 0.5" :cy="(pair()?.peer.y ?? 0) + 0.5" :r="ring() * 4" stroke="white" vector-effect="non-scaling-stroke" stroke-width="2" fill="none" />

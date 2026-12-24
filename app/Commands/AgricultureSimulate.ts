@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { AgricultureScenario } from '../../resources/functions/drone/agriculture/types'
 import { agricultureScenarios, simulateAgriculture } from '../../resources/functions/drone/agriculture/runtime'
 import { processAgriculture } from '../../resources/functions/drone/agriculture/layer'
@@ -19,15 +19,15 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!/^\d+$/.test(options.seconds)) throw new RangeError('Agriculture seconds must be an integer from 8..120')
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 120 })
       const config = options.config ? await readAgricultureConfig(options.config) : undefined
-      const run = simulateAgriculture({ config, scenario: options.scenario as AgricultureScenario, seconds: Number(options.seconds), visitId: options.visit })
+      const run = simulateAgriculture({ config, scenario: options.scenario as AgricultureScenario, seconds, visitId: options.visit })
       const layer = processAgriculture(run)
       const dataset = options.output ? await writeAgricultureDataset(options.output, run) : null
       await printAsync(JSON.stringify({ status: run.status, reason: run.reason, visitId: run.visitId, captures: run.captures.length, boardNeutral: run.survey.boardNeutral, fieldAreaM2: layer.fieldAreaM2, observedAreaM2: layer.observedAreaM2, meanNdvi: layer.meanNdvi, parcels: layer.parcels, physicalFlightEnabled: false, physicalCalibrationVerified: false, physicalAgronomyVerified: false, dataset }, null, 2))
       const expected = options.scenario === 'nominal' ? 'completed' : ['position-loss', 'rc-override'].includes(options.scenario) ? 'blocked' : 'aborted'
       if (run.status !== expected || !run.survey.boardNeutral) process.exitCode = 1
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

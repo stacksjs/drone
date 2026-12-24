@@ -1,6 +1,7 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import { partnerBrowserTimeoutMs } from './partner-browser-budget'
 import { checkFarmExit } from './farm-command-result'
+import { reapProcessGroup } from './reap-process'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -13,10 +14,10 @@ import { farmAsset, farmIcon, farmPages, participantPages } from '../resources/f
 async function withWorkspace<T>(binary: string, role: 'participant' | 'observer' | 'demo', check: (url: string) => Promise<T>) {
   const directory = mkdtempSync(join(tmpdir(), 'farm-web-'))
   const child = spawn(resolve(binary), ['farming:workspace', ...(role === 'participant' ? [] : ['--' + role])], {
-    cwd: directory, stdio: ['ignore', 'pipe', 'inherit'], env: { HOME: directory },
+    cwd: directory, stdio: ['ignore', 'pipe', 'inherit'], env: { HOME: directory }, detached: true,
   })
   const closed = once(child, 'close')
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 240000)
+  const timeout = setTimeout(() => reapProcessGroup(child, 'SIGKILL'), 240000)
   let failed = false
   try {
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -30,7 +31,7 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
     throw error
   }
   finally {
-    child.kill('SIGTERM')
+    reapProcessGroup(child, 'SIGTERM')
     try {
       const [code] = await closed
       if (!failed) assert.equal(code, 0)

@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { MissionScenario } from '../../resources/functions/drone/missions/simulation'
 import { missionScenarios, simulateMission } from '../../resources/functions/drone/missions/simulation'
 import { parseMissionPlan } from '../../resources/functions/drone/missions/plan'
@@ -30,7 +31,7 @@ export default defineCommand({
   async handle(options) {
     try {
       if (!['quadcopter', 'fixed-wing', 'ground', 'surface', 'subsea', 'airship', 'helicopter', 'spacecraft'].includes(options.profile)) throw new RangeError('Unknown mission simulation profile')
-      const seconds = Number(options.seconds ?? (options.profile === 'quadcopter' ? '45' : '120'))
+      const seconds = parseIntOption(options.seconds ?? (options.profile === 'quadcopter' ? '45' : '120'), { name: 'seconds', ...(options.profile === 'quadcopter' ? { min: 8, max: 120 } : { min: 2, max: 180 }) })
       if (options.profile !== 'quadcopter') {
         if (options.plan) throw new TypeError('--plan is supported only by the quadcopter v1 simulation')
         const profile = options.profile === 'fixed-wing' ? createAirProfile(options.scenario) : options.profile === 'ground' ? createGroundProfile(options.scenario) : options.profile === 'surface' ? createSurfaceProfile(options.scenario as SurfaceScenario) : options.profile === 'airship' ? createAirshipProfile(options.scenario as AirshipScenario) : options.profile === 'helicopter' ? createHelicopterProfile(options.scenario as HelicopterScenario) : options.profile === 'spacecraft' ? createSpacecraftProfile(options.scenario as SpacecraftScenario) : createSubseaProfile(options.scenario as SubseaScenario)

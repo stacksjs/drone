@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { AuthorityScenario } from '../../resources/functions/drone/authority/harness'
 import { authorityScenarios } from '../../resources/functions/drone/authority/harness'
 import { simulateMultirotor } from '../../resources/functions/drone/controls/simulation'
@@ -12,8 +13,8 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const seconds = Number(options.seconds)
-      if (!authorityScenarios.includes(options.scenario as AuthorityScenario) || !Number.isInteger(seconds) || seconds < 4 || seconds > 60) throw new RangeError('Unknown authority scenario or invalid duration (4..60 s)')
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 4, max: 60 })
+      if (!authorityScenarios.includes(options.scenario as AuthorityScenario)) throw new RangeError('Unknown authority scenario or invalid duration (4..60 s)')
       const result = simulateMultirotor({ authorityScenario: options.scenario as AuthorityScenario, seconds })
       // eslint-disable-next-line
       await printAsync(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
