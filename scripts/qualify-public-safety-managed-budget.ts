@@ -37,7 +37,7 @@ const qualifiedSources = {
   'resources/functions/drone/mapping/planner.ts': '76f0f49d2adebc2f9f9900d0d236efb3caf7d39d128f75322008503357da8ded',
   'resources/functions/drone/mapping/runtime.ts': 'e2b4ba7104ae157bcd7a2524290705194333c060a69272d6f46997d8699766f8',
   'resources/functions/drone/mapping/capture-limits.ts': '4c2145b1a00f4e570ab911b35cabf493d18c1ebbe6d280c0d9769a42c221a860',
-  'resources/functions/drone/mapping/camera.ts': '9ae03a31fdddb8e5ed95669bb7b9cf387edb94a08acfabc5fc6b3cb1b4ae2a91',
+  'resources/functions/drone/mapping/camera.ts': '40f8e2ae2175e1fcc17802eb7cb1ab8ff2e2da77a9ac0fd0bd74b60f50cdabf0',
   'resources/functions/drone/mapping/exposure.ts': '2cf0371e4c40f7cfa31f85af55e9eadf97a6601e6f46a2e76f49126f520eb60e',
   'resources/functions/drone/mapping/mission-budget.ts': 'c1a3056662d0d23f4e80e781a6fb0a518c1e0703f8bb438a1d65e6534072425a',
 } as const

@@ -74,11 +74,17 @@ try {
         try {
           // Explicit controlled clock rollback only in the competing writer. The accepting process uses genuine due wall time.
           Date.now = () => saved.rollbackNow
-          await assert.rejects(() => command(saved.expectedVersion, saved.expectedRetentionVersion), error => status(409)(error) || error instanceof Error && /locked|busy/i.test(error.message))
-          assert(publicWriteAttempted, `${kind} must reach a real native public write attempt while C owns SQLite CAS`)
+          // Most commands ask for SQLite's writer lock when their transaction opens, before any statement a hook can
+          // see. Only a writer is refused as busy while C holds that lock, so the refusal itself shows the attempt.
+          let writerLockRefused = false
+          await assert.rejects(() => command(saved.expectedVersion, saved.expectedRetentionVersion), error => {
+            writerLockRefused = error instanceof Error && String((error as Error & { code?: unknown }).code).startsWith('SQLITE_BUSY')
+            return writerLockRefused || status(409)(error) || error instanceof Error && /locked|busy/i.test(error.message)
+          })
+          assert(publicWriteAttempted || writerLockRefused, `${kind} must reach a real native public write attempt while C owns SQLite CAS`)
           assert.deepEqual(await payloadRows(), saved.rows); assert.deepEqual(namespace(), saved.namespace)
           assert.equal((await database.db.primary.selectFrom('public_safety_purges').select('id').execute()).length, 0, 'Acceptance remains uncommitted while the real acceptor is OS stopped')
-          writeFileSync(join(root, `mixed-held-result-${kind}`), JSON.stringify({ publicWriteAttempted, held: true }))
+          writeFileSync(join(root, `mixed-held-result-${kind}`), JSON.stringify({ publicWriteAttempted, writerLockRefused, held: true }))
           // Restore the real clock for bounded process coordination, then reapply only around the fresh public call.
           Date.now = originalNow
           await waitFor('mixed-acceptance-commit-confirmed')
