@@ -1,4 +1,5 @@
 import { AsyncResource } from 'node:async_hooks'
+import { processSingleton } from '@stacksjs/actions/runtime'
 import { createBroadcastHub, createBroadcastResponse, getReplayBuffer } from '@stacksjs/realtime'
 import { getCurrentRequest, runWithRequest } from '@stacksjs/router'
 import limits from '../../../../../config/workspace'
@@ -8,8 +9,12 @@ import { privateHeaders } from '../access/http'
 import { readWorkspaceAccess } from './policy'
 import { workspaceRefreshChannel } from './updates'
 
-let connections = 0, pendingChecks = 0
-const accounts = new Map<number, number>(), incidents = new Map<number, number>()
+const streamCounters = processSingleton('@stacksjs/drone:public-safety-workspace-stream-counters', () => ({
+  connections: 0,
+  pendingChecks: 0,
+  accounts: new Map<number, number>(),
+  incidents: new Map<number, number>(),
+}))
 const headers = { ...privateHeaders, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' }
 
 function requireUnbuffered(channel: string): void {
@@ -30,9 +35,9 @@ export function captureWorkspaceCheck(key: string) {
     return access
   }))
   return async () => {
-    if (pendingChecks >= limits.pendingChecks) throw new PublicSafetyAccessError(409, 'Workspace checks are busy')
-    pendingChecks++
-    const pending = current().finally(() => { pendingChecks-- })
+    if (streamCounters.pendingChecks >= limits.pendingChecks) throw new PublicSafetyAccessError(409, 'Workspace checks are busy')
+    streamCounters.pendingChecks++
+    const pending = current().finally(() => { streamCounters.pendingChecks-- })
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([pending, new Promise<never>((resolve, reject) => {
@@ -47,17 +52,17 @@ export function captureWorkspaceCheck(key: string) {
 export async function openIncidentWorkspaceStream(check: ReturnType<typeof captureWorkspaceCheck>, signal: AbortSignal, head = false): Promise<Response> {
   const initial = await check()
   if (head) return associateIncidentDeadline(new Response(null, { headers }), initial.deadline)
-  const accountCount = accounts.get(initial.accountId) ?? 0, incidentCount = incidents.get(initial.incidentId) ?? 0
-  if (connections >= limits.globalConnections || accountCount >= limits.accountConnections || incidentCount >= limits.incidentConnections) return Response.json({ error: 'Workspace connections are busy' }, { status: 429, headers: privateHeaders })
-  connections++; accounts.set(initial.accountId, accountCount + 1); incidents.set(initial.incidentId, incidentCount + 1)
+  const accountCount = streamCounters.accounts.get(initial.accountId) ?? 0, incidentCount = streamCounters.incidents.get(initial.incidentId) ?? 0
+  if (streamCounters.connections >= limits.globalConnections || accountCount >= limits.accountConnections || incidentCount >= limits.incidentConnections) return Response.json({ error: 'Workspace connections are busy' }, { status: 429, headers: privateHeaders })
+  streamCounters.connections++; streamCounters.accounts.set(initial.accountId, accountCount + 1); streamCounters.incidents.set(initial.incidentId, incidentCount + 1)
   const abort = new AbortController(), deadline = Math.min(initial.deadline, Date.now() + limits.lifetimeMs)
   let ended = false, reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (ended) return
     ended = true; clearTimeout(timer); signal.removeEventListener('abort', finish); abort.abort()
-    connections--
-    for (const [map, id] of [[accounts, initial.accountId], [incidents, initial.incidentId]] as const) {
+    streamCounters.connections--
+    for (const [map, id] of [[streamCounters.accounts, initial.accountId], [streamCounters.incidents, initial.incidentId]] as const) {
       const count = (map.get(id) ?? 1) - 1
       if (count) map.set(id, count)
       else map.delete(id)
@@ -75,7 +80,11 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
     }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending })
-    if (!native.ok || !native.body || ended) { finish(); return new Response(null, { status: 404, headers: privateHeaders }) }
+    if (!native.ok || !native.body || ended) {
+      void native.body?.cancel().catch(() => {})
+      finish()
+      return new Response(null, { status: 404, headers: privateHeaders })
+    }
     reader = native.body.getReader()
     // Native framing stays opaque. Only one chunk can wait for current authority.
     const body = new ReadableStream<Uint8Array>({

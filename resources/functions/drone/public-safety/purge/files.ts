@@ -27,8 +27,10 @@ function supportingInspection(plan: PurgeFilePlan, directoryAbsent = false): voi
   const path = directoryAbsent ? dirname(plan.expected.path) : plan.tree.path
   if (!inspectDirectoryMounts(path).unmounted || !inspectTemporaryWorkspace(path).unused) blocked('inspection-unavailable')
 }
-function namespace(plan: PurgeFilePlan): void {
-  for (const [directory, names] of Object.entries(plan.registeredNames)) {
+function namespace(plan: PurgeFilePlan, registeredNames?: Record<string, string[]>): void {
+  const entries = registeredNames ?? plan.registeredNames
+  if (!entries) blocked('ownership-uncertain')
+  for (const [directory, names] of Object.entries(entries)) {
     if (absent(directory)) continue
     const identity = directory === plan.tree.path ? plan.tree : plan.ancestors.find(item => item.path === directory)
     // Other registered subdirectories are checked by their own units, never traversed here.
@@ -56,10 +58,10 @@ function readHash(expected: CompletedArtifactIdentity, maximum: number, links: s
 }
 function armFingerprint(arm: Omit<PurgeFileArm, 'fingerprint'>): string { return sha256(JSON.stringify(arm)) }
 /** Observe one exact registered unit outside the write transaction. Never unlink here. */
-function observe(item: PurgeItemRow, inspect: boolean): PurgeFileArm {
+function observe(item: PurgeItemRow, inspect: boolean, registeredNames?: Record<string, string[]>): PurgeFileArm {
   const plan = JSON.parse(item.planned_json) as PurgeFilePlan
   checkAncestors(plan)
-  namespace(plan)
+  namespace(plan, registeredNames)
   const aliases = plan.names.map(path => ({ path, present: !absent(path) })), present = aliases.filter(alias => alias.present)
   if (!present.length) blocked('missing-unarmed')
   let observedBytes = 0, observedSha256: string | null = null
@@ -73,10 +75,10 @@ function observe(item: PurgeItemRow, inspect: boolean): PurgeFileArm {
   const arm = { profile: 'local-purge-arm-v1' as const, plan, aliases, observedBytes, observedSha256 }
   return { ...arm, fingerprint: armFingerprint(arm) }
 }
-export function observePurgeFile(item: PurgeItemRow): PurgeFileArm { return observe(item, true) }
+export function observePurgeFile(item: PurgeItemRow, registeredNames?: Record<string, string[]>): PurgeFileArm { return observe(item, true, registeredNames) }
 /** Recheck the exact bounded observation under the arm CAS; effect execution independently repeats actual native inspection. */
-export function revalidatePurgeArmObservation(item: PurgeItemRow, expected: PurgeFileArm): void {
-  if (JSON.stringify(observe(item, false)) !== JSON.stringify(expected)) blocked('identity-changed')
+export function revalidatePurgeArmObservation(item: PurgeItemRow, expected: PurgeFileArm, registeredNames?: Record<string, string[]>): void {
+  if (JSON.stringify(observe(item, false, registeredNames)) !== JSON.stringify(expected)) blocked('identity-changed')
 }
 function syncParent(path: string, identity: CompletedArtifactIdentity): void {
   const parent = dirname(path)
@@ -87,14 +89,14 @@ function syncParent(path: string, identity: CompletedArtifactIdentity): void {
   finally { closeSync(fd) }
 }
 /** Exact synchronous effect stack. Caller must place its captured SQLite nonce fence immediately before this call. */
-export function executePurgeFile(item: PurgeItemRow): PurgeProgress {
+export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<string, string[]>): PurgeProgress {
   requirePurgeEnabled()
   if (!item.arm_json || item.state !== 'armed') blocked('ownership-uncertain')
   const arm = JSON.parse(item.arm_json) as PurgeFileArm, { fingerprint, ...contents } = arm
   if (arm.profile !== 'local-purge-arm-v1' || fingerprint !== armFingerprint(contents) || JSON.stringify(arm.plan) !== item.planned_json || arm.aliases.length !== arm.plan.names.length || arm.aliases.some((alias, index) => alias.path !== arm.plan.names[index])) blocked('ownership-uncertain')
   const plan = arm.plan, delta = zeroPurgeProgress()
   checkAncestors(plan)
-  namespace(plan)
+  namespace(plan, registeredNames)
   supportingInspection(plan, item.kind === 'directory' && absent(plan.expected.path))
   const current = arm.aliases.map(alias => ({ ...alias, remains: !absent(alias.path) }))
   if (current.some(alias => !alias.present && alias.remains)) blocked('identity-changed')

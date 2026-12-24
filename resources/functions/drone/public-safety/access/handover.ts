@@ -5,7 +5,7 @@ import type { HandoverAccess, HandoverReader } from './handover-policy'
 import type { HandoverAuditRow, OfferFacts, TerminalFacts } from './handover-ledger'
 import { randomUUID } from 'node:crypto'
 import { types } from 'node:util'
-import { asRow, asRows, db, lockRow, mutationCount } from '@stacksjs/database/runtime'
+import { asRow, asRows, db, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from './errors'
 import { assertIncidentPayload } from './policy'
@@ -65,6 +65,7 @@ async function receipt(tx: HandoverReader, access: HandoverAccess, facts: OfferF
 async function replay(tx: HandoverReader, access: HandoverAccess, requestId: string, fingerprint: string): Promise<HandoverReceipt | undefined> {
   const row = asRow<HandoverAuditRow>(await tx.selectFrom(handoverTable).selectAll().where('incident_id', '=', access.incident.id).where('request_id', '=', requestId).executeTakeFirst())
   if (!row) return
+  if (!row.handover_key) handoverConflict()
   const facts = parseOffer(await findOffer(tx, access.incident.id, row.handover_key))
   requireVisible(access, facts)
   if (row.actor_id !== access.principal.userId || row.request_digest !== fingerprint) handoverConflict()
@@ -144,7 +145,7 @@ export async function offerIncidentCoordination(key: string, input: unknown): Pr
   const body = offerInput(input)
   await authorizePublicSafetyHandover(key, 'write')
   const staged = await stageCommand(key, body.requestId, body.sourceDigest)
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'write'), fingerprint = commandDigest(key, access.principal.userId, body)
     const previous = await replay(tx, access, body.requestId, fingerprint)
     if (previous) return previous
@@ -175,7 +176,7 @@ export async function decideIncidentHandover(key: string, input: unknown): Promi
   const body = decisionInput(input)
   await authorizePublicSafetyHandover(key, 'write')
   const staged = body.decision === 'accept' ? await stageCommand(key, body.requestId, undefined, body.offerKey) : undefined
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'write'), fingerprint = commandDigest(key, access.principal.userId, body)
     const previous = await replay(tx, access, body.requestId, fingerprint)
     if (previous) return previous

@@ -1,7 +1,7 @@
 import type { IncidentAbility, IncidentAuditOptions, IncidentAuditPage, IncidentAuditAction, IncidentProjection, MembershipChangeProjection, AssignableIncidentRole } from './types'
 import type { IncidentRow, IncidentMemberRow } from './policy'
 import { Gate } from '@stacksjs/auth/gate'
-import { asRow, asRows, lockRow } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, writeTransaction } from '@stacksjs/database/runtime'
 import { isUniqueViolation, transaction } from '@stacksjs/orm'
 import { planPublicSafetyMission } from '../planner'
 import { publicSafetyRecordingData } from '../evidence'
@@ -36,7 +36,7 @@ export async function createPublicSafetyIncident(input: unknown): Promise<Incide
   const configJson = publicSafetyRecordingData(plan.config)
   await authorizePublicSafetyCreate()
   try {
-    return await checkedIncidentResult(transaction(async tx => {
+    return await checkedIncidentResult(writeTransaction(async tx => {
       const principal = await requirePublicSafetyPrincipal('coordinate', true)
       // The native user row serializes simultaneous creates from this coordinating account.
       if (!await lockRow(tx, 'users', { id: principal.userId })) throw new PublicSafetyAccessError(401, 'The incident account is unavailable')
@@ -49,7 +49,7 @@ export async function createPublicSafetyIncident(input: unknown): Promise<Incide
       await audit(tx, incident, principal.userId, 'created', null, { revision: incident.revision, purpose: incident.purpose })
       queueIncidentWorkspaceRefresh(incident.id)
       const member = asRow<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('user_id', '=', principal.userId).executeTakeFirst())!
-      const result = projection(incident, member)
+      const result = associateIncidentDeadline(projection(incident, member), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
       assertIncidentDeadline(result)
       return result
     }))
@@ -63,8 +63,8 @@ export async function createPublicSafetyIncident(input: unknown): Promise<Incide
 export async function readPublicSafetyIncident(key: string): Promise<IncidentProjection> {
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident, member } = await requireIncidentAccess(key, 'view', tx)
-    return projection(incident, member)
+    const { incident, member, principal } = await requireIncidentAccess(key, 'view', tx)
+    return associateIncidentDeadline(projection(incident, member), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 
@@ -106,9 +106,9 @@ export async function readPublicSafetyAudit(key: string, options: IncidentAuditO
   const { after, limit } = pagination(options)
   await authorizePublicSafetyIncident(key, 'audit')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident } = await requireIncidentAccess(key, 'audit', tx)
+    const { incident, principal } = await requireIncidentAccess(key, 'audit', tx)
     const rows = asRows<{ sequence: number, actor_id: number, action: IncidentAuditAction, target_user_id: number | null, at_iso: string, details_json: string }>(await tx.selectFrom('public_safety_audits').select(['sequence', 'actor_id', 'action', 'target_user_id', 'at_iso', 'details_json']).where('incident_id', '=', incident.id).where('sequence', '>', after).orderBy('sequence', 'asc').limit(limit + 1).execute())
     const entries = rows.slice(0, limit).map(row => ({ sequence: row.sequence, actorId: row.actor_id, action: row.action, targetUserId: row.target_user_id, at: row.at_iso, details: JSON.parse(row.details_json) }))
-    return associateIncidentDeadline({ entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, Date.parse(incident.retain_until))
+    return associateIncidentDeadline({ entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }

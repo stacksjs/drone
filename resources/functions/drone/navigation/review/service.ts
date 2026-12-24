@@ -1,6 +1,6 @@
 import type { DatabaseSchema } from '@stacksjs/database'
 import type { TransactionHandle } from '@stacksjs/orm'
-import { asRow, asRows, lockRow, mutationCount } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { isUniqueViolation, transaction } from '@stacksjs/orm'
 import { anchorUtcMs, canonicalVersion, isPatrolDatabaseBusy, createRequestDigest, databaseId, digests, iso, json, key, normalizeBinding, normalizeCreate, normalizeInput, PatrolReviewError, recurrenceProfile, requestId, safety, scopeDigest, normalizeDecision, normalizeConsume, transitionDigest, utcMs, version } from './contract'
 import { authorizePatrol, requirePatrolPrincipal } from './policy'
@@ -101,7 +101,7 @@ export async function createPatrolReviewSchedule(value: unknown, preAuthorized?:
   try { body = normalizeCreate(value) }
   catch { throw new PatrolReviewError(422) }
   try {
-    return await transaction(async tx => {
+    return await writeTransaction(async tx => {
       if (!await lockRow(tx, 'users', { id: captured.userId })) throw new PatrolReviewError(401)
       await requirePatrolPrincipal('create', captured)
       const existing = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: body.scheduleKey }))
@@ -164,7 +164,7 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
   const operation = consuming ? 'consume' : decision === 'approve' ? 'approve' : 'review'
   const captured = operation === initialOperation ? entry : await authorizePatrol(operation, entry)
   try {
-    return await transaction(async tx => {
+    return await writeTransaction(async tx => {
       const row = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: scheduleKey }))
       await requirePatrolPrincipal(operation, captured)
       if (!row) throw new PatrolReviewError(404)

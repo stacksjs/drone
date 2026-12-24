@@ -8,7 +8,7 @@ import { getReplayBuffer } from '@stacksjs/realtime/replay-buffer'
 const processChannel = processSingleton('@stacksjs/drone:public-safety-workspace-channel', () => randomUUID())
 export function workspaceRefreshChannel(incidentId: number): string {
   if (!Number.isSafeInteger(incidentId) || incidentId < 1) throw new RangeError('Invalid workspace incident identity')
-  return `incident-workspace.${processChannel}.${incidentId}`
+  return `private-incident-workspace.${processChannel}.${incidentId}`
 }
 /** Called inside the actual mutating transaction; no credential, SQL or private content is captured. */
 export function queueIncidentWorkspaceRefresh(incidentId: number): void {

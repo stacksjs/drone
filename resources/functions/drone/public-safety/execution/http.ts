@@ -5,6 +5,7 @@ import { readTextBody, RequestBodyError } from '@stacksjs/router'
 import { parseJsonText } from '@stacksjs/router/json'
 import { PublicSafetyAccessError } from '../access/errors'
 import { failure, privateHeaders } from '../access/http'
+import { strictIncidentQuery } from '../access/query'
 import { associateIncidentDeadline, assertIncidentDeadline, incidentDeadline } from '../access/deadline'
 import { authorizePublicSafetyIncident } from '../access/service'
 import { readWorkspaceAccess } from '../workspace/policy'
@@ -21,17 +22,16 @@ async function preflight(context: ExecutionContext): Promise<number> {
   })
 }
 function query(request: IncidentRequest, reading: boolean): string | undefined {
-  const url = new URL(request.url)
-  if (url.search.length > 4096) throw new PublicSafetyAccessError(422, 'Invalid execution query')
-  const entries = [...url.searchParams]
   if (!reading) {
-    if (entries.length) throw new PublicSafetyAccessError(422, 'Invalid execution query')
+    strictIncidentQuery(request.url, [], 'Invalid execution query')
     return undefined
   }
   const length = request.headers.get('content-length')
   if (request.body || request.headers.has('transfer-encoding') || length !== null && length !== '0') throw new PublicSafetyAccessError(422, 'Invalid execution request')
-  if (entries.length !== 1 || entries[0]![0] !== 'scope' || !/^[a-f0-9]{64}$/.test(entries[0]![1])) throw new PublicSafetyAccessError(422, 'Invalid execution query')
-  return entries[0]![1]
+  const values = strictIncidentQuery(request.url, ['scope'], 'Invalid execution query')
+  const scope = values.scope
+  if (!scope || !/^[a-f0-9]{64}$/.test(scope)) throw new PublicSafetyAccessError(422, 'Invalid execution query')
+  return scope
 }
 function execution(request: IncidentRequest): string {
   const value = request.getParam('execution') ?? ''

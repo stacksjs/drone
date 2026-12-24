@@ -1,4 +1,4 @@
-import { createMiddlewareErrorResponse, readJsonBody, RequestBodyError } from '@stacksjs/router'
+import { createMiddlewareErrorResponse, normalizeRequestPath, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PublicSafetyAccessError } from './errors'
 import { strictCanonicalInteger, strictIncidentQuery } from './query'
 import { associateManagedDownload, managedDownloadDeadline } from '../managed/download-deadline'
@@ -17,9 +17,15 @@ function privateResponse(response: Response): Response {
   for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value)
   const deadline = managedDownloadDeadline(response)
   // The final application clone follows awaited middleware for binary and JSON Actions.
-  if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+  if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) {
+    void response.body?.cancel().catch(() => {})
+    return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+  }
   const result = new Response(response.body, { status: response.status, statusText: response.statusText, headers })
-  if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+  if (deadline !== undefined && (!Number.isFinite(deadline) || Date.now() >= deadline)) {
+    void result.body?.cancel().catch(() => {})
+    return failure(new PublicSafetyAccessError(404, 'Incident is unavailable'))
+  }
   return deadline === undefined ? result : associateManagedDownload(result, deadline)
 }
 export function failure(error: unknown): Response {
@@ -28,8 +34,9 @@ export function failure(error: unknown): Response {
 }
 /** Wrap native auth and CSRF as well as Actions, without exposing framework diagnostics. */
 export async function incidentHttpBoundary(request: Request, next: () => Promise<Response | null> | Response | null) {
-  const path = new URL(request.url).pathname
-  if (path !== '/api/public-safety/incidents' && !path.startsWith('/api/public-safety/incidents/')) return next()
+  const normalized = normalizeRequestPath(new URL(request.url).pathname)
+  const path = normalized?.toLowerCase()
+  if (!path || path !== '/api/public-safety/incidents' && !path.startsWith('/api/public-safety/incidents/')) return next()
   let result: Response | null
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request) }

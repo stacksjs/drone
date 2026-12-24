@@ -46,6 +46,7 @@ interface ExecutionSlot {
   ownerCheckBusy: boolean
   subscriber: Subscriber | null
   processing: boolean
+  pumpToken: number
   resultSeen: boolean
   candidate: Candidate | null
   finishedAck: boolean
@@ -175,6 +176,7 @@ function pump(slot: ExecutionSlot): void {
   const subscriber = slot.subscriber, event = slot.pendingEvent
   if (!active(slot) || slot.processing || !subscriber?.active || !event || !slot.owner) return
   slot.processing = true
+  const token = ++slot.pumpToken
   const generation = slot.generation, owner = slot.owner
   void (async () => {
     const current = await checkExecutionAuthority(owner, slot.binding.scope, slot.binding)
@@ -197,7 +199,7 @@ function pump(slot: ExecutionSlot): void {
   })().catch(() => {
     if (active(slot) && slot.generation === generation && slot.subscriber === subscriber) stop(slot, 'authority-unavailable')
   }).finally(() => {
-    slot.processing = false
+    if (slot.pumpToken === token) slot.processing = false
     if (active(slot) && slot.pendingEvent && slot.subscriber?.active && slot.subscriber !== subscriber) queueMicrotask(() => pump(slot))
   })
 }
@@ -244,7 +246,7 @@ function observe(slot: ExecutionSlot, input: unknown): void {
     if (message.kind === 'finished') {
       if (slot.phase === 'stopping') { finishStopped(slot); notifyTerminal(slot); return }
       if (message.outcome !== 'completed') { stop(slot, 'producer-failed', 'failed'); finishStopped(slot); notifyTerminal(slot); return }
-      if (!slot.resultSeen) { stop(slot, 'protocol-refused', 'failed'); return }
+      if (!slot.resultSeen) { slot.finishedAck = true; stop(slot, 'protocol-refused', 'failed'); finishStopped(slot); notifyTerminal(slot); return }
       slot.finishedAck = true; void complete(slot); return
     }
     if (!active(slot)) return
@@ -309,7 +311,7 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     phase: 'waiting-for-consumer', reason: null, producer: 'pending', admission: 'unsubmitted',
     latestEvent: null, completion: null, recording: null, worker: null,
     control: new Int32Array(new SharedArrayBuffer(words.length * 4)), pendingEvent: null, lastSequence: 0,
-    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, resultSeen: false, candidate: null, finishedAck: false, finalizing: false,
+    stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false,
   }
   executionOwner().slot = slot
   try {

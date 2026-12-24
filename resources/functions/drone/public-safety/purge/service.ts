@@ -3,7 +3,7 @@ import type { IncidentRow } from '../access/policy'
 import type { PurgePreview, PurgeReceipt, PurgeStatus, PurgeEventPage, PurgeEventOptions } from './types'
 import type { PurgeRow, PurgeScopeRow, PurgeEventRow } from './internal'
 import { randomUUID } from 'node:crypto'
-import { asRow, asRows, lockRow, mutationCount } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
 import { PublicSafetyAccessError } from '../access/errors'
@@ -41,7 +41,7 @@ export async function acceptPublicSafetyPurge(key: string, input: unknown): Prom
   const exclusions = purgePlain(body.exclusions, Object.keys(purgeExclusions))
   if (body.policyVersion !== purgePolicy || body.coverage !== purgeCoverage || Object.values(exclusions).some(value => value !== true) || typeof body.inventoryDigest !== 'string' || body.inventoryDigest.length !== 64 || !/^[a-f0-9]{64}$/.test(body.inventoryDigest) || typeof receiptRetentionDays !== 'number' || !Number.isSafeInteger(receiptRetentionDays) || receiptRetentionDays < 1 || receiptRetentionDays > 365) throw new PublicSafetyAccessError(422, 'Invalid purge acceptance')
   await authorizePublicSafetyPurge(key, 'accept')
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await locked(tx, key, 'accept'), fingerprint = sha256(JSON.stringify(['accept', key, access.principal.userId, expected, expectedRetention, purgePolicy, purgeCoverage, body.inventoryDigest, Object.keys(purgeExclusions).map(name => exclusions[name]), receiptRetentionDays, requestId]))
     const existing = asRow<PurgeRow>(await tx.selectFrom(purgeTables.purge).selectAll().where('incident_id', '=', access.incident.id).executeTakeFirst())
     if (existing) {
@@ -89,7 +89,7 @@ export async function retryPublicSafetyPurge(key: string, purgeKey: string, inpu
   purgeUuid(purgeKey)
   const body = purgePlain(input, ['expectedPurgeVersion', 'expectedRetentionVersion', 'requestId']), expected = expectedVersion(body.expectedPurgeVersion), expectedRetention = expectedVersion(body.expectedRetentionVersion)
   purgeUuid(body.requestId); await authorizePublicSafetyPurge(key, 'retry')
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await locked(tx, key, 'retry'), row = await findPurge(tx, access.incident.id, purgeKey), fingerprint = sha256(JSON.stringify(['retry', key, purgeKey, access.principal.userId, expected, expectedRetention, body.requestId]))
     purgeReceiptDeadline(row)
     const existing = asRow<PurgeEventRow>(await tx.selectFrom(purgeTables.event).selectAll().where('purge_id', '=', row.id).where('operation_id', '=', body.requestId).where('step', '=', 'retry').executeTakeFirst())
@@ -99,10 +99,16 @@ export async function retryPublicSafetyPurge(key: string, purgeKey: string, inpu
     }
     requirePurgeEnabled()
     if (row.state === 'complete' || row.version !== expected || access.scope.version !== expectedRetention || access.scope.version >= maximumVersion) purgeConflict()
-    const updated = await tx.updateTable('public_safety_retention_scopes').set({ version: access.scope.version + 1 }).where('id', '=', access.scope.id).where('version', '=', access.scope.version).executeTakeFirst()
+    const nowIso = new Date().toISOString()
+    const updated = await tx.updateTable('public_safety_retention_scopes').set({ version: access.scope.version + 1, updated_at: nowIso }).where('id', '=', access.scope.id).where('version', '=', access.scope.version).executeTakeFirst()
     if (mutationCount(updated) !== 1) purgeConflict()
     access.scope = { ...access.scope, version: access.scope.version + 1 }
-    const next = await transitionPurge(tx, row, access.incident, { next_eligible_at_iso: new Date().toISOString(), ...(row.db_state === 'blocked' ? { db_state: 'pending' } : {}), ...(row.fs_state === 'blocked' ? { fs_state: 'pending' } : {}) })
+    const next = await transitionPurge(tx, row, access.incident, {
+      next_eligible_at_iso: nowIso,
+      ...(row.state === 'blocked' ? { state: 'running' as const, outcome_code: null, blocked_at_iso: null, review_due_at_iso: null } : {}),
+      ...(row.db_state === 'blocked' ? { db_state: 'pending' as const } : {}),
+      ...(row.fs_state === 'blocked' ? { fs_state: 'pending' as const } : {}),
+    })
     return tagPurgeReceipt({ purge: purgeStatus(next.row, next.incident, access.scope), event: await appendPurgeEvent(tx, next.row, next.incident, access.scope, { kind: 'human', userId: access.principal.userId }, 'retry', zeroPurgeProgress(), body.requestId as string, fingerprint), replayed: false })
   }, { retries: 0 }))
 }

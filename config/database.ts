@@ -261,6 +261,10 @@ export default {
       'public_safety_audits.handover_assignment_version',
       'public_safety_audits.request_id',
       'public_safety_audits.request_digest',
+      'patrol_review_schedules.config_json',
+      'patrol_review_decisions.note',
+      'patrol_review_decisions.request_id',
+      'patrol_review_decisions.request_digest',
     ],
 
     /**
@@ -284,9 +288,10 @@ export default {
     excludedQueries: [
       // Don't log the query_logs table itself to avoid recursion
       'query_logs',
-      // Omit future incident query history and failed-query diagnostics before values are copied.
+      // Omit future incident and patrol review query history before values are copied.
       // This does not remove records already retained by earlier configurations.
       'public_safety_',
+      'patrol_review_',
     ],
 
     /**

@@ -6,7 +6,7 @@ import type { PurgeRow, PurgeScopeRow, PurgeEventRow } from '../purge/internal'
 import { purgeStatus, purgeEventProjection, appendPurgeEvent, transitionPurge, purgeReceiptDeadline, purgeDeadline, tagPurgeReceipt } from '../purge/internal'
 import { zeroPurgeProgress } from '../purge/types'
 import { createHash } from 'node:crypto'
-import { asRow, asRows, lockRow, mutationCount } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
 import { exactRecord, expectedVersion, advance, maximumVersion, pagination } from '../access/mutations'
@@ -141,7 +141,7 @@ export async function enrollPublicSafetyRetention(key: string, input: unknown): 
   requestId(body.requestId)
   if (body.policyVersion !== 'local-managed-v1' || typeof body.inventoryDigest !== 'string' || body.inventoryDigest.length !== 64 || !/^[a-f0-9]{64}$/.test(body.inventoryDigest)) throw new PublicSafetyAccessError(422, 'Invalid custody enrollment')
   await authorizePublicSafetyRetention(key, 'manage')
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage')
     const fingerprint = hash(JSON.stringify(['enroll', key, body]))
     const existing = asRow<ScopeRow>(await lockRow(tx, 'public_safety_retention_scopes', { incident_id: access.incident.id }))
@@ -169,7 +169,7 @@ export async function reviewPublicSafetyRetentionHold(key: string, input: unknow
   if (body.decision === 'release' ? body.reviewDueAt !== null : typeof body.reviewDueAt !== 'string' || body.reviewDueAt.length !== 24 || !Number.isFinite(Date.parse(body.reviewDueAt)) || new Date(body.reviewDueAt).toISOString() !== body.reviewDueAt) throw new PublicSafetyAccessError(422, 'Invalid custody review deadline')
   const decision = body.decision, caseReference = body.caseReference, reviewDueAt = body.reviewDueAt as string | null
   await authorizePublicSafetyRetention(key, 'manage')
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'manage'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') conflict()
     const fingerprint = hash(JSON.stringify(['hold', key, body]))
@@ -200,7 +200,7 @@ export async function revokePublicSafetyCustodyMember(key: string, input: unknow
   if (!Number.isSafeInteger(body.userId) || (body.userId as number) < 1) throw new PublicSafetyAccessError(422, 'Invalid custody membership')
   const userId = body.userId as number
   await authorizePublicSafetyRetention(key, 'revoke')
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await lockedAccess(tx, key, 'revoke'), scope = await lockedScope(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') return revokeFrozen(tx, scope, access, body, expected, userId)
     const fingerprint = hash(JSON.stringify(['revoke', key, body]))

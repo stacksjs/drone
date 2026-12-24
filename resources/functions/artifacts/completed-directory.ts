@@ -1,7 +1,7 @@
 import { visitArchiveLimits } from './visit-limits'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, mkdir, open, statfs, unlink } from 'node:fs/promises'
+import { link, mkdir, open, rm, statfs, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
 
@@ -147,7 +147,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   const target = resolve(directory)
   const directories = [...directorySpellings.values()]
   async function syncDirectory(path: string) {
-    const folder = await open(path, 'r')
+    const folder = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_DIRECTORY ?? 0))
     try { await folder.sync() }
     finally { await folder.close() }
   }
@@ -158,44 +158,50 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   const needed = total + manifestSize + photoBytes + (visit ? visitArchiveLimits.reserve : 0) + fs.bsize * (directories.length + files.length + originals.length + 3)
   if (!Number.isFinite(available) || available < needed) throw new ArtifactSpaceError()
   await mkdir(target, { mode: 0o700 })
-  for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })
-  for (const file of snapshot) await writeSynced(join(target, file.path), file.bytes)
-  if (originals.length) {
-    const chunk = Buffer.alloc(128 * 1024)
-    for (const photo of originals) {
-      const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-      try {
-        const stat = await input.stat()
-        if (!stat.isFile() || stat.size !== photo.bytes) throw new Error('Archive photo size changed')
-        const output = await open(join(target, photo.path), 'wx', 0o600)
+  try {
+    for (const path of [...directories].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(join(target, path), { mode: 0o700 })
+    for (const file of snapshot) await writeSynced(join(target, file.path), file.bytes)
+    if (originals.length) {
+      const chunk = Buffer.alloc(128 * 1024)
+      for (const photo of originals) {
+        const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
         try {
-          const hash = createHash('sha256')
-          let remaining = photo.bytes
-          while (remaining > 0) {
-            const { bytesRead } = await input.read(chunk, 0, Math.min(chunk.length, remaining), null)
-            if (!bytesRead) throw new Error('Incomplete archive photo')
-            const part = chunk.subarray(0, bytesRead)
-            hash.update(part)
-            await output.writeFile(part)
-            remaining -= bytesRead
+          const stat = await input.stat()
+          if (!stat.isFile() || stat.size !== photo.bytes) throw new Error('Archive photo size changed')
+          const output = await open(join(target, photo.path), 'wx', 0o600)
+          try {
+            const hash = createHash('sha256')
+            let remaining = photo.bytes
+            while (remaining > 0) {
+              const { bytesRead } = await input.read(chunk, 0, Math.min(chunk.length, remaining), null)
+              if (!bytesRead) throw new Error('Incomplete archive photo')
+              const part = chunk.subarray(0, bytesRead)
+              hash.update(part)
+              await output.writeFile(part)
+              remaining -= bytesRead
+            }
+            if ((await input.read(chunk, 0, 1, null)).bytesRead || hash.digest('hex') !== photo.sha256)
+              throw new Error('Archive photo changed')
+            await output.sync()
           }
-          if ((await input.read(chunk, 0, 1, null)).bytesRead || hash.digest('hex') !== photo.sha256)
-            throw new Error('Archive photo changed')
-          await output.sync()
+          finally { await output.close() }
         }
-        finally { await output.close() }
+        finally { await input.close() }
       }
-      finally { await input.close() }
     }
+    for (const path of [...directories].sort((a, b) => b.split('/').length - a.split('/').length)) await syncDirectory(join(target, path))
+    await syncDirectory(target)
+    await syncDirectory(dirname(target))
+    const pending = join(target, 'manifest.pending.json'), completed = join(target, 'manifest.json')
+    await writeSynced(pending, manifestBytes)
+    await link(pending, completed)
+    await syncDirectory(target)
+    await unlink(pending)
+    await syncDirectory(target)
+    return { directory: target, manifest: completed }
   }
-  for (const path of [...directories].sort((a, b) => b.split('/').length - a.split('/').length)) await syncDirectory(join(target, path))
-  await syncDirectory(target)
-  await syncDirectory(dirname(target))
-  const pending = join(target, 'manifest.pending.json'), completed = join(target, 'manifest.json')
-  await writeSynced(pending, manifestBytes)
-  await link(pending, completed)
-  await syncDirectory(target)
-  await unlink(pending)
-  await syncDirectory(target)
-  return { directory: target, manifest: completed }
+  catch (error) {
+    await rm(target, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
 }
