@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto'
-import { existsSync, linkSync, unlinkSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { directory, regularFile, sha256, syncDirectory, writeExclusive } from './files'
 import { object } from './metadata'
@@ -107,11 +107,15 @@ export function createTimeAuthority(output: string): Readonly<{ schema: 'drone-t
 }
 /** Answer one request file. The statement appears complete or not at all. */
 export function signRuntimeTimeFile(options: { request: string, key: string, uncertaintyMs: number, output: string }) {
-  const output = resolve(options.output), dir = dirname(output)
+  const output = resolve(options.output), dir = dirname(output), keyPath = resolve(options.key)
   directory(dir)
+  const keyStat = lstatSync(keyPath)
+  if (!keyStat.isFile() || keyStat.isSymbolicLink() || typeof process.getuid !== 'function' || keyStat.uid !== process.getuid() || (keyStat.mode & 0o077) !== 0) {
+    throw new Error('Time authority private key must be an owner-only regular file')
+  }
   if (existsSync(output)) throw new Error('Time statement output already exists')
   const partial = join(dir, `.${basename(output)}.${randomBytes(8).toString('hex')}.partial`)
-  const statement = signRuntimeTime({ request: regularFile(resolve(options.request), messageLimit), privateKey: regularFile(resolve(options.key), messageLimit), uncertaintyMs: options.uncertaintyMs })
+  const statement = signRuntimeTime({ request: regularFile(resolve(options.request), messageLimit), privateKey: regularFile(keyPath, messageLimit), uncertaintyMs: options.uncertaintyMs })
   writeExclusive(partial, Buffer.from(statement))
   try {
     try { linkSync(partial, output) }
@@ -131,9 +135,14 @@ export function signRuntimeTimeFile(options: { request: string, key: string, unc
 /** Exchange over files in a private directory. It can be a mounted drive or watched by any transport. */
 export function directoryTimeExchange(path: string, options: { timeoutMs?: number, onRequest?: (paths: { request: string, statement: string }) => void | Promise<void> } = {}): RuntimeTimeExchange {
   const base = resolve(path), timeoutMs = options.timeoutMs ?? maximumTimeExchangeMs
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || timeoutMs > maximumTimeExchangeMs) {
+    throw new RangeError('Invalid time exchange timeout')
+  }
   return {
     async exchange(request) {
       directory(base)
+      const dirStat = lstatSync(base)
+      if ((dirStat.mode & 0o077) !== 0) throw new Error('Time exchange directory must be private (0700)')
       const name = timeRequest(request).nonce.slice(0, 16), paths = { request: join(base, `${name}.request.json`), statement: join(base, `${name}.statement.json`) }
       const started = performance.now()
       writeExclusive(paths.request, request); syncDirectory(base)

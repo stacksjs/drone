@@ -1,12 +1,21 @@
 import type { CameraSnapshot } from './types'
 
-export async function cameraRequest(token: string, command?: Record<string, unknown>): Promise<CameraSnapshot> {
+export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {
+  const timeout = AbortSignal.timeout(10000)
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(command ? '/api/camera/command' : '/api/camera/state', {
-    method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store',
+    method: command ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', signal: combined,
     headers: { Authorization: `Bearer ${token}`, ...(command ? { 'Content-Type': 'application/json' } : {}) },
     ...(command ? { body: JSON.stringify(command) } : {}),
   })
-  const payload = await response.json()
-  if (!response.ok) throw new Error(payload.error ?? `Camera request failed (${response.status})`)
-  return payload as CameraSnapshot
+  const text = await response.text()
+  let payload: Record<string, unknown> | null = null
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>
+  }
+  catch { /* Non-JSON proxy or server error body handled below. */ }
+  if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : `Camera request failed (${response.status})`)
+  if (!payload) throw new Error('Invalid camera response')
+  return payload as unknown as CameraSnapshot
 }

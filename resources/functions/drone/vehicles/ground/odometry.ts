@@ -50,7 +50,7 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       const counts = v.encoderCounts
       if (!Array.isArray(counts) || counts.length !== 2 || !counts.every(n => Number.isSafeInteger(n) && Math.abs(n) < 1e9) || v.calibration !== chassis.calibration || (chassis.steeringLimitRad !== undefined && (typeof v.steeringRad !== 'number' || !Number.isFinite(v.steeringRad) || Math.abs(v.steeringRad) > chassis.steeringLimitRad)) || v.clockUncertaintyMs !== 1 || !['obstacleMm', 'personMm'].every(k => Number.isInteger(v[k]) && Number(v[k]) >= 0 && Number(v[k]) <= 20000) || !['onSurface', 'stopped', 'guardClosed', 'emergency', 'bumper'].every(k => typeof v[k] === 'boolean')) return invalid('ground-sensor-invalid')
       const nextSignature = JSON.stringify(packet)
-      if (previous && (packet.sequence < previous.sequence || packet.capturedAtMs < previous.capturedAtMs || (packet.sequence === previous.sequence && nextSignature !== signature) || (packet.sequence > previous.sequence && packet.capturedAtMs <= previous.capturedAtMs))) return invalid('ground-sensor-replay')
+      if (previous && (packet.reference !== previous.reference || packet.sequence < previous.sequence || packet.capturedAtMs < previous.capturedAtMs || (packet.sequence === previous.sequence && nextSignature !== signature) || (packet.sequence > previous.sequence && packet.capturedAtMs <= previous.capturedAtMs))) return invalid('ground-sensor-replay')
       const yaw = a.eulerRad[2], speed = p.velocityMps[0]! * Math.cos(yaw) + p.velocityMps[1]! * Math.sin(yaw)
       if (Math.abs(speed) > 2) return invalid('ground-speed-envelope')
       if (!previous) position = [...p.positionM] as [number, number, number]
@@ -78,6 +78,6 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
 }
 /** Distance includes body radius, measurement+lease latency and bounded active braking. Declared neutral engages the independently modeled spring brake. */
 export function groundStoppingEnvelope(speedMps: number, ageMs: number, uncertaintyM: number, bodyRadiusM: number = groundModel.bodyRadiusM): number {
-  if (![speedMps, ageMs, uncertaintyM].every(Number.isFinite) || Math.abs(speedMps) > 5 || ageMs < 0 || ageMs > 140 || uncertaintyM < 0 || uncertaintyM > 1) throw new RangeError('Invalid modeled ground stopping envelope')
+  if (![speedMps, ageMs, uncertaintyM, bodyRadiusM].every(Number.isFinite) || Math.abs(speedMps) > 5 || ageMs < 0 || ageMs > 140 || uncertaintyM < 0 || uncertaintyM > 1 || bodyRadiusM < 0 || bodyRadiusM > 5) throw new RangeError('Invalid modeled ground stopping envelope')
   return bodyRadiusM + Math.abs(speedMps) * (ageMs / 1000 + 0.1) + speedMps ** 2 / (2 * 0.5) + uncertaintyM + 0.15
 }

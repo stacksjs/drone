@@ -172,8 +172,9 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
             frames.push(times && Number.isFinite(times[0]) ? { ...frame, firstByteMs: times[0]! } : frame)
             discard(length)
           }
-          // Signed and unsupported envelopes must not yield nested unsigned messages.
-          else if (v2 && pending[2] !== 0) discard(length)
+          // Signed envelopes must not yield nested unsigned messages when signing is inactive.
+          // When signing is required, decodeDatagram rejects unsigned frames so 1-byte resync is safe.
+          else if (v2 && pending[2] !== 0 && !signing) discard(length)
           else {
             recovering = Math.max(recovering, length)
             discard(1) // Scan the failed candidate for a following frame.

@@ -87,6 +87,9 @@ export function createThermalCentring(config: AirSoaringConfig = airSoaringConfi
     return recent.length ? recent.reduce((t, s) => t + s.lift, 0) / recent.length : 0
   }
   return {
+    reset() {
+      samples = []; positions = []; mode = 'search'; centre = null; enteredAtS = 0; lastAtS = null; reason = 'searching'
+    },
     step(input: ThermalCentringInput): ThermalCentringState {
       if (![input.atS, ...input.positionM, input.heightM, input.floorHeightM, input.liftMps].every(Number.isFinite) || typeof input.steady !== 'boolean' || (lastAtS !== null && input.atS < lastAtS)) throw new RangeError('Invalid thermal centring input')
       const dtS = lastAtS === null ? 0 : input.atS - lastAtS

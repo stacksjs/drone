@@ -26,7 +26,8 @@ export function createDiagnosticsReplay(input: DiagnosticJournal) {
           const f = e.frame
           if (!latest || f.bootId !== latest.bootId) { boots++; if (latest) event(at, 'boot-change') }
           const high = statusHighWater.get(f.bootId), boardUs = BigInt(f.sampleTimeUs)
-          if (high && f.sequence <= high.sequence) { replayedStatus++; event(at, 'status-replay') }
+          const isReplay = Boolean(high && f.sequence <= high.sequence)
+          if (isReplay) { replayedStatus++; event(at, 'status-replay') }
           else {
             if (high) {
               wireGaps += f.sequence - high.sequence - 1
@@ -47,7 +48,7 @@ export function createDiagnosticsReplay(input: DiagnosticJournal) {
           if (f.flags & runtimeFlags.watchdogReset) event(at, 'watchdog-reset')
           if (!(f.flags & runtimeFlags.neutralOnly)) event(at, 'neutral-profile-missing')
           if (f.flags & ~127) event(at, 'unknown-runtime-flags')
-          latest = f; receivedAtMs = at
+          if (!isReplay) { latest = f; receivedAtMs = at }
         }
       }
       // The exit belongs to the end of the recording, never to an earlier moment.

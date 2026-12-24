@@ -139,7 +139,7 @@ test('one signed statement covers a host trial, and a repaired store keeps its k
 
 test('the file exchange waits for a complete statement and cleans up its request', async () => {
   const root = await temporary(), authority = machine(), key = join(root, 'authority.pem'), box = join(root, 'exchange'), options = { authority: authority.publicKey, storeId: 'a'.repeat(32) }
-  await writeFile(key, authority.privateKey); await mkdir(box, { mode: 0o700 })
+  await writeFile(key, authority.privateKey, { mode: 0o600 }); await mkdir(box, { mode: 0o700 })
   let statement = ''
   const exchange = directoryTimeExchange(box, { onRequest(paths) { statement = paths.statement; setTimeout(() => signRuntimeTimeFile({ request: paths.request, key, uncertaintyMs: 5, output: paths.statement }), 250) } })
   const time = await acquireRuntimeTime({ ...options, ...exchange })

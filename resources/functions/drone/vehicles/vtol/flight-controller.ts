@@ -278,9 +278,11 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
           // This planned-capture flare keeps the original descent cap and task deadline.
           if (landing && criticalLanding) desiredVelocity[2] *= velocityProportionalGain / 4
           desiredVelocity[2] = clamp(desiredVelocity[2], -2, 2)
-          const acceleration = desiredVelocity.map((n, i) => velocityPid[i]!.step(n - velocity![i]!, velocity![i]!, dtS)) as SensorVector
+          const rawAcceleration = desiredVelocity.map((n, i) => velocityPid[i]!.step(n - velocity![i]!, velocity![i]!, dtS)) as SensorVector
+          const acceleration = [...rawAcceleration] as SensorVector
           const aHorizontal = Math.hypot(acceleration[0], acceleration[1])
           if (aHorizontal > 3) { acceleration[0] *= 3 / aHorizontal; acceleration[1] *= 3 / aHorizontal }
+          for (let i = 0; i < 2; i++) velocityPid[i]!.track(acceleration[i]! - rawAcceleration[i]!, dtS)
           downAcceleration = acceleration[2]; requiredUpN = vtolModel.massKg * (vtolModel.gravityMps2 - downAcceleration)
           const zeroNed = rotateBodyToNed(q!, zero.forceN)
           const fx = vtolModel.massKg * acceleration[0] - zeroNed[0], fy = vtolModel.massKg * acceleration[1] - zeroNed[1]
@@ -321,7 +323,12 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
       }
       // A response is consumed on a later mission tick. Reserve the existing maximum 40 ms gap.
       if (request!.planning && c.nowMs + 40 - source > 120) delete response.transition
-      if (backForecast && backForecast.status !== 'predicted' && response.transition) response.transition = { ...response.transition, outcome: 'aborted', reason: backForecast.reason }
+      if (backForecast && backForecast.status !== 'predicted') {
+        if (response.transition) response.transition = { ...response.transition, outcome: 'aborted', reason: backForecast.reason }
+        else if (incoming && incoming.eventId !== confirmedEvent && source >= incoming.issuedAtMs && (!request!.planning || c.nowMs + 40 - source <= 120)) {
+          response.transition = { evidence: 'modeled-vtol-controller-observation', eventId: incoming.eventId, taskId: incoming.taskId, mode: incoming.mode, reference: incoming.reference, capturedAtMs: c.nowMs, measurementCapturedAtMs: source, phase, outcome: 'aborted', reason: backForecast.reason }
+        }
+      }
       if (forecastUpdated && backForecast) response.backCapture = structuredClone(backForecast)
       return response
     },

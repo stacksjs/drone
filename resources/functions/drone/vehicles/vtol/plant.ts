@@ -71,13 +71,13 @@ export function createVtolPlant(initial: { positionM?: SensorVector, velocityMps
       const nextAngularRateRadS = angularRateRadS.map((n, i) => n + dtS * (torqueNm[i]! - cross[i]!) / vtolModel.inertiaKgM2[i]!) as SensorVector
       if (!nextAngularRateRadS.every(Number.isFinite) || Math.hypot(...nextAngularRateRadS) > 40) throw new RangeError('VTOL rotor model diverged')
       const angle = Math.hypot(...nextAngularRateRadS) * dtS, scale = angle < 1e-10 ? dtS / 2 : Math.sin(angle / 2) * dtS / angle
-      const nextQuaternionWxyz = normalizeQuaternion(multiplyQuaternion(quaternionWxyz, [Math.cos(angle / 2), nextAngularRateRadS[0] * scale, nextAngularRateRadS[1] * scale, nextAngularRateRadS[2] * scale]))
+      let nextQuaternionWxyz = normalizeQuaternion(multiplyQuaternion(quaternionWxyz, [Math.cos(angle / 2), nextAngularRateRadS[0] * scale, nextAngularRateRadS[1] * scale, nextAngularRateRadS[2] * scale]))
       const forceN = rotateBodyToNed(nextQuaternionWxyz, [aero.forceN[0], aero.forceN[1], aero.forceN[2] - nextRotorsN.reduce((a, b) => a + b, 0)])
       const nextAccelerationMps2 = forceN.map((n, i) => n / vtolModel.massKg + (i === 2 ? vtolModel.gravityMps2 : 0)) as SensorVector
       const nextVelocityMps = velocityMps.map((n, i) => n + nextAccelerationMps2[i]! * dtS) as SensorVector
       const nextOnSurface = positionM[2] + nextVelocityMps[2] * dtS >= 0
       if (nextOnSurface) {
-        // Fictional flat skids: bounded Coulomb friction from the modeled normal support.
+        // Fictional flat skids: bounded Coulomb friction and level skid support prevent crosswind ground tumble.
         // No impact impulse, terrain, gear deformation, tipping or damage model is implied.
         const speedMps = Math.hypot(nextVelocityMps[0], nextVelocityMps[1])
         const brakingMps = Math.min(speedMps, vtolModel.surfaceFrictionCoefficient * Math.max(0, nextAccelerationMps2[2]) * dtS)
@@ -86,6 +86,21 @@ export function createVtolPlant(initial: { positionM?: SensorVector, velocityMps
           nextAccelerationMps2[i] = (nextVelocityMps[i]! - velocityMps[i]!) / dtS
         }
         nextVelocityMps[2] = Math.min(0, nextVelocityMps[2]); nextAccelerationMps2[2] = 0
+        nextAngularRateRadS[0] *= Math.max(0, 1 - 12 * dtS)
+        nextAngularRateRadS[1] *= Math.max(0, 1 - 12 * dtS)
+        nextAngularRateRadS[2] *= Math.max(0, 1 - 6 * dtS)
+        const [qw, qx, qy, qz] = nextQuaternionWxyz
+        const groundYaw = Math.atan2(2 * (qw * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
+        const level = [Math.cos(groundYaw / 2), 0, 0, Math.sin(groundYaw / 2)] as Quaternion
+        const align = Math.min(1, 10 * dtS)
+        const dot = qw * level[0] + qz * level[3]
+        const sign = dot < 0 ? -1 : 1
+        nextQuaternionWxyz = normalizeQuaternion([
+          qw + align * (sign * level[0] - qw),
+          qx * (1 - align),
+          qy * (1 - align),
+          qz + align * (sign * level[3] - qz),
+        ])
       }
       const nextPositionM = positionM.map((n, i) => n + nextVelocityMps[i]! * dtS) as SensorVector
       if (nextOnSurface) nextPositionM[2] = 0

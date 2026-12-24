@@ -59,9 +59,19 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     stream.close(reason)
     try {
       if (originalSettings) {
-        terminalSettings(settingsFd, [originalSettings])
-        settingsRestored = terminalSettings(settingsFd, ['-g']) === originalSettings
-        if (!settingsRestored) throw new Error('Serial settings differ after restoration')
+        try {
+          terminalSettings(settingsFd, [originalSettings])
+          settingsRestored = terminalSettings(settingsFd, ['-g']) === originalSettings
+          if (!settingsRestored) throw new Error('Serial settings differ after restoration')
+        }
+        catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          const message = error instanceof Error ? error.message : ''
+          if (code === 'EIO' || code === 'ENXIO' || code === 'ENOTTY' || code === 'EBADF' || /Input\/output error|not a tty|inappropriate ioctl|bad file descriptor|device not configured/i.test(message)) {
+            settingsRestored = false
+          }
+          else throw error
+        }
       }
     }
     finally {

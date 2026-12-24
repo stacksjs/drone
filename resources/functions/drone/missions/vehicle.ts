@@ -62,7 +62,7 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
       const receiving = t.operation === 'material-receive'
       if (receiving) fields.push('positionM')
       const supported = p.vehicle === 'quadcopter' ? ['camera-still', 'material-drop', 'material-receive'] : p.vehicle === 'fixed-wing' || p.vehicle === 'vtol' ? ['camera-still'] : p.vehicle === 'ground' ? ['camera-still', 'material-drop', 'mower-enable', 'mower-disable'] : p.vehicle === 'surface' ? ['camera-still', 'water-sample'] : ['camera-still', 'inspection-capture']
-      if (!supported.includes(t.operation) || (t.containerId !== null && !id(t.containerId)) || (t.operation === 'water-sample' && !id(t.containerId)) || !number(t.timeoutMs, 100, receiving ? 60000 : 10000) || !id(t.next)) invalid()
+      if (!supported.includes(t.operation) || (t.containerId !== null && !id(t.containerId)) || (t.operation === 'water-sample' && !id(t.containerId)) || !Number.isSafeInteger(t.timeoutMs) || !number(t.timeoutMs, 100, receiving ? 60000 : 10000) || !id(t.next)) invalid()
       if (p.vehicle === 'quadcopter' && ['material-drop', 'material-receive'].includes(t.operation) && !id(t.containerId)) invalid()
       if (receiving && (!Number.isSafeInteger(t.timeoutMs) || !vehicleMissionContains(p, t.positionM) || t.positionM[2] < -1 || t.positionM[2] > 0)) invalid()
       if (t.onFailure !== undefined && (p.vehicle !== 'quadcopter' || !['camera-still', 'material-drop', 'material-receive'].includes(t.operation) || !id(t.onFailure))) invalid()
@@ -71,7 +71,7 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
     else if (['takeoff', 'waypoint', 'land', 'stop', 'loiter', 'return'].includes(t.kind)) {
       fields = [...fields, 'acceptanceM', 'maxArrivalSpeedMps', 'settleMs', 'timeoutMs', 'next']
       if (t.kind !== 'return') { fields.push('positionM'); if (!vehicleMissionContains(p, (t as { positionM?: unknown }).positionM)) invalid() }
-      if (!('acceptanceM' in t) || !number(t.acceptanceM, 0.05, 150) || !number(t.maxArrivalSpeedMps, 0.05, 50) || !number(t.settleMs, 0, 10000) || !number(t.timeoutMs, 1000, 60000) || t.settleMs >= t.timeoutMs) invalid()
+      if (!('acceptanceM' in t) || !number(t.acceptanceM, 0.05, 150) || !number(t.maxArrivalSpeedMps, 0.05, 50) || !Number.isSafeInteger(t.settleMs) || !number(t.settleMs, 0, 10000) || !Number.isSafeInteger(t.timeoutMs) || !number(t.timeoutMs, 1000, 60000) || t.settleMs >= t.timeoutMs) invalid()
       if ((t.kind === 'takeoff' || t.kind === 'land') && !['quadcopter', 'fixed-wing', 'vtol', 'airship', 'helicopter'].includes(p.vehicle)) invalid()
       if (t.kind === 'stop' && (['quadcopter', 'fixed-wing', 'vtol', 'airship', 'helicopter'].includes(p.vehicle) || t.maxArrivalSpeedMps > 0.5)) invalid()
       if (t.kind === 'land' && t.maxArrivalSpeedMps > 2) invalid()
@@ -291,6 +291,7 @@ export function createVehicleMissionEngine(input: unknown) {
         if (recovery && active(state)) { recovery.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'vtol-recovery-abort-requested' }
         // It is already on its way down. Stopping the motors would drop it.
         else if (diversion && active(state)) { diversion.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'diversion-abort-requested' }
+        else if (payloadFailure && active(state)) { state = 'running'; reason = 'payload-diversion-abort-requested' }
         else if (active(state) && divertWaypoint(task, o, 'abort')) { /* Declared alternate. */ }
         else if (active(state) && (task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
           if (transition) readTransitionObservation(o)
@@ -419,7 +420,7 @@ export function checkpointVehicleMission(trace: VehicleMissionTrace, atMs: numbe
   if (!Number.isSafeInteger(atMs) || atMs < 0 || !whole.rows.some(row => row.observation.nowMs === atMs)) throw new RangeError('Checkpoint epoch must match a recorded observation')
   const verified = cutVehicleMissionTrace(whole, atMs)
   const snapshot = replayVehicleMission(verified).snapshot()
-  if (!active(snapshot.state) || snapshot.payload !== null || snapshot.transition) throw new TypeError('Vehicle mission checkpoint is not resumable or has an uncertain payload')
+  if (!active(snapshot.state) || snapshot.payload !== null || snapshot.transition || snapshot.taskKind === 'vtol-mode') throw new TypeError('Vehicle mission checkpoint is not resumable or has an uncertain payload')
   return verified
 }
 /** Operator resume never clears authority faults or retries a pending payload. */

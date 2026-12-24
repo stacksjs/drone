@@ -116,7 +116,13 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
       return
     }
     if (p.kind !== 'capture' || typeof p.jpeg !== 'string' || p.jpeg.length > 4 * Math.ceil(limits.maxImageBytes / 3) || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.jpeg) || p.jpeg.length % 4 !== 0 || typeof p.capturedMonotonicMs !== 'number' || typeof p.acknowledgedMonotonicMs !== 'number' || typeof p.clockUncertaintyMs !== 'number' || p.clockUncertaintyMs < 0 || typeof p.exposureTimeUs !== 'number' || !Number.isInteger(p.width) || !Number.isInteger(p.height)) throw new PayloadCaptureError('invalid', 'Malformed camera capture packet')
-    const ack: PayloadCaptureAck = { ...active.command, deviceId: descriptor.deviceId, evidence, capturedAtMs: p.capturedMonotonicMs + active.offsetMs, acknowledgedAtMs: p.acknowledgedMonotonicMs + active.offsetMs, clockUncertaintyMs: p.clockUncertaintyMs + active.uncertaintyMs, timestampReference: evidence === 'hardware' ? 'sensor-first-row' : 'fixture', sensorTimingCalibrated: false, exposureTimeUs: p.exposureTimeUs, width: p.width as number, height: p.height as number, jpeg: Uint8Array.fromBase64(p.jpeg) }
+    const capturedAtMs = p.capturedMonotonicMs + active.offsetMs
+    const rawAcknowledgedAtMs = p.acknowledgedMonotonicMs + active.offsetMs
+    // Asymmetric IPC jitter within the sync bracket can push estimated ACK time slightly past local receive time.
+    const acknowledgedAtMs = rawAcknowledgedAtMs > received && rawAcknowledgedAtMs <= received + active.uncertaintyMs && capturedAtMs <= received
+      ? received
+      : rawAcknowledgedAtMs
+    const ack: PayloadCaptureAck = { ...active.command, deviceId: descriptor.deviceId, evidence, capturedAtMs, acknowledgedAtMs, clockUncertaintyMs: p.clockUncertaintyMs + active.uncertaintyMs, timestampReference: evidence === 'hardware' ? 'sensor-first-row' : 'fixture', sensorTimingCalibrated: false, exposureTimeUs: p.exposureTimeUs, width: p.width as number, height: p.height as number, jpeg: Uint8Array.fromBase64(p.jpeg) }
     validateCaptureAck(ack, active.command, descriptor, received)
     pending = null
     active.cleanup()

@@ -69,6 +69,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
 
   /** Keeps only a newer, well-formed report from the declared other carrier. */
   function ingest(value: unknown, nowMs: number): boolean {
+    if (!Number.isFinite(nowMs) || nowMs < 0) return false
     const r = value as CarrierReport
     if (!r || typeof r !== 'object' || r.version !== 1 || r.evidence !== 'modeled-carrier-report-v1' || r.carrierId !== o.otherId || typeof r.reference !== 'string' || !r.reference || r.reference.length > 120
       || !Number.isSafeInteger(r.sequence) || r.sequence < 1 || !Number.isSafeInteger(r.capturedAtMs) || r.capturedAtMs < 0 || r.capturedAtMs > nowMs || typeof r.finished !== 'boolean'
@@ -80,7 +81,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
 
   function assess(own: OwnCarrierState) {
     if (!report) return { state: 'unknown' as const, distanceM: null, requiredM: null }
-    const ageS = (own.nowMs - report.capturedAtMs) / 1000, a = flat(own.positionM), b = flat(own.targetM), c = flat(report.positionM), d = report.finished ? c : flat(report.targetM)
+    const ageS = Math.max(0, (own.nowMs - report.capturedAtMs) / 1000), a = flat(own.positionM), b = flat(own.targetM), c = flat(report.positionM), d = report.finished ? c : flat(report.targetM)
     const speed = Math.hypot(own.velocityMps[0], own.velocityMps[1]), stoppingM = speed * speed / (2 * o.brakingMps2)
     // How far the other carrier may be from its reported place by now, unless it is parked.
     const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * Math.min(ageS, o.maximumAgeMs / 1000)
@@ -96,7 +97,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
   function decide(own: OwnCarrierState): 'pause' | 'resume' | 'abort' | undefined {
     if (!Number.isFinite(own.nowMs) || own.nowMs <= lastNow || !vector(own.positionM, 1e5) || !vector(own.velocityMps, 100) || !vector(own.targetM, 1e5) || !finite(own.positionSigmaM, 100) || own.positionSigmaM < 0) throw new RangeError('Invalid own carrier state')
     lastNow = own.nowMs
-    if (diverted || !own.enRoute) return undefined
+    if (diverted || !own.enRoute) { holdSinceMs = null; clearSinceMs = null; return undefined }
     const found = assess(own)
     let action: 'pause' | 'resume' | 'abort' | undefined
     if (found.state !== 'clear') clearSinceMs = null
@@ -104,6 +105,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     const held = holdSinceMs !== null && own.missionState === 'paused'
     if (!held) holdSinceMs = null
     if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs = own.nowMs }
+    else if (held && found.state === 'leaving') { action = 'resume'; holdSinceMs = null }
     else if (held && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
     // Only a hold this rule started. It never resumes an operator's pause.
     else if (held && clearSinceMs !== null && own.nowMs - clearSinceMs >= o.clearForMs) { action = 'resume'; holdSinceMs = null }

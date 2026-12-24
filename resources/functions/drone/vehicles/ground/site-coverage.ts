@@ -239,7 +239,7 @@ export function planSiteCoverage(options: SiteCoverageOptions) {
     position = to
     remaining.delete(best)
   }
-  const workableAreaM2 = polygonAreaM2(boundaryM) - keepOuts.reduce((sum, zone) => sum + polygonAreaM2(zone), 0)
+  const workableAreaM2 = Math.max(0, polygonAreaM2(boundaryM) - keepOuts.reduce((sum, zone) => sum + polygonAreaM2(zone), 0))
   return {
     laneHeadingRad: heading,
     headlandM: headland,
@@ -251,7 +251,7 @@ export function planSiteCoverage(options: SiteCoverageOptions) {
     /** Lane length times swath. Ends, overlaps between pieces and turns are not credited. */
     modeledCoveredAreaM2: laneM * swathM,
     workableAreaM2,
-    modeledCoverageFraction: Math.min(1, laneM * swathM / workableAreaM2),
+    modeledCoverageFraction: workableAreaM2 > 0 ? Math.min(1, laneM * swathM / workableAreaM2) : 0,
     limitations: ['flat-ground-only', 'greedy-piece-order', 'turns-not-planned', 'headland-and-keep-outs-must-be-surveyed', 'actual-coverage-requires-measured-cut-width'],
   }
 }

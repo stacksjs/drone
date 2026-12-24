@@ -157,7 +157,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
       return supervisor.update(observation, { version: 1, sessionId: s.sessionId, bootId: s.bootId, epoch: s.epoch, sequence: s.sequence + 1, issuedAtMs: nowMs, action, mode: 'position', leaseMs: 100, target: { positionM: targetM ?? [0, 0, 0], yawRad } })
     }
     supervisor.update(observation)
-    if (nowMs === 600) { send('arm'); send('engage', [0, 0, 0]) }
+    if (nowMs === 600) { send('arm'); send('engage', estimate.localPosition ? [...estimate.localPosition.positionM] as SensorVector : plan.rallyM ?? ([0, 0, 0] as SensorVector)) }
     const context: VehicleControllerContext = { nowMs, enabled: supervisor.snapshot().state === 'autonomous', estimate, measurement, measurementPose, mission,
       ...(vehicle === 'vtol' || vehicle === 'quadcopter' || vehicle === 'helicopter' ? { controlRate: capturePose ? { evidence: 'modeled-qualified-imu' as const, reference: capturePose.reference, capturedAtMs: capturePose.gyroCapturedAtMs, angularRateRadS: [...(imuObservation!.value as ImuMeasurement).angularRateRadS] as SensorVector } : null } : {}),
     }

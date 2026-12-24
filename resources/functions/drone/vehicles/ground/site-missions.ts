@@ -50,7 +50,7 @@ function siteWaypoints(coverage: SiteCoverage, maxLegM: number): SiteWaypoint[] 
  */
 export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissionOptions): VehicleMissionPlan[] {
   const maxLegM = options.maxLegM ?? siteMissionDefaults.maxLegM, speed = options.planningSpeedMps ?? siteMissionDefaults.planningSpeedMps
-  if (typeof options.idPrefix !== 'string' || !/^[a-z][a-z0-9-]{0,40}$/.test(options.idPrefix) || !Number.isFinite(maxLegM) || maxLegM < 0.5 || maxLegM > 20 || !Number.isFinite(speed) || speed < 0.05 || speed > 2)
+  if (typeof options.idPrefix !== 'string' || !/^[a-z][a-z0-9-]{0,34}$/.test(options.idPrefix) || !Number.isFinite(maxLegM) || maxLegM < 0.5 || maxLegM > 20 || !Number.isFinite(speed) || speed < 0.05 || speed > 2)
     throw new RangeError('Invalid site missions: lowercase id prefix, 0.5..20 m legs and 0.05..2 m/s planning speed')
   const timeout = (legM: number) => Math.ceil(legM / speed * 1000) + siteMissionDefaults.turnAllowanceMs
   const waypoints = siteWaypoints(coverage, maxLegM)
@@ -65,7 +65,7 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   if (!clear([0, 0], waypoints[0]!.pointM)) throw new RangeError('The straight approach from the origin crosses a keep-out')
   if (!clear(waypoints.at(-1)!.pointM, [0, 0])) throw new RangeError('The straight return to the origin crosses a keep-out')
   const move = { acceptanceM: 0.22, maxArrivalSpeedMps: 0.08, settleMs: 300 }
-  const fixedMs = 1000 + 1000 + 3000, homeMs = timeout(Math.hypot(...waypoints.at(-1)!.pointM))
+  const fixedMs = 20 + 1000 + 1000 + 3000, homeMs = timeout(Math.hypot(...waypoints.at(-1)!.pointM))
   if (fixedMs + homeMs > vehicleMissionLimits.maximumMs) throw new RangeError('The return from the last site waypoint alone exceeds the mission time limit')
   const fits = (chunk: SiteWaypoint[], home: boolean) => 4 + (home ? 1 : 0) + chunk.length <= siteMissionDefaults.tasks
     && fixedMs + (home ? homeMs : 0) + chunk.reduce((sum, w) => sum + timeout(w.legM), 0) <= vehicleMissionLimits.maximumMs

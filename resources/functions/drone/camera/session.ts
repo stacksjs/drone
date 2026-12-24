@@ -41,7 +41,8 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
     const callbacks: CameraSourceCallbacks = {
       onFrame(frame: CameraFrame, jpeg) {
         if (sessionId !== epoch || status === 'error') return
-        tracker.update(frame, now())
+        const updated = tracker.update(frame, now())
+        if (updated.sequence !== frame.sequence) return
         image = jpeg
         imageAt = frame.capturedAtMs
         status = 'running'

@@ -662,7 +662,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Reads part of a file in one open session. Fewer bytes than asked for means the file ended. */
     async readFile(path: string, offset: number, length: number, operationOptions: DriverOperationOptions = {}) {
       const data = filePath(path)
-      if (![offset, length].every(Number.isInteger) || offset < 0 || offset > 0xFFFFFFFF || length < 1 || length > files.readBytes) throw new RangeError('File range is invalid or above its 64 KiB limit')
+      if (![offset, length].every(Number.isInteger) || offset < 0 || offset > 0xFFFFFFFF || length < 1 || length > files.readBytes || offset + length > 0xFFFFFFFF) throw new RangeError('File range is invalid or above its 64 KiB limit')
       return runFiles<DriverFilePart>(operationOptions, (o, step) => {
         const bytes = new Uint8Array(length)
         let session = 0, sizeBytes = 0, received = 0

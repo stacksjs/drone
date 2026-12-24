@@ -118,9 +118,11 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     let current: AutopilotAdapter | null = null, capabilities: DriverCapabilities | null = null
     try {
       const create = driver === 'px4' ? createPx4Driver : createArduPilotDriver
-      current = await create({ ...driverOptions, uncertain: [...uncertain] })
+      const passed = [...uncertain]
+      current = await create({ ...driverOptions, uncertain: passed })
       session++
       if (stopped()) return release(current)
+      for (const key of passed) if (!uncertain.has(key)) current.protocol.reconcile(key)
       adapter = current
       await heartbeat(current)
       if (stopped()) return

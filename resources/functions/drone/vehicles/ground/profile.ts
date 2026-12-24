@@ -78,16 +78,16 @@ export function createGroundSession(scenario: GroundScenario = 'nominal', chassi
         const o = odometry.step(c.measurement, c.estimate, c.nowMs)
         const gap = previousNow !== null && c.nowMs - previousNow > 40
         previousNow = c.nowMs
-        if (!c.enabled) { mowerEnabled = false; return output(c, [0, 0, 0, 1], false, 'ground-authority-inhibited') }
+        if (!c.enabled) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], true, 'ground-authority-inhibited') }
         if (!o.healthy) latch ??= o.reason
         else if (gap) latch ??= 'ground-controller-gap'
         else if (o.emergency) latch ??= 'ground-emergency-stop'
         else if (!o.onSurface || !o.guardClosed) latch ??= 'ground-implement-interlock'
         else if (o.personM <= Math.max(2, groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM))) latch ??= 'ground-person-proximity'
         else if (o.obstacleM <= groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM)) latch ??= 'ground-obstacle-stopping-envelope'
-        if (latch) { mowerEnabled = false; return output(c, [0, 0, 0, 1], true, latch) }
+        if (latch) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], true, latch) }
         const goal = c.mission.targetM
-        if (!goal || !['running', 'paused'].includes(c.mission.state)) { mowerEnabled = false; return output(c, [0, 0, 0, 1], false, 'ground-no-task') }
+        if (!goal || !['running', 'paused'].includes(c.mission.state)) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], false, 'ground-no-task') }
         if (steering) {
           const command = steering.step(o, Number(c.measurement!.values.steeringRad), ackermannPath(plan, c.mission.taskId, [goal[0], goal[1], goal[2]]))
           return output(c, [command.drive, command.steering, mowerEnabled ? 1 : 0, command.brake], false, command.reversing ? 'ground-ackermann-reverse-maneuver' : 'ground-ackermann-pursuit')

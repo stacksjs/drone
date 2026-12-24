@@ -46,6 +46,8 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       lastNow = c.nowMs
       if (!c.enabled) {
         tecs?.reset()
+        centring?.reset()
+        pausedAtMs = null
         lastControlMs = null
         lastSpeed = null
         return output(c, [0, 0, 0, 0, 1], fault || 'authority-disabled', true)
@@ -118,8 +120,11 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
         lastSpeed = speed
         const energyRate = -velocity[2]! + speed * speedRate / airModel.gravityMps2 - lastThrottle * airModel.maxThrustN * speed / (airModel.massKg * airModel.gravityMps2)
         lift += (dtS / (soaring.liftTauS + dtS)) * (energyRate + airSinkPolarMps(Math.max(airModel.minimumMps, speed), clamp(roll!, -0.6, 0.6)) - lift)
-        if (!paused) pausedAtMs = null
-        if (paused && !contact) {
+        if (!paused || contact) {
+          pausedAtMs = null
+          centring.reset()
+        }
+        else {
           pausedAtMs ??= c.nowMs
           const steady = c.nowMs - pausedAtMs >= soaring.settleS * 1000
           const state = centring.step({ atS: c.nowMs / 1000, positionM: [position[0]!, position[1]!], heightM: -position[2]!, floorHeightM: -(loiterCenter?.[2] ?? position[2]!) - soaring.floorDropM, steady, liftMps: lift })
@@ -182,7 +187,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       // feeds sideslip back with the sign that removes it. The plain damper, kept for the ground roll,
       // let a turn settle with about 0.1 rad of sideslip, whose side force cost a quarter of the turn rate.
       const beta = values.betaRad as number
-      let rudder = clamp(-beta * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
+      let rudder = clamp(beta * 0.6 - rates[2]! * 0.08, -0.4, 0.4)
       if (!contact) {
         const turnYawRate = airModel.gravityMps2 * Math.tan(roll!) / Math.max(airModel.minimumMps, speed) * Math.cos(roll!) * Math.cos(pitch!)
         rudder = clamp(0.25 * turnYawRate * airModel.spanM / (2 * Math.max(1, speed)) / 0.08 + beta * 0.6 - (rates[2]! - turnYawRate) * 0.08, -0.4, 0.4)

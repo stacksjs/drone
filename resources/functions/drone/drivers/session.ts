@@ -72,15 +72,19 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         // unfinished commands are gone, so the session ends. In telemetry-only mode reject replayed or
         // regressed upstream boot timestamps and non-finite coordinates before advancing freshness.
         const nextBootMs = view.getUint32(0, true)
+        if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(view.getFloat32(offset, true)))) return false
         if (kind === 'sitl') {
-          const behindMs = bootMs === null ? 0 : (bootMs - nextBootMs) | 0
-          if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
-          if (behindMs <= 0) bootMs = nextBootMs
+          if (bootMs !== null) {
+            const behindMs = (bootMs - nextBootMs) | 0
+            if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
+            if (behindMs === 0) return false
+            if (behindMs < 0) bootMs = nextBootMs
+          }
+          else bootMs = nextBootMs
         }
         else {
           const advance = bootMs === null ? 1 : (nextBootMs - bootMs) >>> 0
           if (advance === 0 || advance >= 0x80000000) return false
-          if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(view.getFloat32(offset, true)))) return false
           bootMs = nextBootMs
         }
       }
@@ -94,7 +98,12 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         telemetry.mode = decodeAutopilotMode(driver, view.getUint32(0, true))
         if (driver === 'px4' && telemetry.mode !== 'manual' && telemetry.mode !== 'guided') primeStarted = -Infinity
       }
-      else if (frame.id === 1) { batteryAt = receivedAt; telemetry.batteryPercent = view.getInt8(30) }
+      else if (frame.id === 1) {
+        const batteryPercent = view.getInt8(30)
+        if (batteryPercent < -1 || batteryPercent > 100) return false
+        batteryAt = receivedAt
+        telemetry.batteryPercent = batteryPercent
+      }
       else if (frame.id === 32) {
         positionAt = receivedAt
         telemetry.position = { north: view.getFloat32(4, true), east: view.getFloat32(8, true), down: view.getFloat32(12, true) }

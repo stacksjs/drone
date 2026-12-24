@@ -68,6 +68,7 @@ function qualifiedObservation(value: unknown, nowMs: number, nominalBattery: num
     if (kind === 'link' ? typeof sample.connected !== 'boolean' : !Number.isFinite(sample.remainingPercent) || (sample.remainingPercent as number) < 0 || (sample.remainingPercent as number) > nominalBattery) throw new TypeError('Invalid mission instrument resource')
     const prior = previous[kind]
     if (prior && ((sample.capturedAtMs as number) < prior.capturedAtMs || (sample.capturedAtMs === prior.capturedAtMs && sample[field] !== (prior as unknown as Record<string, unknown>)[field]))) throw new TypeError('Replayed mission instrument observation')
+    if (kind === 'battery' && prior && (sample.remainingPercent as number) > (prior as { remainingPercent: number }).remainingPercent) throw new TypeError('Replayed mission instrument observation')
     if (kind === 'link') result.link = { capturedAtMs: sample.capturedAtMs as number, connected: sample.connected as boolean }
     else result.battery = { capturedAtMs: sample.capturedAtMs as number, remainingPercent: sample.remainingPercent as number }
   }

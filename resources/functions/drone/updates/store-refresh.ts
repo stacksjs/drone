@@ -41,7 +41,8 @@ export function clockReading(clock: RuntimeUpdateClock, floor: number) {
 }
 function authorities(bytes: Uint8Array) {
   const roles = object(object(object(JSON.parse(Buffer.from(bytes).toString('utf8'))).signed).roles)
-  return JSON.stringify(['timestamp', 'snapshot', 'targets'].map(name => {
+  // Per TUF 5.3.10, only timestamp/snapshot authority rotations invalidate anti-rollback epoch floors.
+  return JSON.stringify(['timestamp', 'snapshot'].map(name => {
     const role = object(roles[name])
     if (!Array.isArray(role.keyids) || !role.keyids.every(id => typeof id === 'string')) throw new Error('Invalid verified role authority')
     return { keyids: [...role.keyids].sort(), threshold: role.threshold }
