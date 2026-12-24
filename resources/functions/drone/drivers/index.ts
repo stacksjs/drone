@@ -35,3 +35,4 @@ export type { DriverConnection, DriverConnectionSnapshot, DriverConnectionState 
 export type { VehicleMessage, VehicleMessageSeverity } from './vehicle-messages'
 export type { VehicleEvent, VehicleEventCounts } from './vehicle-events'
 export { px4EventId } from './vehicle-events'
+export type { GimbalAttitude, GimbalTarget } from './gimbal'

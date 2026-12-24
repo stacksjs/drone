@@ -63,7 +63,7 @@ function ownsSimulatorSocket(pid: number, clientPort?: number) {
 async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilotDriver>>) {
   const p = adapter.protocol
   const checked = await checkDriverServices(adapter, {
-    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true,
+    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, gimbal: true,
     logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
     async otherClient() {
       // The simulator's second serial port, which it opens on its own.
@@ -104,7 +104,9 @@ async function run() {
   const firmware = stageFirmware()
   stage('copter.parm', defaults)
   if (recovery) return qualifyRecovery(firmware)
-  const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', 'copter.parm', '--model', 'quad',
+  // A camera mount moved by three servos, as ArduPilot's own simulator tests set one up.
+  if (services) writeFileSync(join(root, 'mount.parm'), 'MNT1_TYPE 1\nSERVO9_FUNCTION 8\nSERVO10_FUNCTION 7\nSERVO11_FUNCTION 6\n', { flag: 'wx' })
+  const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', services ? 'copter.parm,mount.parm' : 'copter.parm', '--model', 'quad',
     '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdout: 'ignore', stderr: 'inherit' })
   try {
     await waitFor(() => {

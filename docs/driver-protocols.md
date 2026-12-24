@@ -467,6 +467,13 @@ Two values are refused because the pinned firmware would quietly change their me
 - PX4 1.18.0 [copies z without its frame](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/mavlink/mavlink_receiver.cpp), so PX4 accepts only `msl` altitudes here.
 - ArduPilot Copter 4.7.3 [reads a 0, 0 home as the current position](https://github.com/ArduPilot/ardupilot/blob/Copter-4.7.3/libraries/GCS_MAVLink/GCS_Common.cpp), so that location is refused for both.
 
+`pointGimbal({ pitchDeg, yawDeg, yawReference })` aims a camera gimbal. `yawReference` is `vehicle`, or
+`north` to hold a compass direction while the vehicle turns. The ACK only means the request was accepted,
+and ArduPilot limits the angles to its own settings without saying so. `readGimbal()` returns the
+reported attitude. For a gimbal moved by plain servos, ArduPilot has no sensor and reports the angles it
+asked for. Both are SITL-only and aiming is offered for ArduPilot only, because PX4 first needs control of
+its gimbal claimed and that has not been run on its firmware.
+
 Remote cancellation with `COMMAND_CANCEL` (80) is not offered. MAVLink marks it as work in progress,
 and neither pinned firmware handles it. Aborting a local operation stops waiting and leaves the
 remote outcome uncertain.

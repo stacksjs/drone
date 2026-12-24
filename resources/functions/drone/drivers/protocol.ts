@@ -12,6 +12,8 @@ import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, p
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import type { VehicleMessage } from './vehicle-messages'
 import { createVehicleMessageLog } from './vehicle-messages'
+import type { GimbalAttitude, GimbalTarget } from './gimbal'
+import { gimbalCommand, gimbalNumber, gimbalPayload, parseGimbalAttitude } from './gimbal'
 import type { VehicleEvent } from './vehicle-events'
 import { createVehicleEventLog } from './vehicle-events'
 import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
@@ -384,6 +386,31 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         commandStage(o, 512, long(512, [242]), () => { acked = true; finish() })
         const ackHandler = pending!.receive
         o.receive(frame => { if (frame.id === 242) { home = parseHome(frame); finish() } else ackHandler(frame) })
+      })
+    },
+    /**
+     * Aims a camera gimbal. Acceptance does not show that it moved, so read it back. The autopilot
+     * limits the angles to its own settings without saying so.
+     */
+    async pointGimbal(target: GimbalTarget, operationOptions: DriverOperationOptions = {}) {
+      const payload = gimbalPayload(target, systemId, componentId)
+      // PX4 first needs control of its gimbal claimed, which has not been run on its firmware.
+      if (driver !== 'ardupilot') throw new DriverProtocolError('unavailable', 'Gimbal control is offered for ArduPilot only')
+      if (kind === 'sitl' && capabilities && !capabilities.commandInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised COMMAND_INT')
+      return run<CommandAcknowledgement>(`command:${gimbalCommand}`, operationOptions, o => commandStage(o, gimbalCommand, () => emit(75, payload), ack => o.success(ack)))
+    },
+    async readGimbal(gimbal = 1, operationOptions: DriverOperationOptions = {}) {
+      gimbalNumber(gimbal)
+      return run<GimbalAttitude>('command:512', operationOptions, o => {
+        let acked = false, attitude: GimbalAttitude | null = null
+        const finish = () => { if (acked && attitude) o.success(attitude) }
+        commandStage(o, 512, long(512, [285]), () => { acked = true; finish() })
+        const ackHandler = pending!.receive
+        o.receive(frame => {
+          if (frame.id !== 285) return ackHandler(frame)
+          const value = parseGimbalAttitude(frame)
+          if (value.gimbal === gimbal) { attitude = value; finish() }
+        })
       })
     },
     /** Sets home, then waits until the autopilot reports that same position. */

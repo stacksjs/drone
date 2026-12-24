@@ -15,6 +15,8 @@ export interface ServiceReference {
   mission: { home: boolean, keepsWaypointDetails: boolean }
   /** A disarmed ArduCopter refuses to move. PX4 can accept the request and wait. */
   repositionRefused: boolean
+  /** Whether the simulated vehicle carries a gimbal the driver can aim. */
+  gimbal?: boolean
   /** Opens a second client on another port of the same vehicle. */
   otherClient: () => Promise<Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'close'>>
   /** Writes one log while disarmed. */
@@ -69,6 +71,29 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     const request = p.sendLocationCommand({ action: 'reposition', ...place, altitudeM: 20, altitudeReference: 'msl' })
     if (reference.repositionRefused) { await assert.rejects(request, rejected); return 'rejected' }
     return request.then(ack => ack, error => { assert(rejected(error)); return 'rejected' })
+  })
+  if (reference.gimbal) await step('gimbal', async () => {
+    const settle = async (pitchDeg: number, yawDeg: number, toleranceDeg: number) => {
+      const deadline = performance.now() + 5000
+      for (;;) {
+        const seen = await p.readGimbal()
+        if (seen.yawReference === 'vehicle' && Math.abs(seen.pitchDeg - pitchDeg) < toleranceDeg && Math.abs(seen.yawDeg - yawDeg) < toleranceDeg) return seen
+        assert(performance.now() < deadline, `Gimbal did not reach ${pitchDeg}, ${yawDeg}: ${JSON.stringify(seen)}`)
+        await Bun.sleep(100)
+      }
+    }
+    await p.pointGimbal({ pitchDeg: -30, yawDeg: 45, yawReference: 'vehicle' })
+    const angles = await settle(-30, 45, 1)
+    // The vehicle faces north, so an absolute direction reads almost the same.
+    await p.pointGimbal({ pitchDeg: -60, yawDeg: -90, yawReference: 'north' })
+    const north = await settle(-60, -90, 3)
+    // A point 100 m north, 100 m west and 60 m below. Its direction follows from the geometry alone.
+    const at = adapter.read()!.position, metersPerDegree = 6378137 * Math.PI / 180
+    await p.sendLocationCommand({ action: 'point-at', latitudeDeg: 1 + 100 / metersPerDegree, longitudeDeg: 1 - 100 / (metersPerDegree * Math.cos(Math.PI / 180)), altitudeM: -50, altitudeReference: 'msl' })
+    const pitchDeg = -Math.atan2(60 + -at.down, Math.hypot(100 - at.north, 100 + at.east)) * 180 / Math.PI, yawDeg = Math.atan2(-100 - at.east, 100 - at.north) * 180 / Math.PI
+    const place = await settle(pitchDeg, yawDeg, 3)
+    await p.sendCommand(197)
+    return { angles, north, place, expected: { pitchDeg, yawDeg } }
   })
   await step('mission', async () => {
     const { home, keepsWaypointDetails } = reference.mission, arduPilotItems = home
