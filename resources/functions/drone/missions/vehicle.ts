@@ -5,7 +5,7 @@ import { vehicleKinds } from '../vehicles/types'
 import { authorityStates } from '../authority/supervisor'
 import { validVector } from '../controls/model'
 import { missionGraphBudget } from './graph'
-export const vehicleMissionLimits = Object.freeze({ rows: 9001, bytes: 16 * 1024 * 1024, maximumMs: 180000, scheduleGapMs: 40 })
+export const vehicleMissionLimits = Object.freeze({ rows: 9001, bytes: 16 * 1024 * 1024, maximumMs: 180000, scheduleGapMs: 40, revisions: 8 })
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v))
 const keys = (v: object, allowed: string[]) => Object.keys(v).every(k => allowed.includes(k))
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(v)
@@ -112,7 +112,8 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
   if (requiredWh > p.power.availableWh * (1 - p.power.reservePercent / 100)) throw new RangeError('Vehicle mission cannot preserve energy reserve')
   return { plan: structuredClone(p), worstCaseMs, requiredWh }
 }
-export interface VehicleMissionTrace { version: 2 | 3, evidence: 'owned-vehicle-mission-simulation', plan: VehicleMissionPlan, rows: { observation: VehicleMissionObservation, action: VehicleMissionAction | null, result: VehicleMissionSnapshot }[] }
+/** Version 3 adds samples without a position, version 4 adds accepted or refused changes to the plan. */
+export interface VehicleMissionTrace { version: 2 | 3 | 4, evidence: 'owned-vehicle-mission-simulation', plan: VehicleMissionPlan, rows: { observation: VehicleMissionObservation, action: VehicleMissionAction | null, result: VehicleMissionSnapshot, revision?: VehicleMissionPlan }[] }
 function validAckPosition(value: unknown): value is SensorVector {
   return validVector(value) && [0, 1, 2].every(i => Object.hasOwn(value, i))
 }
@@ -133,10 +134,14 @@ function validTransition(value: unknown): value is VehicleVtolTransitionObservat
     && ['hover', 'front-transition', 'cruise', 'back-transition'].includes(value.phase as string) && ['progress', 'confirmed', 'aborted'].includes(value.outcome as string)
     && typeof value.reason === 'string' && /^[a-z][a-z0-9-]{0,79}$/.test(value.reason)
 }
+/** What a change to the plan may not touch: the vehicle, the place, its limits and its energy. */
+const missionScope = ({ vehicle, id, origin, fence, rallyM, power }: VehicleMissionPlan) => JSON.stringify([vehicle, id, origin.latitudeDeg, origin.longitudeDeg, origin.ellipsoidHeightM, fence.radiusM, fence.minDownM, fence.maxDownM, rallyM, power.availableWh, power.maxW, power.reservePercent])
+const taskContent = (task: VehicleMissionTask) => JSON.stringify(Object.entries(task).sort(([a], [b]) => a < b ? -1 : 1))
 /** V2 mission policy shared by all vehicle profiles. It has no transport or arming capability. */
 export function createVehicleMissionEngine(input: unknown) {
-  const { plan, worstCaseMs } = validateVehicleMission(input)
-  const tasks = new Map(plan.tasks.map(t => [t.id, t]))
+  const accepted = validateVehicleMission(input), original = accepted.plan
+  let plan = original, worstCaseMs = accepted.worstCaseMs, tasks = new Map(plan.tasks.map(t => [t.id, t]))
+  const entered = new Set([plan.start]), known = new Map(plan.tasks.map(t => [t.id, taskContent(t)]))
   const hasTransitions = plan.tasks.some(t => t.kind === 'vtol-mode')
   const graph = plan.tasks.map(task => ({ id: task.id, durationMs: 'timeoutMs' in task ? task.timeoutMs : 20, edges: task.kind === 'branch' ? [task.then, task.otherwise] : 'next' in task && task.next ? [task.next, recoveryRoute(task)].filter(edge => edge !== undefined) : [] }))
   function capturePlanning(task: Extract<VehicleMissionTask, { kind: 'vtol-mode' }>) {
@@ -156,12 +161,13 @@ export function createVehicleMissionEngine(input: unknown) {
   let recovery: VehicleMissionSnapshot['recovery']
   let payloadFailure: VehicleMissionSnapshot['payloadFailure']
   let diversion: VehicleMissionSnapshot['diversion']
+  let revision: VehicleMissionSnapshot['revision']
   let transitionObservation: { capturedAtMs: number, measurementCapturedAtMs: number, signature: string } | null = null
   const rows: VehicleMissionTrace['rows'] = []
-  function snapshot(): VehicleMissionSnapshot { return { version: 2, vehicle: plan.vehicle, evidence: 'owned-vehicle-mission-simulation', physicalFlightEnabled: false, state, taskId, taskKind: tasks.get(taskId)!.kind, targetM: targetM ? [...targetM] : null, payload: pending ? structuredClone(pending) : null, reason, elapsedMs: startedAt === null || lastNow === null ? 0 : lastNow - startedAt, ...(hasTransitions ? { transition: transition ? structuredClone(transition) : null } : {}), ...(recovery ? { recovery: { ...recovery } } : {}), ...(payloadFailure ? { payloadFailure: { ...payloadFailure } } : {}), ...(diversion ? { diversion: { ...diversion } } : {}) } }
+  function snapshot(): VehicleMissionSnapshot { return { version: 2, vehicle: plan.vehicle, evidence: 'owned-vehicle-mission-simulation', physicalFlightEnabled: false, state, taskId, taskKind: tasks.get(taskId)!.kind, targetM: targetM ? [...targetM] : null, payload: pending ? structuredClone(pending) : null, reason, elapsedMs: startedAt === null || lastNow === null ? 0 : lastNow - startedAt, ...(hasTransitions ? { transition: transition ? structuredClone(transition) : null } : {}), ...(recovery ? { recovery: { ...recovery } } : {}), ...(payloadFailure ? { payloadFailure: { ...payloadFailure } } : {}), ...(diversion ? { diversion: { ...diversion } } : {}), ...(revision ? { revision: { ...revision } } : {}) } }
   function block(why: string) { state = 'blocked'; reason = why; targetM = null; pending = null; transition = null; transitionObservation = null }
   function advance(next: string) {
-    taskId = next; taskElapsedMs = 0; settledMs = 0; pending = null; transition = null; transitionObservation = null; reason = 'task-entered'
+    taskId = next; entered.add(next); taskElapsedMs = 0; settledMs = 0; pending = null; transition = null; transitionObservation = null; reason = 'task-entered'
     const task = tasks.get(next)!
     const goal = vehicleTaskTarget(plan, task)
     if (goal) targetM = goal as VehicleMissionSnapshot['targetM']
@@ -209,21 +215,50 @@ export function createVehicleMissionEngine(input: unknown) {
     advance(approach.id); reason = 'payload-failure-diversion'
     return true
   }
+  /**
+   * Replaces the work ahead of a paused mission. The new plan covers only what is left, starting where the vehicle
+   * holds. It keeps the fence, energy and time limits of the first plan, and a refusal changes nothing.
+   */
+  function replan(next: VehicleMissionPlan, remainingMs: number, o: VehicleMissionObservation): string {
+    if (state !== 'paused' || pending || recovery || diversion || payloadFailure) return 'replan-needs-a-paused-mission'
+    // A mode change is one planned sequence with its own recovery, so it is not taken apart in flight.
+    if (hasTransitions || next.tasks.some(task => task.kind === 'vtol-mode')) return 'replan-vtol-mode-refused'
+    if (missionScope(next) !== missionScope(original)) return 'replan-scope-changed'
+    if ((revision?.count ?? 0) >= vehicleMissionLimits.revisions) return 'replan-limit-reached'
+    for (const task of next.tasks) {
+      const content = known.get(task.id)
+      if (content !== undefined && content !== taskContent(task)) return 'replan-task-redefined'
+      if (entered.has(task.id) && task.id !== taskId) return 'replan-task-repeated'
+      // An abort task stops the motors, wherever the vehicle is.
+      if (task.kind === 'abort' && content === undefined) return 'replan-abort-task-refused'
+    }
+    const { power } = plan, elapsedMs = o.nowMs - startedAt!, totalMs = elapsedMs + remainingMs, wattHours = (ms: number) => power.maxW * ms / 3600000
+    if (totalMs > vehicleMissionLimits.maximumMs) return 'replan-too-long'
+    if (wattHours(totalMs) > power.availableWh * (1 - power.reservePercent / 100) || o.batteryPercent < power.reservePercent + 100 * wattHours(remainingMs) / power.availableWh) return 'replan-energy-reserve'
+    revision = { count: (revision?.count ?? 0) + 1, acceptedAtMs: o.nowMs, interruptedTaskId: taskId }
+    plan = next; worstCaseMs = totalMs; tasks = new Map(plan.tasks.map(task => [task.id, task]))
+    for (const task of plan.tasks) known.set(task.id, taskContent(task))
+    taskId = plan.start; entered.add(taskId); taskElapsedMs = 0; settledMs = 0
+    return 'replan-accepted-awaiting-resume'
+  }
   return {
     snapshot,
-    trace(): VehicleMissionTrace { return structuredClone({ version: rows.some(row => row.observation.positionM === null) ? 3 : 2, evidence: 'owned-vehicle-mission-simulation', plan, rows }) },
-    step(inputObservation: VehicleMissionObservation, action?: VehicleMissionAction): VehicleMissionSnapshot {
+    trace(): VehicleMissionTrace { return structuredClone({ version: rows.some(row => row.revision) ? 4 : rows.some(row => row.observation.positionM === null) ? 3 : 2, evidence: 'owned-vehicle-mission-simulation', plan: original, rows }) },
+    /** `replan` needs the new plan as `change`. A malformed one throws before anything is recorded or changed. */
+    step(inputObservation: VehicleMissionObservation, action?: VehicleMissionAction, change?: unknown): VehicleMissionSnapshot {
       if (rows.length >= vehicleMissionLimits.rows) { block('mission-trace-capacity'); throw new RangeError('Vehicle mission trace exhausted') }
+      if ((action === 'replan') !== (change !== undefined)) throw new TypeError('A replan needs exactly one new plan')
+      const revised = action === 'replan' ? validateVehicleMission(change) : null, recorded = revised ? { revision: revised.plan } : {}
       let o: VehicleMissionObservation
       try { o = structuredClone(inputObservation) }
       catch { block('invalid-observation-or-clock'); throw new TypeError('Invalid vehicle mission observation') }
-      if (!object(o) || !keys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround', 'payloadAck', ...(hasTransitions ? ['transition'] : [])]) || Object.keys(o).length !== (hasTransitions ? 12 : 11) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (lastNow !== null && o.nowMs <= lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference) || !object(o.origin) || !keys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) || o.origin.latitudeDeg !== plan.origin.latitudeDeg || o.origin.longitudeDeg !== plan.origin.longitudeDeg || o.origin.ellipsoidHeightM !== plan.origin.ellipsoidHeightM || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !(o.healthy === false && o.positionM === null && o.velocityMps === null || validVector(o.positionM) && validVector(o.velocityMps)) || !authorityStates.includes(o.authority) || !number(o.batteryPercent, 0, 100) || (o.payloadAck !== null && !validAck(o.payloadAck)) || (hasTransitions && o.transition !== null && !validTransition(o.transition)) || (action !== undefined && !['start', 'pause', 'resume', 'abort', 'recover'].includes(action))) { block('invalid-observation-or-clock'); throw new TypeError('Invalid vehicle mission observation') }
+      if (!object(o) || !keys(o, ['kind', 'nowMs', 'reference', 'origin', 'healthy', 'positionM', 'velocityMps', 'authority', 'batteryPercent', 'onGround', 'payloadAck', ...(hasTransitions ? ['transition'] : [])]) || Object.keys(o).length !== (hasTransitions ? 12 : 11) || o.kind !== 'simulation' || !Number.isSafeInteger(o.nowMs) || o.nowMs < 0 || (lastNow !== null && o.nowMs <= lastNow) || typeof o.reference !== 'string' || o.reference.length > 120 || !/^[1-9][0-9]{0,19}:[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$/.test(o.reference) || !object(o.origin) || !keys(o.origin, ['latitudeDeg', 'longitudeDeg', 'ellipsoidHeightM']) || o.origin.latitudeDeg !== plan.origin.latitudeDeg || o.origin.longitudeDeg !== plan.origin.longitudeDeg || o.origin.ellipsoidHeightM !== plan.origin.ellipsoidHeightM || typeof o.healthy !== 'boolean' || typeof o.onGround !== 'boolean' || !(o.healthy === false && o.positionM === null && o.velocityMps === null || validVector(o.positionM) && validVector(o.velocityMps)) || !authorityStates.includes(o.authority) || !number(o.batteryPercent, 0, 100) || (o.payloadAck !== null && !validAck(o.payloadAck)) || (hasTransitions && o.transition !== null && !validTransition(o.transition)) || (action !== undefined && !['start', 'pause', 'resume', 'abort', 'recover', 'replan'].includes(action))) { block('invalid-observation-or-clock'); throw new TypeError('Invalid vehicle mission observation') }
       const dt = lastNow === null ? 0 : o.nowMs - lastNow, previousState = state
       lastNow = o.nowMs
       if (o.positionM === null || o.velocityMps === null) {
         if (active(state) || state === 'ready') block('estimator-loss')
         const result = snapshot()
-        rows.push({ observation: o, action: action ?? null, result: structuredClone(result) })
+        rows.push({ observation: o, action: action ?? null, result: structuredClone(result), ...recorded })
         return result
       }
       if (active(state)) {
@@ -268,6 +303,7 @@ export function createVehicleMissionEngine(input: unknown) {
         }
         else { state = 'paused'; holdM = [...o.positionM]; settledMs = 0; reason = action === 'recover' ? 'checkpoint-recovered-awaiting-resume' : 'operator-pause' }
       }
+      else if (revised && active(state)) reason = replan(revised.plan, revised.worstCaseMs, o)
       else if (action === 'resume' && state === 'paused') { state = 'running'; settledMs = 0; reason = 'operator-resume' }
       if (state === 'paused') targetM = holdM ? [...holdM] : null
       if (state === 'running' && recovery?.triggeredAtMs !== o.nowMs) {
@@ -335,18 +371,19 @@ export function createVehicleMissionEngine(input: unknown) {
         else pending ??= { eventId: `${plan.id}:${reference}:${entered.id}`, taskId: entered.id, operation: entered.operation, containerId: entered.containerId, issuedAtMs: o.nowMs, expiresAtMs: o.nowMs + entered.timeoutMs - taskElapsedMs, positionM: [...o.positionM], reference: reference! }
       }
       const result = snapshot()
-      rows.push({ observation: o, action: action ?? null, result: structuredClone(result) })
+      rows.push({ observation: o, action: action ?? null, result: structuredClone(result), ...recorded })
       return result
     },
   }
 }
 export function replayVehicleMission(trace: VehicleMissionTrace) {
-  if (!object(trace) || !keys(trace, ['version', 'evidence', 'plan', 'rows']) || ![2, 3].includes(trace.version) || trace.evidence !== 'owned-vehicle-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > vehicleMissionLimits.rows) throw new TypeError('Invalid vehicle mission trace')
+  if (!object(trace) || !keys(trace, ['version', 'evidence', 'plan', 'rows']) || ![2, 3, 4].includes(trace.version) || trace.evidence !== 'owned-vehicle-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > vehicleMissionLimits.rows) throw new TypeError('Invalid vehicle mission trace')
   const engine = createVehicleMissionEngine(trace.plan)
   for (const row of trace.rows) {
-    if (!object(row) || !keys(row, ['observation', 'action', 'result']) || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover'].includes(row.action))) throw new TypeError('Invalid vehicle mission trace row')
+    if (!object(row) || !keys(row, ['observation', 'action', 'result', 'revision']) || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover', 'replan'].includes(row.action)) || (row.action === 'replan') !== (row.revision !== undefined)) throw new TypeError('Invalid vehicle mission trace row')
     if (trace.version === 2 && row.observation?.positionM === null) throw new TypeError('Unavailable navigation requires vehicle mission trace version 3')
-    if (JSON.stringify(engine.step(row.observation, row.action ?? undefined)) !== JSON.stringify(row.result)) throw new TypeError('Vehicle mission trace decision mismatch')
+    if (trace.version !== 4 && row.revision) throw new TypeError('A changed plan requires vehicle mission trace version 4')
+    if (JSON.stringify(engine.step(row.observation, row.action ?? undefined, row.revision)) !== JSON.stringify(row.result)) throw new TypeError('Vehicle mission trace decision mismatch')
   }
   return engine
 }

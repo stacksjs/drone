@@ -157,6 +157,7 @@ test('two carriers stay apart in every managed case and nearly touch without the
     'report-gap': { status: 'completed', at: landed.crossed, yielding: 'completed' },
     'reports-lost': { status: 'unqualified', at: landed.alternate, yielding: 'blocked' },
     'crossing-blocked': { status: 'unqualified', at: landed.alternate, yielding: 'blocked' },
+    'crossing-rerouted': { status: 'completed', at: landed.crossed, yielding: 'completed' },
     'priority-carrier-lost': { status: 'unqualified', at: landed.alternate, yielding: 'blocked' },
   } as const
   for (const scenario of carrierCrossingScenarios) {
@@ -167,6 +168,15 @@ test('two carriers stay apart in every managed case and nearly touch without the
     if (scenario === 'unmanaged') { expect(run.separated).toBe(false); expect(run.nearest.distanceM).toBeLessThan(0.2) }
     else expect(run.nearest.distanceM).toBeGreaterThan(carrierCrossing.protectedM * 2)
     if (want.yielding === 'blocked') expect(run.yielding).toMatchObject({ reason: 'abort-landed', diversion: { failedTaskId: 'cross', cause: 'abort' } })
+    if (scenario === 'crossing-rerouted') {
+      const revised = run.yielding.revision!, blocked = run.priority.transitions.find(t => t.state === 'paused')!
+      expect(revised).toMatchObject({ count: 1, interruptedTaskId: 'cross' })
+      // It left before the other carrier moved on, and before its own hold would have run out.
+      expect(revised.acceptedAtMs).toBeGreaterThan(blocked.atMs + carrierCrossing.rerouteAfterMs - 200)
+      expect(run.yielding.transitions.find(t => t.taskId === 'detour-north')!.atMs).toBeLessThan(blocked.atMs + carrierCrossing.blockedForMs)
+      expect(run.yielding.diversion).toBeNull()
+    }
+    else expect(run.yielding.revision).toBeUndefined()
     if (scenario === 'report-gap') {
       expect(run.reports.lost).toBeGreaterThan(0)
       // Nothing said the way was clear during the gap, so it waited for the reports to return.

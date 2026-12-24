@@ -5,11 +5,11 @@ import { createMultirotorPlant, createMultirotorProfile } from '../vehicles/mult
 import { createVehicleSimulationSession } from '../vehicles/runtime'
 import { createCarrierReportLink, createCarrierTraffic, ownCarrierState } from './traffic'
 
-export const carrierCrossingScenarios = ['nominal', 'unmanaged', 'report-gap', 'reports-lost', 'crossing-blocked', 'priority-carrier-lost'] as const
+export const carrierCrossingScenarios = ['nominal', 'unmanaged', 'report-gap', 'reports-lost', 'crossing-blocked', 'crossing-rerouted', 'priority-carrier-lost'] as const
 export type CarrierCrossingScenario = typeof carrierCrossingScenarios[number]
 
 /** Declared distances and times. Reports are sent every 100 ms and arrive 40 ms later. */
-export const carrierCrossing = Object.freeze({ protectedM: 1.5, reportEveryMs: 100, reportDelayMs: 40, gapFromMs: 5000, gapUntilMs: 15000, blockedForMs: 30000 })
+export const carrierCrossing = Object.freeze({ protectedM: 1.5, reportEveryMs: 100, reportDelayMs: 40, gapFromMs: 5000, gapUntilMs: 15000, blockedForMs: 30000, rerouteAfterMs: 3000 })
 
 const origin = { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }
 const spatial = { acceptanceM: .2, maxArrivalSpeedMps: .18, settleMs: 300, timeoutMs: 20000 }
@@ -35,6 +35,19 @@ function yieldingMission(): VehicleMissionPlan {
     { id: 'alternate-land', kind: 'land', positionM: [0, -7, 0], ...spatial },
   ] }
 }
+/** The rest of the yielding mission flown west of the middle, behind the carrier that stopped there. */
+function detourMission(): VehicleMissionPlan {
+  const plan = yieldingMission(), onFailure = 'alternate-approach'
+  return { ...plan, start: 'detour-start', tasks: [
+    { id: 'detour-start', kind: 'start', next: 'detour-south' },
+    { id: 'detour-south', kind: 'waypoint', positionM: [-4, -2, -1], ...spatial, next: 'detour-north', onFailure },
+    { id: 'detour-north', kind: 'waypoint', positionM: [-4, 2, -1], ...spatial, next: 'detour-end', onFailure },
+    { id: 'detour-end', kind: 'waypoint', positionM: [0, 5, -1], ...spatial, next: 'land', onFailure },
+    ...plan.tasks.filter(task => ['land', 'alternate-approach', 'alternate-land'].includes(task.id)),
+  ] }
+}
+/** The end of the leg each waiting place leads to. */
+const yieldingLegs: Record<string, SensorVector> = { 'cross': [0, 5, -1], 'detour-start': [-4, -2, -1], 'detour-south': [-4, -2, -1], 'detour-north': [-4, 2, -1], 'detour-end': [0, 5, -1] }
 /**
  * Two owned carriers whose routes cross at one point and time. The yielding one sees the other only through
  * delayed reports of its estimate and next leg. Distances in the result come from the physics, not the reports.
@@ -42,11 +55,11 @@ function yieldingMission(): VehicleMissionPlan {
 export function simulateCarrierCrossing(options: { scenario?: CarrierCrossingScenario } = {}) {
   const scenario = options.scenario ?? 'nominal'
   if (!carrierCrossingScenarios.includes(scenario)) throw new RangeError('Unknown carrier crossing scenario')
-  const m = carrierCrossing, crossLegM = [0, 5, -1] as SensorVector
+  const m = carrierCrossing
   const bodyA = createRigidBody({ positionM: [-5, 0, -.1], groundDownM: -.1 }), bodyB = createRigidBody({ positionM: [0, -5, -.1], groundDownM: -.1 })
   const traffic = createCarrierTraffic({ ownId: 'carrier-b', otherId: 'carrier-a', protectedM: m.protectedM })
   const link = createCarrierReportLink({ carrierId: 'carrier-a', everyMs: m.reportEveryMs, delayMs: m.reportDelayMs })
-  let pausedAtMs: number | null = null, atMiddleMs: number | null = null
+  let pausedAtMs: number | null = null, atMiddleMs: number | null = null, stoppedSinceMs: number | null = null
   const lost = (nowMs: number) => scenario === 'reports-lost' && nowMs >= m.gapFromMs || scenario === 'report-gap' && nowMs >= m.gapFromMs && nowMs < m.gapUntilMs
 
   const profileA = createMultirotorProfile(), profileB = createMultirotorProfile()
@@ -60,7 +73,7 @@ export function simulateCarrierCrossing(options: { scenario?: CarrierCrossingSce
     if (!own) return undefined
     if (atMiddleMs === null && c.mission.taskId === 'cross' && own.positionM[0] >= -.2) {
       atMiddleMs = c.nowMs
-      if (scenario === 'crossing-blocked') { pausedAtMs = c.nowMs; return 'pause' }
+      if (scenario === 'crossing-blocked' || scenario === 'crossing-rerouted') { pausedAtMs = c.nowMs; return 'pause' }
     }
     if (pausedAtMs !== null && c.nowMs - pausedAtMs >= m.blockedForMs) { pausedAtMs = null; return 'resume' }
     return undefined
@@ -70,7 +83,13 @@ export function simulateCarrierCrossing(options: { scenario?: CarrierCrossingSce
     const own = ownCarrierState(c)
     if (scenario === 'unmanaged' || !own) return undefined
     // While held its mission target is the hold point. What matters is the leg it still wants to fly.
-    return traffic.decide(c.mission.taskId === 'cross' ? { ...own, targetM: crossLegM } : own)
+    const legM = yieldingLegs[c.mission.taskId], action = traffic.decide(legM ? { ...own, enRoute: true, targetM: legM } : own)
+    if (scenario !== 'crossing-rerouted' || action || c.mission.taskId !== 'cross' || c.mission.state !== 'paused') return action
+    // The declared operator sends a way around once the other carrier has reported standing still for a while.
+    const { state, report } = traffic.snapshot()
+    if (state !== 'conflict' || !report || Math.hypot(...report.velocityMps) > .1) stoppedSinceMs = null
+    else stoppedSinceMs ??= c.nowMs
+    return stoppedSinceMs !== null && c.nowMs - stoppedSinceMs >= m.rerouteAfterMs ? { replan: detourMission() } : undefined
   } })
   const a = createVehicleSimulationSession(profileA, { seconds: 120, neutralTailMs: 2000, scope: { bootId: 101n, sessionId: 201n } })
   const b = createVehicleSimulationSession(profileB, { seconds: 120, neutralTailMs: 2000, scope: { bootId: 102n, sessionId: 202n } })
@@ -95,7 +114,7 @@ export function simulateCarrierCrossing(options: { scenario?: CarrierCrossingSce
 
 /** Compact result for the command, without the full recordings. */
 export function carrierCrossingSummary(run: ReturnType<typeof simulateCarrierCrossing>) {
-  const carrier = (r: typeof run.priority) => ({ status: r.status, fault: r.fault, mission: r.mission.state, reason: r.mission.reason, diversion: r.mission.diversion ?? null, finalPositionM: r.finalTruthPositionM, transitions: r.transitions })
+  const carrier = (r: typeof run.priority) => ({ status: r.status, fault: r.fault, mission: r.mission.state, reason: r.mission.reason, diversion: r.mission.diversion ?? null, ...(r.mission.revision ? { revision: r.mission.revision } : {}), finalPositionM: r.finalTruthPositionM, transitions: r.transitions })
   const { report: _report, ...traffic } = run.traffic
   return { version: run.version, evidence: run.evidence, scenario: run.scenario, status: run.status, physicalFlightEnabled: run.physicalFlightEnabled, boardOutputsInhibited: run.boardOutputsInhibited, separated: run.separated, protectedM: run.protectedM, nearest: run.nearest, reports: run.reports, traffic, priority: carrier(run.priority), yielding: carrier(run.yielding) }
 }

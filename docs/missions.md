@@ -205,6 +205,23 @@ It does not cover failures that remove authority or navigation, such as a kill, 
 or lost position. A waypoint without `onFailure` keeps the earlier behavior: an abort releases
 the mission at once.
 
+### Changing the route of a held mission
+
+`engine.step(observation, 'replan', plan)` replaces the work still ahead. The mission must be paused. The new
+plan covers only what is left, with its own start task, and the vehicle keeps holding until it is resumed.
+A refusal gives its reason and changes nothing, so the old route can still be resumed or aborted.
+
+- **Fixed:** the vehicle, mission ID, origin, fence, rally point and declared power stay the same.
+- **Time and energy:** what was already spent counts. The whole mission still has to fit within 180 seconds and
+  above the reserve, and the battery must cover the new work.
+- **Task IDs:** a task that was already entered cannot come back, except the interrupted one. An ID keeps its meaning.
+- **Refused:** VTOL plans with mode tasks, a mission already on its way to an alternate, a new `abort` task,
+  and a ninth change.
+
+A profile can do the same by returning `{ replan: plan }` from `missionAction(context)`. The recording keeps the
+first plan and each change, so replay checks them too. Such a trace has version 4. The
+[crossing model](cargo-crossing.md#results) uses it to send a waiting carrier around one that stopped.
+
 `missions:checkpoint`, `missions:recover`, `missions:resume` and `missions:replay` dispatch
 by explicit trace version. V1 retains its 8 MiB / 6,001-row budget; v2 retains
 16 MiB / 9,001 rows. Playback verifies the entire source before selecting an earlier epoch.

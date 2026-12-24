@@ -81,7 +81,7 @@ attempted-intake uncertainty. It does not restore a failed vehicle session.
 `simulateCarrierCrossing({ scenario? })` in `cargo/crossing.ts` flies two carriers on
 [crossing routes](cargo-crossing.md), and `createCarrierTraffic(options)` in `cargo/traffic.ts`
 is the rule that decides when one waits. A vehicle session can supply `missionAction(context)`
-to pause, resume or abort its own mission. The recorded trace keeps each action, so replay
+to pause, resume or abort its own mission, or [change the route](missions.md#changing-the-route-of-a-held-mission) of a held one. The recorded trace keeps each action, so replay
 does not need the rule.
 
 `importLasSurface(bytes, declarationJson)` in `volumes/las.ts` produces a declared

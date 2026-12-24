@@ -8,7 +8,7 @@ import { observeMission } from '../missions/engine'
 import { createVehicleMissionEngine, validateVehicleMission } from '../missions/vehicle'
 import { createVehicleAuthoritySupervisor, createVehicleOutputWatchdog } from '../authority/vehicle'
 import { captureVehicleBatteryModel, createVehicleMeasurementQualifier, observeVehicleBattery, predictVehicleMeasurementPose, vehicleReference } from './measurements'
-type ScheduledMissionAction = { atMs: number, action: Exclude<VehicleMissionAction, 'start'> }
+type ScheduledMissionAction = { atMs: number, action: Exclude<VehicleMissionAction, 'start' | 'replan'> }
 function captureMissionActions(input: unknown, maximumMs: number): ScheduledMissionAction[] {
   function invalid(): never { throw new TypeError('Invalid vehicle mission action schedule') }
   if (input === undefined) return []
@@ -165,15 +165,16 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
     const ack = captured(() => pollPayload?.(nowMs)) ?? null
     const missionObservation = { ...observeMission({ estimate, authority: supervisor.snapshot().state, batteryPercent, onGround: qualified?.values.onSurface === true }, vehicle === 'subsea' ? 'LOCAL_WATER_SURFACE' : 'WGS84_ELLIPSOID'), ...(!estimate.localPosition ? { origin: structuredClone(plan.origin), positionM: null, velocityMps: null } : {}), payloadAck: ack, ...(hasTransitions ? { transition: transitionObservation } : {}) }
     transitionObservation = null
-    let action: VehicleMissionAction | undefined = nowMs === 600 ? 'start' : undefined
+    let action: VehicleMissionAction | undefined = nowMs === 600 ? 'start' : undefined, revision: unknown
     const scheduled = missionActions[missionActionIndex]
     if (scheduled?.atMs === nowMs) { action = scheduled.action; missionActionIndex++ }
     else if (missionPolicy && nowMs > 600) {
       const requested = captured(() => missionPolicy(structuredClone(context)))
-      if (requested !== undefined && !['pause', 'resume', 'abort'].includes(requested)) throw new TypeError('Invalid vehicle mission policy action')
-      action = requested
+      if (requested && typeof requested === 'object' && Object.keys(requested).join() === 'replan') { action = 'replan'; revision = requested.replan }
+      else if (requested === undefined || typeof requested === 'string' && ['pause', 'resume', 'abort'].includes(requested)) action = requested
+      else throw new TypeError('Invalid vehicle mission policy action')
     }
-    mission = engine.step(missionObservation, action)
+    mission = engine.step(missionObservation, action, revision)
     if (mission.payloadFailure?.triggeredAtMs === nowMs) owned(() => observePayload?.(structuredClone({ ...context, mission })))
     if (mission.payload && !requested.has(mission.payload.eventId)) {
       if (!payload) { fault ??= 'missing-vehicle-payload-port'; send('disarm') }

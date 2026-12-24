@@ -129,10 +129,12 @@ export interface VehicleMissionSnapshot {
   payloadFailure?: { eventId: string, taskId: string, operation: VehiclePayloadOperation, containerId: string | null, reason: 'timeout' | 'rejected' | 'uncertain' | 'scope-mismatch', triggeredAtMs: number, approachTaskId: string, landingTaskId: string }
   /** A quadcopter waypoint that failed or was aborted, and the declared landing it left for. */
   diversion?: { failedTaskId: string, cause: 'timeout' | 'abort', triggeredAtMs: number, approachTaskId: string, landingTaskId: string, abortRequestedAtMs?: number }
+  /** The last accepted change to the work still ahead, and the task it interrupted. */
+  revision?: { count: number, acceptedAtMs: number, interruptedTaskId: string }
   reason: string
   elapsedMs: number
 }
-export type VehicleMissionAction = MissionAction
+export type VehicleMissionAction = MissionAction | 'replan'
 export interface VehicleControlOutput {
   kind: 'simulated-vehicle-control'
   backCapture?: VehicleVtolBackCaptureForecast
@@ -185,9 +187,10 @@ export interface VehicleSession {
   linkObservation?(nowMs: number): { capturedAtMs: number, connected: boolean }
   /**
    * Optional onboard mission policy, asked once per 20 ms step with the estimate and the mission before that step.
-   * It may hold, continue or abort its own mission. A scheduled operator action at the same step wins.
+   * It may hold, continue or abort its own mission, or replace the work ahead of a held one. A scheduled
+   * operator action at the same step wins.
    */
-  missionAction?(context: VehicleControllerContext): 'pause' | 'resume' | 'abort' | undefined
+  missionAction?(context: VehicleControllerContext): 'pause' | 'resume' | 'abort' | { replan: VehicleMissionPlan } | undefined
   createNavigation?(): VehicleNavigation
   createPlant(): VehiclePlant
   createController(): VehicleController
