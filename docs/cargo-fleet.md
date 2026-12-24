@@ -26,6 +26,7 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario receiver-navigation-degraded
 ./buddy cargo:fleet --scenario source-holds-after-delivery
 ./buddy cargo:fleet --scenario source-silent-after-receiver-departs
+./buddy cargo:fleet --scenario source-blocks-delivery-route
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ```
 
@@ -48,7 +49,7 @@ controller, output watchdog and primary/backup radio observer.
 
 A begins at [0, 0, -0.1] m with a 0.1 kg body-forward point at 0.08 m. B begins at
 [3, 2, -0.1] m with a declared empty joint. The first site is [3, 0, 0] m and the final
-recipient site is [6, 2, 0] m, each with a 0.35 m horizontal acceptance disc. Both bodies
+recipient site is [6, 2, 0] m, or [10, 2, 0] m in `source-blocks-delivery-route`, each with a 0.35 m horizontal acceptance disc. Both bodies
 use the declared flat -0.1 m ground datum; the parcel capture plane is down 0. No landing
 gear, collision/contact geometry, wind/weather envelope or surveyed field is inferred.
 
@@ -109,6 +110,7 @@ station reports mechanical work; each vehicle's reserve remains the shared longe
 | `receiver-navigation-degraded` | Completed | B flies the whole handover with GNSS noise, IMU noise and bias, and 10 ms jitter, the same errors as the single-carrier case |
 | `source-holds-after-delivery` | Completed | A stops above the station for 15 s after its delivery. B waits on its pad for 9 s until A has left, then delivers. They stay 3.4 m apart in the air |
 | `source-silent-after-receiver-departs` | Incomplete | The same slow A stops reporting once B is leaving. B holds in the air for 25 s, then lands at its alternate with the parcel |
+| `source-blocks-delivery-route` | Completed | After its delivery A is sent to wait beside B's route for 55 s. B plans a way round it before takeoff, delivers and lands before A leaves. They stay 3.3 m apart in the air |
 
 The loaded containment case explicitly opts into the existing `fixture-imu` position
 prediction model, including its assumed initial north heading and synthetic uncertainty.
@@ -140,7 +142,12 @@ B uses the [crossing rule](cargo-crossing.md#the-rule) against A's delayed repor
   silent. After 25 s it ends its mission there and keeps the parcel. This also covers leaving empty for the alternate.
 - **On the way to the site:** B holds in the air for the same reasons. After 25 s it lands at its alternate with
   the parcel.
-- **On the way home, and to the alternate:** B does not hold. It has no better place to wait.
+- **Before takeoff, with A standing still in the way:** B plans [a way round](cargo-crossing.md#going-round), to the
+  site and back, after A has stood still for 3 s. The route keeps 1 m more than the rule asks for, because a carrier
+  bows about half a meter off its longest legs in this model. If A stands too close to the pad, as in
+  `source-holds-after-delivery`, there is no way round and B waits.
+- **On the detour, out and back:** B can still hold in the air as on the way to the site.
+- **On the last leg home, and to the alternate:** B does not hold. It has no better place to wait.
 
 In the other cases A has already landed when B is ready, so B leaves at once. A carrier that landed keeps
 reporting where it is parked. One that died says nothing, so B stays on the ground.
@@ -258,11 +265,11 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 foreign/stale/replayed decisions, close reentry, retained output observations and the
 grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
-fault cases, both cases with a slow source, four operator cases and four inspections through a copied standalone binary outside the
+fault cases, the three cases with a slow or blocking source, four operator cases and four inspections through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, general vehicle abort/replan, durable whole-world checkpoints, general rendezvous and richer fleet planning
+wider late/foreign/replayed receipt campaigns, a new route after takeoff in this handover, durable whole-world checkpoints, general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
 A holds nothing back for B, and there is no third aircraft. The wider measured hardware, endurance and operational evidence requirements remain open.

@@ -1,5 +1,6 @@
 import type { SensorVector } from '../sensors/types'
-import type { VehicleControllerContext } from '../vehicles/types'
+import type { VehicleControllerContext, VehicleMissionTask } from '../vehicles/types'
+import { planColumnRoute } from '../navigation/planner'
 
 /** Where a carrier is and where it is going next, as its own estimator and mission report it. */
 export interface CarrierReport {
@@ -33,6 +34,14 @@ export interface CarrierTrafficOptions {
   /** Deceleration the held carrier is sure to reach. */
   brakingMps2?: number
 }
+export interface WayRoundOptions {
+  /** How long the other carrier must have reported standing still. */
+  stillForMs: number
+  /** Room kept beyond the distance the rule itself requires. */
+  marginM: number
+  /** Waypoints stay within this distance of the origin. */
+  areaRadiusM: number
+}
 export type CarrierTrafficState = 'clear' | 'conflict' | 'unknown' | 'leaving'
 export interface OwnCarrierState { nowMs: number, positionM: SensorVector, velocityMps: SensorVector, targetM: SensorVector, positionSigmaM: number, missionState: string, enRoute: boolean, /** Still on the ground, where waiting is always possible. */ grounded?: boolean }
 
@@ -65,6 +74,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
   if (!o.ownId || !o.otherId || o.ownId === o.otherId || !(o.protectedM >= 0.5 && o.protectedM <= 100) || ![o.maximumAgeMs, o.clearForMs, o.holdLimitMs].every(n => Number.isSafeInteger(n) && n >= 100 && n <= 120000) || !(o.brakingMps2 >= 0.1 && o.brakingMps2 <= 10)) throw new RangeError('Invalid carrier traffic options')
   let report: CarrierReport | null = null, clearSinceMs: number | null = null, holdSinceMs: number | null = null, lastNow = -Infinity, diverted = false
   let state: CarrierTrafficState = 'unknown'
+  let still: { sinceMs: number, positionM: SensorVector } | null = null
   const events: { atMs: number, state: CarrierTrafficState, action: 'pause' | 'resume' | 'abort' | null, distanceM: number | null, requiredM: number | null }[] = []
 
   /** Keeps only a newer, well-formed report from the declared other carrier. */
@@ -74,6 +84,9 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
       || !Number.isSafeInteger(r.sequence) || r.sequence < 1 || !Number.isSafeInteger(r.capturedAtMs) || r.capturedAtMs < 0 || r.capturedAtMs > nowMs || typeof r.finished !== 'boolean'
       || !vector(r.positionM, 1e5) || !vector(r.velocityMps, 100) || !vector(r.targetM, 1e5) || !finite(r.positionSigmaM, 100) || r.positionSigmaM < 0) return false
     if (report && (r.capturedAtMs <= report.capturedAtMs || r.reference === report.reference && r.sequence <= report.sequence)) return false
+    const standing = r.finished || Math.hypot(r.velocityMps[0], r.velocityMps[1]) <= .1 && Math.hypot(r.targetM[0] - r.positionM[0], r.targetM[1] - r.positionM[1]) <= .3
+    const continues = still && report && r.reference === report.reference && r.capturedAtMs - report.capturedAtMs <= o.maximumAgeMs && Math.hypot(r.positionM[0] - still.positionM[0], r.positionM[1] - still.positionM[1]) <= .3
+    still = !standing ? null : continues ? still : { sinceMs: r.capturedAtMs, positionM: [...r.positionM] }
     report = structuredClone(r)
     return true
   }
@@ -113,7 +126,32 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     }
     return action
   }
-  return { ingest, decide, snapshot: () => structuredClone({ state, diverted, holdSinceMs, report, events }) }
+  /**
+   * A way round a carrier that stands still in the path of one this rule holds. It visits each stop in turn, and each
+   * returned leg ends at its stop. Null while the other may still move on, or when no way round leaves enough room.
+   */
+  function wayRound(own: OwnCarrierState, stopsM: readonly SensorVector[], options: WayRoundOptions): SensorVector[][] | null {
+    const { stillForMs, marginM, areaRadiusM } = options
+    if (!stopsM.length || stopsM.length > 4 || !stopsM.every(stop => vector(stop, 1e5)) || !Number.isSafeInteger(stillForMs) || stillForMs < o.maximumAgeMs || stillForMs > 120000 || !(marginM >= 0 && marginM <= 10) || !(areaRadiusM >= 1 && areaRadiusM <= 1000)) throw new RangeError('Invalid way round request')
+    if (!report || !still || holdSinceMs === null || own.missionState !== 'paused' || state !== 'conflict' || own.nowMs - still.sinceMs < stillForMs) return null
+    const { requiredM } = assess(own), columns = [{ northM: report.positionM[0], eastM: report.positionM[1], radiusM: requiredM! }]
+    const legs: SensorVector[][] = []
+    let from: SensorVector = own.positionM
+    for (const stop of stopsM) {
+      const startM: SensorVector = [from[0], from[1], stop[2]]
+      // Every waypoint is a full stop, so a wider turn with fewer of them is quicker.
+      const route = planColumnRoute({ columns, startM, goalM: stop, marginM, within: p => Math.hypot(p[0], p[1]) <= areaRadiusM, ringScales: [1, 1.25, 1.5, 2], stopCostM: 2 })
+      if (!route) return null
+      legs.push(route.slice(1)); from = stop
+    }
+    return legs
+  }
+  return { ingest, decide, wayRound, snapshot: () => structuredClone({ state, diverted, holdSinceMs, report, events }) }
+}
+
+/** Waypoints flown one after the other, each with the same alternate landing. The last one leads to `next`. */
+export function waypointChain(id: string, pointsM: readonly SensorVector[], limits: { acceptanceM: number, maxArrivalSpeedMps: number, settleMs: number, timeoutMs: number }, next: string, onFailure: string): VehicleMissionTask[] {
+  return pointsM.map((positionM, i) => ({ id: `${id}-${i + 1}`, kind: 'waypoint', positionM: [...positionM] as SensorVector, ...limits, next: i + 1 < pointsM.length ? `${id}-${i + 2}` : next, onFailure }))
 }
 
 /** What the carrier itself knows, from its own estimate and mission. Null without a position. */

@@ -173,7 +173,7 @@ test('two carriers stay apart in every managed case and nearly touch without the
       expect(revised).toMatchObject({ count: 1, interruptedTaskId: 'cross' })
       // It left before the other carrier moved on, and before its own hold would have run out.
       expect(revised.acceptedAtMs).toBeGreaterThan(blocked.atMs + carrierCrossing.rerouteAfterMs - 200)
-      expect(run.yielding.transitions.find(t => t.taskId === 'detour-north')!.atMs).toBeLessThan(blocked.atMs + carrierCrossing.blockedForMs)
+      expect(run.yielding.transitions.find(t => t.taskId === 'land')!.atMs).toBeLessThan(blocked.atMs + carrierCrossing.blockedForMs)
       expect(run.yielding.diversion).toBeNull()
     }
     else expect(run.yielding.revision).toBeUndefined()
@@ -185,6 +185,43 @@ test('two carriers stay apart in every managed case and nearly touch without the
   }
   expect(() => simulateCarrierCrossing({ scenario: 'swarm' as never })).toThrow()
 }, 120000)
+
+test('a held carrier plans round one that stands still, and only then', () => {
+  const stop: [number, number, number] = [0, 5, -1], options = { stillForMs: 3000, marginM: 0.5, areaRadiusM: 11 }
+  /** Holds from 1 s on, with a report every 100 ms, and asks for a way round at `untilMs`. */
+  function held(untilMs: number, change: (nowMs: number) => Partial<CarrierReport> | null = () => ({}), at: Partial<OwnCarrierState> = {}) {
+    const t = createCarrierTraffic({ ownId: 'b', otherId: 'a', protectedM: 1.5, holdLimitMs: 60000 })
+    let last = own(at)
+    for (let nowMs = 1000; nowMs <= untilMs; nowMs += 100) {
+      const over = change(nowMs)
+      if (over) t.ingest(report({ sequence: nowMs / 100, capturedAtMs: nowMs, positionM: [0, 0, -1], targetM: [0, 0, -1], ...over }), nowMs)
+      last = own({ nowMs, missionState: nowMs === 1000 ? 'running' : 'paused', ...at })
+      t.decide(last)
+    }
+    return { t, last }
+  }
+  const { t, last } = held(4000), legs = t.wayRound(last, [stop, [0, -5, -1]], options)!
+  expect(legs).toHaveLength(2)
+  expect(legs[0]!.at(-1)).toEqual(stop)
+  expect(legs[1]!.at(-1)).toEqual([0, -5, -1])
+  const route = [last.positionM, ...legs.flat()]
+  for (let i = 1; i < route.length; i++) expect(legDistanceM([route[i - 1]![0], route[i - 1]![1]], [route[i]![0], route[i]![1]], [0, 0], [0, 0])).toBeGreaterThanOrEqual(2 - 1e-9)
+  // Not still for long enough, still moving, about to move, or silent for a while in between.
+  const refused = (r: ReturnType<typeof held>) => expect(r.t.wayRound(r.last, [stop], options)).toBeNull()
+  refused(held(3900))
+  refused(held(4000, () => ({ velocityMps: [0.3, 0, 0] })))
+  refused(held(4000, () => ({ targetM: [5, 0, -1] })))
+  refused(held(4000, nowMs => nowMs > 2000 && nowMs < 3000 ? null : {}))
+  refused(held(4000, nowMs => ({ positionM: [0, nowMs < 3000 ? 0 : 0.5, -1], targetM: [0, nowMs < 3000 ? 0 : 0.5, -1] })))
+  // No room at the start, at the stop, or inside the area.
+  refused(held(4000, () => ({}), { positionM: [0, -1.8, -1], grounded: true }))
+  expect(t.wayRound(last, [[0, 1.8, -1]], options)).toBeNull()
+  expect(t.wayRound(last, [stop], { ...options, marginM: 3.48, areaRadiusM: 5.1 })).toBeNull()
+  // It plans only for a hold this rule started.
+  expect(t.wayRound({ ...last, missionState: 'running' }, [stop], options)).toBeNull()
+  for (const bad of [{ ...options, stillForMs: 100 }, { ...options, marginM: -1 }, { ...options, areaRadiusM: Number.NaN }]) expect(() => t.wayRound(last, [stop], bad)).toThrow()
+  expect(() => t.wayRound(last, [], options)).toThrow()
+})
 
 test('a carrier on the ground waits even beside the other path, where a flying one would leave', () => {
   const report: CarrierReport = { version: 1, evidence: 'modeled-carrier-report-v1', carrierId: 'a', reference: 'boot-1', sequence: 1, capturedAtMs: 1000, positionM: [0, 0, -1], velocityMps: [0, 0, 0], targetM: [10, 0, -1], positionSigmaM: 0, finished: false }

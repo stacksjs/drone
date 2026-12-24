@@ -12,7 +12,7 @@ import { createCargoDeliveryCoordinator } from './coordinator'
 import { createCargoIntakeCoordinator } from './intake'
 import { cargoNavigationErrors } from './delivery'
 import { planCargoDelivery } from './plan'
-import { createCarrierReportLink, createCarrierTraffic, ownCarrierState } from './traffic'
+import { createCarrierReportLink, createCarrierTraffic, ownCarrierState, waypointChain } from './traffic'
 
 type Progress = ReturnType<ReturnType<typeof createVehicleSimulationSession>['step']>
 type Station = ReturnType<typeof createCargoStationHandler>
@@ -31,9 +31,12 @@ export interface CargoFleetOperatorDecision {
   sourceEventId: string
   action: 'cancel' | 'resume'
 }
-export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt', 'receiver-navigation-degraded', 'source-holds-after-delivery', 'source-silent-after-receiver-departs'] as const
-/** Distance the receiver keeps from the source while either could move, and how reports travel. */
-export const cargoFleetSeparation = Object.freeze({ protectedM: 2.5, reportEveryMs: 100, reportDelayMs: 40, sourceHoldMs: 15000 })
+export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt', 'receiver-navigation-degraded', 'source-holds-after-delivery', 'source-silent-after-receiver-departs', 'source-blocks-delivery-route'] as const
+/**
+ * Distance the receiver keeps from the source while either could move, and how reports travel. A carrier can bow about
+ * half a meter off a straight leg in this model, so a way round keeps a further `detourMarginM`.
+ */
+export const cargoFleetSeparation = Object.freeze({ protectedM: 2.5, reportEveryMs: 100, reportDelayMs: 40, sourceHoldMs: 15000, sourceBlockMs: 55000, rerouteAfterMs: 3000, detourMarginM: 1 })
 export type CargoFleetScenario = typeof cargoFleetScenarios[number]
 function captureScenario(input: unknown): CargoFleetScenario {
   try {
@@ -48,19 +51,44 @@ const origin = { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }
 const point = { id: 'parcel-a', massKg: .1, forwardM: .08 }
 const receiverPadM: SensorVector = [3, 2, -.1]
 const stationSite = { id: 'handover-station', recipientId: 'station-operator', containerId: point.id, positionM: [3, 0, 0] as SensorVector, radiusM: .35 }
-const finalSite = { id: 'final-site', recipientId: 'final-recipient', containerId: point.id, positionM: [6, 2, 0] as SensorVector, radiusM: .35 }
-function receiverMission(): VehicleMissionPlan {
-  const spatial = { acceptanceM: .18, maxArrivalSpeedMps: .15, settleMs: 300, timeoutMs: 20000 }
+const nearSite = { id: 'final-site', recipientId: 'final-recipient', containerId: point.id, positionM: [6, 2, 0] as SensorVector, radiusM: .35 }
+/** Far enough away that a carrier can stand in the middle of the route and still leave room at both ends. */
+const farSite = { ...nearSite, positionM: [10, 2, 0] as SensorVector }
+const blockingM: SensorVector = [6.5, 0, -1]
+const spatial = { acceptanceM: .18, maxArrivalSpeedMps: .15, settleMs: 300, timeoutMs: 20000 }
+function receiverMission(siteM: SensorVector): VehicleMissionPlan {
   return { version: 2, vehicle: 'quadcopter', id: 'cargo-fleet-receiver', frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'DECLARED_MODEL_SURFACE', origin, fence: { radiusM: 12, minDownM: -5, maxDownM: 0 }, rallyM: [3, 2, -1], power: { availableWh: 40, maxW: 600, reservePercent: 30 }, start: 'start', tasks: [
     { id: 'start', kind: 'start', next: 'intake' },
     { id: 'intake', kind: 'payload', operation: 'material-receive', containerId: point.id, positionM: [...receiverPadM], timeoutMs: 60000, next: 'depart', onFailure: 'alternate-approach' },
     { id: 'depart', kind: 'takeoff', positionM: [3, 2, -1], ...spatial, next: 'site' },
-    { id: 'site', kind: 'waypoint', positionM: [6, 2, -1], ...spatial, settleMs: 800, next: 'release', onFailure: 'alternate-approach' },
+    { id: 'site', kind: 'waypoint', positionM: [siteM[0], siteM[1], -1], ...spatial, settleMs: 800, next: 'release', onFailure: 'alternate-approach' },
     { id: 'release', kind: 'payload', operation: 'material-drop', containerId: point.id, timeoutMs: 1500, next: 'home', onFailure: 'alternate-approach' },
     { id: 'home', kind: 'return', ...spatial, next: 'land' },
     { id: 'land', kind: 'land', positionM: [3, 2, 0], ...spatial },
     { id: 'alternate-approach', kind: 'waypoint', positionM: [5, 3, -1], ...spatial, next: 'alternate-land' },
     { id: 'alternate-land', kind: 'land', positionM: [5, 3, 0], ...spatial },
+  ] }
+}
+/** The same delivery from the pad and back, flown along a planned way round in both directions. */
+function receiverDetour(outM: SensorVector[], backM: SensorVector[]): VehicleMissionPlan {
+  const plan = receiverMission(outM.at(-1)!), onFailure = 'alternate-approach', leg = { ...spatial, settleMs: 800, timeoutMs: 12000 }
+  // The return itself flies the last leg home.
+  const back = waypointChain('detour-back', backM.slice(0, -1), leg, 'home', onFailure)
+  return { ...plan, start: 'detour-start', tasks: [
+    { id: 'detour-start', kind: 'start', next: 'detour-depart' },
+    { id: 'detour-depart', kind: 'takeoff', positionM: [3, 2, -1], ...spatial, next: 'detour-out-1' },
+    ...waypointChain('detour-out', outM, leg, 'detour-release', onFailure),
+    { id: 'detour-release', kind: 'payload', operation: 'material-drop', containerId: point.id, timeoutMs: 1500, next: back[0]?.id ?? 'home', onFailure },
+    ...back,
+    ...plan.tasks.filter(task => ['home', 'land', 'alternate-approach', 'alternate-land'].includes(task.id)),
+  ] }
+}
+/** What the source's own operator tells it after the handover: wait beside the receiver's route before going home. */
+function sourceBlockingMission(plan: VehicleMissionPlan): VehicleMissionPlan {
+  return { ...plan, start: 'block-start', tasks: [
+    { id: 'block-start', kind: 'start', next: 'block' },
+    { id: 'block', kind: 'waypoint', positionM: [...blockingM], ...spatial, timeoutMs: 60000, next: 'home' },
+    ...plan.tasks.filter(task => ['home', 'land'].includes(task.id)),
   ] }
 }
 function hasAuthority(p: Progress | null, command: VehiclePayloadCommand, nowMs: number, bootId: bigint, sessionId: bigint) {
@@ -75,6 +103,7 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   if (extra.length) throw new TypeError('cargo-fleet-arguments')
   const scenario = captureScenario(input)
   const faultInjection: { scenario: Exclude<CargoFleetScenario, 'nominal'>, anchoredAtMs: number | null, triggeredAtMs: number | null, forceN?: SensorVector, forceRampMs?: number } | null = scenario === 'nominal' ? null : { scenario, anchoredAtMs: null, triggeredAtMs: null, ...(['receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt'].includes(scenario) ? { forceN: [scenario === 'receiver-pad-motion-during-rail' ? 4 : 8, 0, 0] as SensorVector, ...(scenario === 'receiver-containment-breach-after-intake-receipt' ? { forceRampMs: 2000 } : {}) } : {}) }
+  const finalSite = scenario === 'source-blocks-delivery-route' ? farSite : nearSite
   const bodyA = createRigidBody({ positionM: [0, 0, -.1], groundDownM: -.1, carriedPointLoad: point })
   const bodyB = createReceivingRigidBody({ positionM: [...receiverPadM], groundDownM: -.1, expectedPointLoad: point })
   const initialA = bodyA.loadSnapshot(), initialB = bodyB.loadSnapshot()
@@ -133,7 +162,7 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   const linksA = linksFor({ vehicleId: 'carrier-a', bootId: 101, sessionId: 201 }, false), linksB = linksFor({ vehicleId: 'carrier-b', bootId: 102, sessionId: 202 }, true)
   const profileA = createMultirotorProfile(), profileB = createMultirotorProfile(), createA = profileA.createSession, createB = profileB.createSession
   profileA.mission = planCargoDelivery({ version: 1, id: 'cargo-fleet-source', delivery: { origin, site: stationSite, releaseHeightM: 1 }, load: { massKg: point.massKg, forwardM: point.forwardM }, alternateM: [1.5, -2, 0], power: { availableWh: 40, maxW: 600, reservePercent: 30 } }).mission
-  profileB.mission = receiverMission()
+  profileB.mission = receiverMission(finalSite.positionM)
   // A carrier can wait a minute on its pad. Tilt from alignment alone drifts too far in that time to take off.
   profileA.gravityCorrection = 'gnss-acceleration'
   // The containment case predicts position from its own IMU model, which does not combine with that correction.
@@ -170,7 +199,11 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   const traffic = createCarrierTraffic({ ownId: 'carrier-b', otherId: 'carrier-a', protectedM: cargoFleetSeparation.protectedM })
   const nearestFlying: { distanceM: number | null, atMs: number | null } = { distanceM: null, atMs: null }
   /** The first leg away from the pad, for each way the receiver can leave it. */
-  const departures: Record<string, SensorVector> = { 'depart': [6, 2, -1], 'alternate-approach': [5, 3, -1] }
+  const finalApproachM: SensorVector = [finalSite.positionM[0], finalSite.positionM[1], -1]
+  const departures: Record<string, SensorVector> = { 'depart': finalApproachM, 'alternate-approach': [5, 3, -1] }
+  /** Legs on which the receiver may still stop and wait in the air. */
+  const waitingLegs: Record<string, SensorVector> = { site: finalApproachM }
+  let rerouted = false
   const plantA = createMultirotorPlant(bodyA), adaptedB = createMultirotorPlant(bodyB)
   let receiverPhysicalAtMs = 600
   const plantB: VehiclePlant = { snapshot: adaptedB.snapshot, step(actuators, dtS, environment) {
@@ -192,7 +225,15 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   profileA.createSession = (): VehicleSession => {
     const base = createA()
     return { ...base, linkObservation: linksA.observe, createPlant: () => plantA, createPayload: () => sourceCoordinator.port, missionAction(c) {
-      link.observe(c)
+      const own = link.observe(c)
+      if (scenario === 'source-blocks-delivery-route') {
+        const { taskId, state } = c.mission, waitingSinceMs = faultInjection!.triggeredAtMs
+        if (taskId === 'home' && state === 'running' && faultInjection!.anchoredAtMs === null) { faultInjection!.anchoredAtMs = c.nowMs; return 'pause' }
+        if (taskId === 'home' && state === 'paused') return { replan: sourceBlockingMission(profileA.mission) }
+        if (taskId === 'block-start' && state === 'paused') return 'resume'
+        if (taskId === 'block' && state === 'running' && waitingSinceMs === null && own && Math.hypot(own.positionM[0] - blockingM[0], own.positionM[1] - blockingM[1]) <= .15 && Math.hypot(...own.velocityMps) <= .15) { faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
+        return taskId === 'block' && state === 'paused' && c.nowMs - waitingSinceMs! >= cargoFleetSeparation.sourceBlockMs ? 'resume' : undefined
+      }
       // A slow source is still flying when the receiver leaves, so its silence matters.
       if (scenario !== 'source-holds-after-delivery' && scenario !== 'source-silent-after-receiver-departs') return undefined
       if (faultInjection!.anchoredAtMs === null && c.mission.taskKind === 'return' && c.mission.state === 'running') { faultInjection!.anchoredAtMs = c.nowMs; if (scenario === 'source-holds-after-delivery') faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
@@ -206,9 +247,19 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
       const own = ownCarrierState(c)
       if (!own) return undefined
       const departure = c.measurement?.values.onSurface === true ? departures[c.mission.taskId] : undefined
+      if (!departure) return waitingLegs[c.mission.taskId] ? traffic.decide({ ...own, enRoute: true, targetM: waitingLegs[c.mission.taskId]! }) : undefined
       // Waiting on the pad costs nothing, so it leaves only once the way out is clear.
-      if (departure) return traffic.decide({ ...own, enRoute: true, grounded: true, targetM: departure })
-      return c.mission.taskId === 'site' ? traffic.decide({ ...own, targetM: departures.depart! }) : undefined
+      const action = traffic.decide({ ...own, enRoute: true, grounded: true, targetM: departure })
+      if (action || rerouted || c.mission.taskId !== 'depart') return action
+      // The other carrier stands still in the way. Go round it, there and back, if there is room.
+      const legs = traffic.wayRound(own, [finalApproachM, [receiverPadM[0], receiverPadM[1], -1]], { stillForMs: cargoFleetSeparation.rerouteAfterMs, marginM: cargoFleetSeparation.detourMarginM, areaRadiusM: profileB.mission.fence.radiusM - 1 })
+      if (!legs) return undefined
+      const [outM, backM] = legs as [SensorVector[], SensorVector[]]
+      rerouted = true
+      departures['detour-start'] = departures['detour-depart'] = outM[0]!
+      outM.forEach((target, i) => { waitingLegs[`detour-out-${i + 1}`] = target })
+      backM.slice(0, -1).forEach((target, i) => { waitingLegs[`detour-back-${i + 1}`] = target })
+      return { replan: receiverDetour(outM, backM) }
     }, renderMeasurement(state, atMs, reference) {
       const packet = base.renderMeasurement(state, atMs, reference)
       const suppressReceipt = faultInjection?.scenario === 'intake-receipt-loss' && intakeEvidence !== null
@@ -383,7 +434,7 @@ export function simulateCargoFleet(input: unknown = {}, ...extra: unknown[]) {
 export function cargoFleetSummary(run: ReturnType<typeof simulateCargoFleet>) {
   function vehicle(runtime: typeof run.source.runtime) {
     const power = runtime.trace.plan.power, usableWh = power.availableWh * (1 - power.reservePercent / 100)
-    return { scope: { bootId: String(runtime.board.bootId), sessionId: String(runtime.authority.sessionId) }, status: runtime.status, fault: runtime.fault, missionState: runtime.mission.state, missionReason: runtime.mission.reason, payloadFailure: runtime.mission.payloadFailure ?? null,
+    return { scope: { bootId: String(runtime.board.bootId), sessionId: String(runtime.authority.sessionId) }, status: runtime.status, fault: runtime.fault, missionState: runtime.mission.state, missionReason: runtime.mission.reason, payloadFailure: runtime.mission.payloadFailure ?? null, ...(runtime.mission.revision ? { revision: runtime.mission.revision } : {}),
       finalPositionM: runtime.finalTruthPositionM, sensors: runtime.navigationEvidence.observedSensors, board: { physicalActuationEnabled: runtime.board.physicalActuationEnabled, actuators: runtime.board.actuators, fault: runtime.board.fault, expiresAtMs: runtime.board.expiresAtMs },
       energy: { evidence: 'declared-mission-power-budget', measured: false, electricalModel: false, availableWh: power.availableWh, maxW: power.maxW, reservePercent: power.reservePercent, worstCaseMs: runtime.budget.worstCaseMs, requiredWh: runtime.budget.requiredWh, marginAboveReserveWh: usableWh - runtime.budget.requiredWh } }
   }

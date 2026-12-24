@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { planNavigationPath, navigationEnvelope } from '../../resources/functions/drone/navigation/planner'
+import { planColumnRoute, planNavigationPath, navigationEnvelope } from '../../resources/functions/drone/navigation/planner'
 import type { NavigationMap } from '../../resources/functions/drone/navigation/perception'
 const map: NavigationMap = { version: 1, evidence: 'modeled-range', sequence: 1, reference: '55:0,0,0,0,0', capturedAtMs: 1000, receivedAtMs: 1060, latencyMs: 60, clockUncertaintyMs: 1, uncertaintyM: 0.045, coverage: { centerM: [0, 0, -1.2], radiusM: 8 }, obstacles: [{ id: 'post', northM: 2.5, eastM: 0, radiusM: 0.25 }], terrain: { northSlope: -0.03, eastSlope: 0, downAtOriginM: 0 }, landing: { id: 'pad', positionM: [0.1, 0.06, -0.003] } }
 test('routes around measured obstacles with braking and uncertainty clearance', () => {
@@ -9,6 +9,22 @@ test('routes around measured obstacles with braking and uncertainty clearance', 
   expect(result!.length).toBeGreaterThan(2)
   expect(result!.at(-1)).toEqual([5, 0, -1.2])
   expect(Math.max(...result!.map(p => Math.abs(p[1])))).toBeGreaterThan(1)
+})
+
+test('a route that charges for stops takes a wider turn with fewer of them, and still clears every column', () => {
+  const columns = [{ northM: 0, eastM: 0, radiusM: 2 }], marginM = 0.5, request = { columns, startM: [-4, 0, -1] as [number, number, number], goalM: [4, 0, -1] as [number, number, number], marginM, within: () => true }
+  const tight = planColumnRoute(request)!, wide = planColumnRoute({ ...request, ringScales: [1, 1.25, 1.5, 2], stopCostM: 2 })!
+  expect(tight.length).toBeGreaterThan(3)
+  expect(wide).toHaveLength(3)
+  for (const route of [tight, wide]) {
+    for (let i = 1; i < route.length; i++) {
+      const [a, b] = [route[i - 1]!, route[i]!]
+      for (let k = 0; k <= 200; k++) expect(Math.hypot(a[0] + (b[0] - a[0]) * k / 200, a[1] + (b[1] - a[1]) * k / 200)).toBeGreaterThanOrEqual(2.5 - 1e-6)
+    }
+  }
+  // Only one side is usable, then neither.
+  expect(planColumnRoute({ ...request, within: p => p[1] <= 1 })!.every(p => p[1] <= 1)).toBe(true)
+  expect(planColumnRoute({ ...request, within: p => Math.abs(p[1]) <= 1 })).toBeNull()
 })
 
 import { detectNavigationMap, terrainDownAt } from '../../resources/functions/drone/navigation/perception'
