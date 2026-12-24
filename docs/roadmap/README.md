@@ -28,7 +28,7 @@ companion application and simulator, not a native board autopilot.
   declared reserves, scoped redundant links and post-release failures on the shared runtime.
   The [two-carrier model](../cargo-fleet.md) connects finite station transport, actual intake,
   captured custody and a second delivery under separate retained sensor/authority sessions.
-  Twelve fault cases, explicit station cancel/resume and an inspection after landing retain physical ownership and settle uncertainty.
+  Thirteen fault cases, explicit station cancel/resume and an inspection after landing retain physical ownership and settle uncertainty.
   General fleet recovery, durable world reconciliation and physical/electrical/operational
   qualification remain in [#25](https://github.com/stacksjs/drone/issues/25). See
   [cargo contracts](../cargo-delivery.md).

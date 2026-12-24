@@ -70,7 +70,7 @@ grant vehicle authority or confirm custody.
 `simulateCargoFleet({ scenario? })` and `cargoFleetSummary(run)` in `cargo/fleet.ts`
 execute [two-carrier handover](cargo-fleet.md) through actual retained source and receiver
 runtimes, a consumed station parcel, current-authority intake and captured custody. The
-eleven bounded fault cases retain incomplete outcomes and actual mass separately from receipts.
+thirteen bounded fault cases retain incomplete outcomes and actual mass separately from receipts.
 `createCargoFleetSession()` exposes exact-epoch `step`, detached `snapshot`/terminal `result`,
 scoped `decide` and idempotent `close`, with the exported `CargoFleetOperatorDecision` type.
 `simulateCargoFleetControl({ case? })` in `cargo/fleet-control.ts` supports four explicit

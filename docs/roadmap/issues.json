@@ -837,7 +837,7 @@
         "Owned carried-point-mass/CG dynamics, actual modeled release/intake, captured mechanism/site custody and counted return or alternate landing",
         "Configured delivery missions, declared power/reserve margins, scoped primary/backup links and observed release/receipt phase failures",
         "Two retained raw-sensor/estimator/authority carriers on one clock with finite station handling, globally single-parcel ownership, captured intake and a second delivery",
-        "Eleven bounded fleet cases including link, host, navigation, kill, pad-motion and containment failures, with independent output expiry and retained uncertainty",
+        "Fourteen bounded fleet cases including a slow or silent source, link, host, navigation, kill, pad-motion and containment failures, with independent output expiry and retained uncertainty",
         "Explicit scoped station cancellation and stopped-point recovery before attempted intake, same-session receive deadlines and bounded decision/history admission",
         "Native Buddy and copied standalone commands, bounded reports, actual output compatibility and separate BVLOS evidence requirements"
       ],
