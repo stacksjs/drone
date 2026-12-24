@@ -14,7 +14,7 @@ export default {
   // no description of its own.
   description: 'Custom drone logic, simulation, and Raspberry Pi companion computing.',
   env: env.APP_ENV ?? 'local',
-  url: env.APP_URL ?? 'stacks.localhost',
+  url: env.APP_URL ?? 'drone.localhost',
   redirectUrls: [],
   debug: env.DEBUG ?? false,
   key: env.APP_KEY,

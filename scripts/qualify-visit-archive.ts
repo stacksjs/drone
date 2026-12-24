@@ -70,21 +70,28 @@ if (import.meta.main) {
     const args = ['mapping:archive-visit', path, digest]
     const child = spawn(process.execPath, ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args, partial], { stdio: 'ignore' })
     const closed = new Promise(resolve => child.once('close', resolve))
-    while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode)
+    const waitDeadline = performance.now() + 60_000
+    while (!existsSync(join(partial, 'photo-0/capture.jpg')) && child.exitCode === null && !child.signalCode) {
+      if (performance.now() > waitDeadline) {
+        child.kill('SIGKILL')
+        await closed
+        throw new Error('Timed out waiting for partial archive write')
+      }
       await Bun.sleep(5)
-    assert(child.kill('SIGKILL'))
+    }
+    if (child.exitCode === null && !child.signalCode) assert(child.kill('SIGKILL'))
     await closed
     assert(existsSync(join(partial, 'photo-0/capture.jpg')))
     assert(!existsSync(join(partial, 'manifest.json')))
     const start = performance.now()
-    const job = spawnSync('./buddy', [...args, output], { encoding: 'utf8' })
+    const job = spawnSync('./buddy', [...args, output], { encoding: 'utf8', timeout: 120_000 })
     assert.equal(job.status, 0, job.stderr)
     const archived = JSON.parse(job.stdout.trim().split('\n').find(line => line.startsWith('{'))!)
     const copied = performance.now()
     assert.equal(archived.count, 560)
     rmSync(source, { recursive: true })
     const verify = ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'mapping:verify-visit', output, archived.manifestSha256]
-    const replay = spawnSync(process.execPath, verify, { encoding: 'utf8' })
+    const replay = spawnSync(process.execPath, verify, { encoding: 'utf8', timeout: 120_000 })
     assert.equal(replay.status, 0, replay.stderr)
     const checked = performance.now()
     assert.equal(JSON.parse(replay.stdout).sourceBytes, archived.sourceBytes)
@@ -94,7 +101,7 @@ if (import.meta.main) {
     const bytes = readFileSync(final)
     bytes[100] = bytes[100]! ^ 1
     writeFileSync(final, bytes)
-    assert.equal(spawnSync(process.execPath, verify).status, 1)
+    assert.equal(spawnSync(process.execPath, verify, { timeout: 120_000 }).status, 1)
     console.log({ count: archived.count, sourceBytes: archived.sourceBytes, jpegBytes: archived.jpegBytes,
       pngBytes: archived.pngBytes, archiveMs: copied - start, verifyMs: checked - copied, interrupted: true, alteredRejected: true })
   }

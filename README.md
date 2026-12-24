@@ -575,11 +575,14 @@ See [the ownership decision](docs/adr/0001-owned-autonomy.md) and [driver contra
 | `resources/functions/drone/estimation/` | Owned tilt, GNSS local-position filter, pressure height, health and replay |
 | `resources/functions/drone/sensors/` | Typed sensor stream, calibration, clocks, health and capture/replay |
 | `resources/functions/drone/drivers/` | Explicit ArduPilot/PX4 factories and mode profiles |
+| `firmware/runtime/` | Allocation-free C++17 Pico 2 neutral-only bench firmware and wire protocol |
+| `resources/functions/drone/public-safety/` | Authorized incident access, custody retention, managed exports, handover, purge and execution |
+| `resources/functions/drone/navigation/review/` | Authenticated patrol review, approval and consumption workflows |
 | `resources/components/` | Reusable stx simulator, operating-envelope and hardware components |
 | `resources/views/index.stx` | Mission workspace |
 | `app/Commands/Simulate.ts` | Native Buddy command |
 | `app/Actions/DroneStatus.ts` | Read-only capabilities Action |
-| `routes/api.ts` | Typed `GET /api/drone/capabilities` route |
+| `routes/api.ts` | Typed capabilities, camera, public-safety incident and patrol-review API routes |
 | `examples/custom-behavior.ts` | Example extension point |
 | `tests/` | Behavioral, controller-lifecycle and protocol tests |
 

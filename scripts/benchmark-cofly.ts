@@ -75,5 +75,10 @@ try {
   }, null, 2))
 }
 finally {
-  if (reader.exitCode === null) reader.kill()
+  if (reader.exitCode === null) {
+    reader.kill('SIGTERM')
+    await Promise.race([reader.exited, Bun.sleep(1000)])
+    if (reader.exitCode === null) reader.kill('SIGKILL')
+    await reader.exited
+  }
 }

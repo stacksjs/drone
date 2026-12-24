@@ -297,7 +297,7 @@ function toggle() {
   player.set(p.tick === duration ? startDemo(p.tour ? 0 : p.index, p.tour, true) : { ...p, playing: !p.playing })
 }
 useInterval(() => {
-  if (player().playing) player.set(advanceDemo(player(), speed(), loop()))
+  if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) player.set(advanceDemo(player(), speed(), loop()))
 }, 100, { whileVisible: true })
 const maizeOpen = state(false)
 const maizeDay = state(maizeDates[0]!)
@@ -348,7 +348,7 @@ function seek(event: Event) {
   step.set(Number((event.target as HTMLInputElement).value))
 }
 useInterval(() => {
-  if (!playing()) return
+  if (!reviewing() || !playing()) return
   step.set(step() + 1)
   if (step() === 500) playing.set(false)
 }, 50, { whileVisible: true })
@@ -375,7 +375,7 @@ function seekWater(event: Event) {
   waterStep.set(Number((event.target as HTMLInputElement).value))
 }
 useInterval(() => {
-  if (!runningWater()) return
+  if (!comparing() || !runningWater()) return
   waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
   if (waterStep() === lastWaterStep) runningWater.set(false)
 }, 50, { whileVisible: true })
@@ -604,7 +604,7 @@ useInterval(() => {
                   <p :if="!markerReady()" id="marker-blocked">Load an example or allow the selected centres and meet the time, pack and crew limits.</p>
                   <p :if="markerReady() && !markerBid()" id="marker-invalid">Enter whole seconds from 1 to 300 per observation and 0 to 3000 per position.</p>
                   <div :for="plan in markerBid()?.prices ?? []" :id="'markers-' + plan.layout" class="mb-3 p-3 border border-emerald-700 rounded-lg">
-                    <h5 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h5>
+                    <h4 class="font-semibold text-lime-200">{{ plan.label }} · ${{ plan.dollars }} per season</h4>
                     <p>{{ plan.positions }} positions, {{ plan.outside }} outside the field. {{ plan.observations }} image observations.</p>
                     <p>{{ plan.extra }} extra paid minutes per visit, rounded up. {{ plan.total }} total crew minutes per visit.</p>
                     <p>{{ plan.sequentialFieldMinutes }} field minutes including placement. The window allows up to {{ plan.maxWholeSecondsPerPosition }} whole seconds per position.</p>
@@ -668,7 +668,7 @@ useInterval(() => {
             <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map rejected</button>
             <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Extra visit</button>
           </div>
-          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="text-sm font-semibold text-emerald-900 underline">Save forecast CSV with adjusted X500 costs</a>
+          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="font-semibold text-emerald-900 text-sm underline">Save forecast CSV with adjusted X500 costs</a>
         </div>
         <div :if="costScene() && forecast() < 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">Mapped hectares per season</span>
@@ -793,8 +793,8 @@ useInterval(() => {
     <div class="grid gap-6 lg:grid-cols-2 mt-7">
       <section>
         <div class="flex gap-2 mb-3">
-          <button id="one" :aria-pressed="flight() === 0" @click="selectFlight(0)" :class="flight() === 0 ? 'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 1 · {{ seed.flights[0].lanes }} lanes</button>
-          <button id="two" :aria-pressed="flight() === 1" @click="selectFlight(1)" :class="flight() === 1?'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 2 · {{ seed.flights[1].lanes }} lanes</button>
+          <button id="one" type="button" :aria-pressed="flight() === 0" @click="selectFlight(0)" :class="flight() === 0 ? 'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 1 · {{ seed.flights[0].lanes }} lanes</button>
+          <button id="two" type="button" :aria-pressed="flight() === 1" @click="selectFlight(1)" :class="flight() === 1?'px-4 py-3 bg-emerald-950 text-white rounded-lg' : 'px-4 py-3 bg-white rounded-lg'">Flight 2 · {{ seed.flights[1].lanes }} lanes</button>
         </div>
         <div class="p-3 bg-emerald-950 rounded-xl">
           <svg viewBox="0 0 380 470" width="100%" class="max-h-[46vh]" role="img" aria-label="Recorded simulated flight track over a 24 by 40 metre field. North is up.">
@@ -810,7 +810,7 @@ useInterval(() => {
           </svg>
         </div>
         <div class="flex gap-4 items-center mt-4">
-          <button id="play" @click="playFlight()" class="px-5 py-3 font-semibold bg-lime-300 rounded-lg">{{ playing() ? 'Pause' : step() === 500 ? 'Replay' : 'Play' }}</button>
+          <button id="play" type="button" @click="playFlight()" class="px-5 py-3 font-semibold bg-lime-300 rounded-lg">{{ playing() ? 'Pause' : step() === 500 ? 'Replay' : 'Play' }}</button>
           <input id="seek" aria-label="Recording progress" type="range" min="0" max="500" :value="step()" @input="seek($event)" class="w-full">
         </div>
         <p class="mt-2 font-mono text-xs">25 s playback · Time scaled to fit · North up</p>

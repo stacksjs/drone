@@ -76,10 +76,10 @@ async function compare(event: Event) {
       <p :if="pair()" data-pair-focus aria-live="polite" class="mt-3">Pair {{ position() + 1 }} of {{ report()?.paired }} · A mark {{ pair()?.first }} · B mark {{ pair()?.second }} · {{ pair()?.distance.toFixed(2) }} px apart · Limit {{ report()?.tolerancePx }} px</p>
       <p :if="!pair()" data-focus aria-live="polite" class="mt-3">{{ focusMark() ? (position() + 1) + ' / ' + comparison()?.queue.length + ' · ' + focusMark()?.side + ' · ' + focusMark()?.status + ' · (' + focusMark()?.x + ', ' + focusMark()?.y + ')' : 'Full photo' }}</p>
       <div :if="report()?.unresolvedMarks || report()?.paired" class="flex flex-wrap gap-4">
-        <button @click="position.set(-1)" :disabled="position() < 0" class="py-3 underline disabled:opacity-50">Overview</button>
-        <button @click="position.set(position() - 1)" :disabled="position() <= 0" class="py-3 underline disabled:opacity-50">Previous</button>
-        <button id="compare-next" :if="report()?.unresolvedMarks" @click="advance(false)" :disabled="!pairs() && position() + 1 >= (comparison()?.queue.length ?? 0)" class="py-3 underline disabled:opacity-50">Next mark</button>
-        <button id="compare-pair" :if="report()?.paired" @click="advance(true)" :disabled="pairs() && position() + 1 >= (report()?.paired ?? 0)" class="py-3 underline disabled:opacity-50">Next pair</button>
+        <button type="button" @click="position.set(-1)" :disabled="position() < 0" class="py-3 underline disabled:opacity-50">Overview</button>
+        <button type="button" @click="position.set(position() - 1)" :disabled="position() <= 0" class="py-3 underline disabled:opacity-50">Previous</button>
+        <button id="compare-next" type="button" :if="report()?.unresolvedMarks" @click="advance(false)" :disabled="!pairs() && position() + 1 >= (comparison()?.queue.length ?? 0)" class="py-3 underline disabled:opacity-50">Next mark</button>
+        <button id="compare-pair" type="button" :if="report()?.paired" @click="advance(true)" :disabled="pairs() && position() + 1 >= (report()?.paired ?? 0)" class="py-3 underline disabled:opacity-50">Next pair</button>
       </div>
       <a download="herd-photo-comparison.json" :href="comparison()?.download" class="inline-block mt-3 text-emerald-200 underline">Download comparison</a>
     </div>

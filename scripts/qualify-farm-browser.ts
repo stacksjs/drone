@@ -54,42 +54,44 @@ function retain(path: string, contents: string | Buffer) {
 const base = new URL(siteUrl)
 const portable = base.protocol === 'file:' && !base.host && base.pathname.endsWith('/index.html')
 assert(portable || (['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) && ['http:', 'https:'].includes(base.protocol)), 'Use a local Drone frontend')
-const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
+const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
+const practice = join(practiceRoot, 'participant')
+let close: (() => Promise<void>) | undefined
+try {
+  const browser = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
+  const { cdp } = browser
+  close = browser.close
 
-function participantUrl(page: string) {
-  return new URL(portable ? page + '.html' : '/' + page, base).href
-}
+  function participantUrl(page: string) {
+    return new URL(portable ? page + '.html' : '/' + page, base).href
+  }
 
-async function restoreNetwork() {
-  if (!portable) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
-}
+  async function restoreNetwork() {
+    if (!portable) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+  }
 
-const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
+  const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
 
-const saveDownload = (path: string, text: string) => downloadFile(cdp, path, { selector: 'a', text })
+  const saveDownload = (path: string, text: string) => downloadFile(cdp, path, { selector: 'a', text })
 
-async function waitForText(selector: string, expected: string) {
-  await waitFor(async () => (await visibleText(selector))?.includes(expected), 15000, { label: `${selector}: ${expected}` })
-}
+  async function waitForText(selector: string, expected: string) {
+    await waitFor(async () => (await visibleText(selector))?.includes(expected), 15000, { label: `${selector}: ${expected}` })
+  }
 
-async function setField(selector: string, value: string) {
-  await cdp.evaluate(`(() => {
+  async function setField(selector: string, value: string) {
+    await cdp.evaluate(`(() => {
     const field = document.querySelector(${JSON.stringify(selector)})
     field.value = ${JSON.stringify(value)}
     field.dispatchEvent(new Event('input', { bubbles: true }))
     field.dispatchEvent(new Event('change', { bubbles: true }))
     if (field.value !== ${JSON.stringify(value)}) throw new Error('Field did not accept the test value')
   })()`)
-}
+  }
 
-async function checkPage() {
-  assert.deepEqual(cdp.errors, [])
-  assert.equal(await cdp.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'Page must fit a 375 px viewport')
-}
-
-const practiceRoot = mkdtempSync(join(tmpdir(), 'practice-'))
-const practice = join(practiceRoot, 'participant')
-try {
+  async function checkPage() {
+    assert.deepEqual(cdp.errors, [])
+    assert.equal(await cdp.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'Page must fit a 375 px viewport')
+  }
   let observerUrl = new URL('/trial', base).href
   if (portable) {
     const observerPage = visit ? join(visit, 'observer/index.html') : join(practiceRoot, 'Observer.html')
@@ -2169,5 +2171,5 @@ try {
 }
 finally {
   rmSync(practiceRoot, { recursive: true, force: true })
-  await close()
+  await close?.()
 }

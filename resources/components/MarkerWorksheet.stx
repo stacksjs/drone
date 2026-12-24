@@ -235,10 +235,10 @@ function finish(unknown: boolean) {
       <div :if="!crop()" class="grid gap-3">
         <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
         <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
-        <button :for="p in marks()" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
-        <button id="record" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
-        <button id="unknown" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
-        <button @click="leave()" class="py-3 underline">Discard edits</button>
+        <button :for="p in marks()" type="button" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
+        <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
+        <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
+        <button type="button" @click="leave()" class="py-3 underline">Discard edits</button>
       </div>
     </div>
   </div>
