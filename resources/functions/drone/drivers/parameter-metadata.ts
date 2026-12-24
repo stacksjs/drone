@@ -44,12 +44,12 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
       if (!Array.isArray(entries) || entries.length > parameterCatalogLimits.choices) return bad(key)
       return entries.map((entry: unknown) => isObject(entry) && typeof entry[field] === 'number' && Number.isFinite(entry[field]) && typeof entry.description === 'string' ? { number: entry[field] as number, description: entry.description.slice(0, 500) } : bad(key))
     }
-    const minimum = number('min'), maximum = number('max'), bits = choices('bitmask', 'index').map(({ number: index, description }) => ({ index, description }))
+    const minimum = number('min'), maximum = number('max'), bits = choices('bitmask', 'index').map(bit => ({ index: bit.number, description: bit.description }))
     if (minimum !== null && maximum !== null && minimum > maximum) bad('limits')
     if (bits.some(bit => !Number.isInteger(bit.index) || bit.index < 0 || bit.index > 31) || bits.length && type === 9) bad('bitmask')
     result.set(item.name, {
       id: item.name, type, default: number('default') ?? bad('default'), minimum, maximum, units: text('units'), summary: text('shortDesc'), group: text('group'),
-      rebootRequired: flag('rebootRequired'), readOnly: flag('readOnly'), volatile: flag('volatile'), values: choices('values', 'value').map(({ number: value, description }) => ({ value, description })), bits,
+      rebootRequired: flag('rebootRequired'), readOnly: flag('readOnly'), volatile: flag('volatile'), values: choices('values', 'value').map(choice => ({ value: choice.number, description: choice.description })), bits,
     })
   }
   return result
