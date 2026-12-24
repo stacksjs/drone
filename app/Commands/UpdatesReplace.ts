@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync } from '../../resources/functions/cli/output'
-import { storeCommandFailure, storeCommandReference, storeReferenceFlags } from '../../resources/functions/drone/updates/command'
+import { storeCommandFailure, storeCommandReference, storeReferenceFlags, timeAuthorityFlag, timeAuthorityOption } from '../../resources/functions/drone/updates/command'
 import { replaceRuntimeTrustStore } from '../../resources/functions/drone/updates/store'
 
 export default defineCommand({
@@ -13,11 +13,12 @@ export default defineCommand({
     '--output <path>': 'New exclusive private directory for the replacement store',
     '--acknowledge-replaced-trust': 'Acknowledge that the old store closes for good and that no image or known-good slot carries over',
     '--unresolved-attempt <id>': 'Exact attempt in the old store that recovery could not finish',
+    ...timeAuthorityFlag,
   },
   async handle(options, directory) {
     try {
       if (options.acknowledgeReplacedTrust !== true || typeof options.newEnrollment !== 'string' || typeof options.newEnrollmentSha256 !== 'string' || typeof options.output !== 'string' || (options.unresolvedAttempt !== undefined && typeof options.unresolvedAttempt !== 'string')) throw new Error('Explicit acknowledgement, new enrollment and output required')
-      await printAsync(JSON.stringify(await replaceRuntimeTrustStore({ ...storeCommandReference(options, directory), replacement: { enrollmentDirectory: options.newEnrollment, enrollmentSha256: options.newEnrollmentSha256 }, output: options.output, acknowledgeReplacedTrust: true, unresolvedAttemptId: options.unresolvedAttempt })))
+      await printAsync(JSON.stringify(await replaceRuntimeTrustStore({ ...storeCommandReference(options, directory), replacement: { enrollmentDirectory: options.newEnrollment, enrollmentSha256: options.newEnrollmentSha256 }, output: options.output, acknowledgeReplacedTrust: true, unresolvedAttemptId: options.unresolvedAttempt, timeAuthority: timeAuthorityOption(options.timeAuthority) })))
     }
     catch { await storeCommandFailure() }
   },

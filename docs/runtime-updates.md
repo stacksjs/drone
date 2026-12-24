@@ -4,7 +4,7 @@ Issue [#9](https://github.com/stacksjs/drone/issues/9) now has offline signed-im
 staging, independent candidate verification, protected initial trust enrollment
 and a persistent host metadata protocol with protected image preparation. The host
 coordinator also retains image slots and observes owned neutral runtime health for
-confirmation and fresh-policy rollback. Trusted-clock repair and board installation/boot recovery remain part of the full coordinator. Physical
+confirmation and fresh-policy rollback. Board installation/boot recovery remains part of the full coordinator. Physical
 deployment is disabled.
 
 ## Explicit trust and policy
@@ -156,9 +156,9 @@ there is no repository-supplied time or default adapter. Read once, copy that
 instant, and reject a decrease from the persisted clock floor. The native command
 uses the system UTC clock only with the explicit source option above. That name
 is an audit label, not an attestation that the system clock is synchronized or
-protected. Configure and verify that trust externally before invoking it. Trusted
-clock acquisition and hardware clock/storage rollback protection remain separate
-requirements. Control-loop freshness keeps its own monotonic clock.
+protected. Configure and verify that trust externally before invoking it, or use
+[signed time](#signed-time) instead. Hardware clock/storage rollback protection remains a
+separate requirement. Control-loop freshness keeps its own monotonic clock.
 
 A pending or maintenance attempt blocks another refresh. Recovery reconstructs
 its exact base cache, replays only durable inputs at the recorded historical time,
@@ -181,9 +181,67 @@ cuts do not cover every write/sync boundary or actual physical power loss.
 The metadata format is bounded to 256 attempts, 10,000 metadata advances and a 128 MiB
 state database. Each attempt allows 64 inputs, 32 MiB of metadata and 512 KiB per
 file. Exhaustion fails closed; history is not automatically deleted or compacted.
-Moving a full history into a larger store remains in #42. [Owned host slots](#owned-host-slots-and-observed-health)
+[Move a full store](#move-a-full-store) to continue. [Owned host slots](#owned-host-slots-and-observed-health)
 below add durable host roles and observed boot/session health. Physical board
 selection, boot health and recovery still require their separate qualification.
+
+### Signed time
+
+A store can pin a time authority, an independent machine whose clock you trust. It then accepts no other
+clock. Create the key on that machine and keep it there:
+
+```sh
+./buddy updates:time-key --output /path/to/authority.pem
+```
+
+Give the printed `publicKey` to `updates:store-init`, `updates:move` or `updates:replace` as
+`--time-authority`. From then on, use `--time-exchange` instead of `--trusted-system-clock-source`:
+
+```sh
+./buddy updates:refresh /path/to/store \
+  --enrollment /path/to/trust \
+  --enrollment-sha256 "$ENROLLMENT_SHA256" \
+  --store-sha256 "$STORE_SHA256" \
+  --repository /path/to/repository \
+  --time-exchange /path/to/private-directory
+```
+
+The command writes a request there, prints both file names and waits up to ten minutes. Bring the request
+to the authority, sign it and bring the statement back:
+
+```sh
+./buddy updates:time-sign /path/to/request.json \
+  --key /path/to/authority.pem \
+  --uncertainty-ms 500 \
+  --output /path/to/statement.json
+```
+
+If you copy the statement yourself, copy it under another name first and then rename it. The uncertainty is
+the largest error of the authority's clock. A library caller passes `{ exchange }` as its clock and can use
+any transport.
+
+Each request is answered once. The time it took counts as possible age, so carry it quickly. A host that
+sleeps or changes its clock during the exchange has to ask again.
+
+**Repair a clock floor that is ahead.** A wrong clock can leave a floor in the future, and every correct
+time is then refused. Move the store with signed proof:
+
+```sh
+./buddy updates:move /path/to/store \
+  --enrollment /path/to/trust \
+  --enrollment-sha256 "$ENROLLMENT_SHA256" \
+  --store-sha256 "$STORE_SHA256" \
+  --output /path/to/next-store \
+  --acknowledge-closed-store \
+  --time-authority "$TIME_AUTHORITY" \
+  --repair-clock-floor \
+  --time-exchange /path/to/private-directory
+```
+
+This fails unless the signed time is before the floor. `clockRepair` in the status of the new store shows
+the old floor and its proof. `tests/unit/updates-time.test.ts` covers replayed, altered and foreign
+statements, a changed host clock, the repair and all commands. See the
+[decision](adr/0039-signed-update-time.md).
 
 ### Explicit maintenance continuation
 
@@ -228,7 +286,7 @@ Subsequent selection and rollback still require their own current verification
 and observed runtime session. Existing known-good files remain retained.
 
 This supports corrected metadata and authenticated key rotation through existing
-root continuity. It cannot [replace a lost root](#replace-a-store-after-losing-its-root-key), reduce an erroneous clock floor,
+root continuity. It cannot [replace a lost root](#replace-a-store-after-losing-its-root-key), [reduce an erroneous clock floor](#signed-time),
 repair corrupt history or authorize expired/revoked images. Those maintenance and
 physical acceptance gates remain open. See the
 [continuation decision](adr/0032-runtime-maintenance-continuations.md).
@@ -701,6 +759,7 @@ process at any point. They do not hold a current signing key.
 | Sign with a revoked key | The accepted root no longer lists that key |
 | Offer an older signed release | The release floor never falls, including after recovery |
 | Replay old metadata after a root replacement | The new root may not list any key of the replaced store, and both floors carry over |
+| Replay a signed time, or change the host clock | Each statement answers one random request, and a changed clock ends the exchange. Needs a pinned time authority |
 | Offer an image for another board | Platform and protocol must match enrolled policy, and a mismatch raises no floor |
 | Stop between metadata and the release floor | Refresh stays blocked, and recovery credits the authenticated release |
 | Damage or substitute a store file | The store stops and leaves the file for investigation |
@@ -713,8 +772,9 @@ lifetimes. These protections do not cover:
   targets roles limits this
 - the user account that runs the updater, or an administrator. They can restore
   an older copy of the entire store
-- a trusted clock that is wrong. A clock set too far ahead raises the clock floor
-  permanently
+- a trusted clock that is wrong, including the one of a time authority. A clock set
+  too far ahead can be [repaired with signed proof](#signed-time), but metadata may have
+  been refused in the meantime
 - power loss, board boot and physical flash, which have no evidence yet
 
 ## Signing key lifecycle
@@ -753,7 +813,8 @@ authenticated root. `updates:replace` then
 replacement store it also names the closed store and the floors kept from it.
 `writer.sqlite` holds one row and exists for the exclusive lock. `state.sqlite`
 holds the rest. `PRAGMA user_version` gives its format. A moved store also has a digest
-of everything it copied in `store.json`.
+of everything it copied in `store.json`. The time authority and a clock floor repair are
+there too.
 
 | Table | From format | Contents |
 | --- | ---: | --- |
@@ -782,8 +843,8 @@ Do not edit these files. A changed schema, format or identity stops the store.
 The separate image-stage/inspection path still starts from its supplied root.
 Its `trustStatePersisted: false` result means it does not use the metadata store's
 cross-invocation floors. The caller must supply its trusted release floor each
-time. The host coordinator enforces its own retained floors. Trusted clock
-acquisition and protection against privileged clock/storage rollback remain open.
+time. The host coordinator enforces its own retained floors. Protection against
+privileged clock/storage rollback remains open.
 Control-loop freshness still uses its separate monotonic clock.
 
 Initial enrollment, the bounded persistent metadata protocol, protected

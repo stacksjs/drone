@@ -16,6 +16,8 @@ import { admitSignedRuntime, RuntimeManifestRejected } from './manifest'
 import { observeRuntimeHostImage, runtimeHostBuildProject } from './host-runtime'
 import { verifyRuntimeHostTranscript } from './host-evidence'
 import { encodeRuntimeFrame } from '../runtime/protocol'
+import { acquireRuntimeTime, timeAuthorityKey, verifyRuntimeTime } from './time'
+import type { RuntimeTimeExchange } from './time'
 
 const applicationId = 0x44525453
 const maximumGeneration = 10000
@@ -74,7 +76,19 @@ export interface RuntimeStorePredecessor {
 export interface RuntimeStoreSuccessor { storeId: string, storeSha256: string, enrollmentSha256: string }
 /** Records copied from a full store under the same enrollment. The store pin covers this digest. */
 export interface RuntimeStoreCarried { metadataRecords: number, attempts: number, candidates: number, hostSlots: number, sha256: string }
-interface Binding { schema: 'drone-runtime-store-v1' | 'drone-runtime-store-v2' | 'drone-runtime-store-v3', storeId: string, enrollmentId: string, enrollmentSha256: string, predecessor?: RuntimeStorePredecessor, carried?: RuntimeStoreCarried }
+/** Proof that the floor of the store before this one was ahead of the actual time. */
+interface ClockRepair { request: string, statement: string }
+interface Binding {
+  /** Version 4 adds a time authority to any of the earlier shapes. */
+  schema: 'drone-runtime-store-v1' | 'drone-runtime-store-v2' | 'drone-runtime-store-v3' | 'drone-runtime-store-v4'
+  storeId: string
+  enrollmentId: string
+  enrollmentSha256: string
+  timeAuthority?: string
+  predecessor?: RuntimeStorePredecessor
+  carried?: RuntimeStoreCarried
+  clockRepair?: ClockRepair
+}
 interface State { store_id: string, enrollment_sha256: string, generation: number, release_floor: number, clock_floor_ms: number }
 interface MetadataRow { generation: number, attempt_id: string | null, ordinal: number, role: string, version: number, epoch: number, bytes: Uint8Array, sha256: string }
 interface Attempt { id: string, base_generation: number, started_ms: number, clock_source: string, phase: 'pending' | 'verified' | 'recovered' | 'maintenance', accepted_release: number | null }
@@ -104,6 +118,10 @@ export interface RuntimeTrustStoreSummary {
   predecessor: Readonly<RuntimeStorePredecessor> | null
   /** What this store copied from a full store under the same enrollment. */
   carried: Readonly<RuntimeStoreCarried> | null
+  /** Public key whose signed time every refresh needs. Null means the caller's own clock is trusted. */
+  timeAuthority: string | null
+  /** Set when this store replaced a clock floor that signed time proved to be ahead. */
+  clockRepair: Readonly<{ replacedFloorMs: number, floorMs: number, timeMs: number, uncertaintyMs: number }> | null
   /** Used and allowed history. Move the store before one of these is used up. */
   capacity: Readonly<Record<'attempts' | 'metadata' | 'candidates' | 'hostSlots' | 'databasePages', Readonly<{ used: number, limit: number }>>>
   /** Set once this store is closed. Only inspection is possible from then on. */
@@ -189,11 +207,25 @@ function admitCarried(value: unknown): Readonly<RuntimeStoreCarried> {
 }
 function admitBinding(bytes: Buffer, trusted: Readonly<RuntimeTrustSummary>): Binding {
   const item = object(JSON.parse(bytes.toString('utf8')))
-  const moved = item.schema === 'drone-runtime-store-v3', replacement = moved || item.schema === 'drone-runtime-store-v2'
-  const keys = ['schema', 'storeId', 'enrollmentId', 'enrollmentSha256', ...replacement ? ['predecessor'] : [], ...moved ? ['carried'] : []]
-  if (Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) || (!replacement && item.schema !== 'drone-runtime-store-v1') || typeof item.storeId !== 'string' || !/^[a-f0-9]{32}$/.test(item.storeId) || item.enrollmentId !== trusted.enrollmentId || item.enrollmentSha256 !== trusted.enrollmentSha256) throw new Error('Update-store binding does not match enrollment')
-  return { ...item, ...replacement ? { predecessor: admitPredecessor(item.predecessor) } : {}, ...moved ? { carried: admitCarried(item.carried) } : {} } as unknown as Binding
+  const signed = item.schema === 'drone-runtime-store-v4', moved = signed ? Object.hasOwn(item, 'carried') : item.schema === 'drone-runtime-store-v3', repaired = signed && moved && Object.hasOwn(item, 'clockRepair')
+  const replacement = moved || (signed ? Object.hasOwn(item, 'predecessor') : item.schema === 'drone-runtime-store-v2')
+  const keys = ['schema', 'storeId', 'enrollmentId', 'enrollmentSha256', ...signed ? ['timeAuthority'] : [], ...replacement ? ['predecessor'] : [], ...moved ? ['carried'] : [], ...repaired ? ['clockRepair'] : []]
+  if (Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) || (!signed && !replacement && item.schema !== 'drone-runtime-store-v1') || typeof item.storeId !== 'string' || !/^[a-f0-9]{32}$/.test(item.storeId) || item.enrollmentId !== trusted.enrollmentId || item.enrollmentSha256 !== trusted.enrollmentSha256) throw new Error('Update-store binding does not match enrollment')
+  const binding = { ...item, ...signed ? { timeAuthority: timeAuthorityKey(item.timeAuthority) } : {}, ...replacement ? { predecessor: admitPredecessor(item.predecessor) } : {}, ...moved ? { carried: admitCarried(item.carried) } : {} } as unknown as Binding
+  clockRepair(binding)
+  return binding
 }
+/** Verify a floor repair again on every open. The repaired floor is the earliest time the statement allows. */
+function clockRepair(binding: Binding): RuntimeTrustStoreSummary['clockRepair'] {
+  if (!binding.clockRepair) return null
+  const { request, statement } = object(binding.clockRepair), { storeId, clockFloorMs } = binding.predecessor!
+  if (typeof request !== 'string' || typeof statement !== 'string' || Object.keys(binding.clockRepair).length !== 2) throw new Error('Invalid clock floor repair')
+  const { timeMs, uncertaintyMs } = verifyRuntimeTime({ authority: binding.timeAuthority!, storeId, request, statement })
+  if (timeMs + uncertaintyMs >= clockFloorMs) throw new Error('Clock floor repair does not prove that the old floor was ahead')
+  return Object.freeze({ replacedFloorMs: clockFloorMs, floorMs: Math.max(timeMs - uncertaintyMs, 1), timeMs, uncertaintyMs })
+}
+/** The clock floor this store started from, before any time it observed itself. */
+function initialClockFloor(binding: Binding) { return clockRepair(binding)?.floorMs ?? binding.predecessor?.clockFloorMs ?? 0 }
 function state(db: Database, binding: Binding) {
   const rows = db.query<State, []>('SELECT store_id, enrollment_sha256, generation, release_floor, clock_floor_ms FROM store_state').all()
   if (rows.length !== 1 || rows[0]!.store_id !== binding.storeId || rows[0]!.enrollment_sha256 !== binding.enrollmentSha256) throw new Error('Invalid update-store identity')
@@ -292,8 +324,8 @@ function summary(db: Database, binding: Binding, storeSha256: string): Readonly<
   const floors = db.query<{ clock: number, release: number, generation: number }, []>(`SELECT ${clockQuery} AS clock, coalesce((SELECT max(accepted_release) FROM attempts), 0) AS release, (SELECT max(generation) FROM metadata) AS generation`).get()!
   const attempt = db.query<Attempt, []>(`SELECT * FROM attempts WHERE true ${ownAttempts(db)} ORDER BY rowid DESC LIMIT 1`).get()
   const unresolved = activeAttempts(db)
-  if (current.clock_floor_ms !== Math.max(floors.clock, predecessor?.clockFloorMs ?? 0) || current.release_floor < Math.max(floors.release, predecessor?.releaseFloor ?? 0) || current.generation !== floors.generation || unresolved.length > 1 || (unresolved.length === 1 && unresolved[0]!.id !== attempt?.id)) throw new Error('Inconsistent update-store floors or attempts')
-  return Object.freeze({ schema: 'drone-runtime-store-status-v1', storeId: binding.storeId, storeSha256, enrollmentSha256: binding.enrollmentSha256, generation: current.generation, epoch: metadata.find(row => row.role === 'root')!.epoch, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, retainedMetadataRecords: counts.metadata, metadata: Object.freeze(metadata.map(row => Object.freeze({ role: row.role, version: row.version, sha256: row.sha256 }))), attempt: attempt ? attemptObservation(db, attempt) : null, maintenanceHandoffs: handoffs, predecessor, carried: binding.carried ?? null, capacity: capacity(db, counts), successor: closedBy(db), physicalDeploymentAllowed: false })
+  if (current.clock_floor_ms !== Math.max(floors.clock, initialClockFloor(binding)) || current.release_floor < Math.max(floors.release, predecessor?.releaseFloor ?? 0) || current.generation !== floors.generation || unresolved.length > 1 || (unresolved.length === 1 && unresolved[0]!.id !== attempt?.id)) throw new Error('Inconsistent update-store floors or attempts')
+  return Object.freeze({ schema: 'drone-runtime-store-status-v1', storeId: binding.storeId, storeSha256, enrollmentSha256: binding.enrollmentSha256, generation: current.generation, epoch: metadata.find(row => row.role === 'root')!.epoch, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, retainedMetadataRecords: counts.metadata, metadata: Object.freeze(metadata.map(row => Object.freeze({ role: row.role, version: row.version, sha256: row.sha256 }))), attempt: attempt ? attemptObservation(db, attempt) : null, maintenanceHandoffs: handoffs, predecessor, carried: binding.carried ?? null, timeAuthority: binding.timeAuthority ?? null, clockRepair: clockRepair(binding), capacity: capacity(db, counts), successor: closedBy(db), physicalDeploymentAllowed: false })
 }
 
 async function withStore<T>(options: StoreReference, operation: (db: Database, binding: Binding, trusted: Readonly<RuntimeTrustSummary>, path: string) => T | Promise<T>): Promise<T> {
@@ -351,9 +383,9 @@ function withOpenStore<T>(options: StoreReference, operation: (db: Database, bin
 }
 
 /** Create a new host protocol store. Keep its returned pin independently; existing state is never reset. */
-export async function createRuntimeTrustStore(options: TrustReference & { output: string }): Promise<Readonly<RuntimeTrustStoreSummary>> {
+export async function createRuntimeTrustStore(options: TrustReference & { output: string, timeAuthority?: string }): Promise<Readonly<RuntimeTrustStoreSummary>> {
   const trusted = inspectRuntimeTrust({ directory: options.enrollmentDirectory, enrollmentSha256: options.enrollmentSha256 })
-  return initializeStore(options, trusted)
+  return initializeStore(options, trusted, { timeAuthority: options.timeAuthority })
 }
 interface StoreCarry {
   /** Runs in the transaction that creates the store, after its anchor and floors exist. */
@@ -361,11 +393,14 @@ interface StoreCarry {
   /** Copies images once the records are committed. The store has no pin yet, so nobody can use it. */
   files: (db: Database, output: string) => void
 }
-async function initializeStore(options: TrustReference & { output: string }, trusted: Readonly<RuntimeTrustSummary>, predecessor?: RuntimeStorePredecessor, carry?: StoreCarry) {
+async function initializeStore(options: TrustReference & { output: string }, trusted: Readonly<RuntimeTrustSummary>, origin: Pick<Binding, 'timeAuthority' | 'predecessor' | 'clockRepair'>, carry?: StoreCarry) {
+  const { predecessor, timeAuthority } = origin
+  if (timeAuthority !== undefined) timeAuthorityKey(timeAuthority)
   const output = resolve(options.output)
   directory(dirname(output)); mkdirSync(output, { mode: 0o700 })
   const identity = { storeId: randomBytes(16).toString('hex'), enrollmentId: trusted.enrollmentId, enrollmentSha256: trusted.enrollmentSha256 }
-  let binding: Binding = predecessor ? { schema: 'drone-runtime-store-v2', ...identity, predecessor } : { schema: 'drone-runtime-store-v1', ...identity }
+  const shape = timeAuthority ? 'v4' : carry ? 'v3' : predecessor ? 'v2' : 'v1'
+  let binding: Binding = { schema: `drone-runtime-store-${shape}`, ...identity, ...timeAuthority ? { timeAuthority } : {}, ...predecessor ? { predecessor } : {} }
   const writer = createDatabase(join(output, 'writer.sqlite'), [writerSchema])
   try { writer.query('INSERT INTO writer VALUES(1, ?)').run(identity.storeId) }
   finally { writer.close() }
@@ -375,13 +410,13 @@ async function initializeStore(options: TrustReference & { output: string }, tru
     if (sha256(root) !== trusted.policy.trustedRootSha256) throw new Error('Enrolled root changed during store initialization')
     db.transaction(() => {
       db.query("INSERT INTO metadata VALUES(0, NULL, 0, 'root', ?, 0, ?, ?)").run(trusted.rootVersion, root, sha256(root))
-      db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(identity.storeId, identity.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), predecessor?.clockFloorMs ?? 0)
+      db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(identity.storeId, identity.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), initialClockFloor({ ...binding, clockRepair: origin.clockRepair }))
       carry?.records(db)
     })()
     if (carry) {
       checkCurrentSchema(db)
       carry.files(db, output)
-      binding = { ...binding, schema: 'drone-runtime-store-v3', carried: carriedRecords(db) }
+      binding = { ...binding, carried: carriedRecords(db), ...origin.clockRepair ? { clockRepair: origin.clockRepair } : {} }
     }
   }
   finally { db.close() }
@@ -416,6 +451,8 @@ interface ReplaceOptions extends StoreReference {
   acknowledgeReplacedTrust: true
   /** Needed only when recovery could not finish an attempt in the old store. */
   unresolvedAttemptId?: string
+  /** New time authority. Without it, the one of the old store stays required. */
+  timeAuthority?: string
   onProgress?: ProgressObserver
 }
 /**
@@ -441,7 +478,7 @@ export async function replaceRuntimeTrustStore(options: ReplaceOptions): Promise
       for (const key of declaredKeys(checkedMetadataBytes(row))) if (keys.has(key)) throw new Error('Replacement root reuses a key of the replaced store')
     }
     const current = state(db, binding)
-    const created = await initializeStore({ ...options.replacement, output }, next, { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId })
+    const created = await initializeStore({ ...options.replacement, output }, next, { timeAuthority: options.timeAuthority ?? binding.timeAuthority, predecessor: { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId } })
     await closeStore(db, created, options.onProgress)
     return created
   })
@@ -454,12 +491,16 @@ interface MoveOptions extends StoreReference {
   unresolvedAttemptId?: string
   /** Needed only when a retained image is already missing or damaged. Its record moves without its bytes. */
   acknowledgeLostImages?: true
+  /** New time authority. Without it, the one of the old store stays required. */
+  timeAuthority?: string
+  /** Replace a clock floor that is ahead of the actual time. Fails unless fresh signed time proves it. */
+  repairClock?: RuntimeTimeExchange
   onProgress?: ProgressObserver
 }
 /**
  * Continue a full store in a new one under the same enrollment. Every root, the current metadata, both
  * floors, every accepted key and the installed, known-good and prepared images carry over. The old store
- * closes and keeps the complete history.
+ * closes and keeps the complete history. A repaired clock floor is the only value that may go down.
  */
 export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Readonly<RuntimeTrustStoreSummary>> {
   options = { ...options }
@@ -481,7 +522,15 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
     // Generations are renumbered without gaps. The view at every carried generation stays the same.
     const position = (generation: number) => generations.findLastIndex(item => item <= generation)
     const attempts = [...new Set([...candidates, ...slots].map(row => row.attempt_id))]
-    const created = await initializeStore({ ...options, output }, trusted, { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId }, {
+    const timeAuthority = options.timeAuthority ?? binding.timeAuthority
+    let repair: ClockRepair | undefined
+    if (options.repairClock) {
+      if (!timeAuthority) throw new Error('A clock floor repair needs a time authority')
+      const time = await acquireRuntimeTime({ authority: timeAuthority, storeId: binding.storeId, exchange: options.repairClock.exchange })
+      if (time.read().getTime() >= current.clock_floor_ms) throw new Error('The clock floor is not ahead of the signed time')
+      repair = { request: time.request, statement: time.statement }
+    }
+    const created = await initializeStore({ ...options, output }, trusted, { timeAuthority, clockRepair: repair, predecessor: { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId } }, {
       records(next) {
         upgradeFormat(next, 6)
         for (const [index, generation] of generations.entries()) {
@@ -562,6 +611,16 @@ export interface RuntimeUpdateProgress {
 type ProgressObserver = (event: Readonly<RuntimeUpdateProgress>) => void | Promise<void>
 interface InputRow { ordinal: number, path: string, status: 200 | 404, bytes: Uint8Array | null, sha256: string | null }
 
+/** A store with a time authority accepts only that. It cannot fall back to a clock the caller vouches for. */
+async function openClock(clock: RuntimeUpdateClock | RuntimeTimeExchange, binding: Binding): Promise<RuntimeUpdateClock> {
+  if (binding.timeAuthority) {
+    if (!clock || !('exchange' in clock) || typeof clock.exchange !== 'function') throw new Error('This update store needs time signed by its pinned authority')
+    return acquireRuntimeTime({ authority: binding.timeAuthority, storeId: binding.storeId, exchange: request => clock.exchange(request) })
+  }
+  if (!clock || !('read' in clock) || typeof clock.read !== 'function') throw new Error('An independently trusted update clock is required')
+  const { source, read } = clock
+  return { source, read: () => read.call(clock) }
+}
 function clockReading(clock: RuntimeUpdateClock, floor: number) {
   if (!clock || typeof clock.source !== 'string' || !/^[a-z0-9][a-z0-9._:-]{0,127}$/i.test(clock.source) || typeof clock.read !== 'function') throw new Error('An independently trusted update clock is required')
   const source = clock.source, time = clock.read()
@@ -611,8 +670,9 @@ function commitMetadata(db: Database, binding: Binding, attempt: string, ordinal
   return changed
 }
 
-interface RefreshOptions extends StoreReference { repository: string, clock: RuntimeUpdateClock, onProgress?: ProgressObserver }
+interface RefreshOptions extends StoreReference { repository: string, clock: RuntimeUpdateClock | RuntimeTimeExchange, onProgress?: ProgressObserver }
 interface VerifiedSelection {
+  clock: RuntimeUpdateClock
   db: Database
   binding: Binding
   trusted: Readonly<RuntimeTrustSummary>
@@ -632,8 +692,9 @@ async function refreshAndComplete<T>(options: RefreshOptions, complete: (selecti
       if (unresolved.length !== 1 || unresolved[0]!.id !== previousAttemptId) throw new Error('Exact unresolved update attempt required for maintenance continuation')
     }
     else if (unresolved.length) throw new Error('An unresolved update attempt requires recovery')
-    const current = state(db, binding), now = clockReading(options.clock, current.clock_floor_ms)
+    const current = state(db, binding)
     if (db.query<{ count: number }, []>('SELECT count(*) AS count FROM attempts').get()!.count >= maximumAttempts) throw new Error('Update attempt history limit reached. Move the store to continue')
+    const clock = await openClock(options.clock, binding), now = clockReading(clock, current.clock_floor_ms)
     const source = realpathSync(options.repository); directory(source)
     const cache = workingCache(db, current.generation), attempt = randomBytes(16).toString('hex')
     let requests = 0, received = 0, observations = 0
@@ -685,7 +746,7 @@ async function refreshAndComplete<T>(options: RefreshOptions, complete: (selecti
         db.query('UPDATE store_state SET release_floor = max(release_floor, ?) WHERE id = 1').run(runtime.releaseSequence)
         db.query('UPDATE attempts SET accepted_release = ? WHERE id = ?').run(runtime.releaseSequence, attempt)
       })()
-      const value = await complete({ db, binding, trusted, source, info, runtime, attempt, path })
+      const value = await complete({ clock, db, binding, trusted, source, info, runtime, attempt, path })
       db.query("UPDATE attempts SET phase = 'verified' WHERE id = ?").run(attempt)
       return { store: summary(db, binding, options.storeSha256), value }
     }
@@ -1027,9 +1088,6 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
   let rollbackSlotId: string | undefined
   if (typeof options.project !== 'string' || !options.project) throw new Error('Trusted local source project required')
   options = { ...options, project: runtimeHostBuildProject(options.project, [options.directory, options.enrollmentDirectory, options.repository]) }
-  if (!options.clock || typeof options.clock.read !== 'function') throw new Error('An independently trusted update clock is required')
-  const declaredClock = options.clock, readClock = declaredClock.read
-  options = { ...options, clock: { source: declaredClock.source, read: () => readClock.call(declaredClock) } }
   const result = await refreshAndComplete(options, async selection => {
     const { db, binding, trusted, path, attempt } = selection
     if (rollbackSlotId) {
@@ -1078,7 +1136,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
         async onRequest(line) { const ordinal = append('tx', Buffer.from(line)); await options.onProgress?.(Object.freeze({ phase: 'runtime-input-committed', ordinal })) },
         async onStatus(status) { const ordinal = append('rx', Buffer.from(encodeRuntimeFrame(status))); await options.onProgress?.(Object.freeze({ phase: 'runtime-input-committed', ordinal })) },
       })
-      const clockStarted = performance.now(), completed = clockReading(options.clock, state(db, binding).clock_floor_ms)
+      const clockStarted = performance.now(), completed = clockReading(selection.clock, state(db, binding).clock_floor_ms)
       db.transaction(() => {
         const changed = db.query('UPDATE host_slots SET checked_ms = ? WHERE id = ?').run(completed.time.getTime(), id)
         if (changed.changes !== 1) throw new Error('Host clock observation lost its owned slot')

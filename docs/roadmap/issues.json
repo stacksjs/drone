@@ -340,8 +340,14 @@
       "tests/fixtures/updates/maintenance-interruptions.ts",
       "tests/fixtures/updates/qualify-maintenance.ts",
       "docs/adr/0037-replacement-update-stores.md",
+      "docs/adr/0038-moved-update-stores.md",
+      "docs/adr/0039-signed-update-time.md",
       "app/Commands/UpdatesReplace.ts",
       "app/Commands/UpdatesMove.ts",
+      "app/Commands/UpdatesTimeKey.ts",
+      "app/Commands/UpdatesTimeSign.ts",
+      "resources/functions/drone/updates/time.ts",
+      "tests/unit/updates-time.test.ts",
       "tests/unit/updates-replacement.test.ts",
       "tests/unit/updates-move.test.ts",
       "tests/fixtures/updates/replace-worker.ts"
@@ -350,7 +356,7 @@
       "Live runtime/sensor/estimator/authority/mission/payload correlation and measured clock relations",
       "Physical crash, reset cause, power loss, ENOSPC/EDQUOT and electrical storage fault evidence",
       "Measured board logging deadlines, memory, rotation and long-mission retention",
-      "Trusted-clock acquisition and repair, and board image/install/boot health and rollback qualification",
+      "Board image/install/boot health and rollback qualification, and hardware clock/storage rollback protection",
       "A completed commissioning record from the aircraft with independent interlock, calibration and recovery measurements"
     ]
   },

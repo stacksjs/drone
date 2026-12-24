@@ -41,6 +41,6 @@ pin of its replacement.
   needs its own verified image and health session before it has a known-good slot.
 - Older versions of this software reject the closed store, because its state is format 5.
 - An administrator who restores an older copy of the whole old store can still undo the closing.
-- A clock floor that was set too far ahead carries over. Repairing it needs an independently
-  trusted time and its own decision.
+- A clock floor that was set too far ahead carries over. [ADR 0039](0039-signed-update-time.md) later
+  added its repair.
 - Checking who may approve a new enrollment stays a process outside this software.

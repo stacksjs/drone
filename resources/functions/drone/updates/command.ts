@@ -1,5 +1,6 @@
 import type { RuntimeFirmwarePolicy } from './staging'
 import { printErrorAsync } from '../../cli/output'
+import { directoryTimeExchange } from './time'
 
 export const firmwarePolicyFlags = {
   '--target <path>': 'Explicit signed target path inside the offline repository',
@@ -19,10 +20,15 @@ export const storeEnrollmentFlags = {
   '--enrollment-sha256 <hex>': 'Independently retained enrollment record SHA-256',
 } as const
 export const storeReferenceFlags = { ...storeEnrollmentFlags, '--store-sha256 <hex>': 'Independently retained update-store identity SHA-256' } as const
+export const storeClockFlags = {
+  '--trusted-system-clock-source <name>': 'Audit label for the independently managed trusted system clock, not an attestation',
+  '--time-exchange <directory>': 'Private directory for a signed time request and statement. Required by a store with a time authority',
+} as const
+export const timeAuthorityFlag = { '--time-authority <hex>': 'Ed25519 public key whose signed time every later refresh must use' } as const
 export const hostTrialFlags = {
   ...storeReferenceFlags,
   '--repository <path>': 'Bounded offline signed-image repository',
-  '--trusted-system-clock-source <name>': 'Audit label for the independently managed system clock, not an attestation',
+  ...storeClockFlags,
   '--project <path>': 'Explicit trusted clean local firmware source checkout matching the signed revision',
 } as const
 
@@ -34,9 +40,22 @@ export function storeCommandReference(options: { enrollment?: unknown, enrollmen
   if (typeof options.storeSha256 !== 'string') throw new Error('Explicit independent store pin required')
   return { ...storeCommandEnrollment(options), directory, storeSha256: options.storeSha256 }
 }
-export function hostTrialCommandOptions(options: { enrollment?: unknown, enrollmentSha256?: unknown, storeSha256?: unknown, repository?: unknown, trustedSystemClockSource?: unknown, project?: unknown }, directory: string) {
-  if (typeof options.repository !== 'string' || typeof options.trustedSystemClockSource !== 'string' || typeof options.project !== 'string') throw new Error('Explicit repository, independent system-clock source and trusted project required')
-  return { ...storeCommandReference(options, directory), repository: options.repository, project: options.project, clock: { source: options.trustedSystemClockSource, read: () => new Date() } }
+/** Waits for the statement and names both files on stderr, so the operator can carry them. */
+export function commandTimeExchange(path: string) {
+  return directoryTimeExchange(path, { onRequest: paths => printErrorAsync(`Waiting for a signed time statement\n  request:   ${paths.request}\n  statement: ${paths.statement}`) })
+}
+export function storeCommandClock(options: { trustedSystemClockSource?: unknown, timeExchange?: unknown }) {
+  if (typeof options.timeExchange === 'string' && options.trustedSystemClockSource === undefined) return commandTimeExchange(options.timeExchange)
+  if (typeof options.trustedSystemClockSource !== 'string' || options.timeExchange !== undefined) throw new Error('Exactly one of a trusted system clock source and a signed time exchange required')
+  return { source: options.trustedSystemClockSource, read: () => new Date() }
+}
+export function timeAuthorityOption(value: unknown) {
+  if (value !== undefined && typeof value !== 'string') throw new Error('Invalid time authority')
+  return value
+}
+export function hostTrialCommandOptions(options: { enrollment?: unknown, enrollmentSha256?: unknown, storeSha256?: unknown, repository?: unknown, trustedSystemClockSource?: unknown, timeExchange?: unknown, project?: unknown }, directory: string) {
+  if (typeof options.repository !== 'string' || typeof options.project !== 'string') throw new Error('Explicit repository and trusted project required')
+  return { ...storeCommandReference(options, directory), repository: options.repository, project: options.project, clock: storeCommandClock(options) }
 }
 export async function storeCommandFailure() {
   process.exitCode = 1

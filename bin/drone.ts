@@ -45,6 +45,8 @@ import UpdatesRecover from '../app/Commands/UpdatesRecover'
 import UpdatesMaintain from '../app/Commands/UpdatesMaintain'
 import UpdatesMove from '../app/Commands/UpdatesMove'
 import UpdatesReplace from '../app/Commands/UpdatesReplace'
+import UpdatesTimeKey from '../app/Commands/UpdatesTimeKey'
+import UpdatesTimeSign from '../app/Commands/UpdatesTimeSign'
 import UpdatesPrepare from '../app/Commands/UpdatesPrepare'
 import UpdatesReserve from '../app/Commands/UpdatesReserve'
 import UpdatesCandidates from '../app/Commands/UpdatesCandidates'
@@ -181,6 +183,8 @@ UpdatesRecover(app)
 UpdatesMaintain(app)
 UpdatesReplace(app)
 UpdatesMove(app)
+UpdatesTimeKey(app)
+UpdatesTimeSign(app)
 UpdatesPrepare(app)
 UpdatesReserve(app)
 UpdatesCandidates(app)
