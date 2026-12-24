@@ -900,7 +900,7 @@ jobs:
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
           # Single-precision only: no soft-double helper may be called from the accumulator.
-          delta_object=$(find storage/runtime-build/pico2-deltas -name 'imu_delta*.o*' | head -1)
+          delta_object=$(find storage/runtime-build/pico2-deltas -type f -name 'imu_delta*.o' | head -1)
           test -n "$delta_object"
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u "$delta_object" | tee "$RUNNER_TEMP/delta-symbols.txt"
           if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/delta-symbols.txt"; then exit 1; fi
