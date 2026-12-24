@@ -2,7 +2,7 @@ import type { AgricultureBandCalibration, AgricultureConfig, AgriculturePanel, A
 import { exampleSurveyConfig } from '../mapping/fixtures'
 
 /** Independently declared model coefficients and panel DN; never a physical Pi or multispectral calibration. */
-export function exampleAgricultureConfig(): AgricultureConfig & { parcels: AgricultureRectangleParcel[] } {
+export function exampleAgricultureConfig(): Omit<AgricultureConfig, 'parcels'> & { parcels: AgricultureRectangleParcel[] } {
   const survey = exampleSurveyConfig()
   survey.id = 'agriculture-scout'
   const band = (name: 'red' | 'nir'): AgricultureBandCalibration => ({
