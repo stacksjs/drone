@@ -43,6 +43,7 @@ import UpdatesStore from '../app/Commands/UpdatesStore'
 import UpdatesRefresh from '../app/Commands/UpdatesRefresh'
 import UpdatesRecover from '../app/Commands/UpdatesRecover'
 import UpdatesMaintain from '../app/Commands/UpdatesMaintain'
+import UpdatesMove from '../app/Commands/UpdatesMove'
 import UpdatesReplace from '../app/Commands/UpdatesReplace'
 import UpdatesPrepare from '../app/Commands/UpdatesPrepare'
 import UpdatesReserve from '../app/Commands/UpdatesReserve'
@@ -179,6 +180,7 @@ UpdatesRefresh(app)
 UpdatesRecover(app)
 UpdatesMaintain(app)
 UpdatesReplace(app)
+UpdatesMove(app)
 UpdatesPrepare(app)
 UpdatesReserve(app)
 UpdatesCandidates(app)

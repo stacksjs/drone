@@ -35,7 +35,7 @@ test('a replacement keeps the release and clock floors and closes the old store'
   expect(created).toMatchObject({ generation: 0, releaseFloor: 9, clockFloorMs: Date.parse('2030-01-01T00:00:00Z'), attempt: null, successor: null, physicalDeploymentAllowed: false })
   expect(created.predecessor).toEqual({ storeId: item.before.storeId, storeSha256: item.reference.storeSha256, enrollmentSha256: item.reference.enrollmentSha256, releaseFloor: 9, clockFloorMs: item.before.clockFloorMs, unresolvedAttemptId: null })
   // Only the link to the replacement is new in the old store.
-  expect(await inspectRuntimeTrustStore(item.reference)).toEqual({ ...item.before, successor: { storeId: created.storeId, storeSha256: created.storeSha256, enrollmentSha256: item.fresh.trust.enrollmentSha256 } })
+  expect(await inspectRuntimeTrustStore(item.reference)).toEqual({ ...item.before, capacity: { ...item.before.capacity, databasePages: { used: expect.any(Number) as number, limit: 32768 } }, successor: { storeId: created.storeId, storeSha256: created.storeSha256, enrollmentSha256: item.fresh.trust.enrollmentSha256 } })
   await expect(refreshRuntimeTrustStore({ ...next, repository: item.fresh.source, clock: clock('2029-12-31T23:59:59Z') })).rejects.toThrow('reversed update clock')
   expect(await refreshRuntimeTrustStore({ ...next, repository: item.fresh.source, clock: clock() })).toMatchObject({ releaseFloor: 10, attempt: { phase: 'verified' }, predecessor: created.predecessor })
   const reserved = await reserveRuntimeFirmwareCandidate({ ...next, repository: item.fresh.source, clock: clock() })

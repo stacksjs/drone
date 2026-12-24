@@ -341,7 +341,9 @@
       "tests/fixtures/updates/qualify-maintenance.ts",
       "docs/adr/0037-replacement-update-stores.md",
       "app/Commands/UpdatesReplace.ts",
+      "app/Commands/UpdatesMove.ts",
       "tests/unit/updates-replacement.test.ts",
+      "tests/unit/updates-move.test.ts",
       "tests/fixtures/updates/replace-worker.ts"
     ],
     "remaining": [

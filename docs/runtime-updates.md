@@ -267,6 +267,41 @@ output path.
 `tests/unit/updates-replacement.test.ts` covers this, including killed processes at both commit points.
 Power loss is not covered. See the [decision](adr/0037-replacement-update-stores.md).
 
+## Move a full store
+
+A store never deletes history, so it eventually reaches a limit. `updates:store` prints a `capacity`
+with the used and allowed attempts, metadata records, candidates, host slots and database pages. Move the
+store when one of them runs out:
+
+```sh
+./buddy updates:move /path/to/full-store \
+  --enrollment /path/to/trust \
+  --enrollment-sha256 "$ENROLLMENT_SHA256" \
+  --store-sha256 "$STORE_SHA256" \
+  --output /path/to/next-store \
+  --acknowledge-closed-store
+```
+
+Keep the `storeSha256` it prints as the pin of the new store. The enrollment stays the same. The library
+function is `moveRuntimeTrustStore`.
+
+- Every accepted root, the current metadata, both floors and every key accepted so far carry over.
+- The installed, known-good and prepared images carry over with their records. Every copied byte is
+  checked. Rolling back still needs fresh verification and a new health session.
+- The old store closes with its complete history. It can be inspected, but never changed again.
+- Run `updates:recover` first if an attempt is unfinished. If recovery cannot finish, name that attempt
+  with `--unresolved-attempt`.
+- Abandon an interrupted trial and retire an incomplete candidate first.
+- A missing or damaged image stops the move. Restore it if you can. With `--acknowledge-lost-images`, its
+  record moves without its bytes and the new store reports it as unavailable.
+
+An interrupted move is handled like an interrupted replacement: look for a `successor` in the old store.
+
+`tests/unit/updates-move.test.ts` covers a full attempt history, a database at its page limit, a real host
+image that is rolled back to after the move, and killed processes at both commit points. The rows that
+fill those stores are written directly. Power loss is not covered. See the
+[decision](adr/0038-moved-update-stores.md).
+
 ## Protected signed-image preparation
 
 Use the pinned store and independently trusted current clock to authenticate an
@@ -528,8 +563,8 @@ Abandonment retains files, inputs and known-good state. Metadata replay cannot
 promote an unfinished trial. A confirmation transaction that actually completed
 before interruption survives replay, including when its enclosing attempt had
 not yet returned. History is bounded to 128 slots, 256 inputs per trial and the
-existing global database/attempt limits. Exhaustion requires supported maintenance,
-never deletion of trust history or reset of a security floor.
+existing global database/attempt limits. [Move the store](#move-a-full-store) before
+one of them is used up. Never delete trust history or reset a security floor.
 
 Host tests cut actual processes after selection, image readback, running-state
 commit, mid-session input commit, final trusted-clock commit and health confirmation. Each cut checks a real
@@ -717,7 +752,8 @@ authenticated root. `updates:replace` then
 `store.json` binds the store ID to the enrollment and is never rewritten. In a
 replacement store it also names the closed store and the floors kept from it.
 `writer.sqlite` holds one row and exists for the exclusive lock. `state.sqlite`
-holds the rest. `PRAGMA user_version` gives its format.
+holds the rest. `PRAGMA user_version` gives its format. A moved store also has a digest
+of everything it copied in `store.json`.
 
 | Table | From format | Contents |
 | --- | ---: | --- |
@@ -731,6 +767,7 @@ holds the rest. `PRAGMA user_version` gives its format.
 | `host_inputs` | 3 | Frames exchanged with each trial |
 | `maintenance_handoffs` | 4 | Which unresolved attempt each continuation follows |
 | `successor` | 5 | One row: the store that replaced this closed one |
+| `carried_attempts` | 6 | Attempts settled in the store this one was moved from |
 
 | Record | Phases |
 | --- | --- |

@@ -10,7 +10,7 @@ import { finishRuntimeCandidate, runtimeCandidateOutput } from './candidate-file
 import type { RuntimeFirmwareStage } from './staging'
 import { inspectRuntimeTrust } from './enrollment'
 import type { RuntimeTrustSummary } from './enrollment'
-import { directory, imageLimit, metadataLimit, regularFile, repositoryFile, safePath, sha256, syncDirectory, writeExclusive } from './files'
+import { directory, imageLimit, metadataLimit, regularFile, repositoryFile, safePath, sha256, syncDirectory, syncTree, writeExclusive } from './files'
 import { declaredKeys, object, validateMetadata } from './metadata'
 import { admitSignedRuntime, RuntimeManifestRejected } from './manifest'
 import { observeRuntimeHostImage, runtimeHostBuildProject } from './host-runtime'
@@ -19,7 +19,13 @@ import { encodeRuntimeFrame } from '../runtime/protocol'
 
 const applicationId = 0x44525453
 const maximumGeneration = 10000
-const maximumDatabaseBytes = 128 * 1024 * 1024
+const maximumAttempts = 256
+const maximumCandidates = 128
+const maximumSlots = 128
+const maximumPages = 32768
+/** Only closing a store may use these. A full database must still be able to name its successor. */
+const closingPages = 64
+const maximumDatabaseBytes = (maximumPages + closingPages) * 4096
 const activeStores = new Set<string>()
 const writerSchema = 'CREATE TABLE writer (id INTEGER PRIMARY KEY CHECK(id = 1), store_id TEXT NOT NULL CHECK(length(store_id) = 32)) STRICT'
 const schema = [
@@ -45,9 +51,13 @@ const maintenanceSchema = [
 const successorSchema = [
   'CREATE TABLE successor (id INTEGER PRIMARY KEY CHECK(id = 1), store_id TEXT NOT NULL CHECK(length(store_id) = 32), store_sha256 TEXT NOT NULL CHECK(length(store_sha256) = 64), enrollment_sha256 TEXT NOT NULL CHECK(length(enrollment_sha256) = 64)) STRICT',
 ]
+/** Attempts that were settled in the closed store before this one. They only support carried images. */
+const carriedSchema = [
+  'CREATE TABLE carried_attempts (id TEXT PRIMARY KEY, FOREIGN KEY(id) REFERENCES attempts(id)) STRICT',
+]
 /** Tables that each state format adds to the one before it. */
-const formatSchemas = [schema, candidateSchema, slotSchema, maintenanceSchema, successorSchema]
-type StateFormat = 1 | 2 | 3 | 4 | 5
+const formatSchemas = [schema, candidateSchema, slotSchema, maintenanceSchema, successorSchema, carriedSchema]
+type StateFormat = 1 | 2 | 3 | 4 | 5 | 6
 const formatSchema = (version: number) => formatSchemas.slice(0, version).flat()
 
 interface TrustReference { enrollmentDirectory: string, enrollmentSha256: string }
@@ -62,7 +72,9 @@ export interface RuntimeStorePredecessor {
   unresolvedAttemptId: string | null
 }
 export interface RuntimeStoreSuccessor { storeId: string, storeSha256: string, enrollmentSha256: string }
-interface Binding { schema: 'drone-runtime-store-v1' | 'drone-runtime-store-v2', storeId: string, enrollmentId: string, enrollmentSha256: string, predecessor?: RuntimeStorePredecessor }
+/** Records copied from a full store under the same enrollment. The store pin covers this digest. */
+export interface RuntimeStoreCarried { metadataRecords: number, attempts: number, candidates: number, hostSlots: number, sha256: string }
+interface Binding { schema: 'drone-runtime-store-v1' | 'drone-runtime-store-v2' | 'drone-runtime-store-v3', storeId: string, enrollmentId: string, enrollmentSha256: string, predecessor?: RuntimeStorePredecessor, carried?: RuntimeStoreCarried }
 interface State { store_id: string, enrollment_sha256: string, generation: number, release_floor: number, clock_floor_ms: number }
 interface MetadataRow { generation: number, attempt_id: string | null, ordinal: number, role: string, version: number, epoch: number, bytes: Uint8Array, sha256: string }
 interface Attempt { id: string, base_generation: number, started_ms: number, clock_source: string, phase: 'pending' | 'verified' | 'recovered' | 'maintenance', accepted_release: number | null }
@@ -90,6 +102,10 @@ export interface RuntimeTrustStoreSummary {
   maintenanceHandoffs: ReadonlyArray<Readonly<{ previousAttempt: Readonly<RuntimeUpdateAttemptSummary>, nextAttemptId: string, generation: number }>>
   /** The closed store whose floors this one started from. */
   predecessor: Readonly<RuntimeStorePredecessor> | null
+  /** What this store copied from a full store under the same enrollment. */
+  carried: Readonly<RuntimeStoreCarried> | null
+  /** Used and allowed history. Move the store before one of these is used up. */
+  capacity: Readonly<Record<'attempts' | 'metadata' | 'candidates' | 'hostSlots' | 'databasePages', Readonly<{ used: number, limit: number }>>>
   /** Set once this store is closed. Only inspection is possible from then on. */
   successor: Readonly<RuntimeStoreSuccessor> | null
   physicalDeploymentAllowed: false
@@ -105,11 +121,15 @@ function protectedDirectory(path: string) {
   if ((lstatSync(path).mode & 0o777) !== 0o700) throw new Error('Update-store directory must be private')
 }
 function configure(db: Database) {
-  db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=0; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA page_size=4096; PRAGMA max_page_count=32768;')
-  for (const [name, expected] of [['trusted_schema', 0], ['foreign_keys', 1], ['busy_timeout', 0], ['journal_mode', 'delete'], ['synchronous', 2], ['fullfsync', 1], ['page_size', 4096], ['max_page_count', 32768]] as const) {
+  db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=0; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA page_size=4096;')
+  db.exec(`PRAGMA max_page_count=${maximumPages}`)
+  for (const [name, expected] of [['trusted_schema', 0], ['foreign_keys', 1], ['busy_timeout', 0], ['journal_mode', 'delete'], ['synchronous', 2], ['fullfsync', 1], ['page_size', 4096]] as const) {
     const result = db.query(`PRAGMA ${name}`).get() as Record<string, unknown> | null
     if (!result || Object.values(result)[0] !== expected) throw new Error('Required SQLite update-store configuration unavailable')
   }
+  // SQLite reports the current size when a closed store already uses its closing pages.
+  const pages = db.query<{ max_page_count: number }, []>('PRAGMA max_page_count').get()!.max_page_count
+  if (pages < maximumPages || pages > maximumPages + closingPages) throw new Error('Required SQLite update-store configuration unavailable')
 }
 function openDatabase(path: string, expectedSchema: string[], allowCandidates = false) {
   const before = protectedFile(path, path.endsWith('writer.sqlite') ? 1024 * 1024 : maximumDatabaseBytes)
@@ -144,6 +164,7 @@ function upgradeFormat(db: Database, version: StateFormat) {
     db.exec(`PRAGMA user_version=${from + 1}`)
   }
 }
+function checkCurrentSchema(db: Database) { checkSchema(db, formatSchema(databaseVersion(db)), databaseVersion(db)) }
 function createDatabase(path: string, statements: string[]) {
   writeExclusive(path, Buffer.alloc(0))
   const db = new Database(path, { create: false, strict: true })
@@ -161,12 +182,17 @@ function admitPredecessor(value: unknown): Readonly<RuntimeStorePredecessor> {
   if (Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) || !id(item.storeId, 32) || !id(item.storeSha256, 64) || !id(item.enrollmentSha256, 64) || (item.unresolvedAttemptId !== null && !id(item.unresolvedAttemptId, 32)) || !Number.isSafeInteger(item.releaseFloor) || (item.releaseFloor as number) < 1 || !Number.isSafeInteger(item.clockFloorMs) || (item.clockFloorMs as number) < 0) throw new Error('Invalid replaced update-store record')
   return Object.freeze({ ...item } as unknown as RuntimeStorePredecessor)
 }
+function admitCarried(value: unknown): Readonly<RuntimeStoreCarried> {
+  const item = object(value), keys = ['metadataRecords', 'attempts', 'candidates', 'hostSlots', 'sha256']
+  if (Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) || !keys.slice(0, 4).every(key => Number.isSafeInteger(item[key]) && (item[key] as number) >= 0) || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)) throw new Error('Invalid carried update-store record')
+  return Object.freeze({ ...item } as unknown as RuntimeStoreCarried)
+}
 function admitBinding(bytes: Buffer, trusted: Readonly<RuntimeTrustSummary>): Binding {
   const item = object(JSON.parse(bytes.toString('utf8')))
-  const replacement = item.schema === 'drone-runtime-store-v2'
-  const keys = ['schema', 'storeId', 'enrollmentId', 'enrollmentSha256', ...replacement ? ['predecessor'] : []]
+  const moved = item.schema === 'drone-runtime-store-v3', replacement = moved || item.schema === 'drone-runtime-store-v2'
+  const keys = ['schema', 'storeId', 'enrollmentId', 'enrollmentSha256', ...replacement ? ['predecessor'] : [], ...moved ? ['carried'] : []]
   if (Object.keys(item).length !== keys.length || !keys.every(key => Object.hasOwn(item, key)) || (!replacement && item.schema !== 'drone-runtime-store-v1') || typeof item.storeId !== 'string' || !/^[a-f0-9]{32}$/.test(item.storeId) || item.enrollmentId !== trusted.enrollmentId || item.enrollmentSha256 !== trusted.enrollmentSha256) throw new Error('Update-store binding does not match enrollment')
-  return { ...item, ...replacement ? { predecessor: admitPredecessor(item.predecessor) } : {} } as unknown as Binding
+  return { ...item, ...replacement ? { predecessor: admitPredecessor(item.predecessor) } : {}, ...moved ? { carried: admitCarried(item.carried) } : {} } as unknown as Binding
 }
 function state(db: Database, binding: Binding) {
   const rows = db.query<State, []>('SELECT store_id, enrollment_sha256, generation, release_floor, clock_floor_ms FROM store_state').all()
@@ -188,8 +214,10 @@ function checkedMetadataBytes(row: MetadataRow) {
 }
 function activeAttempts(db: Database) {
   const retained = databaseVersion(db) >= 4 ? 'AND id NOT IN (SELECT previous_attempt_id FROM maintenance_handoffs)' : ''
-  return db.query<Attempt, []>(`SELECT * FROM attempts WHERE phase IN ('pending', 'maintenance') ${retained} ORDER BY rowid`).all()
+  return db.query<Attempt, []>(`SELECT * FROM attempts WHERE phase IN ('pending', 'maintenance') ${retained} ${ownAttempts(db)} ORDER BY rowid`).all()
 }
+/** Limits a query on attempts to those that this store started itself. */
+function ownAttempts(db: Database, column = 'id') { return databaseVersion(db) >= 6 ? `AND ${column} NOT IN (SELECT id FROM carried_attempts)` : '' }
 function attemptObservation(db: Database, row: Attempt): Readonly<RuntimeUpdateAttemptSummary> {
   const inputs = db.query<InputRow, [string]>('SELECT * FROM inputs WHERE attempt_id = ? ORDER BY ordinal').all(row.id)
   if (inputs.length > 64 || inputs.some((input, index) => input.ordinal !== index || (input.status === 200 ? !input.bytes || sha256(input.bytes) !== input.sha256 : input.bytes !== null || input.sha256 !== null))) throw new Error('Invalid retained update input history')
@@ -203,7 +231,7 @@ function attemptObservation(db: Database, row: Attempt): Readonly<RuntimeUpdateA
 function maintenanceHandoffs(db: Database): RuntimeTrustStoreSummary['maintenanceHandoffs'] {
   if (databaseVersion(db) < 4) return Object.freeze([])
   const attempts = db.query<Attempt & { position: number }, []>('SELECT rowid AS position, * FROM attempts').all()
-  if (attempts.length > 256) throw new Error('Update attempt history budget exceeded')
+  if (attempts.length > maximumAttempts) throw new Error('Update attempt history budget exceeded')
   const index = new Map(attempts.map(row => [row.id, row]))
   const rows = db.query<{ previous_attempt_id: string, next_attempt_id: string, generation: number }, []>('SELECT * FROM maintenance_handoffs ORDER BY rowid').all()
   if (rows.length > 255) throw new Error('Maintenance handoff history budget exceeded')
@@ -218,8 +246,35 @@ function maintenanceHandoffs(db: Database): RuntimeTrustStoreSummary['maintenanc
 function closedBy(db: Database): Readonly<RuntimeStoreSuccessor> | null {
   if (databaseVersion(db) < 5) return null
   const rows = db.query<{ store_id: string, store_sha256: string, enrollment_sha256: string }, []>('SELECT store_id, store_sha256, enrollment_sha256 FROM successor').all()
+  // From format 6 on, the table exists before the store closes.
+  if (rows.length === 0 && databaseVersion(db) >= 6) return null
   if (rows.length !== 1) throw new Error('Closed update store does not name its replacement')
   return Object.freeze({ storeId: rows[0]!.store_id, storeSha256: rows[0]!.store_sha256, enrollmentSha256: rows[0]!.enrollment_sha256 })
+}
+/** Describe every immutable record copied from the store before this one, from its actual bytes. */
+function carriedRecords(db: Database): RuntimeStoreCarried {
+  const metadata = db.query<MetadataRow, []>('SELECT * FROM metadata WHERE attempt_id IS NULL ORDER BY generation').all()
+  const attempts = db.query<Attempt, []>('SELECT * FROM attempts WHERE id IN (SELECT id FROM carried_attempts) ORDER BY rowid').all()
+  // A prepared candidate may still be retired here, so its phase is not part of the record.
+  const candidates = db.query<CandidateRow, []>('SELECT * FROM candidates WHERE attempt_id IN (SELECT id FROM carried_attempts) ORDER BY rowid').all()
+  const slots = db.query<HostSlotRow, []>('SELECT * FROM host_slots WHERE attempt_id IN (SELECT id FROM carried_attempts) ORDER BY rowid').all()
+  const record = {
+    metadata: metadata.map(row => [row.generation, row.ordinal, row.role, row.version, row.epoch, sha256(row.bytes)]),
+    attempts: attempts.map(row => [row.id, row.base_generation, row.started_ms, row.clock_source, row.phase, row.accepted_release]),
+    candidates: candidates.map(row => [row.id, row.attempt_id, row.generation, sha256(row.description)]),
+    slots: slots.map(row => [row.id, row.candidate_id, row.attempt_id, row.generation, row.phase, sha256(row.description), row.checked_ms, row.completed_ms, row.health && sha256(row.health), hostTranscript(db, row.id).digest]),
+  }
+  return { metadataRecords: metadata.length, attempts: attempts.length, candidates: candidates.length, hostSlots: slots.length, sha256: sha256(Buffer.from(JSON.stringify(record))) }
+}
+function checkCarried(db: Database, binding: Binding) {
+  if ((databaseVersion(db) >= 6) !== (binding.carried !== undefined)) throw new Error('Update-store format does not match its carried history')
+  if (binding.carried ? JSON.stringify(carriedRecords(db)) !== JSON.stringify(binding.carried) : db.query<{ count: number }, []>('SELECT count(*) AS count FROM metadata WHERE attempt_id IS NULL').get()!.count !== 1) throw new Error('Carried update-store history does not match its pin')
+}
+function capacity(db: Database, counts: { attempts: number, metadata: number }): RuntimeTrustStoreSummary['capacity'] {
+  const count = (table: string, from: number) => databaseVersion(db) < from ? 0 : db.query<{ count: number }, []>(`SELECT count(*) AS count FROM ${table}`).get()!.count
+  const pages = db.query<{ pages: number }, []>('SELECT (SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count) AS pages').get()!.pages
+  const entry = (used: number, limit: number) => Object.freeze({ used, limit })
+  return Object.freeze({ attempts: entry(counts.attempts, maximumAttempts), metadata: entry(counts.metadata, maximumGeneration + 1), candidates: entry(count('candidates', 2), maximumCandidates), hostSlots: entry(count('host_slots', 3), maximumSlots), databasePages: entry(pages, maximumPages) })
 }
 function summary(db: Database, binding: Binding, storeSha256: string): Readonly<RuntimeTrustStoreSummary> {
   const current = state(db, binding), metadata = activeMetadata(db, current.generation)
@@ -227,15 +282,18 @@ function summary(db: Database, binding: Binding, storeSha256: string): Readonly<
   if (!anchor || anchor.role !== 'root' || anchor.attempt_id !== null) throw new Error('Missing initial update-store anchor')
   for (const row of [anchor, ...metadata]) checkedMetadataBytes(row)
   const counts = db.query<{ attempts: number, metadata: number, inputs: number }, []>('SELECT (SELECT count(*) FROM attempts) AS attempts, (SELECT count(*) FROM metadata) AS metadata, (SELECT count(*) FROM inputs) AS inputs').get()!
-  if (counts.attempts > 256 || counts.metadata !== current.generation + 1 || counts.metadata > maximumGeneration + 1 || counts.inputs > 16384) throw new Error('Update-store history budget exceeded or metadata history is incomplete')
+  if (counts.attempts > maximumAttempts || counts.metadata !== current.generation + 1 || counts.metadata > maximumGeneration + 1 || counts.inputs > 16384) throw new Error('Update-store history budget exceeded or metadata history is incomplete')
   const handoffs = maintenanceHandoffs(db)
-  const clockQuery = databaseVersion(db) >= 3 ? 'max(coalesce((SELECT max(started_ms) FROM attempts), 0), coalesce((SELECT max(checked_ms) FROM host_slots), 0))' : 'coalesce((SELECT max(started_ms) FROM attempts), 0)'
+  checkCarried(db, binding)
+  // The pinned predecessor floor already covers what was observed before this store existed.
+  const started = `coalesce((SELECT max(started_ms) FROM attempts WHERE true ${ownAttempts(db)}), 0)`
+  const clockQuery = databaseVersion(db) >= 3 ? `max(${started}, coalesce((SELECT max(checked_ms) FROM host_slots WHERE true ${ownAttempts(db, 'attempt_id')}), 0))` : started
   const predecessor = binding.predecessor ?? null
   const floors = db.query<{ clock: number, release: number, generation: number }, []>(`SELECT ${clockQuery} AS clock, coalesce((SELECT max(accepted_release) FROM attempts), 0) AS release, (SELECT max(generation) FROM metadata) AS generation`).get()!
-  const attempt = db.query<Attempt, []>('SELECT * FROM attempts ORDER BY rowid DESC LIMIT 1').get()
+  const attempt = db.query<Attempt, []>(`SELECT * FROM attempts WHERE true ${ownAttempts(db)} ORDER BY rowid DESC LIMIT 1`).get()
   const unresolved = activeAttempts(db)
   if (current.clock_floor_ms !== Math.max(floors.clock, predecessor?.clockFloorMs ?? 0) || current.release_floor < Math.max(floors.release, predecessor?.releaseFloor ?? 0) || current.generation !== floors.generation || unresolved.length > 1 || (unresolved.length === 1 && unresolved[0]!.id !== attempt?.id)) throw new Error('Inconsistent update-store floors or attempts')
-  return Object.freeze({ schema: 'drone-runtime-store-status-v1', storeId: binding.storeId, storeSha256, enrollmentSha256: binding.enrollmentSha256, generation: current.generation, epoch: metadata.find(row => row.role === 'root')!.epoch, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, retainedMetadataRecords: counts.metadata, metadata: Object.freeze(metadata.map(row => Object.freeze({ role: row.role, version: row.version, sha256: row.sha256 }))), attempt: attempt ? attemptObservation(db, attempt) : null, maintenanceHandoffs: handoffs, predecessor, successor: closedBy(db), physicalDeploymentAllowed: false })
+  return Object.freeze({ schema: 'drone-runtime-store-status-v1', storeId: binding.storeId, storeSha256, enrollmentSha256: binding.enrollmentSha256, generation: current.generation, epoch: metadata.find(row => row.role === 'root')!.epoch, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, retainedMetadataRecords: counts.metadata, metadata: Object.freeze(metadata.map(row => Object.freeze({ role: row.role, version: row.version, sha256: row.sha256 }))), attempt: attempt ? attemptObservation(db, attempt) : null, maintenanceHandoffs: handoffs, predecessor, carried: binding.carried ?? null, capacity: capacity(db, counts), successor: closedBy(db), physicalDeploymentAllowed: false })
 }
 
 async function withStore<T>(options: StoreReference, operation: (db: Database, binding: Binding, trusted: Readonly<RuntimeTrustSummary>, path: string) => T | Promise<T>): Promise<T> {
@@ -297,13 +355,19 @@ export async function createRuntimeTrustStore(options: TrustReference & { output
   const trusted = inspectRuntimeTrust({ directory: options.enrollmentDirectory, enrollmentSha256: options.enrollmentSha256 })
   return initializeStore(options, trusted)
 }
-async function initializeStore(options: TrustReference & { output: string }, trusted: Readonly<RuntimeTrustSummary>, predecessor?: RuntimeStorePredecessor) {
+interface StoreCarry {
+  /** Runs in the transaction that creates the store, after its anchor and floors exist. */
+  records: (db: Database) => void
+  /** Copies images once the records are committed. The store has no pin yet, so nobody can use it. */
+  files: (db: Database, output: string) => void
+}
+async function initializeStore(options: TrustReference & { output: string }, trusted: Readonly<RuntimeTrustSummary>, predecessor?: RuntimeStorePredecessor, carry?: StoreCarry) {
   const output = resolve(options.output)
   directory(dirname(output)); mkdirSync(output, { mode: 0o700 })
   const identity = { storeId: randomBytes(16).toString('hex'), enrollmentId: trusted.enrollmentId, enrollmentSha256: trusted.enrollmentSha256 }
-  const binding: Binding = predecessor ? { schema: 'drone-runtime-store-v2', ...identity, predecessor } : { schema: 'drone-runtime-store-v1', ...identity }
+  let binding: Binding = predecessor ? { schema: 'drone-runtime-store-v2', ...identity, predecessor } : { schema: 'drone-runtime-store-v1', ...identity }
   const writer = createDatabase(join(output, 'writer.sqlite'), [writerSchema])
-  try { writer.query('INSERT INTO writer VALUES(1, ?)').run(binding.storeId) }
+  try { writer.query('INSERT INTO writer VALUES(1, ?)').run(identity.storeId) }
   finally { writer.close() }
   const db = createDatabase(join(output, 'state.sqlite'), schema)
   try {
@@ -311,14 +375,39 @@ async function initializeStore(options: TrustReference & { output: string }, tru
     if (sha256(root) !== trusted.policy.trustedRootSha256) throw new Error('Enrolled root changed during store initialization')
     db.transaction(() => {
       db.query("INSERT INTO metadata VALUES(0, NULL, 0, 'root', ?, 0, ?, ?)").run(trusted.rootVersion, root, sha256(root))
-      db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(binding.storeId, binding.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), predecessor?.clockFloorMs ?? 0)
+      db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(identity.storeId, identity.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), predecessor?.clockFloorMs ?? 0)
+      carry?.records(db)
     })()
+    if (carry) {
+      checkCurrentSchema(db)
+      carry.files(db, output)
+      binding = { ...binding, schema: 'drone-runtime-store-v3', carried: carriedRecords(db) }
+    }
   }
   finally { db.close() }
   syncDirectory(output)
   const bytes = Buffer.from(`${JSON.stringify(binding)}\n`), storeSha256 = sha256(bytes)
   writeExclusive(join(output, 'store.json'), bytes); syncDirectory(output); syncDirectory(dirname(output))
   return inspectRuntimeTrustStore({ ...options, directory: output, storeSha256 })
+}
+/** The attempt a closing store leaves unresolved. The operator must name it, and it can never be pending. */
+function acknowledgedUnresolved(db: Database, id: string | undefined): string | null {
+  const unresolved = activeAttempts(db)[0]
+  if (unresolved?.phase === 'pending') throw new Error('Recover the pending update attempt before closing its store')
+  if ((unresolved?.id ?? undefined) !== id) throw new Error('Exact unresolved update attempt required to close its store')
+  return unresolved?.id ?? null
+}
+/** Close a store last. An interruption before this leaves it usable and its successor unreported. */
+async function closeStore(db: Database, created: Readonly<RuntimeTrustStoreSummary>, onProgress?: ProgressObserver) {
+  await onProgress?.(Object.freeze({ phase: 'replacement-created', ordinal: 0 }))
+  db.exec(`PRAGMA max_page_count=${maximumPages + closingPages}`)
+  db.transaction(() => {
+    upgradeFormat(db, 5)
+    db.query('INSERT INTO successor VALUES(1, ?, ?, ?)').run(created.storeId, created.storeSha256, created.enrollmentSha256)
+  })()
+  checkCurrentSchema(db)
+  if (closedBy(db)?.storeSha256 !== created.storeSha256) throw new Error('Replaced update store did not close')
+  await onProgress?.(Object.freeze({ phase: 'predecessor-closed', ordinal: 0 }))
 }
 
 interface ReplaceOptions extends StoreReference {
@@ -341,9 +430,7 @@ export async function replaceRuntimeTrustStore(options: ReplaceOptions): Promise
   const output = runtimeCandidateOutput(options.output, [options.directory, options.enrollmentDirectory, options.replacement.enrollmentDirectory])
   return withOpenStore(options, async (db, binding, trusted) => {
     if (next.policy.platform !== trusted.policy.platform) throw new Error('A replacement store must be for the same platform')
-    const unresolved = activeAttempts(db)[0]
-    if (unresolved?.phase === 'pending') throw new Error('Recover the pending update attempt before replacing its store')
-    if ((unresolved?.id ?? undefined) !== options.unresolvedAttemptId) throw new Error('Exact unresolved update attempt required for replacement')
+    const unresolvedAttemptId = acknowledgedUnresolved(db, options.unresolvedAttemptId)
     // Metadata versions start again under the new root. A key the old store ever trusted could
     // therefore replay what it signed before, so none of them may return.
     const root = regularFile(join(options.replacement.enrollmentDirectory, 'root.json'), metadataLimit)
@@ -354,18 +441,107 @@ export async function replaceRuntimeTrustStore(options: ReplaceOptions): Promise
       for (const key of declaredKeys(checkedMetadataBytes(row))) if (keys.has(key)) throw new Error('Replacement root reuses a key of the replaced store')
     }
     const current = state(db, binding)
-    const created = await initializeStore({ ...options.replacement, output }, next, { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId: unresolved?.id ?? null })
-    await options.onProgress?.(Object.freeze({ phase: 'replacement-created', ordinal: 0 }))
-    // Close the old store last. An interruption before this leaves it usable and the new one unreported.
-    db.transaction(() => {
-      upgradeFormat(db, 5)
-      db.query('INSERT INTO successor VALUES(1, ?, ?, ?)').run(created.storeId, created.storeSha256, created.enrollmentSha256)
-    })()
-    checkSchema(db, formatSchema(5), 5)
-    if (closedBy(db)?.storeSha256 !== created.storeSha256) throw new Error('Replaced update store did not close')
-    await options.onProgress?.(Object.freeze({ phase: 'predecessor-closed', ordinal: 0 }))
+    const created = await initializeStore({ ...options.replacement, output }, next, { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId })
+    await closeStore(db, created, options.onProgress)
     return created
   })
+}
+
+interface MoveOptions extends StoreReference {
+  output: string
+  acknowledgeClosedStore: true
+  /** Needed only when recovery could not finish an attempt in the full store. */
+  unresolvedAttemptId?: string
+  /** Needed only when a retained image is already missing or damaged. Its record moves without its bytes. */
+  acknowledgeLostImages?: true
+  onProgress?: ProgressObserver
+}
+/**
+ * Continue a full store in a new one under the same enrollment. Every root, the current metadata, both
+ * floors, every accepted key and the installed, known-good and prepared images carry over. The old store
+ * closes and keeps the complete history.
+ */
+export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Readonly<RuntimeTrustStoreSummary>> {
+  options = { ...options }
+  if (options.acknowledgeClosedStore !== true) throw new Error('Explicit acknowledgement that the old store closes required')
+  const output = runtimeCandidateOutput(options.output, [options.directory, options.enrollmentDirectory])
+  return withOpenStore(options, async (db, binding, trusted, path) => {
+    const unresolvedAttemptId = acknowledgedUnresolved(db, options.unresolvedAttemptId)
+    const roles = slotsSummary(db, binding, trusted, path, options.storeSha256), active = candidatesSummary(db, binding, trusted, path, options.storeSha256).candidate
+    if (roles.trial?.phase === 'selected' || roles.trial?.phase === 'running') throw new Error('Abandon the interrupted host trial before moving its store')
+    if (active?.phase === 'reserved') throw new Error('Retire the incomplete candidate before moving its store')
+    const kept = [roles.installed, roles.knownGood].filter(slot => slot !== null)
+    const slots = hostRows(db).filter(row => kept.some(slot => slot.id === row.id))
+    const candidates = candidateRows(db).filter(row => row.id === active?.id || slots.some(slot => slot.candidate_id === row.id))
+    const lost = new Set(kept.filter(slot => slot.integrity !== 'recorded-bytes-match').map(slot => slot.id))
+    for (const row of candidates) if (candidateIntegrity(db, row.generation, join(path, 'candidates', row.id), ownedDescription(db, row, trusted)) !== 'recorded-bytes-match') lost.add(row.id)
+    if (lost.size && options.acknowledgeLostImages !== true) throw new Error('A retained image is missing or damaged. Restore it, or acknowledge the loss')
+    const current = state(db, binding), generations = carriedGenerations(db, [current.generation, ...slots.map(row => row.generation), ...candidates.map(row => row.generation)])
+    if (generations.length + 64 > maximumGeneration) throw new Error('Retained root history leaves no room in a new store')
+    // Generations are renumbered without gaps. The view at every carried generation stays the same.
+    const position = (generation: number) => generations.findLastIndex(item => item <= generation)
+    const attempts = [...new Set([...candidates, ...slots].map(row => row.attempt_id))]
+    const created = await initializeStore({ ...options, output }, trusted, { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId }, {
+      records(next) {
+        upgradeFormat(next, 6)
+        for (const [index, generation] of generations.entries()) {
+          if (index === 0) continue
+          const row = db.query<MetadataRow, [number]>('SELECT * FROM metadata WHERE generation = ?').get(generation)!
+          next.query('INSERT INTO metadata VALUES(?, NULL, 0, ?, ?, ?, ?, ?)').run(index, row.role, row.version, row.epoch, checkedMetadataBytes(row), row.sha256)
+        }
+        next.query('UPDATE store_state SET generation = ? WHERE id = 1').run(generations.length - 1)
+        for (const row of db.query<Attempt, []>('SELECT * FROM attempts ORDER BY rowid').all()) {
+          if (!attempts.includes(row.id)) continue
+          next.query('INSERT INTO attempts VALUES(?, ?, ?, ?, ?, ?)').run(row.id, position(row.base_generation), row.started_ms, row.clock_source, row.phase, row.accepted_release)
+          next.query('INSERT INTO carried_attempts VALUES(?)').run(row.id)
+        }
+        for (const row of candidates) next.query('INSERT INTO candidates VALUES(?, ?, ?, ?, ?, ?)').run(row.id, row.attempt_id, position(row.generation), row.phase, row.description, row.sha256)
+        for (const row of slots) {
+          next.query('INSERT INTO host_slots VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(row.id, row.candidate_id, row.attempt_id, position(row.generation), row.phase, row.description, row.sha256, row.checked_ms, row.completed_ms, row.health)
+          for (const input of hostTranscript(db, row.id).inputs) next.query('INSERT INTO host_inputs VALUES(?, ?, ?, ?)').run(row.id, input.ordinal, input.kind, input.bytes)
+        }
+        next.query('UPDATE host_roles SET installed_id = ?, good_id = ? WHERE id = 1').run(roles.installed?.id ?? null, roles.knownGood?.id ?? null)
+      },
+      files(next, directory) {
+        for (const [parent, rows] of [['candidates', candidates], ['host-slots', slots]] as const) {
+          if (!rows.length) continue
+          mkdirSync(join(directory, parent), { mode: 0o700 })
+          for (const row of rows) if (!lost.has(row.id)) copyProtectedTree(join(path, parent, row.id), join(directory, parent, row.id))
+          syncTree(join(directory, parent))
+        }
+        for (const row of candidates) if (!lost.has(row.id) && candidateIntegrity(next, position(row.generation), join(directory, 'candidates', row.id), ownedDescription(next, { ...row, generation: position(row.generation) }, trusted)) !== 'recorded-bytes-match') throw new Error('Moved candidate readback failed')
+      },
+    })
+    const moved = await inspectRuntimeFirmwareSlots({ ...options, directory: output, storeSha256: created.storeSha256 })
+    for (const [before, after] of [[roles.installed, moved.installed], [roles.knownGood, moved.knownGood]]) if (before?.id !== after?.id || (before && !lost.has(before.id) && after?.integrity !== 'recorded-bytes-match')) throw new Error('Moved host image readback failed')
+    await closeStore(db, created, options.onProgress)
+    return created
+  })
+}
+/** All roots, the exact metadata seen at each given generation, and the first record of every accepted key. */
+function carriedGenerations(db: Database, views: number[]) {
+  const kept = new Set(db.query<{ generation: number }, []>("SELECT generation FROM metadata WHERE role = 'root'").all().map(row => row.generation))
+  for (const view of new Set(views)) for (const row of activeMetadata(db, view)) kept.add(row.generation)
+  // A later replacement refuses every key this trust ever accepted, so a dropped delegation must not hide one.
+  const keys = new Set<string>()
+  const declared = (generation: number) => declaredKeys(checkedMetadataBytes(db.query<MetadataRow, [number]>('SELECT * FROM metadata WHERE generation = ?').get(generation)!))
+  for (const generation of kept) for (const key of declared(generation)) keys.add(key)
+  for (const { generation } of db.query<{ generation: number }, []>("SELECT generation FROM metadata WHERE role NOT IN ('root', 'timestamp', 'snapshot') ORDER BY generation").all()) {
+    const found = [...declared(generation)].filter(key => !keys.has(key))
+    if (!found.length) continue
+    kept.add(generation)
+    for (const key of found) keys.add(key)
+  }
+  return [...kept].sort((a, b) => a - b)
+}
+/** Copy a tree whose exact contents were just checked. Every byte is checked again after the copy. */
+function copyProtectedTree(from: string, to: string) {
+  protectedDirectory(from)
+  mkdirSync(to, { mode: 0o700 })
+  for (const name of readdirSync(from)) {
+    if (lstatSync(join(from, name)).isDirectory()) copyProtectedTree(join(from, name), join(to, name))
+    else writeExclusive(join(to, name), regularFile(join(from, name), imageLimit))
+  }
 }
 
 /** Inspect protected host state under the same writer exclusion used by update operations. */
@@ -457,7 +633,7 @@ async function refreshAndComplete<T>(options: RefreshOptions, complete: (selecti
     }
     else if (unresolved.length) throw new Error('An unresolved update attempt requires recovery')
     const current = state(db, binding), now = clockReading(options.clock, current.clock_floor_ms)
-    if (db.query<{ count: number }, []>('SELECT count(*) AS count FROM attempts').get()!.count >= 256) throw new Error('Update attempt history limit reached')
+    if (db.query<{ count: number }, []>('SELECT count(*) AS count FROM attempts').get()!.count >= maximumAttempts) throw new Error('Update attempt history limit reached. Move the store to continue')
     const source = realpathSync(options.repository); directory(source)
     const cache = workingCache(db, current.generation), attempt = randomBytes(16).toString('hex')
     let requests = 0, received = 0, observations = 0
@@ -469,7 +645,7 @@ async function refreshAndComplete<T>(options: RefreshOptions, complete: (selecti
         if (previousAttemptId) db.query('INSERT INTO maintenance_handoffs VALUES(?, ?, ?)').run(previousAttemptId, attempt, current.generation)
       })()
       if (previousAttemptId) {
-        checkSchema(db, formatSchema(4), 4)
+        checkCurrentSchema(db)
         await options.onProgress?.(Object.freeze({ phase: 'maintenance-handoff-committed', ordinal: 0 }))
       }
       const fetcher = {
@@ -603,7 +779,7 @@ export interface RuntimeFirmwareCandidates {
 function candidateRows(db: Database) {
   if (databaseVersion(db) === 1) return []
   const rows = db.query<CandidateRow, []>('SELECT * FROM candidates ORDER BY rowid LIMIT 129').all()
-  if (rows.length > 128) throw new Error('Candidate history budget exceeded')
+  if (rows.length > maximumCandidates) throw new Error('Candidate history budget exceeded')
   return rows
 }
 function ownedDescription(db: Database, row: CandidateRow, trusted: Readonly<RuntimeTrustSummary>): Readonly<RuntimeFirmwareStage> {
@@ -723,7 +899,7 @@ export async function reserveRuntimeFirmwareCandidate(options: RefreshOptions): 
   }, db => {
     const rows = candidateRows(db)
     if (rows.some(row => row.phase !== 'retired')) throw new Error('An active candidate requires explicit retirement or slot transition')
-    if (rows.length >= 128) throw new Error('Candidate history budget reached')
+    if (rows.length >= maximumCandidates) throw new Error('Candidate history budget reached. Move the store to continue')
   })
   return Object.freeze({ ...result.value, store: result.store })
 }
@@ -754,7 +930,7 @@ export interface RuntimeFirmwareSlots {
 function hostRows(db: Database) {
   if (databaseVersion(db) < 3) return []
   const rows = db.query<HostSlotRow, []>('SELECT * FROM host_slots ORDER BY rowid LIMIT 129').all()
-  if (rows.length > 128) throw new Error('Host slot history budget exceeded')
+  if (rows.length > maximumSlots) throw new Error('Host slot history budget exceeded')
   return rows
 }
 function hostTranscript(db: Database, id: string) {
@@ -937,7 +1113,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
     }
   }, db => {
     if (hostRows(db).some(row => row.phase === 'selected' || row.phase === 'running')) throw new Error('Interrupted host trial requires explicit recovery')
-    if (hostRows(db).length >= 128) throw new Error('Host slot history budget reached')
+    if (hostRows(db).length >= maximumSlots) throw new Error('Host slot history budget reached. Move the store to continue')
     if (!candidateId) {
       if (databaseVersion(db) < 3) throw new Error('No retained known-good host image for rollback')
       const role = db.query<{ good_id: string | null }, []>('SELECT good_id FROM host_roles WHERE id = 1').get()
