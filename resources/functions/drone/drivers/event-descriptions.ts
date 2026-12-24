@@ -1,0 +1,130 @@
+import type { DriverOperationOptions } from './protocol'
+import type { MetadataProtocol } from './vehicle-descriptions'
+import type { VehicleEvent } from './vehicle-events'
+import { isObject, readDescriptionFile, readVersionedJson } from './vehicle-descriptions'
+
+type BaseType = 'uint8_t' | 'int8_t' | 'uint16_t' | 'int16_t' | 'uint32_t' | 'int32_t' | 'uint64_t' | 'int64_t' | 'float'
+interface EventChoices { bits: boolean, separator: string, entries: Map<bigint, string> }
+interface EventArgument { type: BaseType, choices: EventChoices | null }
+interface EventDefinition { name: string, group: string, message: string, description: string | null, arguments: EventArgument[] }
+export interface EventCatalog { path: string, checksum: number, events: ReadonlyMap<number, EventDefinition> }
+/** One event in the vehicle's own words. `group` marks calibration steps and arming checks. */
+export interface DescribedEvent { name: string, group: string, message: string, description: string | null }
+
+export const eventCatalogLimits = Object.freeze({ packedBytes: 1024 * 1024, unpackedBytes: 16 * 1024 * 1024, events: 8192, arguments: 40, choices: 256, textCharacters: 2000 })
+const eventFile = 4
+const sizes: Record<BaseType, number> = { uint8_t: 1, int8_t: 1, uint16_t: 2, int16_t: 2, uint32_t: 4, int32_t: 4, uint64_t: 8, int64_t: 8, float: 4 }
+const isBaseType = (value: unknown): value is BaseType => typeof value === 'string' && Object.hasOwn(sizes, value)
+
+export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinition> {
+  const bad = (what: string): never => { throw new Error(`Invalid event description: ${what}`) }
+  const entries = (value: unknown, what: string) => value === undefined ? [] : isObject(value) ? Object.entries(value) : bad(what)
+  const text = (value: unknown, what: string) => typeof value === 'string' ? value : bad(what)
+  const whole = (value: string, limit: bigint, what: string) => { const number = /^\d{1,20}$/.test(value) ? BigInt(value) : -1n; return number >= 0n && number <= limit ? number : bad(what) }
+  const components = entries(readVersionedJson(bytes, 2).components, 'components').map(([id, item]) => isObject(item) ? { id: Number(whole(id, 255n, 'component')), space: text(item.namespace, 'namespace'), item } : bad('component'))
+
+  const choices = new Map<string, { type: BaseType, choices: EventChoices }>()
+  for (const { space, item } of components) for (const [name, value] of entries(item.enums, 'enums')) {
+    if (!isObject(value) || !isBaseType(value.type) || value.type === 'float') return bad(`choices ${name}`)
+    const list = entries(value.entries, name)
+    if (list.length > eventCatalogLimits.choices) bad(`choices ${name}`)
+    choices.set(`${space}::${name}`, { type: value.type, choices: {
+      bits: value.is_bitfield === true,
+      separator: value.separator === undefined ? '|' : text(value.separator, name),
+      entries: new Map(list.map(([number, entry]) => [whole(number, 0xFFFFFFFFFFFFFFFFn, name), isObject(entry) ? text(entry.description, name) : bad(name)])),
+    } })
+  }
+
+  const events = new Map<number, EventDefinition>()
+  for (const { id, space, item } of components) for (const [group, content] of entries(item.event_groups, 'groups')) for (const [number, event] of entries(isObject(content) ? content.events : bad(group), group)) {
+    if (!isObject(event)) return bad(group)
+    const name = text(event.name, group), key = id * 0x1000000 + Number(whole(number, 0xFFFFFFn, name)), list = event.arguments ?? []
+    if (events.has(key) || events.size >= eventCatalogLimits.events) bad(events.has(key) ? `${name} is listed twice` : 'too many events')
+    if (!Array.isArray(list) || list.length > eventCatalogLimits.arguments) return bad(name)
+    const types = list.map((argument: unknown): EventArgument | null => {
+      const type = isObject(argument) ? text(argument.type, name) : bad(name)
+      return isBaseType(type) ? { type, choices: null } : choices.get(type.includes('::') ? type : `${space}::${type}`) ?? null
+    })
+    // Without every type the later arguments cannot be found, so this event keeps its number only.
+    if (types.some(type => type === null)) continue
+    events.set(key, { name, group, message: text(event.message, name), description: event.description === undefined ? null : text(event.description, name), arguments: types as EventArgument[] })
+  }
+  if (!events.size) bad('no events')
+  return events
+}
+
+/** Reads the wording of every event from the vehicle, built together with its firmware. PX4 only. */
+export async function readEventCatalog(protocol: MetadataProtocol, options: DriverOperationOptions = {}): Promise<EventCatalog> {
+  const file = await readDescriptionFile(protocol, eventFile, eventCatalogLimits, options)
+  return { path: file.path, checksum: file.checksum, events: parseEventCatalog(file.bytes) }
+}
+
+function readArguments(definition: EventDefinition, bytes: Uint8Array): (number | bigint | null)[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let at = 0
+  return definition.arguments.map(({ type }) => {
+    const from = at
+    at += sizes[type]
+    if (at > bytes.length) return null
+    switch (type) {
+      case 'uint8_t': return BigInt(view.getUint8(from))
+      case 'int8_t': return BigInt(view.getInt8(from))
+      case 'uint16_t': return BigInt(view.getUint16(from, true))
+      case 'int16_t': return BigInt(view.getInt16(from, true))
+      case 'uint32_t': return BigInt(view.getUint32(from, true))
+      case 'int32_t': return BigInt(view.getInt32(from, true))
+      case 'uint64_t': return view.getBigUint64(from, true)
+      case 'int64_t': return view.getBigInt64(from, true)
+      case 'float': return view.getFloat32(from, true)
+    }
+  })
+}
+
+function show(argument: EventArgument, value: number | bigint | null, digits: number | null, unit: string): string {
+  if (value === null) return '(not sent)'
+  if (typeof value === 'bigint' && argument.choices) {
+    const { bits, separator, entries } = argument.choices, known = (key: bigint) => entries.get(key) ?? `(unknown: ${key})`
+    if (!bits) return known(value)
+    const raw = BigInt.asUintN(sizes[argument.type] * 8, value)
+    return Array.from({ length: sizes[argument.type] * 8 }, (_, i) => 1n << BigInt(i)).filter(bit => raw & bit).map(known).join(separator)
+  }
+  const number = typeof value === 'bigint' || !Number.isFinite(value) ? String(value) : digits === null ? String(Number(value.toPrecision(6))) : value.toFixed(digits)
+  // PX4 marks heights apart from distances, so an app could convert them differently.
+  return unit ? `${number} ${unit === 'm_v' ? 'm' : unit}` : number
+}
+
+/** Fills one template in a single pass, so nothing inside a value is ever read as markup. */
+function expand(template: string, definition: EventDefinition, values: (number | bigint | null)[]): string {
+  let result = ''
+  for (let i = 0; i < template.length && result.length < eventCatalogLimits.textCharacters; i++) {
+    const rest = template.slice(i), character = template[i]!
+    if (character === '\\') { result += template[++i] ?? ''; continue }
+    if (character === '{') {
+      const match = /^\{(\d{1,2})(?::(?:\.(\d))?)?([^{}\d:][^{}]{0,15})?\}/.exec(rest), index = match ? Number(match[1]) - 1 : -1, argument = definition.arguments[index]
+      if (match && argument) { result += show(argument, values[index]!, match[2] === undefined ? null : Number(match[2]), match[3] ?? ''); i += match[0].length - 1; continue }
+    }
+    if (character === '<') {
+      const open = /^<([a-z]+)(?: ([a-z]+)="([^"]*)")?>/.exec(rest), end = open ? rest.indexOf(`</${open[1]}>`, open[0].length) : -1
+      if (open && end >= 0) {
+        const [all, tag, key, value] = open, inside = rest.slice(all.length, end)
+        if (tag === 'param') result += inside
+        else if (tag === 'a') result += key === 'href' && value && value !== inside ? `${inside} (${value})` : inside
+        // Developer notes are left out. A note for everyone except developers is kept.
+        else if (tag === 'profile' && key === 'name' && value?.startsWith('!')) result += expand(inside, definition, values)
+        i += end + tag!.length + 2
+        continue
+      }
+    }
+    result += character
+  }
+  return result
+}
+const fill = (template: string, definition: EventDefinition, values: (number | bigint | null)[]) => expand(template, definition, values).trim().slice(0, eventCatalogLimits.textCharacters)
+
+/** Says what an event means in the vehicle's own words, or null when its file does not list it. */
+export function describeVehicleEvent(catalog: Pick<EventCatalog, 'events'>, event: Pick<VehicleEvent, 'id' | 'arguments'>): DescribedEvent | null {
+  const definition = catalog.events.get(event.id)
+  if (!definition) return null
+  const values = readArguments(definition, event.arguments)
+  return { name: definition.name, group: definition.group, message: fill(definition.message, definition, values), description: definition.description === null ? null : fill(definition.description, definition, values) || null }
+}

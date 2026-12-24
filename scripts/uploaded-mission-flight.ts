@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { createPx4Driver, MissionItem } from '../resources/functions/drone/drivers'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
 import type { AutopilotProtocol } from '../resources/functions/drone/drivers/protocol'
+import { describeVehicleEvent, readEventCatalog } from '../resources/functions/drone/drivers/event-descriptions'
 import { px4EventId } from '../resources/functions/drone/drivers/vehicle-events'
 import { defaultLimits } from '../resources/functions/drone/safety'
 
@@ -143,13 +144,24 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   assert(messages.every(message => /^[\x20-\x7E]+$/.test(message.text)), `Unreadable vehicle message: ${JSON.stringify(messages)}`)
   assert(messages.every(message => message.complete), `Incomplete vehicle message: ${JSON.stringify(messages)}`)
   // PX4 also numbers its events, so a whole flight shows whether any went missing.
-  const events = p.events(), eventCounts = p.eventCounts()
+  const events = p.events(), eventCounts = p.eventCounts(), sentences: string[] = []
   if (driver === 'px4') {
     for (const name of ['commander_armed_by', 'commander_takeoff_detected', 'commander_landing_detected', 'commander_disarmed_by']) assert(events.some(event => event.id === px4EventId(name)), `No ${name} event`)
     assert.equal(eventCounts.lost, 0)
+    const catalog = await readEventCatalog(p)
+    for (const event of events.filter(event => event.severity !== 'protocol')) {
+      const described = describeVehicleEvent(catalog, event)
+      assert(described, `Event ${event.id} is missing from the vehicle's own file`)
+      sentences.push(described.message)
+    }
+    // PX4 also says these as plain text, which checks the wording and its packed argument independently.
+    for (const name of ['commander_armed_by', 'commander_disarmed_by']) {
+      const sentence = describeVehicleEvent(catalog, events.find(event => event.id === px4EventId(name))!)!.message
+      assert(messages.some(message => message.text === sentence), `${name} reads "${sentence}", unlike the vehicle's own text`)
+    }
   }
   return {
-    eventCounts, eventIds: events.filter(event => event.severity !== 'protocol').map(event => event.id), messages, items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
+    eventCounts, sentences, eventIds: events.filter(event => event.severity !== 'protocol').map(event => event.id), messages, items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
     pause: { item: interrupted, maxDriftM, trueDriftM, remainingM, reportedWhilePaused, resumed }, landed: down.position, trueLanding, afterDisarm: ended.progress, minimumReservePercent: 30,
   }
 }

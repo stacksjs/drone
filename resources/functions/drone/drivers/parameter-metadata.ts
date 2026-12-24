@@ -1,12 +1,8 @@
-import type { MavlinkFrame } from '../mavlink'
 import type { DriverParameter, ParameterType } from './messages'
 import type { AutopilotProtocol, DriverOperationOptions } from './protocol'
-import { messageView } from './messages'
-import { downloadVehicleFile, fileChecksum, filePath } from './vehicle-files'
-import { unpackXz } from './xz'
+import type { MetadataProtocol } from './vehicle-descriptions'
+import { isObject, readDescriptionFile, readVersionedJson } from './vehicle-descriptions'
 
-/** Where a vehicle keeps the index of files that describe it, and the checksum of that index unpacked. */
-export interface ComponentMetadataSource { uri: string, checksum: number }
 /** What the vehicle itself says about one of its settings. Absent limits were not declared. */
 export interface ParameterDescription {
   id: string
@@ -28,35 +24,12 @@ export interface ParameterDescription {
 }
 export interface ParameterCatalog { path: string, checksum: number, parameters: ReadonlyMap<string, ParameterDescription> }
 
-export const parameterCatalogLimits = Object.freeze({ indexBytes: 65_536, packedBytes: 1024 * 1024, unpackedBytes: 16 * 1024 * 1024, parameters: 8192, choices: 256 })
+export const parameterCatalogLimits = Object.freeze({ packedBytes: 1024 * 1024, unpackedBytes: 16 * 1024 * 1024, parameters: 8192, choices: 256 })
 const types: Record<string, ParameterType> = { Uint8: 1, Int8: 2, Uint16: 3, Int16: 4, Uint32: 5, Int32: 6, Float: 9 }
 const parameterFile = 1
 
-/** COMPONENT_METADATA */
-export function parseComponentMetadata(frame: MavlinkFrame): ComponentMetadataSource {
-  const v = messageView(frame), text = frame.payload.subarray(8, 108), stop = text.indexOf(0), uri = new TextDecoder('utf-8', { fatal: true }).decode(stop < 0 ? text : text.subarray(0, stop))
-  if (!uri) throw new Error('Vehicle offered no description of itself')
-  return { uri, checksum: v.getUint32(4, true) }
-}
-/** Turns a vehicle file address into a path. A web address is refused: it is not on the vehicle. */
-export function vehicleMetadataPath(uri: unknown): string {
-  const match = typeof uri === 'string' ? /^mftp:\/\/(\[;comp=\d+\])?\/?([^/].*)$/.exec(uri) : null
-  if (!match) throw new Error('Description is not stored on the vehicle')
-  if (match[1]) throw new Error('Description is stored on another component')
-  const path = `/${match[2]}`
-  filePath(path)
-  return path
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
-function readJson(bytes: Uint8Array): Record<string, unknown> {
-  const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
-  if (!isObject(value) || value.version !== 1) throw new Error('Description has an unsupported version')
-  return value
-}
-
 export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterDescription> {
-  const list = readJson(bytes).parameters, result = new Map<string, ParameterDescription>()
+  const list = readVersionedJson(bytes, 1).parameters, result = new Map<string, ParameterDescription>()
   if (!Array.isArray(list) || !list.length || list.length > parameterCatalogLimits.parameters) throw new Error('Description has an invalid parameter list')
   for (const item of list as unknown[]) {
     const bad = (what: string): never => { throw new Error(`Invalid description of ${isObject(item) && typeof item.name === 'string' ? item.name.slice(0, 32) : 'a parameter'}: ${what}`) }
@@ -82,34 +55,10 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
   return result
 }
 
-type MetadataProtocol = Pick<AutopilotProtocol, 'readComponentMetadata' | 'readFile' | 'readFileChecksum'>
-async function download(protocol: MetadataProtocol, path: string, maximumBytes: number, options: DriverOperationOptions) {
-  const parts: Uint8Array[] = []
-  const copy = await downloadVehicleFile(protocol, path, (bytes, _offset, next) => {
-    if (next.sizeBytes > maximumBytes) throw new RangeError('Description exceeds its size limit')
-    parts.push(bytes)
-  }, options)
-  return { bytes: new Uint8Array(Buffer.concat(parts)), checksum: copy.checksum }
-}
-const unpack = (path: string, bytes: Uint8Array, maximumBytes: number) => {
-  if (path.endsWith('.xz')) return unpackXz(bytes, maximumBytes)
-  if (bytes.length > maximumBytes) throw new RangeError('Description exceeds its size limit')
-  return bytes
-}
-
-/**
- * Reads the description of every parameter from the vehicle, built together with its firmware. PX4 stores
- * one; ArduPilot does not and refuses. Nothing is fetched from the internet, even when the vehicle suggests it.
- */
+/** Reads the description of every parameter from the vehicle, built together with its firmware. PX4 only. */
 export async function readParameterCatalog(protocol: MetadataProtocol, options: DriverOperationOptions = {}): Promise<ParameterCatalog> {
-  const source = await protocol.readComponentMetadata(options), indexPath = vehicleMetadataPath(source.uri)
-  const index = unpack(indexPath, (await download(protocol, indexPath, parameterCatalogLimits.indexBytes, options)).bytes, parameterCatalogLimits.indexBytes)
-  if (fileChecksum(index) !== source.checksum) throw new Error('Vehicle index does not match the checksum it announced')
-  const entries = readJson(index).metadataTypes, entry = Array.isArray(entries) ? (entries as unknown[]).filter(item => isObject(item) && item.type === parameterFile) as Record<string, unknown>[] : []
-  if (entry.length !== 1) throw new Error('Vehicle index does not list one parameter description')
-  const path = vehicleMetadataPath(entry[0]!.uri), file = await download(protocol, path, parameterCatalogLimits.packedBytes, options)
-  if (entry[0]!.fileCrc !== file.checksum) throw new Error('Parameter description does not match the checksum in the index')
-  return { path, checksum: file.checksum, parameters: parseParameterCatalog(unpack(path, file.bytes, parameterCatalogLimits.unpackedBytes)) }
+  const file = await readDescriptionFile(protocol, parameterFile, parameterCatalogLimits, options)
+  return { path: file.path, checksum: file.checksum, parameters: parseParameterCatalog(file.bytes) }
 }
 
 /** Why the vehicle's own description rules a value out, or null when it does not. */

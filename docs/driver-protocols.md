@@ -710,9 +710,12 @@ receipt leaves them out, because ArduPilot prints board serial numbers this way.
 PX4 also sends each notice as a numbered event. `protocol.events(after)` returns the event ID, severity,
 vehicle boot time and raw arguments. Pass the last `arrival` you saw to get only what is new.
 
-The sentence and argument layout are in a separate file built with that exact firmware, which this driver
-does not read. It reports the number and does not guess. `px4EventId('commander_armed_by')` gives the ID for
-a name in the PX4 source, so a known event can be found.
+The wording is in a file on the vehicle, built with that exact firmware. `readEventCatalog(protocol)` reads it
+with the same checks as [parameter descriptions](#limits-and-units-from-the-vehicle), and
+`describeVehicleEvent(catalog, event)` returns the name, group, sentence and longer explanation. An event the
+file does not list returns null. Notes meant for PX4 developers are left out. A receive-only link cannot
+request the file, so it still reports numbers. `px4EventId('commander_armed_by')` gives the ID for a name in the
+PX4 source.
 
 Events are counted by the vehicle, so a lost one is noticed. In simulation the driver asks for it again,
 up to three times. A receive-only link sends nothing and counts it as lost after 2 s. `eventCounts()`
@@ -848,7 +851,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
 | Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
-| PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. Event text is not decoded. |
+| PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. [Sentences](#px4-events) come from the vehicle's own file, with scripted peers only so far. |
 | Setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. PX4 and real gimbals are deferred under #7/#8/#26. |
 | Other payload protocols | Deferred under #7/#8/#26 |
