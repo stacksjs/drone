@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { environmentProfiles, normalizeEnvironmentInput } from '../../resources/functions/drone/environment/plan'
 import { environmentSummary, simulateEnvironment } from '../../resources/functions/drone/environment/runtime'
 import { environmentOutputDirectory, writeEnvironmentDataset } from '../../resources/functions/drone/environment/export'
@@ -21,8 +21,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Environment simulation failed: invalid input, unavailable result or output failure') }
-      catch { /* Exit remains failed when stderr itself is unavailable. */ }
+      await printErrorAsyncSafe('Environment simulation failed: invalid input, unavailable result or output failure')
     }
   },
 })

@@ -1,21 +1,18 @@
 import type { IncidentRequest } from '../access/http'
 import type { ManagedListOptions } from './types'
 import { PublicSafetyAccessError } from '../access/errors'
+import { strictCanonicalInteger, strictIncidentQuery } from '../access/query'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from '../access/deadline'
 import { execute, failure, privateHeaders, readBody } from '../access/http'
 import { authorizePublicSafetyManaged } from './policy'
 import { associateManagedDownload } from './download-deadline'
 import { createPublicSafetyManagedDataset, listPublicSafetyManagedArtifacts, readPublicSafetyManagedArtifact, readPublicSafetyManagedArtifactFile, listPublicSafetyManagedArtifactEvents, reconcilePublicSafetyManagedArtifact } from './service'
 
-function query(request: IncidentRequest, allowed: readonly string[]): URLSearchParams {
-  const values = new URL(request.url).searchParams
-  for (const name of values.keys()) if (!allowed.includes(name) || values.getAll(name).length !== 1) throw new PublicSafetyAccessError(422, 'Invalid managed dataset query')
-  return values
+function query(request: IncidentRequest, allowed: readonly string[]): Record<string, string> {
+  return strictIncidentQuery(request.url, allowed, 'Invalid managed dataset query')
 }
-function integer(value: string | null, fallback: number, min: number, max: number): number {
-  if (value === null) return fallback
-  if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)) || String(Number(value)) !== value || Number(value) < min || Number(value) > max) throw new PublicSafetyAccessError(422, 'Invalid managed dataset cursor')
-  return Number(value)
+function integer(value: string | undefined, fallback: number, min: number, max: number): number {
+  return strictCanonicalInteger(value, { name: 'cursor', fallback, min, max }, 'Invalid managed dataset cursor')
 }
 function incident(request: IncidentRequest): string { return request.getParam('incident') ?? '' }
 function artifact(request: IncidentRequest): string { return request.getParam('artifact') ?? '' }
@@ -39,11 +36,11 @@ export function listManagedArtifactsHttp(request: IncidentRequest): Promise<Resp
     await authorizePublicSafetyManaged(key, 'read')
     const values = query(request, ['afterId', 'limit', 'requestId'])
     let options: ManagedListOptions
-    if (values.has('requestId')) {
-      if (values.has('afterId') || values.has('limit')) throw new PublicSafetyAccessError(422, 'Request lookup cannot use pagination')
-      options = { requestId: values.get('requestId')! }
+    if (Object.hasOwn(values, 'requestId')) {
+      if (Object.hasOwn(values, 'afterId') || Object.hasOwn(values, 'limit')) throw new PublicSafetyAccessError(422, 'Request lookup cannot use pagination')
+      options = { requestId: values.requestId! }
     }
-    else options = { afterId: integer(values.get('afterId'), 0, 0, 2147483647), limit: integer(values.get('limit'), 100, 1, 100) }
+    else options = { afterId: integer(values.afterId, 0, 0, 2147483647), limit: integer(values.limit, 100, 1, 100) }
     return listPublicSafetyManagedArtifacts(key, options)
   })
 }
@@ -60,7 +57,7 @@ export function listManagedArtifactEventsHttp(request: IncidentRequest): Promise
     const key = incident(request)
     await authorizePublicSafetyManaged(key, 'events')
     const values = query(request, ['after', 'limit'])
-    return listPublicSafetyManagedArtifactEvents(key, artifact(request), { afterSequence: integer(values.get('after'), 0, 0, 2147483647), limit: integer(values.get('limit'), 100, 1, 100) })
+    return listPublicSafetyManagedArtifactEvents(key, artifact(request), { afterSequence: integer(values.after, 0, 0, 2147483647), limit: integer(values.limit, 100, 1, 100) })
   })
 }
 export function reconcileManagedArtifactHttp(request: IncidentRequest): Promise<Response> {

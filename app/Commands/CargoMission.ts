@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { cargoDeliveryScenarios, cargoDeliverySummary, simulateCargoDelivery } from '../../resources/functions/drone/cargo/delivery'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -18,8 +18,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cargo mission simulation unavailable: invalid declaration, rejected route or output failure') }
-      catch { /* Failed output remains failure even if its diagnostic pipe is closed. */ }
+      await printErrorAsyncSafe('Cargo mission simulation unavailable: invalid declaration, rejected route or output failure')
     }
   },
 })

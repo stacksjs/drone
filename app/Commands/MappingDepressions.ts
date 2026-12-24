@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { depressionMap, terrainDepressions } from '../../resources/functions/drone/mapping/depressions'
 import { readCheckedGrid } from '../../resources/functions/drone/mapping/grid-files'
 
@@ -33,8 +33,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Terrain review unavailable. Check grid, evidence, format and unused map destination.') }
-      catch { /* Keep failure status if stderr closes. */ }
+      await printErrorAsyncSafe('Terrain review unavailable. Check grid, evidence, format and unused map destination.')
     }
   },
 })

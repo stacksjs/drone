@@ -1,3 +1,4 @@
+import { processSingleton } from '@stacksjs/actions/runtime'
 import type { CameraFrame, CameraSnapshot } from './types'
 import type { CameraSource, CameraSourceCallbacks } from './imx500'
 import { startImx500 } from './imx500'
@@ -89,11 +90,6 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
 }
 
 // No worker, timer or camera starts during module import or auto-import discovery.
-let session: ReturnType<typeof createCameraSession> | undefined
 export function cameraSession() {
-  if (!session) {
-    session = createCameraSession()
-    // Preserve Bun's default signal termination. The Linux worker uses parent-death SIGKILL.
-  }
-  return session
+  return processSingleton('@stacksjs/drone:camera-session', () => createCameraSession())
 }

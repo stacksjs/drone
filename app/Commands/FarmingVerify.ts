@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyFarmingCollection } from '../../resources/functions/drone/agriculture/farming-collection'
 
 export default defineCommand({
@@ -23,8 +23,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Farming collection verification unavailable: invalid retained evidence or output failure') }
-      catch { /* Preserve the failure exit if the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Farming collection verification unavailable: invalid retained evidence or output failure')
     }
   },
 })

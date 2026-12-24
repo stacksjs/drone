@@ -1,6 +1,6 @@
 import { retainedSurveyTiming } from '../../resources/functions/drone/drivers/survey-campaign'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { compareBenchSeries } from '../../resources/functions/drone/mapping/bench-series'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from '../../resources/functions/drone/mapping/field'
 import { prepareDirections } from '../../resources/functions/drone/mapping/headings'
@@ -82,7 +82,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Preserve failure status if diagnostics close. */ }
     }
   },

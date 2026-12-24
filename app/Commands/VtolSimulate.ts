@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { runVtolSimulation, vtolSimulationPhases, vtolSimulationScenarios } from '../../resources/functions/drone/vehicles/vtol/simulation'
 
 export default defineCommand({
@@ -19,7 +19,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Keep the failure status when the error pipe cannot receive a diagnostic. */ }
     }
   },

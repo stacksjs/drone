@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { captureSlot } from '../../resources/functions/drone/mapping/scheduled-capture'
 
 export default defineCommand({
@@ -15,8 +15,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Capture unavailable or outcome uncertain. Preserve the visit and inspect the slot before any new acquisition.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe('Capture unavailable or outcome uncertain. Preserve the visit and inspect the slot before any new acquisition.')
     }
   },
 })

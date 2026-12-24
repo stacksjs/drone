@@ -420,6 +420,10 @@ declare global {
   const createVisualTracker: typeof autoImports.createVisualTracker
   const captureCargoDeliveryDeclaration: typeof autoImports.captureCargoDeliveryDeclaration
   const createCargoDeliveryCoordinator: typeof autoImports.createCargoDeliveryCoordinator
+  const simulateCarrierCrossing: typeof autoImports.simulateCarrierCrossing
+  const carrierCrossingSummary: typeof autoImports.carrierCrossingSummary
+  const carrierCrossingScenarios: typeof autoImports.carrierCrossingScenarios
+  const carrierCrossing: typeof autoImports.carrierCrossing
   const simulateCargoDelivery: typeof autoImports.simulateCargoDelivery
   const cargoDeliverySummary: typeof autoImports.cargoDeliverySummary
   const cargoNavigationErrors: typeof autoImports.cargoNavigationErrors
@@ -439,6 +443,8 @@ declare global {
   const reconcileCargoCustody: typeof autoImports.reconcileCargoCustody
   const cargoPlaces: typeof autoImports.cargoPlaces
   const createCargoStationHandler: typeof autoImports.createCargoStationHandler
+  const legDistanceM: typeof autoImports.legDistanceM
+  const createCarrierTraffic: typeof autoImports.createCarrierTraffic
   const createCameraCommandLink: typeof autoImports.createCameraCommandLink
   const frameToTimecode: typeof autoImports.frameToTimecode
   const timecodeToFrame: typeof autoImports.timecodeToFrame
@@ -1302,6 +1308,8 @@ declare global {
   const incidentPermission: typeof autoImports.incidentPermission
   const requirePublicSafetyPrincipal: typeof autoImports.requirePublicSafetyPrincipal
   const provisionIncidentAccess: typeof autoImports.provisionIncidentAccess
+  const strictIncidentQuery: typeof autoImports.strictIncidentQuery
+  const strictCanonicalInteger: typeof autoImports.strictCanonicalInteger
   const reviewDispositions: typeof autoImports.reviewDispositions
   const registerSourceHttp: typeof autoImports.registerSourceHttp
   const readSourceHttp: typeof autoImports.readSourceHttp

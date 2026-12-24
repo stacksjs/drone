@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 
 export default defineCommand({
   name: 'public-safety:access <user-id>',
@@ -17,8 +17,8 @@ export default defineCommand({
       // discovery out of the standalone simulator binary and browser entrypoints.
       const { provisionIncidentAccess } = await import('../../resources/functions/drone/public-safety/access/provision')
       const report = await provisionIncidentAccess({ userId: Number(userId), mode: options.mode as 'read' | 'coordinate', createIncidents: options.createIncidents, minutes: Number(options.minutes), output: options.output })
-      print(JSON.stringify(report, null, 2))
+      await printAsync(JSON.stringify(report, null, 2))
     }
-    catch (error) { printError(error instanceof TypeError ? error.message : 'Incident access provisioning failed'); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof TypeError ? error.message : 'Incident access provisioning failed'); process.exitCode = 1 }
   },
 })

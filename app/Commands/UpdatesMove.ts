@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { commandTimeExchange, storeCommandFailure, storeCommandReference, storeReferenceFlags, timeAuthorityFlag, timeAuthorityOption } from '../../resources/functions/drone/updates/command'
 import { moveRuntimeTrustStore } from '../../resources/functions/drone/updates/store'
 

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { inspectRuntimeTrust } from '../../resources/functions/drone/updates/enrollment'
 
 export default defineCommand({
@@ -13,8 +13,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Runtime trust unavailable: invalid enrollment pin or protected state') }
-      catch { /* Preserve exit 1 when the diagnostic pipe also fails. */ }
+      await printErrorAsyncSafe('Runtime trust unavailable: invalid enrollment pin or protected state')
     }
   },
 })

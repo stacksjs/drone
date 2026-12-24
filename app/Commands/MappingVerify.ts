@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyRgbCampaign } from '../../resources/functions/drone/mapping/registered-rgb'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Map verification failed. Check the original receipt and unmodified survey directory.') }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe('Map verification failed. Check the original receipt and unmodified survey directory.')
     }
   },
 })

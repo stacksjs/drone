@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { resolve } from 'node:path'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { patrolProfiles, simulatePatrol } from '../../resources/functions/drone/navigation/patrol'
 import { writePatrolDataset } from '../../resources/functions/drone/navigation/recording'
@@ -35,7 +35,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Patrol simulation failed: invalid input, unavailable result or output failure')
+      await printErrorAsyncSafe('Patrol simulation failed: invalid input, unavailable result or output failure')
     }
   },
 })

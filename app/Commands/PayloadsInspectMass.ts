@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 import { inspectInstalledMass, massSheetLimit } from '../../resources/functions/drone/payloads/installed-mass'
 
@@ -14,7 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot inspect installed mass worksheet')
+      await printErrorAsyncSafe('Cannot inspect installed mass worksheet')
     }
   },
 })

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { analyzeCanopy, canopyByteLimit } from '../../resources/functions/drone/agriculture/canopy'
 import { canopyMap } from '../../resources/functions/drone/agriculture/canopy-map'
 import { compareCanopySoil } from '../../resources/functions/drone/agriculture/canopy-soil'
@@ -40,8 +40,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Canopy review unavailable. Check calibration, references, grid, timing, soil checks, digests and output.') }
-      catch { /* Preserve failure when the error stream closes. */ }
+      await printErrorAsyncSafe('Canopy review unavailable. Check calibration, references, grid, timing, soil checks, digests and output.')
     }
   },
 })

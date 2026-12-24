@@ -48,7 +48,7 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
       try { answer = await request() }
       catch { return { stop: 'No connection to Open Farming' } }
       if (answer.status !== 429 || waits >= maximumWaits) return outcome(answer)
-      const waitSeconds = answer.retryAfterSeconds !== undefined && Number.isFinite(answer.retryAfterSeconds) && answer.retryAfterSeconds > 0
+      const waitSeconds = typeof answer.retryAfterSeconds === 'number' && Number.isFinite(answer.retryAfterSeconds) && answer.retryAfterSeconds > 0
         ? Math.min(60, answer.retryAfterSeconds)
         : 10
       await wait(waitSeconds * 1000)

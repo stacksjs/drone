@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { cargoFleetSummary } from '../../resources/functions/drone/cargo/fleet'
 import { cargoFleetOperatorCases, simulateCargoFleetControl } from '../../resources/functions/drone/cargo/fleet-control'
 
@@ -20,8 +20,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cargo fleet control unavailable: invalid case, execution or output failure') }
-      catch { /* A closed diagnostic pipe does not make the failed command succeed. */ }
+      await printErrorAsyncSafe('Cargo fleet control unavailable: invalid case, execution or output failure')
     }
   },
 })

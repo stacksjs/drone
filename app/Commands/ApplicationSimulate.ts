@@ -1,7 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printError } from '@stacksjs/cli/output'
 import { parseJsonText } from '@stacksjs/router/json'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import type { ApplicationImplement, ApplicationScenario } from '../../resources/functions/drone/application/types'
 import { exampleApplicationConfig } from '../../resources/functions/drone/application/fixtures'
 import { applicationScenarios, simulateAerialApplication, simulateApplication } from '../../resources/functions/drone/application/runtime'

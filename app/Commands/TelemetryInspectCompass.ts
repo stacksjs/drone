@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { inspectPx4Compass } from '../../resources/functions/drone/drivers/px4-compass'
 import { px4CsvLimit } from '../../resources/functions/drone/drivers/px4-csv'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -15,7 +15,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot inspect PX4 sensor_mag CSV or M10 reference')
+      await printErrorAsyncSafe('Cannot inspect PX4 sensor_mag CSV or M10 reference')
     }
   },
 })

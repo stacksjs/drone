@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { CargoLoadCase } from '../../resources/functions/drone/cargo/types'
 import { cargoLoadScenarios, cargoLoadSummary, simulateCargoLoad } from '../../resources/functions/drone/cargo/load'
 
@@ -19,8 +19,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cargo load characterization failed: invalid input, unavailable result or output failure') }
-      catch { /* A closed stderr cannot turn an output failure into success. */ }
+      await printErrorAsyncSafe('Cargo load characterization failed: invalid input, unavailable result or output failure')
     }
   },
 })

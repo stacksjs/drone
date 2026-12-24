@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { MissionScenario } from '../../resources/functions/drone/missions/simulation'
 import { missionScenarios, simulateMission } from '../../resources/functions/drone/missions/simulation'
 import { parseMissionPlan } from '../../resources/functions/drone/missions/plan'
@@ -36,7 +36,7 @@ export default defineCommand({
         const profile = options.profile === 'fixed-wing' ? createAirProfile(options.scenario) : options.profile === 'ground' ? createGroundProfile(options.scenario) : options.profile === 'surface' ? createSurfaceProfile(options.scenario as SurfaceScenario) : options.profile === 'airship' ? createAirshipProfile(options.scenario as AirshipScenario) : options.profile === 'helicopter' ? createHelicopterProfile(options.scenario as HelicopterScenario) : options.profile === 'spacecraft' ? createSpacecraftProfile(options.scenario as SpacecraftScenario) : createSubseaProfile(options.scenario as SubseaScenario)
         const { trace, path, ...result } = runVehicleSimulation(profile, { scenario: options.scenario, seconds })
         const tracePath = options.output ? await writeMissionTrace(options.output, trace, { command: 'missions:simulate', options: { profile: options.profile, scenario: options.scenario, seconds } }) : null
-        print(JSON.stringify({ ...result, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length, tracePath }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+        await printAsync(JSON.stringify({ ...result, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length, tracePath }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
         const completing = options.profile === 'airship' ? airshipCompletingScenarios : options.profile === 'helicopter' ? helicopterCompletingScenarios : options.profile === 'spacecraft' ? spacecraftCompletingScenarios : ['nominal', 'crosswind', 'logistics', 'current', 'harbour-return']
         const expected = (completing as readonly string[]).includes(options.scenario) ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
         if (result.status !== expected) process.exitCode = 1
@@ -47,10 +47,10 @@ export default defineCommand({
       const { trace, ...result } = simulateMission({ scenario: options.scenario as MissionScenario, seconds, plan })
       const tracePath = options.output ? await writeMissionTrace(options.output, trace, { command: 'missions:simulate', options: { profile: options.profile, scenario: options.scenario, seconds }, files: planText === undefined ? {} : { plan: planText } }) : null
       // eslint-disable-next-line
-      print(JSON.stringify({ ...result, tracePath }, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+      await printAsync(JSON.stringify({ ...result, tracePath }, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = options.scenario === 'abort' ? 'aborted' : ['rc-override', 'reserve'].includes(options.scenario) ? 'blocked' : 'completed'
       if (result.mission.state !== expected) process.exitCode = 1
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

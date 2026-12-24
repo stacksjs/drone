@@ -1,5 +1,6 @@
 import { createMiddlewareErrorResponse, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PublicSafetyAccessError } from './errors'
+import { strictCanonicalInteger, strictIncidentQuery } from './query'
 import { associateManagedDownload, managedDownloadDeadline } from '../managed/download-deadline'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
 import { authorizePublicSafetyCreate, authorizePublicSafetyIncident, changePublicSafetyMembership, closePublicSafetyIncident, createPublicSafetyIncident, readPublicSafetyAudit, readPublicSafetyIncident } from './service'
@@ -62,14 +63,9 @@ export function auditIncidentHttp(request: IncidentRequest) {
   return execute(async () => {
     const key = request.getParam('incident') ?? ''
     await authorizePublicSafetyIncident(key, 'audit')
-    const query = new URL(request.url).searchParams
-    if ([...query.keys()].some(name => name !== 'after' && name !== 'limit') || query.getAll('after').length > 1 || query.getAll('limit').length > 1) throw new PublicSafetyAccessError(422, 'Invalid audit pagination')
-    const integer = (name: string, fallback: number, min: number, max: number) => {
-      const value = query.get(name)
-      if (value === null) return fallback
-      if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max) throw new PublicSafetyAccessError(422, 'Invalid audit pagination')
-      return Number(value)
-    }
-    return readPublicSafetyAudit(key, { afterSequence: integer('after', 0, 0, 2147483647), limit: integer('limit', 100, 1, 100) })
+    const params = strictIncidentQuery(request.url, ['after', 'limit'], 'Invalid audit pagination')
+    const afterSequence = strictCanonicalInteger(params.after, { name: 'after', fallback: 0, min: 0, max: 2147483647 }, 'Invalid audit pagination')
+    const limit = strictCanonicalInteger(params.limit, { name: 'limit', fallback: 100, min: 1, max: 100 }, 'Invalid audit pagination')
+    return readPublicSafetyAudit(key, { afterSequence, limit })
   })
 }

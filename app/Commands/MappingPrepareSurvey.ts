@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { prepareFieldCaptures } from '../../resources/functions/drone/mapping/survey-capture'
 
 export default defineCommand({
@@ -12,8 +12,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : 'Cannot prepare field survey') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Cannot prepare field survey')
     }
   },
 })

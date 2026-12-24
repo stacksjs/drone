@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyVisitFolder, writeVisitKit } from '../../resources/functions/drone/agriculture/visit-kit'
 import { exportObserverPage, participantEntries } from '../../scripts/export-farm-demo'
 
@@ -29,7 +29,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      await printErrorAsync(options.verify !== undefined ? 'Visit check failed. Check the folder and original role digest.'
+      await printErrorAsyncSafe(options.verify !== undefined ? 'Visit check failed. Check the folder and original role digest.'
         : error instanceof Error ? error.message : 'Use a clean visit build and a new private directory.')
     }
   },

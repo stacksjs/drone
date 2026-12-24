@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writeCellTrace } from '../../resources/functions/drone/mapping/cell-trace'
 
 export default defineCommand({
@@ -13,8 +13,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cell review failed. Check the original receipt, two or more visits, cell ID and new output directory.') }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe('Cell review failed. Check the original receipt, two or more visits, cell ID and new output directory.')
     }
   },
 })

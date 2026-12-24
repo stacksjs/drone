@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { reviewFenceWalk } from '../../resources/functions/drone/agriculture/fence-walk'
 import { compareScouting, pestChecksLimit, scoutingByteLimit } from '../../resources/functions/drone/agriculture/scouting'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -30,8 +30,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Scouting comparison unavailable. Check file format, draw receipt, survey digest and sample IDs.') }
-      catch { /* Keep the failure status if the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Scouting comparison unavailable. Check file format, draw receipt, survey digest and sample IDs.')
     }
   },
 })

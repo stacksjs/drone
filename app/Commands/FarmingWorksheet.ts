@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { scoutingByteLimit, scoutingWorksheet } from '../../resources/functions/drone/agriculture/scouting'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -20,8 +20,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Worksheet unavailable. Check survey format, draw, size and unused destination.') }
-      catch { /* Preserve the failure status on a closed diagnostic stream. */ }
+      await printErrorAsyncSafe('Worksheet unavailable. Check survey format, draw, size and unused destination.')
     }
   },
 })

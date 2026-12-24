@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyRgbJoins } from '../../resources/functions/drone/mapping/registered-rgb'
 
 export default defineCommand({
@@ -16,7 +16,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot review map joins. Check the original survey, digest, visit and radius in millimetres.')
+      await printErrorAsyncSafe('Cannot review map joins. Check the original survey, digest, visit and radius in millimetres.')
     }
   },
 })

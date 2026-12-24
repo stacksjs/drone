@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { ReferenceDrive, ReferencePlant } from '../../resources/functions/drone/controls/reference-plant'
 import { monteCarloMultirotor } from '../../resources/functions/drone/controls/monte-carlo'
 
@@ -14,12 +14,12 @@ export default defineCommand({
     '--plant <name>': 'Independent plant: reference-rigid-v1 or reference-rotor-v1',
     '--drive <name>': 'Rotor plant drive: open-loop or bus-compensated-v1',
   },
-  handle(options) {
+  async handle(options) {
     try {
       const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined })
-      print(JSON.stringify(result, null, 2))
+      await printAsync(JSON.stringify(result, null, 2))
       if (result.failed.length) process.exitCode = 1
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

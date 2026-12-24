@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { inspectPilotSource } from '../../resources/functions/drone/drivers/px4-pilot-source'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -16,7 +16,7 @@ export default defineCommand({
       if (report.concerns.length) process.exitCode = 2
     }
     catch (error) {
-      await printErrorAsync(error instanceof Error ? error.message : 'Cannot read PX4 export')
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Cannot read PX4 export')
       process.exitCode = 1
     }
   },

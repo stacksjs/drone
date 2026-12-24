@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { readPhotoChecks } from '../../resources/functions/drone/mapping/photo-checks'
 
 export default defineCommand({
@@ -13,8 +13,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Photo checks unavailable. Check the model, file hashes, marks and control geometry.') }
-      catch { /* Keep failure status when the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Photo checks unavailable. Check the model, file hashes, marks and control geometry.')
     }
   },
 })

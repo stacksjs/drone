@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import type { SerialTelemetryReader } from '../../resources/functions/drone/serial'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
@@ -53,15 +53,13 @@ export default defineCommand({
     catch (error) {
       if (stop.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       process.exitCode = 1
-      try { await printErrorAsync(!options.summary && error instanceof Error ? error.message : 'Telemetry receiver unavailable') }
-      catch { /* A closed error stream cannot deliver a diagnostic. */ }
+      await printErrorAsyncSafe(!options.summary && error instanceof Error ? error.message : 'Telemetry receiver unavailable')
     }
     finally {
       try { adapter?.close() }
       catch {
         process.exitCode = 1
-        try { await printErrorAsync('Unable to restore the telemetry serial port settings') }
-        catch { /* A closed error stream cannot deliver a diagnostic. */ }
+        await printErrorAsyncSafe('Unable to restore the telemetry serial port settings')
       }
       if (options.summary && adapter && 'device' in adapter) {
         try {

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createInspectionPlan } from '../../resources/functions/drone/inspection/planner'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -12,8 +12,8 @@ export default defineCommand({
       let input: unknown
       try { input = JSON.parse(await readMissionFile(path)) }
       catch { throw new TypeError('Invalid inspection configuration JSON or file') }
-      print(JSON.stringify(createInspectionPlan(input), null, 2))
+      await printAsync(JSON.stringify(createInspectionPlan(input), null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

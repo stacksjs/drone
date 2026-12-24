@@ -1,4 +1,4 @@
-import { printAsync } from '../../cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 
 export async function holdFarmWorkspace(workspace: { url: string }) {
   await printAsync(workspace.url)

@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import type { IncidentPurpose } from '../../resources/functions/drone/public-safety/types'
 import type { PublicSafetyScenario } from '../../resources/functions/drone/public-safety/runtime-types'
 import { publicSafetyScenarios } from '../../resources/functions/drone/public-safety/runtime-types'

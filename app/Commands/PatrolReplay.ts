@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { replayPatrolDataset } from '../../resources/functions/drone/navigation/recording'
 
 export default defineCommand({
@@ -19,7 +19,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Patrol replay failed: invalid input, unavailable result or output failure')
+      await printErrorAsyncSafe('Patrol replay failed: invalid input, unavailable result or output failure')
     }
   },
 })

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { cli, defineCommand } from '@stacksjs/cli'
-import { printErrorAsync } from '../resources/functions/cli/output'
+import { printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { holdFarmWorkspace } from '../resources/functions/drone/agriculture/hold-workspace'
 import { serveFarmWorkspace } from '../resources/functions/drone/agriculture/workspace'
 
@@ -24,5 +24,5 @@ try {
 }
 catch (error) {
   process.exitCode = 1
-  await printErrorAsync(error instanceof Error ? error.message : 'Participant workspace unavailable')
+  await printErrorAsyncSafe(error instanceof Error ? error.message : 'Participant workspace unavailable')
 }

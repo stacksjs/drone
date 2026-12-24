@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { summarizePartnerFolder } from '../../resources/functions/drone/agriculture/partner-summary'
 
 export default defineCommand({
@@ -11,7 +11,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Use a dedicated folder with 1 to 256 original partner debrief JSON downloads from this tour.')
+      await printErrorAsyncSafe('Use a dedicated folder with 1 to 256 original partner debrief JSON downloads from this tour.')
     }
   },
 })

@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { applicationEvidenceLimits, parseApplicationRecording } from '../../resources/functions/drone/application/evidence'
 import { processApplication } from '../../resources/functions/drone/application/coverage'
 import { writeApplicationDataset } from '../../resources/functions/drone/application/export'

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { startPiSeriesHealth } from '../../resources/functions/drone/agriculture/pi-health'
 import { runPayloadBench, payloadJson } from '../../resources/functions/drone/payloads/bench'
 import { openPiAiCameraPayload } from '../../resources/functions/drone/payloads/pi-camera'
@@ -60,7 +60,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Keep failure status on a closed stream. */ }
     }
   },

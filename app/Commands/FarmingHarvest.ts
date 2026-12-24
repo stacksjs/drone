@@ -1,7 +1,7 @@
 import { open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { compareHarvestVisits, harvestAssessment, harvestByteLimit, HarvestWindowError } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -52,8 +52,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof HarvestWindowError ? error.message : 'Harvest review unavailable. Check field plan, digests, sample sites, dates, decisions and output.') }
-      catch { /* Preserve the failure status when the diagnostic stream closes. */ }
+      await printErrorAsyncSafe(error instanceof HarvestWindowError ? error.message : 'Harvest review unavailable. Check field plan, digests, sample sites, dates, decisions and output.')
     }
   },
 })

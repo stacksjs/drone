@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { PowerLineReview, PowerLineReviewInput } from '../../resources/functions/drone/inspection/power-line-evidence'
 import { createPowerLineReview, parsePowerLineRecording } from '../../resources/functions/drone/inspection/power-line-evidence'
 import { writePowerLineDataset } from '../../resources/functions/drone/inspection/power-line-export'
@@ -34,8 +34,8 @@ export default defineCommand({
       }
       const review = await createPowerLineReview(run, { id: options.id!, captureId: options.capture!, conductorId: options.conductor!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as PowerLineReviewInput['decision'], modality: options.modality as PowerLineReviewInput['modality'], pixel: [Number(options.x), Number(options.y)], note: options.note! })
       const dataset = await writePowerLineDataset(options.output!, run, [...retained as PowerLineReview[], review])
-      print(JSON.stringify({ review, retainedReviews: (retained as PowerLineReview[]).length, dataset }, null, 2))
+      await printAsync(JSON.stringify({ review, retainedReviews: (retained as PowerLineReview[]).length, dataset }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

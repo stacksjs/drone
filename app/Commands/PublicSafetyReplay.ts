@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { parsePublicSafetyRecording, publicSafetyEvidenceLimits } from '../../resources/functions/drone/public-safety/evidence'
 import { writePublicSafetyDataset } from '../../resources/functions/drone/public-safety/export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'

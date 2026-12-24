@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { seriesCatalog, seriesWorksheet } from '../../resources/functions/drone/mapping/series-registration'
 
 export default defineCommand({
@@ -13,7 +13,7 @@ export default defineCommand({
     try {
       if (options.bulk && options.catalog) {
         process.exitCode = 1
-        await printErrorAsync('Select one output format per command.')
+        await printErrorAsyncSafe('Select one output format per command.')
         return
       }
       const text = options.catalog ? await seriesCatalog(route, series, digest)
@@ -22,8 +22,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Series unavailable. Check the route, series folder, index digest and original frames.') }
-      catch { /* Preserve failure on closed output. */ }
+      await printErrorAsyncSafe('Series unavailable. Check the route, series folder, index digest and original frames.')
     }
   },
 })

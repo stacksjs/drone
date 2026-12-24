@@ -1,13 +1,14 @@
 import { defineCommand } from '@stacksjs/cli'
+import { printAsync } from '@stacksjs/cli/output'
 import { createSimulator } from '../../resources/functions/drone'
 
 export default defineCommand({
   name: 'drone:simulate',
   description: 'Run a deterministic 30-second follow simulation without hardware',
-  handle() {
+  async handle() {
     const simulation = createSimulator()
     simulation.command('start')
     for (let step = 0; step < 150; step++) simulation.step()
-    console.log(JSON.stringify(simulation.snapshot(), null, 2))
+    await printAsync(JSON.stringify(simulation.snapshot(), null, 2))
   },
 })

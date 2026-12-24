@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { RuntimeBenchFault } from '../../resources/functions/drone/runtime/bench'
 import { recordRuntimeDiagnostics } from '../../resources/functions/drone/diagnostics/bench'
 export default defineCommand({
@@ -14,8 +14,8 @@ export default defineCommand({
   async handle(options) {
     try {
       if (!options.output) throw new TypeError('Supply --output with a new directory')
-      print(JSON.stringify(await recordRuntimeDiagnostics({ directory: options.output, project: options.project, ticks: Number(options.ticks), fault: options.fault as RuntimeBenchFault }), null, 2))
+      await printAsync(JSON.stringify(await recordRuntimeDiagnostics({ directory: options.output, project: options.project, ticks: Number(options.ticks), fault: options.fault as RuntimeBenchFault }), null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

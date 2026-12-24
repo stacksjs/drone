@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { ScoutStage } from '../../resources/functions/drone/agriculture/scout-diagnostics'
 import { scoutDiagnostic } from '../../resources/functions/drone/agriculture/scout-diagnostics'
 import { pestLimit } from '../../resources/functions/drone/agriculture/pests'
@@ -23,7 +23,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(scoutDiagnostic(stage, error)) }
+      try { await printErrorAsyncSafe(scoutDiagnostic(stage, error)) }
       catch { /* Preserve failure status. */ }
     }
   },

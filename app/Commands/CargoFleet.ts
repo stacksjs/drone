@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { cargoFleetScenarios, cargoFleetSummary, simulateCargoFleet } from '../../resources/functions/drone/cargo/fleet'
 import { inspectCargoFleet, reconcileCargoCustody } from '../../resources/functions/drone/cargo/reconcile'
 
@@ -21,8 +21,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cargo fleet simulation unavailable: invalid scenario, execution or output failure') }
-      catch { /* A closed diagnostic pipe does not make the failed command succeed. */ }
+      await printErrorAsyncSafe('Cargo fleet simulation unavailable: invalid scenario, execution or output failure')
     }
   },
 })

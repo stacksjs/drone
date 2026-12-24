@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { readCheckedGrid } from '../../resources/functions/drone/mapping/grid-files'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Elevation check unavailable. Check files, format, hashes, reference and survey declarations.') }
-      catch { /* Keep failure status when the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Elevation check unavailable. Check files, format, hashes, reference and survey declarations.')
     }
   },
 })

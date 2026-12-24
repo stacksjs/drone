@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { firmwareCommandPolicy, firmwarePolicyFlags } from '../../resources/functions/drone/updates/command'
 import { inspectStagedRuntimeFirmware } from '../../resources/functions/drone/updates/staging'
 
@@ -11,8 +11,7 @@ export default defineCommand({
     try { await printAsync(JSON.stringify(await inspectStagedRuntimeFirmware({ ...firmwareCommandPolicy(options), directory }))) }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Firmware candidate unavailable: invalid trust, rejected image or output failure') }
-      catch { /* Preserve exit 1 when the diagnostic pipe also fails. */ }
+      await printErrorAsyncSafe('Firmware candidate unavailable: invalid trust, rejected image or output failure')
     }
   },
 })
