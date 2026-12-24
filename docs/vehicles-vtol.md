@@ -251,6 +251,9 @@ Every limit makes the outputs neutral at once. None starts a declared recovery, 
 controller can no longer vouch for the state a recovery would begin from. Crossing the mission's
 battery reserve is the same kind of stop in the front, cruise, back and landing phases.
 `tests/unit/vtol-envelope-limits.test.ts` covers each limit and each phase.
+`tests/unit/vtol-phase-cases.test.ts` crosses the height, pitch and roll limits in flight with weak or lost
+lift rotors and a stuck aileron. It also covers sensor, pilot, kill and host losses before the front
+transition, and a pause part way down the landing.
 
 #### Calm-air diagonal back hover (issue #128)
 
