@@ -188,8 +188,8 @@ export function simulateCargoDelivery(input: unknown = {}): CargoDeliveryResult 
   }
   const runtime = runVehicleSimulation(profile, { seconds: 100, neutralTailMs: faultInjection?.independentTailMs ?? 0 })
   const delivery = coordinator.snapshot().delivery
-  return structuredClone({ version: 1, evidence: 'owned-cargo-delivery-simulation' as const, scenario, status: runtime.status === 'completed' && runtime.mission.payloadFailure ? 'diverted' as const : runtime.status, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const,
-    ...(captured.explicit ? { configuration } : {}), ...(faultInjection ? { faultInjection: { ...faultInjection, finalPhysicalAtMs: physicalAtMs } } : {}), delivery, initialLoad, finalLoad: body.loadSnapshot(), release, parcel, links, linkEvents, runtime })
+  return { version: 1 as const, evidence: 'owned-cargo-delivery-simulation' as const, scenario, status: runtime.status === 'completed' && runtime.mission.payloadFailure ? 'diverted' as const : runtime.status, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const,
+    ...(captured.explicit ? { configuration: structuredClone(configuration) } : {}), ...(faultInjection ? { faultInjection: { ...faultInjection, finalPhysicalAtMs: physicalAtMs } } : {}), delivery: structuredClone(delivery), initialLoad: structuredClone(initialLoad), finalLoad: body.loadSnapshot(), release: structuredClone(release), parcel: structuredClone(parcel), links: structuredClone(links), linkEvents: structuredClone(linkEvents), runtime }
 }
 
 /** What the fictional pack supplied, from qualified measurements. Null where the carrier never flew that way. */
@@ -255,6 +255,6 @@ export function cargoDeliverySummary(run: CargoDeliveryResult) {
     authority: { hostAvailable: rt.status !== 'host-lost', state: rt.authority.state, reason: rt.authority.reason, lastCheckedAtMs: rt.authority.lastCheckedAtMs, leaseUntilMs: rt.authority.leaseUntilMs },
     model: { loadMassKg: configuration.load.massKg, loadForwardM: configuration.load.forwardM, separation: 'zero-ejection-point-mass', parcel: 'ballistic-point-with-plane-capture', receiver: 'fictional-100ms-receipt', measurementDelayMs: 40, headingAlignment: 'initial-simulation-north' },
   })
-  if (new TextEncoder().encode(JSON.stringify(summary)).byteLength + 1 > 16384) throw new RangeError('cargo-delivery-summary-unavailable')
+  if (Buffer.byteLength(JSON.stringify(summary)) + 1 > 16384) throw new RangeError('cargo-delivery-summary-unavailable')
   return summary
 }

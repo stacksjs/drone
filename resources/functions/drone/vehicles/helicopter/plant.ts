@@ -115,7 +115,7 @@ export const empiricalInflowMaximumAdvance = 0.05
  */
 export function bladeElementRotor(pitchRad: number, speedRadS: number, radiusM: number, solidity: number, axialMps: number, inPlaneMps: number, inflow: RotorInflowModel = 'momentum'): RotorState {
   const m = helicopterModel
-  if (![pitchRad, speedRadS, radiusM, solidity, axialMps, inPlaneMps].every(Number.isFinite) || speedRadS < 0 || radiusM <= 0) throw new RangeError('Invalid rotor operating point')
+  if (![pitchRad, speedRadS, radiusM, solidity, axialMps, inPlaneMps].every(Number.isFinite) || speedRadS < 0 || radiusM <= 0 || solidity <= 0) throw new RangeError('Invalid rotor operating point')
   const tip = speedRadS * radiusM
   if (tip < 1) return { thrustN: 0, torqueNm: 0, inflowRatio: 0, advanceRatio: 0 }
   const mu = Math.min(0.5, Math.abs(inPlaneMps) / tip), k = solidity * m.liftSlopePerRad / 2

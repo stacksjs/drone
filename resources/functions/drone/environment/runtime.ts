@@ -200,13 +200,13 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
   const qualified = profile === 'nominal' ? reason === null : fault.demonstrated
   const summary = { version: 1 as const, profile, evidence: 'owned-environment-physics-simulation' as const, physicalFlightEnabled: false as const, status: (['completed', 'aborted', 'blocked'].includes(native.mission.state) ? native.mission.state : 'incomplete') as 'completed' | 'aborted' | 'blocked' | 'incomplete', reason, qualified, nativeMissionState: native.mission.state, nativeMissionReason: native.mission.reason, observations: observations.length, lowObservations: counts.lowObservations, highObservations: counts.highObservations, deliveredPackets: counts.deliveredPackets, discardedPackets: counts.discardedPackets, lastObservationAtMs: observations.at(-1)?.capturedAtMs ?? null, faultDemonstrated: fault.demonstrated, boardCommandNeutral, acquisitionRetired: true as const, plantPropagationAfterRetirement: false as const, reviewStatus: 'required' as const, dataset: null as DatasetReceipt | null }
   const run: EnvironmentRun = { version: 1 as const, profile, evidence: 'owned-environment-physics-simulation' as const, physicalFlightEnabled: false as const, model, calibration, policy, mission, trace, diagnostics: detector.diagnostics, packets: detector.packets, observations, custody, counts, fault, retirement, summary }
-  if (new TextEncoder().encode(compact(run) + '\n').length > 16 * 1024 * 1024 || contextsCreated !== contextsRemoved || counts.renderAttempts - counts.renderedRows < 0 || counts.renderAttempts - counts.renderedRows > 1 || counts.renderAttempts - counts.observeAttempts < 0 || counts.renderAttempts - counts.observeAttempts > 1) return unavailable()
+  if (Buffer.byteLength(compact(run), 'utf8') + 1 > 16 * 1024 * 1024 || contextsCreated !== contextsRemoved || counts.renderAttempts - counts.renderedRows < 0 || counts.renderAttempts - counts.renderedRows > 1 || counts.renderAttempts - counts.observeAttempts < 0 || counts.renderAttempts - counts.observeAttempts > 1) return unavailable()
   validateEnvironmentRun(run)
-  return structuredClone(run)
+  return run
 }
 export function environmentSummary(run: EnvironmentRun, dataset: DatasetReceipt | null = null): EnvironmentSummary {
   const summary = { ...run.summary, dataset }
-  if (new TextEncoder().encode(compact(summary) + '\n').length > 16384) return unavailable()
+  if (Buffer.byteLength(compact(summary), 'utf8') + 1 > 16384) return unavailable()
   return summary
 }
 
@@ -215,7 +215,7 @@ function wireKeys(value: unknown, names: string): void {
   const record = dataRecord(value, fields)
   if (Object.keys(record).join(',') !== names) return unavailable()
 }
-function rowBytes(value: unknown, max: number): void { if (new TextEncoder().encode(compact(value) + '\n').length > max) return unavailable() }
+function rowBytes(value: unknown, max: number): void { if (Buffer.byteLength(compact(value), 'utf8') + 1 > max) return unavailable() }
 /** Validate the one closed owned DTO before cloning or publishing it. No permissive alternate wire shape. */
 export function validateEnvironmentRun(value: unknown): asserts value is EnvironmentRun {
   wireKeys(value, 'version,profile,evidence,physicalFlightEnabled,model,calibration,policy,mission,trace,diagnostics,packets,observations,custody,counts,fault,retirement,summary')
@@ -226,7 +226,7 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   // Encoded JSON string-token subtotal only, not complete JSON, peak RSS, CPU or preallocation accounting.
   function chargeString(text: string, maxLength: number): void {
     if (text.length > maxLength) return unavailable()
-    const bytes = new TextEncoder().encode(compact(text)).length
+    const bytes = Buffer.byteLength(compact(text), 'utf8')
     if (bytes > environmentLimits.totalBytes - encodedTextBytes) return unavailable()
     encodedTextBytes += bytes
   }

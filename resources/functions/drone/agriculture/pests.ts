@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { greenSample } from './green'
-import { id, int, record } from './patrol-input'
+import { id, int, isCanonicalBase64, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
 export const pestLimit = 16 * 1024 * 1024
@@ -43,8 +43,10 @@ function capture(plan: Plan, raw: unknown) {
   const sequence = int(c.sequence, 0, 1000000), visitId = id(c.visitId), captureId = id(c.captureId), capturedAtMs = time(c.capturedAtMs)
   const calibrationId = id(c.calibrationId), registrationId = id(c.registrationId), errorMm = int(c.errorMm, 0, 1e7)
   if (typeof c.data !== 'string') invalid()
-  const data = Buffer.from(c.data, 'base64'), n = plan.samplesPerSide, size = plan.width * plan.height
-  if (data.length !== size * n * n * 4 || data.toString('base64') !== c.data) invalid()
+  const n = plan.samplesPerSide, size = plan.width * plan.height, expectedBytes = size * n * n * 4
+  if (!isCanonicalBase64(c.data, expectedBytes)) invalid()
+  const data = Buffer.from(c.data, 'base64')
+  if (data.length !== expectedBytes) invalid()
   const pixelSha256 = pestHash(data)
   const sha256 = pestHash(JSON.stringify([plan.routeSha256, sequence, visitId, captureId, capturedAtMs, calibrationId, registrationId, errorMm, pixelSha256]))
   if (sha256 !== c.sha256) invalid()

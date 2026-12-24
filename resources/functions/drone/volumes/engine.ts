@@ -44,8 +44,8 @@ export function processStockpile(input: unknown): VolumeReport {
   for (const primitive of primitives) {
     const bbox = volumeBounds(primitive.polygon), difference = (p: VolumeXY) => primitive.top(p) - baseAtAnchor - base.gradientEast * p[0] - base.gradientNorth * p[1]
     for (const part of parts) {
-      if (++candidates > volumeLimits.clippingCandidates) throw new Error('Volume clipping candidate budget exceeded; tile the surface or simplify the boundary')
       if (!volumeBoundsOverlap(bbox, part.bbox)) continue
+      if (++candidates > volumeLimits.clippingCandidates) throw new Error('Volume clipping candidate budget exceeded; tile the surface or simplify the boundary')
       const intersection = volumeIntersectConvex(primitive.polygon, part.polygon)
       if (intersection.length < 3 || Math.abs(volumeSignedArea(intersection)) < 1e-12) continue
       // Zero-height polygons must appear once, and crossings are split BEFORE affine integration.

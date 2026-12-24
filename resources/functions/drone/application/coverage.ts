@@ -116,7 +116,13 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     const area = support(kernel), density = release.amount / kernelArea
     inFieldAmount += density * area.treatableArea; excludedAmount += density * area.excludedArea; outsideAmount += density * Math.max(0, kernelArea - area.fieldArea)
     if (area.excludedArea > 0) onExclusion?.(release.atMs + fall * 1000, excludedAmount)
-    for (const cell of cells) {
+    const [kMinN, kMinE, kMaxN, kMaxE] = kernel.bounds
+    const rowStart = Math.max(0, Math.floor((nMax - kMaxN) / resolution))
+    const rowEnd = Math.min(rows - 1, Math.floor((nMax - kMinN) / resolution))
+    const colStart = Math.max(0, Math.floor((kMinE - eMin) / resolution))
+    const colEnd = Math.min(columns - 1, Math.floor((kMaxE - eMin) / resolution))
+    for (let row = rowStart; row <= rowEnd; row++) for (let column = colStart; column <= colEnd; column++) {
+      const cell = cells[row * columns + column]!
       const clipped = intersect(kernel, cell.rectangle)
       if (!clipped) continue
       const landed = support(clipped)

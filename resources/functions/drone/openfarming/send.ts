@@ -48,7 +48,10 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
       try { answer = await request() }
       catch { return { stop: 'No connection to Open Farming' } }
       if (answer.status !== 429 || waits >= maximumWaits) return outcome(answer)
-      await wait(Math.min(60, answer.retryAfterSeconds ?? 10) * 1000)
+      const waitSeconds = answer.retryAfterSeconds !== undefined && Number.isFinite(answer.retryAfterSeconds) && answer.retryAfterSeconds > 0
+        ? Math.min(60, answer.retryAfterSeconds)
+        : 10
+      await wait(waitSeconds * 1000)
     }
   }
 
@@ -73,7 +76,8 @@ export async function sendRecordings(root: string, client: OpenFarmingClient, op
     if (typeof result === 'object') { report.stopped = result.stop; report.waiting.push(id); continue }
     if (result === 'refused') { drop(); continue }
     if (result === 'later') {
-      if (now() - Date.parse(flight.startedAt) > giveUpAfterMs) drop()
+      const startedMs = Date.parse(flight.startedAt)
+      if (!Number.isFinite(startedMs) || now() - startedMs > giveUpAfterMs) drop()
       else report.waiting.push(id)
       continue
     }

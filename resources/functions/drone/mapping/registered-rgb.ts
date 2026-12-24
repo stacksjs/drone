@@ -433,7 +433,11 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
     }
     releasePhotos()
     if (request?.visitId === visitId) joins = reviewJoins(plan, visitId, request.radiusMm, toleranceMm, sources, marks, earlierMarks)
-    const unknown = sources.filter(n => !n).length, overlap = counts.filter(n => n > 1).length
+    let unknown = 0, overlap = 0
+    for (let i = 0; i < sources.length; i++) {
+      if (!sources[i]) unknown++
+      if (counts[i]! > 1) overlap++
+    }
     if (unknown === sources.length || log.size) invalid()
     const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     preview.data.set(pixels)

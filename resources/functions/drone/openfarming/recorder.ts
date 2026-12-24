@@ -94,6 +94,7 @@ export function startFlightRecording(options: {
       const point: TrackPoint = [seconds, round(place.latitudeDeg, 7), round(place.longitudeDeg, 7), round(-down, 1), null, battery]
       latest = { atMs: sample.receivedAtMs, point }
       if (seconds - trackedSeconds < 0.95) return
+      if (points >= 100_000) return
       appendFileSync(join(directory, 'track.jsonl'), `${JSON.stringify(point)}\n`, { mode: 0o600 })
       trackedSeconds = seconds
       points++
@@ -138,8 +139,16 @@ export function recordedFlights(root: string): string[] {
   if (!existsSync(root)) return []
   return readdirSync(root, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && flightDirectory.test(entry.name))
-    .map(entry => ({ path: join(root, entry.name), at: statSync(join(root, entry.name)).birthtimeMs }))
-    .sort((a, b) => a.at - b.at || a.path.localeCompare(b.path))
+    .map(entry => {
+      const fullPath = join(root, entry.name)
+      const stat = statSync(fullPath)
+      const about = existsSync(join(fullPath, 'flight.json')) ? parseJson(readFileSync(join(fullPath, 'flight.json'), 'utf8')) as { startedAt?: unknown } | undefined : undefined
+      const started = typeof about?.startedAt === 'string' ? Date.parse(about.startedAt) : Number.NaN
+      const at = Number.isFinite(started) ? started : (stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs)
+      const numeric = Number(entry.name.replace(/^flight-/, ''))
+      return { path: fullPath, at, numeric: Number.isSafeInteger(numeric) ? numeric : Number.MAX_SAFE_INTEGER }
+    })
+    .sort((a, b) => a.at - b.at || a.numeric - b.numeric || a.path.localeCompare(b.path))
     .map(entry => entry.path)
 }
 
@@ -148,21 +157,42 @@ function makeRoom(root: string) {
   for (const directory of waiting.slice(0, Math.max(0, waiting.length - maximumWaiting + 1))) rmSync(directory, { recursive: true, force: true })
 }
 
+const maxTrackFileBytes = 8 * 1024 * 1024
+
 /** Read a recording back. Lines and pictures that a power cut left half written are skipped. */
 export function readRecording(directory: string): FlightRecording {
   const about = JSON.parse(readFileSync(join(directory, 'flight.json'), 'utf8')) as { version?: unknown, missionId?: unknown, startedAt?: unknown }
-  if (about.version !== 1 || !Number.isSafeInteger(about.missionId) || typeof about.startedAt !== 'string') throw new TypeError('Unreadable flight recording')
+  if (about.version !== 1 || !Number.isSafeInteger(about.missionId) || typeof about.startedAt !== 'string' || !Number.isFinite(Date.parse(about.startedAt))) throw new TypeError('Unreadable flight recording')
   const track = join(directory, 'track.jsonl')
   const points: TrackPoint[] = []
-  for (const line of existsSync(track) ? readFileSync(track, 'utf8').split('\n') : []) {
-    const point = parseJson(line)
-    if (Array.isArray(point) && point.length === 6 && typeof point[0] === 'number' && point[0] > (points.at(-1)?.[0] ?? -1)) points.push(point as TrackPoint)
+  if (existsSync(track)) {
+    if (statSync(track).size > maxTrackFileBytes) throw new RangeError('Flight track recording exceeds 8 MiB')
+    for (const line of readFileSync(track, 'utf8').split('\n')) {
+      const point = parseJson(line)
+      if (Array.isArray(point) && point.length === 6
+        && typeof point[0] === 'number' && Number.isFinite(point[0]) && point[0] > (points.at(-1)?.[0] ?? -1)
+        && typeof point[1] === 'number' && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90
+        && typeof point[2] === 'number' && Number.isFinite(point[2]) && Math.abs(point[2]) <= 180
+        && typeof point[3] === 'number' && Number.isFinite(point[3])
+        && (point[4] === null || (typeof point[4] === 'number' && Number.isFinite(point[4])))
+        && (point[5] === null || (typeof point[5] === 'number' && Number.isFinite(point[5]) && point[5] >= 0 && point[5] <= 100))) {
+        points.push(point as TrackPoint)
+      }
+    }
   }
   const pictures: RecordedPicture[] = []
   for (const name of readdirSync(directory).filter(name => /^picture-\d+\.json$/.test(name)).sort()) {
     const file = join(directory, name.replace(/json$/, 'jpg'))
-    const place = parseJson(readFileSync(join(directory, name), 'utf8')) as Omit<RecordedPicture, 'file'> | undefined
-    if (place && existsSync(file)) pictures.push({ ...place, file })
+    const raw = parseJson(readFileSync(join(directory, name), 'utf8'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && existsSync(file)) {
+      const place = raw as Record<string, unknown>
+      if (typeof place.offsetSeconds === 'number' && Number.isFinite(place.offsetSeconds) && place.offsetSeconds >= 0
+        && typeof place.latitude === 'number' && Number.isFinite(place.latitude) && Math.abs(place.latitude) <= 90
+        && typeof place.longitude === 'number' && Number.isFinite(place.longitude) && Math.abs(place.longitude) <= 180
+        && typeof place.altitudeM === 'number' && Number.isFinite(place.altitudeM)) {
+        pictures.push({ offsetSeconds: place.offsetSeconds, latitude: place.latitude, longitude: place.longitude, altitudeM: place.altitudeM, file })
+      }
+    }
   }
   return { directory, missionId: about.missionId as number, startedAt: about.startedAt, ended: existsSync(join(directory, 'ended')), points: thin(points, recordingLimits.points), pictures: pictures.slice(0, recordingLimits.pictures) }
 }

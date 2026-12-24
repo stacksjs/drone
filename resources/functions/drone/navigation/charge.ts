@@ -1,4 +1,8 @@
 import type { AuthorityFrameMetadata } from '../authority/core'
+import type { AuthorityObservation, createAuthoritySupervisor } from '../authority/supervisor'
+import type { createSimulatedOutputWatchdog } from '../authority/watchdog'
+import type { EstimatorSnapshot } from '../estimation/estimator'
+import type { ContactVerification } from './contact'
 import { createOutputWatchdogKernel } from '../authority/watchdog-core'
 
 export const chargeProfiles = ['nominal', 'no-current', 'current-stuck', 'stuck-relay', 'feedback-loss', 'feedback-replay', 'mains-loss'] as const
@@ -88,10 +92,6 @@ export function createChargePlant(profile: ChargeProfile) {
   }
 }
 
-import type { EstimatorSnapshot } from '../estimation/estimator'
-import type { AuthorityObservation, createAuthoritySupervisor } from '../authority/supervisor'
-import type { createSimulatedOutputWatchdog } from '../authority/watchdog'
-import type { ContactVerification } from './contact'
 interface Instrument {
   version: 1, kind: 'modeled-charge-instruments', model: 'partial-pack-v1', vehicleId: 'navigation-vehicle', padId: 'pad', sessionId: string, bootId: string, chargerBootId: '77', reference: string,
   sequence: number, capturedAtMs: number, deliveredAtMs: number, clockUncertaintyMs: 1,
@@ -182,7 +182,7 @@ export function createChargeDomain(profile: ChargeProfile) {
   function packetReason(p: Instrument | null) {
     if (!p) return 'charge-feedback-missing'
     if (!binding || p.version !== 1 || p.kind !== 'modeled-charge-instruments' || p.model !== 'partial-pack-v1' || p.vehicleId !== 'navigation-vehicle' || p.padId !== 'pad' || p.sessionId !== binding.sessionId || p.bootId !== binding.bootId || p.chargerBootId !== '77' || p.reference !== binding.reference) return 'charge-feedback-binding'
-    if (!Number.isSafeInteger(p.sequence) || p.sequence < 1 || !Number.isSafeInteger(p.capturedAtMs) || p.capturedAtMs < 0 || p.deliveredAtMs !== p.capturedAtMs + chargeModel.delayMs || p.clockUncertaintyMs !== 1 || p.deliveredAtMs > now || p.capturedAtMs > now || ![p.batteryV, p.currentA, p.nodeV, p.packWh, p.packC, p.chargerC].every(Number.isFinite) || p.packWh < 0 || p.packWh > 20 || typeof p.relayClosed !== 'boolean' || typeof p.mains !== 'boolean' || typeof p.dry !== 'boolean' || typeof p.precipitation !== 'boolean') return 'charge-feedback-invalid'
+    if (!Number.isSafeInteger(p.sequence) || p.sequence < 1 || !Number.isSafeInteger(p.capturedAtMs) || p.capturedAtMs < 0 || p.deliveredAtMs !== p.capturedAtMs + chargeModel.delayMs || p.clockUncertaintyMs !== 1 || p.deliveredAtMs > now || p.capturedAtMs > now || ![p.batteryV, p.currentA, p.nodeV, p.packWh, p.packC, p.chargerC].every(Number.isFinite) || p.packWh < 0 || p.packWh > chargeModel.capacityWh || typeof p.relayClosed !== 'boolean' || typeof p.mains !== 'boolean' || typeof p.dry !== 'boolean' || typeof p.precipitation !== 'boolean') return 'charge-feedback-invalid'
     if (p.sequence < lastSequence || p.sequence === lastSequence && JSON.stringify(p) !== signature || p.sequence > lastSequence && p.capturedAtMs <= lastCapture) return 'charge-feedback-replayed'
     if (now - p.capturedAtMs + 1 > chargeModel.ageMs) return 'charge-feedback-stale'
     return ''

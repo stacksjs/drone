@@ -36,7 +36,7 @@ function captureScenario(input: unknown): CinemaScenario {
   catch { throw new TypeError('cinema-input') }
 }
 function unavailable(): never { throw new RangeError('cinema-unqualified-result') }
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8')
 function retain<T>(rows: T[], row: T, count: number, cap: number) { if (rows.length >= count || bytes(row) > cap) unavailable(); rows.push(structuredClone(row)) }
 function checkDomain(value: unknown, native = false): void {
   if (value === null || typeof value === 'boolean') return

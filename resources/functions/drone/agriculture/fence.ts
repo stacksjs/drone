@@ -1,6 +1,6 @@
 import { minimumLossColumns } from './fence-sampling'
 import { createHash } from 'node:crypto'
-import { id, int, record } from './patrol-input'
+import { id, int, isCanonicalBase64, record } from './patrol-input'
 import { scoutingWorksheet } from './scouting'
 
 export const fenceByteLimit = 4 * 1024 * 1024
@@ -80,9 +80,11 @@ function patrol(text: string, plan: Route, captures: Set<string>) {
     const v = record(item, 'segment captureId capturedAtMs calibrationId alignmentId registrationMilliPx errorDn sha256 strip')
     const key = id(v.segment), segment = plan.segments.get(key) ?? invalid(), captureId = id(v.captureId)
     if (views.has(key) || captures.has(captureId) || typeof v.strip !== 'string') invalid()
+    const expectedBytes = segment.width * 10
+    if (!isCanonicalBase64(v.strip, expectedBytes)) invalid()
     const bytes = Buffer.from(v.strip, 'base64'), sha256 = fenceDigest(bytes)
     // Nine grey rows followed by one binary visibility row, all start to end.
-    if (bytes.length !== segment.width * 10 || bytes.toString('base64') !== v.strip || sha256 !== v.sha256
+    if (bytes.length !== expectedBytes || sha256 !== v.sha256
       || bytes.subarray(segment.width * 9).some(mask => mask > 1)) invalid()
     captures.add(captureId)
     views.set(key, {
