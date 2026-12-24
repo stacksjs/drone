@@ -1,4 +1,5 @@
 import type { VehicleProfile } from '../types'
+import { quantizeAngleRad } from '../measurements'
 import { createVtolHoverProfile } from './index'
 import { createVtolPlant, vtolModel } from './plant'
 import { createVtolFlightController } from './flight-controller'
@@ -33,7 +34,7 @@ export function createVtolTransitionProfile(options: { electrical?: boolean } = 
           return { version: 1, evidence: 'modeled-vehicle-sensors', vehicle: 'vtol', sequence: Math.floor(atMs / 20) + 1, reference, capturedAtMs: atMs, receivedAtMs: atMs + 60,
             values: { onSurface: state.onSurface, stopped: Math.hypot(...state.velocityMps) <= 0.2,
               airspeedMps: rounded(state.details.airspeedMps as number), differentialPressurePa: rounded(state.details.dynamicPressurePa as number),
-              alphaRad: rounded(state.details.alphaRad as number), betaRad: rounded(state.details.betaRad as number),
+              alphaRad: quantizeAngleRad(state.details.alphaRad as number, 1000000), betaRad: quantizeAngleRad(state.details.betaRad as number, 1000000),
               rotorThrustN: rounded(state.details.rotorThrustN as number), pusherThrustN: rounded(state.details.pusherThrustN as number), ...renderVtolElectricalMeasurement(state) } }
         },
       }

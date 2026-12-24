@@ -4,6 +4,11 @@ import type { EstimatorSnapshot } from '../estimation/estimator'
 import type { VehicleBatteryModel, VehicleBatteryObservation, VehicleKind, VehicleMeasurement, VehicleMissionPlan } from './types'
 export function vehicleReference(estimate: EstimatorSnapshot) { return `${estimate.bootId}:${Object.values(estimate.resets).join(',')}` }
 
+/** Round a modeled angle without leaving [-pi, pi]. A pure tailwind reads exactly pi, and plain rounding can exceed it. */
+export function quantizeAngleRad(valueRad: number, scale: number): number {
+  return Math.max(-Math.PI, Math.min(Math.PI, Math.round(valueRad * scale) / scale))
+}
+
 /** Capture a declared source envelope before allocating a simulation session. */
 export function captureVehicleBatteryModel(input: unknown, power: VehicleMissionPlan['power']): VehicleBatteryModel | null {
   if (input === undefined) return null

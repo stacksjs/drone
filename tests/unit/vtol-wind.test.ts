@@ -5,6 +5,7 @@ import { airAerodynamics } from '../../resources/functions/drone/vehicles/air/pl
 import { vtolAerodynamics } from '../../resources/functions/drone/vehicles/vtol/plant'
 import { quaternionFromTilt } from '../../resources/functions/drone/estimation/frames'
 import { rotateNedToBody } from '../../resources/functions/drone/controls/physics'
+import { quantizeAngleRad } from '../../resources/functions/drone/vehicles/measurements'
 
 // Agreed actual shared-runtime function seam: force-driven wind, raw IMU/GNSS, estimator,
 // mission, controller and independent board leases. It does not qualify measured airframes.
@@ -45,5 +46,15 @@ test('the VTOL folded-incidence curve has continuous force and pitch moment acro
     expect(Math.hypot(...above.torqueNm.map((n, i) => n - below.torqueNm[i]!))).toBeLessThan(1e-5)
     expect(above.alphaRad).toBeGreaterThan(3)
     expect(below.alphaRad).toBeLessThan(-3)
+  }
+})
+
+test('a pure tailwind on level ground stays inside the measured angle range', () => {
+  // Airflow from straight behind reads exactly pi. Rounding alone would put it outside the accepted range.
+  expect(Math.round(Math.PI * 1000000) / 1000000).toBeGreaterThan(Math.PI)
+  for (const scale of [10000, 1000000]) {
+    expect(quantizeAngleRad(Math.PI, scale)).toBe(Math.PI)
+    expect(quantizeAngleRad(-Math.PI, scale)).toBe(-Math.PI)
+    expect(quantizeAngleRad(0.32, scale)).toBe(0.32)
   }
 })

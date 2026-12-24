@@ -4,6 +4,7 @@ import { createAirController } from './controller'
 import type { AirSoaringConfig } from './soaring'
 import type { AirThermal } from './plant'
 import { airModel, createAirPlant } from './plant'
+import { quantizeAngleRad } from '../measurements'
 export const airScenarios = ['nominal', 'crosswind', 'airspeed-loss', 'position-loss', 'host-loss', 'rc-override', 'kill'] as const
 export function createAirProfile(scenario = 'nominal', options: { energyControl?: AirEnergyControl, thermals?: readonly AirThermal[], soaring?: AirSoaringConfig } = {}): VehicleProfile {
   const energyControl = options.energyControl, thermals = options.thermals, soaring = options.soaring
@@ -35,7 +36,7 @@ export function createAirProfile(scenario = 'nominal', options: { energyControl?
       const quantize = (v: number, scale: number) => Math.round(v * scale) / scale
       const differentialPressurePa = quantize(0.5 * airModel.densityKgM3 * (state.details.airspeedMps as number) ** 2, 100)
       return { version: 1, evidence: 'modeled-vehicle-sensors', vehicle: 'fixed-wing', sequence: Math.floor(atMs / 20) + 1, reference, capturedAtMs: atMs, receivedAtMs: atMs + 60,
-        values: { differentialPressurePa, airspeedMps: quantize(Math.sqrt(2 * differentialPressurePa / airModel.densityKgM3), 100), alphaRad: quantize(state.details.alphaRad as number, 10000), betaRad: quantize((state.details.betaRad as number) || 0, 10000), rateRadS: state.angularRateRadS.map(n => quantize(n, 10000)), onSurface: state.onSurface, stopped: Math.hypot(...state.velocityMps) <= 0.2 } }
+        values: { differentialPressurePa, airspeedMps: quantize(Math.sqrt(2 * differentialPressurePa / airModel.densityKgM3), 100), alphaRad: quantizeAngleRad(state.details.alphaRad as number, 10000), betaRad: quantizeAngleRad((state.details.betaRad as number) || 0, 10000), rateRadS: state.angularRateRadS.map(n => quantize(n, 10000)), onSurface: state.onSurface, stopped: Math.hypot(...state.velocityMps) <= 0.2 } }
     },
     } },
     faults(_scenario, atMs) {
