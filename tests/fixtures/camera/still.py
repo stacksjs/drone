@@ -34,6 +34,7 @@ class Camera:
 
     def __init__(self, number):
         assert number == 0
+        self.pending = None
 
     def create_preview_configuration(self, **kwargs):
         return kwargs
@@ -54,8 +55,14 @@ class Camera:
         return {"main": {"size": (640, height), "format": "RGB888", "stride": 1920}}
 
     def capture_request(self, wait):
-        assert wait == 0.25
+        assert wait is False and self.pending is None
+        self.pending = object()
+        return self.pending
+
+    def wait(self, job, timeout):
+        assert job is self.pending and 0 < timeout <= 0.25
         time.sleep(.02)
+        self.pending = None
         return Request()
 
     def cancel_all_and_flush(self):
