@@ -106,10 +106,9 @@ actions the current person may take. Its commands use the same exact request rep
 
 This tracer adds no persistent execution model, outbox, derivative cache, private
 filesystem output, migration or purge-v1 inventory change. Volatile process and
-browser memory remain outside forensic erasure claims. Real in-progress
-simulation, explicit completed-source admission,
-searched-area qualification and operational/hardware acceptance remain separate
-work. Original issue23 acceptance criteria remain open.
+browser memory remain outside forensic erasure claims. Measured searched-area support and
+operational and hardware qualification remain open in
+[issue #23](https://github.com/stacksjs/drone/issues/23).
 
 ## Verification
 

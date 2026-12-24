@@ -29,6 +29,8 @@ export async function createPublicSafetyIncident(input: unknown): Promise<Incide
   try { plan = planPublicSafetyMission(body.config) }
   catch { throw new PublicSafetyAccessError(422, 'Invalid incident configuration') }
   validateIncidentKey(plan.config.id)
+  // Police observation needs a named authority. The app records the reference and does not judge it.
+  if (plan.config.purpose === 'lawful-police-observation' && (plan.config.purposeAuthority.status === 'unqualified' || plan.config.purposeAuthority.reference === null)) throw new PublicSafetyAccessError(422, 'Police observation needs a declared authority reference')
   const expiry = Date.parse(plan.config.retention.expiresAt)
   if (expiry <= Date.now() || expiry - Date.now() > 366 * 86400000) throw new PublicSafetyAccessError(422, 'Incident retention must expire within the next 366 days')
   const configJson = publicSafetyRecordingData(plan.config)

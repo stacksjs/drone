@@ -68,6 +68,27 @@ on warmed `Auth.tokenCan` or `Rbac.hasPermission` caches. Authorization takes ef
 transaction check; a later concurrent global revocation does not promise cancellation of an
 operation that already passed it.
 
+## Rules for each purpose
+
+An incident has one purpose, fixed when it is created: `search-and-rescue`, `fire-observation`,
+`disaster-assessment` or `lawful-police-observation`. The same rules apply to all four, and none can be
+switched off for one of them:
+
+| Rule | What applies |
+| --- | --- |
+| Access | Only current members read the incident. Only the coordinator and evidence custodian read the audit. |
+| Evidence | The coordinator, a pilot or an evidence custodian registers a source. Any member can annotate it. |
+| Review | The coordinator or a reviewer reviews an annotation. A review of one's own annotation is marked as such. |
+| Privacy | Pixels inside a no-observe zone are masked before storage and cannot be annotated. |
+| Retention | The incident ends within 366 days. After that its content is refused, also under a hold. |
+
+Police observation has one more rule. It cannot be created while its `purposeAuthority` is
+`unqualified` or has no `reference`; the server answers 422. The reference can name a warrant, an order
+or an approval. The app stores it and does not check whether it is valid.
+
+These are the app's own limits. Law or agency policy may require a shorter retention period, narrower
+roles or more approval. A qualified person must decide that before any real use.
+
 ## API
 
 | Method | Path below `/api/public-safety` | Input |

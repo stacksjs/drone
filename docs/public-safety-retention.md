@@ -116,6 +116,5 @@ destructive acceptance.
 
 Existing offline `--output` directories, downloads, external logs, backups and uncontrolled copies
 are not enrolled by these APIs. Purge receipts distinguish application row removal and verified
-pathname absence from forensic media erasure. Recipient-bound atomic
-handover, the authorized workspace and live coordination remain open in issue #23, together with
-operational and hardware qualification.
+pathname absence from forensic media erasure. Operational and hardware qualification remain open
+in [issue #23](https://github.com/stacksjs/drone/issues/23).

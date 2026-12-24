@@ -1,6 +1,6 @@
 # Owned public-safety collection
 
-Issue [#23](https://github.com/stacksjs/drone/issues/23) requires coordinated search, fire and disaster observation, incident annotations, operator review, team handover, enforced access/privacy/retention and runtime handling of communications, incident boundaries and resources. The collection and runtime foundation connects to authenticated source, observation, review and managed retention APIs. Separately accepted local purge is disabled by default. Recipient-confirmed incident coordination handover and the [authorized read and command workspace](public-safety-workspace.md) connect persisted records to [live synthetic execution and deliberate source admission](public-safety-execution.md). A [sector responsibility ledger](#sector-responsibility) decides team ownership of sectors but is not yet wired to authenticated membership. Operational qualification remains required work.
+Issue [#23](https://github.com/stacksjs/drone/issues/23) requires coordinated search, fire and disaster observation, incident annotations, operator review, team handover, enforced access/privacy/retention and runtime handling of communications, incident boundaries and resources. The collection and runtime foundation connects to authenticated source, observation, review and managed retention APIs. Separately accepted local purge is disabled by default. Recipient-confirmed incident coordination handover and the [authorized read and command workspace](public-safety-workspace.md) connect persisted records to [live synthetic execution and deliberate source admission](public-safety-execution.md). A [sector responsibility ledger](#sector-responsibility) decides team ownership of sectors, and [signed-in members](public-safety-sectors.md) use the same rule in the workspace. Operational qualification remains required work.
 
 The four explicit observation purposes are search and rescue, fire observation, disaster assessment and lawful police observation. There is no identity recognition, automatic person pursuit, detention or enforcement action. Purpose authority and retention are explicit declarations, not established legal authority. All fixtures are synthetic and physical outputs remain inhibited.
 
@@ -167,7 +167,7 @@ depend on the host's other floating-point operations.
 - Qualify shared team collection and partial searched/unsearched support beyond the current single-owner synthetic execution. The [coordinated incident simulation](#coordinated-incident-simulation) covers multi-team allocation, handover and contact loss at sortie level only.
 - Measured visible/thermal calibration, timing/heading/georeferencing, communications, legal/jurisdiction/operator qualification, real team operations, external firmware integration and bench/HIL/vehicle campaigns.
 
-All three issue acceptance requirements remain open until their complete software workflow is verified. Full operational and physical acceptance remains separate from synthetic evidence.
+The search, handover, access, retention, review and loss rules above are tested in simulation and with synthetic accounts only. The work in this list keeps issue #23 open.
 
 ## Authenticated coordination
 
