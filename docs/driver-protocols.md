@@ -456,8 +456,33 @@ and chosen firmware profile; it does not infer a vehicle from arbitrary packets.
 
 `sendCommand(id, params, { signal })` sends finite, bounded float32 parameters in `COMMAND_LONG`.
 This generic API is SITL-only and may affect the local simulator, including if a caller explicitly
-chooses an arm/mode command. Command-specific prerequisites are not checked. Do not interpret
-generic serialization as vehicle-specific command support.
+chooses an arm/mode command. It ends at the ACK, and most commands have no checks of their own. Do not
+interpret generic serialization as vehicle-specific command support. Two requests are refused because
+their effect is easy to miss:
+
+- Forced arming or disarming (command 400 with 21196 or 2989) skips the safety checks of the vehicle.
+- A raw takeoff (22) on PX4. PX4 [uses the position in this command](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/navigator/navigator_main.cpp), so zeros mean latitude 0, longitude 0.
+
+### Commands that check the vehicle state
+
+These check what the vehicle reports first and send nothing when it is not ready. After the ACK they wait
+for a report that shows the change. They are SITL-only like everything else here.
+
+| Function | Needs | Confirmed by |
+| --- | --- | --- |
+| `arm()` and `disarm()` | A report of being on the ground | A heartbeat with the new arming state |
+| `setMode(mode)` | A transferred, unchanged plan for `mission`. On PX4 an armed vehicle for `mission` and `takeoff`, and the ground for `takeoff` | A heartbeat with exactly that mode |
+| `takeOff(heightM)` | ArduCopter, armed, in Guided and on the ground. 2 to 120 m | A landed state of taking off or in the air |
+| `readLandedState()` | Nothing | Returns `on-ground`, `taking-off`, `in-air`, `landing` or `unknown` |
+
+Modes are `hold`, `mission`, `return` and `land` on both, `guided` on ArduCopter and `takeoff` on PX4.
+On ArduCopter `hold` is Brake, because Loiter follows the throttle stick and can descend. On PX4,
+`takeoff` climbs to the height in its own `MIS_TAKEOFF_ALT`.
+
+Three heartbeats that still show another state end the operation as `rejected`. The state is then known,
+so the command can be sent again. A missing ACK still leaves the outcome uncertain. The vehicle can change
+between the check and the command, so its own checks remain the last word. A confirmed takeoff has left
+the ground, not reached its height, and a confirmed mode does not show that the vehicle follows it.
 
 `sendLocationCommand({ action, latitudeDeg, longitudeDeg, altitudeM, altitudeReference })` sends one
 `COMMAND_INT` (75) and is SITL-only too. `action` is `set-home` (179), `reposition` (192) or
@@ -506,7 +531,7 @@ remote outcome uncertain.
 `setMessageRate(messageId, hz)` uses command 511 and permits 0.1..50 Hz. Its ACK proves acceptance
 of the request, not measured delivery rate. A denied/unsupported ACK is a typed rejection.
 
-Three operations compare the autopilot's own report instead of trusting an ACK:
+These operations also compare the autopilot's own report instead of trusting an ACK:
 
 - `setHome({ latitudeDeg, longitudeDeg, altitudeM })` sends `set-home`, waits for its ACK, then requests
   `HOME_POSITION` until a report matches. Reports that arrive before the ACK do not count. The match allows
@@ -888,7 +913,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
 | `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing a servo gimbal at a location ran on simulated ArduCopter, and has scripted peers only for PX4. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
-| Command-specific state checks | Home and message interval are read back on both simulated firmwares. Other commands end at their ACK. |
+| Command-specific state checks | [Arming, modes and takeoff](#commands-that-check-the-vehicle-state) check the vehicle first and are confirmed by its own reports. Home and message interval are read back. Other commands end at their ACK. |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
 | Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. Both pinned firmwares were killed and restarted under it, unsigned and signed. |
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |

@@ -3,6 +3,7 @@ import type { createPx4Driver, MissionItem } from '../resources/functions/drone/
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
 import type { AutopilotProtocol } from '../resources/functions/drone/drivers/protocol'
 import { describeVehicleEvent, readEventCatalog } from '../resources/functions/drone/drivers/event-descriptions'
+import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { px4EventId } from '../resources/functions/drone/drivers/vehicle-events'
 import { defaultLimits } from '../resources/functions/drone/safety'
 
@@ -25,15 +26,15 @@ export const flightProfiles = {
   ardupilot: {
     home: true, requestProgress: true, toleranceM: 1,
     // Landed Auto starts with an explicit mission start. Guided allows arming first.
-    async start(p) { await p.sendCommand(176, [1, 4]); await p.sendCommand(400, [1]); await p.sendCommand(300) },
+    async start(p) { await p.setMode('guided'); await p.arm(); await p.sendCommand(300) },
     pause: p => p.sendCommand(193, [0]),
     // ArduCopter does not report completion here. It selects item 1 again and keeps saying `active`.
     afterDisarm: progress => progress.currentIndex === 1 && progress.state === 'active',
   },
   px4: {
     home: false, acceptanceRadiusM: 1, requestProgress: false, toleranceM: 3,
-    async start(p) { await p.sendCommand(400, [1]); await p.sendCommand(176, [1, 4, 4]) },
-    pause: p => p.sendCommand(176, [1, 4, 3]),
+    async start(p) { await p.arm(); await p.setMode('mission') },
+    pause: p => p.setMode('hold'),
     afterDisarm: progress => progress.state === 'complete',
   },
 } satisfies Record<string, FlightProfile>
@@ -122,6 +123,9 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   assert(remainingM > 5, 'Paused too close to its waypoint to prove anything')
   const reportedWhilePaused = observe().progress!.state
   assert.equal(reportedWhilePaused, 'paused')
+  // The driver has to refuse this itself, before the firmware gets to decide.
+  assert.equal(await p.readLandedState(), 'in-air')
+  await assert.rejects(p.disarm(), (error: unknown) => error instanceof DriverProtocolError && error.code === 'unavailable')
   const resumed = await p.resumeMission(interrupted)
   await until(s => distance(s.position, [stopped.position.north, stopped.position.east]) > 4 && s.progress?.state === 'active', 10_000, 'Mission did not move again')
   await until(s => s.progress?.currentIndex === interrupted + 1, 60_000, 'Interrupted leg was not finished')

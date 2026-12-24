@@ -94,6 +94,20 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     if (reference.repositionRefused) { await assert.rejects(request, rejected); return 'rejected' }
     return request.then(ack => ack, error => { assert(rejected(error)); return 'rejected' })
   })
+  await step('vehicle state', async () => {
+    const unavailable = (error: unknown) => error instanceof DriverProtocolError && error.code === 'unavailable'
+    assert.equal(await p.readLandedState(), 'on-ground')
+    const held = await p.setMode('hold'), returning = await p.setMode('return'), again = await p.setMode('hold')
+    assert.deepEqual([returning.mode, again.mode], ['rtl', held.mode])
+    const disarmed = await p.disarm()
+    // None of these may reach the vehicle: no plan yet, not armed, and a forced or misplaced raw command.
+    await assert.rejects(p.setMode('mission'), unavailable)
+    await assert.rejects(p.takeOff(10), unavailable)
+    await assert.rejects(p.setMode('takeoff'), unavailable)
+    await assert.rejects(p.sendCommand(400, [1, 21196]), unavailable)
+    if (!reference.mission.home) await assert.rejects(p.sendCommand(22, [0, 0, 0, 0, 0, 0, 12]), unavailable)
+    return { held, returning, disarmed }
+  })
   if (reference.gimbal === 'open') await step('gimbal', async () => {
     const settle = async (pitchDeg: number, yawDeg: number, toleranceDeg: number) => {
       const deadline = performance.now() + 5000

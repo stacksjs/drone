@@ -198,13 +198,13 @@ async function run() {
           return t
         }
         assert(!current().armed)
-        await p.sendCommand(176, [1, 4])
+        await p.setMode('guided')
         await waitFor(() => current().mode === 'guided', 3000, 'Guided unavailable')
         console.error('SITL guided')
-        await p.sendCommand(400, [1])
+        await p.arm()
         await waitFor(() => current().armed, 3000, 'Simulator did not arm')
         console.error('SITL armed')
-        await p.sendCommand(22, [0, 0, 0, 0, 0, 0, 12])
+        await p.takeOff(12)
         const flying = () => {
           const t = current()
           assert(t.armed && t.mode === 'guided', 'Lost simulated Guided authority')
@@ -250,7 +250,7 @@ async function run() {
         }
         const back = await leg([0, 0, -12], 1.5, 30000)
         console.error('SITL return', back.end)
-        await p.sendCommand(176, [1, 9])
+        await p.setMode('land')
         await waitFor(() => current().mode === 'land', 3000, 'Land unavailable')
         await waitFor(() => !current().armed, 50000, 'No automatic disarm')
         const landed = current()
