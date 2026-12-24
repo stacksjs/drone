@@ -783,6 +783,25 @@ request or offset is never accepted as file bytes. These reads leave nothing unc
 CRC32 finds transfer errors and most edits. It does not prove who wrote a file.
 [Both simulated firmwares](#driver-services-on-real-firmware) return the exact bytes.
 
+## Correction data for the GNSS receiver
+
+A base station or correction service sends RTCM 3 messages that help a receiver find a more exact position.
+`createCorrectionReader()` finds them in a byte stream and checks each one. `relayCorrection()` passes one on:
+
+```ts
+const reader = createCorrectionReader()
+for (const { bytes } of reader.push(chunk)) driver.protocol.relayCorrection(bytes, performance.now())
+```
+
+- **No confirmation:** MAVLink never acknowledges corrections. The result says how many packets were sent, not
+  that they arrived or helped. Watch the vehicle's reported fix instead.
+- **Size:** a message of up to 720 bytes fits. Longer ones are refused, because neither firmware can put them
+  back together. Set the source to a shorter message type, such as MSM4 instead of MSM7.
+- **Age:** a message received more than 5 s ago is refused, so a stalled source is not replayed late.
+- **Exact multiples:** a message of 180, 360 or 540 bytes needs an extra empty packet to end it. The driver adds it.
+
+This is SITL-only. The driver does not fetch corrections from a network or read a base station's port.
+
 ## Signing and replay boundaries
 
 Optional `signing: { key, linkId, timestamp }` requires a 32-byte key, byte link ID and callback returning
@@ -870,8 +889,9 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
 | Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
 | PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. [Sentences](#px4-events) come from the vehicle's own file. In that flight they matched the plain text PX4 sent for arming and disarming. |
-| Setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
-| Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. PX4 and real gimbals are deferred under #7/#8/#26. |
+| RTCM corrections | [Relayed whole](#correction-data-for-the-gnss-receiver) to simulated vehicles. No real receiver or base station was involved. |
+| Setting the vehicle's date | Deferred under #7/#9 |
+| Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. On PX4, [control is claimed first](#discovery-commands-and-timing) and the servo output is read back. Real gimbals are deferred under #7/#8/#26. |
 | Other payload protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |
 

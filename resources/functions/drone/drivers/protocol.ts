@@ -14,6 +14,7 @@ import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, p
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import type { VehicleMessage } from './vehicle-messages'
 import { createVehicleMessageLog } from './vehicle-messages'
+import { correctionLimits, correctionPackets, parseCorrectionFrame } from './corrections'
 import type { GimbalAttitude, GimbalControl, GimbalOutput, GimbalTarget } from './gimbal'
 import { gimbalCommand, gimbalControlCommand, gimbalNumber, gimbalPayload, parseGimbalAttitude, parseGimbalControl, parseGimbalOutput } from './gimbal'
 import type { VehicleEvent } from './vehicle-events'
@@ -73,6 +74,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false, nextIntroduction = -Infinity
   const vehicleMessages = createVehicleMessageLog()
+  let correctionSequence = 0
   const vehicleEvents = createVehicleEventLog(kind === 'sitl' ? payload => emit(412, payload) : undefined, { systemId, componentId })
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
@@ -316,6 +318,25 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** PX4's numbered events. In simulation a lost one is requested again. A receive-only link only counts it. */
     events: (after?: number): VehicleEvent[] => vehicleEvents.since(after),
     eventCounts: vehicleEvents.counts,
+    /**
+     * Passes one RTCM 3 message to the vehicle's GNSS receiver. MAVLink never acknowledges it, so nothing
+     * here shows that it arrived or helped. It does not wait for a running transaction. `receivedAtMs` is
+     * when the message came in, on this session's clock, so a stalled source is not replayed later.
+     */
+    relayCorrection(message: Uint8Array, receivedAtMs: number) {
+      tick()
+      if (kind !== 'sitl') throw new DriverProtocolError('read-only', 'Physical telemetry is receive-only')
+      if (terminal) throw terminal
+      if (!capabilities) throw new DriverProtocolError('unavailable', 'Fresh matching heartbeat and capability discovery required')
+      const { type, bytes } = parseCorrectionFrame(message), ageMs = lastNow - receivedAtMs
+      // Written so that NaN fails too.
+      if (!(ageMs >= 0 && ageMs <= correctionLimits.maxAgeMs)) throw new RangeError('Correction is too old or its receipt time is invalid')
+      const packets = correctionPackets(bytes, correctionSequence)
+      correctionSequence = (correctionSequence + 1) & 31
+      for (const packet of packets) emit(233, packet)
+      if (terminal) throw terminal
+      return { type, packets: packets.length, acknowledged: false as const }
+    },
     /** Settles one outcome inherited from an earlier session, after checking the remote state. */
     reconcile(key: string) {
       if (quarantine.has(key) || !inherited.delete(key)) throw new DriverProtocolError('ambiguous', 'Only an outcome from an earlier session can be reconciled')

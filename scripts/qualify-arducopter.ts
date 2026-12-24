@@ -60,11 +60,45 @@ function ownsSimulatorSocket(pid: number, clientPort?: number) {
   })
 }
 
+/** The last fragment counts in an ArduPilot log. Every record's length comes from the log's own format entries. */
+function correctionFragments(log: Buffer) {
+  const lengths = new Map([[128, 89]])
+  let accuracy = -1, last: { used: number, discarded: number } | null = null
+  for (let at = 0; at + 3 <= log.length;) {
+    assert(log[at] === 0xA3 && log[at + 1] === 0x95, `Unreadable log record at ${at}`)
+    const type = log[at + 2]!, length = lengths.get(type)
+    assert(length, `Undescribed log record ${type}`)
+    if (at + length > log.length) break
+    if (type === 128) {
+      lengths.set(log[at + 3]!, log[at + 4]!)
+      if (log.toString('latin1', at + 5, at + 9).replaceAll('\0', '') === 'GPA') {
+        accuracy = log[at + 3]!
+        assert.match(log.toString('latin1', at + 25, at + 89), /,RTCMFU,RTCMFD\0/)
+      }
+    }
+    // Both counts are the last fields.
+    else if (type === accuracy) last = { used: log.readUInt16LE(at + length - 4), discarded: log.readUInt16LE(at + length - 2) }
+    at += length
+  }
+  assert(last, 'The log has no GPS accuracy record')
+  return last
+}
+
 async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilotDriver>>) {
   const p = adapter.protocol
   const checked = await checkDriverServices(adapter, {
     root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, describesParameters: false, gimbal: 'open',
     logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
+    async corrections(messages, relay) {
+      for (const message of messages) { relay(message); await Bun.sleep(200) }
+      await this.record()
+      await Bun.sleep(3000)
+      // ArduPilot logs how many fragments became whole messages. A message in one packet is not counted.
+      const folder = join(root, 'logs'), name = readdirSync(folder).filter(file => this.logName.test(file)).sort().at(-1)!
+      const { used, discarded } = correctionFragments(readFileSync(join(folder, name)))
+      assert.deepEqual({ used, discarded }, { used: 2 + 3 + 4, discarded: 0 })
+      return { bytes: messages.map(message => message.length), fragmentsUsed: used, fragmentsDiscarded: discarded }
+    },
     async otherClient() {
       // The simulator's second serial port, which it opens on its own.
       const other = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: 5762 })

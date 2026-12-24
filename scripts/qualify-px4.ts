@@ -115,6 +115,21 @@ async function run(cwd: string) {
         const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
         const checked = await checkDriverServices(adapter, {
           root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false, describesParameters: true, gimbal: 'claimed',
+          async corrections(messages, relay) {
+            // PX4 hands a message to its GNSS driver in blocks of 300 bytes. Its shell shows the last block.
+            const seen = []
+            for (const message of messages) {
+              relay(message)
+              await Bun.sleep(500)
+              const listener = Bun.spawn(['/sitl/bin/px4-listener', 'rtcm_corrections'], { cwd, stdout: 'pipe', stderr: 'inherit' })
+              const text = await new Response(listener.stdout).text(), length = Number(/^\s*len: (\d+)/m.exec(text)?.[1]), data = /^\s*data: \[([\d, ]+)\]/m.exec(text)?.[1]?.split(',').map(Number)
+              assert(await listener.exited === 0 && data, text)
+              const start = Math.floor((message.length - 1) / 300) * 300
+              assert.deepEqual(data.slice(0, length), [...message.subarray(start)], `Message of ${message.length} bytes`)
+              seen.push({ bytes: message.length, lastBlock: length })
+            }
+            return seen
+          },
           async otherClient() {
             // PX4's ground station link, beside the onboard link the driver uses.
             const other = await createPx4Driver({ kind: 'sitl', listenPort: 14550, sitlPort: 18570 })

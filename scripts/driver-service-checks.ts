@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { downloadVehicleFile, downloadVehicleLog, parameterValueProblem, readParameterCatalog, writeDescribedParameter } from '../resources/functions/drone/drivers'
 import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
 import { normalizeMissionItem } from '../resources/functions/drone/drivers/mission-items'
+import { correctionChecksum } from '../resources/functions/drone/drivers/corrections'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 
 export interface ServiceReference {
@@ -19,6 +20,8 @@ export interface ServiceReference {
   describesParameters: boolean
   /** ArduPilot lets any client aim. PX4 obeys only the client that claimed control. */
   gimbal: 'open' | 'claimed'
+  /** Relays each message and reports what the autopilot itself put back together. */
+  corrections: (messages: Uint8Array[], relay: (message: Uint8Array) => void) => Promise<unknown>
   /** Opens a second client on another port of the same vehicle. */
   otherClient: () => Promise<Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'close'>>
   /** Writes one log while disarmed. */
@@ -152,6 +155,17 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     assert.equal(released.holder, null)
     await assert.rejects(aim(-30, 45), rejected)
     return { claimed, angles, limited: { output: limited, reported }, north, place, expected: { pitchDeg, yawDeg }, neutral, released }
+  })
+  await step('corrections', async () => {
+    // Synthetic messages with a real checksum: one packet, two, an exact multiple that needs an empty end, and the longest.
+    const messages = [100, 200, 360, 720].map(size => {
+      const bytes = Uint8Array.from({ length: size }, (_, i) => i * 7 & 0x7F)
+      bytes.set([0xD3, size - 6 >> 8, size - 6 & 255, 4000 >> 4, 0])
+      const crc = correctionChecksum(bytes.subarray(0, -3))
+      bytes.set([crc >> 16, crc >> 8 & 255, crc & 255], size - 3)
+      return bytes
+    })
+    return reference.corrections(messages, message => { p.relayCorrection(message, performance.now()) })
   })
   await step('mission', async () => {
     const { home, keepsWaypointDetails } = reference.mission, arduPilotItems = home
