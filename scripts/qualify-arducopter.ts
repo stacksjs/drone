@@ -73,7 +73,8 @@ function correctionFragments(log: Buffer) {
       lengths.set(log[at + 3]!, log[at + 4]!)
       if (log.toString('latin1', at + 5, at + 9).replaceAll('\0', '') === 'GPA') {
         accuracy = log[at + 3]!
-        assert.match(log.toString('latin1', at + 25, at + 89), /,RTCMFU,RTCMFD\0/)
+        // The field is full in this version, so nothing ends the text.
+        assert(log.toString('latin1', at + 25, at + 89).replaceAll('\0', '').endsWith(',RTCMFU,RTCMFD'))
       }
     }
     // Both counts are the last fields.
@@ -87,7 +88,7 @@ function correctionFragments(log: Buffer) {
 async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilotDriver>>) {
   const p = adapter.protocol
   const checked = await checkDriverServices(adapter, {
-    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, describesParameters: false, gimbal: 'open',
+    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, describesParameters: false, gimbal: 'open', startsWithDate: false,
     logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
     async corrections(messages, relay) {
       for (const message of messages) { relay(message); await Bun.sleep(200) }
@@ -138,8 +139,9 @@ async function run() {
   const firmware = stageFirmware()
   stage('copter.parm', defaults)
   if (recovery) return qualifyRecovery(firmware)
-  // A camera mount moved by three servos, as ArduPilot's own simulator tests set one up.
-  if (services) writeFileSync(join(root, 'mount.parm'), 'MNT1_TYPE 1\nSERVO9_FUNCTION 8\nSERVO10_FUNCTION 7\nSERVO11_FUNCTION 6\n', { flag: 'wx' })
+  // A camera mount moved by three servos, as ArduPilot's own simulator tests set one up. The date may
+  // come from this client only, because the simulated GPS would otherwise set it first.
+  if (services) writeFileSync(join(root, 'mount.parm'), 'MNT1_TYPE 1\nSERVO9_FUNCTION 8\nSERVO10_FUNCTION 7\nSERVO11_FUNCTION 6\nBRD_RTC_TYPES 2\n', { flag: 'wx' })
   const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', services ? 'copter.parm,mount.parm' : 'copter.parm', '--model', 'quad',
     '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdout: 'ignore', stderr: 'inherit' })
   try {

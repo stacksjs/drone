@@ -763,6 +763,16 @@ unanswered request is therefore a timeout, not an empty list. None of these read
 even if one direction was slower. Drift afterwards is not covered, so measure again for a long comparison. It
 does not set a clock or provide the date.
 
+`readDate()` returns the vehicle's own UTC date, or null while it has none. `setDate(Date.now())` gives a
+disarmed vehicle the date and reads it back, because neither firmware answers the message:
+
+- **Only forward:** neither firmware moves its clock back for this message. On ArduPilot a date also moves the
+  time that guards signed packets, and that is stored. After a wrong future date it can refuse new signed
+  clients that have the right time, so pass only a time you trust.
+- **Already close:** a date within one minute is left alone.
+- **Kept its own:** the call fails when the vehicle ignores the date. By default ArduPilot takes it from GPS
+  only, and `BRD_RTC_TYPES` changes that.
+
 ## Files on the vehicle
 
 These read the vehicle's files over MAVLink FTP. The driver cannot write, create, rename or delete one.
@@ -893,7 +903,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
 | PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. [Sentences](#px4-events) come from the vehicle's own file. In that flight they matched the plain text PX4 sent for arming and disarming. |
 | RTCM corrections | [Relayed whole](#correction-data-for-the-gnss-receiver) to simulated vehicles. No real receiver or base station was involved. |
-| Setting the vehicle's date | Deferred under #7/#9 |
+| Vehicle date | [Read, set and read back](#logs-and-clock-offset) on simulated vehicles. A real board's clock is untested. |
 | Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. On PX4, [control is claimed first](#discovery-commands-and-timing) and the servo output is read back. Real gimbals are deferred under #7/#8/#26. |
 | Other payload protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |

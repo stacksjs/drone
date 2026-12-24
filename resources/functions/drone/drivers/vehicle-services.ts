@@ -12,7 +12,10 @@ export interface DriverLog { id: number, sizeBytes: number, modifiedAtS: number 
  */
 export interface DriverClockOffset { offsetMs: number, uncertaintyMs: number, samples: number, measuredAtMs: number }
 
-export const vehicleServiceLimits = Object.freeze({ logs: 1024, logPacketBytes: 90, logWindowPackets: 256, logReadBytes: 262_144, clockSamples: 8 })
+/** The vehicle's own UTC date. `unixMs` is null while it has none. */
+export interface DriverDate { unixMs: number | null }
+
+export const vehicleServiceLimits = Object.freeze({ logs: 1024, logPacketBytes: 90, logWindowPackets: 256, logReadBytes: 262_144, clockSamples: 8, dateDifferenceMs: 60_000, dateConfirmMs: 2000 })
 
 /** ArduPilot numbers logs from 1 and PX4 from 0. */
 export const firstLogId = (driver: AutopilotDriverId) => driver === 'ardupilot' ? 1 : 0
@@ -35,6 +38,20 @@ export function parseLogData(frame: MavlinkFrame) {
   const v = messageView(frame), count = v.getUint8(6)
   if (count > vehicleServiceLimits.logPacketBytes) throw new Error('Log packet exceeds its data field')
   return { offset: v.getUint32(0, true), id: v.getUint16(4, true), data: frame.payload.subarray(7, 7 + count) }
+}
+
+/** The oldest date ArduPilot accepts, and one no real clock should pass. */
+const dates = { earliest: Date.UTC(2022, 0), latest: Date.UTC(2100, 0) }
+export function vehicleDate(unixMs: number) {
+  if (!(unixMs >= dates.earliest && unixMs < dates.latest)) throw new RangeError('A vehicle date must be from 2022 to 2099')
+  return unixMs
+}
+export function datePayload(unixMs: number) {
+  const bytes = new Uint8Array(12); new DataView(bytes.buffer).setBigUint64(0, BigInt(Math.round(vehicleDate(unixMs) * 1000)), true); return bytes
+}
+export function parseDate(frame: MavlinkFrame): DriverDate {
+  const time = messageView(frame).getBigUint64(0, true)
+  return { unixMs: time === 0n ? null : Number(time) / 1000 }
 }
 
 export function clockRequestPayload(localNs: bigint) {

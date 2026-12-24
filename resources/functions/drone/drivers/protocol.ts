@@ -8,10 +8,10 @@ import type { MissionItem, StoredMissionItem } from './mission-items'
 import type { MavlinkSigningOptions } from './signing'
 import { createMavlinkSigning } from './signing'
 import { driverProfiles } from './profiles'
-import type { DriverClockOffset, DriverLog } from './vehicle-services'
+import type { DriverClockOffset, DriverDate, DriverLog } from './vehicle-services'
 import type { DriverFile, DriverFilePart, FileRequest } from './vehicle-files'
 import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, parseFileEntries, parseFileReply, vehicleFileLimits as files } from './vehicle-files'
-import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
+import { clockRequestPayload, datePayload, firstLogId, logDataPayload, logListPayload, parseClock, parseDate, parseLogData, parseLogEntry, vehicleDate, vehicleServiceLimits as services } from './vehicle-services'
 import type { VehicleMessage } from './vehicle-messages'
 import { createVehicleMessageLog } from './vehicle-messages'
 import { correctionLimits, correctionPackets, parseCorrectionFrame } from './corrections'
@@ -286,7 +286,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const downloadMissionItems = (operationOptions: DriverOperationOptions) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
   /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
-  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, streamed = false) {
+  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied }: { streamed?: boolean, denied?: T } = {}) {
     return run<T>('command:512', operationOptions, o => {
       let acked = false, denials = 0, answer: T | null = null
       const finish = () => { if (acked && answer !== null) o.success(answer) }
@@ -294,6 +294,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       const ackHandler = pending!.receive
       o.receive(frame => {
         if (frame.id === id) { answer = parse(frame) ?? answer; finish() }
+        else if (denied !== undefined && driver === 'px4' && acknowledged(frame, 512) === 2) o.success(denied)
         // PX4 denies a request when it has nothing newer than the sample it just streamed. The next one is
         // on its way, so wait for it and ask again. A vehicle without the device denies every time.
         else if (streamed && driver === 'px4' && acknowledged(frame, 512) === 2 && denials++ < limits.retries) { acked = true; finish() }
@@ -464,7 +465,37 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     async readGimbal(gimbal = 1, operationOptions: DriverOperationOptions = {}) {
       gimbalNumber(gimbal)
-      return requestMessage<GimbalAttitude>(285, frame => { const value = parseGimbalAttitude(frame); return value.gimbal === gimbal ? value : null }, operationOptions, true)
+      return requestMessage<GimbalAttitude>(285, frame => { const value = parseGimbalAttitude(frame); return value.gimbal === gimbal ? value : null }, operationOptions, { streamed: true })
+    },
+    /** The vehicle's own date. It names logs and guards signed packets. PX4 refuses to send one from before 2001. */
+    async readDate(operationOptions: DriverOperationOptions = {}) {
+      return requestMessage<DriverDate>(2, parseDate, operationOptions, { denied: { unixMs: null } })
+    },
+    /**
+     * Gives a disarmed vehicle the date, then reads it back. Neither firmware answers this message, and both
+     * ignore a date they do not want. It cannot be moved back this way, so pass only a time you trust. A date
+     * within a minute is left alone.
+     */
+    async setDate(unixMs: number, operationOptions: DriverOperationOptions = {}) {
+      vehicleDate(unixMs)
+      tick()
+      const startedAt = lastNow, due = () => unixMs + lastNow - startedAt
+      const before = await api.readDate(operationOptions), aheadMs = before.unixMs === null ? -Infinity : before.unixMs - due()
+      if (Math.abs(aheadMs) <= services.dateDifferenceMs) return { ...before, changed: false }
+      if (aheadMs > 0) throw new DriverProtocolError('rejected', 'The vehicle is already past this date, and this message cannot move its clock back')
+      if (armed !== false) throw new DriverProtocolError('unavailable', 'The date can be set only while disarmed')
+      return run<DriverDate & { changed: boolean }>('date', operationOptions, o => {
+        let different = 0
+        o.receive(frame => {
+          const refused = acknowledged(frame, 512)
+          if (frame.id !== 2 && (refused === null || refused === 0 || refused === 5)) return
+          const seen = frame.id === 2 ? parseDate(frame) : { unixMs: null }
+          if (seen.unixMs !== null && Math.abs(seen.unixMs - due()) <= services.dateConfirmMs) return o.success({ ...seen, changed: true })
+          // An older report may already be on its way, so ask again before giving up.
+          if (++different > limits.retries) o.fail('rejected', 'The vehicle kept its own date. Another source or its settings can decide it', false)
+        })
+        o.phase(() => { emit(2, datePayload(due())); emit(76, commandPayload(512, [2], systemId, componentId)) })
+      })
     },
     /** Who may aim PX4's gimbal, by its last report. A change made milliseconds ago can still be missing. */
     async readGimbalControl(operationOptions: DriverOperationOptions = {}) {
@@ -488,7 +519,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Where PX4 drives the gimbal servos. Compare this with the request, because PX4's attitude report repeats it. */
     async readGimbalOutput(operationOptions: DriverOperationOptions = {}) {
       requirePx4Gimbal()
-      return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions, true)
+      return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions, { streamed: true })
     },
     /** Sets home, then waits until the autopilot reports that same position. */
     async setHome(target: DriverHome, operationOptions: DriverOperationOptions = {}) {

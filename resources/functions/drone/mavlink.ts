@@ -3,6 +3,7 @@ import type { Vector3 } from './types'
 
 /** Deliberately small common.xml subset. Unknown dialects are skipped, never trusted. */
 const definitions: Record<number, { crc: number, length: number, maxLength?: number }> = {
+  2: { crc: 137, length: 12 },
   0: { crc: 50, length: 9 },
   1: { crc: 124, length: 31, maxLength: 43 },
   20: { crc: 214, length: 20 },

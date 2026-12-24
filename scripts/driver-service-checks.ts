@@ -20,6 +20,8 @@ export interface ServiceReference {
   describesParameters: boolean
   /** ArduPilot lets any client aim. PX4 obeys only the client that claimed control. */
   gimbal: 'open' | 'claimed'
+  /** Simulated PX4 takes the computer's date and may not change it. ArduCopter is set up to wait for one. */
+  startsWithDate: boolean
   /** Relays each message and reports what the autopilot itself put back together. */
   corrections: (messages: Uint8Array[], relay: (message: Uint8Array) => void) => Promise<unknown>
   /** Opens a second client on another port of the same vehicle. */
@@ -158,6 +160,23 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     assert.equal(released.holder, null)
     await assert.rejects(aim(-30, 45), rejected)
     return { claimed, angles, limited: { output: limited, reported }, north, place, expected: { pitchDeg, yawDeg }, neutral, released }
+  })
+  await step('date', async () => {
+    const near = (seen: number | null, expected: number) => assert(seen !== null && Math.abs(seen - expected) < 2000, `Vehicle date ${seen}`)
+    const day = 86_400_000, first = await p.readDate()
+    if (reference.startsWithDate) {
+      near(first.unixMs, Date.now())
+      assert.equal((await p.setDate(Date.now())).changed, false)
+      await assert.rejects(p.setDate(Date.now() + day), rejected)
+    }
+    else {
+      assert.deepEqual(first, { unixMs: null })
+      assert.equal((await p.setDate(Date.now())).changed, true)
+      assert.equal((await p.setDate(Date.now())).changed, false)
+    }
+    await assert.rejects(p.setDate(Date.now() - day), rejected)
+    near((await p.readDate()).unixMs, Date.now())
+    return { startedWithDate: first.unixMs !== null, set: reference.startsWithDate ? 'kept its own, as reported' : 'confirmed', back: 'refused' }
   })
   await step('corrections', async () => {
     // Synthetic messages with a real checksum: one packet, two, an exact multiple that needs an empty end, and the longest.

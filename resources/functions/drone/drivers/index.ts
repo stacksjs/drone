@@ -31,7 +31,7 @@ export { parameterValueProblem, readParameterCatalog, writeDescribedParameter } 
 export type { ParameterCatalog, ParameterDescription } from './parameter-metadata'
 export type { DriverFile, DriverFilePart, FileCopyPoint } from './vehicle-files'
 export { downloadVehicleLog } from './vehicle-services'
-export type { DriverClockOffset, DriverLog } from './vehicle-services'
+export type { DriverClockOffset, DriverDate, DriverLog } from './vehicle-services'
 export { createDriverConnection, reconnectLimits } from './reconnect'
 export type { DriverConnection, DriverConnectionSnapshot, DriverConnectionState } from './reconnect'
 export { correctionLimits, createCorrectionReader } from './corrections'
