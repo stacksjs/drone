@@ -32,7 +32,8 @@ export function gimbalNumber(gimbal: number) {
 }
 export const gimbalCommand = 1000
 /** COMMAND_INT keeps the flags an integer. Rates are NaN, which means they are not requested. */
-export function gimbalPayload({ pitchDeg, yawDeg, yawReference, gimbal = 1 }: GimbalTarget, targetSystem: number, targetComponent: number) {
+export function gimbalPayload(target: GimbalTarget, targetSystem: number, targetComponent: number) {
+  const { pitchDeg, yawDeg, yawReference, gimbal = 1 } = target
   if (!Number.isFinite(pitchDeg) || !Number.isFinite(yawDeg) || Math.abs(pitchDeg) > 180 || Math.abs(yawDeg) > 180) throw new RangeError('Gimbal angles must be within 180 degrees')
   if (yawReference !== 'vehicle' && yawReference !== 'north') throw new TypeError('Unknown gimbal yaw reference')
   const payload = new Uint8Array(35), view = new DataView(payload.buffer)
