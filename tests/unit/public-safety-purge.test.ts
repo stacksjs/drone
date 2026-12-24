@@ -48,7 +48,6 @@ test.skipIf(process.platform !== 'darwin' && process.env.PUBLIC_SAFETY_PURGE_NAM
 
 // Controlled invalid self-FK metadata remains subject to native FK enforcement and conservative scope validation.
 test('accepted purge refuses foreign parent, foreign child and self-parent review chains', async () => {
-  const { runPurgeQualificationFixture } = await import('../helpers/public-safety-purge-fixture')
   const { code, stdout, stderr } = await runPurgeQualificationFixture('purge-relations', 165000)
   expect(code, `${stdout}\n${stderr}`).toBe(0)
   for (const kind of ['foreign-parent', 'foreign-child', 'self-parent', 'review-owner', 'observation-owner']) expect(stdout).toContain(`PASS actual controlled ${kind} review relation`)
@@ -68,7 +67,6 @@ for (const stage of ['held-claim', 'stale-read'] as const) {
 }
 
 test.skipIf(process.platform !== 'darwin' && process.env.PUBLIC_SAFETY_PURGE_NAMESPACE_TEST !== '1')('accepted purge validates sealed totals before metadata retirement', async () => {
-  const { runPurgeQualificationFixture } = await import('../helpers/public-safety-purge-fixture')
   const { code, stdout, stderr } = await runPurgeQualificationFixture('purge-seal', 165000)
   expect(code, `${stdout}\n${stderr}`).toBe(0)
   expect(stdout).toContain('PASS actual minimized seal mismatch blocks metadata retirement')
@@ -87,7 +85,6 @@ for (const stage of ['held-prepare', 'held-publish'] as const) {
 }
 
 test.skipIf(process.platform !== 'darwin' && process.env.PUBLIC_SAFETY_PURGE_NAMESPACE_TEST !== '1')('accepted purge independently bounds private item UTF8 metadata at write seams', async () => {
-  const { runPurgeQualificationFixture } = await import('../helpers/public-safety-purge-fixture')
   const { code, stdout, stderr } = await runPurgeQualificationFixture('purge-bounds', 165000)
   expect(code, `${stdout}\n${stderr}`).toBe(0)
   for (const kind of ['ordinary', 'artifact', 'arm']) expect(stdout).toContain(`PASS controlled UTF8 oversized ${kind} metadata`)

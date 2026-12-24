@@ -7,7 +7,7 @@ import { join } from 'node:path'
  * deadline marker and observed signal are separate facts, not a causal verdict.
  */
 export async function runPurgeQualificationFixture(name: string, timeoutMs: number): Promise<{ code: number, stdout: string, stderr: string, lifecycle: Readonly<{ pid: number, timeoutMs: number, deadlineFired: boolean, elapsedMs: number, signal: string | number | null }> }> {
-  if (!['purge-faults', 'purge-critical', 'purge-budget', 'purge-capacity', 'purge-sql', 'purge-relations', 'purge-seal', 'purge-bounds', 'purge-mixed', 'purge-namespace-identity'].includes(name)) throw new Error('Unknown qualification fixture')
+  if (!['purge', 'purge-history', 'purge-faults', 'purge-critical', 'purge-budget', 'purge-capacity', 'purge-sql', 'purge-relations', 'purge-seal', 'purge-bounds', 'purge-mixed', 'purge-namespace-identity'].includes(name)) throw new Error('Unknown qualification fixture')
   const root = await mkdtemp(join(tmpdir(), `drone-incident-access-${name}-`))
   let child: ReturnType<typeof Bun.spawn> | undefined
   try {
