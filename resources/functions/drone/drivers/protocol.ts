@@ -160,17 +160,19 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       catch (error) { ctx.fail('invalid-response', error instanceof Error ? error.message : String(error)) }
     })
   }
+  /** The result of an acknowledgement for this command and this client, or null for any other frame. */
+  function acknowledged(frame: MavlinkFrame, command: number) {
+    if (frame.id !== 77 || messageView(frame).getUint16(0, true) !== command) return null
+    const targetSystem = frame.payload[8] ?? 0, targetComponent = frame.payload[9] ?? 0
+    return (targetSystem !== 0 && targetSystem !== 245) || (targetComponent !== 0 && targetComponent !== 191) ? null : frame.payload[2]!
+  }
   function commandStage<T>(o: Operation<T>, command: number, transmitCommand: (confirmation: number) => void, accepted: (ack: CommandAcknowledgement) => void) {
     if (uncertainKey(`command:${command}`)) return o.fail('ambiguous', 'Earlier command outcome requires a new session', false)
     pending!.keys.add(`command:${command}`)
     let progress: number | null = null
     o.receive(frame => {
-      if (frame.id !== 77) return
-      const v = messageView(frame)
-      if (v.getUint16(0, true) !== command) return
-      const targetSystem = frame.payload[8] ?? 0, targetComponent = frame.payload[9] ?? 0
-      if ((targetSystem !== 0 && targetSystem !== 245) || (targetComponent !== 0 && targetComponent !== 191)) return
-      const result = v.getUint8(2)
+      const result = acknowledged(frame, command)
+      if (result === null) return
       if (result === 5) { const percent = frame.payload[3] ?? 0; if (percent > 100 && percent !== 255) return o.fail('invalid-response', 'Invalid command progress'); progress = percent === 255 ? null : percent; o.progress(); return }
       // 7 and 8 ask for the other command message. Resending would change the request.
       const reason = result === 7 ? ', COMMAND_LONG required' : result === 8 ? ', COMMAND_INT required' : ''
@@ -283,14 +285,20 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   }
   const downloadMissionItems = (operationOptions: DriverOperationOptions) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
-  /** Asks for one message. The answer and its acknowledgement can arrive in either order. */
-  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T, operationOptions: DriverOperationOptions) {
+  /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
+  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, streamed = false) {
     return run<T>('command:512', operationOptions, o => {
-      let acked = false, answer: { value: T } | null = null
-      const finish = () => { if (acked && answer) o.success(answer.value) }
+      let acked = false, denials = 0, answer: T | null = null
+      const finish = () => { if (acked && answer !== null) o.success(answer) }
       commandStage(o, 512, long(512, [id]), () => { acked = true; finish() })
       const ackHandler = pending!.receive
-      o.receive(frame => { if (frame.id === id) { answer = { value: parse(frame) }; finish() } else ackHandler(frame) })
+      o.receive(frame => {
+        if (frame.id === id) { answer = parse(frame) ?? answer; finish() }
+        // PX4 denies a request when it has nothing newer than the sample it just streamed. The next one is
+        // on its way, so wait for it and ask again. A vehicle without the device denies every time.
+        else if (streamed && driver === 'px4' && acknowledged(frame, 512) === 2 && denials++ < limits.retries) { acked = true; finish() }
+        else ackHandler(frame)
+      })
     })
   }
   const gimbalControl = (frame: MavlinkFrame) => parseGimbalControl(frame, 245, 191)
@@ -456,17 +464,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     async readGimbal(gimbal = 1, operationOptions: DriverOperationOptions = {}) {
       gimbalNumber(gimbal)
-      return run<GimbalAttitude>('command:512', operationOptions, o => {
-        let acked = false, attitude: GimbalAttitude | null = null
-        const finish = () => { if (acked && attitude) o.success(attitude) }
-        commandStage(o, 512, long(512, [285]), () => { acked = true; finish() })
-        const ackHandler = pending!.receive
-        o.receive(frame => {
-          if (frame.id !== 285) return ackHandler(frame)
-          const value = parseGimbalAttitude(frame)
-          if (value.gimbal === gimbal) { attitude = value; finish() }
-        })
-      })
+      return requestMessage<GimbalAttitude>(285, frame => { const value = parseGimbalAttitude(frame); return value.gimbal === gimbal ? value : null }, operationOptions, true)
     },
     /** Who may aim PX4's gimbal. */
     async readGimbalControl(operationOptions: DriverOperationOptions = {}) {
@@ -490,7 +488,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Where PX4 drives the gimbal servos. Compare this with the request, because PX4's attitude report repeats it. */
     async readGimbalOutput(operationOptions: DriverOperationOptions = {}) {
       requirePx4Gimbal()
-      return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions)
+      return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions, true)
     },
     /** Sets home, then waits until the autopilot reports that same position. */
     async setHome(target: DriverHome, operationOptions: DriverOperationOptions = {}) {

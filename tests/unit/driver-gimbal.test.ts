@@ -161,6 +161,33 @@ test('the PX4 output is read with its own angles, also when trailing zeros were 
   expect(() => parse(output(NaN, 0, 0))).toThrow('Invalid gimbal output')
 })
 
+test('a PX4 denial between two samples waits for the next one, and a missing gimbal is still refused', async () => {
+  const s = await session('px4')
+  // PX4 streams a sample, then denies the request because nothing newer exists yet.
+  const next = s.protocol.readGimbalOutput()
+  s.ack(512, 2); s.deliver(265, output(-20, 5, 5))
+  expect((await next).pitchDeg).toBe(-20)
+  const before = s.protocol.readGimbal()
+  s.deliver(285, status(0, -30, 5)); s.ack(512, 2)
+  expect((await before).pitchDeg).toBeCloseTo(-30, 2)
+
+  s.sent.length = 0
+  let settledAs: unknown = null
+  const missing = s.protocol.readGimbalOutput().catch(error => { settledAs = error; return error })
+  for (let i = 0; i < 3; i++) { s.ack(512, 2); await settled(); expect(settledAs).toBeNull(); s.advance(500) }
+  expect(s.sent.filter(packet => packet.id === 76)).toHaveLength(4)
+  s.ack(512, 2)
+  expect(await missing).toMatchObject({ code: 'rejected' })
+  // Nothing changed on the vehicle, so the next request may go out.
+  const again = s.protocol.readGimbalOutput()
+  s.deliver(265, output(0, 0, 0)); s.ack(512)
+  expect((await again).pitchDeg).toBe(0)
+
+  const ardupilot = await session('ardupilot'), refused = ardupilot.protocol.readGimbal().catch(error => error)
+  ardupilot.ack(512, 2)
+  expect(await refused).toMatchObject({ code: 'rejected' })
+})
+
 test('gimbal control is offered on a simulated PX4 link only', async () => {
   const ardupilot = await session('ardupilot')
   for (const request of [() => ardupilot.protocol.claimGimbal(), () => ardupilot.protocol.releaseGimbal(), () => ardupilot.protocol.readGimbalControl(), () => ardupilot.protocol.readGimbalOutput()]) await expect(request()).rejects.toMatchObject({ code: 'unavailable' })

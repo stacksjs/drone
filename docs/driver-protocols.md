@@ -493,6 +493,9 @@ also when a limit such as `MNT_MIN_PITCH` stops the servos earlier. With `MNT_DO
 PX4 accepts a `north` request and reports it as reached, but
 [does not move the yaw servo](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/gimbal/output.cpp).
 
+PX4 also denies a request for either angle report when it has just streamed one and has nothing newer. The
+driver waits for the next sample and asks again. Four denials in a row mean there is no such gimbal.
+
 Remote cancellation with `COMMAND_CANCEL` (80) is not offered. MAVLink marks it as work in progress,
 and neither pinned firmware handles it. Aborting a local operation stops waiting and leaves the
 remote outcome uncertain.
