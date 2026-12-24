@@ -1,5 +1,6 @@
 import type { AgricultureCapture, AgricultureRun, LivestockObservation, LivestockObservationInput } from './types'
 import type { SensorVector } from '../sensors/types'
+import { parcelContains } from './parcels'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { rotateBodyToNed } from '../controls/physics'
 import { nedToGeodetic } from '../estimation/frames'
@@ -202,7 +203,7 @@ async function observe(run: AgricultureRun, input: LivestockObservationInput): P
   camera.bodyPoint([x + 0.5, y + 0.5], depth)
   const positionM = origin.map((n, i) => n + ray[i]! * depth) as SensorVector, point: [number, number] = [positionM[0], positionM[1]], config = run.plan.config.survey
   if (!volumeInsideRing(point, config.boundary) || config.holes.some(hole => volumeInsideRing(point, hole))) fail('selected animal pixel is outside field or inside a hole')
-  const parcelIds = run.plan.config.parcels.filter(parcel => positionM[0] >= parcel.boundsM[0] && positionM[1] >= parcel.boundsM[1] && positionM[0] <= parcel.boundsM[2] && positionM[1] <= parcel.boundsM[3]).map(parcel => parcel.id)
+  const parcelIds = run.plan.config.parcels.filter(parcel => parcelContains(parcel, point)).map(parcel => parcel.id)
   if (!parcelIds.length) fail('selected animal pixel is outside a parcel')
   const distance = Math.hypot(...ray) * depth
   const positionSigmaM = visible.pose.positionSigmaM + distance * (visible.pose.attitudeSigmaRad + camera.calibration.uncertainty.rotationSigmaRad + camera.pixelRaySigma) + camera.calibration.uncertainty.modelSigmaM + camera.calibration.uncertainty.depthSigmaM

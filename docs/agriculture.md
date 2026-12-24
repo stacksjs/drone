@@ -229,8 +229,19 @@ imagery and supplies no independent farmer observations.
 
 `createAgriculturePlan` reuses the polygon/hole-aware survey planner, explicit LOCAL_NED origin,
 calibrated nadir lens, flat/sloped terrain plane, endurance and owned quad mission limits.
-Parcel rectangles have nonoverlapping interiors and are clipped to the surveyed field and holes.
-The v1 parcel representation is rectangular; arbitrary parcel polygons remain future work.
+Parcels have nonoverlapping interiors and are clipped to the surveyed field and holes. Give each one
+either `boundsM`, a rectangle as `[northMin, eastMin, northMax, eastMax]`, or `polygonM`, a list of 3
+to 64 `[north, east]` corners for any other shape:
+
+```json
+{ "id": "corner", "name": "Corner by the lane", "polygonM": [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8]] }
+```
+
+Corners may run in either direction and the shape may be concave. Do not repeat the first corner at
+the end. Crossing edges, a repeated corner, an overlap with another parcel and a polygon entirely
+outside the field are refused. A parcel is one piece without holes of its own; field holes are removed
+from it. Each cell's share of a parcel is clipped exactly, so a diagonal edge splits a cell by area.
+An animal pixel on a shared edge is reported in both parcels.
 
 A shared generic modeled shutter delivers the complete raw-band and visible frame in one scoped
 ACK. Existing visible/thermal camera interfaces retain their original shape. Agriculture admission
@@ -1298,8 +1309,8 @@ Hashes are unsigned and storage hardware power-loss durability has not been meas
 
 Keep #21 open for measured multispectral hardware/panels/irradiance, synchronization and registration,
 real field/dataset interchange, physical range/heading/pose accuracy, external known crop-map
-comparisons, ground agronomic measurements, real explicitly reviewed livestock records, richer
-parcel models, bench/HIL/vehicle campaigns and any physical operator/privacy requirements. The owned
+comparisons, ground agronomic measurements, real explicitly reviewed livestock records,
+bench/HIL/vehicle campaigns and any physical operator/privacy requirements. The owned
 software evidence does not complete those acceptance gates. See [ADR 21](adr/0021-agriculture-sensing.md).
 
 ## Review canopy temperatures before a field walk

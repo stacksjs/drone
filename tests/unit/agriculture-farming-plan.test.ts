@@ -268,7 +268,7 @@ test('separate public planning calls own their nested records and never mutate t
   const before = JSON.stringify(second)
   expect(first).not.toBe(second); expect(first.plan.config).not.toBe(second.plan.config)
   first.context.farmId = 999; first.source.sha256 = 'f'.repeat(64); first.geometry.sourceReference = 'mutated'
-  first.plan.config.parcels[0]!.boundsM[0] = -99
+  first.plan.config.parcels[0] = { id: 'mutated', name: 'Mutated', boundsM: [-99, 0, 1, 1] }
   first.plan.config.radiometry.panels[0]!.capturedAtMs = 999
   first.plan.survey.lanes[0]!.fromM[0] = 999
   expect(JSON.stringify(second)).toBe(before)

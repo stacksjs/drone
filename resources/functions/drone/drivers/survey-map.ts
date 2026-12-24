@@ -29,7 +29,10 @@ export function mapSurveyReplay(images: ReturnType<typeof replaySurveyCamera>['i
   if (ns.length + ew.length !== images.length) throw new Error('Unknown replay lane')
   const rgba = new Uint8Array(width * height * 4)
   const rows = ['row,column,views,sequence,pixelX,pixelY']
-  const parcels = config.parcels.map(({ id, boundsM }) => ({ id, boundsM, coveredM2: 0, multipleViewsM2: 0, bothAxesM2: 0, missingM2: 0 }))
+  const parcels = config.parcels.map((parcel) => {
+    if (!('boundsM' in parcel)) throw new Error('The fixed synthetic survey uses rectangular parcels')
+    return { id: parcel.id, boundsM: parcel.boundsM, coveredM2: 0, multipleViewsM2: 0, bothAxesM2: 0, missingM2: 0 }
+  })
   const gaps: Gap[] = []
   const adjacent = new Map<string, Gap>()
   for (let row = 0; row < height; row++) {

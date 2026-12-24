@@ -10,7 +10,7 @@ test('agriculture planning retains the owned survey, raw band calibration and ex
   expect(plan.config.radiometry.bands.map(band => band.name)).toEqual(['red', 'nir'])
   expect(plan.survey.config.calibration.evidence).toBe('synthetic')
   config.parcels[0]!.boundsM[0] = -8
-  expect(plan.config.parcels[0]!.boundsM[0]).toBe(-0.8)
+  expect(plan.config.parcels[0]).toMatchObject({ boundsM: [-.8, -.8, 0, .8] })
 })
 
 test('overlapping parcel interiors, oversized grids and unknown calibration/config fields fail before execution', () => {

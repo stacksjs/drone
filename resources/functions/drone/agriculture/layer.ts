@@ -1,10 +1,12 @@
 import type { AgricultureCell, AgricultureLayer, AgricultureRun } from './types'
 import type { SensorVector } from '../sensors/types'
 import type { VolumeXY } from '../volumes/types'
+import type { ParcelBounds } from './parcels'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nearestView } from '../mapping/nearest-view'
 import { nedToGeodetic } from '../estimation/frames'
-import { volumeBounds, volumeInsideRing, volumeIntersectConvex, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
+import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
+import { areaPieces, intersectPieces, piecesArea } from './parcels'
 import { validateAgricultureRun } from './evidence'
 import { calibrateAgricultureImage } from './radiometry'
 
@@ -14,19 +16,14 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
   const [northMinM, eastMinM, northMaxM, eastMaxM] = volumeBounds(survey.boundary), resolutionM = config.gridResolutionM
   const rows = Math.ceil((northMaxM - northMinM) / resolutionM), columns = Math.ceil((eastMaxM - eastMinM) / resolutionM)
   if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) || rows < 1 || columns < 1 || rows * columns > 4096) throw new RangeError('Agriculture layer exceeds 4096 cells')
-  const rings = [{ ring: survey.boundary, weight: 1 }, ...survey.holes.map(ring => ({ ring, weight: -1 }))]
-  const pieces = rings.flatMap(({ ring, weight }) => volumeTriangulateRing(ring).map(triangle => ({ triangle, weight })))
-  function support(bounds: [number, number, number, number]) {
+  const field = areaPieces(survey.boundary, survey.holes)
+  function support(bounds: ParcelBounds, pieces = field) {
     const [n0, e0, n1, e1] = bounds
     if (n0 >= n1 || e0 >= e1) return 0
-    const rectangle: VolumeXY[] = [[n0, e0], [n1, e0], [n1, e1], [n0, e1]]
-    let area = 0
-    for (const piece of pieces) {
-      const clipped = volumeIntersectConvex(piece.triangle, rectangle)
-      if (clipped.length >= 3) area += piece.weight * Math.abs(volumeSignedArea(clipped))
-    }
-    return Math.max(0, area)
+    return piecesArea(intersectPieces(pieces, [{ ring: [[n0, e0], [n1, e0], [n1, e1], [n0, e1]], weight: 1 }]))
   }
+  // Clip each parcel polygon to the field once, then each cell to the result.
+  const shapes = config.parcels.map(parcel => 'polygonM' in parcel ? intersectPieces(field, areaPieces(parcel.polygonM)) : null)
   const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
   // One calibration per retained frame. No radiometric recomputation in the cell loop.
   const frames = run.captures.map(raw => ({ raw, visible: run.survey.captures.find(capture => capture.id === raw.captureId)!, calibrated: calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
@@ -38,8 +35,8 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
     const n1 = northMaxM - row * resolutionM, n0 = Math.max(northMinM, n1 - resolutionM), e0 = eastMinM + column * resolutionM, e1 = Math.min(eastMaxM, e0 + resolutionM)
     const north = (n0 + n1) / 2, east = (e0 + e1) / 2
     const positionM: SensorVector = [north, east, survey.terrain.downAtOriginM + survey.terrain.gradient[0] * north + survey.terrain.gradient[1] * east]
-    const bounds: [number, number, number, number] = [n0, e0, n1, e1], areaM2 = support(bounds)
-    const parcelAreas = config.parcels.map(parcel => support([Math.max(n0, parcel.boundsM[0]), Math.max(e0, parcel.boundsM[1]), Math.min(n1, parcel.boundsM[2]), Math.min(e1, parcel.boundsM[3])]))
+    const bounds: ParcelBounds = [n0, e0, n1, e1], areaM2 = support(bounds)
+    const parcelAreas = config.parcels.map((parcel, i) => 'polygonM' in parcel ? support(bounds, shapes[i]!) : support([Math.max(n0, parcel.boundsM[0]), Math.max(e0, parcel.boundsM[1]), Math.min(n1, parcel.boundsM[2]), Math.min(e1, parcel.boundsM[3])]))
     const parcelIds = parcelAreas.flatMap((area, i) => area > 1e-10 ? [config.parcels[i]!.id] : [])
     const cell: AgricultureCell = { id: `cell-${row}-${column}`, positionM, geodetic: nedToGeodetic(positionM, survey.origin), areaM2, parcelIds, ndvi: null, bounds: null, redReflectance: null, nirReflectance: null, source: null, reason: 'uncovered' }
     // Partial support does not imply the centre is inside the clipped field. Such cells remain missing.

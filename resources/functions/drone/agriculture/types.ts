@@ -41,8 +41,11 @@ export interface AgricultureRadiometry {
   relativeRadianceUncertainty: number
   relativeIrradianceUncertainty: number
 }
-/** Bounds are north-min, east-min, north-max, east-max, clipped to the surveyed field and holes. */
-export interface AgricultureParcel { id: string, name: string, boundsM: [number, number, number, number] }
+/** Bounds are north-min, east-min, north-max, east-max. Every parcel is clipped to the surveyed field and holes. */
+export interface AgricultureRectangleParcel { id: string, name: string, boundsM: [number, number, number, number] }
+/** One simple ring of 3 to 64 [north, east] corners in either direction, without a repeated closing corner. */
+export interface AgriculturePolygonParcel { id: string, name: string, polygonM: [number, number][] }
+export type AgricultureParcel = AgricultureRectangleParcel | AgriculturePolygonParcel
 export interface AgricultureConfig {
   version: 1
   id: string
