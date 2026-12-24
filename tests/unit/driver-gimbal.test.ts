@@ -1,6 +1,6 @@
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { expect, test } from 'bun:test'
-import { gimbalPayload, parseGimbalAttitude } from '../../resources/functions/drone/drivers/gimbal'
+import { gimbalPayload, parseGimbalAttitude, parseGimbalOutput } from '../../resources/functions/drone/drivers/gimbal'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
 import { decodeDatagram, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import vectors from '../fixtures/drivers/wire.json'
@@ -82,11 +82,90 @@ test('acceptance and the reported attitude stay separate, and another gimbal doe
 
 test('aiming is refused where it has no evidence or no writable link', async () => {
   const target = { pitchDeg: 0, yawDeg: 0, yawReference: 'vehicle' } as const, px4 = await session('px4'), old = await session('ardupilot', 8196n)
-  await expect(px4.protocol.pointGimbal(target)).rejects.toMatchObject({ code: 'unavailable' })
+  await expect(px4.protocol.pointGimbal({ ...target, gimbal: 2 })).rejects.toMatchObject({ code: 'unavailable' })
   await expect(old.protocol.pointGimbal(target)).rejects.toMatchObject({ code: 'unavailable' })
   let sent = 0
   const physical = createDriverProtocol({ driver: 'ardupilot', kind: 'telemetry-only', systemId: 1, componentId: 1, now: () => 0, transmit() { sent++ } })
   await expect(physical.pointGimbal(target)).rejects.toMatchObject({ code: 'read-only' })
   await expect(physical.readGimbal()).rejects.toMatchObject({ code: 'read-only' })
   expect(px4.sent.length + old.sent.length + sent).toBe(0)
+})
+
+/** GIMBAL_MANAGER_STATUS naming the client in control. */
+const control = (systemId: number, componentId: number) => { const p = new Uint8Array(13); p.set([1, systemId, componentId], 8); return p }
+/** MOUNT_ORIENTATION. */
+function output(pitchDeg: number, yawDeg: number, northYawDeg: number, rollDeg = 0) {
+  const payload = new Uint8Array(20), view = new DataView(payload.buffer)
+  view.setUint32(0, 987, true); [rollDeg, pitchDeg, yawDeg, northYawDeg].forEach((value, i) => view.setFloat32(4 + i * 4, value, true))
+  return payload
+}
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('claiming a free PX4 gimbal names this client and waits until PX4 reports it', async () => {
+  const s = await session('px4'), claim = s.protocol.claimGimbal()
+  let done = false
+  void claim.then(() => { done = true })
+  s.deliver(281, control(0, 0)); s.ack(512); await settled()
+  const sent = s.sent.at(-1)!, view = new DataView(sent.payload.buffer)
+  expect([sent.id, view.getUint16(28, true), ...[0, 4, 8, 12, 16, 20, 24].map(at => view.getFloat32(at, true))]).toEqual([76, 1001, 245, 191, -1, -1, 0, 0, 0])
+  // The acknowledgement and an older report do not settle it.
+  s.ack(1001); s.deliver(281, control(0, 0)); await settled()
+  expect(done).toBe(false)
+  s.deliver(281, control(245, 191))
+  expect(await claim).toEqual({ holder: { systemId: 245, componentId: 191 }, held: true })
+})
+
+test('another client keeps the PX4 gimbal unless told otherwise, and only our own control is released', async () => {
+  const s = await session('px4'), commands = () => s.sent.map(({ payload }) => new DataView(payload.buffer).getUint16(28, true))
+  const refused = s.protocol.claimGimbal().catch(error => error)
+  s.ack(512); s.deliver(281, control(255, 190))
+  expect(await refused).toMatchObject({ code: 'rejected', message: 'Gimbal is controlled by 255/190' })
+  const kept = s.protocol.releaseGimbal()
+  s.ack(512); s.deliver(281, control(255, 190))
+  expect(await kept).toEqual({ holder: { systemId: 255, componentId: 190 }, held: false })
+  // The same system with another component is another client.
+  const sibling = s.protocol.claimGimbal().catch(error => error)
+  s.ack(512); s.deliver(281, control(245, 190))
+  expect(await sibling).toMatchObject({ code: 'rejected' })
+  expect(commands()).toEqual([512, 512, 512])
+
+  const taken = s.protocol.claimGimbal({ takeOver: true })
+  s.ack(512); s.deliver(281, control(255, 190)); await settled()
+  s.ack(1001); s.deliver(281, control(245, 191))
+  expect((await taken).held).toBe(true)
+  const released = s.protocol.releaseGimbal()
+  s.ack(512); s.deliver(281, control(245, 191)); await settled()
+  expect([0, 4].map(at => new DataView(s.sent.at(-1)!.payload.buffer).getFloat32(at, true))).toEqual([-3, -3])
+  s.ack(1001); s.deliver(281, control(0, 0))
+  expect(await released).toEqual({ holder: null, held: false })
+})
+
+test('PX4 refuses aiming without control, and a change that cannot be read back is not reported as done', async () => {
+  const s = await session('px4')
+  const denied = s.protocol.pointGimbal({ pitchDeg: 0, yawDeg: 0, yawReference: 'vehicle' }).catch(error => error)
+  s.ack(1000, 2)
+  expect(await denied).toMatchObject({ code: 'rejected' })
+  const claim = s.protocol.claimGimbal().catch(error => error)
+  s.ack(512); s.deliver(281, control(0, 0)); await settled()
+  s.ack(1001); s.ack(512, 4)
+  expect(await claim).toMatchObject({ code: 'rejected', message: 'The change was accepted but gimbal control could not be read back' })
+})
+
+test('the PX4 output is read with its own angles, also when trailing zeros were dropped', async () => {
+  const s = await session('px4'), read = s.protocol.readGimbalOutput()
+  s.deliver(265, output(-45, 30, 350)); s.ack(512)
+  expect(await read).toEqual({ rollDeg: 0, pitchDeg: -45, yawDeg: 30, northYawDeg: -10, bootMs: 987 })
+  const parse = (payload: Uint8Array) => parseGimbalOutput(decodeDatagram(encodeFrameV2(265, payload, 0, 1, 1))[0]!)
+  expect(parse(output(-45, 0, 0))).toMatchObject({ pitchDeg: -45, yawDeg: 0, northYawDeg: 0 })
+  expect(parse(output(0, 10, NaN)).northYawDeg).toBeNull()
+  expect(() => parse(output(NaN, 0, 0))).toThrow('Invalid gimbal output')
+})
+
+test('gimbal control is offered on a simulated PX4 link only', async () => {
+  const ardupilot = await session('ardupilot')
+  for (const request of [() => ardupilot.protocol.claimGimbal(), () => ardupilot.protocol.releaseGimbal(), () => ardupilot.protocol.readGimbalControl(), () => ardupilot.protocol.readGimbalOutput()]) await expect(request()).rejects.toMatchObject({ code: 'unavailable' })
+  let sent = 0
+  const physical = createDriverProtocol({ driver: 'px4', kind: 'telemetry-only', systemId: 1, componentId: 1, now: () => 0, transmit() { sent++ } })
+  for (const request of [() => physical.claimGimbal(), () => physical.releaseGimbal(), () => physical.readGimbalOutput()]) await expect(request()).rejects.toMatchObject({ code: 'read-only' })
+  expect(ardupilot.sent.length + sent).toBe(0)
 })

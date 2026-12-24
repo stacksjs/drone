@@ -14,8 +14,8 @@ import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, p
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import type { VehicleMessage } from './vehicle-messages'
 import { createVehicleMessageLog } from './vehicle-messages'
-import type { GimbalAttitude, GimbalTarget } from './gimbal'
-import { gimbalCommand, gimbalNumber, gimbalPayload, parseGimbalAttitude } from './gimbal'
+import type { GimbalAttitude, GimbalControl, GimbalOutput, GimbalTarget } from './gimbal'
+import { gimbalCommand, gimbalControlCommand, gimbalNumber, gimbalPayload, parseGimbalAttitude, parseGimbalControl, parseGimbalOutput } from './gimbal'
 import type { VehicleEvent } from './vehicle-events'
 import { createVehicleEventLog } from './vehicle-events'
 import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
@@ -281,6 +281,29 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   }
   const downloadMissionItems = (operationOptions: DriverOperationOptions) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
+  /** Asks for one message. The answer and its acknowledgement can arrive in either order. */
+  function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T, operationOptions: DriverOperationOptions) {
+    return run<T>('command:512', operationOptions, o => {
+      let acked = false, answer: { value: T } | null = null
+      const finish = () => { if (acked && answer) o.success(answer.value) }
+      commandStage(o, 512, long(512, [id]), () => { acked = true; finish() })
+      const ackHandler = pending!.receive
+      o.receive(frame => { if (frame.id === id) { answer = { value: parse(frame) }; finish() } else ackHandler(frame) })
+    })
+  }
+  const gimbalControl = (frame: MavlinkFrame) => parseGimbalControl(frame, 245, 191)
+  const requirePx4Gimbal = () => { if (driver !== 'px4') throw new DriverProtocolError('unavailable', 'Only PX4 hands out control of its gimbal') }
+  /** Changes who aims PX4's gimbal, then waits until PX4 reports it. */
+  function configureGimbal(owner: readonly [number, number], settled: (control: GimbalControl) => boolean, operationOptions: DriverOperationOptions) {
+    return run<GimbalControl>(`command:${gimbalControlCommand}`, operationOptions, o => commandStage(o, gimbalControlCommand, long(gimbalControlCommand, [...owner, -1, -1]), () => {
+      // An older report may already be on its way, so only a matching one settles this.
+      o.receive(frame => {
+        if (frame.id === 281) { const control = gimbalControl(frame); if (settled(control)) o.success(control) }
+        else if (frame.id === 77 && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'The change was accepted but gimbal control could not be read back')
+      })
+      o.phase(long(512, [281]))
+    }))
+  }
   const api = {
     tick,
     close: () => close(),
@@ -402,12 +425,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     },
     /**
      * Aims a camera gimbal. Acceptance does not show that it moved, so read it back. The autopilot
-     * limits the angles to its own settings without saying so.
+     * limits the angles to its own settings without saying so. PX4 refuses until `claimGimbal`.
      */
     async pointGimbal(target: GimbalTarget, operationOptions: DriverOperationOptions = {}) {
       const payload = gimbalPayload(target, systemId, componentId)
-      // PX4 first needs control of its gimbal claimed, which has not been run on its firmware.
-      if (driver !== 'ardupilot') throw new DriverProtocolError('unavailable', 'Gimbal control is offered for ArduPilot only')
+      if (driver === 'px4' && (target.gimbal ?? 1) !== 1) throw new DriverProtocolError('unavailable', 'PX4 ignores the gimbal number, so only gimbal 1 is offered')
       if (kind === 'sitl' && capabilities && !capabilities.commandInt) throw new DriverProtocolError('unavailable', 'Peer has not advertised COMMAND_INT')
       return run<CommandAcknowledgement>(`command:${gimbalCommand}`, operationOptions, o => commandStage(o, gimbalCommand, () => emit(75, payload), ack => o.success(ack)))
     },
@@ -424,6 +446,30 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           if (value.gimbal === gimbal) { attitude = value; finish() }
         })
       })
+    },
+    /** Who may aim PX4's gimbal. */
+    async readGimbalControl(operationOptions: DriverOperationOptions = {}) {
+      requirePx4Gimbal()
+      return requestMessage<GimbalControl>(281, gimbalControl, operationOptions)
+    },
+    /**
+     * Takes control of PX4's gimbal. PX4 would take it from another client without asking, so this
+     * refuses unless `takeOver` is set. A client that claims it between the check and the change still loses it.
+     */
+    async claimGimbal({ takeOver = false }: { takeOver?: boolean } = {}, operationOptions: DriverOperationOptions = {}) {
+      const { holder, held } = await api.readGimbalControl(operationOptions)
+      if (holder && !held && !takeOver) throw new DriverProtocolError('rejected', `Gimbal is controlled by ${holder.systemId}/${holder.componentId}`)
+      return configureGimbal([245, 191], control => control.held, operationOptions)
+    },
+    /** Gives up control of PX4's gimbal, which stays where it points. Does nothing when another client has it. */
+    async releaseGimbal(operationOptions: DriverOperationOptions = {}) {
+      const control = await api.readGimbalControl(operationOptions)
+      return control.held ? configureGimbal([-3, -3], seen => !seen.held, operationOptions) : control
+    },
+    /** Where PX4 drives the gimbal servos. Compare this with the request, because PX4's attitude report repeats it. */
+    async readGimbalOutput(operationOptions: DriverOperationOptions = {}) {
+      requirePx4Gimbal()
+      return requestMessage<GimbalOutput>(265, parseGimbalOutput, operationOptions)
     },
     /** Sets home, then waits until the autopilot reports that same position. */
     async setHome(target: DriverHome, operationOptions: DriverOperationOptions = {}) {

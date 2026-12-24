@@ -473,8 +473,25 @@ Two values are refused because the pinned firmware would quietly change their me
 `north` to hold a compass direction while the vehicle turns. The ACK only means the request was accepted,
 and ArduPilot limits the angles to its own settings without saying so. `readGimbal()` returns the
 reported attitude. For a gimbal moved by plain servos, ArduPilot has no sensor and reports the angles it
-asked for. Both are SITL-only and aiming is offered for ArduPilot only, because PX4 first needs control of
-its gimbal claimed and that has not been run on its firmware.
+asked for. All gimbal functions are SITL-only.
+
+PX4 obeys one client at a time and refuses aiming from the others:
+
+| Function | What it does |
+| --- | --- |
+| `readGimbalControl()` | Says which client is in control, if any |
+| `claimGimbal()` | Takes control and waits until PX4 reports it. Refuses when another client has it, unless called with `{ takeOver: true }` |
+| `releaseGimbal()` | Gives up control. Does nothing when another client has it |
+| `readGimbalOutput()` | Returns the angles PX4 is sending to the servos, against the vehicle and against north |
+
+PX4 itself lets any client take control at any time, so holding it is not a lock. Clients are told apart by
+their MAVLink IDs only. PX4 1.18.0 ignores the gimbal number, so only gimbal 1 is offered.
+
+Check `readGimbalOutput()` after aiming a PX4 servo gimbal, not `readGimbal()`. PX4's attitude report
+[repeats the request](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/gimbal/output_rc.cpp),
+also when a limit such as `MNT_MIN_PITCH` stops the servos earlier. With `MNT_DO_STAB` at its default of 0,
+PX4 accepts a `north` request and reports it as reached, but
+[does not move the yaw servo](https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/gimbal/output.cpp).
 
 Remote cancellation with `COMMAND_CANCEL` (80) is not offered. MAVLink marks it as work in progress,
 and neither pinned firmware handles it. Aborting a local operation stops waiting and leaves the

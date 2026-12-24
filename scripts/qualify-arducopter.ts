@@ -63,7 +63,7 @@ function ownsSimulatorSocket(pid: number, clientPort?: number) {
 async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilotDriver>>) {
   const p = adapter.protocol
   const checked = await checkDriverServices(adapter, {
-    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, describesParameters: false, gimbal: true,
+    root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true, describesParameters: false, gimbal: 'open',
     logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
     async otherClient() {
       // The simulator's second serial port, which it opens on its own.

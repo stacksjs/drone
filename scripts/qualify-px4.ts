@@ -51,8 +51,10 @@ async function refusal(request: Promise<unknown>, command: number, result: numbe
   return { command, result }
 }
 
-const simulate = (cwd: string) => Bun.spawn([binary, '-d', '/sitl/etc'], {
-  cwd, env: { HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
+// A servo gimbal that takes MAVLink requests and holds a compass direction. PX4 reads these at startup.
+const gimbalSettings = { PX4_PARAM_MNT_MODE_IN: '4', PX4_PARAM_MNT_MODE_OUT: '0', PX4_PARAM_MNT_DO_STAB: '2' }
+const simulate = (cwd: string, settings: Record<string, string> = {}) => Bun.spawn([binary, '-d', '/sitl/etc'], {
+  cwd, env: { ...settings, HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
     PX4_HOME_LAT: '1', PX4_HOME_LON: '1', PX4_HOME_ALT: '10' },
   stdout: 2, stderr: 'inherit',
 })
@@ -72,7 +74,7 @@ async function run(cwd: string) {
   if (recovery) return qualifyRecovery(cwd)
   const adapter = await createPx4Driver({ kind: 'sitl', listenPort: 14540, sitlPort })
   try {
-    const sim = simulate(cwd)
+    const sim = simulate(cwd, services ? gimbalSettings : {})
     try {
       const p = adapter.protocol
       await until(() => Number.isFinite(p.snapshot().lastHeartbeatAtMs), 15000, 'No PX4 heartbeat')
@@ -112,7 +114,7 @@ async function run(cwd: string) {
         await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')
         const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
         const checked = await checkDriverServices(adapter, {
-          root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false, describesParameters: true,
+          root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false, describesParameters: true, gimbal: 'claimed',
           async otherClient() {
             // PX4's ground station link, beside the onboard link the driver uses.
             const other = await createPx4Driver({ kind: 'sitl', listenPort: 14550, sitlPort: 18570 })

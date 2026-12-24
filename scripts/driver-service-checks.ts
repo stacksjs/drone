@@ -17,8 +17,8 @@ export interface ServiceReference {
   repositionRefused: boolean
   /** Whether the firmware stores a description of its own parameters. */
   describesParameters: boolean
-  /** Whether the simulated vehicle carries a gimbal the driver can aim. */
-  gimbal?: boolean
+  /** ArduPilot lets any client aim. PX4 obeys only the client that claimed control. */
+  gimbal: 'open' | 'claimed'
   /** Opens a second client on another port of the same vehicle. */
   otherClient: () => Promise<Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'close'>>
   /** Writes one log while disarmed. */
@@ -89,7 +89,7 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     if (reference.repositionRefused) { await assert.rejects(request, rejected); return 'rejected' }
     return request.then(ack => ack, error => { assert(rejected(error)); return 'rejected' })
   })
-  if (reference.gimbal) await step('gimbal', async () => {
+  if (reference.gimbal === 'open') await step('gimbal', async () => {
     const settle = async (pitchDeg: number, yawDeg: number, toleranceDeg: number) => {
       const deadline = performance.now() + 5000
       for (;;) {
@@ -111,6 +111,47 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     const place = await settle(pitchDeg, yawDeg, 3)
     await p.sendCommand(197)
     return { angles, north, place, expected: { pitchDeg, yawDeg } }
+  })
+  else await step('gimbal', async () => {
+    const settle = async (yaw: 'yawDeg' | 'northYawDeg', pitchDeg: number, yawDeg: number, toleranceDeg: number) => {
+      const deadline = performance.now() + 5000
+      for (;;) {
+        const seen = await p.readGimbalOutput()
+        if (Math.abs(seen.pitchDeg - pitchDeg) < toleranceDeg && Math.abs((seen[yaw] ?? NaN) - yawDeg) < toleranceDeg) return seen
+        assert(performance.now() < deadline, `Gimbal output did not reach ${pitchDeg}, ${yawDeg}: ${JSON.stringify(seen)}`)
+        await Bun.sleep(100)
+      }
+    }
+    const aim = (pitchDeg: number, yawDeg: number, yawReference: 'vehicle' | 'north' = 'vehicle') => p.pointGimbal({ pitchDeg, yawDeg, yawReference })
+    assert.deepEqual(await p.readGimbalControl(), { holder: null, held: false })
+    await assert.rejects(aim(-30, 45), rejected)
+    const claimed = await p.claimGimbal()
+    await aim(-30, 45)
+    const angles = await settle('yawDeg', -30, 45, 1)
+    // The default lower limit is 45 degrees. PX4 accepts more, repeats the request and stops at the limit.
+    await aim(-60, 0)
+    const limited = await settle('yawDeg', -45, 0, 1), reported = await p.readGimbal()
+    assert(Math.abs(reported.pitchDeg + 60) < 1, JSON.stringify(reported))
+    await aim(-20, -90, 'north')
+    const north = await settle('northYawDeg', -20, -90, 3)
+    // Another client takes control, as PX4 allows. Nothing here takes it back without being told to.
+    const other = { systemId: 255, componentId: 190 }
+    await p.sendCommand(1001, [other.systemId, other.componentId, -1, -1])
+    assert.deepEqual((await p.readGimbalControl()).holder, other)
+    await assert.rejects(aim(0, 0), rejected)
+    await assert.rejects(p.claimGimbal(), rejected)
+    assert.deepEqual((await p.releaseGimbal()).holder, other)
+    await p.claimGimbal({ takeOver: true })
+    // A point 100 m north, 100 m west and 60 m below. Its direction follows from the geometry alone.
+    const at = adapter.read()!.position, metersPerDegree = 6378137 * Math.PI / 180
+    await p.sendLocationCommand({ action: 'point-at', latitudeDeg: 1 + 100 / metersPerDegree, longitudeDeg: 1 - 100 / (metersPerDegree * Math.cos(Math.PI / 180)), altitudeM: -50, altitudeReference: 'msl' })
+    const pitchDeg = -Math.atan2(60 + -at.down, Math.hypot(100 - at.north, 100 + at.east)) * 180 / Math.PI, yawDeg = Math.atan2(-100 - at.east, 100 - at.north) * 180 / Math.PI
+    const place = await settle('northYawDeg', pitchDeg, yawDeg, 3)
+    await p.sendCommand(197)
+    const neutral = await settle('yawDeg', 0, 0, 1), released = await p.releaseGimbal()
+    assert.equal(released.holder, null)
+    await assert.rejects(aim(-30, 45), rejected)
+    return { claimed, angles, limited: { output: limited, reported }, north, place, expected: { pitchDeg, yawDeg }, neutral, released }
   })
   await step('mission', async () => {
     const { home, keepsWaypointDetails } = reference.mission, arduPilotItems = home

@@ -12,8 +12,9 @@ export interface GimbalTarget {
   gimbal?: number
 }
 /**
- * As the autopilot reports it. For a gimbal moved by plain servos, ArduPilot has no sensor and
- * reports the angles it asked for, so this alone does not show that anything moved.
+ * As the autopilot reports it. For a gimbal moved by plain servos there is no sensor. ArduPilot
+ * reports the angles it asked for. PX4 repeats the request, even where its limits stop short of it,
+ * so read `GimbalOutput` there. Neither shows that anything moved.
  */
 export interface GimbalAttitude {
   gimbal: number
@@ -26,11 +27,30 @@ export interface GimbalAttitude {
   failureFlags: number
 }
 
+/** PX4 obeys one client at a time. Any client can take over, so this can change at any moment. */
+export interface GimbalControl {
+  /** Null when no client is in control. */
+  holder: { systemId: number, componentId: number } | null
+  /** This client is in control. Another client with the same IDs looks identical. */
+  held: boolean
+}
+/** Where PX4 is driving the gimbal servos, after its limits and smoothing. Nothing measures the gimbal. */
+export interface GimbalOutput {
+  rollDeg: number
+  pitchDeg: number
+  /** Against the vehicle. */
+  yawDeg: number
+  /** The same direction against north, from the vehicle's estimated heading. */
+  northYawDeg: number | null
+  bootMs: number
+}
+
 export function gimbalNumber(gimbal: number) {
   if (!Number.isInteger(gimbal) || gimbal < 1 || gimbal > 6) throw new RangeError('Gimbal number must be 1 to 6')
   return gimbal
 }
 export const gimbalCommand = 1000
+export const gimbalControlCommand = 1001
 /** COMMAND_INT keeps the flags an integer. Rates are NaN, which means they are not requested. */
 export function gimbalPayload(target: GimbalTarget, targetSystem: number, targetComponent: number) {
   const { pitchDeg, yawDeg, yawReference, gimbal = 1 } = target
@@ -58,4 +78,18 @@ export function parseGimbalAttitude(frame: MavlinkFrame): GimbalAttitude {
   // Straight up or down, roll and yaw are the same turn, so report all of it as yaw.
   if (Math.abs(sine) > 0.99999) return { ...attitude, rollDeg: 0, pitchDeg: Math.sign(sine) * 90, yawDeg: degrees(Math.atan2(2 * (w * z - x * y), 1 - 2 * (x * x + z * z))) }
   return { ...attitude, rollDeg: degrees(Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))), pitchDeg: degrees(Math.asin(sine)), yawDeg: degrees(Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))) }
+}
+
+export function parseGimbalControl(frame: MavlinkFrame, systemId: number, componentId: number): GimbalControl {
+  const holder = { systemId: frame.payload[9]!, componentId: frame.payload[10]! }
+  return { holder: holder.systemId || holder.componentId ? holder : null, held: holder.systemId === systemId && holder.componentId === componentId }
+}
+
+export function parseGimbalOutput(frame: MavlinkFrame): GimbalOutput {
+  // MAVLink 2 drops trailing zero bytes, which can cut the last angle short.
+  const payload = new Uint8Array(20), view = new DataView(payload.buffer)
+  payload.set(frame.payload.subarray(0, 20))
+  const [rollDeg, pitchDeg, yawDeg, north] = [4, 8, 12, 16].map(offset => view.getFloat32(offset, true)) as [number, number, number, number]
+  if (![rollDeg, pitchDeg, yawDeg].every(Number.isFinite)) throw new Error('Invalid gimbal output')
+  return { rollDeg, pitchDeg, yawDeg, northYawDeg: Number.isFinite(north) ? north > 180 ? north - 360 : north : null, bootMs: view.getUint32(0, true) }
 }
