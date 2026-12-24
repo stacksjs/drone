@@ -175,3 +175,25 @@ export function parseMissionItem(frame: MavlinkFrame, driver: AutopilotDriverId)
   plain(p[0] === 0 && p[1] === 0 && p[2] === 0 && (Number.isNaN(p[3]) || (driver === 'ardupilot' && p[3] === (command === 21 ? 1 : 0))))
   return normalizeMissionItem({ command: command as 21 | 22, ...place })
 }
+
+/**
+ * Whether the vehicle still stores this plan. Each firmware rounds some values and drops waypoint details
+ * it has no use for, so those cannot count as an edit. ArduPilot also moves its first item with home.
+ */
+export function samePlan(sent: readonly StoredMissionItem[], stored: readonly StoredMissionItem[], driver: AutopilotDriverId) {
+  const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance
+  const sameYaw = (a: number | null, b: number | null) => a === null || b === null ? a === b : near(((a - b) % 360 + 540) % 360, 180, 0.01)
+  return sent.length === stored.length && sent.every((item, index) => {
+    const other = stored[index]!
+    if (driver === 'ardupilot' && index === 0) return other.command === 16
+    if (item.command !== other.command) return false
+    if ('altitudeM' in item !== 'altitudeM' in other || ('altitudeM' in item && 'altitudeM' in other && !near(item.altitudeM, other.altitudeM, 0.011))) return false
+    if (item.command === 16 && other.command === 16) {
+      const place = (waypoint: typeof item) => JSON.stringify([waypoint.frame, waypoint.latitudeDeg, waypoint.longitudeDeg])
+      if (place(item) !== place(other)) return false
+      if (driver === 'ardupilot') return Math.floor(item.holdSeconds) === Math.floor(other.holdSeconds)
+      return item.holdSeconds === other.holdSeconds && item.acceptanceRadiusM === other.acceptanceRadiusM && sameYaw(item.yawDeg, other.yawDeg)
+    }
+    return JSON.stringify({ ...item, altitudeM: 0 }) === JSON.stringify({ ...other, altitudeM: 0 })
+  })
+}

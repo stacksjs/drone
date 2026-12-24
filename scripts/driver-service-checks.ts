@@ -15,6 +15,8 @@ export interface ServiceReference {
   mission: { home: boolean, keepsWaypointDetails: boolean }
   /** A disarmed ArduCopter refuses to move. PX4 can accept the request and wait. */
   repositionRefused: boolean
+  /** Opens a second client on another port of the same vehicle. */
+  otherClient: () => Promise<Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'close'>>
   /** Writes one log while disarmed. */
   record: () => Promise<void>
   logFolder: string
@@ -91,6 +93,25 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     assert.equal(stored.length, items.length)
     assert.deepEqual(stored.slice(from), items.slice(from).map(normalizeMissionItem))
     return { commands: stored.map(item => item.command) }
+  })
+  await step('edited plan', async () => {
+    const { home, keepsWaypointDetails } = reference.mission
+    const plan: MissionItem[] = [
+      { command: 16, frame: home ? 5 : 6, ...place, altitudeM: 10 }, { command: 16, frame: 6, latitudeDeg: 1.0003, longitudeDeg: 1, altitudeM: 12.345, holdSeconds: 2, yawDeg: 270 },
+      { command: 206, distanceM: 5 }, { command: 20 },
+    ]
+    await p.uploadMission(plan)
+    const kept = await p.checkPlan()
+    assert(kept.changed !== true && kept.checkedAtMs !== undefined && (kept.id !== null) === keepsWaypointDetails)
+    const other = await reference.otherClient()
+    try {
+      await other.protocol.uploadMission(plan.with(1, { command: 16, frame: 6, latitudeDeg: 1.0003, longitudeDeg: 1, altitudeM: 14 }))
+    }
+    finally { other.close() }
+    const edited = await p.checkPlan()
+    assert.equal(edited.changed, true)
+    await assert.rejects(p.resumeMission(1), (error: unknown) => error instanceof DriverProtocolError && error.code === 'unavailable')
+    return { kept, edited }
   })
   await step('fence', async () => {
     const regions: GeofenceRegion[] = [

@@ -622,8 +622,13 @@ index. It never arms and does not prove motion. The mission engine must reconcil
 `snapshot().plan` records the plan this session transferred. PX4 1.18.0 gives each plan an ID, returns it
 with a transfer and streams it in `MISSION_CURRENT`. When the streamed ID differs, `changed` becomes `true`
 and `resumeMission` refuses until the plan is transferred again, including between its two commands.
-ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null`: an edit by another client cannot
-be seen there. This detects edits. It does not lock the plan, so keep one client in charge of it.
+ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null` there.
+
+`checkPlan()` works on both. It reads the stored plan back and compares it with the one this session
+transferred. An edit sets `changed` and blocks `resumeMission` in the same way. A match records
+`checkedAtMs`, which proves the plan at that moment and no later. The comparison ignores what a firmware
+rounds or does not keep: centimetres of altitude, some waypoint details, and ArduPilot's home item. Call it
+right before resuming on ArduPilot. None of this locks the plan, so keep one client in charge of it.
 
 ### Mission progress
 
@@ -644,7 +649,7 @@ this on every driver change. Recorded flights: [ArduCopter 4.7.3](https://github
 | Jump back to the first waypoint once | Those places flown twice | Those places flown twice |
 | Closest approach to each point | 0.02 to 0.65 m | 0.10 to 0.87 m |
 | 24 m leg at the uploaded 2 m/s | 13.6 s | 14.4 s |
-| Drift during a 10 s pause | 0.15 m | 0.55 m, the same in the simulator's ground truth |
+| Drift during a 10 s pause | 0.15 m | 0.55 m. Three runs gave 0.34 to 1.0 m in the simulator's ground truth |
 | State during the pause | `paused` | `paused` |
 | `resumeMission` | Accepted, plan finished | Accepted, plan finished |
 | Landing | 3 cm from home, disarmed itself | 0.9 m from home, disarmed itself |
@@ -769,10 +774,11 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. Both pinned firmwares were killed and restarted under it, unsigned and signed. |
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
-| Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
+| Plan IDs and external edits | Detected on PX4 before and during resume. Reading the plan back found a second client's edit on both simulated firmwares. |
 | Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Their effect in flight is untested. Return points are not supported. |
 | Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
-| Partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
+| Exclusive mission ownership | Not offered. Neither MAVLink nor either firmware can lock a plan, so edits are detected instead. |
+| Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
 | Parameter persistence | A changed value survived killing and restarting both simulated firmwares. Real storage is untested. |
 | Parameter EXT and metadata | Deferred under #7 |

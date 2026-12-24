@@ -65,6 +65,13 @@ async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilo
   const checked = await checkDriverServices(adapter, {
     root, parameter: { id: 'SIM_WIND_SPD', value: 0, atLeast: 500 }, mission: { home: true, keepsWaypointDetails: false }, repositionRefused: true,
     logFolder: 'logs', logName: /^\d+\.BIN$/, logPrefix: '/logs',
+    async otherClient() {
+      // The simulator's second serial port, which it opens on its own.
+      const other = await createArduPilotDriver({ transport: 'tcp', kind: 'sitl', port: 5762 })
+      await waitFor(() => Number.isFinite(other.protocol.snapshot().lastHeartbeatAtMs), 5000, 'No heartbeat on the second port')
+      await other.protocol.discover()
+      return other
+    },
     async record() {
       const before = await p.readParameter('LOG_DISARMED')
       await p.writeParameter(before.id, 1, before.type)

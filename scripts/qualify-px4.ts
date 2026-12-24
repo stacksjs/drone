@@ -113,6 +113,13 @@ async function run(cwd: string) {
         const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
         const checked = await checkDriverServices(adapter, {
           root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false,
+          async otherClient() {
+            // PX4's ground station link, beside the onboard link the driver uses.
+            const other = await createPx4Driver({ kind: 'sitl', listenPort: 14550, sitlPort: 18570 })
+            await until(() => Number.isFinite(other.protocol.snapshot().lastHeartbeatAtMs), 5000, 'No heartbeat on the second link')
+            await other.protocol.discover()
+            return other
+          },
           logFolder: 'log', logName: /\.ulg$/, logPrefix: '@MAV_LOG',
           async record() { await shell('on'); await Bun.sleep(5000); await shell('off') },
         })

@@ -2,7 +2,7 @@ import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
 import type { GeofenceRegion, RallyPoint } from './plan-items'
 import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverMissionProgress, DriverParameter, LocationCommand, ParameterType } from './messages'
-import type { MissionItem } from './mission-items'
+import type { MissionItem, StoredMissionItem } from './mission-items'
 import type { MavlinkSigningOptions } from './signing'
 import { createMavlinkSigning } from './signing'
 import { driverProfiles } from './profiles'
@@ -10,7 +10,7 @@ import type { DriverClockOffset, DriverLog } from './vehicle-services'
 import type { DriverFile, DriverFilePart, FileRequest } from './vehicle-files'
 import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, parseFileEntries, parseFileReply, vehicleFileLimits as files } from './vehicle-files'
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
-import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
+import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
 import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
@@ -20,9 +20,10 @@ export class DriverProtocolError extends Error {
 export interface DriverOperationOptions { signal?: AbortSignal }
 /**
  * The plan this session transferred. PX4 gives each plan an ID and streams it. ArduPilot does not,
- * so `changed` stays null there and an edit by another client cannot be seen.
+ * so `changed` stays null there until `checkPlan` finds an edit. `checkedAtMs` is the last time the
+ * stored plan was read back and matched.
  */
-export interface DriverPlan { count: number, id: number | null, changed: boolean | null }
+export interface DriverPlan { count: number, id: number | null, changed: boolean | null, checkedAtMs?: number }
 export interface CommandAcknowledgement { command: number, result: 0, progress: number | null, executionConfirmed: false }
 /** The three plans a vehicle stores, by their MAV_MISSION_TYPE. */
 const planTypes = { mission: 0, fence: 1, rally: 2 } as const
@@ -59,7 +60,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
-  let armed = false
+  let armed = false, planItems: readonly StoredMissionItem[] | null = null
   let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false, nextIntroduction = -Infinity
@@ -266,6 +267,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       })
     })
   }
+  const downloadMissionItems = (operationOptions: DriverOperationOptions) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
   const api = {
     tick,
@@ -616,12 +618,34 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async uploadMission(items: readonly MissionItem[], operationOptions: DriverOperationOptions = {}) {
       requireMission()
       if (!Array.isArray(items) || items.length > limits.missionItems) throw new RangeError('Mission exceeds 128 item budget')
-      const plan = missionItems(items, driver)
-      return upload('mission', plan.length, seq => missionItemPayload(plan[seq]!, seq, systemId, componentId), operationOptions)
+      const sent = missionItems(items, driver)
+      planItems = null
+      const accepted = await upload('mission', sent.length, seq => missionItemPayload(sent[seq]!, seq, systemId, componentId), operationOptions)
+      planItems = sent
+      return accepted
     },
     async downloadMission(operationOptions: DriverOperationOptions = {}) {
       requireMission()
-      return download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
+      planItems = null
+      const stored = await downloadMissionItems(operationOptions)
+      planItems = stored
+      return stored
+    },
+    /**
+     * Reads the stored plan back and compares it with the one this session transferred, so an edit by
+     * another client shows on firmware that does not report one. It proves the plan at that moment only.
+     * An edited plan blocks `resumeMission` until it is transferred again.
+     */
+    async checkPlan(operationOptions: DriverOperationOptions = {}): Promise<DriverPlan> {
+      requireMission()
+      const expected = planItems, before = plan
+      if (!expected || !before) throw new DriverProtocolError('unavailable', 'Transfer a plan in this session before checking it')
+      const stored = await downloadMissionItems(operationOptions), after = plan as DriverPlan | null
+      if (!after) throw new DriverProtocolError('unavailable', 'The plan was replaced while it was checked')
+      plan = samePlan(expected, stored, driver) && !before.changed
+        ? { ...after, checkedAtMs: lastNow }
+        : { ...before, changed: true }
+      return { ...plan }
     },
     /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */
     async uploadFence(regions: readonly GeofenceRegion[], operationOptions: DriverOperationOptions = {}) {

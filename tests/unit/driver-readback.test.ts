@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import vectors from '../fixtures/drivers/wire.json'
 import { decodeDatagram, encodeFrameV2 } from '../../resources/functions/drone/mavlink'
 import { missionAckPayload, missionCountPayload, parameterBytes, parseHome, parseMessageInterval, readParameterIndexPayload } from '../../resources/functions/drone/drivers/messages'
+import type { StoredMissionItem } from '../../resources/functions/drone/drivers/mission-items'
+import { missionItemPayload, normalizeMissionItem, samePlan } from '../../resources/functions/drone/drivers/mission-items'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
 
@@ -221,4 +223,47 @@ test('without plan IDs a change is reported as unknown, not as absent', async ()
   const s = await session('ardupilot')
   await upload(s, 0); current(s, 0)
   expect(s.protocol.snapshot().plan).toEqual({ count: 1, id: null, changed: null })
+})
+
+test('reading the plan back shows an edit that ArduPilot does not report, and blocks a resume', async () => {
+  const s = await session('ardupilot')
+  const plan = [waypoint, { ...waypoint, altitudeM: 20.004, holdSeconds: 3, yawDeg: 90 }, { command: 178, speedMps: 2.5 }] as const
+  /** Answers a whole download with these items. */
+  const check = async (items: readonly StoredMissionItem[]) => {
+    const checked = settle(s.protocol.checkPlan())
+    s.deliver(44, missionCountPayload(items.length, 245, 191))
+    items.forEach((item, index) => s.deliver(73, missionItemPayload(item, index, 245, 191)))
+    return checked
+  }
+  await expect(s.protocol.checkPlan()).rejects.toMatchObject({ code: 'unavailable' })
+  const sending = s.protocol.uploadMission(plan)
+  plan.forEach((_, index) => s.deliver(51, missionCountPayload(index, 245, 191)))
+  s.deliver(47, missionAckPayload(0, 245, 191))
+  await sending
+  // Home moved, and ArduPilot keeps whole centimetres and no heading.
+  const stored = [{ ...waypoint, latitudeDeg: 0.0015 }, { ...waypoint, altitudeM: 20, holdSeconds: 3, acceptanceRadiusM: 0, yawDeg: 0 }, plan[2]].map(normalizeMissionItem)
+  expect(await check(stored)).toEqual({ value: { count: 3, id: null, changed: null, checkedAtMs: 0 } })
+  expect(await check(stored.with(1, normalizeMissionItem({ ...waypoint, altitudeM: 21, holdSeconds: 3 })))).toMatchObject({ value: { count: 3, changed: true } })
+  await expect(s.protocol.resumeMission(1)).rejects.toMatchObject({ code: 'unavailable' })
+  // Restoring the old contents is still another client's edit.
+  expect(await check(stored)).toMatchObject({ value: { changed: true } })
+})
+
+test('only values a firmware rounds or drops are ignored when plans are compared', () => {
+  const home = normalizeMissionItem(waypoint), step = normalizeMissionItem({ ...waypoint, holdSeconds: 2.5, passRadiusM: 4, yawDeg: 270 })
+  const same = (change: Partial<typeof waypoint> & Record<string, unknown>, driver: AutopilotDriverId) => samePlan([home, step], [home, { ...step, ...change } as StoredMissionItem], driver)
+  for (const driver of ['ardupilot', 'px4'] as const) {
+    expect(same({}, driver)).toBe(true)
+    expect(same({ passRadiusM: 0, altitudeM: 10.01 }, driver)).toBe(true)
+    for (const change of [{ latitudeDeg: 0.0010001 }, { frame: 5 }, { altitudeM: 10.02 }, { holdSeconds: 4 }]) expect(same(change, driver)).toBe(false)
+    expect(samePlan([home, step], [home], driver)).toBe(false)
+    expect(samePlan([home, step], [home, { command: 20 }], driver)).toBe(false)
+  }
+  expect(same({ yawDeg: -90.001 }, 'px4')).toBe(true)
+  for (const change of [{ yawDeg: 90 }, { yawDeg: null }, { acceptanceRadiusM: 5 }, { holdSeconds: 2 }]) {
+    expect(same(change, 'px4')).toBe(false)
+    expect(same(change, 'ardupilot')).toBe(true)
+  }
+  const jump = normalizeMissionItem({ command: 177, toIndex: 1, repeats: 2 })
+  expect(samePlan([home, step, jump], [home, step, { ...jump, repeats: 3 } as StoredMissionItem], 'px4')).toBe(false)
 })

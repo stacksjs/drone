@@ -11,14 +11,14 @@
         "state": "streaming",
         "intervalUs": 200000
       },
-      "elapsedMs": 6
+      "elapsedMs": 4
     },
     "clock": {
       "result": {
-        "offsetMs": -31.595948000001954,
-        "uncertaintyMs": 0.05409199999849079,
+        "offsetMs": -27.62059500000032,
+        "uncertaintyMs": 0.031938000000081956,
         "samples": 8,
-        "measuredAtMs": 51536.96404
+        "measuredAtMs": 51532.966533
       },
       "elapsedMs": 41
     },
@@ -63,7 +63,24 @@
           20
         ]
       },
-      "elapsedMs": 181
+      "elapsedMs": 192
+    },
+    "edited plan": {
+      "result": {
+        "kept": {
+          "count": 4,
+          "id": null,
+          "changed": null,
+          "checkedAtMs": 52419.291432
+        },
+        "edited": {
+          "count": 4,
+          "id": null,
+          "changed": true,
+          "checkedAtMs": 52419.291432
+        }
+      },
+      "elapsedMs": 134
     },
     "fence": {
       "result": {
@@ -89,7 +106,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 2321
+      "elapsedMs": 2303
     },
     "logs": {
       "result": {
@@ -97,24 +114,24 @@
         "copy": {
           "id": 1,
           "fromByte": 0,
-          "sizeBytes": 378880,
-          "receivedSha256": "172a903db7e22a490c9ddcb3d09d27e1e77b439e5e0d98c23b71b6fe0a3871c6"
+          "sizeBytes": 385115,
+          "receivedSha256": "9826bc8d1c06f3d4a99adfe8551976922ec3e3caa6098f7591c614a192171a82"
         },
         "fileCopy": {
           "path": "/logs/00000001.BIN",
-          "sizeBytes": 378880,
-          "checksum": 2872077041,
+          "sizeBytes": 385115,
+          "checksum": 1556528874,
           "verified": true
         }
       },
-      "elapsedMs": 17495
+      "elapsedMs": 17699
     }
   },
   "failures": [],
   "generatedFile": {
     "path": "@PARAM/param.pck",
     "sizeBytes": 15110,
-    "checksum": 2495184744,
+    "checksum": 4091222135,
     "verified": false,
     "parameters": 1370
   },
