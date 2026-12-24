@@ -96,7 +96,8 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   }
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
   if (profile.requestProgress) await p.setMessageRate(42, 5)
-  const waiting = await until(s => s.progress !== null, 3000, 'No mission progress')
+  // The first report can still describe the plan the vehicle held before.
+  const waiting = await until(s => s.progress?.state === 'not-started', 3000, 'The transferred mission was not reported')
   assert(!waiting.armed)
   assert.deepEqual([waiting.progress!.itemCount, waiting.progress!.state], [items.length - (profile.home ? 1 : 0), 'not-started'])
   await profile.start(p)

@@ -70,6 +70,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
   let armed = false, planItems: readonly StoredMissionItem[] | null = null
+  // Whether the vehicle has reported the transferred plan yet. Until then, a report can still describe the one before it.
+  let planSeen = false
   let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false, nextIntroduction = -Infinity
@@ -196,7 +198,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   function upload(kind: PlanKind, count: number, item: (seq: number) => Uint8Array, operationOptions: DriverOperationOptions) {
     const type = planTypes[kind]
     return run<{ count: number, accepted: true }>(kind, operationOptions, o => {
-      if (kind === 'mission') { plan = null; progress = null; reached = null }
+      if (kind === 'mission') { plan = null; planSeen = false; progress = null; reached = null }
       completedDownload = null
       let next = 0
       o.receive(frame => {
@@ -230,7 +232,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         const final = JSON.stringify(items.at(-1))
         completedDownload = { kind, untilMs: lastNow + limits.completionMs, count: items.length, matchesFinal: frame => JSON.stringify(parse(frame)) === final }
         emit(47, missionAckPayload(0, systemId, componentId, type))
-        if (kind === 'mission') plan = { count: items.length, id, changed: id === null ? null : false }
+        if (kind === 'mission') { plan = { count: items.length, id, changed: id === null ? null : false }; planSeen = false }
         // The transfer itself is complete, so contents this driver cannot represent leave nothing uncertain.
         let built: Plan
         try { built = build(items) }
@@ -378,7 +380,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       }
       if (frame.id === 42) progress = { ...parseMissionProgress(frame), reportedAtMs: receipt }
       else if (frame.id === 46) reached = messageView(frame).getUint16(0, true)
-      if (frame.id === 42 && plan && plan.id !== null && planId(frame, 6) !== plan.id) plan.changed = true
+      if (frame.id === 42 && plan && plan.id !== null) {
+        if (planId(frame, 6) !== plan.id) plan.changed = true
+        else if (!planSeen) { planSeen = true; plan.changed = false }
+      }
       if (completedDownload) {
         let matching = false
         try {
@@ -792,13 +797,13 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      */
     async checkPlan(operationOptions: DriverOperationOptions = {}): Promise<DriverPlan> {
       requireMission()
-      const expected = planItems, before = plan
+      const expected = planItems, before = plan, edited = before?.changed && (planSeen || before.id === null)
       if (!expected || !before) throw new DriverProtocolError('unavailable', 'Transfer a plan in this session before checking it')
       const stored = await downloadMissionItems(operationOptions), after = plan as DriverPlan | null
       if (!after) throw new DriverProtocolError('unavailable', 'The plan was replaced while it was checked')
-      plan = samePlan(expected, stored, driver) && !before.changed
-        ? { ...after, checkedAtMs: lastNow }
-        : { ...before, changed: true }
+      const unchanged = samePlan(expected, stored, driver) && !edited
+      if (!unchanged) planSeen = true // A proven edit stays one, whatever is reported next.
+      plan = unchanged ? { ...after, checkedAtMs: lastNow } : { ...before, changed: true }
       return { ...plan }
     },
     /** Replaces every stored fence region. An empty list removes the fence. It does not switch fence checking on or off. */

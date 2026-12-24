@@ -176,6 +176,18 @@ test('a plan changed by another client cannot be resumed until it is transferred
   expect(s.protocol.snapshot().plan).toEqual({ count: 1, id: 0x1202, changed: false })
 })
 
+test('a report from before the transfer blocks a resume only until the vehicle reports the new plan', async () => {
+  const s = await session()
+  await upload(s, 0x1201)
+  current(s, 0x99) // PX4 can still send one report about the plan it held before.
+  expect(s.protocol.snapshot().plan?.changed).toBe(true)
+  await expect(s.protocol.resumeMission(0)).rejects.toMatchObject({ code: 'unavailable' })
+  current(s, 0x1201)
+  expect(s.protocol.snapshot().plan?.changed).toBe(false)
+  current(s, 0x99); current(s, 0x1201) // From here a different ID is an edit, even if it is undone.
+  expect(s.protocol.snapshot().plan?.changed).toBe(true)
+})
+
 test('a change during resume stops before the continue command', async () => {
   const s = await session()
   await upload(s, 0x1201); s.arm(true)

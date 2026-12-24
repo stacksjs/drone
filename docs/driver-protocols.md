@@ -672,6 +672,8 @@ index. It never arms and does not prove motion. The mission engine must reconcil
 `snapshot().plan` records the plan this session transferred. PX4 1.18.0 gives each plan an ID, returns it
 with a transfer and streams it in `MISSION_CURRENT`. When the streamed ID differs, `changed` becomes `true`
 and `resumeMission` refuses until the plan is transferred again, including between its two commands.
+A report sent just before the vehicle adopts the plan can carry the old ID. That blocks a resume only until
+the first report with the new one.
 ArduPilot Copter 4.7.3 sends no plan ID, so `id` and `changed` are `null` there.
 
 `checkPlan()` works on both. It reads the stored plan back and compares it with the one this session
