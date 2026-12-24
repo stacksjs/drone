@@ -1,0 +1,81 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import type { FlightRecording } from './recorder'
+
+/** What the vehicle carries, in the words Open Farming uses. */
+export const payloads = ['rgb', 'multispectral', 'thermal', 'lidar', 'hopper', 'speaker'] as const
+
+/** The drone's side of Open Farming: https://openfarm.ing/docs/guide/integrations#connecting-a-drone */
+export interface OpenFarmingClient {
+  checkIn: (report: DroneReport) => Promise<Answer>
+  sendTrack: (flight: FlightRecording) => Promise<Answer>
+  sendPicture: (missionId: number, sequence: number, picture: FlightRecording['pictures'][number]) => Promise<Answer>
+}
+export interface DroneReport {
+  setupCode?: string
+  serial: string
+  model: string
+  payload: typeof payloads[number]
+  state: 'docked' | 'charging' | 'in_flight' | 'maintenance'
+  batteryPercent: number
+  missionId?: number
+}
+export interface Answer { status: number, body: Record<string, unknown> | null, message: string | null, retryAfterSeconds: number | null }
+
+const requestTimeoutMs = 30_000
+
+export function createOpenFarmingClient(options: { url: string, key: string, fetch?: typeof fetch }): OpenFarmingClient {
+  const base = new URL(options.url)
+  const local = base.hostname === 'localhost' || base.hostname === '127.0.0.1' || base.hostname === '[::1]'
+  if (base.protocol !== 'https:' && !(local && base.protocol === 'http:')) throw new Error('Open Farming needs an https address')
+  if (!/^[\w-]{32,256}$/.test(options.key)) throw new Error('Invalid drone key')
+  const send = options.fetch ?? fetch
+
+  async function post(path: string, body: unknown): Promise<Answer> {
+    const response = await send(new URL(path, base), {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'Authorization': `Bearer ${options.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      // The key belongs to this address and to no other it might point at.
+      redirect: 'error',
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    })
+    const answer = await response.json().catch(() => null) as Record<string, unknown> | null
+    const message = [answer?.message, answer?.error].find(value => typeof value === 'string') as string | undefined
+    const wait = Number(response.headers.get('retry-after') ?? Number.NaN)
+    return { status: response.status, body: answer, message: message ?? null, retryAfterSeconds: Number.isFinite(wait) && wait >= 0 ? wait : null }
+  }
+
+  return {
+    checkIn: report => post('/api/drones/check-in', {
+      ...(report.setupCode ? { setup_code: report.setupCode } : {}),
+      serial: report.serial,
+      model: report.model,
+      payload: report.payload,
+      state: report.state,
+      battery_percent: report.batteryPercent,
+      ...(report.missionId ? { mission_id: report.missionId } : {}),
+    }),
+    sendTrack: flight => post(`/api/drones/flights/${flight.missionId}/track`, { started_at: flight.startedAt, points: flight.points }),
+    sendPicture: (missionId, sequence, picture) => post(`/api/drones/flights/${missionId}/frames`, {
+      sequence,
+      offset_seconds: picture.offsetSeconds,
+      latitude: picture.latitude,
+      longitude: picture.longitude,
+      altitude_m: picture.altitudeM,
+      jpeg_base64: readFileSync(picture.file).toString('base64'),
+    }),
+  }
+}
+
+/** The secret this drone made on its first start. Whoever has it can speak as this drone. */
+export function droneKey(path: string): string {
+  if (!existsSync(path)) writeFileSync(path, `${randomBytes(36).toString('base64url')}\n`, { mode: 0o600, flag: 'wx' })
+  return readFileSync(path, 'utf8').trim()
+}
+
+/** Eight characters a person can read off a sticker: no I, L, O or U. */
+export function createSetupCode(): string {
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+  return Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join('')
+}
