@@ -8,7 +8,7 @@ import type { AutopilotDriverId } from '../resources/functions/drone/drivers/pro
 import type { MavlinkFrame } from '../resources/functions/drone/mavlink'
 import type { SigningStore } from '../resources/functions/drone/drivers/signing-store'
 import { createArduPilotDriver, createDriverConnection, createPx4Driver } from '../resources/functions/drone/drivers'
-import { readParameterPayload, setParameterPayload } from '../resources/functions/drone/drivers/messages'
+import { commandPayload, messageView, readParameterPayload, setParameterPayload } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { createMavlinkSigning } from '../resources/functions/drone/drivers/signing'
 import { createSigningStore, openSigningStore } from '../resources/functions/drone/drivers/signing-store'
@@ -127,12 +127,26 @@ export async function checkDriverRecovery({ driver, root, options, start, parame
     const forger = createMavlinkSigning({ key: crypto.getRandomValues(new Uint8Array(32)), linkId: 4, timestamp: () => raw.signing.latest() })
     let sequence = 0
     const set = (value: number, signing?: typeof forger) => encodeFrameV2(23, setParameterPayload(parameter, value, 9, encoding, 1, 1), sequence++ % 256, 245, 191, signing)
-    const read = async (signing?: typeof forger) => {
+    const read = async (signing: typeof forger) => {
       raw.frames.length = 0
       raw.send(encodeFrameV2(20, readParameterPayload(parameter, 1, 1), sequence++ % 256, 245, 191, signing))
       const deadline = performance.now() + 1500
       while (!values().length && performance.now() < deadline) await Bun.sleep(25)
       return values().at(-1) ?? null
+    }
+    /**
+     * Ask for the version message and return the vehicle's result, or null if it never answers. A
+     * parameter value proves nothing here: PX4 repeats every unsaved one whenever any parameter
+     * changes. It acknowledges a command only when it has accepted that command.
+     */
+    const request = async (signing?: typeof forger) => {
+      const answers = () => raw.frames.filter(frame => frame.id === 77 && messageView(frame).getUint16(0, true) === 512)
+      raw.frames.length = 0
+      raw.send(encodeFrameV2(76, commandPayload(512, [148], 1, 1), sequence++ % 256, 245, 191, signing))
+      const deadline = performance.now() + 1500
+      while (!answers().length && performance.now() < deadline) await Bun.sleep(25)
+      const answer = answers().at(-1)
+      return answer ? messageView(answer).getUint8(2) : null
     }
     // The vehicle's time may be ahead, and it refuses a new session until that time is known.
     await until(() => raw.frames.some(frame => frame.id === 0), 5000, () => 'No signed heartbeat')
@@ -145,8 +159,8 @@ export async function checkDriverRecovery({ driver, root, options, start, parame
     raw.send(set(3))
     raw.send(set(4, forger))
     await Bun.sleep(1000)
-    const refused = { unsignedRead: await read(), forgedRead: await read(forger), afterReplayUnsignedAndForged: await read(raw.signing) }
-    assert.deepEqual(refused, { unsignedRead: null, forgedRead: null, afterReplayUnsignedAndForged: 0.25 })
+    const refused = { unsignedRequest: await request(), forgedRequest: await request(forger), signedRequest: await request(raw.signing), afterReplayUnsignedAndForged: await read(raw.signing) }
+    assert.deepEqual(refused, { unsignedRequest: null, forgedRequest: null, signedRequest: 0, afterReplayUnsignedAndForged: 0.25 })
     await raw.close()
 
     const signed = connect(link)
