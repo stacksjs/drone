@@ -339,6 +339,14 @@ At hover, wind from the east with gusts of 30% of the mean, the largest horizont
 The nominal airframe cannot hold 12 m/s: it drifts downwind for the whole run. The
 [power-line station hold check](inspection.md#station-hold-beside-the-line) uses this option.
 
+### Ground friction
+
+`createRigidBody({ groundFriction })` gives level ground a Coulomb friction coefficient (0..1.5). A
+resting aircraft stays put until the sideways force exceeds that share of its unsupported weight.
+Omitted, the ground is frictionless as in the retained evidence, so wind slides a landed aircraft away.
+It refuses sloped ground and carried point loads. The [power-line pass](inspection.md#flying-the-pass)
+uses 0.6 so that landing in wind is meaningful.
+
 ### Plant parameter mismatch
 
 `createRigidBody({ plantMismatch })` and `simulateMultirotor({ plantMismatch })` scale the simulated

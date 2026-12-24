@@ -454,6 +454,14 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:simulate --scenario structure-motion
         working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:line --config "$GITHUB_WORKSPACE/examples/inspection-power-line.json" --output "$RUNNER_TEMP/line-before"
+        working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:line --scenario wind-toward-line --visit line-visit-2 --output "$RUNNER_TEMP/line-after"
+        working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:line-compare "$RUNNER_TEMP/line-before/recording.json" "$RUNNER_TEMP/line-after/recording.json"
+        working-directory: ${{ runner.temp }}
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:line --scenario camera-loss
+        working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone agriculture:plan "$GITHUB_WORKSPACE/examples/agriculture.json"
         working-directory: ${{ runner.temp }}
       - name: Qualify the explicit farming planning wire with a copied standalone CLI

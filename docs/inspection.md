@@ -51,10 +51,9 @@ after body radius. It is not the policy range or a physical clearance measuremen
 ## Power-line span planning
 
 `planPowerLineInspection(config)` in `inspection/power-line.ts` plans a stand-off pass along one
-overhead line span and checks its clearances. It is a planning model: it is not wired to the
-mission engine or capture pipeline that run the bridge face. The owned mission authority fences
-flight within 20 m of the origin and 10 m up, which a 250 m span at 20 m conductor height does not
-fit. The [station hold check](#station-hold-beside-the-line) flies the controller at one station.
+overhead line span and checks its clearances. A short span can then be [flown and
+photographed](#flying-the-pass) in simulation. The [station hold check](#station-hold-beside-the-line)
+flies the controller at one station of any planned span.
 
 - **Span:** two towers in LOCAL_NED, modelled as vertical cylinders, and up to eight conductors. Each
   conductor has a lateral offset, an attachment height, a diameter and a weight per metre, and all
@@ -127,6 +126,65 @@ excursion.
 The airframe is the nominal owned model, not a measured inspection vehicle, and the wind is a declared
 profile. Neither result is flight evidence.
 
+### Flying the pass
+
+`inspection:line` flies a planned pass through the owned sensor, estimator, mission, authority and
+quadcopter loop, and photographs the outermost conductor from every station:
+
+```sh
+./buddy inspection:line --config examples/inspection-power-line.json --output /tmp/new-line-before
+./buddy inspection:line --scenario wind-toward-line --visit line-visit-2 --output /tmp/new-line-after
+./buddy inspection:line-compare /tmp/new-line-before/recording.json /tmp/new-line-after/recording.json
+./buddy inspection:line-review /tmp/new-line-before/recording.json --id review-1 --capture capture-2 --conductor phase-3 --reviewer operator-one --reviewed-at 2026-12-23T12:00:00.000Z --decision needs-follow-up --modality thermal --x 115 --y 95 --note 'Warm length on the near conductor in a synthetic image' --output /tmp/new-line-reviewed
+```
+
+The example is a 50 m span with three conductors about 10 m up, a 3 m declared approach distance and
+a 3 m/s design wind. The authority fence is drawn around the planned route. The mission must fit the
+runtime's 180 s limit, which rules out the 250 m planning fixture above. Launch must be the local
+origin, there can be at most eight stations, and a plan that is not clear is refused.
+
+The same wind pushes the aircraft and swings the conductors. Gusts peak at the design wind. Clearance
+is measured from the modeled aircraft's surface to the swung conductors, separately from everything
+the flight itself acts on:
+
+| Scenario | Result | Least conductor distance | Largest route error |
+| --- | --- | --- | --- |
+| `nominal` | three photos, lands | 7.06 m | 0.16 m |
+| `wind-toward-line` | three photos, lands | 6.66 m | 0.83 m |
+| `wind-from-line` | three photos, lands | 7.04 m | 0.86 m |
+| `navigation-degraded` | three photos, lands | 7.03 m | 0.17 m |
+| `pause-resume` | three photos, lands | 7.06 m | 0.16 m |
+| `camera-loss` | one photo, diverts and lands | 7.06 m | 0.26 m |
+| `position-loss`, `rc-override` | two photos, motors stop | 7.06 m | falls to the ground |
+
+- **Position bound:** with a 6 m/s design wind the example is still clear on paper and still lands,
+  but strays 1.5 to 1.7 m from its route. That is more than its 1 m bound, so `positionBoundKept` is
+  false and the command fails.
+- **Missing photos:** a photo that is not confirmed within a second sends the flight to a landing at
+  launch. Nothing retries it, and the skipped stations stay listed in `missingStations`.
+- **Lost position or authority:** the modeled board stops its motors, as in every owned simulation,
+  and the aircraft falls. The recording follows it down. This is not a controlled emergency landing.
+- **Navigation errors:** the degraded case adds 5 cm position and 2 cm/s velocity noise with inertial
+  biases. It is a usable receiver with errors, not loss of position.
+
+The camera is held level by a modeled mount and has 256 by 192 pixels. Each photo keeps the estimated
+position, heading and pitch, visible pixels and a separate synthetic temperature field. Quality covers
+image detail, motion blur, distance from the station and how much of the width the conductor fills. The
+warm joint is declared image content, not a detection.
+
+A pixel can belong to more than one conductor. In level flight the far outer conductor hides exactly
+behind the near one, so `locatePowerLinePixel` returns every conductor within the position bound and
+the reviewer names the one they mean. Reviews are tied to a SHA-256 of the image and its metadata.
+Reading a recording recomputes its plan, mission and photo quality and refuses a mismatch. The flight
+path and clearances are range checked only, and the hashes are unsigned.
+
+Comparing visits needs the same line, stations and camera; the declared wind may differ. Each station
+pair must be within 0.7 m, 0.1 rad and a 1.15 image detail ratio. These are fixture tolerances, not an
+inspection standard, and the comparison never judges whether a conductor changed.
+
+The conductors swing as a quasi-static response to the wind at each instant, without inertia or
+galloping. The sky is plain, so nothing here tests seeing a conductor against a cluttered background.
+
 ## Captures and image quality
 
 A settled station loiter can issue one shutter command. Its session, sequence, estimator reference
@@ -194,6 +252,8 @@ their metadata, `recording.json`, `reviews.json`, `quality.json`, and per-file h
 files and syncs content/directory entries before publishing the completion manifest. Partial outputs
 without that marker are incomplete. Local hard-link/directory-fsync support and operator-controlled
 parents are required; storage hardware power-loss behavior is untested.
+
+The power-line pass has its own [commands and dataset](#flying-the-pass).
 
 Issue [#20](https://github.com/stacksjs/drone/issues/20) remains open for registered real asset models,
 measured range/pose/visible/thermal calibration, qualified camera/payload hardware, environmental

@@ -1,0 +1,133 @@
+/**
+ * Recordings, operator reviews and repeat-visit comparison for a power-line flight.
+ *
+ * A recording keeps the original pixels. Reading one back recomputes the plan, the mission and every
+ * capture's quality from them. The path and clearances are the simulator's own diagnostics: they are
+ * range checked, not recomputed. Hashes are unsigned, so they bind content and prove no authorship.
+ */
+import type { PowerLineCapture, PowerLineFlight, PowerLineScenario } from './power-line-flight'
+import { columnCrossing, compilePowerLineMission, failPowerLineFlight, lineCamera, lineDistance, powerLineCaptureQuality, powerLineRaster, powerLineScenarios, validatePowerLineFlightConfig } from './power-line-flight'
+import { createPowerLineGeometry } from './power-line'
+
+export const powerLineRecordingBytes = 8 * 1024 * 1024
+const base64 = (bytes: Uint8Array) => { let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text) }
+const thermalBytes = (counts: Uint16Array) => { const bytes = new Uint8Array(counts.length * 2), view = new DataView(bytes.buffer); counts.forEach((n, i) => view.setUint16(i * 2, n, true)); return bytes }
+function decoded(text: unknown, length: number) {
+  if (typeof text !== 'string' || text.length !== Math.ceil(length / 3) * 4) failPowerLineFlight('recorded image size')
+  let raw: string
+  try { raw = atob(text) }
+  catch { failPowerLineFlight('recorded image encoding') }
+  if (raw.length !== length) failPowerLineFlight('recorded image size')
+  return Uint8Array.from(raw, c => c.charCodeAt(0))
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+export function powerLineRecordingJson(flight: PowerLineFlight) {
+  return JSON.stringify({ ...flight, captures: flight.captures.map(({ rgba, thermalCentiKelvin, ...c }) => ({ ...c, rgbaBase64: base64(rgba), thermalUint16leBase64: base64(thermalBytes(thermalCentiKelvin)) })) })
+}
+export function parsePowerLineRecording(text: string): PowerLineFlight {
+  if (typeof text !== 'string' || text.length > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
+  let r: any
+  try { r = JSON.parse(text) }
+  catch { throw new TypeError('Invalid power-line recording JSON') }
+  if (!r || r.version !== 1 || r.evidence !== 'owned-power-line-physics-simulation' || r.physicalFlightEnabled !== false || r.physicalInspectionVerified !== false || !/^[a-z][a-z0-9-]{0,63}$/.test(r.visitId) || !powerLineScenarios.includes(r.scenario)) failPowerLineFlight('recording scope')
+  const { config, plan } = validatePowerLineFlightConfig(r.config), { mission } = compilePowerLineMission(config, plan)
+  if (!same(r.plan, plan) || !same(r.mission, mission)) failPowerLineFlight('recorded plan does not match its configuration')
+  const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n), point = (p: unknown) => Array.isArray(p) && p.length === 3 && p.every(finite), epoch = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 183000
+  if (!['completed', 'diverted', 'blocked', 'incomplete'].includes(r.status) || typeof r.reason !== 'string' || r.reason.length > 200 || typeof r.boardNeutral !== 'boolean' || !finite(r.maximumRouteErrorM) || ![r.minimumConductorM, r.minimumTowerM].every((n: unknown) => n === null || finite(n))) failPowerLineFlight('recorded result')
+  if (!Array.isArray(r.path) || r.path.length > 1000 || !r.path.every((p: any) => p && epoch(p.atMs) && point(p.positionM) && typeof p.taskId === 'string' && p.taskId.length <= 64 && finite(p.conductorM))) failPowerLineFlight('recorded path')
+  if (!Array.isArray(r.captures) || r.captures.length > plan.stations.length) failPowerLineFlight('recorded captures')
+  const pixels = powerLineRaster.width * powerLineRaster.height
+  const captures = r.captures.map((c: any, i: number): PowerLineCapture => {
+    // Photos are taken in station order, one each, so position in the list fixes both identities.
+    if (!c || c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
+    const rgba = decoded(c.rgbaBase64, pixels * 4), counts = decoded(c.thermalUint16leBase64, pixels * 2), view = new DataView(counts.buffer)
+    const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: c.positionM, yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin: Uint16Array.from({ length: pixels }, (_, k) => view.getUint16(k * 2, true)) }
+    const quality = powerLineCaptureQuality(config, plan, capture)
+    if (!same(c.quality, quality)) failPowerLineFlight('recorded quality does not match its image')
+    return { ...capture, quality }
+  })
+  const missingStations = plan.stations.slice(captures.length).map(s => s.id), approachDistanceKept = r.minimumConductorM === null || r.minimumConductorM >= config.line.minimumApproachM, positionBoundKept = r.maximumRouteErrorM <= config.line.clearance.positionBoundM
+  if (!same(r.missingStations, missingStations) || r.approachDistanceKept !== approachDistanceKept || r.positionBoundKept !== positionBoundKept) failPowerLineFlight('recorded summary does not match its data')
+  return { version: 1, evidence: r.evidence, physicalFlightEnabled: false, physicalInspectionVerified: false, visitId: r.visitId, scenario: r.scenario as PowerLineScenario, config, plan, mission, status: r.status, reason: r.reason, captures, missingStations, minimumConductorM: r.minimumConductorM, minimumTowerM: r.minimumTowerM, approachDistanceKept, boardNeutral: r.boardNeutral, maximumRouteErrorM: r.maximumRouteErrorM, positionBoundKept, path: r.path.map((p: any) => ({ atMs: p.atMs, positionM: p.positionM, taskId: p.taskId, conductorM: p.conductorM })) }
+}
+
+export interface PowerLinePixel { conductorId: string, alongM: number, missM: number }
+/**
+ * Which conductors a recorded pixel can belong to, nearest match first. It uses the estimated camera
+ * pose and the declared line in still air, so navigation error and wind swing show up as `missM`.
+ */
+export function locatePowerLinePixel(flight: PowerLineFlight, captureId: string, pixel: readonly [number, number]): PowerLinePixel[] {
+  const capture = flight.captures.find(c => c.id === captureId), [x, y] = pixel
+  if (!capture) failPowerLineFlight('unknown capture')
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= capture.width || y >= capture.height || capture.thermalCentiKelvin[y * capture.width + x] === 0) failPowerLineFlight('pixel is background or outside the image')
+  const geometry = createPowerLineGeometry(flight.config.line), focalPx = flight.config.line.camera.focalPx, camera = lineCamera(capture.positionM, capture.yawRad, capture.pitchRad, focalPx), aroundM = geometry.toSpan(capture.positionM).x
+  return geometry.conductors.flatMap((k) => {
+    const hit = columnCrossing(geometry, k, 0, camera, x + .5, aroundM, focalPx)
+    return hit ? [{ conductorId: k.id, alongM: hit.alongM, missM: Math.abs(hit.y - y - .5) * hit.depth / focalPx, depth: hit.depth }] : []
+  }).filter(c => c.missM <= flight.config.line.clearance.positionBoundM).sort((a, b) => a.missM - b.missM || a.depth - b.depth).map(({ depth: _, ...candidate }) => candidate)
+}
+
+export interface PowerLineReviewInput {
+  id: string
+  captureId: string
+  conductorId: string
+  reviewerId: string
+  reviewedAt: string
+  decision: 'suspected-defect' | 'no-defect-observed' | 'needs-follow-up'
+  modality: 'visible' | 'thermal'
+  pixel: [number, number]
+  note: string
+}
+export interface PowerLineReview extends PowerLineReviewInput {
+  version: 1
+  visitId: string
+  lineId: string
+  captureSha256: string
+  alongM: number
+  missM: number
+  identityAuthenticated: false
+  physicalDefectVerified: false
+}
+async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture) {
+  const { rgba, thermalCentiKelvin, ...metadata } = capture
+  const header = new TextEncoder().encode(`${JSON.stringify({ version: 1, encoding: 'power-line-metadata-then-rgba-then-uint16le', visitId: flight.visitId, config: flight.config, metadata })}\n`)
+  const bytes = new Uint8Array(header.length + rgba.length + thermalCentiKelvin.length * 2)
+  bytes.set(header); bytes.set(rgba, header.length); bytes.set(thermalBytes(thermalCentiKelvin), header.length + rgba.length)
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('')
+}
+/** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */
+export async function createPowerLineReview(flight: PowerLineFlight, input: PowerLineReviewInput): Promise<PowerLineReview> {
+  const r = structuredClone(input), named = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
+  if (![r.id, r.reviewerId].every(named) || !['suspected-defect', 'no-defect-observed', 'needs-follow-up'].includes(r.decision) || !['visible', 'thermal'].includes(r.modality) || typeof r.note !== 'string' || r.note.trim().length < 1 || r.note.length > 1000) failPowerLineFlight('review')
+  if (typeof r.reviewedAt !== 'string' || !Number.isFinite(Date.parse(r.reviewedAt)) || new Date(r.reviewedAt).toISOString() !== r.reviewedAt) failPowerLineFlight('review time')
+  const match = locatePowerLinePixel(flight, r.captureId, r.pixel).find(c => c.conductorId === r.conductorId)
+  if (!match) failPowerLineFlight('the named conductor is not at that pixel')
+  const { id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note } = r
+  return { version: 1, id, captureId, conductorId, reviewerId, reviewedAt, decision, modality, pixel, note, visitId: flight.visitId, lineId: flight.config.line.id, captureSha256: await captureDigest(flight, flight.captures.find(c => c.id === captureId)!), alongM: match.alongM, missM: match.missM, identityAuthenticated: false, physicalDefectVerified: false }
+}
+
+/** Accept a retained review only if this recording still produces it exactly. */
+export async function validatePowerLineReview(flight: PowerLineFlight, input: unknown): Promise<PowerLineReview> {
+  const review = await createPowerLineReview(flight, input as PowerLineReviewInput)
+  if (Object.keys(input as object).length !== Object.keys(review).length || Object.entries(review).some(([key, value]) => !same(value, (input as Record<string, unknown>)[key]))) failPowerLineFlight('review does not belong to this recording')
+  return review
+}
+
+/** Whether two visits photographed each station closely enough to compare by eye. It never judges change. */
+export function comparePowerLineVisits(before: PowerLineFlight, after: PowerLineFlight) {
+  // Wind may differ between visits. The line, stations and camera may not.
+  const fixed = (f: PowerLineFlight) => { const { wind: _, ...line } = f.config.line; return JSON.stringify([line, f.config.exposureTimeUs]) }
+  if (before.visitId === after.visitId || fixed(before) !== fixed(after)) failPowerLineFlight('visits are the same or use a different line, route or camera')
+  const pairs = before.plan.stations.map((s) => {
+    const a = before.captures.find(c => c.stationId === s.id), b = after.captures.find(c => c.stationId === s.id)
+    if (!a || !b) return { stationId: s.id, comparable: false, reasons: ['missing-capture'], cameraOffsetM: null, viewAngleRad: null, gsdRatio: null }
+    const cameraOffsetM = lineDistance(a.positionM, b.positionM), turn = Math.abs(a.yawRad - b.yawRad) % (2 * Math.PI), viewAngleRad = Math.min(turn, 2 * Math.PI - turn), gsdRatio = Math.max(a.quality.gsdM, b.quality.gsdM) / Math.min(a.quality.gsdM, b.quality.gsdM), reasons: string[] = []
+    if (!a.quality.qualified || !b.quality.qualified) reasons.push('unqualified-capture')
+    if (cameraOffsetM > .7) reasons.push('camera-offset')
+    if (viewAngleRad > .1) reasons.push('view-angle')
+    if (gsdRatio > 1.15) reasons.push('gsd-ratio')
+    return { stationId: s.id, comparable: reasons.length === 0, reasons, cameraOffsetM, viewAngleRad, gsdRatio }
+  })
+  return { version: 1 as const, lineId: before.config.line.id, beforeVisitId: before.visitId, afterVisitId: after.visitId, comparable: pairs.every(p => p.comparable), pairs, defectChangeDetermined: false as const }
+}

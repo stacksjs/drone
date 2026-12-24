@@ -13,7 +13,7 @@ export { rotateBodyToNed, rotateNedToBody } from '../estimation/frames'
  */
 export interface PlantMismatch { massScale?: number, inertiaScale?: number, motorTimeConstantScale?: number, thrustScale?: number }
 export const plantMismatchLimits = Object.freeze({ massScale: [0.5, 2], inertiaScale: [0.5, 2], motorTimeConstantScale: [0.25, 4], thrustScale: [0.5, 1.5] } as const)
-interface RigidBodyInput { simulationMath?: SimulationMath, positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number], plantMismatch?: PlantMismatch }
+interface RigidBodyInput { simulationMath?: SimulationMath, positionM?: SensorVector, motorsN?: Motors, groundDownM?: number, groundGradient?: [number, number], plantMismatch?: PlantMismatch, /** Opt-in. Omitted keeps recorded runs on frictionless ground. Level ground without a carried point load only. */ groundFriction?: number }
 interface CarriedPointLoad { id: string, massKg: number, forwardM: number }
 interface BodySnapshot { positionM: SensorVector, velocityMps: SensorVector, angularRateRadS: SensorVector, accelerationMps2: SensorVector, quaternionWxyz: Quaternion, motorsN: Motors, groundContact: boolean }
 type PointLoadPhase = 'awaiting' | 'attached' | 'separated'
@@ -129,6 +129,8 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
   const groundGradient = [...(input.groundGradient ?? [0, 0])]
   if (!Array.isArray(groundGradient) || groundGradient.length !== 2 || !groundGradient.every(Number.isFinite) || Math.hypot(...groundGradient) > 0.1) throw new RangeError('Invalid modeled ground gradient')
   if (!Number.isFinite(groundDownM) || groundDownM < -1 || groundDownM > 0) throw new RangeError('Invalid modeled ground contact plane')
+  const groundFriction = input.groundFriction ?? 0
+  if (!Number.isFinite(groundFriction) || groundFriction < 0 || groundFriction > 1.5 || groundFriction > 0 && (configured !== null || groundGradient.some(n => n !== 0))) throw new RangeError('Invalid modeled ground friction')
   const plant = capturePlantMismatch(input.plantMismatch, configured !== null)
   let positionM = [...(input.positionM ?? [0, 0, -1])] as SensorVector
   let motorsN = [...(input.motorsN ?? [0, 0, 0, 0])] as Motors
@@ -193,6 +195,14 @@ function createBody(input: RigidBodyInput, configured: ReturnType<typeof capture
       }
       const contactDownM = groundDownM + groundGradient[0]! * positionM[0] + groundGradient[1]! * positionM[1]
       groundContact = positionM[2] >= contactDownM
+      if (groundContact && groundFriction > 0) {
+        // Coulomb: the ground carries what the rotors do not, and can stop a slide but never reverse it.
+        const speedMps = Math.hypot(velocityMps[0], velocityMps[1]), removedMps = Math.min(speedMps, groundFriction * Math.max(0, accelerationMps2[2]) * dtS)
+        for (const axis of speedMps > 0 ? [0, 1] as const : []) {
+          const change = velocityMps[axis] * removedMps / speedMps
+          positionM[axis] -= change * dtS; velocityMps[axis] -= change; accelerationMps2[axis] -= change / dtS
+        }
+      }
       if (groundContact) { positionM[2] = contactDownM; if (velocityMps[2] > 0) velocityMps[2] = 0; accelerationMps2[2] = 0 }
       if (configured && groundContact) {
         const c = properties().cgBodyM, positionLever = rotateBodyToNed(quaternionWxyz, c), velocityLever = rotateBodyToNed(quaternionWxyz, cargoCross(angularRateRadS, c))

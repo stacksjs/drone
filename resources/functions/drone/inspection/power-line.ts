@@ -108,9 +108,9 @@ function validate(input: unknown): PowerLineInspectionConfig {
   return structuredClone(c)
 }
 
-/** Compile one span into an inspection route and prove (or refute) its clearances. */
-export function planPowerLineInspection(input: unknown): PowerLinePlan {
-  const c = validate(input)
+type PowerLineCurve = PowerLineConductor & { curve: ReturnType<typeof powerLineCatenary>, blowoutRad: number }
+/** One span's shape, shared by the planner, the modeled camera and the measured flight clearance. */
+export function createPowerLineGeometry(c: PowerLineInspectionConfig) {
   const [a, b] = c.towers
   const dn = b.baseM[0] - a.baseM[0], de = b.baseM[1] - a.baseM[1], spanM = Math.hypot(dn, de)
   if (spanM < 20 || spanM > 1000) fail('span length')
@@ -126,15 +126,22 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
   const toNed = (x: number, lateral: number, up: number): SensorVector => [a.baseM[0] + along[0] * x + right[0] * lateral, a.baseM[1] + along[1] * x + right[1] * lateral, -up]
   const toSpan = (p: SensorVector) => { const n = p[0] - a.baseM[0], e = p[1] - a.baseM[1]; return { x: n * along[0] + e * along[1], lateral: n * right[0] + e * right[1], up: -p[2] } }
 
+  /** A conductor's centre at one along-span distance, swung by an angle toward positive lateral. */
+  function conductorPoint(k: PowerLineCurve, x: number, swingRad = 0): SensorVector {
+    const sag = k.curve.sagBelowChordAt(x)
+    return toNed(x, k.lateralM + sag * Math.sin(swingRad), k.curve.heightAt(x) + sag * (1 - Math.cos(swingRad)))
+  }
+
   // Distance from a point to one conductor's swing envelope. At along-span x the conductor sits on
-  // an arc of radius sag(x) about its chord point, within the blowout angle either side of vertical.
-  function conductorDistance(p: SensorVector, k: typeof conductors[number]) {
+  // an arc of radius sag(x) about its chord point, within the swing range from vertical. By default
+  // that is the blowout angle either way; one angle twice gives the distance to a known position.
+  function conductorDistance(p: SensorVector, k: PowerLineCurve, swing: readonly [number, number] = [-k.blowoutRad, k.blowoutRad]) {
     const q = toSpan(p)
     const inPlane = (x: number) => {
       const chordUp = k.curve.heightAt(x) + k.curve.sagBelowChordAt(x), sag = k.curve.sagBelowChordAt(x)
       const dl = q.lateral - k.lateralM, du = q.up - chordUp
       // Angle from straight down toward +lateral, clamped to the swing range.
-      const theta = Math.max(-k.blowoutRad, Math.min(k.blowoutRad, Math.atan2(dl, -du)))
+      const theta = Math.max(swing[0], Math.min(swing[1], Math.atan2(dl, -du)))
       return Math.hypot(dl - sag * Math.sin(theta), du + sag * Math.cos(theta))
     }
     const at = (x: number) => Math.hypot(q.x - x, inPlane(x))
@@ -155,6 +162,13 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
     const vertical = up > top ? up - top : up < bottom ? bottom - up : 0
     return Math.hypot(radial, vertical)
   }
+  return { spanM, right, sideSign, conductors, toNed, toSpan, conductorPoint, conductorDistance, towerDistance }
+}
+
+/** Compile one span into an inspection route and prove (or refute) its clearances. */
+export function planPowerLineInspection(input: unknown): PowerLinePlan {
+  const c = validate(input)
+  const { spanM, right, sideSign, conductors, toNed, conductorDistance, towerDistance } = createPowerLineGeometry(c)
   // Minimum of a point distance along a straight leg: sample every 0.25 m, then refine.
   function legMinimum(from: SensorVector, to: SensorVector, distance: (p: SensorVector) => number) {
     const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])

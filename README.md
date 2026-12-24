@@ -314,6 +314,7 @@ camera quality, explicit operator observations and repeat-visit geometry compari
 ```sh
 ./buddy inspection:plan examples/inspection.json
 ./buddy inspection:simulate --scenario nominal --visit before --output /tmp/new-inspection
+./buddy inspection:line --config examples/inspection-power-line.json --output /tmp/new-line-inspection
 ```
 
 The [inspection contract](docs/inspection.md) separates owned simulation, declared review and

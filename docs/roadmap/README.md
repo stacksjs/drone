@@ -90,6 +90,7 @@ Physical calibration, distribution, dose/drift, local requirements and HIL remai
 
 Asset-relative bridge inspection now uses the owned mission/control loop, measured modeled range
 registration, visible/synthetic thermal pixels, explicit operator reviews and repeat-visit geometry.
+A short power-line span is also flown and photographed from every station with wind-swung conductors.
 Physical asset/camera/thermal qualification and richer assets remain in
 [#20](https://github.com/stacksjs/drone/issues/20).
 

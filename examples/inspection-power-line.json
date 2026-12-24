@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "line": {
+    "version": 1,
+    "id": "example-span",
+    "towers": [
+      {
+        "id": "pole-a",
+        "baseM": [
+          -25,
+          -14,
+          0
+        ],
+        "radiusM": 0.3,
+        "heightM": 11
+      },
+      {
+        "id": "pole-b",
+        "baseM": [
+          25,
+          -14,
+          0
+        ],
+        "radiusM": 0.3,
+        "heightM": 11
+      }
+    ],
+    "conductors": [
+      {
+        "id": "phase-1",
+        "lateralM": -1.2,
+        "attachmentHeightM": 10,
+        "diameterM": 0.02,
+        "unitWeightNpm": 8
+      },
+      {
+        "id": "phase-2",
+        "lateralM": 0,
+        "attachmentHeightM": 10.6,
+        "diameterM": 0.02,
+        "unitWeightNpm": 8
+      },
+      {
+        "id": "phase-3",
+        "lateralM": 1.2,
+        "attachmentHeightM": 10,
+        "diameterM": 0.02,
+        "unitWeightNpm": 8
+      }
+    ],
+    "horizontalTensionN": 3000,
+    "minimumApproachM": 3,
+    "side": "right",
+    "standOffM": 7.5,
+    "heightOffsetM": 0,
+    "stationFractions": [
+      0.3,
+      0.5,
+      0.7
+    ],
+    "launchM": [
+      0,
+      0,
+      0
+    ],
+    "speedMps": 1.5,
+    "clearance": {
+      "bodyRadiusM": 0.35,
+      "positionBoundM": 1,
+      "reactionMs": 500,
+      "brakingAccelerationMps2": 2,
+      "towerSeparationM": 3
+    },
+    "wind": {
+      "speedMps": 3,
+      "airDensityKgM3": 1.225,
+      "dragCoefficient": 1
+    },
+    "camera": {
+      "focalPx": 1500,
+      "maxGsdM": 0.006
+    }
+  },
+  "joints": [
+    {
+      "id": "mid-joint",
+      "conductorId": "phase-3",
+      "alongM": 25,
+      "halfLengthM": 0.15,
+      "centiKelvin": 33315
+    }
+  ],
+  "exposureTimeUs": 1000,
+  "power": {
+    "availableWh": 80,
+    "reservePercent": 30
+  }
+}
