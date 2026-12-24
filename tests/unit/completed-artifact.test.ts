@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { completedArtifactLimits, photoArchiveLimits, writeCompletedArtifact, writePhotoArchive, writeVisitArchive, writeMarkerReview } from '../../resources/functions/artifacts/completed-directory'
@@ -140,6 +140,17 @@ test('photo publication copies multiple chunks and snapshots names and hashes be
     expect((await readFile(saved)).equals(original)).toBe(true)
     expect((await stat(saved)).mode & 0o777).toBe(0o600)
     expect(await readFile(join(target, 'manifest.json'), 'utf8')).toBe('{}')
+  }
+  finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('an archive can be published through a symlinked parent directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'artifact-parent-'))
+  try {
+    await mkdir(join(root, 'real'))
+    await symlink(join(root, 'real'), join(root, 'alias'))
+    await writeCompletedArtifact(join(root, 'alias', 'archive'), [{ path: 'data/one.txt', contents: 'one' }], '{}')
+    expect((await readdir(join(root, 'real', 'archive'))).sort()).toEqual(['data', 'manifest.json'])
   }
   finally { await rm(root, { recursive: true, force: true }) }
 })
