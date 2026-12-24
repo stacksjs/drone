@@ -106,6 +106,7 @@ const config: BunPressOptions = {
             { text: 'Owned asset inspection', link: '/inspection' },
             { text: 'Owned agriculture sensing', link: '/agriculture' },
             { text: 'Open Farming integration', link: '/open-farming' },
+            { text: 'Open Farming recordings', link: '/open-farming-recordings' },
             { text: 'Owned prescribed application', link: '/application' },
             { text: 'Synthetic airborne environmental sampling', link: '/environment' },
             { text: 'Simulated carried-load characterization', link: '/cargo-load' },

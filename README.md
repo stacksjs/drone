@@ -168,6 +168,9 @@ with `farming:herd` to locate heat signatures for ground checks.
 You can also [mark animals in a single JPEG](docs/agriculture.md#count-animals-in-one-jpeg)
 on the herd page and reopen your count offline with the original image.
 
+[Record a flight with its onboard camera and send it to Open Farming](docs/open-farming-recordings.md)
+to play it back on the map.
+
 Compare registered fence images with `farming:fence` to [inspect changes and missing coverage](docs/open-farming.md#inspect-a-fence-between-patrols)
 along a fixed route.
 
