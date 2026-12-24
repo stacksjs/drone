@@ -4,7 +4,7 @@
   "firmware": "233dcb96e188f473d84d0bbb929e7ed1fcf58357331615e6632207ffc2731fd4",
   "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
   "restart": {
-    "reconnectedAfterMs": 1028,
+    "reconnectedAfterMs": 1029,
     "state": "ready",
     "session": 2,
     "failures": 2,
@@ -21,33 +21,34 @@
   },
   "signing": {
     "provisioned": {
-      "leadSeconds": 57.91928
+      "leadSeconds": 57.91828
     },
     "refused": {
-      "unsignedRead": null,
-      "forgedRead": null,
+      "unsignedRequest": null,
+      "forgedRequest": null,
+      "signedRequest": 0,
       "afterReplayUnsignedAndForged": 0.25
     },
     "restarts": [
       {
-        "reconnectedAfterMs": 1049,
-        "leadSeconds": 54.58214,
+        "reconnectedAfterMs": 1068,
+        "leadSeconds": 54.50814,
         "parameterKept": 0.25
       },
       {
-        "reconnectedAfterMs": 1049,
-        "leadSeconds": 48.4226,
+        "reconnectedAfterMs": 1051,
+        "leadSeconds": 48.3696,
         "parameterKept": 0.25
       },
       {
-        "reconnectedAfterMs": 2069,
-        "leadSeconds": 41.27715,
+        "reconnectedAfterMs": 2071,
+        "leadSeconds": 41.22815,
         "parameterKept": 0.25
       }
     ],
     "rotation": {
       "oldKeyRefused": true,
-      "leadSeconds": 148.68168
+      "leadSeconds": 148.59368
     }
   },
   "flightValidated": false,

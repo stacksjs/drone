@@ -4,7 +4,7 @@
   "firmware": "58ac30cff10310eb38bfa039246609e6ba85f3920bfdf1e94c0c4521642dd3cf",
   "arch": "x64",
   "restart": {
-    "reconnectedAfterMs": 1330,
+    "reconnectedAfterMs": 1279,
     "state": "ready",
     "session": 2,
     "failures": 1,
@@ -21,27 +21,28 @@
   },
   "signing": {
     "provisioned": {
-      "leadSeconds": 2e-05
+      "leadSeconds": 0
     },
     "refused": {
-      "unsignedRead": null,
-      "forgedRead": null,
+      "unsignedRequest": null,
+      "forgedRequest": null,
+      "signedRequest": 0,
       "afterReplayUnsignedAndForged": 0.25
     },
     "restarts": [
       {
-        "reconnectedAfterMs": 1312,
+        "reconnectedAfterMs": 1287,
         "leadSeconds": 0,
         "parameterKept": 0.25
       },
       {
-        "reconnectedAfterMs": 1312,
+        "reconnectedAfterMs": 1263,
+        "leadSeconds": 0,
+        "parameterKept": 0.25
+      },
+      {
+        "reconnectedAfterMs": 2290,
         "leadSeconds": -0.001,
-        "parameterKept": 0.25
-      },
-      {
-        "reconnectedAfterMs": 2340,
-        "leadSeconds": 0,
         "parameterKept": 0.25
       }
     ],
