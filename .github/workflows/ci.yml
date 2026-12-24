@@ -710,6 +710,18 @@ jobs:
   farm-workspace-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Each binary takes about five minutes to exercise, so they run side by side.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - binary: workspace
+            build: --farm-ui
+            qualify: ''
+          - binary: participant
+            build: --farm-participant
+            qualify: --participant
+    name: farm-workspace-browser (${{ matrix.binary }})
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -720,16 +732,11 @@ jobs:
       - run: ./buddy key:generate
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
-      - name: Verify the standalone farm interface without a source server
+      - name: Exercise the standalone ${{ matrix.binary }} binary without a source server
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
-          bun run runtime:cli --farm-ui
-          bun scripts/qualify-farm-workspace.ts
-      - name: Exercise the standalone participant binary with a separate observer
-        run: |
-          export CHROME_PATH="$(command -v google-chrome)"
-          bun run runtime:cli --farm-participant
-          bun scripts/qualify-farm-workspace.ts --participant
+          bun run runtime:cli ${{ matrix.build }}
+          bun scripts/qualify-farm-workspace.ts ${{ matrix.qualify }}
   farm-offline-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
