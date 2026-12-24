@@ -3,10 +3,10 @@
 The executable audit accounts for the 274 pinned PX4 module/driver and ArduPilot library directories
 and six ArduPilot vehicle programs. Directory assignment is work ownership. It is not feature parity.
 
-The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **101 behavior
-cases**, including **37 bounded support claims** backed by **36 distinct executable test selectors**
-and **64 explicitly unsupported cases**. There are **1,307 unclassified detail dimensions**.
-The audit retains **55 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
+The retained matrix is [parity-audit.json](https://github.com/stacksjs/drone/blob/main/docs/parity-audit.json). It currently contains **149 behavior
+cases**, including **46 bounded support claims** backed by **45 distinct executable test selectors**
+and **103 explicitly unsupported cases**. There are **1,267 unclassified detail dimensions**.
+The audit retains **73 pinned source records**. No upstream firmware SITL, HIL or physical-vehicle
 validation is claimed by this audit.
 
 Every assignment classifies parameters, modes, protocols, hardware and failures separately. A
@@ -154,6 +154,23 @@ claims and one is an explicit gap:
 
 Six new source records hold the cited lines. The evidence is scripted peers and independent
 pymavlink vectors, not firmware.
+
+Forty-eight cases cover what the drivers depend on inside both firmwares. Eight are adapter-subset
+claims and forty are gaps:
+
+- **Claims:** following a restarted vehicle's signing time, setting a signing key, signed
+  reconnection, reading files, generated files, thirteen mission commands, and plan edits by another
+  client on both firmwares.
+- **Gaps in storage:** where plans, fences, rally points, parameters and logs are kept, and how each
+  store fails. An accepted upload or confirmed parameter does not show that the vehicle saved it.
+- **Gaps in settings:** fence, rally, terrain, log and clock settings are not interpreted.
+- **Gaps in reports:** the driver does not report a fence that failed to load, a log cut short by a
+  write failure, a refused time or missing terrain data.
+
+Eighteen new source records hold the cited lines. Six older cases were corrected. Parameter listing is
+now a claim, and four limitations named services as missing that have since been added. The CI simulators
+run other pinned revisions than this audit cites, so a case can name their result files but does not
+count them as evidence.
 
 The companion TCP client is distinct from those HAL backends. Its 4 KiB stream watermark and 16 KiB
 outstanding-write cap do not implement configurable UART rings, hardware parity, electrical RTS/CTS,

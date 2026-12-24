@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-10-22",
+  "reviewedAt": "2026-12-23",
   "assignments": [
     {
       "entry": "px4:src/modules/airship_att_control",
@@ -101,11 +101,12 @@
       "unclassified": [
         "parameters",
         "modes",
-        "protocols",
+        "protocols"
+      ],
+      "reviewed": [
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -360,13 +361,14 @@
       "entry": "px4:src/modules/logger",
       "issueKey": "observability",
       "unclassified": [
+        "protocols",
+        "hardware"
+      ],
+      "reviewed": [
         "parameters",
         "modes",
-        "protocols",
-        "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -517,14 +519,13 @@
     {
       "entry": "px4:src/modules/navigator",
       "issueKey": "navigation",
-      "unclassified": [
-        "parameters",
-        "protocols",
-        "failures"
-      ],
+      "unclassified": [],
       "reviewed": [
+        "parameters",
         "modes",
-        "hardware"
+        "protocols",
+        "hardware",
+        "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
@@ -702,13 +703,14 @@
       "entry": "px4:src/modules/time_persistor",
       "issueKey": "runtime",
       "unclassified": [
-        "parameters",
         "modes",
-        "protocols",
+        "protocols"
+      ],
+      "reviewed": [
+        "parameters",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -1628,13 +1630,12 @@
     {
       "entry": "ardupilot:libraries/AC_Fence",
       "issueKey": "safety",
-      "unclassified": [
+      "unclassified": [],
+      "reviewed": [
         "parameters",
         "modes",
-        "hardware"
-      ],
-      "reviewed": [
         "protocols",
+        "hardware",
         "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
@@ -2179,12 +2180,13 @@
       "issueKey": "runtime",
       "unclassified": [
         "parameters",
-        "modes",
+        "modes"
+      ],
+      "reviewed": [
         "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -2635,13 +2637,12 @@
     {
       "entry": "ardupilot:libraries/AP_Logger",
       "issueKey": "observability",
-      "unclassified": [
+      "unclassified": [],
+      "reviewed": [
         "parameters",
         "modes",
-        "hardware"
-      ],
-      "reviewed": [
         "protocols",
+        "hardware",
         "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
@@ -2688,13 +2689,12 @@
     {
       "entry": "ardupilot:libraries/AP_Mission",
       "issueKey": "missions",
-      "unclassified": [
-        "hardware"
-      ],
+      "unclassified": [],
       "reviewed": [
         "parameters",
         "modes",
         "protocols",
+        "hardware",
         "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
@@ -2925,13 +2925,14 @@
       "entry": "ardupilot:libraries/AP_Param",
       "issueKey": "runtime",
       "unclassified": [
+        "modes"
+      ],
+      "reviewed": [
         "parameters",
-        "modes",
         "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3067,14 +3068,14 @@
     {
       "entry": "ardupilot:libraries/AP_RTC",
       "issueKey": "runtime",
-      "unclassified": [
+      "unclassified": [],
+      "reviewed": [
         "parameters",
         "modes",
         "protocols",
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3093,14 +3094,13 @@
     {
       "entry": "ardupilot:libraries/AP_Rally",
       "issueKey": "missions",
-      "unclassified": [
+      "unclassified": [],
+      "reviewed": [
         "parameters",
         "modes",
+        "protocols",
         "hardware",
         "failures"
-      ],
-      "reviewed": [
-        "protocols"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
@@ -3331,13 +3331,14 @@
       "entry": "ardupilot:libraries/AP_Terrain",
       "issueKey": "missions",
       "unclassified": [
-        "parameters",
         "modes",
+        "hardware"
+      ],
+      "reviewed": [
+        "parameters",
         "protocols",
-        "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -3500,12 +3501,12 @@
       "entry": "ardupilot:libraries/GCS_MAVLink",
       "issueKey": "protocols",
       "unclassified": [
-        "modes",
-        "hardware"
+        "modes"
       ],
       "reviewed": [
         "parameters",
         "protocols",
+        "hardware",
         "failures"
       ],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
@@ -3568,11 +3569,12 @@
       "unclassified": [
         "parameters",
         "modes",
-        "protocols",
+        "protocols"
+      ],
+      "reviewed": [
         "hardware",
         "failures"
       ],
-      "reviewed": [],
       "remaining": "Additional parameters, modes, protocol variants, hardware branches and failure paths require source review and independent evidence. Reviewed dimensions contain sampled behavior cases, not exhaustive equivalence."
     },
     {
@@ -4469,6 +4471,222 @@
       "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/mavlink/mavlink_log_handler.cpp",
       "license": "BSD-3-Clause",
       "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/GCS_MAVLink/GCS_Signing.cpp",
+      "sha256": "c02b95fb2207e99e58de882be79426947448683d1531de54a881b7cb8ca6bef7",
+      "blobSha": "8faffa7894bec6f3c2cdffd2172ee18986193b76",
+      "lines": 285,
+      "id": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/GCS_MAVLink/GCS_Signing.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/GCS_MAVLink/GCS_FTP.cpp",
+      "sha256": "787d60d280f5a00a65856a164fce35d1bf48c82a4332981e276eeeefd988f4f8",
+      "blobSha": "273b2720eb0acf7cdb383ada260b6ef164dc4dac",
+      "lines": 960,
+      "id": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/GCS_MAVLink/GCS_FTP.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/mavlink/mavlink_sign_control.cpp",
+      "sha256": "a1b37fec74792a3294e750d49412fb61161be45995867dc43568ba7884996925",
+      "blobSha": "16f71ab340d63e39e2fe65aab89cfd8530f9cead",
+      "lines": 248,
+      "id": "px4:src/modules/mavlink/mavlink_sign_control.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/mavlink/mavlink_sign_control.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Rally/AP_Rally.cpp",
+      "sha256": "4efd07ec6f89c51e783423d77fecc9fdf47864c96f95e632e0b0abee77d49b1e",
+      "blobSha": "08ceee128a25a4d00d0c3ebd69499b0a7136d6c6",
+      "lines": 210,
+      "id": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Rally/AP_Rally.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AC_Fence/AC_Fence.cpp",
+      "sha256": "abea199baa154c8d8ff5b440a1d6bb6cf029c690e472c6e00e69f8c722e76b9c",
+      "blobSha": "18ac21b7661ec2f59bc5c30f6d6948635f0fa880",
+      "lines": 1287,
+      "id": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AC_Fence/AC_Fence.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Logger/AP_Logger.cpp",
+      "sha256": "044648dba180d89656a2076afcb99964211e9f4d4e7174013b71c43db082027e",
+      "blobSha": "866a67dd5b938ddb94f852512bda6f2fb2f23ab4",
+      "lines": 1797,
+      "id": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Logger/AP_Logger.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/logger/logger.cpp",
+      "sha256": "175998f0267b2fd7e65eb97dbdaae65aa7bf6952b8f5f3e68fb8a27af5ee34f6",
+      "blobSha": "d08b623accb1d4828b5e79abfad6e8251d2ff609",
+      "lines": 2585,
+      "id": "px4:src/modules/logger/logger.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/logger/logger.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/logger/log_writer_file.cpp",
+      "sha256": "f9916cb18747f78afedd7a0c693a6394af7e1408d36008639450b5b35fc1b904",
+      "blobSha": "bcd95969775d14a7b5d74b02a787240718f18d90",
+      "lines": 737,
+      "id": "px4:src/modules/logger/log_writer_file.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/logger/log_writer_file.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_RTC/AP_RTC.cpp",
+      "sha256": "b544dc3a9476d4cf3684e9a4426ca8bf994505da2b57bc0b2749c6402d37d5f4",
+      "blobSha": "e2021415734e7e7dba008cc7153374019a45c2e5",
+      "lines": 337,
+      "id": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_RTC/AP_RTC.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/time_persistor/TimePersistor.cpp",
+      "sha256": "09b32b4edd1bf27ebb933329a1cd2102073d86b413d8bf96027800bef4236304",
+      "blobSha": "92cb9e1ecaa6efc1d98789684070ec0157becebc",
+      "lines": 177,
+      "id": "px4:src/modules/time_persistor/TimePersistor.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/time_persistor/TimePersistor.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Filesystem/AP_Filesystem.cpp",
+      "sha256": "5bb28bc9cff9286f1a7c7d2986526be01e1867f1f9601d5951bdeed9d639f2e4",
+      "blobSha": "c6e03ca69814493fa5f422692824fa419f41622e",
+      "lines": 621,
+      "id": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Filesystem/AP_Filesystem.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/StorageManager/StorageManager.cpp",
+      "sha256": "c2109cd3da8be49b140f0e180036a55bc546e54d2fb4855edb7417a863abbdff",
+      "blobSha": "c9bb13e3e834abbac0901a6701a8ca085fe2c909",
+      "lines": 451,
+      "id": "ardupilot:libraries/StorageManager/StorageManager.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/StorageManager/StorageManager.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/dataman/dataman.cpp",
+      "sha256": "9d0888692fa383ce8e64844800684b8bf20cd857eb35d8ec3eef003e7bd184ff",
+      "blobSha": "9af22935abb6f31b51c528cd75b3abd543886b89",
+      "lines": 1046,
+      "id": "px4:src/modules/dataman/dataman.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/dataman/dataman.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Param/AP_Param.cpp",
+      "sha256": "9ac5de8bcd1c144404b5981436323ec38fb94e261fae14f15ff9fdba2a3bd565",
+      "blobSha": "65667f9b093ad99f70d616125c377b569ed93781",
+      "lines": 3397,
+      "id": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Param/AP_Param.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "px4",
+      "path": "src/modules/navigator/geofence.cpp",
+      "sha256": "7a7fd95f361b2d44ee829daab6d83bcb5fbabd06b212dcdc0c8ca241bdd35b1f",
+      "blobSha": "c00c0cc9b9a8dd76fcfd6a312295e6049e3545fc",
+      "lines": 1231,
+      "id": "px4:src/modules/navigator/geofence.cpp",
+      "revision": "ddcaad6601be20453ec6acd0f08e567af3a7e1bb",
+      "url": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/src/modules/navigator/geofence.cpp",
+      "license": "BSD-3-Clause",
+      "licenseSource": "https://github.com/PX4/PX4-Autopilot/blob/ddcaad6601be20453ec6acd0f08e567af3a7e1bb/LICENSE"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Terrain/AP_Terrain.cpp",
+      "sha256": "0e2abe394838398c46916b450c0a4ee46dc26553613baa75b452a8c99b7a3c88",
+      "blobSha": "19c8d9b46c39f00e3a2614fc764d8de643b295a9",
+      "lines": 618,
+      "id": "ardupilot:libraries/AP_Terrain/AP_Terrain.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Terrain/AP_Terrain.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Terrain/TerrainGCS.cpp",
+      "sha256": "11ce738c17572ed3d761110f53c782e95d30ae55b2fd6b439d62f92509e9a614",
+      "blobSha": "c8df59e033356502275e3466b2c5ff194fdaebcd",
+      "lines": 344,
+      "id": "ardupilot:libraries/AP_Terrain/TerrainGCS.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Terrain/TerrainGCS.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
+    },
+    {
+      "upstream": "ardupilot",
+      "path": "libraries/AP_Terrain/TerrainIO.cpp",
+      "sha256": "867fb7d03cb6c89268998e8354534b116a86bcba7659159c618a7a8d7dcc2691",
+      "blobSha": "5a8beabcfb52bccc2f955b7b8a8c9e8a7748c5c5",
+      "lines": 399,
+      "id": "ardupilot:libraries/AP_Terrain/TerrainIO.cpp",
+      "revision": "afeb9c4941543d97f3e04fecf257b8f598f49a6a",
+      "url": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/libraries/AP_Terrain/TerrainIO.cpp",
+      "license": "GPL-3.0-or-later",
+      "licenseSource": "https://github.com/ArduPilot/ardupilot/blob/afeb9c4941543d97f3e04fecf257b8f598f49a6a/COPYING.txt"
     }
   ],
   "cases": [
@@ -5263,7 +5481,7 @@
         }
       ],
       "limitations": [
-        "Scripted responses establish named parameter transport only. No firmware parameter semantics, persistent storage, reboot behavior or real firmware execution are claimed.",
+        "A confirmed value does not show that the vehicle saved it. Parameter meaning is not interpreted.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     },
@@ -5271,7 +5489,7 @@
       "id": "protocol-px4-rc-param-map",
       "entry": "px4:src/modules/mavlink",
       "dimension": "parameters",
-      "behavior": "PARAM_MAP_RC, bulk parameter sync, CAN-node forwarding and full parameter service are unsupported.",
+      "behavior": "PARAM_MAP_RC, parameter hash comparison and CAN node forwarding are unsupported.",
       "support": "unsupported",
       "sources": [
         {
@@ -5282,7 +5500,7 @@
       ],
       "evidence": [],
       "limitations": [
-        "Only the stated owned analog is tested. Upstream configuration and full algorithm equivalence are not claimed.",
+        "Parameters can be listed, read and written by name. Hash replies are ignored.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     },
@@ -5406,7 +5624,7 @@
         }
       ],
       "limitations": [
-        "Only command 16, frame 6 waypoint subset is supported. Firmware execution, fences/rally mission types and all other mission commands remain unsupported.",
+        "This case covers the transfer order and current item selection. Other mission commands, fences and rally points have their own cases.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     },
@@ -5476,8 +5694,8 @@
       "id": "protocol-ap-enumeration",
       "entry": "ardupilot:libraries/GCS_MAVLink",
       "dimension": "protocols",
-      "behavior": "ArduPilot parameter-list enumeration and streaming bandwidth behavior are unsupported.",
-      "support": "unsupported",
+      "behavior": "A parameter list is complete only when every index arrived. Lost entries are requested again by index.",
+      "support": "adapter-subset",
       "sources": [
         {
           "source": "ardupilot:libraries/GCS_MAVLink/GCS_Param.cpp",
@@ -5485,10 +5703,22 @@
           "symbol": "handle_param_request_list"
         }
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-readback.test.ts",
+          "testName": "a parameter list repairs lost entries by index without restarting",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
       "limitations": [
-        "Only the stated owned analog is tested. Upstream configuration and full algorithm equivalence are not claimed.",
-        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+        "ArduPilot limits its own sending rate. The driver waits and does not adjust it.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/arducopter-sitl-services.json). That is not counted as evidence for the revision cited here."
       ]
     },
     {
@@ -5756,7 +5986,7 @@
         }
       ],
       "limitations": [
-        "No AP_Mission command codec, DO_JUMP, spline, VTOL, terrain-relative or multi-vehicle execution parity is claimed.",
+        "This case covers the owned mission graph. It does not import ArduPilot missions. The driver mission items have their own case.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     },
@@ -7214,7 +7444,1240 @@
         }
       ],
       "limitations": [
-        "Copying logs over MAVLink FTP is not tested and LOG_ERASE is unsupported.",
+        "LOG_ERASE is unsupported.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-signing-lead",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "protocols",
+      "behavior": "A vehicle that loads its key one minute past its last saved signing time is followed, within a one day bound.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 146,
+          "symbol": "signing.timestamp = key.timestamp"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 188,
+          "symbol": "status->signing->timestamp < signing_timestamp"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-signing-firmware.test.ts",
+          "testName": "a vehicle that restarts minutes ahead is followed instead of refused",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "The bound and the persistent floors are owned policy. ArduPilot has no equivalent bound.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/arducopter-sitl-recovery.json). That is not counted as evidence for the revision cited here."
+      ]
+    },
+    {
+      "id": "protocol-ap-signing-setup",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "failures",
+      "behavior": "A signing key is sent only to a disarmed simulated vehicle, and a vehicle that ignores it is reported.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 72,
+          "symbol": "handle_setup_signing"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 76,
+          "symbol": "get_soft_armed"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-signing-firmware.test.ts",
+          "testName": "a vehicle that ignores the key is reported, and an armed or physical one is never sent a key",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Physical vehicles are never sent a key. ArduPilot sends no acknowledgement, so the driver waits for the old session to stop.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/arducopter-sitl-recovery.json). That is not counted as evidence for the revision cited here."
+      ]
+    },
+    {
+      "id": "protocol-ap-unsigned-channel",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "hardware",
+      "behavior": "ArduPilot accepts unsigned packets on its first channel, which it assumes is USB. The driver cannot see or change that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 118,
+          "symbol": "MAVLINK_COMM_0"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_Signing.cpp",
+          "line": 120,
+          "symbol": "USB on ChibiOS"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A signed session on another port does not protect the vehicle from unsigned packets on that first channel.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-file-read",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "protocols",
+      "behavior": "Files are read in bounded steps, checked against the vehicle checksum and refused when they change during a copy.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+          "line": 445,
+          "symbol": "OpenFileRO"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+          "line": 637,
+          "symbol": "CalcFileCRC32"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-files.test.ts",
+          "testName": "a copy continues from a reported point and refuses a file that changed",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Only listing, reading and the checksum are used.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/arducopter-sitl-services.json and docs/px4-sitl-services.json). That is not counted as evidence for the revision cited here."
+      ]
+    },
+    {
+      "id": "protocol-ap-file-write",
+      "entry": "ardupilot:libraries/GCS_MAVLink",
+      "dimension": "protocols",
+      "behavior": "Creating, writing, truncating, renaming and removing vehicle files are unsupported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+          "line": 567,
+          "symbol": "WriteFile"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+          "line": 618,
+          "symbol": "RemoveFile"
+        },
+        {
+          "source": "ardupilot:libraries/GCS_MAVLink/GCS_FTP.cpp",
+          "line": 756,
+          "symbol": "Rename"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The driver has no request for any of these operations.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-px4-signing-restart",
+      "entry": "px4:src/modules/mavlink",
+      "dimension": "failures",
+      "behavior": "A signed connection comes back only with its stored key and refuses packets from the earlier session.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "px4:src/modules/mavlink/mavlink_sign_control.cpp",
+          "line": 88,
+          "symbol": "_mavlink_signing.timestamp"
+        },
+        {
+          "source": "px4:src/modules/mavlink/mavlink_sign_control.cpp",
+          "line": 150,
+          "symbol": "write_key_and_timestamp"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-reconnect.test.ts",
+          "testName": "signed reconnection needs a store and still refuses packets from the earlier session",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "A restarted PX4 loads the time saved with its key. A receive-only link sends nothing, so it cannot read that vehicle until another signed station has.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/px4-sitl-recovery.json). That is not counted as evidence for the revision cited here."
+      ]
+    },
+    {
+      "id": "protocol-px4-plan-id",
+      "entry": "px4:src/modules/mavlink",
+      "dimension": "failures",
+      "behavior": "A plan ID that changes after a transfer blocks resuming until the plan is transferred again.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "px4:src/modules/mavlink/mavlink_mission.cpp",
+          "line": 318,
+          "symbol": "wpc.mission_id"
+        },
+        {
+          "source": "px4:src/modules/mavlink/mavlink_mission.cpp",
+          "line": 298,
+          "symbol": "wpa.opaque_id"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-readback.test.ts",
+          "testName": "a plan changed by another client cannot be resumed until it is transferred again",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "This detects an edit by another client. PX4 has no way to lock a plan.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "protocol-ap-mission-items",
+      "entry": "ardupilot:libraries/AP_Mission",
+      "dimension": "protocols",
+      "behavior": "Thirteen mission commands are encoded, read back and refused when the firmware would lose part of them.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Mission/AP_Mission.cpp",
+          "line": 1180,
+          "symbol": "MAV_CMD_NAV_LOITER_TURNS"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Mission/AP_Mission.cpp",
+          "line": 1279,
+          "symbol": "MAV_CMD_DO_JUMP"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-mission-items.test.ts",
+          "testName": "every mission step matches an independent pymavlink vector",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Splines, VTOL, gripper, servo, winch and scripting commands are not offered. Storing a command does not show that it executes.",
+        "The CI simulators also pass this at other pinned firmware revisions (docs/arducopter-sitl-services.json and docs/px4-sitl-services.json). That is not counted as evidence for the revision cited here."
+      ]
+    },
+    {
+      "id": "protocol-ap-plan-readback",
+      "entry": "ardupilot:libraries/AP_Mission",
+      "dimension": "failures",
+      "behavior": "Reading a plan back finds an edit that ArduPilot does not report, and blocks resuming.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Mission/AP_Mission.cpp",
+          "line": 946,
+          "symbol": "write_cmd_to_storage"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-readback.test.ts",
+          "testName": "reading the plan back shows an edit that ArduPilot does not report, and blocks a resume",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "It proves the plan at one moment. Item 0 is ignored because ArduPilot keeps home there.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "mission-ap-sdcard-storage",
+      "entry": "ardupilot:libraries/AP_Mission",
+      "dimension": "hardware",
+      "behavior": "ArduPilot can keep missions on a memory card and clears the mission when that card fails. The driver does not report either.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Mission/AP_Mission.cpp",
+          "line": 72,
+          "symbol": "_storage.attach_file"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Mission/AP_Mission.cpp",
+          "line": 75,
+          "symbol": "_cmd_total.set(0)"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A plan uploaded earlier can be missing after a restart. Read it back before relying on it.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "rally-ap-parameters",
+      "entry": "ardupilot:libraries/AP_Rally",
+      "dimension": "parameters",
+      "behavior": "The rally distance limit and the choice to include home are not read or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 42,
+          "symbol": "\"LIMIT_KM\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 49,
+          "symbol": "\"INCL_HOME\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "With the default limit a far rally point is ignored and the vehicle returns home. The driver does not warn about that.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "rally-ap-return-choice",
+      "entry": "ardupilot:libraries/AP_Rally",
+      "dimension": "modes",
+      "behavior": "Which rally point a return flight uses is decided by ArduPilot and is not predicted or reported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 180,
+          "symbol": "calc_best_rally_or_home_location"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 152,
+          "symbol": "find_nearest_rally_point"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Uploading rally points does not show where the vehicle will return.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "rally-ap-storage-limit",
+      "entry": "ardupilot:libraries/AP_Rally",
+      "dimension": "hardware",
+      "behavior": "The number of rally points a board can store is not read before an upload.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 122,
+          "symbol": "get_rally_max()"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 13,
+          "symbol": "StorageManager::StorageRally"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "An upload that exceeds it is refused by the vehicle, not in advance.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "rally-ap-invalid-point",
+      "entry": "ardupilot:libraries/AP_Rally",
+      "dimension": "failures",
+      "behavior": "ArduPilot skips a stored rally point at zero latitude and longitude. The driver does not reproduce or report that check.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 77,
+          "symbol": "ret.lat == 0 && ret.lng == 0"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Rally/AP_Rally.cpp",
+          "line": 159,
+          "symbol": "continue"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A skipped point still counts in the stored total.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "fence-ap-parameters",
+      "entry": "ardupilot:libraries/AC_Fence",
+      "dimension": "parameters",
+      "behavior": "Fence types, the breach action and margins are not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+          "line": 65,
+          "symbol": "\"TYPE\""
+        },
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+          "line": 75,
+          "symbol": "\"ACTION\""
+        },
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+          "line": 100,
+          "symbol": "\"MARGIN\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The raw parameters can be read by name. The driver gives them no meaning.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "fence-ap-auto-enable",
+      "entry": "ardupilot:libraries/AC_Fence",
+      "dimension": "modes",
+      "behavior": "Enabling fences on arming or after takeoff is not configured or reported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+          "line": 340,
+          "symbol": "auto_enable_fence_on_arming"
+        },
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_Fence.cpp",
+          "line": 370,
+          "symbol": "auto_enable_fence_after_takeoff"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "An uploaded fence can be stored and still be inactive.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "fence-ap-storage-limit",
+      "entry": "ardupilot:libraries/AC_Fence",
+      "dimension": "hardware",
+      "behavior": "The fence storage of a board, in memory or on a card, is not read before an upload.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+          "line": 47,
+          "symbol": "fence_storage.attach_file"
+        },
+        {
+          "source": "ardupilot:libraries/AC_Fence/AC_PolyFence_loader.cpp",
+          "line": 1176,
+          "symbol": "fence_storage_space_required"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A fence that is too large is refused by the vehicle, not in advance.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-ap-parameters",
+      "entry": "ardupilot:libraries/AP_Logger",
+      "dimension": "parameters",
+      "behavior": "Log buffer sizes, rates, free space limits and rotation are not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 118,
+          "symbol": "\"_FILE_BUFSIZE\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 163,
+          "symbol": "\"_FILE_MB_FREE\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 215,
+          "symbol": "\"_MAX_FILES\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A vehicle can delete old logs to free space, so copy the ones you need.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-ap-disarmed",
+      "entry": "ardupilot:libraries/AP_Logger",
+      "dimension": "modes",
+      "behavior": "Logging while disarmed, and pausing the log during a download, are not controlled or reported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 658,
+          "symbol": "log_while_disarmed()"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 661,
+          "symbol": "in_log_download()"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A missing log entry can come from these settings and does not show that nothing happened.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-ap-backends",
+      "entry": "ardupilot:libraries/AP_Logger",
+      "dimension": "hardware",
+      "behavior": "File, flash chip and MAVLink log backends are not selected or identified.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 257,
+          "symbol": "Backend_Type::BLOCK"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Logger/AP_Logger.cpp",
+          "line": 110,
+          "symbol": "\"_BACKEND_TYPE\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Reading logs over MAVLink was exercised only with file logs in the simulator.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-px4-parameters",
+      "entry": "px4:src/modules/logger",
+      "dimension": "parameters",
+      "behavior": "The log profile, mission log and disk use settings are not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 508,
+          "symbol": "_param_sdlog_profile"
+        },
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 514,
+          "symbol": "_param_sdlog_mission"
+        },
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 1504,
+          "symbol": "_param_sdlog_rotate"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Topics missing from a log can come from the profile and do not show that nothing happened.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-px4-modes",
+      "entry": "px4:src/modules/logger",
+      "dimension": "modes",
+      "behavior": "Logging from boot, until shutdown or by RC switch is not selected or reported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 296,
+          "symbol": "LogMode::rc_aux1"
+        },
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 302,
+          "symbol": "LogMode::boot_until_disarm"
+        },
+        {
+          "source": "px4:src/modules/logger/logger.cpp",
+          "line": 309,
+          "symbol": "LogMode::boot_until_shutdown"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The driver does not know when a log should exist.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "logger-px4-write-failure",
+      "entry": "px4:src/modules/logger",
+      "dimension": "failures",
+      "behavior": "PX4 closes a log after a repeated write failure. The driver does not report that the log is incomplete.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/logger/log_writer_file.cpp",
+          "line": 445,
+          "symbol": "write failed"
+        },
+        {
+          "source": "px4:src/modules/logger/log_writer_file.cpp",
+          "line": 446,
+          "symbol": "_had_write_error"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A complete copy of a log file does not show that the log itself is complete.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-ap-sources",
+      "entry": "ardupilot:libraries/AP_RTC",
+      "dimension": "parameters",
+      "behavior": "Which clock sources ArduPilot accepts is not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 35,
+          "symbol": "\"_TYPES\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The driver measures the offset between the clocks. It does not know where the vehicle got its time.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-ap-armed-source",
+      "entry": "ardupilot:libraries/AP_RTC",
+      "dimension": "modes",
+      "behavior": "While armed ArduPilot takes time only from a better source. The driver does not model that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 53,
+          "symbol": "get_soft_armed"
+        },
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 54,
+          "symbol": "type >= rtc_source_type"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A later time source can still move the vehicle clock during a flight.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-ap-set-time",
+      "entry": "ardupilot:libraries/AP_RTC",
+      "dimension": "protocols",
+      "behavior": "The driver never sets the vehicle date.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 47,
+          "symbol": "set_utc_usec"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Without a satellite fix or another source, vehicle logs can have no real date.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-ap-hardware-clock",
+      "entry": "ardupilot:libraries/AP_RTC",
+      "dimension": "hardware",
+      "behavior": "ArduPilot copies accepted time to the board clock. No owned or driver function does this.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 95,
+          "symbol": "set_hw_rtc"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Board clocks and their batteries are not supported or tested.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-ap-refused-time",
+      "entry": "ardupilot:libraries/AP_RTC",
+      "dimension": "failures",
+      "behavior": "ArduPilot silently ignores a time before 2022 or behind its own. The driver does not report that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 72,
+          "symbol": "oldest_acceptable_date_us"
+        },
+        {
+          "source": "ardupilot:libraries/AP_RTC/AP_RTC.cpp",
+          "line": 78,
+          "symbol": "tmp < rtc_shift"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The owned update store has its own clock floor. It does not affect the vehicle clock.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-px4-source",
+      "entry": "px4:src/modules/time_persistor",
+      "dimension": "parameters",
+      "behavior": "Restoring time from the saved file depends on a PX4 setting that is not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/time_persistor/TimePersistor.cpp",
+          "line": 145,
+          "symbol": "SYS_TIME_SRC_SOFT_RTC"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The restored time only stops the clock going backwards. It is not the true time.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-px4-software-clock",
+      "entry": "px4:src/modules/time_persistor",
+      "dimension": "hardware",
+      "behavior": "PX4 keeps time in a file for boards without a battery clock. No owned or driver function does this.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/time_persistor/TimePersistor.cpp",
+          "line": 150,
+          "symbol": "px4_clock_settime"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Time spent without power is lost.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "clock-px4-write-failure",
+      "entry": "px4:src/modules/time_persistor",
+      "dimension": "failures",
+      "behavior": "PX4 stops saving time after one write failure. The driver does not report that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/time_persistor/TimePersistor.cpp",
+          "line": 78,
+          "symbol": "error writing RTC to time file"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The next start can then use an older time.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "files-ap-virtual",
+      "entry": "ardupilot:libraries/AP_Filesystem",
+      "dimension": "protocols",
+      "behavior": "Files that ArduPilot generates on request are copied in one read and never called verified.",
+      "support": "adapter-subset",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 93,
+          "symbol": "\"@PARAM\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 96,
+          "symbol": "\"@SYS\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 99,
+          "symbol": "\"@MISSION\""
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "unit",
+          "testFile": "tests/unit/driver-files.test.ts",
+          "testName": "a generated file is copied in one read and never called verified",
+          "firmware": {
+            "status": "not-run",
+            "revision": null,
+            "version": null
+          },
+          "artifact": null
+        }
+      ],
+      "limitations": [
+        "Their contents are not decoded.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "files-ap-card",
+      "entry": "ardupilot:libraries/AP_Filesystem",
+      "dimension": "hardware",
+      "behavior": "Mounting and formatting a memory card are unsupported.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 468,
+          "symbol": "retry_mount"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 575,
+          "symbol": "AP_Filesystem::format"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "A missing card shows only as a refused file or log request.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "files-ap-errors",
+      "entry": "ardupilot:libraries/AP_Filesystem",
+      "dimension": "failures",
+      "behavior": "The cause of a refused path, busy card or cross-storage rename is not explained beyond the reported error.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 187,
+          "symbol": "EBUSY"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 210,
+          "symbol": "ENAMETOOLONG"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Filesystem/AP_Filesystem.cpp",
+          "line": 335,
+          "symbol": "EXDEV"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The driver passes on the error the vehicle reports.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "storage-ap-layout",
+      "entry": "ardupilot:libraries/StorageManager",
+      "dimension": "hardware",
+      "behavior": "How a board divides its settings storage is not known to the driver.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/StorageManager/StorageManager.cpp",
+          "line": 47,
+          "symbol": "layout[STORAGE_NUM_AREAS]"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Plan and parameter limits differ between boards with the same firmware.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "storage-ap-card-failure",
+      "entry": "ardupilot:libraries/StorageManager",
+      "dimension": "failures",
+      "behavior": "ArduPilot retries failed mission card writes later and reports them only as text. The driver does not handle that text.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/StorageManager/StorageManager.cpp",
+          "line": 440,
+          "symbol": "Mission storage failed"
+        },
+        {
+          "source": "ardupilot:libraries/StorageManager/StorageManager.cpp",
+          "line": 417,
+          "symbol": "last_io_fail_ms < 2000U"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "An accepted upload does not show that the plan survives a restart.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "storage-px4-backend",
+      "entry": "px4:src/modules/dataman",
+      "dimension": "hardware",
+      "behavior": "PX4 boards without persistent storage keep plans in memory only. The driver does not detect that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/dataman/dataman.cpp",
+          "line": 969,
+          "symbol": "BACKEND_RAM"
+        },
+        {
+          "source": "px4:src/modules/dataman/dataman.cpp",
+          "line": 970,
+          "symbol": "Falling back to RAM"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "An uploaded plan can be gone after a restart. Read it back before relying on it.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "storage-px4-reset",
+      "entry": "px4:src/modules/dataman",
+      "dimension": "failures",
+      "behavior": "PX4 clears stored plans when their format key does not match, for example after an upgrade. The driver does not report that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/dataman/dataman.cpp",
+          "line": 577,
+          "symbol": "compat_state.key != DM_COMPAT_KEY"
+        },
+        {
+          "source": "px4:src/modules/dataman/dataman.cpp",
+          "line": 587,
+          "symbol": "DM_KEY_SAFE_POINTS_0"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Read plans back after changing firmware.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "parameters-ap-defaults",
+      "entry": "ardupilot:libraries/AP_Param",
+      "dimension": "parameters",
+      "behavior": "Default values and defaults files are not read or compared.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 2471,
+          "symbol": "load_defaults_file"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The driver cannot tell a chosen value from a default.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "parameters-ap-read-only",
+      "entry": "ardupilot:libraries/AP_Param",
+      "dimension": "protocols",
+      "behavior": "ArduPilot can refuse a write to a read-only parameter. The driver does not know which ones are.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 1476,
+          "symbol": "allow_set_via_mavlink"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 1478,
+          "symbol": "is_read_only()"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The refusal shows only as a value that did not change.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "parameters-ap-backup",
+      "entry": "ardupilot:libraries/AP_Param",
+      "dimension": "hardware",
+      "behavior": "ArduPilot can restore parameters from a backup area on some boards. The driver does not detect that.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 381,
+          "symbol": "_storage.copy_area(_storage_bak)"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Restored values can be older than the last confirmed write.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "parameters-ap-storage-full",
+      "entry": "ardupilot:libraries/AP_Param",
+      "dimension": "failures",
+      "behavior": "ArduPilot keeps a parameter value in memory when its storage is full. A confirmed write does not show that it was saved.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 1251,
+          "symbol": "eeprom_full = true"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Param/AP_Param.cpp",
+          "line": 1217,
+          "symbol": "eeprom_full = true"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Read the parameter again after a restart when it has to last.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "navigation-px4-distance-limits",
+      "entry": "px4:src/modules/navigator",
+      "dimension": "parameters",
+      "behavior": "The distance and height limits around home are not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 821,
+          "symbol": "_param_gf_max_hor_dist"
+        },
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 839,
+          "symbol": "_param_gf_max_ver_dist"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "They apply beside an uploaded fence and can stop a plan that the driver accepted.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "navigation-px4-fence-status",
+      "entry": "px4:src/modules/navigator",
+      "dimension": "protocols",
+      "behavior": "The loaded fence ID and state that PX4 publishes inside the vehicle are not read.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 384,
+          "symbol": "status.geofence_id"
+        },
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 380,
+          "symbol": "_publishStatus"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "An accepted fence upload does not show that PX4 loaded it for flight.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "navigation-px4-fence-load",
+      "entry": "px4:src/modules/navigator",
+      "dimension": "failures",
+      "behavior": "PX4 retries a fence that fails to load and can keep using the previous one. The driver does not report either.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 341,
+          "symbol": "_scheduleFenceRetry"
+        },
+        {
+          "source": "px4:src/modules/navigator/geofence.cpp",
+          "line": 344,
+          "symbol": "PreviousFenceActive"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The fence in use can differ from the last accepted upload.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "terrain-ap-parameters",
+      "entry": "ardupilot:libraries/AP_Terrain",
+      "dimension": "parameters",
+      "behavior": "Terrain use, grid spacing and margins are not configured or interpreted.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Terrain/AP_Terrain.cpp",
+          "line": 48,
+          "symbol": "\"ENABLE\""
+        },
+        {
+          "source": "ardupilot:libraries/AP_Terrain/AP_Terrain.cpp",
+          "line": 56,
+          "symbol": "\"SPACING\""
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "Mission items above terrain are accepted without checking that terrain following is on.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "terrain-ap-data",
+      "entry": "ardupilot:libraries/AP_Terrain",
+      "dimension": "protocols",
+      "behavior": "Terrain height requests from the vehicle are not answered.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Terrain/TerrainGCS.cpp",
+          "line": 111,
+          "symbol": "send_request"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Terrain/TerrainGCS.cpp",
+          "line": 281,
+          "symbol": "handle_terrain_data"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "The heights have to be on the vehicle already, or come from another ground station.",
+        "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
+      ]
+    },
+    {
+      "id": "terrain-ap-missing-data",
+      "entry": "ardupilot:libraries/AP_Terrain",
+      "dimension": "failures",
+      "behavior": "Missing or damaged terrain data is not detected before a plan above terrain is uploaded.",
+      "support": "unsupported",
+      "sources": [
+        {
+          "source": "ardupilot:libraries/AP_Terrain/TerrainIO.cpp",
+          "line": 310,
+          "symbol": "get_block_crc"
+        },
+        {
+          "source": "ardupilot:libraries/AP_Terrain/AP_Terrain.cpp",
+          "line": 439,
+          "symbol": "pre_arm_checks"
+        }
+      ],
+      "evidence": [],
+      "limitations": [
+        "ArduPilot checks its terrain data before arming. The driver does not report the result.",
         "No upstream firmware SITL, HIL or physical vehicle evidence is retained for this case."
       ]
     }
