@@ -35,10 +35,12 @@ try {
       assert.equal(h.slot.finishedAck, false)
       // This is the original, genuinely received ACK, deliberately reordered once.
       h.forward(event)
-      assert.equal(h.slot.phase, 'stopping')
+      assert.equal(h.slot.phase, 'failed')
+      assert.equal(h.slot.producer, 'finished')
       assert.equal(h.slot.reason, 'protocol-refused')
       refusalCredit = Atomics.load(h.slot.control, h.executionWords.credit)
       h.forward(heldResult)
+      assert.equal(h.slot.resultSeen, false, 'A result after its finished ACK stays refused')
       assert.equal(h.slot.candidate, null)
       injected = true
       return
@@ -123,17 +125,12 @@ try {
   assert(h.counts().eventViews > 0)
   assert.equal(Atomics.load(h.slot.control, h.executionWords.credit), refusalCredit, 'Refusal cannot grant another credit')
   assert.equal(Atomics.load(h.slot.control, h.executionWords.returned), 1)
-  assert.equal(h.slot.finishedAck, false)
-  if (mode === 'premature-ack') {
-    // Actual owned work finished, but its sole ACK violated protocol order. The
-    // controller cannot accept it as a valid final handshake and keeps capacity.
-    await h.assertQuarantined()
-  }
-  else {
-    assert.equal(h.slot.producer, 'finished')
-    assert.equal(h.slot.phase, mode === 'late' ? 'canceled' : 'failed')
-    assert.equal(h.slot.reason, mode === 'late' ? 'stopped-by-owner' : 'protocol-refused')
-  }
+  // An early ACK still establishes that owned producer work ended. The run fails without a
+  // result, and its capacity needs no quarantine.
+  assert.equal(h.slot.finishedAck, mode === 'premature-ack')
+  assert.equal(h.slot.producer, 'finished')
+  assert.equal(h.slot.phase, mode === 'late' ? 'canceled' : 'failed')
+  assert.equal(h.slot.reason, mode === 'late' ? 'stopped-by-owner' : 'protocol-refused')
   await h.unchanged()
   console.log(`EXECUTION_PROTOCOL ${JSON.stringify({ mode, supplemental: true, genuineCanonicalBytes, genuineFinishedMessages: h.counts().finishedMessages, genuineAckDuplicated: false, producer: h.slot.producer, refusalCredit, completedViews: h.counts().completedViews, sourceCount: 0, terminationRequests: h.counts().terminationRequests })}`)
   console.log(`PASS supplemental execution protocol ${mode}`)

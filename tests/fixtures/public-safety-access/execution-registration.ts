@@ -78,7 +78,9 @@ try {
   const publicResult = await f.as(coordinateToken, () => f.records.registerPublicSafetySource(coordinate.id, { expectedVersion: 1, recording: simulatePublicSafety({ config: coordinate, seconds: 16 }) }))
   assert.equal(publicResult.incident.version, 2)
   assert.equal(publicResult.source.uploaderId, f.sender.id)
-  assert.equal(incidentDeadline(publicResult), Date.parse(coordinate.retention.expiresAt), 'Unchanged public wrapper retains incident retention behavior')
+  const coordinateExpiry = (await f.tokens.findToken(coordinateToken))?.expiresAt?.getTime()
+  assert(coordinateExpiry && coordinateExpiry < Date.parse(coordinate.retention.expiresAt))
+  assert.equal(incidentDeadline(publicResult), coordinateExpiry, 'Public wrapper stops at the credential expiry when it precedes incident retention')
   assert.equal(incidentDeadline(publicResult.incident.config), undefined, 'Only the checked variant deep-tags its trusted result')
   await assert.rejects(() => f.as(coordinateToken, () => f.records.registerPublicSafetySource(coordinate.id, { expectedVersion: 2, recording: run, check: true })), f.status(422))
   // These trusted fixture guards represent a previously captured owner. They use the

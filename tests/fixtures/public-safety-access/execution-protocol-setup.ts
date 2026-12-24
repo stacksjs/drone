@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import type { ExecutionView } from '../../../resources/functions/drone/public-safety/execution/types'
 import { setupMemberExecution } from './execution-member-setup'
 
@@ -51,14 +50,5 @@ export async function setupProtocolExecution(mode: string) {
     assert.equal(h.hints.length, beforeHints)
     assert.equal((await h.f.as(h.f.senderToken, () => h.f.records.listPublicSafetySources(h.key))).entries.length, 0)
   }
-  const assertQuarantined = async () => {
-    assert.equal(slot.producer, 'unconfirmed')
-    assert.equal(slot.reason, 'stop-unconfirmed')
-    assert.equal(slot.finishedAck, false)
-    assert(terminationRequests > 0, 'Real controller requested termination of the actual Worker')
-    assert.equal((await h.core.closeIncidentExecution(h.context, h.locator)).producer, 'unconfirmed')
-    assert.equal(h.executionOwner().slot, slot, 'Ordinary close cannot free an unconfirmed reservation')
-    await assert.rejects(() => h.core.startIncidentExecution(h.context, { intent: randomUUID(), scope: h.scope, scenario: 'nominal', seconds: 8 }, new URL('../../../app/Workers/PublicSafetySimulation.ts', import.meta.url)), h.f.status(409))
-  }
-  return { ...h, slot, worker, receive, deliver, forward, observer, wait, settle, unchanged, assertQuarantined, counts: () => ({ finishedMessages, terminationRequests, completedViews, eventViews }) }
+  return { ...h, slot, worker, receive, deliver, forward, observer, wait, settle, unchanged, counts: () => ({ finishedMessages, terminationRequests, completedViews, eventViews }) }
 }
