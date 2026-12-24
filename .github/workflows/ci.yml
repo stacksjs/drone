@@ -847,6 +847,15 @@ jobs:
           cmake -S firmware/runtime -B storage/runtime-build/pico2-sensors -DDRONE_PICO2=ON -DDRONE_SENSOR_BENCH=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build storage/runtime-build/pico2-sensors --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-sensors/drone_runtime.elf
+          cmake -S firmware/runtime -B storage/runtime-build/pico2-deltas -DDRONE_PICO2=ON -DDRONE_DELTA_BENCH=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build storage/runtime-build/pico2-deltas --parallel 2
+          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
+          find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
+          # Single-precision only: no soft-double helper may be called from the accumulator.
+          delta_object=$(find storage/runtime-build/pico2-deltas -name 'imu_delta*.o*' | head -1)
+          test -n "$delta_object"
+          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u "$delta_object" | tee "$RUNNER_TEMP/delta-symbols.txt"
+          if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/delta-symbols.txt"; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: pico2-neutral-only-bench
@@ -863,3 +872,11 @@ jobs:
             storage/runtime-build/pico2-sensors/drone_runtime.elf
             storage/runtime-build/pico2-sensors/drone_runtime.elf.map
             storage/runtime-build/pico2-sensors/**/*.su
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pico2-delta-bench
+          path: |
+            storage/runtime-build/pico2-deltas/drone_runtime.uf2
+            storage/runtime-build/pico2-deltas/drone_runtime.elf
+            storage/runtime-build/pico2-deltas/drone_runtime.elf.map
+            storage/runtime-build/pico2-deltas/**/*.su

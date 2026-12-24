@@ -7,6 +7,9 @@
 #if DRONE_SENSOR_BENCH
 #include "pico_sensors.hpp"
 #endif
+#if DRONE_DELTA_BENCH
+#include "imu_delta.hpp"
+#endif
 
 namespace {
 constexpr uint output_pin = 15, trace_pin = 16;
@@ -33,6 +36,9 @@ int main() {
 #endif
     const auto origin = time_us_64();
     drone::Runtime runtime(boot, watchdog_caused_reboot(), origin);
+#if DRONE_DELTA_BENCH
+    drone::DeltaBench deltas(origin);
+#endif
     drone::Wire wire;
     UartIO io;
     watchdog_enable(100, false);
@@ -43,7 +49,11 @@ int main() {
         const auto start = time_us_64();
         gpio_put(trace_pin, true);
         gpio_put(output_pin, false);  // There is no non-neutral output path.
-        const bool healthy = runtime.tick(start, start);
+        bool healthy = runtime.tick(start, start);
+#if DRONE_DELTA_BENCH
+        // The recorded maximum execution time and trace pulse now include this work.
+        healthy = deltas.poll(start) && healthy;
+#endif
         wire.poll(runtime, start, io);
 #if DRONE_SENSOR_BENCH
         sensors.poll(start);

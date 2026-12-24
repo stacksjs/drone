@@ -395,6 +395,21 @@ drift more than 0.01 rad in yaw. Compensated deltas stay below 1e-4 rad and 1 mm
 analytic and noise free. They do not establish a sensor's own integration, filtering, clipping or
 timestamp behaviour, which #3 must measure.
 
+#### Native port
+
+`firmware/runtime/include/imu_delta.hpp` is the same algorithm for the board kernel. It uses single
+precision, because the Pico 2 FPU has no double. The limits are compared in integer microseconds.
+
+- State is at most 96 bytes. Each call does a fixed amount of work with no allocation or loop over history.
+- The compiler refuses a stack frame over 256 bytes and any promotion to double. CI also checks that the
+  board object calls no soft-double or allocation routine.
+- `tests/unit/imu-delta-native.test.ts` feeds the same 1 kHz increments to both. Over the three motions
+  above, every delta agrees within 1e-8 rad and 5e-8 m/s, and both refuse the same bad input.
+- Against the exact coning motion, attitude drift stays under 5e-7 rad after 1 s. Summing gives 8.1e-4 rad.
+
+[Time it on a board](runtime.md#time-imu-delta-accumulation) with the delta bench image. No board
+execution time or stack high-water has been measured.
+
 ### Monte Carlo consistency
 
 ```sh
@@ -637,8 +652,8 @@ Remaining acceptance and progression within #4:
    receiver-recorded RTK evidence and measured multi-IMU behaviour. Redundant IMU lanes with
    innovation-scored switching exist in simulation.
 6. Coning and sculling compensated delta propagation exists for the simulated inertial EKF.
-   Qualify a device's own delta output, clipping and timestamps under #3, port a validated bounded
-   implementation into the native scheduler and measure stack and deadlines. Only then consider
+   A bounded native port runs in the board scheduler with synthetic increments. Qualify a device's own
+   delta output, clipping and timestamps under #3, and measure stack and deadlines. Only then consider
    estimator-backed controls in #5 and authority in #6.
 
 References: [IOGP/EPSG Guidance Note 7-2](https://www.iogp.org/bookstore/product-tag/373-07-2/),

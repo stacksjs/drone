@@ -171,6 +171,21 @@ Measure the actual reset time and neutral pin level across the stall/reset; the 
 must set `watchdogReset`. The test image intentionally repeats this cycle. Reflash the normal image
 when finished. There is no automatic flash or reset command in the CLI.
 
+### Time IMU delta accumulation
+
+`firmware/runtime/src/imu_delta.cpp` is the native form of the
+[coning and sculling accumulator](estimation.md#high-rate-imu-deltas-with-coning-and-sculling). Build an
+image that runs it inside the 1 ms tick:
+
+```sh
+./buddy runtime:build --target pico2 --sdk /tmp/pico-sdk --deltas
+```
+
+`storage/runtime-build/pico2-deltas/drone_runtime.uf2` adds one synthetic increment per tick and takes a
+delta every tenth. The GP16 pulse and the reported maximum execution time then include that work, so
+compare both with the normal image. A refused increment stops watchdog feeding. The image reads no IMU,
+and its output stays neutral.
+
 ## Scheduler, memory and failure contract
 
 The single-core loop uses the SDK microsecond timer and an absolute 1 kHz schedule. Each tick reads
@@ -189,6 +204,8 @@ remain separate work. A diagnostic lease never changes GP15 from neutral.
 
 - macOS ARM64: native CMake/CTest harness and TypeScript-to-C++ protocol/failure tests executed.
 - Pico 2: cross-compilation and UF2 generation executed with the pinned SDK/compiler.
+- IMU delta accumulation: host contracts and comparison with the TypeScript reference executed. CI
+  cross-compiles the Pico image. Its execution time and stack high-water on a board are **not measured**.
 - Standalone CLI: compiled and exercised locally, including use outside the project directory.
 - Board boot, UART capture, deadline timing, stack high-water and watchdog reset: **not measured**.
   Issue #2 remains open for those acceptance gates. No physical flight capability is claimed.
