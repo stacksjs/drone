@@ -26,7 +26,8 @@ bool decode_sensor(const uint8_t (&b)[sensor_frame_size], SensorFrame& f) {
     const uint16_t length = uint16_t(get(b + 38, 2));
     const uint32_t uncertainty_us = uint32_t(get(b + 40, 4));
     if (sequence == 0 || boot == 0 || device != uint16_t(kind) || length != expected_sensor_length(kind)
-        || completed_us < captured_us || (flags & ~63u) != 0
+        || completed_us < captured_us || (completed_us - captured_us) > 50000 || (flags & ~63u) != 0
+        || (flags & (sensor_valid | sensor_bus_error)) == 0
         || ((flags & sensor_valid) && (flags & sensor_bus_error))) return false;
     for (unsigned i = length; i < 80; ++i) if (b[44 + i] != 0) return false;
     f.kind = kind; f.sequence = sequence; f.boot = boot;
@@ -68,8 +69,9 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     if (now < first_us || now - first_us > 48000) return false;
     uint32_t tow = uint32_t(get(bytes + 6, 4));
     if (tow >= 604800000 || (seen && tow == last_tow)) return false;
-    const bool reversed = seen && tow < last_tow && !(last_tow > 604798000 && tow < 2000);
-    seen = true; last_tow = tow;
+    const uint32_t forward = seen ? (tow + 604800000u - last_tow) % 604800000u : 0;
+    const bool reversed = seen && tow < last_tow && forward > 60000u;
+    if (!reversed) { seen = true; last_tow = tow; }
     f.kind = SensorKind::gnss; f.device = 3; f.length = 80;
     f.captured_us = first_us; f.flags = sensor_valid | sensor_estimated_time | (reversed ? sensor_source_time_error : 0);
     f.uncertainty_us = UINT32_MAX; // Receipt time only; no PPS measurement-time alignment yet.

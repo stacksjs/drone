@@ -44,7 +44,7 @@ that sensor/bus timing meets the deadline.
 | ICM-42688-P breakout, 3.3 V logic | SPI0 GP2 SCK, GP3 MOSI, GP4 MISO, GP5 CS; mode 0, 8 MHz | WHO_AM_I 0x47, explicit big-endian output, ±16 g/±2000 deg/s, low-noise 1 kHz; one 14-byte burst after data-ready |
 | BMP280 breakout, address 0x76 | I2C0 GP8 SDA, GP9 SCL; 400 kHz | ID 0x58, factory trim, x1 temperature/pressure forced conversions at 10 Hz; no conversion wait inside the tick |
 | u-blox M10-class receiver with NAV-PVT | Receiver TX to GP21/UART1 RX, common ground, 3.3 V logic | Configure externally for 115200 8N1, NAV-PVT at 1..5 Hz; receive only, no receiver configuration commands |
-| Pi/USB-UART telemetry | GP0 TX, GP1 RX, common ground | DR v1 runtime status plus DS v1 sensor records, 115200 8N1 |
+| Pi/USB-UART telemetry | GP0 TX, GP1 RX, common ground | DR v1 runtime status plus DS v1 sensor records, 460800 8N1 |
 
 Use breakouts with documented voltage, pin mapping and pullups. Chip-level pins are not a complete
 bare-chip wiring guide. The barometer profile accepts BMP280, not BMP390 or BME280. SPI/I2C

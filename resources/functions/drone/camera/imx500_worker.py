@@ -76,7 +76,7 @@ def payload_timestamp(metadata, boot_ns, mono_before_ns, mono_after_ns, not_befo
     uncertainty_ms = (mono_after_ns - mono_before_ns) / 2000000
     if uncertainty_ms > 5:
         raise ValueError("Capture clock sampling uncertainty too large")
-    captured_ms = (sensor_ns - boot_ns + (mono_before_ns + mono_after_ns) / 2) / 1000000
+    captured_ms = (sensor_ns - boot_ns + mono_before_ns + (mono_after_ns - mono_before_ns) / 2) / 1000000
     # Reject pre-trigger exposure even when the completed frame was queued after the command.
     if captured_ms - exposure_us / 1000 - uncertainty_ms < not_before_ms:
         return None
@@ -136,10 +136,18 @@ def payload_main(session, full_still=False):
             if not isinstance(value, dict) or value.get("sequence") != sync_sequence:
                 raise ValueError("Capture requires fresh clock synchronization")
             sequence, start_ms, deadline_ms = payload_command(value, session, boot_id, sequence, time.monotonic_ns() / 1000000)
+            job = None
             while True:
-                if time.monotonic_ns() / 1000000 >= deadline_ms:
+                remaining_s = (deadline_ms - time.monotonic_ns() / 1000000) / 1000
+                if remaining_s <= 0:
                     raise TimeoutError("Capture deadline expired")
-                request = camera.capture_request(wait=0.25)
+                if job is None:
+                    job = camera.capture_request(wait=False)
+                try:
+                    request = camera.wait(job, timeout=min(0.25, remaining_s))
+                except TimeoutError:
+                    continue
+                job = None
                 if request is None:
                     raise TimeoutError("Camera capture request returned empty")
                 try:

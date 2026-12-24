@@ -119,7 +119,20 @@ int main() {
         uart.size = drone::frame_size; uart.read_at = 0; bytes[60] ^= 1;
         std::memcpy(uart.input, bytes, drone::frame_size);
         wire.poll(r, 1000, uart); wire.poll(r, 1000, uart);
-        CHECK(r.status(1000).session == 0 && r.neutral());
+        CHECK(r.status(1000).session == 0 && r.neutral() && wire.response);
+        // Subsequent corrupt frames when idle must not set wire.response and starve DS telemetry.
+        wire.response = false;
+        uart.read_at = 0;
+        wire.poll(r, 1000, uart); wire.poll(r, 1000, uart);
+        CHECK(!wire.response);
+    }
+    {
+        // Hello between 1 kHz ticks allows immediate lease echoing sample_time_us.
+        drone::Runtime r(123); CHECK(r.tick(1000, 1000));
+        auto h = command(drone::Kind::hello, 1, 0); h.boot = 0; r.receive(h, 1400);
+        CHECK(r.status(1400).session == 456);
+        r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1500);
+        CHECK(r.status(1500).lease_us == 100000 && r.active());
     }
     {
         drone::Runtime r(123); CHECK(r.tick(1000, 1000));

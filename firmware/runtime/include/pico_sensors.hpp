@@ -21,14 +21,20 @@ struct PicoImuBus {
     void wait_us(uint32_t us) { busy_wait_us(us); }
 };
 struct PicoBaroBus {
-    // Keep total worst-case I2C time per tick (trigger + status + 6-byte read)
-    // well below the 500 us hard tick deadline, and always terminate with STOP.
+    // At 400 kHz (~22.5 us/byte plus start/stop overhead):
+    // - 2-byte write takes ~72.5 us (120 us bound).
+    // - Runtime status(1B) + data(6B) reads take ~96 us + ~208 us = ~304 us
+    //   (worst-case 153 + 293 = 446 us, below the 500 us hard tick deadline).
+    // - Init 24-byte calibration read runs outside the scheduled loop (~568 us, 990 us bound).
+    // Always terminate with STOP.
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
-        return i2c_write_timeout_us(i2c0, 0x76, &reg, 1, false, 50) == 1
-            && i2c_read_timeout_us(i2c0, 0x76, data, count, false, count * 20 + 40) == int(count);
+        const uint32_t reg_timeout = count > 6 ? 120u : 75u;
+        const uint32_t data_timeout = count > 6 ? count * 35u + 150u : count * 28u + 50u;
+        return i2c_write_timeout_us(i2c0, 0x76, &reg, 1, false, reg_timeout) == 1
+            && i2c_read_timeout_us(i2c0, 0x76, data, count, false, data_timeout) == int(count);
     }
     bool write(uint8_t reg, uint8_t value) {
-        uint8_t bytes[2]{reg, value}; return i2c_write_timeout_us(i2c0, 0x76, bytes, 2, false, 70) == 2;
+        uint8_t bytes[2]{reg, value}; return i2c_write_timeout_us(i2c0, 0x76, bytes, 2, false, 120u) == 2;
     }
     void wait_us(uint32_t us) { busy_wait_us(us); }
 };

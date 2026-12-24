@@ -37,7 +37,7 @@ bool Runtime::finish_tick(uint64_t start, uint64_t finish) {
 void Runtime::receive(const Frame& c, uint64_t now) {
     if (!clock(now) || faulted() || c.sequence == 0 || c.sample != 0 || c.ticks || c.misses || c.flags || c.max_execution_us || c.state_bytes) { invalidate(); return; }
     if (c.kind == Kind::hello && c.boot == 0 && c.session != 0 && c.session != session_ && c.sequence == 1 && c.sample_time_us == 0 && c.lease_us == 0) {
-        invalidate(); session_ = c.session; session_since_ = now; last_command_ = c.sequence; return;
+        invalidate(); session_ = c.session; session_since_ = ticks_ ? sample_at_ : now; last_command_ = c.sequence; return;
     }
     if (c.boot != boot_ || c.session == 0 || c.session != session_ || c.sequence <= last_command_
         || c.sample_time_us < session_since_ || c.sample_time_us > now || now - c.sample_time_us > freshness_us) { invalidate(); return; }

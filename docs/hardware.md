@@ -827,10 +827,10 @@ stricter sub-minute burst duration and obtain installed thermal limits.
 The [18069A distribution board](https://holybro.com/products/power-distribution-board-pdb?variant=41590962716861)
 has its own 60 A rating and 120 A maximum for less than 60 seconds.
 At the 65.48 A static comparison point, the distribution board would already
-be above its rated current and the PM02 V3 supplied leads would be **5.48 A
-above their burst rating**. At 31.68 A the leads would be **1.68 A above
-their continuous rating**. The board's burst rating cannot be applied to
-the whole assembly. Confirm the supplied board revision with the seller.
+be above its rated current and the PM02 V3 supplied leads would be
+**5.48 A above their burst rating**. At 31.68 A the leads would be
+**1.68 A above their continuous rating**. The board's burst rating cannot be
+applied to the whole assembly. Confirm the supplied board revision with the seller.
 
 Ask for separate photos of the battery and module leads, the distribution
 board to ESC connection, and the ESC to motor connection on the actual lot.

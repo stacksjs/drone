@@ -11,12 +11,15 @@ struct Wire {
     unsigned received = 0, sent = 0, tx_size = 0;
     bool response = false, periodic_pending = false;
     void resync_rx(uint64_t now) {
+        if (now < rx_start_us || now - rx_start_us > 20000) {
+            received = 0;
+            return;
+        }
         for (unsigned pos = 1; pos < received; ++pos) {
             if (rx[pos] == 'D' && (pos + 1 == received || rx[pos + 1] == 'R')) {
                 const unsigned remain = received - pos;
                 std::memmove(rx, rx + pos, remain);
                 received = remain;
-                rx_start_us = now;
                 return;
             }
         }
@@ -43,11 +46,13 @@ struct Wire {
                 if (drone::decode(rx, frame)) {
                     runtime.receive(frame, now);
                     received = 0;
+                    response = true;
                 } else {
+                    const bool had_session = runtime.active();
                     runtime.invalidate();
                     resync_rx(now);
+                    if (had_session) response = true;
                 }
-                response = true;
             }
         }
         for (unsigned i = 0; i < 32 && sent < tx_size && io.writable(); ++i)
