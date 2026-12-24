@@ -22,9 +22,12 @@ function heartbeat(autopilot = 12, mode = 6 << 16) {
   payload.set([2, autopilot, 129, 4, 3], 4)
   return encodeFrame(0, payload, 0, 1, 1)
 }
+// A live vehicle advances its boot clock. The session refuses a repeated position timestamp as a replay.
+let vehicleBootMs = 0
 function state() {
   const battery = new Uint8Array(31); battery[30] = 90
   const position = new Uint8Array(28); new DataView(position.buffer).setFloat32(12, -12, true)
+  new DataView(position.buffer).setUint32(0, vehicleBootMs += 20, true)
   return [encodeFrame(1, battery, 1, 1, 1), encodeFrame(32, position, 2, 1, 1)]
 }
 

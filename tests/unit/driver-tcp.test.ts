@@ -24,10 +24,13 @@ async function peer() {
   if (!address || typeof address === 'string') throw new Error('Missing TCP peer port')
   return { port: address.port, sockets, received, receivedByConnection, close: async () => { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())) } }
 }
+// A live vehicle advances its boot clock. The session refuses a repeated position timestamp as a replay.
+let vehicleBootMs = 0
 function telemetry(autopilot: number) {
   const heartbeat = new Uint8Array(9); new DataView(heartbeat.buffer).setUint32(0, autopilot === 12 ? 6 << 16 : 4, true); heartbeat.set([2, autopilot, 128, 4, 3], 4)
   const battery = new Uint8Array(31); battery[30] = 90
   const position = new Uint8Array(28); new DataView(position.buffer).setFloat32(12, -12, true)
+  new DataView(position.buffer).setUint32(0, vehicleBootMs += 20, true)
   return Buffer.concat([encodeFrame(0, heartbeat, 0, 1, 1), encodeFrame(1, battery, 1, 1, 1), encodeFrame(32, position, 2, 1, 1)])
 }
 
