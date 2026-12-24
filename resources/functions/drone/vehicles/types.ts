@@ -4,7 +4,7 @@ import type { GeodeticOrigin, Quaternion } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
 import type { MissionAction, MissionObservation, MissionState } from '../missions/engine'
 
-export const vehicleKinds = ['quadcopter', 'fixed-wing', 'vtol', 'ground', 'surface', 'subsea', 'airship', 'helicopter'] as const
+export const vehicleKinds = ['quadcopter', 'fixed-wing', 'vtol', 'ground', 'surface', 'subsea', 'airship', 'helicopter', 'spacecraft'] as const
 export type VehicleKind = typeof vehicleKinds[number]
 export interface VehicleActuator { name: string, unit: 'normalized' | 'newton' | 'radian' | 'metres-per-second', min: number, max: number, neutral: number }
 export interface VehiclePlantState {

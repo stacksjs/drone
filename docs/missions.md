@@ -173,7 +173,7 @@ exactly-once physical delivery. These unsigned files do not authenticate a super
 
 ## Portable version 2 vehicle missions
 
-The same native commands now accept v2 fixed-wing, ground, surface, subsea, airship and helicopter traces.
+The same native commands now accept v2 fixed-wing, ground, surface, subsea, airship, helicopter and spacecraft traces.
 Generate a private recording with the owned profile runtime:
 
 ```sh
@@ -186,8 +186,8 @@ Other profiles use their reviewed built-in plans and reject `--plan`. Omitted du
 45 seconds for quadcopters and 120 seconds for other profiles. A bounded run that fails to
 reach its scenario's expected outcome exits unsuccessfully, even if it saves a diagnostic trace.
 Profile scenario lists are available through `air:simulate`, `ground:simulate`,
-`surface:simulate` and `subsea:simulate` help. Airship and helicopter scenarios are listed in
-[the airship](vehicles-airship.md) and [helicopter](vehicles-helicopter.md) profiles.
+`surface:simulate` and `subsea:simulate` help. Airship, helicopter and spacecraft scenarios are listed in
+[the airship](vehicles-airship.md), [helicopter](vehicles-helicopter.md) and [spacecraft](vehicles-spacecraft.md) profiles.
 
 `missions:checkpoint`, `missions:recover`, `missions:resume` and `missions:replay` dispatch
 by explicit trace version. V1 retains its 8 MiB / 6,001-row budget; v2 retains

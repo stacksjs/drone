@@ -62,7 +62,7 @@ See [public-safety collection and remaining scope](docs/public-safety.md). Physi
 
 ## Owned vehicle missions
 
-Open `/missions` to select quadcopter, fixed-wing, VTOL, airship, helicopter, ground, surface or subsea simulation. One workspace shows
+Open `/missions` to select quadcopter, fixed-wing, VTOL, airship, helicopter, spacecraft, ground, surface or subsea simulation. One workspace shows
 plans, energy budgets, estimated routes, decision playback, payload requests and correlated modeled
 acknowledgements. Host loss shows the last host snapshot separately from independent board expiry.
 

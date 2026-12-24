@@ -9,6 +9,8 @@ import { airshipScenarios, createAirshipProfile } from './airship'
 import type { AirshipScenario } from './airship'
 import { createHelicopterProfile, helicopterScenarios } from './helicopter'
 import type { HelicopterScenario } from './helicopter'
+import { createSpacecraftProfile, spacecraftScenarios } from './spacecraft'
+import type { SpacecraftScenario } from './spacecraft'
 import { createGroundProfile, groundScenarios } from './ground'
 import { createSurfaceProfile, surfaceScenarios } from './surface'
 import type { SurfaceScenario } from './surface'
@@ -19,7 +21,7 @@ import { reduceSubseaInspection } from './subsea/inspection'
 import { runVehicleSimulation } from './runtime'
 import { observeVehicleBattery } from './measurements'
 import { createVtolSimulationCase, vtolSimulationScenarios } from './vtol/simulation'
-export const missionWorkspaceProfiles = ['quadcopter', 'fixed-wing', 'vtol', 'ground', 'surface', 'subsea', 'airship', 'helicopter'] as const
+export const missionWorkspaceProfiles = ['quadcopter', 'fixed-wing', 'vtol', 'ground', 'surface', 'subsea', 'airship', 'helicopter', 'spacecraft'] as const
 export type MissionWorkspaceProfile = typeof missionWorkspaceProfiles[number]
 export interface WorkspaceTask { id: string, kind: string, targetM: SensorVector | null, edges: string[], operation: string | null, containerId: string | null, failureEdge?: string | null, mode?: string | null, headingRad?: number | null }
 export interface WorkspacePayload { eventId: string, taskId: string, operation: string, containerId: string | null, evidence: 'simulated-event' | 'modeled-request', issuedAtMs: number, expiresAtMs: number | null, reference: string | null }
@@ -34,6 +36,7 @@ const vehicleProfiles = {
   subsea: { create: (scenario: string) => createSubseaProfile(scenario as SubseaScenario), scenarios: subseaScenarios, assumptions: 'Pressure depth and bottom-locked DVL dead reckoning from a declared surface alignment. Relative yaw assumes initial north. GPS is absent underwater. Camera and sonar records are modeled fixtures.' },
   airship: { create: (scenario: string) => createAirshipProfile(scenario as AirshipScenario), scenarios: airshipScenarios, assumptions: 'Fictional helium airship in the ISA troposphere. Envelope pressure, superheat, added mass and fin moments are modeled, not measured. No ballonet or relief valve.' },
   helicopter: { create: (scenario: string) => createHelicopterProfile(scenario as HelicopterScenario), scenarios: helicopterScenarios, assumptions: 'Fictional flybarless electric helicopter with uniform-inflow blade element rotors, rotor speed, flapping and a geared tail rotor. Autorotation uses an empirical descent inflow and a declared flare. No ground effect or measured coefficients.' },
+  spacecraft: { create: (scenario: string) => createSpacecraftProfile(scenario as SpacecraftScenario), scenarios: spacecraftScenarios, assumptions: 'Fictional cold-gas free-flyer floating on a flat air-bearing floor, not an orbit. Thrust, gas use and valve lag are modeled. Nothing slows it down, so closing every valve leaves it moving.' },
 } satisfies Record<Exclude<MissionWorkspaceProfile, 'quadcopter' | 'vtol'>, { create: (scenario: string) => VehicleProfile, scenarios: readonly string[], assumptions: string }>
 function selected(profile: MissionWorkspaceProfile, scenario: string) {
   if (!missionWorkspaceProfiles.includes(profile)) throw new RangeError('Unknown mission workspace profile')

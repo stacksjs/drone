@@ -13,13 +13,15 @@ import { airshipCompletingScenarios, createAirshipProfile } from '../../resource
 import type { AirshipScenario } from '../../resources/functions/drone/vehicles/airship'
 import { createHelicopterProfile, helicopterCompletingScenarios } from '../../resources/functions/drone/vehicles/helicopter'
 import type { HelicopterScenario } from '../../resources/functions/drone/vehicles/helicopter'
+import { createSpacecraftProfile, spacecraftCompletingScenarios } from '../../resources/functions/drone/vehicles/spacecraft'
+import type { SpacecraftScenario } from '../../resources/functions/drone/vehicles/spacecraft'
 import type { SubseaScenario } from '../../resources/functions/drone/vehicles/subsea'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
 export default defineCommand({
   name: 'missions:simulate',
   description: 'Run an owned mission through modeled sensors, estimation, authority and profile controls',
   options: {
-    '--profile <name>': { description: 'quadcopter, fixed-wing, ground, surface, subsea, airship, helicopter', default: 'quadcopter' },
+    '--profile <name>': { description: 'quadcopter, fixed-wing, ground, surface, subsea, airship, helicopter, spacecraft', default: 'quadcopter' },
     '--scenario <name>': { description: `Profile-specific scenario; quadcopter: ${missionScenarios.join(', ')}`, default: 'nominal' },
     '--seconds <n>': { description: 'Maximum virtual duration, quadcopter 8..120 (default 45), other profiles 2..180 (default 120)' },
     '--plan <path>': { description: 'Optional v1 mission JSON plan' },
@@ -27,15 +29,15 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!['quadcopter', 'fixed-wing', 'ground', 'surface', 'subsea', 'airship', 'helicopter'].includes(options.profile)) throw new RangeError('Unknown mission simulation profile')
+      if (!['quadcopter', 'fixed-wing', 'ground', 'surface', 'subsea', 'airship', 'helicopter', 'spacecraft'].includes(options.profile)) throw new RangeError('Unknown mission simulation profile')
       const seconds = Number(options.seconds ?? (options.profile === 'quadcopter' ? '45' : '120'))
       if (options.profile !== 'quadcopter') {
         if (options.plan) throw new TypeError('--plan is supported only by the quadcopter v1 simulation')
-        const profile = options.profile === 'fixed-wing' ? createAirProfile(options.scenario) : options.profile === 'ground' ? createGroundProfile(options.scenario) : options.profile === 'surface' ? createSurfaceProfile(options.scenario as SurfaceScenario) : options.profile === 'airship' ? createAirshipProfile(options.scenario as AirshipScenario) : options.profile === 'helicopter' ? createHelicopterProfile(options.scenario as HelicopterScenario) : createSubseaProfile(options.scenario as SubseaScenario)
+        const profile = options.profile === 'fixed-wing' ? createAirProfile(options.scenario) : options.profile === 'ground' ? createGroundProfile(options.scenario) : options.profile === 'surface' ? createSurfaceProfile(options.scenario as SurfaceScenario) : options.profile === 'airship' ? createAirshipProfile(options.scenario as AirshipScenario) : options.profile === 'helicopter' ? createHelicopterProfile(options.scenario as HelicopterScenario) : options.profile === 'spacecraft' ? createSpacecraftProfile(options.scenario as SpacecraftScenario) : createSubseaProfile(options.scenario as SubseaScenario)
         const { trace, path, ...result } = runVehicleSimulation(profile, { scenario: options.scenario, seconds })
         const tracePath = options.output ? await writeMissionTrace(options.output, trace, { command: 'missions:simulate', options: { profile: options.profile, scenario: options.scenario, seconds } }) : null
         print(JSON.stringify({ ...result, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length, tracePath }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
-        const completing = options.profile === 'airship' ? airshipCompletingScenarios : options.profile === 'helicopter' ? helicopterCompletingScenarios : ['nominal', 'crosswind', 'logistics', 'current', 'harbour-return']
+        const completing = options.profile === 'airship' ? airshipCompletingScenarios : options.profile === 'helicopter' ? helicopterCompletingScenarios : options.profile === 'spacecraft' ? spacecraftCompletingScenarios : ['nominal', 'crosswind', 'logistics', 'current', 'harbour-return']
         const expected = (completing as readonly string[]).includes(options.scenario) ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'
         if (result.status !== expected) process.exitCode = 1
         return

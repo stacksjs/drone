@@ -1,6 +1,6 @@
 # Owned vehicle runtime
 
-The fixed-wing, VTOL, airship, helicopter, ground, surface and subsea profiles execute through one owned raw sensor, estimator,
+The fixed-wing, VTOL, airship, helicopter, spacecraft, ground, surface and subsea profiles execute through one owned raw sensor, estimator,
 mission, authority and independent modeled board loop. The existing v1 quadcopter mission remains
 compatible. The new v2 graph explicitly declares a vehicle, arrival speed and settling conditions,
 contact-gated land/stop, scoped payload commands and longest-path energy/time budgets.
@@ -144,10 +144,11 @@ envelopes and measured hybrid energy qualification remain open. The common works
 the same VTOL cases, phase selection, counted recovery edges and captured mode/battery playback. A modeled
 helium [airship](vehicles-airship.md) adds envelope buoyancy, added mass, fin and Munk moments and
 wind-relative vectored-thrust control. A modeled single-rotor [helicopter](vehicles-helicopter.md) adds
-blade element rotors, governed rotor speed, flapping and a geared tail rotor. Soaring and other airframe
+blade element rotors, governed rotor speed, flapping and a geared tail rotor. A modeled cold-gas [spacecraft](vehicles-spacecraft.md)
+free-flyer adds on/off thrusters, finite gas and frictionless planar motion. Soaring and other airframe
 families remain explicit roadmap work.
 
-Read [air](vehicles-air.md), [ground](vehicles-ground.md), [surface](vehicles-surface.md), [subsea](vehicles-subsea.md), [airship](vehicles-airship.md), [helicopter](vehicles-helicopter.md),
+Read [air](vehicles-air.md), [ground](vehicles-ground.md), [surface](vehicles-surface.md), [subsea](vehicles-subsea.md), [airship](vehicles-airship.md), [helicopter](vehicles-helicopter.md), [spacecraft](vehicles-spacecraft.md),
 [mission semantics](missions.md) and [the replacement matrix](roadmap/feature-coverage.md).
 
 ## Subsea inspection records
