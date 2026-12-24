@@ -8,6 +8,7 @@ import limits from '../../../../../config/execution'
 import { PublicSafetyAccessError } from '../access/errors'
 import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
 import { requireIncidentAccess, validateIncidentKey } from '../access/policy'
+import { requireSectorResponsibility } from '../access/sectors'
 import { workspaceAccess } from '../workspace/policy'
 import { executionOwner } from './state'
 
@@ -43,12 +44,13 @@ export function matchExecutionBinding(original: ExecutionBinding, current: Execu
   if (fields.some(field => original[field] !== current[field])) throw new PublicSafetyAccessError(409, 'Original execution authority has changed')
 }
 /** Handle-taking policy for fresh reads and the sole source registration writer. */
-export async function executionAccess(tx: TransactionHandle, key: string, scope: string, original?: ExecutionBinding): Promise<ExecutionAuthority> {
+export async function executionAccess(tx: TransactionHandle, key: string, scope: string, original?: ExecutionBinding, sector?: 'start' | 'hold'): Promise<ExecutionAuthority> {
   requireExecutionScope(scope)
   const read = await workspaceAccess(tx, key, scope, original)
   const access = await requireIncidentAccess(key, 'source-register', tx, read.incident)
   if (!await Gate.allows('public-safety:source-register', access.principal.user, key)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
   if (access.principal.userId !== read.principal.userId || access.principal.tokenId !== read.principal.tokenId) throw new PublicSafetyAccessError(403, 'Execution authority is unavailable')
+  if (sector) await requireSectorResponsibility(tx, access, sector)
   const row = asRow<{ created_at: string }>(await tx.selectFrom('public_safety_incidents').select('created_at').where('id', '=', access.incident.id).executeTakeFirst())
   if (!row || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))) throw new PublicSafetyAccessError(409, 'Incident scope is unavailable')
   const deadline = Math.min(read.deadline, access.principal.tokenDeadline, original?.authorityUntil ?? Number.POSITIVE_INFINITY)
@@ -85,7 +87,7 @@ export async function runExecutionCheck<T>(captured: ExecutionContext, work: () 
   }
   finally { clearTimeout(timer) }
 }
-export async function checkExecutionAuthority(captured: ExecutionContext, scope: string, original?: ExecutionBinding): Promise<ExecutionAuthority> {
+export async function checkExecutionAuthority(captured: ExecutionContext, scope: string, original?: ExecutionBinding, sector?: 'start' | 'hold'): Promise<ExecutionAuthority> {
   requireExecutionScope(scope)
-  return runExecutionCheck(captured, () => checkedIncidentResult(transaction(tx => executionAccess(tx, captured.key, scope, original))))
+  return runExecutionCheck(captured, () => checkedIncidentResult(transaction(tx => executionAccess(tx, captured.key, scope, original, sector))))
 }

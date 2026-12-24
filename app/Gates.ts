@@ -1,5 +1,6 @@
 import { patrolReviewGate } from '../resources/functions/drone/navigation/review/policy'
 import { publicSafetyHandoverGate } from '../resources/functions/drone/public-safety/access/handover-policy'
+import { publicSafetySectorGate } from '../resources/functions/drone/public-safety/access/sector-policy'
 import { publicSafetyRetentionGate } from '../resources/functions/drone/public-safety/retention/policy'
 import { publicSafetyManagedGate } from '../resources/functions/drone/public-safety/managed/policy'
 import { publicSafetyPurgeGate } from '../resources/functions/drone/public-safety/purge/policy'
@@ -42,6 +43,8 @@ export default defineGates({
     'public-safety:workspace-read': (user, key: string) => publicSafetyIncidentGate(user, key, 'view'),
     'public-safety:handover-read': (user, key: string) => publicSafetyHandoverGate(user, key, 'read'),
     'public-safety:handover-write': (user, key: string) => publicSafetyHandoverGate(user, key, 'write'),
+    'public-safety:sector-read': (user, key: string) => publicSafetySectorGate(user, key, 'read'),
+    'public-safety:sector-write': (user, key: string) => publicSafetySectorGate(user, key, 'write'),
     'public-safety:purge-preview': (user, key: string) => publicSafetyPurgeGate(user, key, 'preview'),
     'public-safety:purge-accept': (user, key: string) => publicSafetyPurgeGate(user, key, 'accept'),
     'public-safety:purge-read': (user, key: string) => publicSafetyPurgeGate(user, key, 'read'),

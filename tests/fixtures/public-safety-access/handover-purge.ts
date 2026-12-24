@@ -4,12 +4,15 @@ import { actor, as, seed, database, records, access } from './managed-context'
 
 const handover = await import('../../../resources/functions/drone/public-safety/access/handover')
 const { publicSafetyHandoverGate } = await import('../../../resources/functions/drone/public-safety/access/handover-policy')
+const sectors = await import('../../../resources/functions/drone/public-safety/access/sectors')
+const { publicSafetySectorGate } = await import('../../../resources/functions/drone/public-safety/access/sector-policy')
 const purge = await import('../../../resources/functions/drone/public-safety/purge/service')
 const { purgeAbilities, purgePolicy, purgeCoverage, purgeExclusions } = await import('../../../resources/functions/drone/public-safety/purge/types')
 const { publicSafetyPurgeGate } = await import('../../../resources/functions/drone/public-safety/purge/policy')
 const { Gate } = await import('@stacksjs/auth/gate')
 const job = (await import('../../../app/Jobs/PublicSafetyPurgeSweep')).default
 for (const ability of ['read', 'write'] as const) Gate.define(`public-safety:handover-${ability}`, (user, key) => publicSafetyHandoverGate(user, key, ability))
+for (const ability of ['read', 'write'] as const) Gate.define(`public-safety:sector-${ability}`, (user, key) => publicSafetySectorGate(user, key, ability))
 for (const ability of purgeAbilities) Gate.define(`public-safety:purge-${ability}`, (user, key) => publicSafetyPurgeGate(user, key, ability))
 const tables = ['public_safety_incidents', 'public_safety_incident_members', 'public_safety_audits', 'public_safety_sources', 'public_safety_observations', 'public_safety_reviews', 'public_safety_retention_scopes', 'public_safety_retention_events', 'public_safety_purges', 'public_safety_purge_items', 'public_safety_purge_events']
 try {
@@ -37,6 +40,10 @@ try {
     assert.equal(accepted.incident.coordinatorId, incoming.user.id)
     return accepted
   })
+  // Sector responsibility follows the transferred role and shares the same purge inventory.
+  const openRequest = randomUUID(), opening = { requestId: openRequest, chances: setup.config.sectors.map(sector => ({ sectorId: sector.id, chance: 0.5 })), contactTimeoutSeconds: 60, offerSeconds: 30, maxSectorsPerMember: 1 }
+  await as(outgoing.token.plainTextToken, () => assert.rejects(() => sectors.openIncidentSectorBoard(key, opening), { status: 403 }))
+  assert.equal((await as(incoming.token.plainTextToken, () => sectors.openIncidentSectorBoard(key, opening))).board.opened, true)
   const owned = (await database.db.primary.selectFrom('public_safety_incidents').select('id').where('incident_key', '=', key).executeTakeFirst())!
   const sibling = (await database.db.primary.selectFrom('public_safety_incidents').select('id').where('incident_key', '=', siblingKey).executeTakeFirst())!
   const protocol = await database.db.primary.selectFrom('public_safety_audits').selectAll().where('incident_id', '=', owned.id).where('handover_key', '=', offered.offer.key).orderBy('sequence', 'asc').execute()
@@ -44,7 +51,7 @@ try {
   assert.deepEqual(protocol.map(row => row.handover_step), ['offer', 'terminal'])
   assert.deepEqual(protocol.map(row => row.action), ['handover-offered', 'handover-accepted'])
   assert.deepEqual(protocol.map(row => row.request_id), [offerRequest, terminalRequest])
-  const canaries = [setup.source.digest, offered.offer.key, offered.offer.digest, offerRequest, terminalRequest, ...protocol.map(row => String(row.request_digest)), 'Handover purge private observation words', 'Handover purge original uncertainty words', 'Handover purge private review words']
+  const canaries = [setup.source.digest, offered.offer.key, offered.offer.digest, offerRequest, terminalRequest, openRequest, ...protocol.map(row => String(row.request_digest)), 'Handover purge private observation words', 'Handover purge original uncertainty words', 'Handover purge private review words']
   for (const row of protocol) {
     assert.equal(row.handover_key, offered.offer.key)
     assert(Number(row.handover_assignment_version) >= 1)
@@ -62,7 +69,7 @@ try {
     return [table, await database.db.primary.selectFrom(table).selectAll().where(column, '=', sibling.id).orderBy('id', 'asc').execute()]
   })))
   const auditCount = (await database.db.primary.selectFrom('public_safety_audits').select('id').where('incident_id', '=', owned.id).execute()).length
-  assert.equal(auditCount, 7, 'Real offer and terminal are ordinary accepted v1 audit inventory rows')
+  assert.equal(auditCount, 8, 'Real offer, terminal and sector board are ordinary accepted v1 audit inventory rows')
   assert.equal(accepted.event.sequence, 8)
   const wait = Date.parse(setup.config.retention.expiresAt) - Date.now() + 20
   if (wait > 0) await Bun.sleep(wait)

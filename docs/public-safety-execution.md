@@ -112,9 +112,10 @@ Complete authenticated bundled-server, Docker and physical Pi deployment need
 separate qualification.
 
 The tracer adds no durable run model, job queue, filesystem recording, derivative
-cache or accepted purge inventory item. Process loss ends volatile work. Sector
-and team responsibility, operational acceptance and hardware qualification remain
-separate [issue #23](https://github.com/stacksjs/drone/issues/23) work.
+cache or accepted purge inventory item. Process loss ends volatile work. When
+the incident has an open [sector board](public-safety-sectors.md), only the member
+responsible for the selected sector can start a run, and losing the sector stops it.
+Operational acceptance and hardware qualification remain separate [issue #23](https://github.com/stacksjs/drone/issues/23) work.
 
 ## Verification
 

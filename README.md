@@ -55,8 +55,9 @@ transfer. Open `/incidents` for the [authorized read and command workspace](docs
 including current source context, observation/review forms and recipient acknowledgement.
 The same workspace [runs owned synthetic collection](docs/public-safety-execution.md)
 with live progress, cooperative stop and deliberate source admission. The full
-workflow remains in progress under #23: sector/team assignments and
-operational/hardware qualification are still required.
+workflow remains in progress under #23: operational and hardware qualification
+are still required. [Sector responsibility](docs/public-safety-sectors.md) records which
+signed-in member is searching each sector.
 See [public-safety collection and remaining scope](docs/public-safety.md). Physical outputs are inhibited.
 
 ## Owned vehicle missions

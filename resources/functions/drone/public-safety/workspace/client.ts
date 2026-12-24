@@ -1,5 +1,6 @@
 import type { BroadcastStreamClientOptions } from '@stacksjs/stx/composables/use-broadcast-stream'
 import type { HandoverDecisionInput, HandoverOfferInput } from '../access/handover-types'
+import type { SectorCommandInput, SectorOpenInput } from '../access/sector-types'
 import type { ObservationProjection, RecordPage, ReviewProjection, SourceRead } from '../access/record-types'
 import type { AssignableIncidentRole } from '../access/types'
 import type { WorkspaceOptions, WorkspaceRecipient, WorkspaceSnapshot } from './types'
@@ -28,6 +29,9 @@ interface WorkspaceClientOptions {
 export interface ObservationDraft { captureId: string, modality: 'visible' | 'thermal', x: number, y: number, note: string, uncertaintyNote: string }
 export interface ReviewBinding { observationId: number, sourceDigest: string, previousReviewId: number | null }
 export interface ReviewDraft { disposition: 'unresolved' | 'supported-by-source' | 'not-supported-by-source', note: string }
+/** Commands with a request ID. An exact repeat returns the recorded result. */
+type RetryableCommand = HandoverOfferInput | HandoverDecisionInput | SectorOpenInput | SectorCommandInput
+export type SectorDraft = SectorCommandInput extends infer T ? T extends unknown ? Omit<T, 'requestId' | 'basis'> : never : never
 class WireFailure extends Error { constructor(readonly status: number) { super('Incident request refused') } }
 
 /** Browser-only screen model. Credentials belong exclusively to the active request closure. */
@@ -40,7 +44,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   let stream: { close: () => void } | null = null, connected = false, dirty = false
   let reading: Promise<void> | null = null, options: WorkspaceOptions = { limit: 30 }
   let poll: ReturnType<typeof setInterval> | undefined, expiry: ReturnType<typeof setTimeout> | undefined
-  let retry: { scope: string, path: string, body: HandoverOfferInput | HandoverDecisionInput } | null = null
+  let retry: { scope: string, path: string, body: RetryableCommand } | null = null
   const pending = new Set<AbortController>()
   let reviewSelection = 0, authority = '', fieldRefusal = false
   const executionClient = openIncidentExecution({ endpoint: () => `${base()}/workspace/execution`, request, stream: settings.stream, refreshWorkspace: refresh,
@@ -216,12 +220,12 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     catch { if (generation === identity && version === activity && selection === reviewSelection) publish({ error: 'The observation review context is unavailable.', reviewObservation: null, reviews: null }) }
   }
   function ready() { return view.status === 'current' && !!view.snapshot && !view.busy && !view.confirmationRequired }
-  async function command(path: string, body: object, handover = false): Promise<boolean> {
+  async function command(path: string, body: object, retryable = false): Promise<boolean> {
     if (!ready()) return false
     const generation = identity, version = activity, binding = scope
     fieldRefusal = false
     publish({ busy: true, error: '', notice: '' })
-    if (handover && binding) retry = { scope: binding, path, body: body as HandoverOfferInput | HandoverDecisionInput }
+    if (retryable && binding) retry = { scope: binding, path, body: body as RetryableCommand }
     try {
       await json(path, { method: 'POST', body: JSON.stringify(body) })
       if (generation !== identity || version !== activity) return false
@@ -236,7 +240,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
       const ambiguous = !(failure instanceof WireFailure) || failure.status >= 500
       fieldRefusal = failure instanceof WireFailure && failure.status === 422
       if (!ambiguous) retry = null
-      publish({ busy: false, confirmationRequired: ambiguous || failure instanceof WireFailure && failure.status === 409, canRetryHandover: ambiguous && handover, error: failure instanceof WireFailure && failure.status === 422 ? 'The fields were refused. Check your declaration.' : failure instanceof WireFailure && failure.status === 409 ? 'The context changed. Review fresh records before explicitly submitting again.' : 'Outcome unknown. Inspect current records before making another declaration.', notice: '' })
+      publish({ busy: false, confirmationRequired: ambiguous || failure instanceof WireFailure && failure.status === 409, canRetryHandover: ambiguous && retryable, error: failure instanceof WireFailure && failure.status === 422 ? 'The fields were refused. Check your declaration.' : failure instanceof WireFailure && failure.status === 409 ? 'The context changed. Review fresh records before explicitly submitting again.' : 'Outcome unknown. Inspect current records before making another declaration.', notice: '' })
       await refresh()
       return false
     }
@@ -275,6 +279,20 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     const body: HandoverDecisionInput = decision === 'accept' ? { requestId: crypto.randomUUID(), offerKey: desk.offer.key, decision, acknowledgement: desk.briefing!.acknowledgementRequired } : { requestId: crypto.randomUUID(), offerKey: desk.offer.key, decision }
     return command(`${base()}/handover/decision`, body, true)
   }
+  async function openSectors(input: Omit<SectorOpenInput, 'requestId'>) {
+    if (!view.snapshot?.sectors.actions.canOpen) return false
+    return command(`${base()}/sectors/open`, { requestId: crypto.randomUUID(), ...input }, true)
+  }
+  /** Binds the decision to the state on screen. A newer owner, offer or find makes the server refuse it. */
+  async function changeSector(draft: SectorDraft) {
+    const board = view.snapshot?.sectors
+    if (!board?.opened) return false
+    if (draft.kind === 'contact') return board.actions.canCheckIn && command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft }, true)
+    if (draft.kind === 'resume-search') return board.actions.canResumeSearch && board.findBasis !== null && command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft, basis: board.findBasis }, true)
+    const sector = board.sectors.find(row => row.id === draft.sectorId)
+    if (!sector?.actions.includes(draft.kind)) return false
+    return command(`${base()}/sectors/change`, { requestId: crypto.randomUUID(), ...draft, basis: sector.basis }, true)
+  }
   async function retryHandover() {
     const previous = retry
     if (!previous || previous.scope !== scope || view.status !== 'current' || view.busy) return false
@@ -285,7 +303,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
     get: () => view,
     subscribe(listener: (value: WorkspaceClientView) => void) { listeners.add(listener); listener(view); return () => listeners.delete(listener) },
     execution: executionClient,
-    connect, disconnect, refresh, selectSource, selectOffer, page, loadSource, loadReviews, observe, review, reviewBinding, offer, decide, retryHandover,
+    connect, disconnect, refresh, selectSource, selectOffer, page, loadSource, loadReviews, observe, review, reviewBinding, offer, decide, openSectors, changeSector, retryHandover,
     confirmCurrentContext() { if (view.status === 'current') publish({ confirmationRequired: false, error: '', notice: 'Current context reviewed. Submission requires your explicit action.' }) },
     close() { disconnect(); executionClient.close(); listeners.clear() },
   }

@@ -139,6 +139,5 @@ The [separate purge module](public-safety-purge.md) records explicit accepted re
 receipts, with declared exclusions. The [handover module](public-safety-handover.md) transfers
 incident coordination after explicit recipient acknowledgement. The
 [authorized workspace](public-safety-workspace.md) connects these existing reads and commands
-at `/incidents`. Issue #23 remains open for sector/team assignments and in-progress
-collection, plus jurisdiction, hardware,
-firmware interoperability and operational qualification.
+at `/incidents`. [Sector responsibility](public-safety-sectors.md) records which member is
+searching each sector. Issue #23 remains open for jurisdiction, hardware, firmware interoperability and operational qualification.

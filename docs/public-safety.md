@@ -81,8 +81,9 @@ accepts.
 `config.sectorId` only when `sectorCollectionAdmission` admits the team. The team must own the sector
 and be in contact, and no find may be under review. Otherwise planning is refused with the reason.
 
-Actors are declared identifiers here. Binding them to authenticated incident membership and
-persisting the ledger are still to do. Incident coordination and vehicle control stay separate.
+Actors are declared identifiers in this function. [Sector responsibility for signed-in
+members](public-safety-sectors.md) runs the same ledger for incident members and stores its events.
+Incident coordination and vehicle control stay separate.
 
 ## Coordinated incident simulation
 
@@ -162,7 +163,7 @@ depend on the host's other floating-point operations.
 
 - Extend native authenticated incident membership/roles to managed exports and future team event paths. Declared offline actor strings are insufficient.
 - Extend explicit enrollment and hold review to managed files, redacted views and removal of controlled evidence copies. Current API access denies expiry and revocation; offline files do not enforce deletion.
-- [Recipient-confirmed incident coordination](public-safety-handover.md) binds assignment, source and expiry to atomic acceptance and audit. The sector ledger applies the same accept-to-own rule per sector but still uses declared actor identifiers. Incident responsibility and vehicle control remain separate.
+- [Recipient-confirmed incident coordination](public-safety-handover.md) binds assignment, source and expiry to atomic acceptance and audit. [Sector responsibility](public-safety-sectors.md) applies the same accept-to-own rule per sector for signed-in members. Incident responsibility and vehicle control remain separate.
 - Qualify shared team collection and partial searched/unsearched support beyond the current single-owner synthetic execution. The [coordinated incident simulation](#coordinated-incident-simulation) covers multi-team allocation, handover and contact loss at sortie level only.
 - Measured visible/thermal calibration, timing/heading/georeferencing, communications, legal/jurisdiction/operator qualification, real team operations, external firmware integration and bench/HIL/vehicle campaigns.
 
@@ -182,4 +183,5 @@ and registered private namespace entries, with a minimized custody receipt. It e
 copies, historical diagnostics, backups and media residuals. The incident handover tracer
 preserves source-bound uncertainty. The [authorized workspace](public-safety-workspace.md)
 combines persisted records, human commands and live synthetic execution.
-Authenticated sector responsibility and full operational qualification remain in issue #23.
+[Sector responsibility](public-safety-sectors.md) records which member is searching each sector.
+Full operational qualification remains in issue #23.

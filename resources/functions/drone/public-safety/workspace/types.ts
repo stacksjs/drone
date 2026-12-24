@@ -1,5 +1,6 @@
 import type { AssignableIncidentRole, IncidentProjection } from '../access/types'
 import type { HandoverDesk, HandoverNewerContext } from '../access/handover-types'
+import type { SectorBoard } from '../access/sector-types'
 import type { ObservationProjection, RecordPage, ReviewProjection, SourceProjection } from '../access/record-types'
 
 export interface WorkspaceOptions {
@@ -37,6 +38,7 @@ export interface WorkspaceSnapshot {
   sources: RecordPage<SourceProjection>
   selected: WorkspaceContext | null
   handover: HandoverDesk
+  sectors: SectorBoard
   recipients: { entries: WorkspaceRecipient[], cursor: number, hasMore: boolean } | null
   actions: {
     canRegisterSource: boolean

@@ -5,7 +5,7 @@ export type IncidentRole = typeof incidentRoles[number]
 export type AssignableIncidentRole = Exclude<IncidentRole, 'coordinator'>
 export const incidentAbilities = ['view', 'audit', 'manage-members', 'close', 'source-register', 'observation-create', 'review-append'] as const
 export type IncidentAbility = typeof incidentAbilities[number]
-export type IncidentAuditAction = 'created' | 'member-granted' | 'member-revoked' | 'closed' | 'source-registered' | 'observation-created' | 'review-appended' | 'handover-offered' | 'handover-accepted' | 'handover-declined' | 'handover-canceled'
+export type IncidentAuditAction = 'created' | 'member-granted' | 'member-revoked' | 'closed' | 'source-registered' | 'observation-created' | 'review-appended' | 'handover-offered' | 'handover-accepted' | 'handover-declined' | 'handover-canceled' | 'sector-board-opened' | 'sector-board-changed'
 export interface IncidentProjection {
   key: string
   version: number
@@ -25,7 +25,7 @@ export interface IncidentAuditProjection {
   action: IncidentAuditAction
   targetUserId: number | null
   at: string
-  details: Record<string, string | number | boolean | null>
+  details: Record<string, string | number | boolean | null | number[]>
 }
 export interface MembershipChangeProjection {
   incident: IncidentProjection

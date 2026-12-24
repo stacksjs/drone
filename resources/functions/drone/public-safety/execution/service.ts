@@ -202,7 +202,7 @@ async function complete(slot: ExecutionSlot): Promise<void> {
   slot.finalizing = true
   const generation = slot.generation
   try {
-    const current = await checkExecutionAuthority(slot.owner, slot.binding.scope, slot.binding)
+    const current = await checkExecutionAuthority(slot.owner, slot.binding.scope, slot.binding, 'hold')
     if (!active(slot) || slot.generation !== generation || !slot.candidate || !slot.finishedAck) return
     slot.binding.authorityUntil = Math.min(slot.binding.authorityUntil, current.deadline)
     if (Date.now() >= deadline(slot)) { stop(slot, 'deadline-expired'); finishStopped(slot); return }
@@ -257,7 +257,7 @@ function maintain(slot: ExecutionSlot): void {
   slot.heartbeatTimer = setInterval(() => {
     if (!active(slot) || !slot.owner || slot.ownerCheckBusy) return
     slot.ownerCheckBusy = true
-    void checkExecutionAuthority(slot.owner, slot.binding.scope, slot.binding).then(current => {
+    void checkExecutionAuthority(slot.owner, slot.binding.scope, slot.binding, 'hold').then(current => {
       if (!active(slot)) return
       slot.binding.authorityUntil = Math.min(slot.binding.authorityUntil, current.deadline)
       if (Date.now() >= deadline(slot)) stop(slot, 'deadline-expired')
@@ -289,7 +289,7 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
   const body = exactRecord(input, ['intent', 'scope', 'scenario', 'seconds'])
   uuid(body.intent); requireExecutionScope(body.scope)
   if (!publicSafetyScenarios.includes(body.scenario as PublicSafetyScenario) || !Number.isSafeInteger(body.seconds) || (body.seconds as number) < 8 || (body.seconds as number) > 120) throw new PublicSafetyAccessError(422, 'Invalid execution scenario or duration')
-  const current = await checkExecutionAuthority(context, body.scope)
+  const current = await checkExecutionAuthority(context, body.scope, undefined, 'start')
   const retained = currentSlot()
   if (retained) {
     const sameOwner = retained.binding.accountId === current.binding.accountId && retained.binding.tokenId === current.binding.tokenId

@@ -15,7 +15,7 @@ export default defineModel({
     incidentId: { required: true, fillable: true, foreignKey: { table: 'public_safety_incidents', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
     sequence: { required: true, fillable: true, validation: { rule: schema.number().integer().min(1).max(2147483647) } },
     actorId: { required: true, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
-    action: { required: true, fillable: true, validation: { rule: schema.enum(['created', 'member-granted', 'member-revoked', 'closed', 'source-registered', 'observation-created', 'review-appended', 'handover-offered', 'handover-accepted', 'handover-declined', 'handover-canceled']) } },
+    action: { required: true, fillable: true, validation: { rule: schema.enum(['created', 'member-granted', 'member-revoked', 'closed', 'source-registered', 'observation-created', 'review-appended', 'handover-offered', 'handover-accepted', 'handover-declined', 'handover-canceled', 'sector-board-opened', 'sector-board-changed']) } },
     targetUserId: { required: false, fillable: true, foreignKey: { table: 'users', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },
     atIso: { required: true, fillable: true, validation: { rule: schema.string().max(24) } },
     handoverKey: { required: false, nullable: true, fillable: false, hidden: true, validation: { rule: schema.string().max(36) } },

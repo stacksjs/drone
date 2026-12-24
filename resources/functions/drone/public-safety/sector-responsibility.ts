@@ -10,8 +10,8 @@
  * detection, POD = 1 - exp(-coverage). A reported find suspends new offers until the coordinator
  * resumes the search after review.
  *
- * Actors are declared identifiers in this decision model. Wiring it to authenticated incident
- * membership is separate work; nothing here authenticates people or controls vehicles.
+ * Actors are declared identifiers in this decision model. `access/sectors.ts` runs it for signed-in
+ * incident members and stores its events; nothing here authenticates people or controls vehicles.
  */
 import type { SurveyModel } from '../mapping/planner'
 import type { PublicSafetyConfig, PublicSafetyPlan } from './types'
@@ -56,7 +56,7 @@ export function createSectorLedger(input: SectorLedgerConfig) {
   const config = structuredClone(input)
   if (!identifier(config.incidentId) || !identifier(config.coordinatorId)) fail('identifiers')
   if (!Array.isArray(config.sectors) || config.sectors.length < 1 || config.sectors.length > 64) fail('sectors')
-  if (!Array.isArray(config.teams) || config.teams.length < 1 || config.teams.length > 32) fail('teams')
+  if (!Array.isArray(config.teams) || config.teams.length > 32) fail('teams')
   const ids = new Set<string>([config.coordinatorId])
   for (const s of config.sectors) { if (!identifier(s.id) || ids.has(s.id) || !Number.isFinite(s.poa) || s.poa < 0 || s.poa > 1) fail('sector'); ids.add(s.id) }
   for (const t of config.teams) { if (!identifier(t.id) || ids.has(t.id)) fail('team'); ids.add(t.id) }

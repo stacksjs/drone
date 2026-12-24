@@ -1461,7 +1461,7 @@ declare module '@stacksjs/database' {
       incident_id: number
       sequence: number
       actor_id: number
-      action: "created" | "member-granted" | "member-revoked" | "closed" | "source-registered" | "observation-created" | "review-appended" | "handover-offered" | "handover-accepted" | "handover-declined" | "handover-canceled"
+      action: "created" | "member-granted" | "member-revoked" | "closed" | "source-registered" | "observation-created" | "review-appended" | "handover-offered" | "handover-accepted" | "handover-declined" | "handover-canceled" | "sector-board-opened" | "sector-board-changed"
       target_user_id: number
       at_iso: string
       handover_key: string | null

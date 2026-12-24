@@ -101,10 +101,13 @@ fresh binding and deliberate resubmission. Observation and review commands are
 not blindly retried after an ambiguous response. Handover retains its existing
 exact actor/request replay rules.
 
+The search sectors panel shows the [sector board](public-safety-sectors.md) and only the
+actions the current person may take. Its commands use the same exact request replay rules.
+
 This tracer adds no persistent execution model, outbox, derivative cache, private
 filesystem output, migration or purge-v1 inventory change. Volatile process and
 browser memory remain outside forensic erasure claims. Real in-progress
-simulation, explicit completed-source admission, sector/team responsibility,
+simulation, explicit completed-source admission,
 searched-area qualification and operational/hardware acceptance remain separate
 work. Original issue23 acceptance criteria remain open.
 

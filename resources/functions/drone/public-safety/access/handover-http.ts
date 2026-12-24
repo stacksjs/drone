@@ -7,7 +7,7 @@ import { execute, failure, privateHeaders } from './http'
 import { authorizePublicSafetyHandover } from './handover-policy'
 import { decideIncidentHandover, offerIncidentCoordination, readIncidentHandoverDesk } from './handover'
 
-async function readHandoverBody(request: IncidentRequest): Promise<unknown> {
+export async function readHandoverBody(request: IncidentRequest): Promise<unknown> {
   if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') throw new RequestBodyError('Content-Type must be application/json', 415)
   const text = await readTextBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192)
   try { return parseJsonText(text, { rejectDuplicateKeys: true }) }

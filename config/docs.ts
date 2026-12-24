@@ -128,6 +128,7 @@ const config: BunPressOptions = {
             { text: 'Incident retention enrollment and hold review', link: '/public-safety-retention' },
             { text: 'Accepted local purge', link: '/public-safety-purge' },
             { text: 'Incident coordination handover', link: '/public-safety-handover' },
+            { text: 'Incident sector responsibility', link: '/public-safety-sectors' },
             { text: 'Authorized incident workspace', link: '/public-safety-workspace' },
             { text: 'Synthetic incident execution', link: '/public-safety-execution' },
           ],

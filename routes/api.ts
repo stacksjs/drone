@@ -16,6 +16,9 @@ import PublicSafetyIncidentAudit from '../app/Actions/PublicSafetyIncidentAudit'
 import PublicSafetyHandoverDesk from '../app/Actions/PublicSafetyHandoverDesk'
 import PublicSafetyHandoverOffer from '../app/Actions/PublicSafetyHandoverOffer'
 import PublicSafetyHandoverDecision from '../app/Actions/PublicSafetyHandoverDecision'
+import PublicSafetySectorRead from '../app/Actions/PublicSafetySectorRead'
+import PublicSafetySectorOpen from '../app/Actions/PublicSafetySectorOpen'
+import PublicSafetySectorChange from '../app/Actions/PublicSafetySectorChange'
 import PublicSafetyWorkspace from '../app/Actions/PublicSafetyWorkspace'
 import PublicSafetyWorkspaceEvents from '../app/Actions/PublicSafetyWorkspaceEvents'
 import PublicSafetyExecutionStart from '../app/Actions/PublicSafetyExecutionStart'
@@ -76,6 +79,9 @@ route.post('/public-safety/incidents/{incident}/workspace/execution/admission', 
 route.get('/public-safety/incidents/{incident}/handover', PublicSafetyHandoverDesk).middleware('auth')
 route.post('/public-safety/incidents/{incident}/handover/offer', PublicSafetyHandoverOffer).middleware('auth').parseBody(false)
 route.post('/public-safety/incidents/{incident}/handover/decision', PublicSafetyHandoverDecision).middleware('auth').parseBody(false)
+route.get('/public-safety/incidents/{incident}/sectors', PublicSafetySectorRead).middleware('auth')
+route.post('/public-safety/incidents/{incident}/sectors/open', PublicSafetySectorOpen).middleware('auth').parseBody(false)
+route.post('/public-safety/incidents/{incident}/sectors/change', PublicSafetySectorChange).middleware('auth').parseBody(false)
 route.post('/public-safety/incidents/{incident}/sources', PublicSafetySourceRegister).middleware('auth').parseBody(false)
 route.get('/public-safety/incidents/{incident}/sources/{digest}', PublicSafetySourceRead).middleware('auth')
 route.get('/public-safety/incidents/{incident}/sources', PublicSafetySourceList).middleware('auth')

@@ -65,6 +65,38 @@ test('handover uses its own displayed source acknowledgement and retries only th
   finally { model.close() }
 })
 
+test('sector decisions name the change on screen and retry only the exact request', async () => {
+  let events!: BroadcastStreamClientOptions, fail = false
+  const writes: { path: string, body: string }[] = [], data = snapshot()
+  data.viewer.canCoordinate = true
+  data.sectors = { opened: true, actions: { canOpen: false, canResumeSearch: false, canCheckIn: true }, findBasis: null, sectors: [{ id: 'north', basis: 7, actions: ['report', 'find'] }] } as unknown as WorkspaceSnapshot['sectors']
+  const model = openIncidentWorkspace({ request: async (path, init) => {
+    if (init?.method === 'POST') { writes.push({ path: String(path), body: String(init.body) }); if (fail) throw new Error('Unknown after possible commit'); return Response.json({ replayed: false }) }
+    return Response.json(data)
+  }, stream: options => { events = options; return { close() {} } }, refreshMs: 60000 })
+  try {
+    model.connect('incident-a', 'private'); events.onConnected?.(); await settle()
+    // Actions the server did not offer are never sent.
+    expect(await model.changeSector({ kind: 'revoke', sectorId: 'north' })).toBe(false)
+    expect(await model.changeSector({ kind: 'find', sectorId: 'elsewhere' })).toBe(false)
+    expect(await model.changeSector({ kind: 'resume-search' })).toBe(false)
+    expect(await model.openSectors({ chances: [], contactTimeoutSeconds: 60, offerSeconds: 30, maxSectorsPerMember: 1 })).toBe(false)
+    expect(writes).toHaveLength(0)
+    expect(await model.changeSector({ kind: 'contact' })).toBe(true)
+    expect(Object.keys(JSON.parse(writes[0]!.body)).sort()).toEqual(['kind', 'requestId'])
+    fail = true
+    expect(await model.changeSector({ kind: 'report', sectorId: 'north', coverage: 0.5 })).toBe(false)
+    expect(writes[1]!.path).toEndWith('/incident-a/sectors/change')
+    expect(JSON.parse(writes[1]!.body)).toMatchObject({ kind: 'report', sectorId: 'north', coverage: 0.5, basis: 7 })
+    expect(model.get().canRetryHandover).toBe(true)
+    fail = false
+    data.sectors.sectors[0]!.basis = 8
+    expect(await model.retryHandover()).toBe(true)
+    expect(writes[2]).toEqual(writes[1]!)
+  }
+  finally { model.close() }
+})
+
 test('source previews preserve original support and refuse invented image dimensions', () => {
   const source = { recording: { evidence: 'owned-public-safety-physics-simulation', physicalFlightEnabled: false, physicalThermalVerified: false, identityAuthenticated: false, survey: { captures: [{ id: 'photo-0001', width: 3, height: 1, rgba: [2, 3, 4, 255, 0, 0, 0, 255, 0, 0, 0, 255] }] }, captures: [{ width: 3, height: 1, support: [1, 0, 2], thermalCentiKelvin: [30000, 0, 0] }] } } as unknown as SourceRead
   const capture = workspaceCaptures(source)[0]!

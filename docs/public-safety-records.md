@@ -120,6 +120,5 @@ files, backups or uncontrolled copies. [Retention custody](public-safety-retenti
 without granting deletion authority. [Accepted local purge](public-safety-purge.md) separately
 controls active DB payload and registered files; uncontrolled copies remain excluded. The
 [incident handover module](public-safety-handover.md) binds recipient acknowledgement to a
-selected-source briefing and its original uncertainty. Sector/team assignments, an authorized
-operator workspace and live observations remain in issue #23,
-alongside hardware, jurisdiction/operator, interoperability and field qualification.
+selected-source briefing and its original uncertainty. [Sector responsibility](public-safety-sectors.md) records which
+member is searching each sector. Issue #23 remains open for hardware, jurisdiction/operator, interoperability and field qualification.

@@ -161,7 +161,9 @@
               "handover-offered",
               "handover-accepted",
               "handover-declined",
-              "handover-canceled"
+              "handover-canceled",
+              "sector-board-opened",
+              "sector-board-changed"
             ]
           },
           {
@@ -3283,7 +3285,7 @@
       }
     ]
   },
-  "hash": "2a1c595f796043a5f491fca15fab7c445f21d2d64f6342e3dd88687cd21a7d9e",
+  "hash": "b4992e7e15477700b4315151c66248555cbff90a08d609ed0c09c04795dcf3bb",
   "dialect": "sqlite",
-  "updatedAt": "2026-10-20T06:38:47.371Z"
+  "updatedAt": "2026-12-24T01:31:40.296Z"
 }

@@ -9,6 +9,7 @@ import { projection } from '../access/mutations'
 import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, incidentDeadline } from '../access/deadline'
 import { projectIncidentSourceCatalog, sourceProjection } from '../access/records'
 import { projectIncidentHandoverDesk, pendingWorkspaceHandoverSource } from '../access/handover'
+import { projectIncidentSectorBoard } from '../access/sectors'
 import { stageHandoverSource, unchangedHandoverSource, projectIncidentSourceContext } from '../access/handover-context'
 import { workspaceAccess } from './policy'
 import { contextCursor, readContextCursor, workspaceOptions } from './cursor'
@@ -51,6 +52,7 @@ export async function readIncidentWorkspace(key: string, options: WorkspaceOptio
       selected = { source: sourceProjection(source), contextThroughSequence: cursor.through, entries: context.entries, cursor: context.hasMore ? contextCursor(access.scope, source.digest, cursor.through, context.cursor) : null, hasMore: context.hasMore, newerContext: context.newerContext }
     }
     const handover = await projectIncidentHandoverDesk(tx, access, { offerKey: input.offerKey, afterSequence: input.handoverAfter, limit: input.limit }, staged)
+    const board = await projectIncidentSectorBoard(tx, access)
     const coordinator = access.member.role === 'coordinator' && access.member.user_id === incident.coordinator_id
     let recipients: WorkspaceSnapshot['recipients'] = null
     if (coordinator) {
@@ -63,7 +65,7 @@ export async function readIncidentWorkspace(key: string, options: WorkspaceOptio
     if (final.incident.version !== incident.version || final.member.version !== access.member.version || final.member.role !== access.member.role || final.principal.userId !== access.principal.userId || final.principal.canCoordinate !== access.principal.canCoordinate) throw new PublicSafetyAccessError(409, 'Workspace state has changed')
     const deadline = Math.min(access.deadline, final.deadline, incidentDeadline(handover) ?? Number.POSITIVE_INFINITY)
     const can = (ability: Parameters<typeof incidentPermission>[2]) => final.principal.canCoordinate && incident.status === 'active' && incidentPermission(final.member, incident, ability)
-    const result: WorkspaceSnapshot = { profile: 'incident-workspace-v1', scope: access.scope, viewer: { accountId: final.principal.userId, canCoordinate: final.principal.canCoordinate }, throughSequence: incident.version, availableUntil: new Date(deadline).toISOString(), incident: projection(incident, final.member), sources, selected, handover, recipients, actions: { canRegisterSource: can('source-register'), canObserve: can('observation-create'), canReview: can('review-append'), canManageMembers: can('manage-members'), canClose: can('close') } }
+    const result: WorkspaceSnapshot = { profile: 'incident-workspace-v1', scope: access.scope, viewer: { accountId: final.principal.userId, canCoordinate: final.principal.canCoordinate }, throughSequence: incident.version, availableUntil: new Date(deadline).toISOString(), incident: projection(incident, final.member), sources, selected, handover, sectors: board, recipients, actions: { canRegisterSource: can('source-register'), canObserve: can('observation-create'), canReview: can('review-append'), canManageMembers: can('manage-members'), canClose: can('close') } }
     if (Buffer.byteLength(JSON.stringify(result), 'utf8') > maximumSnapshotBytes) throw new PublicSafetyAccessError(409, 'Workspace projection exceeds its byte limit')
     return release(result, deadline)
   }))

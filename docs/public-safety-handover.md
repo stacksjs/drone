@@ -2,7 +2,7 @@
 
 Authorized operators can offer and explicitly accept responsibility for
 coordinating one whole incident. Vehicle control, RC authority, runtime leases, pilot qualification,
-sector assignments and physical outputs remain separate.
+[sector responsibility](public-safety-sectors.md) and physical outputs remain separate.
 
 The outgoing operator must be both the current coordinator pointer and an active
 coordinator member. The recipient must already be a distinct active member with
@@ -160,6 +160,7 @@ also cover the protocol. Existing downloaded, exported, backed-up or diagnostic
 copies remain subject to the exclusions in [local purge](public-safety-purge.md).
 
 The library functions live in resources/functions/drone/public-safety/access/
-handover.ts; native Actions and Gates adapt the same interface to HTTP. The
-authorized live workspace, sector/team responsibility and operational/hardware
+handover.ts; native Actions and Gates adapt the same interface to HTTP.
+Accepting coordination changes both memberships, so a sector the new coordinator
+held shows `membership-ended` until they decide on it. Operational and hardware
 qualification remain open in issue23.
