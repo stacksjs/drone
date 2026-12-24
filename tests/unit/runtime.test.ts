@@ -239,7 +239,7 @@ describe('actual native kernel process', () => {
   test('invalid CLI parameters cannot silently execute a default bench run', async () => {
     const child = Bun.spawn([process.execPath, '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', 'runtime:bench', '--ticks', 'nan'], { stdout: 'pipe', stderr: 'pipe' })
     expect(await child.exited).toBe(1)
-    expect(await new Response(child.stderr).text()).toContain('1..100000')
+    expect(await new Response(child.stderr).text()).toContain('Option "ticks" must be a base-10 integer')
   })
   test('the source CLI starts like the shipped one, without the application preloader', () => {
     const count = (...flags: string[]) => {

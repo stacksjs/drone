@@ -198,7 +198,7 @@ test('native antenna command exposes both names and rejects invalid durations at
   for (const value of ['NaN', 'Infinity', '10.5', '9', '61', '1e1', '']) {
     const child = command(['antenna:bench', '--seconds', value])
     const [output, errors, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
-    expect(output).toBe(''); expect(status).toBe(1); expect(errors).toContain('integer from 10 to 60')
+    expect(output).toBe(''); expect(status).toBe(1); expect(errors).toContain(value === '9' || value === '61' ? 'Option "seconds" is out of range' : 'Option "seconds" must be a base-10 integer')
   }
 })
 

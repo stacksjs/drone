@@ -235,7 +235,7 @@ test('native GroundSimulate command parses real options and reports a bounded mo
   const invalid = command(['ground:simulate', '--seconds', '1.5'])
   const [, invalidError, invalidCode] = await Promise.all([new Response(invalid.stdout).text(), new Response(invalid.stderr).text(), invalid.exited])
   expect(invalidCode).toBe(1)
-  expect(invalidError).toContain('integer from 2 to 180')
+  expect(invalidError).toContain('Option "seconds" must be a base-10 integer')
 }, 180000)
 
 test('implement commands must match the current pending mission event before an action can occur', () => {
