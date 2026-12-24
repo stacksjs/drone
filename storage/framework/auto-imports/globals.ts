@@ -1646,7 +1646,6 @@ declare global {
   const closingPages: typeof autoImports.closingPages
   const maximumDatabaseBytes: typeof autoImports.maximumDatabaseBytes
   const writerSchema: typeof autoImports.writerSchema
-  const metadataLimitBytes: typeof autoImports.metadataLimitBytes
   const schema: typeof autoImports.schema
   const candidateSchema: typeof autoImports.candidateSchema
   const slotSchema: typeof autoImports.slotSchema

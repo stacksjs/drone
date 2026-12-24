@@ -248,7 +248,7 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `maximumAttempts`, `maximumCandidates`, `maximumDatabaseBytes`, `maximumGeneration`, `maximumPages`, `maximumSlots` |
 | `auto-imports/functions.ts` | `maximumTimeExchangeMs`, `maximumTimeUncertaintyMs`, `maximumVersion`, `measureCountedCinemaEncoder`, `measurePhotoMarks` |
 | `auto-imports/functions.ts` | `measurePlanarOffsets`, `measuredGaps`, `measurementPeriods`, `memoryReading`, `memorySummary`, `messageView`, `metadataLimit` |
-| `auto-imports/functions.ts` | `metadataLimitBytes`, `minimumLossColumns`, `missingColour`, `missionAckPayload`, `missionContains`, `missionCountPayload` |
+| `auto-imports/functions.ts` | `minimumLossColumns`, `missingColour`, `missionAckPayload`, `missionContains`, `missionCountPayload` |
 | `auto-imports/functions.ts` | `missionDigest`, `missionDistance`, `missionEdges`, `missionGraphBudget`, `missionItemPayload`, `missionItems` |
 | `auto-imports/functions.ts` | `missionLimits`, `missionRunRecord`, `missionScenarios`, `missionTaskTarget`, `missionWorkspacePlot` |
 | `auto-imports/functions.ts` | `missionWorkspaceProfiles`, `mixSwashplate`, `modelActionAsks`, `modelActionIconClass`, `modelActionInput` |
