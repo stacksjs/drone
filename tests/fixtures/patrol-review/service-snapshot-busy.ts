@@ -30,10 +30,13 @@ async function main() {
       if (!hookEnabled || !/^UPDATE\b.*\bpatrol_review_schedules\b/is.test(event.sql)) return
       insideWrites++
       assert.equal(isInTransaction(), true)
-      // The native CAS is about to execute after the transaction established its read snapshot.
-      // This independent WAL writer commits synchronously before that actual CAS is dispatched.
-      writer.exec('UPDATE patrol_snapshot_probe SET value = value + 1 WHERE id = 1')
-      writerCommits++
+      // The service took the writer lock before it read. An independent WAL writer therefore cannot
+      // commit between that read and the CAS, which is what used to invalidate the read snapshot.
+      try {
+        writer.exec('UPDATE patrol_snapshot_probe SET value = value + 1 WHERE id = 1')
+        writerCommits++
+      }
+      catch (error) { observe(error) }
     }, onQueryError(event) {
       if (/^UPDATE\b.*\bpatrol_review_schedules\b/is.test(event.sql)) { writeErrors++; observe(event.error) }
     } })
@@ -42,36 +45,30 @@ async function main() {
     try {
       const result = await context.call('POST', path + '/occurrences/1767225600000/consume', token.plainTextToken, request)
       hookEnabled = false
-      const unchanged = JSON.stringify((await context.call('GET', path, token.plainTextToken)).data) === JSON.stringify(baseline)
-      const marker = (writer.query('SELECT value FROM patrol_snapshot_probe WHERE id = 1').get() as { value: number }).value
+      const marker = () => (writer.query('SELECT value FROM patrol_snapshot_probe WHERE id = 1').get() as { value: number }).value
       // Closed native facts precede the response oracle, so the first failure retains the actual extended error.
       // eslint-disable-next-line no-console
-      console.log(JSON.stringify({ label: 'actual-native-patrol-snapshot-busy', status: result.status, insideWrites, writerCommits, marker, writeErrors, rollbacks, identities, unchanged }))
+      console.log(JSON.stringify({ label: 'actual-native-patrol-snapshot-writer', status: result.status, insideWrites, writerCommits, marker: marker(), writeErrors, rollbacks, identities }))
       assert.equal(insideWrites, 1)
-      assert.equal(writerCommits, 1)
-      assert.equal(marker, 1)
-      assert.equal(writeErrors, 1)
-      assert.equal(rollbacks, 1)
-      assert.deepEqual(identities, [
-        { isError: true, code: 'SQLITE_BUSY_SNAPSHOT', errno: 517 },
-        { isError: true, code: 'SQLITE_BUSY_SNAPSHOT', errno: 517 },
-      ])
-      assert.equal(unchanged, true)
-      assert.equal(result.status, 503)
-      assert.deepEqual(result.data, { error: 'Patrol review is temporarily unavailable' })
+      assert.equal(writerCommits, 0)
+      assert.equal(marker(), 0)
+      assert.equal(writeErrors, 0)
+      assert.equal(rollbacks, 0)
+      assert.deepEqual(identities, [{ isError: true, code: 'SQLITE_BUSY', errno: 5 }])
+      assert.equal(result.status, 200)
+      assert.equal(result.data.consumedNow, true)
+      assert.equal((await context.call('GET', path, token.plainTextToken)).data.scheduleVersion, 3)
+      // The lock ends with the transaction, so the same independent write now commits.
+      writer.exec('UPDATE patrol_snapshot_probe SET value = value + 1 WHERE id = 1')
+      assert.equal(marker(), 1)
     }
     finally {
       hookEnabled = false
       unhook()
       context.database.db.primary.setTransactionDefaults({ onRollback: undefined })
     }
-    // This new explicit request is not a retry by the failed transaction or service.
-    const consumed = await context.call('POST', path + '/occurrences/1767225600000/consume', token.plainTextToken, request)
-    assert.equal(consumed.status, 200)
-    assert.equal(consumed.data.consumedNow, true)
-    assert.equal((await context.call('GET', path, token.plainTextToken)).data.scheduleVersion, 3)
     // eslint-disable-next-line no-console
-    console.log('PASS actual native WAL snapshot contention refuses once and leaves the patrol ledger unchanged')
+    console.log('PASS actual native WAL writer cannot invalidate the patrol snapshot and commits after the transaction')
   }
   finally {
     writer.close()

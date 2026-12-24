@@ -52,4 +52,4 @@ test('native valid session and delegated OAuth credentials do not grant personal
 
 test('native patrol actual CAS writer conflict returns observed busy503 and leaves ledger unchanged', () => run('service-busy'), 70000)
 
-test('native patrol WAL snapshot conflict returns observed busy503 without a transaction retry', () => run('service-snapshot-busy'), 70000)
+test('native patrol transaction holds the WAL writer lock so its read snapshot cannot be invalidated', () => run('service-snapshot-busy'), 70000)

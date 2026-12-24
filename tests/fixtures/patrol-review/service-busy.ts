@@ -52,12 +52,10 @@ async function main() {
       assert.equal(result.status, 503)
       assert.deepEqual(result.data, { error: 'Patrol review is temporarily unavailable' })
       assert.equal(allowedGates, 1)
-      assert.equal(writeErrors, 1)
+      // The service takes the writer lock before it reads, so contention refuses the transaction itself.
+      assert.equal(writeErrors, 0)
       assert.equal(rollbacks, 1)
-      assert.deepEqual(identities, [
-        { isError: true, code: 'SQLITE_BUSY', errno: 5 },
-        { isError: true, code: 'SQLITE_BUSY', errno: 5 },
-      ])
+      assert.deepEqual(identities, [{ isError: true, code: 'SQLITE_BUSY', errno: 5 }])
     }
     finally {
       unhook()
