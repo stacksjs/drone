@@ -434,6 +434,7 @@ declare global {
   const simulateCargoFleet: typeof autoImports.simulateCargoFleet
   const cargoFleetSummary: typeof autoImports.cargoFleetSummary
   const cargoFleetScenarios: typeof autoImports.cargoFleetScenarios
+  const cargoFleetSeparation: typeof autoImports.cargoFleetSeparation
   const createCargoIntakeCoordinator: typeof autoImports.createCargoIntakeCoordinator
   const simulateCargoLoad: typeof autoImports.simulateCargoLoad
   const cargoLoadSummary: typeof autoImports.cargoLoadSummary
@@ -445,6 +446,8 @@ declare global {
   const createCargoStationHandler: typeof autoImports.createCargoStationHandler
   const legDistanceM: typeof autoImports.legDistanceM
   const createCarrierTraffic: typeof autoImports.createCarrierTraffic
+  const ownCarrierState: typeof autoImports.ownCarrierState
+  const createCarrierReportLink: typeof autoImports.createCarrierReportLink
   const createCameraCommandLink: typeof autoImports.createCameraCommandLink
   const frameToTimecode: typeof autoImports.frameToTimecode
   const timecodeToFrame: typeof autoImports.timecodeToFrame
@@ -590,13 +593,28 @@ declare global {
   const runDriverProtocolBench: typeof autoImports.runDriverProtocolBench
   const createCadenceWindow: typeof autoImports.createCadenceWindow
   const validSurveyCadence: typeof autoImports.validSurveyCadence
+  const correctionChecksum: typeof autoImports.correctionChecksum
+  const parseCorrectionFrame: typeof autoImports.parseCorrectionFrame
+  const createCorrectionReader: typeof autoImports.createCorrectionReader
+  const correctionPackets: typeof autoImports.correctionPackets
+  const correctionLimits: typeof autoImports.correctionLimits
+  const readEventCatalog: typeof autoImports.readEventCatalog
+  const parseEventCatalog: typeof autoImports.parseEventCatalog
+  const describeVehicleEvent: typeof autoImports.describeVehicleEvent
+  const eventCatalogLimits: typeof autoImports.eventCatalogLimits
   const gimbalNumber: typeof autoImports.gimbalNumber
   const gimbalPayload: typeof autoImports.gimbalPayload
   const parseGimbalAttitude: typeof autoImports.parseGimbalAttitude
+  const parseGimbalControl: typeof autoImports.parseGimbalControl
+  const parseGimbalOutput: typeof autoImports.parseGimbalOutput
   const gimbalCommand: typeof autoImports.gimbalCommand
+  const gimbalControlCommand: typeof autoImports.gimbalControlCommand
   const createArduPilotDriver: typeof autoImports.createArduPilotDriver
   const createPx4Driver: typeof autoImports.createPx4Driver
   const downloadVehicleFile: typeof autoImports.downloadVehicleFile
+  const parameterValueProblem: typeof autoImports.parameterValueProblem
+  const readParameterCatalog: typeof autoImports.readParameterCatalog
+  const writeDescribedParameter: typeof autoImports.writeDescribedParameter
   const downloadVehicleLog: typeof autoImports.downloadVehicleLog
   const createDriverConnection: typeof autoImports.createDriverConnection
   const reconnectLimits: typeof autoImports.reconnectLimits
@@ -631,6 +649,8 @@ declare global {
   const samePlan: typeof autoImports.samePlan
   const createOutputDeadlines: typeof autoImports.createOutputDeadlines
   const outputDeadlineMs: typeof autoImports.outputDeadlineMs
+  const parseParameterCatalog: typeof autoImports.parseParameterCatalog
+  const parameterCatalogLimits: typeof autoImports.parameterCatalogLimits
   const fenceItems: typeof autoImports.fenceItems
   const fenceRegions: typeof autoImports.fenceRegions
   const rallyItems: typeof autoImports.rallyItems
@@ -676,6 +696,11 @@ declare global {
   const verifySyntheticSurvey: typeof autoImports.verifySyntheticSurvey
   const syntheticSurveyLane: typeof autoImports.syntheticSurveyLane
   const syntheticSurveyPair: typeof autoImports.syntheticSurveyPair
+  const readDescriptionFile: typeof autoImports.readDescriptionFile
+  const parseComponentMetadata: typeof autoImports.parseComponentMetadata
+  const vehicleMetadataPath: typeof autoImports.vehicleMetadataPath
+  const readVersionedJson: typeof autoImports.readVersionedJson
+  const isObject: typeof autoImports.isObject
   const createVehicleEventLog: typeof autoImports.createVehicleEventLog
   const vehicleEventLimits: typeof autoImports.vehicleEventLimits
   const filePath: typeof autoImports.filePath
@@ -694,10 +719,14 @@ declare global {
   const logDataPayload: typeof autoImports.logDataPayload
   const parseLogEntry: typeof autoImports.parseLogEntry
   const parseLogData: typeof autoImports.parseLogData
+  const vehicleDate: typeof autoImports.vehicleDate
+  const datePayload: typeof autoImports.datePayload
+  const parseDate: typeof autoImports.parseDate
   const clockRequestPayload: typeof autoImports.clockRequestPayload
   const parseClock: typeof autoImports.parseClock
   const vehicleServiceLimits: typeof autoImports.vehicleServiceLimits
   const firstLogId: typeof autoImports.firstLogId
+  const unpackXz: typeof autoImports.unpackXz
   const custodyCollection: typeof autoImports.custodyCollection
   const decideSampleCustody: typeof autoImports.decideSampleCustody
   const createCustodyLog: typeof autoImports.createCustodyLog
@@ -1084,6 +1113,7 @@ declare global {
   const vehicleMissionContains: typeof autoImports.vehicleMissionContains
   const vehicleTaskTarget: typeof autoImports.vehicleTaskTarget
   const validateVehicleMission: typeof autoImports.validateVehicleMission
+  const cutVehicleMissionTrace: typeof autoImports.cutVehicleMissionTrace
   const createVehicleMissionEngine: typeof autoImports.createVehicleMissionEngine
   const replayVehicleMission: typeof autoImports.replayVehicleMission
   const parseVehicleMissionTrace: typeof autoImports.parseVehicleMissionTrace
@@ -1291,6 +1321,7 @@ declare global {
   const closeIncidentHttp: typeof autoImports.closeIncidentHttp
   const auditIncidentHttp: typeof autoImports.auditIncidentHttp
   const privateHeaders: typeof autoImports.privateHeaders
+  const livePermissions: typeof autoImports.livePermissions
   const audit: typeof autoImports.audit
   const mutation: typeof autoImports.mutation
   const advance: typeof autoImports.advance
@@ -1508,8 +1539,8 @@ declare global {
   const workspaceOptions: typeof autoImports.workspaceOptions
   const contextCursor: typeof autoImports.contextCursor
   const readContextCursor: typeof autoImports.readContextCursor
-  const streamWorkspaceHttp: typeof autoImports.streamWorkspaceHttp
   const readWorkspaceHttp: typeof autoImports.readWorkspaceHttp
+  const streamWorkspaceHttp: typeof autoImports.streamWorkspaceHttp
   const workspaceCaptures: typeof autoImports.workspaceCaptures
   const workspaceCapturePreview: typeof autoImports.workspaceCapturePreview
   const workspacePixel: typeof autoImports.workspacePixel

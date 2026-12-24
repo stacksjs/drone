@@ -46,9 +46,9 @@
   },
   "dependencies": {
     "@stacksjs/bun-router": "^0.1.24",
-    "@stacksjs/cache": "^0.76.5",
-    "@stacksjs/database": "^0.76.5",
-    "@stacksjs/error-handling": "^0.76.5"
+    "@stacksjs/cache": "^0.76.8",
+    "@stacksjs/database": "^0.76.8",
+    "@stacksjs/error-handling": "^0.76.8"
   },
   "devDependencies": {
     "better-dx": "^0.2.24"

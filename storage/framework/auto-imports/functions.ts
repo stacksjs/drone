@@ -12,6 +12,13 @@
 // Skipped "cinemaManagedScenarios" from "../../../resources/functions/drone/cinema/runtime.ts"; first registered in "../../../resources/functions/drone/cinema/managed-types.ts".
 // Skipped "cinemaCountedTranslationScenarios" from "../../../resources/functions/drone/cinema/runtime.ts"; first registered in "../../../resources/functions/drone/cinema/counted-translation-types.ts".
 // Skipped "cinemaScenarios" from "../../../resources/functions/drone/cinema/types.ts"; first registered in "../../../resources/functions/drone/cinema/runtime.ts".
+// Skipped "correctionLimits" from "../../../resources/functions/drone/drivers/index.ts"; first registered in "../../../resources/functions/drone/drivers/corrections.ts".
+// Skipped "createCorrectionReader" from "../../../resources/functions/drone/drivers/index.ts"; first registered in "../../../resources/functions/drone/drivers/corrections.ts".
+// Skipped "describeVehicleEvent" from "../../../resources/functions/drone/drivers/index.ts"; first registered in "../../../resources/functions/drone/drivers/event-descriptions.ts".
+// Skipped "readEventCatalog" from "../../../resources/functions/drone/drivers/index.ts"; first registered in "../../../resources/functions/drone/drivers/event-descriptions.ts".
+// Skipped "readParameterCatalog" from "../../../resources/functions/drone/drivers/parameter-metadata.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
+// Skipped "writeDescribedParameter" from "../../../resources/functions/drone/drivers/parameter-metadata.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
+// Skipped "parameterValueProblem" from "../../../resources/functions/drone/drivers/parameter-metadata.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
 // Skipped "createDriverConnection" from "../../../resources/functions/drone/drivers/reconnect.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
 // Skipped "reconnectLimits" from "../../../resources/functions/drone/drivers/reconnect.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
 // Skipped "px4EventId" from "../../../resources/functions/drone/drivers/vehicle-events.ts"; first registered in "../../../resources/functions/drone/drivers/index.ts".
@@ -222,7 +229,7 @@ export type { CarrierCrossingScenario } from '../../../resources/functions/drone
 export { simulateCargoDelivery, cargoDeliverySummary, cargoNavigationErrors, cargoDeliveryScenarios } from '../../../resources/functions/drone/cargo/delivery'
 export type { CargoDeliveryResult } from '../../../resources/functions/drone/cargo/delivery'
 export { simulateCargoFleetControl, cargoFleetOperatorCases } from '../../../resources/functions/drone/cargo/fleet-control'
-export { createCargoFleetSession, simulateCargoFleet, cargoFleetSummary, cargoFleetScenarios } from '../../../resources/functions/drone/cargo/fleet'
+export { createCargoFleetSession, simulateCargoFleet, cargoFleetSummary, cargoFleetScenarios, cargoFleetSeparation } from '../../../resources/functions/drone/cargo/fleet'
 export type { CargoFleetOperatorDecision, CargoFleetScenario } from '../../../resources/functions/drone/cargo/fleet'
 export { createCargoIntakeCoordinator } from '../../../resources/functions/drone/cargo/intake'
 export type { ModeledCargoIntakeGrant, ModeledCargoIntakeMechanism } from '../../../resources/functions/drone/cargo/intake'
@@ -233,7 +240,7 @@ export { inspectCargoFleet, reconcileCargoCustody, cargoPlaces } from '../../../
 export type { CargoPlace, CargoPlaceReading, CargoInspection, CargoReconciliation } from '../../../resources/functions/drone/cargo/reconcile'
 export { createCargoStationHandler } from '../../../resources/functions/drone/cargo/station'
 export type { CargoStationSnapshot } from '../../../resources/functions/drone/cargo/station'
-export { legDistanceM, createCarrierTraffic } from '../../../resources/functions/drone/cargo/traffic'
+export { legDistanceM, createCarrierTraffic, ownCarrierState, createCarrierReportLink } from '../../../resources/functions/drone/cargo/traffic'
 export type { CarrierReport, CarrierTrafficOptions, CarrierTrafficState, OwnCarrierState } from '../../../resources/functions/drone/cargo/traffic'
 export type { CargoLoadCase, CargoLoadProperties, CargoLoadSnapshot, CargoEventSide, CargoParcel, CargoBodySeparation, CargoScheduledSeparation, CargoBodyRecord, CargoPhysicalRow, CargoRawStamp, CargoImu, CargoGnss, CargoEstimate, CargoControl, CargoSupervisor, CargoBoard, CargoReadiness, CargoPolicyRow, CargoConservation, CargoMetrics, CargoEvaluationReason, CargoEvaluation, CargoCounts, CargoFinal, CargoModel, CargoLoadEvidence, CargoCapabilities, CargoLoadRun, CargoLoadSummary } from '../../../resources/functions/drone/cargo/types'
 export { createCameraCommandLink, frameToTimecode, timecodeToFrame, cameraCommandPolicy, timecodeFps } from '../../../resources/functions/drone/cinema/camera-commands'
@@ -304,9 +311,13 @@ export { createDriverBenchPeer } from '../../../resources/functions/drone/driver
 export { runDriverProtocolBench } from '../../../resources/functions/drone/drivers/bench'
 export { createCadenceWindow, validSurveyCadence } from '../../../resources/functions/drone/drivers/cadence'
 export type { CadenceReport } from '../../../resources/functions/drone/drivers/cadence'
-export { gimbalNumber, gimbalPayload, parseGimbalAttitude, gimbalCommand } from '../../../resources/functions/drone/drivers/gimbal'
-export type { GimbalTarget, GimbalAttitude } from '../../../resources/functions/drone/drivers/gimbal'
-export { createArduPilotDriver, createPx4Driver, downloadVehicleFile, downloadVehicleLog, createDriverConnection, reconnectLimits, px4EventId } from '../../../resources/functions/drone/drivers/index'
+export { correctionChecksum, parseCorrectionFrame, createCorrectionReader, correctionPackets, correctionLimits } from '../../../resources/functions/drone/drivers/corrections'
+export type { CorrectionFrame, CorrectionCounts } from '../../../resources/functions/drone/drivers/corrections'
+export { readEventCatalog, parseEventCatalog, describeVehicleEvent, eventCatalogLimits } from '../../../resources/functions/drone/drivers/event-descriptions'
+export type { EventCatalog, DescribedEvent } from '../../../resources/functions/drone/drivers/event-descriptions'
+export { gimbalNumber, gimbalPayload, parseGimbalAttitude, parseGimbalControl, parseGimbalOutput, gimbalCommand, gimbalControlCommand } from '../../../resources/functions/drone/drivers/gimbal'
+export type { GimbalTarget, GimbalAttitude, GimbalControl, GimbalOutput } from '../../../resources/functions/drone/drivers/gimbal'
+export { createArduPilotDriver, createPx4Driver, downloadVehicleFile, parameterValueProblem, readParameterCatalog, writeDescribedParameter, downloadVehicleLog, createDriverConnection, reconnectLimits, px4EventId } from '../../../resources/functions/drone/drivers/index'
 export type { TcpDriverOptions, AutopilotDriverOptions } from '../../../resources/functions/drone/drivers/index'
 export { storedMissionFrame, commandPayload, parseHome, sameHome, parseMessageInterval, parseMissionProgress, locationCommandPayload, parseCapabilities, parameterId, parameterBytes, parameterResponseId, parseParameter, readParameterPayload, readParameterIndexPayload, setParameterPayload, missionCountPayload, missionAckPayload, normalizeWaypoint, waypointPayload, parseWaypoint, signingSetupPayload, driverProtocolLimits, messageView } from '../../../resources/functions/drone/drivers/messages'
 export type { DriverCapabilities, ParameterType, DriverParameter, MissionFrame, MissionWaypoint, LocationCommand, DriverHome, DriverMessageInterval, DriverMissionProgress } from '../../../resources/functions/drone/drivers/messages'
@@ -314,6 +325,8 @@ export { normalizeMissionItem, missionItems, missionItemPayload, parseMissionIte
 export type { MissionTakeoff, MissionLand, MissionHold, MissionTurns, MissionLookAt, MissionLookAhead, MissionJump, MissionPhotoDistance, MissionPhotos, MissionReturn, MissionDelay, MissionSpeed, MissionItem, StoredMissionItem } from '../../../resources/functions/drone/drivers/mission-items'
 export { createOutputDeadlines, outputDeadlineMs } from '../../../resources/functions/drone/drivers/output-deadlines'
 export type { OutputExpiry } from '../../../resources/functions/drone/drivers/output-deadlines'
+export { parseParameterCatalog, parameterCatalogLimits } from '../../../resources/functions/drone/drivers/parameter-metadata'
+export type { ParameterDescription, ParameterCatalog } from '../../../resources/functions/drone/drivers/parameter-metadata'
 export { fenceItems, fenceRegions, rallyItems, rallyPoints, planItemPayload, parsePlanItem } from '../../../resources/functions/drone/drivers/plan-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from '../../../resources/functions/drone/drivers/plan-items'
 export { decodeAutopilotMode, driverProfiles } from '../../../resources/functions/drone/drivers/profiles'
@@ -342,14 +355,17 @@ export { mapSurveyReplay } from '../../../resources/functions/drone/drivers/surv
 export { observeSurveyPass } from '../../../resources/functions/drone/drivers/survey-pass'
 export { replaySurveyCamera } from '../../../resources/functions/drone/drivers/survey-replay'
 export { syntheticFarmPlan, syntheticSurveyItems, verifySyntheticSurvey, syntheticSurveyLane, syntheticSurveyPair } from '../../../resources/functions/drone/drivers/synthetic-survey'
+export { readDescriptionFile, parseComponentMetadata, vehicleMetadataPath, readVersionedJson, isObject } from '../../../resources/functions/drone/drivers/vehicle-descriptions'
+export type { ComponentMetadataSource, MetadataProtocol } from '../../../resources/functions/drone/drivers/vehicle-descriptions'
 export { createVehicleEventLog, vehicleEventLimits } from '../../../resources/functions/drone/drivers/vehicle-events'
 export type { VehicleEvent, VehicleEventCounts } from '../../../resources/functions/drone/drivers/vehicle-events'
 export { filePath, fileRequestPayload, parseFileReply, parseFileEntries, fileChecksum, vehicleFileLimits, fileOperations, endOfFile, fileRefusal } from '../../../resources/functions/drone/drivers/vehicle-files'
 export type { DriverFile, DriverFilePart, FileRequest, FileCopyPoint } from '../../../resources/functions/drone/drivers/vehicle-files'
 export { createVehicleMessageLog, vehicleMessageSeverities, vehicleMessageLimits } from '../../../resources/functions/drone/drivers/vehicle-messages'
 export type { VehicleMessageSeverity, VehicleMessage } from '../../../resources/functions/drone/drivers/vehicle-messages'
-export { logListPayload, logDataPayload, parseLogEntry, parseLogData, clockRequestPayload, parseClock, vehicleServiceLimits, firstLogId } from '../../../resources/functions/drone/drivers/vehicle-services'
-export type { DriverLog, DriverClockOffset } from '../../../resources/functions/drone/drivers/vehicle-services'
+export { logListPayload, logDataPayload, parseLogEntry, parseLogData, vehicleDate, datePayload, parseDate, clockRequestPayload, parseClock, vehicleServiceLimits, firstLogId } from '../../../resources/functions/drone/drivers/vehicle-services'
+export type { DriverLog, DriverClockOffset, DriverDate } from '../../../resources/functions/drone/drivers/vehicle-services'
+export { unpackXz } from '../../../resources/functions/drone/drivers/xz'
 export { custodyCollection, decideSampleCustody, createCustodyLog, verifyCustody, custodyRoles, custodyPermissions } from '../../../resources/functions/drone/environment/custody'
 export type { CustodyRole, CustodyEventKind, CustodyKey, CustodyPolicy, CustodyCollection, CustodyDetails, CustodyEvent, SampleCustodyDecision, CustodyInvalid, CustodyFlag, CustodyVerification } from '../../../resources/functions/drone/environment/custody'
 export { writeEnvironmentDataset, environmentOutputDirectory, encodeEnvironmentDataset } from '../../../resources/functions/drone/environment/export'
@@ -504,7 +520,7 @@ export { parseOwnedMissionTrace, replayOwnedMission, checkpointOwnedMission, rec
 export type { OwnedMissionTrace } from '../../../resources/functions/drone/missions/recording'
 export { simulateTaskMotionMission, assertMissionSimulationOrigin, simulateMission, missionScenarios } from '../../../resources/functions/drone/missions/simulation'
 export type { MissionScenario, MissionSimulationObservation, MissionSimulationContext, MissionSimulationInstrument, TaskMotionMissionSimulationContext, TaskMotionMissionSimulationInstrument, TaskMotionMissionSimulationRun } from '../../../resources/functions/drone/missions/simulation'
-export { vehicleMissionContains, vehicleTaskTarget, validateVehicleMission, createVehicleMissionEngine, replayVehicleMission, parseVehicleMissionTrace, recoverVehicleMission, checkpointVehicleMission, resumeVehicleMission, vehicleMissionLimits } from '../../../resources/functions/drone/missions/vehicle'
+export { vehicleMissionContains, vehicleTaskTarget, validateVehicleMission, cutVehicleMissionTrace, createVehicleMissionEngine, replayVehicleMission, parseVehicleMissionTrace, recoverVehicleMission, checkpointVehicleMission, resumeVehicleMission, vehicleMissionLimits } from '../../../resources/functions/drone/missions/vehicle'
 export type { VehicleMissionTrace } from '../../../resources/functions/drone/missions/vehicle'
 export { normalizeChargeApproval, createChargeOutputWatchdog, createChargePlant, qualifyChargeEnvironment, createChargeDomain, chargeProfiles, chargeModel } from '../../../resources/functions/drone/navigation/charge'
 export type { ChargeProfile, OwnedChargeHostObservation } from '../../../resources/functions/drone/navigation/charge'
@@ -585,6 +601,7 @@ export type { HandoverAssignment, HandoverOfferInput, HandoverAcknowledgement, H
 export { readIncidentHandoverDesk, pendingWorkspaceHandoverSource, projectIncidentHandoverDesk, offerIncidentCoordination, decideIncidentHandover } from '../../../resources/functions/drone/public-safety/access/handover'
 export { incidentHttpBoundary, execute, readBody, failure, createIncidentHttp, readIncidentHttp, changeIncidentMembershipHttp, closeIncidentHttp, auditIncidentHttp, privateHeaders } from '../../../resources/functions/drone/public-safety/access/http'
 export type { WireRequest, IncidentRequest } from '../../../resources/functions/drone/public-safety/access/http'
+export { livePermissions } from '../../../resources/functions/drone/public-safety/access/live-permissions'
 export { audit, mutation, advance, exactRecord, expectedVersion, projection, pagination, maximumVersion } from '../../../resources/functions/drone/public-safety/access/mutations'
 export { requireIncidentUnfrozen, requireIncidentAccess, publicSafetyIncidentGate, publicSafetyCreateGate, assertIncidentPayload, validateIncidentKey, incidentPermission } from '../../../resources/functions/drone/public-safety/access/policy'
 export type { IncidentRow, ContentIncidentRow, IncidentMemberRow } from '../../../resources/functions/drone/public-safety/access/policy'
@@ -666,7 +683,7 @@ export type { IncidentPurpose, PublicSafetyConfig, PublicSafetyPlan, PublicSafet
 export { openIncidentWorkspace } from '../../../resources/functions/drone/public-safety/workspace/client'
 export type { WorkspaceClientView, ObservationDraft, ReviewBinding, ReviewDraft, SectorDraft } from '../../../resources/functions/drone/public-safety/workspace/client'
 export { workspaceInteger, workspaceOptions, contextCursor, readContextCursor } from '../../../resources/functions/drone/public-safety/workspace/cursor'
-export { streamWorkspaceHttp, readWorkspaceHttp } from '../../../resources/functions/drone/public-safety/workspace/http'
+export { readWorkspaceHttp, streamWorkspaceHttp } from '../../../resources/functions/drone/public-safety/workspace/http'
 export { workspaceCaptures, workspaceCapturePreview, workspacePixel } from '../../../resources/functions/drone/public-safety/workspace/images'
 export type { WorkspaceCapture } from '../../../resources/functions/drone/public-safety/workspace/images'
 export { workspaceAccess, readWorkspaceAccess } from '../../../resources/functions/drone/public-safety/workspace/policy'
