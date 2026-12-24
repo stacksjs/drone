@@ -247,7 +247,10 @@ Two workflows build the pinned commits and repeat this on every driver change. T
 | Parameter descriptions | Refused, as it stores none | 1,880 read in 1 s. They cover all 970 live parameters with the right type and limits. A value above its limit was refused and an allowed one written |
 | Setting home | Confirmed by its own report | Confirmed by its own report |
 | `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
-| Aiming a gimbal and pointing it at a location | Reported angles within 0.5 degrees of the request and of the geometry | Not offered |
+| Aiming a gimbal and pointing it at a location | Reported angles within 0.5 degrees of the request and of the geometry | Angles sent to the servos within 2.5 degrees. A request of -60 degrees stopped near -45, while PX4's own report repeated -60 |
+| Control of the gimbal | Not needed | Refused before the claim, then claimed, taken by another client, taken back and released |
+| [Correction data](#correction-data-for-the-gnss-receiver) | Log counts all 9 fragments as used and none as discarded | Rebuilt byte for byte, up to 720 bytes |
+| Vehicle date | Had none, then set and read back. An earlier date was refused | Had the right one. A later and an earlier date were refused |
 | [Mission items](#missions) | 13 commands and terrain altitude, exact after its home item | The 12 commands it has, exact |
 | Fence and rally plans | Stored, read back, cleared | Stored, read back, cleared |
 | Listing and copying files | 31 entries over several pages, 70,000 bytes | 31 entries over several pages, 70,000 bytes |

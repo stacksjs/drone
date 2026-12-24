@@ -15,22 +15,22 @@
     },
     "clock": {
       "result": {
-        "offsetMs": -39.61881749999884,
-        "uncertaintyMs": 0.05031149999922491,
+        "offsetMs": -42.088511000001745,
+        "uncertaintyMs": 2.8093559999979334,
         "samples": 8,
-        "measuredAtMs": 51532.488129
+        "measuredAtMs": 51517.724867
       },
-      "elapsedMs": 41
+      "elapsedMs": 46
     },
     "parameters": {
       "result": {
         "count": 1389
       },
-      "elapsedMs": 626
+      "elapsedMs": 620
     },
     "parameter descriptions": {
       "result": "not offered",
-      "elapsedMs": 5
+      "elapsedMs": 4
     },
     "home": {
       "result": {
@@ -81,6 +81,27 @@
       },
       "elapsedMs": 251
     },
+    "date": {
+      "result": {
+        "startedWithDate": false,
+        "set": "confirmed",
+        "back": "refused"
+      },
+      "elapsedMs": 35
+    },
+    "corrections": {
+      "result": {
+        "bytes": [
+          100,
+          200,
+          360,
+          720
+        ],
+        "fragmentsUsed": 9,
+        "fragmentsDiscarded": 0
+      },
+      "elapsedMs": 9104
+    },
     "mission": {
       "result": {
         "commands": [
@@ -103,7 +124,7 @@
           20
         ]
       },
-      "elapsedMs": 210
+      "elapsedMs": 198
     },
     "edited plan": {
       "result": {
@@ -111,23 +132,23 @@
           "count": 4,
           "id": null,
           "changed": null,
-          "checkedAtMs": 52716.178338
+          "checkedAtMs": 61845.863264
         },
         "edited": {
           "count": 4,
           "id": null,
           "changed": true,
-          "checkedAtMs": 52716.178338
+          "checkedAtMs": 61845.863264
         }
       },
-      "elapsedMs": 145
+      "elapsedMs": 146
     },
     "fence": {
       "result": {
         "regions": 2,
         "cleared": true
       },
-      "elapsedMs": 76
+      "elapsedMs": 82
     },
     "rally": {
       "result": {
@@ -146,7 +167,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 2758
+      "elapsedMs": 3143
     },
     "logs": {
       "result": {
@@ -154,24 +175,24 @@
         "copy": {
           "id": 1,
           "fromByte": 0,
-          "sizeBytes": 372781,
-          "receivedSha256": "3d95aab0de4901bd212e66eea1e3dcb5ee9e5dc1d4e7bc0f146b8c928e299d1f"
+          "sizeBytes": 759296,
+          "receivedSha256": "67361a10be37bbcd796590e992e7d07e2e76e9d720d5e772f0d74f9516fbcb66"
         },
         "fileCopy": {
           "path": "/logs/00000001.BIN",
-          "sizeBytes": 372781,
-          "checksum": 4105207871,
+          "sizeBytes": 759296,
+          "checksum": 597531367,
           "verified": true
         }
       },
-      "elapsedMs": 20399
+      "elapsedMs": 32312
     }
   },
   "failures": [],
   "generatedFile": {
     "path": "@PARAM/param.pck",
     "sizeBytes": 15314,
-    "checksum": 2545030540,
+    "checksum": 2320925103,
     "verified": false,
     "parameters": 1389
   },

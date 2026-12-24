@@ -15,28 +15,28 @@
     },
     "clock": {
       "result": {
-        "offsetMs": -182.32152450000012,
-        "uncertaintyMs": 0.017329500000073494,
+        "offsetMs": -304.53683349999983,
+        "uncertaintyMs": 0.034191500000019914,
         "samples": 8,
-        "measuredAtMs": 1358.338854
+        "measuredAtMs": 1496.571025
       },
       "elapsedMs": 1
     },
     "parameters": {
       "result": {
-        "count": 970
+        "count": 988
       },
-      "elapsedMs": 931
+      "elapsedMs": 934
     },
     "parameter descriptions": {
       "result": {
         "path": "/etc/extras/parameters.json.xz",
         "described": 1880,
-        "live": 970,
+        "live": 988,
         "refused": "CAL_ACC0_ROT",
         "liveOutsideDescription": []
       },
-      "elapsedMs": 1032
+      "elapsedMs": 983
     },
     "home": {
       "result": {
@@ -45,7 +45,7 @@
         "altitudeM": 11,
         "confirmed": true
       },
-      "elapsedMs": 11
+      "elapsedMs": 20
     },
     "reposition": {
       "result": {
@@ -54,7 +54,102 @@
         "progress": null,
         "executionConfirmed": false
       },
-      "elapsedMs": 4
+      "elapsedMs": 8
+    },
+    "gimbal": {
+      "result": {
+        "claimed": {
+          "holder": {
+            "systemId": 245,
+            "componentId": 191
+          },
+          "held": true
+        },
+        "angles": {
+          "rollDeg": 0,
+          "pitchDeg": -29.405990600585938,
+          "yawDeg": 44.1089973449707,
+          "northYawDeg": 43.95502471923828,
+          "bootMs": 4808
+        },
+        "limited": {
+          "output": {
+            "rollDeg": 0,
+            "pitchDeg": -44.69169235229492,
+            "yawDeg": 0.874038815498352,
+            "northYawDeg": 1.076303243637085,
+            "bootMs": 6020
+          },
+          "reported": {
+            "gimbal": 1,
+            "yawReference": "vehicle",
+            "bootMs": 6020,
+            "failureFlags": 0,
+            "rollDeg": 0,
+            "pitchDeg": -59.99999913390339,
+            "yawDeg": 0
+          }
+        },
+        "north": {
+          "rollDeg": 0,
+          "pitchDeg": -20.669410705566406,
+          "yawDeg": -87.52983856201172,
+          "northYawDeg": -87.62371826171875,
+          "bootMs": 7136
+        },
+        "place": {
+          "rollDeg": -6.852498302123422e-8,
+          "pitchDeg": -22.86589241027832,
+          "yawDeg": -47.34603500366211,
+          "northYawDeg": -47.33172607421875,
+          "bootMs": 8588
+        },
+        "expected": {
+          "pitchDeg": -22.997382686438243,
+          "yawDeg": -44.99348680529073
+        },
+        "neutral": {
+          "rollDeg": -1.304612862185195e-9,
+          "pitchDeg": -0.45286300778388977,
+          "yawDeg": -0.935684084892273,
+          "northYawDeg": -0.994964599609375,
+          "bootMs": 9800
+        },
+        "released": {
+          "holder": null,
+          "held": false
+        }
+      },
+      "elapsedMs": 7171
+    },
+    "date": {
+      "result": {
+        "startedWithDate": true,
+        "set": "kept its own, as reported",
+        "back": "refused"
+      },
+      "elapsedMs": 1024
+    },
+    "corrections": {
+      "result": [
+        {
+          "bytes": 100,
+          "lastBlock": 100
+        },
+        {
+          "bytes": 200,
+          "lastBlock": 200
+        },
+        {
+          "bytes": 360,
+          "lastBlock": 60
+        },
+        {
+          "bytes": 720,
+          "lastBlock": 120
+        }
+      ],
+      "elapsedMs": 2014
     },
     "mission": {
       "result": {
@@ -75,7 +170,7 @@
           20
         ]
       },
-      "elapsedMs": 5
+      "elapsedMs": 21
     },
     "edited plan": {
       "result": {
@@ -83,30 +178,30 @@
           "count": 4,
           "id": 657865522,
           "changed": false,
-          "checkedAtMs": 3343.197454
+          "checkedAtMs": 13674.443924
         },
         "edited": {
           "count": 4,
           "id": 657865522,
           "changed": true,
-          "checkedAtMs": 3343.197454
+          "checkedAtMs": 13674.443924
         }
       },
-      "elapsedMs": 988
+      "elapsedMs": 966
     },
     "fence": {
       "result": {
         "regions": 2,
         "cleared": true
       },
-      "elapsedMs": 2
+      "elapsedMs": 4
     },
     "rally": {
       "result": {
         "points": 1,
         "cleared": true
       },
-      "elapsedMs": 1
+      "elapsedMs": 2
     },
     "files": {
       "result": {
@@ -118,7 +213,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 21
+      "elapsedMs": 31
     },
     "logs": {
       "result": {
@@ -126,17 +221,17 @@
         "copy": {
           "id": 0,
           "fromByte": 0,
-          "sizeBytes": 2229634,
-          "receivedSha256": "3f6f12d32e8eedf2e745f8c564b9effa7330dc06bdb79006426f9db184fe79c5"
+          "sizeBytes": 4457276,
+          "receivedSha256": "78fb20a384064c7b9bd9bd39f98c1899db236d75d130d7e79ac1b30ec90e47be"
         },
         "fileCopy": {
-          "path": "@MAV_LOG/2026-12-24/06_24_02.ulg",
-          "sizeBytes": 2229634,
-          "checksum": 2592003022,
+          "path": "@MAV_LOG/2026-12-24/07_02_24.ulg",
+          "sizeBytes": 4457276,
+          "checksum": 769672147,
           "verified": true
         }
       },
-      "elapsedMs": 27316
+      "elapsedMs": 11803
     }
   },
   "failures": [],
