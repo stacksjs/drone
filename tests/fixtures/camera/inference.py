@@ -35,6 +35,8 @@ class Camera:
     def __init__(self, number):
         self.requests = iter(enumerate([254, 254, 255, 255, 0, 1, 250]))
         self.previous = None
+        self.pending = None
+        self.slow = True
 
     def create_preview_configuration(self, **kwargs):
         return kwargs
@@ -42,8 +44,18 @@ class Camera:
     def start(self, config, show_preview):
         assert config["main"]["size"] == (640, 480) and not show_preview
 
-    def capture_request(self):
+    def capture_request(self, wait):
+        assert wait is False and self.pending is None
         assert self.previous is None or self.previous.released
+        self.pending = object()
+        return self.pending
+
+    def wait(self, job, timeout):
+        assert job is self.pending and timeout == .25
+        if self.slow:
+            # The first frame is late. Picamera2 keeps the job queued after this error.
+            self.slow = False
+            raise TimeoutError
         index, counter = next(self.requests, (None, None))
         if sys.argv[1] == "stall" and index == 1:
             time.sleep(2)
@@ -52,8 +64,11 @@ class Camera:
             time.sleep(5)
             raise RuntimeError("Reader did not terminate after counter regression")
         time.sleep(.015)
-        self.previous = Request(index, counter)
+        self.previous, self.pending = Request(index, counter), None
         return self.previous
+
+    def cancel_all_and_flush(self):
+        self.pending = None
 
     def stop(self):
         if sys.argv[1].startswith("crop-"):

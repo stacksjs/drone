@@ -239,14 +239,17 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2):
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    last_counter, sequence = None, 0
+    last_counter, sequence, job = None, 0, None
     while running:
+        # A capture that times out stays queued in Picamera2 and still takes a buffer when it completes.
+        # Keep waiting for that one: asking again would leave its request unreleased.
+        if job is None:
+            job = camera.capture_request(wait=False)
         try:
-            request = camera.capture_request(wait=0.25)
+            request = camera.wait(job, timeout=0.25)
         except TimeoutError:
             continue
-        if request is None:
-            continue
+        job = None
         try:
             metadata = request.get_metadata()
             sensor_timestamp = metadata.get("SensorTimestamp")
