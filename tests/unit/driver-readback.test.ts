@@ -255,7 +255,7 @@ test('only values a firmware rounds or drops are ignored when plans are compared
   for (const driver of ['ardupilot', 'px4'] as const) {
     expect(same({}, driver)).toBe(true)
     expect(same({ passRadiusM: 0, altitudeM: 10.01 }, driver)).toBe(true)
-    for (const change of [{ latitudeDeg: 0.0010001 }, { frame: 5 }, { altitudeM: 10.02 }, { holdSeconds: 4 }]) expect(same(change, driver)).toBe(false)
+    for (const change of [{ latitudeDeg: 0.0010001 }, { frame: 5 }, { altitudeM: 10.02 }, { holdSeconds: 4 }] as Parameters<typeof same>[0][]) expect(same(change, driver)).toBe(false)
     expect(samePlan([home, step], [home], driver)).toBe(false)
     expect(samePlan([home, step], [home, { command: 20 }], driver)).toBe(false)
   }

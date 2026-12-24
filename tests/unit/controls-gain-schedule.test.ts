@@ -25,7 +25,7 @@ test('the payload-state schedule carries loaded mass, inertia ratio and the load
   expect(loaded.massKg).toBeCloseTo(m.massKg + 0.25, 12)
   expect(loaded.rateScale[0]).toBe(1)
   expect(loaded.rateScale[1]).toBeCloseTo((m.inertiaKgM2[1]! + reduced * 0.08 ** 2) / m.inertiaKgM2[1]!, 12)
-  expect(loaded.torqueTrimNm).toEqual([0, 0.25 * m.gravityMps2 * 0.08, 0])
+  expect(loaded).toHaveProperty('torqueTrimNm', [0, 0.25 * m.gravityMps2 * 0.08, 0])
   attached = false
   expect(schedule(0)).toEqual({ massKg: m.massKg, rateScale: [1, 1, 1] })
   // A loaded hover command asks for the loaded weight and the trim moment.

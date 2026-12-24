@@ -19,7 +19,7 @@ test('the 120 degree head mixes collective and cyclic onto three servos and back
   expect(right[2]).toBeCloseTo(0, 12)
   for (const command of [[0.09, 0.04, -0.03], [-0.05, -0.15, 0.15], [0.22, 0.1, 0.1]] as const) {
     const back = unmixSwashplate(head, mixSwashplate(head, command))
-    for (let i = 0; i < 3; i++) expect(back[i]).toBeCloseTo(command[i], 12)
+    for (let i = 0; i < 3; i++) expect(back[i]).toBeCloseTo(command[i]!, 12)
   }
   // A phase advance rotates the cyclic onto other servos without changing the round trip.
   const advanced = { ...head, phaseRad: Math.PI / 12 }

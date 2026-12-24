@@ -24,7 +24,7 @@ test('the pack integrates its own reported power and cuts the motors before it c
   const plant = createElectricalMultirotorPlant(createMultirotorPlant(createRigidBody({ positionM: [0, 0, -5] })), .05)
   let used = 0, state = plant.snapshot(), cutAt = -1
   for (let step = 0; step < 2000; step++) {
-    state = plant.step([5, 5, 5, 5], .004, {})
+    state = plant.step([5, 5, 5, 5], .004, { windMps: [0, 0, 0], currentMps: [0, 0, 0] })
     const now = state.details.batteryEnergyUsedWh as number
     expect(now).toBeGreaterThanOrEqual(used)
     expect(now).toBeLessThanOrEqual(.05)

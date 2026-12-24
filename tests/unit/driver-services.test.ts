@@ -104,7 +104,7 @@ test('cancelling or losing a read tells the vehicle to stop and leaves nothing u
   expect(await silent).toMatchObject({ error: { code: 'timeout' } })
   expect(s.sent.at(-1)!.id).toBe(122)
   expect(s.protocol.snapshot().quarantined).toEqual([])
-  for (const range of [[0, 901], [900, 1], [-1, 10], [0, 0]] as const) await expect(s.protocol.readLog(id, ...range)).rejects.toThrow('range')
+  for (const [offset, count] of [[0, 901], [900, 1], [-1, 10], [0, 0]] as const) await expect(s.protocol.readLog(id, offset, count)).rejects.toThrow('range')
   await expect(s.protocol.readLog(id + 1, 0, 1)).rejects.toThrow('listed')
 })
 

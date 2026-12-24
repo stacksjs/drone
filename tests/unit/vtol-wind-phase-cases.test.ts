@@ -49,7 +49,7 @@ for (const name of winds) for (const entry of entries) test(`${name} exposes gen
   const { result, report } = scenario.run()
   const blocked = name.includes('-limit-') && entry.phase !== 'landing'
   expect(enteredAt).not.toBeNull()
-  expect(firstApplied).toBe(enteredAt! + 4)
+  expect<number | null>(firstApplied).toBe(enteredAt! + 4)
   expect(mismatch).toBe(0)
   expect(report.windEvidence).toMatchObject({ phase: entry.phase, phaseEnteredAtMs: enteredAt, beginsAtMs: firstApplied, firstAppliedAtMs: firstApplied, phaseMatched: true, worldMatched: true, outcomeMatched: true, expectedOutcome: blocked ? 'heading-limit' : 'completed-route', backHeadingMatched: true })
   expect(report.demonstrationMatched).toBe(true)

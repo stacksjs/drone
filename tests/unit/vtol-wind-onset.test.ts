@@ -44,7 +44,7 @@ for (const wind of winds) for (const phase of phases) test(`${wind.name} wind be
   }
   const result = runVehicleSimulation(profile, { seconds: 160 })
   expect(enteredAt).not.toBeNull()
-  expect(onset).toBe(enteredAt! + 4)
+  expect<number | null>(onset).toBe(enteredAt! + 4)
   expect(firstApplied).toBe(onset)
   expect(result.status).toBe('completed')
   expect(result.fault).toBeNull()

@@ -1,4 +1,5 @@
 import type { GnssQualityReport } from '../../resources/functions/drone/estimation/gnss-quality'
+import type { SensorVector } from '../../resources/functions/drone/sensors/types'
 import { describe, expect, test } from 'bun:test'
 import { createGnssQualityQualifier, gnssQualityPolicy, qualifiedGnssSample } from '../../resources/functions/drone/estimation/gnss-quality'
 import { runRtkCampaign } from '../fixtures/estimation/rtk-campaign'
@@ -48,7 +49,7 @@ describe('GNSS quality qualifier', () => {
     expect(float.qualify(report(0)).effectiveKind).toBe('rtk-float')
     expect(float.qualify(report(2000)).effectiveKind).toBe('rtk-fixed')
     const quality = float.qualify(report(2200))
-    expect(qualifiedGnssSample([1, 2, 3], [0, 0, 0], quality, [0, 0, -0.1])).toEqual({ positionM: [1, 2, 3], velocityMps: [0, 0, 0], positionVariance: quality.positionSigmaM!.map(s => s * s), velocityVariance: quality.velocitySigmaMps!.map(s => s * s), antennaBodyM: [0, 0, -0.1] })
+    expect(qualifiedGnssSample([1, 2, 3], [0, 0, 0], quality, [0, 0, -0.1])).toEqual({ positionM: [1, 2, 3], velocityMps: [0, 0, 0], positionVariance: quality.positionSigmaM!.map(s => s * s) as SensorVector, velocityVariance: quality.velocitySigmaMps!.map(s => s * s) as SensorVector, antennaBodyM: [0, 0, -0.1] })
     expect(qualifiedGnssSample([1, 2, 3], [0, 0, 0], withhold.qualify(report(2800, { fixKind: 'none' })))).toBeNull()
   })
 
