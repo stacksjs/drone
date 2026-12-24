@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { downloadVehicleFile, downloadVehicleLog } from '../resources/functions/drone/drivers'
+import { downloadVehicleFile, downloadVehicleLog, parameterValueProblem, readParameterCatalog, writeDescribedParameter } from '../resources/functions/drone/drivers'
 import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
 import { normalizeMissionItem } from '../resources/functions/drone/drivers/mission-items'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
@@ -15,6 +15,8 @@ export interface ServiceReference {
   mission: { home: boolean, keepsWaypointDetails: boolean }
   /** A disarmed ArduCopter refuses to move. PX4 can accept the request and wait. */
   repositionRefused: boolean
+  /** Whether the firmware stores a description of its own parameters. */
+  describesParameters: boolean
   /** Whether the simulated vehicle carries a gimbal the driver can aim. */
   gimbal?: boolean
   /** Opens a second client on another port of the same vehicle. */
@@ -61,6 +63,21 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     assert(list.length >= reference.parameter.atLeast && new Set(list.map(item => item.id)).size === list.length)
     assert.equal(known?.value, reference.parameter.value)
     return { count: list.length }
+  })
+  await step('parameter descriptions', async () => {
+    if (!reference.describesParameters) { await assert.rejects(readParameterCatalog(p), rejected); return 'not offered' }
+    const catalog = await readParameterCatalog(p), live = await p.listParameters(), { id, value } = reference.parameter
+    // The description comes from the same build, so it has to cover every live parameter with its type.
+    assert.deepEqual(live.filter(item => catalog.parameters.get(item.id)?.type !== item.type).map(item => item.id), [])
+    const outside = live.filter(item => { const known = catalog.parameters.get(item.id)!; return !known.readOnly && parameterValueProblem(known, item.value) !== null }).map(item => item.id)
+    const bounded = live.find(item => { const known = catalog.parameters.get(item.id)!; return known.type === 6 && known.maximum !== null && !known.readOnly && !known.bits.length })
+    assert(bounded, 'No bounded parameter to refuse')
+    await assert.rejects(writeDescribedParameter(p, catalog, bounded.id, catalog.parameters.get(bounded.id)!.maximum! + 1), /cannot be above/)
+    assert.equal((await p.readParameter(bounded.id)).value, bounded.value)
+    try { assert.equal((await writeDescribedParameter(p, catalog, id, value + 1)).parameter.value, value + 1) }
+    finally { await writeDescribedParameter(p, catalog, id, value) }
+    assert.equal((await p.readParameter(id)).value, value)
+    return { path: catalog.path, described: catalog.parameters.size, live: live.length, refused: bounded.id, liveOutsideDescription: outside }
   })
   await step('home', async () => {
     const home = await p.setHome({ latitudeDeg: 1.00002, longitudeDeg: 1.00001, altitudeM: 11 })

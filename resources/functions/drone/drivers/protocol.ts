@@ -1,6 +1,8 @@
 import type { MavlinkFrame } from '../mavlink'
 import type { AutopilotDriverId } from './profiles'
 import type { GeofenceRegion, RallyPoint } from './plan-items'
+import type { ComponentMetadataSource } from './parameter-metadata'
+import { parseComponentMetadata } from './parameter-metadata'
 import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverMissionProgress, DriverParameter, LocationCommand, ParameterType } from './messages'
 import type { MissionItem, StoredMissionItem } from './mission-items'
 import type { MavlinkSigningOptions } from './signing'
@@ -386,6 +388,16 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         commandStage(o, 512, long(512, [242]), () => { acked = true; finish() })
         const ackHandler = pending!.receive
         o.receive(frame => { if (frame.id === 242) { home = parseHome(frame); finish() } else ackHandler(frame) })
+      })
+    },
+    /** Asks where the vehicle keeps the files that describe it. Use `readParameterCatalog` to read them. */
+    async readComponentMetadata(operationOptions: DriverOperationOptions = {}) {
+      return run<ComponentMetadataSource>('command:512', operationOptions, o => {
+        let acked = false, source: ComponentMetadataSource | null = null
+        const finish = () => { if (acked && source) o.success(source) }
+        commandStage(o, 512, long(512, [397]), () => { acked = true; finish() })
+        const ackHandler = pending!.receive
+        o.receive(frame => { if (frame.id === 397) { source = parseComponentMetadata(frame); finish() } else ackHandler(frame) })
       })
     },
     /**

@@ -27,6 +27,8 @@ export type { DriverCapabilities, DriverMissionProgress, DriverParameter, Locati
 export type { MissionDelay, MissionHold, MissionItem, MissionJump, MissionLand, MissionLookAhead, MissionLookAt, MissionPhotoDistance, MissionPhotos, MissionReturn, MissionSpeed, MissionTakeoff, MissionTurns, StoredMissionItem } from './mission-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
 export { downloadVehicleFile } from './vehicle-files'
+export { parameterValueProblem, readParameterCatalog, writeDescribedParameter } from './parameter-metadata'
+export type { ParameterCatalog, ParameterDescription } from './parameter-metadata'
 export type { DriverFile, DriverFilePart, FileCopyPoint } from './vehicle-files'
 export { downloadVehicleLog } from './vehicle-services'
 export type { DriverClockOffset, DriverLog } from './vehicle-services'

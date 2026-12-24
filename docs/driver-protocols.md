@@ -551,6 +551,24 @@ echoes the request's index of -1 in an unsigned field. The ArduPilot driver
 represents this as `index: null`. A zero count, other out-of-range indices
 and an unsolicited sentinel on the PX4 profile remain invalid.
 
+### Limits and units from the vehicle
+
+PX4 stores a description of every parameter, built with the same firmware. `readParameterCatalog(protocol)`
+asks the vehicle where it is, copies it over [MAVLink FTP](#files-on-the-vehicle) and returns limits, units,
+named values, named bits and the read-only and restart flags.
+
+- Every file has to match a checksum: the vehicle announces the one for its index, and the index holds the
+  one for the parameter file.
+- Only files on the vehicle are read. A web address is refused, even as the vehicle's own suggestion.
+- Sizes are bounded before and after unpacking. The files are `.xz`, which Bun cannot read, so the driver
+  has its own decoder for plain LZMA2.
+- ArduPilot stores no description, so the request is refused there.
+
+`parameterValueProblem(description, value)` says why a value does not fit, or returns null.
+`writeDescribedParameter(protocol, catalog, id, value)` refuses such a value before anything is sent, uses
+the declared type and reports whether the change needs a restart. `writeParameter` does not check a
+description. A value inside its limits is one the firmware expects, not one that is safe for this vehicle.
+
 ## Missions
 
 [ArduCopter firmware](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Mission/AP_Mission.cpp#L2003-L2007)
@@ -692,8 +710,8 @@ receipt leaves them out, because ArduPilot prints board serial numbers this way.
 PX4 also sends each notice as a numbered event. `protocol.events(after)` returns the event ID, severity,
 vehicle boot time and raw arguments. Pass the last `arrival` you saw to get only what is new.
 
-The sentence and argument layout are in metadata built with that exact firmware, which this driver does
-not read. It reports the number and does not guess. `px4EventId('commander_armed_by')` gives the ID for
+The sentence and argument layout are in a separate file built with that exact firmware, which this driver
+does not read. It reports the number and does not guess. `px4EventId('commander_armed_by')` gives the ID for
 a name in the PX4 source, so a known event can be found.
 
 Events are counted by the vehicle, so a lost one is noticed. In simulation the driver asks for it again,
@@ -824,7 +842,8 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
 | Parameter persistence | A changed value survived killing and restarting both simulated firmwares. Real storage is untested. |
-| Parameter EXT and metadata | Deferred under #7 |
+| Parameter descriptions | [Limits, units and flags](#limits-and-units-from-the-vehicle) read from the vehicle, with scripted peers only so far. ArduPilot stores none. |
+| Extended parameters (`PARAM_EXT`) | Deferred under #7 |
 | Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |

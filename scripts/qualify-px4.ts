@@ -112,7 +112,7 @@ async function run(cwd: string) {
         await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')
         const shell = async (state: string) => { assert.equal(await Bun.spawn(['/sitl/bin/px4-logger', state], { cwd, stdout: 2, stderr: 'inherit' }).exited, 0) }
         const checked = await checkDriverServices(adapter, {
-          root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false,
+          root: cwd, parameter: { id: 'SIH_WIND_N', value: 0, atLeast: 500 }, mission: { home: false, keepsWaypointDetails: true }, repositionRefused: false, describesParameters: true,
           async otherClient() {
             // PX4's ground station link, beside the onboard link the driver uses.
             const other = await createPx4Driver({ kind: 'sitl', listenPort: 14550, sitlPort: 18570 })
