@@ -218,6 +218,8 @@ A refusal gives its reason and changes nothing, so the old route can still be re
 - **Refused:** VTOL plans with mode tasks, a mission already on its way to an alternate, a new `abort` task,
   and a ninth change.
 
+A plan that is not a valid mission throws instead, and nothing is recorded.
+
 A profile can do the same by returning `{ replan: plan }` from `missionAction(context)`. The recording keeps the
 first plan and each change, so replay checks them too. Such a trace has version 4. The
 [crossing model](cargo-crossing.md#results) uses it to send a waiting carrier around one that stopped.

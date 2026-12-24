@@ -13,8 +13,8 @@ const accepted = () => plan('begin', drive('first', 2, 'second'), drive('second'
 const revised = () => plan('again', drive('around', 4, 'finish'), drive('finish', 8, 'new-park'), park(8, 'new-park'))
 
 /** On its way to `second`, held at 2 m. */
-function held() {
-  const engine = createVehicleMissionEngine(accepted())
+function held(availableWh = 10) {
+  const first = accepted(), engine = createVehicleMissionEngine({ ...first, power: { ...first.power, availableWh } })
   let now = 1000
   const step = (x: number, action?: VehicleMissionAction, change?: unknown, over: Partial<VehicleMissionObservation> = {}) => {
     const result = engine.step({ kind: 'simulation', nowMs: now, reference: '55:0,0,0,0,0', origin: accepted().origin, healthy: true, positionM: [x, 0, 0], velocityMps: [0, 0, 0], authority: 'autonomous', batteryPercent: 100, onGround: true, payloadAck: null, ...over }, action, change)
@@ -97,6 +97,10 @@ test('time and energy already spent count against the new plan', () => {
   const long = plan('again', drive('leg-a', 4, 'leg-b', 60000), drive('leg-b', 6, 'leg-c', 60000), drive('leg-c', 8, 'new-park', 56900), park(8, 'new-park'))
   expect(held().step(2, 'replan', long).reason).toBe('replan-too-long')
   expect(held().step(2, 'replan', revised(), { batteryPercent: 41 }).reason).toBe('replan-energy-reserve')
+  // This one needs 1.67 Wh and the small battery has 1.4 Wh above its reserve. The vehicle keeps holding.
+  const small = held(2), greedy = plan('again', drive('leg-a', 4, 'new-park', 57000), park(4, 'new-park'))
+  expect(small.step(2, 'replan', { ...greedy, power: { ...greedy.power, availableWh: 2 } })).toMatchObject({ state: 'paused', reason: 'replan-energy-reserve' })
+  expect(parseVehicleMissionTrace(JSON.stringify(small.engine.trace()))).toEqual(small.engine.trace())
   // The deadline moves with the plan: 43.02 s of work, counted from the moment it was accepted.
   const { engine, step } = held()
   step(2, 'replan', revised())

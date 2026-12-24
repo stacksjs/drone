@@ -137,6 +137,13 @@ function validTransition(value: unknown): value is VehicleVtolTransitionObservat
 /** What a change to the plan may not touch: the vehicle, the place, its limits and its energy. */
 const missionScope = ({ vehicle, id, origin, fence, rallyM, power }: VehicleMissionPlan) => JSON.stringify([vehicle, id, origin.latitudeDeg, origin.longitudeDeg, origin.ellipsoidHeightM, fence.radiusM, fence.minDownM, fence.maxDownM, rallyM, power.availableWh, power.maxW, power.reservePercent])
 const taskContent = (task: VehicleMissionTask) => JSON.stringify(Object.entries(task).sort(([a], [b]) => a < b ? -1 : 1))
+/** A plan that needs too much energy is well formed, so it is refused later with a reason instead of thrown here. */
+function readChange(input: unknown) {
+  const plan = structuredClone(input)
+  try { return validateVehicleMission(plan) }
+  catch (error) { if (!(error instanceof RangeError)) throw error }
+  return { plan: plan as VehicleMissionPlan, worstCaseMs: Infinity }
+}
 /** V2 mission policy shared by all vehicle profiles. It has no transport or arming capability. */
 export function createVehicleMissionEngine(input: unknown) {
   const accepted = validateVehicleMission(input), original = accepted.plan
@@ -233,8 +240,8 @@ export function createVehicleMissionEngine(input: unknown) {
       if (task.kind === 'abort' && content === undefined) return 'replan-abort-task-refused'
     }
     const { power } = plan, elapsedMs = o.nowMs - startedAt!, totalMs = elapsedMs + remainingMs, wattHours = (ms: number) => power.maxW * ms / 3600000
-    if (totalMs > vehicleMissionLimits.maximumMs) return 'replan-too-long'
     if (wattHours(totalMs) > power.availableWh * (1 - power.reservePercent / 100) || o.batteryPercent < power.reservePercent + 100 * wattHours(remainingMs) / power.availableWh) return 'replan-energy-reserve'
+    if (totalMs > vehicleMissionLimits.maximumMs) return 'replan-too-long'
     revision = { count: (revision?.count ?? 0) + 1, acceptedAtMs: o.nowMs, interruptedTaskId: taskId }
     plan = next; worstCaseMs = totalMs; tasks = new Map(plan.tasks.map(task => [task.id, task]))
     for (const task of plan.tasks) known.set(task.id, taskContent(task))
@@ -248,7 +255,7 @@ export function createVehicleMissionEngine(input: unknown) {
     step(inputObservation: VehicleMissionObservation, action?: VehicleMissionAction, change?: unknown): VehicleMissionSnapshot {
       if (rows.length >= vehicleMissionLimits.rows) { block('mission-trace-capacity'); throw new RangeError('Vehicle mission trace exhausted') }
       if ((action === 'replan') !== (change !== undefined)) throw new TypeError('A replan needs exactly one new plan')
-      const revised = action === 'replan' ? validateVehicleMission(change) : null, recorded = revised ? { revision: revised.plan } : {}
+      const revised = action === 'replan' ? readChange(change) : null, recorded = revised ? { revision: revised.plan } : {}
       let o: VehicleMissionObservation
       try { o = structuredClone(inputObservation) }
       catch { block('invalid-observation-or-clock'); throw new TypeError('Invalid vehicle mission observation') }
