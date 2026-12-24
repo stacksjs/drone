@@ -2440,6 +2440,7 @@ It rejects unsupported plans before flight simulation rather than silently dropp
 physics world is fixed at origin 0,0,100; arbitrary valid origins remain available for planning and
 coordinate conversion. Terrain is a declared optical surface; the existing flat ground contact model
 still owns launch and landing. This is not a general DEM or terrain collision simulation.
+Use the [terrain check](#check-a-survey-against-real-terrain) to compare a plan with real elevation data.
 
 ## Runtime and exposure provenance
 
@@ -2630,6 +2631,53 @@ report with at least one unresolved or excessive difference. Exit 1 indicates
 invalid input or an I/O failure. Retain the JSON and all three original files
 privately. Hashes detect changes. Independence and physical accuracy remain
 unverified.
+
+## Check a survey against real terrain
+
+The planner assumes the ground is one flat plane, which can be tilted. Before flying a real site,
+check the planned survey against an elevation grid of it:
+
+```sh
+site=examples/survey-terrain
+./buddy mapping:check-terrain $site/surface.asc $site/metadata.json $site/request.json --format asc --config examples/survey-farm.json --sorties
+```
+
+This fictional site returns **exit 2**. The ground rises 2% to the east and one 7 m tree stands on the
+field. The survey flies 12 m up, so eight lanes pass 4.9 m above the tree, less than the 5.5 m asked
+for. Raising the survey by 0.64 m would clear it and still meet the image detail limit.
+
+Use the survey JSON from `mapping:plan`, with `--field` and `--sorties` if you plan with them. The grid
+needs a WGS84 UTM reference and the metadata file described for
+[elevation checkpoints](#check-an-elevation-map-against-held-out-points). Use `--format geotiff` for the
+supported GeoTIFF profile. Set these in the request:
+
+- `surface`: `highest-object` if trees and buildings are in the grid, `bare-ground` if they were
+  removed. A bare-ground grid can only ever give `ground-only`, never `clear`.
+- `clearanceM`: height to keep above everything in the grid.
+- `horizontalM`: half the aircraft's width plus the horizontal errors of the aircraft and the grid.
+- `verticalM`: the combined height error. It is added to the clearance.
+- `launchReliefM`: how far anything beside the launch point may rise above it.
+- `minimumOverlap`: the least `front` and `side` overlap, and the `share` of lane positions that must
+  keep both. Overlap is judged at the highest object in view, so a few trees need a share below 1.
+
+What the result tells you:
+
+- **Exit 0**, `clear`: every leg keeps its height, and image detail and overlap meet the request.
+- **Exit 2**, with the reasons listed. `blocked` means something is too close, too coarse or too
+  sparse. `unknown` means part of the route or a photo falls on missing or uncovered cells.
+- **Exit 1**: unusable input, including a grid that does not match the hash in its metadata.
+- `legs`: every lane and connector of every flight, with its lowest point in UTM and WGS84.
+- `raise`: how much higher the survey must fly to clear every leg, and the image detail that leaves.
+- `suggestedGradient`: the ground slope through the launch point that best fits the grid. Put it in the
+  survey's `terrain.gradient` when `usable` is true, then plan and check again.
+
+Heights are relative to the grid's own value at the launch point, so its vertical datum need not match
+the aircraft's. The search covers a square at least as wide as `horizontalM` plus a cell, so it can
+report less room than there is, but not more, within the declared errors. The climb and descent over
+home are covered by the launch check.
+
+The check cannot see wires, moving things, anything newer than the grid or anything thinner than a
+cell. It does not verify the grid's accuracy, plan a way around an obstacle or approve a flight.
 
 ## Locate low spots for a field walk
 
@@ -3817,7 +3865,7 @@ unqualified until measured together.
 ## Remaining acceptance
 
 Measured Pi optics/mount/ROI/timing, physical shutter and payload ACK integration, GNSS heading and
-RTK/PPK/GCP campaigns, real terrain/DEM data, measured battery performance, physical validation of row timing
+RTK/PPK/GCP campaigns, flights checked over real terrain/DEM data, measured battery performance, physical validation of row timing
 and blur, HIL/vehicle survey and a measured external reconstruction campaign remain
 open. Stockpile/surface reconstruction and volume measurement belong to issue #19. Physical outputs
 remain inhibited. This slice proves owned simulator collection, not safe autonomous physical flight.

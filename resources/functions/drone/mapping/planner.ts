@@ -80,6 +80,12 @@ export function createSurveyCampaign(input: unknown, series?: unknown, timing?: 
   return partitionSurvey(surveyGeometry(input, 'scaled', timing ? 'recording' : 'campaign', series), series, timing)
 }
 
+/** The complete campaign route with its footprint and image detail, and the flights that divide it. */
+export function createSurveyFlights(input: unknown): { plan: SurveyPlan, flights: { firstLane: string, lastLane: string }[] } {
+  const plan = surveyGeometry(input, 'scaled', 'campaign')
+  return { plan, flights: partitionSurvey(plan).flights.map(({ firstLane, lastLane }) => ({ firstLane, lastLane })) }
+}
+
 export function createStillVisitCampaign(input: unknown) {
   return partitionStillVisit(surveyGeometry(input, 'scaled', 'campaign'))
 }

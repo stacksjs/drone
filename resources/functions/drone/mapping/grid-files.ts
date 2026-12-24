@@ -1,7 +1,9 @@
 import { checkpointLimits, evaluateElevationGrid } from './checkpoints'
 import { readMissionFile } from '../missions/files'
 import { readGeoTiffFile } from '../volumes/files'
-import { surfaceImportLimits } from '../volumes/import'
+import { importGeoTiffSurface } from '../volumes/geotiff'
+import { importGridSurface, surfaceImportLimits } from '../volumes/import'
+import { validateSurfaceMetadata } from '../volumes/validation'
 
 export async function readCheckedGrid(format: string | undefined, grid: string, metadata: string, checkpoints: string) {
   if (format !== 'asc' && format !== 'geotiff') throw new TypeError('Invalid grid format')
@@ -11,4 +13,15 @@ export async function readCheckedGrid(format: string | undefined, grid: string, 
     await text(metadata, checkpointLimits.metadataBytes),
     await text(checkpoints, checkpointLimits.bytes),
   )
+}
+
+/** Read an elevation grid with its declared reference. Its hash must match the metadata. */
+export async function readSurfaceGrid(format: string | undefined, grid: string, metadata: string) {
+  if (format !== 'asc' && format !== 'geotiff') throw new TypeError('Invalid grid format')
+  const declaration = await readMissionFile(metadata, { maxBytes: checkpointLimits.metadataBytes, preserveBom: true })
+  const surface = format === 'asc'
+    ? await importGridSurface(await readMissionFile(grid, { maxBytes: surfaceImportLimits.textBytes, preserveBom: true }), validateSurfaceMetadata(JSON.parse(declaration)))
+    : await importGeoTiffSurface(await readGeoTiffFile(grid), declaration)
+  if (surface.geometry.kind !== 'cell-grid') throw new TypeError('Expected a cell grid')
+  return { metadata: surface.metadata, geometry: surface.geometry }
 }

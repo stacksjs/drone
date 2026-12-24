@@ -442,6 +442,14 @@ jobs:
             ${{ runner.temp }}/las-stockpile-cli/*.stderr
             ${{ runner.temp }}/las-stockpile-cli/receipt.json
             ${{ runner.temp }}/las-stockpile-cli/dataset/**
+      - name: Check a survey against an elevation grid with a copied standalone CLI
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          site="$GITHUB_WORKSPACE/examples/survey-terrain" code=0
+          "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" mapping:check-terrain "$site/surface.asc" "$site/metadata.json" "$site/request.json" --format asc --config "$GITHUB_WORKSPACE/examples/survey-farm.json" --sorties > terrain-check.json || code=$?
+          test "$code" = 2
+          grep -q '"status": "blocked"' terrain-check.json
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:plan "$GITHUB_WORKSPACE/examples/inspection.json"
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone inspection:simulate --visit before --output "$RUNNER_TEMP/inspection-before"

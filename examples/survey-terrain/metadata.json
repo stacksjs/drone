@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "id": "synthetic-field-surface",
+  "reference": {
+    "horizontalCrs": {
+      "kind": "wgs84-utm",
+      "id": "EPSG:32631",
+      "definition": "WGS84 UTM zone 31N",
+      "coordinateEpoch": null
+    },
+    "axes": "EAST_NORTH",
+    "horizontalUnit": "metre",
+    "verticalDatum": {
+      "kind": "ellipsoidal",
+      "id": "WGS84",
+      "definition": "WGS84 ellipsoidal height"
+    },
+    "verticalUnit": "metre",
+    "elevationPositive": "up"
+  },
+  "provenance": {
+    "evidence": "synthetic",
+    "sourceKind": "analytic",
+    "sourceSha256": "98edb135e93d103e39deed0ff6811c61e8991c854436ca05d5fe3e2c38b39f08",
+    "acquisition": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "reconstructionOrMeshing": {
+      "status": "unknown",
+      "sourceId": null
+    },
+    "boresightCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "timeCalibration": {
+      "status": "unknown",
+      "reportId": null
+    },
+    "groundClassification": {
+      "status": "unknown",
+      "description": "Highest object in each cell, including one tree",
+      "reportId": null
+    },
+    "georeferencing": {
+      "verticalBoundM": null,
+      "horizontalBoundM": null,
+      "reportId": null
+    }
+  }
+}

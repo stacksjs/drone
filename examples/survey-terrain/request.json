@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "surface": "highest-object",
+  "clearanceM": 5,
+  "horizontalM": 1.5,
+  "verticalM": 0.5,
+  "launchReliefM": 0.3,
+  "minimumOverlap": {
+    "front": 0.5,
+    "side": 0.5,
+    "share": 0.75
+  }
+}
