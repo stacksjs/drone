@@ -37,11 +37,13 @@ above or below does not count as clear.
 | Legs far enough apart | Flies on |
 | Legs too close | Holds where it is |
 | No report for 500 ms | Holds, because it cannot tell |
-| B is already in A's path, or cannot stop before it | Flies on, because stopping there is worse |
+| B is flying and already in A's path, or cannot stop before it | Flies on, because stopping there is worse |
+| B is still on the ground | Waits there with its motors off, however close A's path is |
 | Clear for 1 s | Continues, if this rule started the hold |
 | Held for 25 s | Leaves for its declared alternate landing |
 
-The rule only acts between takeoff and landing. It never resumes a pause an operator made.
+In this simulation the rule only acts between takeoff and landing. The
+[two-carrier handover](cargo-fleet.md#keeping-the-two-carriers-apart) also uses it before takeoff. It never resumes a pause an operator made.
 
 ## Results
 
@@ -65,5 +67,3 @@ The alternate uses the mission engine's [declared landing for a failed waypoint]
 - The path to the alternate is not checked against A.
 - Reports are not signed. The link, the clocks and the 1.5 m distance are declared, not measured.
 - Calm air only, with the nominal quadcopter model.
-- The [two-carrier handover](cargo-fleet.md) does not use this rule yet. Its fixed timing keeps
-  its carriers 2.1 m apart in the nominal case, and nothing checks that in flight.

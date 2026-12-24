@@ -24,6 +24,8 @@ The [single-carrier guide](cargo-delivery.md) retains the wider operations evide
 ./buddy cargo:fleet --scenario receiver-pad-motion-during-rail
 ./buddy cargo:fleet --scenario receiver-containment-breach-after-intake-receipt
 ./buddy cargo:fleet --scenario receiver-navigation-degraded
+./buddy cargo:fleet --scenario source-holds-after-delivery
+./buddy cargo:fleet --scenario source-silent-after-receiver-departs
 ./buddy cargo:fleet --scenario intake-receipt-loss --inspect
 ```
 
@@ -100,11 +102,13 @@ station reports mechanical work; each vehicle's reserve remains the shared longe
 | `receiver-joint-shift-before-intake` | Incomplete | A 0.4 N force for one 4 ms step shifts the actual joint before intake; strict coincidence refuses it, the loose point falls, and B lands its counted alternate empty |
 | `intake-receipt-loss` | Incomplete | Actual intake occurs but its receipt fields are withheld; B retains the mass and lands its counted alternate without claiming custody or making a second delivery |
 | `receiver-navigation-loss-during-rail` | Incomplete | GNSS capture stops 4 ms after actual rail start; receiver navigation expires, station brakes and retains the point, and A continues |
-| `source-kill-after-station-receipt` | Incomplete | Source kill follows its captured station receipt; A inhibits while B completes intake, final delivery and return. B's success does not make the whole fleet complete |
+| `source-kill-after-station-receipt` | Incomplete | Source kill follows its captured station receipt and A goes silent. B takes the parcel, waits 25 s on its pad and ends there with it, because it cannot tell whether the way is clear |
 | `receiver-kill-after-intake` | Incomplete | Kill follows actual intake by 4 ms, before receipt capture; B retains the attached mass with uncertain custody and no final release |
 | `receiver-pad-motion-during-rail` | Incomplete | A declared constant 4 N northward force moves B; native receiving interlocks stop its mission before fence breach or intake, and the station brakes |
 | `receiver-containment-breach-after-intake-receipt` | Incomplete | After captured intake, an 8 N northward force ramps over 2 s. B's qualified estimated position breaches its 12 m fence; authority fails and outputs neutral while attached mass and received custody remain |
 | `receiver-navigation-degraded` | Completed | B flies the whole handover with GNSS noise, IMU noise and bias, and 10 ms jitter, the same errors as the single-carrier case |
+| `source-holds-after-delivery` | Completed | A stops above the station for 15 s after its delivery. B waits on its pad for 9 s until A has left, then delivers. They stay 3.4 m apart in the air |
+| `source-silent-after-receiver-departs` | Incomplete | The same slow A stops reporting once B is leaving. B holds in the air for 25 s, then lands at its alternate with the parcel |
 
 The loaded containment case explicitly opts into the existing `fixture-imu` position
 prediction model, including its assumed initial north heading and synthetic uncertainty.
@@ -127,6 +131,21 @@ Both carriers correct tilt and gyro bias in flight from [GNSS acceleration](esti
 B's bias built up while it waited a minute on its pad, and it left its 12 m fence within five seconds of
 takeoff. The loaded containment case keeps its own IMU position model for B, which does not combine with
 that correction.
+
+## Keeping the two carriers apart
+
+B uses the [crossing rule](cargo-crossing.md#the-rule) against A's delayed reports, with 2.5 m between them.
+
+- **On its pad:** B waits with its motors off while A's leg comes too close to its own way out, or while A is
+  silent. After 25 s it ends its mission there and keeps the parcel. This also covers leaving empty for the alternate.
+- **On the way to the site:** B holds in the air for the same reasons. After 25 s it lands at its alternate with
+  the parcel.
+- **On the way home, and to the alternate:** B does not hold. It has no better place to wait.
+
+In the other cases A has already landed when B is ready, so B leaves at once. A carrier that landed keeps
+reporting where it is parked. One that died says nothing, so B stays on the ground.
+The report's `separation` gives the closest distance while both were in the air, measured in the physics. A run
+that came closer than 2.5 m is never `completed`.
 
 ## Settle uncertain custody after landing
 
@@ -239,12 +258,11 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 foreign/stale/replayed decisions, close reentry, retained output observations and the
 grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
 exits and bounded reports. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
-fault cases, four operator cases and four inspections through a copied standalone binary outside the
+fault cases, both cases with a slow source, four operator cases and four inspections through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
 intervention at every phase, broader navigation degradation and containment campaigns,
 wider late/foreign/replayed receipt campaigns, general vehicle abort/replan, durable whole-world checkpoints, general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
-Keeping two carriers apart is modeled separately in [crossing routes](cargo-crossing.md) and is not wired into
-this handover. The wider measured hardware, endurance and operational evidence requirements remain open.
+A holds nothing back for B, and there is no third aircraft. The wider measured hardware, endurance and operational evidence requirements remain open.

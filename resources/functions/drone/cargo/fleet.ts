@@ -12,6 +12,7 @@ import { createCargoDeliveryCoordinator } from './coordinator'
 import { createCargoIntakeCoordinator } from './intake'
 import { cargoNavigationErrors } from './delivery'
 import { planCargoDelivery } from './plan'
+import { createCarrierReportLink, createCarrierTraffic, ownCarrierState } from './traffic'
 
 type Progress = ReturnType<ReturnType<typeof createVehicleSimulationSession>['step']>
 type Station = ReturnType<typeof createCargoStationHandler>
@@ -30,7 +31,9 @@ export interface CargoFleetOperatorDecision {
   sourceEventId: string
   action: 'cancel' | 'resume'
 }
-export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt', 'receiver-navigation-degraded'] as const
+export const cargoFleetScenarios = ['nominal', 'receiver-host-loss-before-intake', 'intake-receipt-loss', 'receiver-primary-link-loss', 'receiver-both-links-loss', 'receiver-joint-shift-before-intake', 'receiver-navigation-loss-during-rail', 'source-kill-after-station-receipt', 'receiver-kill-after-intake', 'receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt', 'receiver-navigation-degraded', 'source-holds-after-delivery', 'source-silent-after-receiver-departs'] as const
+/** Distance the receiver keeps from the source while either could move, and how reports travel. */
+export const cargoFleetSeparation = Object.freeze({ protectedM: 2.5, reportEveryMs: 100, reportDelayMs: 40, sourceHoldMs: 15000 })
 export type CargoFleetScenario = typeof cargoFleetScenarios[number]
 function captureScenario(input: unknown): CargoFleetScenario {
   try {
@@ -52,7 +55,7 @@ function receiverMission(): VehicleMissionPlan {
     { id: 'start', kind: 'start', next: 'intake' },
     { id: 'intake', kind: 'payload', operation: 'material-receive', containerId: point.id, positionM: [...receiverPadM], timeoutMs: 60000, next: 'depart', onFailure: 'alternate-approach' },
     { id: 'depart', kind: 'takeoff', positionM: [3, 2, -1], ...spatial, next: 'site' },
-    { id: 'site', kind: 'waypoint', positionM: [6, 2, -1], ...spatial, settleMs: 800, next: 'release' },
+    { id: 'site', kind: 'waypoint', positionM: [6, 2, -1], ...spatial, settleMs: 800, next: 'release', onFailure: 'alternate-approach' },
     { id: 'release', kind: 'payload', operation: 'material-drop', containerId: point.id, timeoutMs: 1500, next: 'home', onFailure: 'alternate-approach' },
     { id: 'home', kind: 'return', ...spatial, next: 'land' },
     { id: 'land', kind: 'land', positionM: [3, 2, 0], ...spatial },
@@ -163,6 +166,11 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
     if (killed && phase === 'host') faultInjection!.triggeredAtMs ??= atMs
     return { ...baseFaultsB('nominal', atMs, phase), hostLost: active, dropPosition: navigationLost, kill: killed }
   }
+  const link = createCarrierReportLink({ carrierId: 'carrier-a', everyMs: cargoFleetSeparation.reportEveryMs, delayMs: cargoFleetSeparation.reportDelayMs })
+  const traffic = createCarrierTraffic({ ownId: 'carrier-b', otherId: 'carrier-a', protectedM: cargoFleetSeparation.protectedM })
+  const nearestFlying: { distanceM: number | null, atMs: number | null } = { distanceM: null, atMs: null }
+  /** The first leg away from the pad, for each way the receiver can leave it. */
+  const departures: Record<string, SensorVector> = { 'depart': [6, 2, -1], 'alternate-approach': [5, 3, -1] }
   const plantA = createMultirotorPlant(bodyA), adaptedB = createMultirotorPlant(bodyB)
   let receiverPhysicalAtMs = 600
   const plantB: VehiclePlant = { snapshot: adaptedB.snapshot, step(actuators, dtS, environment) {
@@ -183,11 +191,25 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   }
   profileA.createSession = (): VehicleSession => {
     const base = createA()
-    return { ...base, linkObservation: linksA.observe, createPlant: () => plantA, createPayload: () => sourceCoordinator.port, renderMeasurement(state, atMs, reference) { const packet = base.renderMeasurement(state, atMs, reference); return { ...packet, values: { ...packet.values, ...releaseValues('source') } } } }
+    return { ...base, linkObservation: linksA.observe, createPlant: () => plantA, createPayload: () => sourceCoordinator.port, missionAction(c) {
+      link.observe(c)
+      // A slow source is still flying when the receiver leaves, so its silence matters.
+      if (scenario !== 'source-holds-after-delivery' && scenario !== 'source-silent-after-receiver-departs') return undefined
+      if (faultInjection!.anchoredAtMs === null && c.mission.taskKind === 'return' && c.mission.state === 'running') { faultInjection!.anchoredAtMs = c.nowMs; if (scenario === 'source-holds-after-delivery') faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
+      return c.mission.state === 'paused' && c.nowMs - faultInjection!.anchoredAtMs! >= cargoFleetSeparation.sourceHoldMs ? 'resume' : undefined
+    }, renderMeasurement(state, atMs, reference) { const packet = base.renderMeasurement(state, atMs, reference); return { ...packet, values: { ...packet.values, ...releaseValues('source') } } } }
   }
   profileB.createSession = (): VehicleSession => {
     const base = createB()
-    return { ...base, linkObservation: linksB.observe, createPlant: () => plantB, createPayload: () => receiverPort, renderMeasurement(state, atMs, reference) {
+    return { ...base, linkObservation: linksB.observe, createPlant: () => plantB, createPayload: () => receiverPort, missionAction(c) {
+      link.deliver(c.nowMs, traffic)
+      const own = ownCarrierState(c)
+      if (!own) return undefined
+      const departure = c.measurement?.values.onSurface === true ? departures[c.mission.taskId] : undefined
+      // Waiting on the pad costs nothing, so it leaves only once the way out is clear.
+      if (departure) return traffic.decide({ ...own, enRoute: true, grounded: true, targetM: departure })
+      return c.mission.taskId === 'site' ? traffic.decide({ ...own, targetM: departures.depart! }) : undefined
+    }, renderMeasurement(state, atMs, reference) {
       const packet = base.renderMeasurement(state, atMs, reference)
       const suppressReceipt = faultInjection?.scenario === 'intake-receipt-loss' && intakeEvidence !== null
       if (suppressReceipt) faultInjection!.triggeredAtMs ??= atMs
@@ -204,7 +226,13 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   sampleMass()
   function advance(nowMs: number) {
     if (!progressA?.terminal) progressA = a.step(nowMs)
+    const silent = scenario === 'source-silent-after-receiver-departs' && progressB?.mission.taskId === 'depart' && progressB.mission.state === 'running' && traffic.snapshot().events.some(event => event.action === 'resume')
+    if (silent) faultInjection!.triggeredAtMs ??= nowMs
+    link.send(nowMs, progressA, scenario === 'source-silent-after-receiver-departs' && faultInjection!.triggeredAtMs !== null)
     if (!progressB?.terminal) progressB = b.step(nowMs)
+    const pa = bodyA.snapshot().positionM, pb = bodyB.snapshot().positionM, distanceM = Math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+    // Both rest at -0.1 m. A carrier on the ground is not one to keep clear of in the air.
+    if (pa[2] < -.15 && pb[2] < -.15 && distanceM < (nearestFlying.distanceM ?? Infinity)) { nearestFlying.distanceM = distanceM; nearestFlying.atMs = nowMs }
     if (faultInjection?.scenario === 'source-kill-after-station-receipt' && faultInjection.anchoredAtMs === null) {
       const receipt = sourceCoordinator.snapshot().delivery
       if (receipt.outcome === 'received') faultInjection.anchoredAtMs = receipt.acknowledgedAtMs
@@ -334,10 +362,10 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   function result() {
     if (!terminal) throw new Error('Cargo fleet session is still active')
     const sourceRun = a.result(), receiverRun = b.result(), sourceDelivery = sourceCoordinator.snapshot().delivery, receiverDelivery = deliveryCoordinator.snapshot().delivery, receiverIntake = intakeCoordinator.snapshot()
-    const completed = sourceRun.status === 'completed' && receiverRun.status === 'completed' && sourceDelivery.outcome === 'received' && receiverIntake.custody.outcome === 'received' && receiverDelivery.outcome === 'received' && physical.owner === 'final-parcel-actor' && recipient?.snapshot().phase === 'held' && maximumMassErrorKg < 1e-12
+    const completed = sourceRun.status === 'completed' && receiverRun.status === 'completed' && sourceDelivery.outcome === 'received' && receiverIntake.custody.outcome === 'received' && receiverDelivery.outcome === 'received' && physical.owner === 'final-parcel-actor' && recipient?.snapshot().phase === 'held' && maximumMassErrorKg < 1e-12 && (nearestFlying.distanceM ?? Infinity) >= cargoFleetSeparation.protectedM
     return structuredClone({ version: 1, evidence: 'owned-cargo-fleet-simulation' as const, scenario, faultInjection, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, identityAuthenticated: false as const, status: completed ? 'completed' as const : 'unqualified' as const,
       source: { links: linksA.snapshot(), linkEvents: linksA.events(), initialLoad: initialA, finalLoad: bodyA.loadSnapshot(), runtime: sourceRun, delivery: sourceDelivery }, receiver: { links: linksB.snapshot(), linkEvents: linksB.events(), initialLoad: initialB, finalLoad: bodyB.loadSnapshot(), runtime: receiverRun, intake: receiverIntake, delivery: receiverDelivery },
-      transfer: { sourceRelease, stationDeparture, intake, finalRelease }, station: station?.snapshot() ?? null, recipient: recipient?.snapshot() ?? null, loose: loose?.snapshot() ?? null, ownership: { owner: physical.owner, initialMassKg: 3.1, finalMassKg: totalMass(), maximumMassErrorKg, samples: massSamples, transitions }, ...(operatorEvents.length ? { operator: { contextId: operatorContextId, identityAuthenticated: false as const, events: operatorEvents } } : {}) })
+      separation: { protectedM: cargoFleetSeparation.protectedM, nearestFlying, reports: link.counts(), traffic: traffic.snapshot() }, transfer: { sourceRelease, stationDeparture, intake, finalRelease }, station: station?.snapshot() ?? null, recipient: recipient?.snapshot() ?? null, loose: loose?.snapshot() ?? null, ownership: { owner: physical.owner, initialMassKg: 3.1, finalMassKg: totalMass(), maximumMassErrorKg, samples: massSamples, transitions }, ...(operatorEvents.length ? { operator: { contextId: operatorContextId, identityAuthenticated: false as const, events: operatorEvents } } : {}) })
   }
   return { step, snapshot, decide, result, close }
 }
@@ -367,5 +395,6 @@ export function cargoFleetSummary(run: ReturnType<typeof simulateCargoFleet>) {
     transfer: { sourceRelease: release(run.transfer.sourceRelease), stationDeparture: run.transfer.stationDeparture, intake: capturedIntake ? { atMs: capturedIntake.atMs, outcome: attachment!.outcome, eventId: capturedIntake.grant.command.eventId, sourceEventId: capturedIntake.grant.sourceEventId,
       receiverScope: { bootId: String(capturedIntake.receiver.authority.bootId), sessionId: String(capturedIntake.receiver.authority.sessionId), epoch: capturedIntake.receiver.authority.epoch, reference: capturedIntake.receiver.reference, policyAtMs: capturedIntake.receiver.policyAtMs },
       massBeforeKg: attachment!.outcome === 'attached' ? attachment!.before.properties.totalMassKg : null, massAfterKg: attachment!.outcome === 'attached' ? attachment!.after.properties.totalMassKg : null } : null, finalRelease: release(run.transfer.finalRelease) },
+    separation: { protectedM: run.separation.protectedM, nearestFlying: run.separation.nearestFlying, reports: run.separation.reports, state: run.separation.traffic.state, actions: run.separation.traffic.events.filter(event => event.action !== null).map(({ atMs, state, action }) => ({ atMs, state, action })) },
     station: run.station, recipient: run.recipient, loose: run.loose, ownership: run.ownership, ...(run.operator ? { operator: run.operator } : {}) }
 }

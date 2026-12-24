@@ -1,4 +1,5 @@
 import type { SensorVector } from '../sensors/types'
+import type { VehicleControllerContext } from '../vehicles/types'
 
 /** Where a carrier is and where it is going next, as its own estimator and mission report it. */
 export interface CarrierReport {
@@ -33,7 +34,7 @@ export interface CarrierTrafficOptions {
   brakingMps2?: number
 }
 export type CarrierTrafficState = 'clear' | 'conflict' | 'unknown' | 'leaving'
-export interface OwnCarrierState { nowMs: number, positionM: SensorVector, velocityMps: SensorVector, targetM: SensorVector, positionSigmaM: number, missionState: string, enRoute: boolean }
+export interface OwnCarrierState { nowMs: number, positionM: SensorVector, velocityMps: SensorVector, targetM: SensorVector, positionSigmaM: number, missionState: string, enRoute: boolean, /** Still on the ground, where waiting is always possible. */ grounded?: boolean }
 
 const finite = (v: unknown, limit: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit
 const vector = (v: unknown, limit: number): v is SensorVector => Array.isArray(v) && v.length === 3 && [0, 1, 2].every(i => finite(v[i], limit))
@@ -56,7 +57,8 @@ export function legDistanceM(a: Point, b: Point, c: Point, d: Point) {
  * Right-of-way rule for the carrier that must yield. It compares the leg it is about to fly with the leg the other
  * carrier reports, and holds while they come too close. It needs no speed or timing guess, so it holds early.
  *
- * A carrier already inside the other's path keeps going, because stopping there is worse. Height is ignored.
+ * A flying carrier already inside the other's path keeps going, because stopping there is worse. One on the ground
+ * waits. Height is ignored.
  */
 export function createCarrierTraffic(input: CarrierTrafficOptions) {
   const o = { maximumAgeMs: 500, clearForMs: 1000, holdLimitMs: 25000, brakingMps2: 1, ...input }
@@ -83,7 +85,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     // How far the other carrier may be from its reported place by now, unless it is parked.
     const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * Math.min(ageS, o.maximumAgeMs / 1000)
     const requiredM = o.protectedM + 3 * Math.hypot(own.positionSigmaM, report.positionSigmaM) + movedM
-    const inside = pointToSegment(a, c, d) - stoppingM < requiredM
+    const inside = !own.grounded && pointToSegment(a, c, d) - stoppingM < requiredM
     const distanceM = legDistanceM(a, b, c, d)
     if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) return { state: inside ? 'leaving' as const : 'unknown' as const, distanceM, requiredM }
     if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM }
@@ -112,4 +114,39 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     return action
   }
   return { ingest, decide, snapshot: () => structuredClone({ state, diverted, holdSinceMs, report, events }) }
+}
+
+/** What the carrier itself knows, from its own estimate and mission. Null without a position. */
+export function ownCarrierState(c: VehicleControllerContext): OwnCarrierState | null {
+  const p = c.estimate.localPosition
+  if (!p) return null
+  const positionM = [...p.positionM] as SensorVector
+  return { nowMs: c.nowMs, positionM, velocityMps: [...p.velocityMps] as SensorVector, targetM: c.mission.targetM ? [...c.mission.targetM] : positionM,
+    positionSigmaM: Math.sqrt(Math.max(0, p.covarianceBlocks[0]!.positionM2, p.covarianceBlocks[1]!.positionM2)), missionState: c.mission.state, enRoute: c.mission.taskKind === 'waypoint' }
+}
+
+/** Modeled one-way link that carries one carrier's own reports to the other, with a fixed delay and no repeats. */
+export function createCarrierReportLink(options: { carrierId: string, everyMs: number, delayMs: number }) {
+  const queue: { deliverAtMs: number, report: CarrierReport }[] = []
+  let latest: { own: OwnCarrierState, reference: string } | null = null, sequence = 0, nextMs = 0, sent = 0, lost = 0
+  return {
+    /** Takes the sender's latest estimate, and returns it for its own use. */
+    observe(c: VehicleControllerContext) {
+      const own = ownCarrierState(c)
+      if (own) latest = { own, reference: `${c.estimate.bootId}:${Object.values(c.estimate.resets).join(',')}` }
+      return own
+    },
+    /** Sends when due. A carrier that finished keeps saying where it is parked. A dead one says nothing. */
+    send(nowMs: number, sender: { hostAvailable: boolean, mission: { state: string } } | null, drop = false) {
+      const finished = sender?.mission.state === 'completed'
+      if (!latest || nowMs < nextMs || !finished && !(sender?.hostAvailable && ['running', 'paused'].includes(sender.mission.state))) return
+      nextMs = nowMs + options.everyMs; sent++
+      const { own, reference } = latest
+      const report: CarrierReport = { version: 1, evidence: 'modeled-carrier-report-v1', carrierId: options.carrierId, reference, sequence: ++sequence, capturedAtMs: finished ? nowMs : own.nowMs, positionM: own.positionM, velocityMps: finished ? [0, 0, 0] : own.velocityMps, targetM: finished ? own.positionM : own.targetM, positionSigmaM: own.positionSigmaM, finished }
+      if (drop) lost++
+      else queue.push({ deliverAtMs: nowMs + options.delayMs, report })
+    },
+    deliver(nowMs: number, traffic: { ingest: (value: unknown, nowMs: number) => boolean }) { while (queue[0] && queue[0].deliverAtMs <= nowMs) traffic.ingest(queue.shift()!.report, nowMs) },
+    counts: () => ({ sent, lost }),
+  }
 }

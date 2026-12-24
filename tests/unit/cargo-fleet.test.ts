@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { simulateCargoFleet } from '../../resources/functions/drone/cargo/fleet'
+import { cargoFleetSeparation, simulateCargoFleet } from '../../resources/functions/drone/cargo/fleet'
 
 // Public fleet seam: two actual raw-sensor/estimator/authority sessions share a
 // world clock. No mocked body, custody state, mechanism ACK or preloaded receiver.
@@ -197,23 +197,61 @@ test('receiver GNSS loss at actual station rail start expires navigation and bra
   expect(run.ownership.finalMassKg).toBe(3.1)
 })
 
-test('source kill after captured station custody inhibits only that carrier while the receiver finishes the one parcel delivery', () => {
+test('a carrier whose peer died without landing never leaves its pad, and keeps the parcel it received', () => {
   const run = simulateCargoFleet({ scenario: 'source-kill-after-station-receipt' })
   expect(run.status).toBe('unqualified')
   expect(run.source.runtime.status).toBe('blocked')
   expect(run.source.runtime.authority.state).toBe('killed')
   expect(run.source.runtime.board.actuators).toEqual([0, 0, 0, 0])
   expect(run.source.delivery.outcome).toBe('received')
-  expect(run.receiver.runtime.status).toBe('completed')
-  expect(run.receiver.intake.custody.outcome).toBe('received')
-  expect(run.receiver.delivery.outcome).toBe('received')
+  // The intake needs no flight, so it still completes. The way out can no longer be known.
   expect(run.transfer.intake!.atMs).toBeGreaterThan(run.faultInjection!.triggeredAtMs!)
+  expect(run.receiver.intake.custody.outcome).toBe('received')
+  expect(run.receiver.runtime.mission).toMatchObject({ state: 'aborted', reason: 'operator-abort' })
+  const [x, y, down] = run.receiver.runtime.finalTruthPositionM
+  expect(Math.hypot(x - 3, y - 2)).toBeLessThan(.05)
+  expect(down).toBeCloseTo(-.1, 3)
+  expect(Math.max(...run.receiver.runtime.path.map(row => -row.truthPositionM[2]))).toBeLessThan(.12)
+  expect(run.separation.traffic.events.filter(event => event.action !== null).map(event => [event.state, event.action])).toEqual([['unknown', 'pause'], ['unknown', 'abort']])
+  expect(run.separation.nearestFlying.distanceM).toBeNull()
+  expect(run.transfer.finalRelease).toBeNull()
+  expect(run.receiver.delivery.outcome).toBe('not-released')
   expect(run.faultInjection!.anchoredAtMs).toBe(run.source.delivery.acknowledgedAtMs)
   expect(run.faultInjection!.triggeredAtMs).toBe(run.faultInjection!.anchoredAtMs! + 4)
-  expect(run.ownership.owner).toBe('final-parcel-actor')
-  expect(run.station!.ownedMassKg).toBe(0)
-  expect(run.recipient!.ownedMassKg).toBe(.1)
+  expect(run.ownership.owner).toBe('receiver-body')
+  expect(run.receiver.finalLoad.properties.totalMassKg).toBe(1.6)
   expect(run.ownership.finalMassKg).toBe(3.1)
+})
+
+test('the receiver waits on its pad with motors off while the source stays close, then completes the delivery', () => {
+  const run = simulateCargoFleet({ scenario: 'source-holds-after-delivery' })
+  expect(run.status).toBe('completed')
+  const actions = run.separation.traffic.events.filter(event => event.action !== null)
+  expect(actions.map(event => event.action)).toEqual(['pause', 'resume'])
+  const waiting = run.receiver.runtime.path.filter(row => row.atMs > actions[0]!.atMs + 200 && row.atMs < actions[1]!.atMs)
+  expect(waiting.length).toBeGreaterThan(100)
+  expect(waiting.every(row => row.actuators.every(newtons => newtons === 0) && row.truthPositionM[2] > -.11)).toBe(true)
+  // It leaves only after the source has started home again.
+  expect(actions[1]!.atMs).toBeGreaterThan(run.faultInjection!.triggeredAtMs! + cargoFleetSeparation.sourceHoldMs)
+  expect(run.separation.nearestFlying.distanceM ?? Infinity).toBeGreaterThan(cargoFleetSeparation.protectedM)
+  expect(run.receiver.delivery.outcome).toBe('received')
+})
+
+test('a carrier that loses the other in flight holds, then lands at its alternate with the parcel', () => {
+  const run = simulateCargoFleet({ scenario: 'source-silent-after-receiver-departs' })
+  expect(run.status).toBe('unqualified')
+  expect(run.source.runtime.status).toBe('completed')
+  expect(run.separation.reports.lost).toBeGreaterThan(0)
+  const inFlight = run.separation.traffic.events.filter(event => event.action !== null && event.atMs > run.faultInjection!.triggeredAtMs!)
+  expect(inFlight.map(event => [event.state, event.action])).toEqual([['unknown', 'pause'], ['unknown', 'abort']])
+  expect(run.receiver.runtime.mission.diversion).toMatchObject({ failedTaskId: 'site', cause: 'abort', landingTaskId: 'alternate-land' })
+  expect(run.receiver.runtime.mission).toMatchObject({ state: 'aborted', reason: 'abort-landed' })
+  const [x, y] = run.receiver.runtime.finalTruthPositionM
+  expect(Math.hypot(x - 5, y - 3)).toBeLessThan(.35)
+  expect(run.separation.nearestFlying.distanceM!).toBeGreaterThan(cargoFleetSeparation.protectedM)
+  expect(run.transfer.finalRelease).toBeNull()
+  expect(run.ownership.owner).toBe('receiver-body')
+  expect(run.receiver.finalLoad.properties.totalMassKg).toBe(1.6)
 })
 
 test('receiver kill immediately after actual intake retains its real added mass without inventing captured custody', () => {

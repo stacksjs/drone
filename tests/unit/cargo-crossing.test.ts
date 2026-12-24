@@ -175,3 +175,11 @@ test('two carriers stay apart in every managed case and nearly touch without the
   }
   expect(() => simulateCarrierCrossing({ scenario: 'swarm' as never })).toThrow()
 }, 120000)
+
+test('a carrier on the ground waits even beside the other path, where a flying one would leave', () => {
+  const report: CarrierReport = { version: 1, evidence: 'modeled-carrier-report-v1', carrierId: 'a', reference: 'boot-1', sequence: 1, capturedAtMs: 1000, positionM: [0, 0, -1], velocityMps: [0, 0, 0], targetM: [10, 0, -1], positionSigmaM: 0, finished: false }
+  const own: OwnCarrierState = { nowMs: 1000, positionM: [5, 1, 0], velocityMps: [0, 0, 0], targetM: [5, 9, -1], positionSigmaM: 0, missionState: 'running', enRoute: true }
+  const decide = (grounded: boolean) => { const traffic = createCarrierTraffic({ ownId: 'b', otherId: 'a', protectedM: 2 }); expect(traffic.ingest(report, 1000)).toBe(true); return [traffic.decide({ ...own, grounded }), traffic.snapshot().state] }
+  expect(decide(false)).toEqual([undefined, 'leaving'])
+  expect(decide(true)).toEqual(['pause', 'conflict'])
+})
