@@ -121,7 +121,8 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
       imuFault = ''
       if (aiding) {
         forceHistory.push({ atUs: o.capturedUs, forceNed: rotateBodyToNed(q, f) })
-        if (forceHistory.length > gnssAccelerationAiding.historySamples) forceHistory.shift()
+        const maxSpanUs = BigInt(Math.round((gnssAccelerationAiding.maximumBaselineS + 0.1) * 1e6))
+        while (forceHistory.length > 256 || (forceHistory.length > gnssAccelerationAiding.historySamples && o.capturedUs - forceHistory[0]!.atUs > maxSpanUs)) forceHistory.shift()
       }
     }
     if (inertial && q) {
@@ -183,13 +184,14 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
     const baselineS = Number(atUs - first.atUs) / 1e6
     if (baselineS < c.minimumBaselineS) return
     const samples = forceHistory.filter(row => row.atUs > first.atUs && row.atUs <= atUs)
-    if (samples.length < c.minimumSampleFraction * baselineS / 0.02) return
+    if (samples.length < c.minimumSampleFraction * baselineS / 0.02 || Number(samples[0]!.atUs - first.atUs) / 1e6 > 0.1) return
     const measured = [0, 1, 2].map(i => samples.reduce((sum, row) => sum + row.forceNed[i]!, 0) / samples.length) as SensorVector
     const expected = velocityNed.map((n, i) => (n - first.velocityNed[i]!) / baselineS - (i === 2 ? gravity : 0)) as SensorVector
     const m = measured.map(n => n / Math.hypot(...measured)), r = expected.map(n => n / Math.hypot(...expected))
     const error: SensorVector = [m[1]! * r[2]! - m[2]! * r[1]!, m[2]! * r[0]! - m[0]! * r[2]!, m[0]! * r[1]! - m[1]! * r[0]!]
+    const dot = m[0]! * r[0]! + m[1]! * r[1]! + m[2]! * r[2]!
     const magnitude = Math.hypot(...error)
-    if (!Number.isFinite(magnitude) || magnitude > c.rejectRad) { aidingStats.rejected++; return }
+    if (!(dot > 0) || !Number.isFinite(magnitude) || Math.atan2(magnitude, dot) > c.rejectRad) { aidingStats.rejected++; return }
     const step = error.map(n => n * c.proportional) as SensorVector, angle = Math.hypot(...step)
     if (angle > 0) q = normalizeQuaternion(multiplyQuaternion([Math.cos(angle / 2), ...step.map(n => n / angle * Math.sin(angle / 2))] as Quaternion, q))
     const body = rotateNedToBody(q, error)

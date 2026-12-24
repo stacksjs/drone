@@ -19,12 +19,14 @@ export function createGpsTargetSource(options: {
   const origin = { ...options.origin }
   const maxSpeed = options.maxSpeedMps ?? 8
   const now = options.now ?? (() => performance.now())
-  if (!targetId.trim() || !Number.isFinite(maxSpeed) || maxSpeed <= 0) throw new RangeError('Invalid target source settings')
+  if (!targetId.trim() || !Number.isFinite(maxSpeed) || maxSpeed <= 0
+    || !Number.isFinite(origin.latitude) || Math.abs(origin.latitude) > 90
+    || !Number.isFinite(origin.longitude) || Math.abs(origin.longitude) > 180) throw new RangeError('Invalid target source settings')
   let previous: Target | undefined
   return {
     update(fix: GpsTargetFix): Target {
       const receivedAtMs = now()
-      if (!Number.isFinite(receivedAtMs) || !Number.isFinite(fix.accuracyMeters) || fix.accuracyMeters < 0 || !Number.isFinite(fix.headingRadians))
+      if (!Number.isFinite(receivedAtMs) || !Number.isFinite(fix.accuracyMeters) || fix.accuracyMeters < 0 || fix.accuracyMeters > 1000 || !Number.isFinite(fix.headingRadians))
         throw new RangeError('Invalid target fix')
       const position = gpsToLocal(origin, { ...fix, altitudeMeters: 0 })
       if (previous) {

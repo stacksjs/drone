@@ -15,7 +15,8 @@ export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigin
   if (!['WGS84_ELLIPSOID', 'LOCAL_WATER_SURFACE'].includes(altitudeDatum)) throw new TypeError('Invalid authority altitude datum')
   const insideFence = (p: unknown) => validVector(p) && Math.hypot(p[0], p[1]) <= fence.radiusM && p[2] >= fence.minDownM && p[2] <= fence.maxDownM
   let state: AuthorityState = 'disarmed', epoch = 0, sequence = -1, outputSequence = 0
-  let lastNow: number | null = null, lastGatedAt: number | null = null, leaseUntilMs: number | null = null, target: PositionTarget | null = null, reference: string | null = null
+  let lastNow: number | null = null, lastGatedAt: number | null = null, leaseUntilMs: number | null = null, target: PositionTarget | null = null
+  let reference: { resets: { attitude: number, position: number, boot: number, manual: number, clock: number }, origin: { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number } } | null = null
   let reason = 'startup', commandAccepted = false
   const events: { atMs: number | null, from: AuthorityState, to: AuthorityState, reason: string, epoch: number }[] = []
   function transition(to: AuthorityState, why: string, eventAtMs: number | null = lastNow) {
@@ -46,7 +47,16 @@ export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigin
     if (a.capturedAtMs === null || !fresh(a.capturedAtMs, now, 60) || p.capturedAtMs === null || !fresh(p.capturedAtMs, now, 200) || !fresh(p.predictedToMs, now, 40)) return 'stale-estimator'
     if (a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || p.frame !== 'LOCAL_NED' || p.altitudeDatum !== altitudeDatum || !validVector(p.velocityMps) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 1e-6 || !p.origin || !Object.values(p.origin).every(Number.isFinite)) return 'invalid-estimator-frame'
     if (!insideFence(p.positionM)) return 'fence-breach'
-    if (active(state) && reference !== null && JSON.stringify([e.resets, p.origin]) !== reference) return 'estimator-reference-changed'
+    if (active(state) && reference !== null && (
+      reference.resets.attitude !== e.resets.attitude
+      || reference.resets.position !== e.resets.position
+      || reference.resets.boot !== e.resets.boot
+      || reference.resets.manual !== e.resets.manual
+      || reference.resets.clock !== e.resets.clock
+      || reference.origin.latitudeDeg !== p.origin.latitudeDeg
+      || reference.origin.longitudeDeg !== p.origin.longitudeDeg
+      || reference.origin.ellipsoidHeightM !== p.origin.ellipsoidHeightM
+    )) return 'estimator-reference-changed'
     return null
   }
   return {
@@ -81,8 +91,12 @@ export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigin
         transition('disarmed', 'operator-reset'); reference = null
       }
       else if (command.action === 'arm') {
-        if (o.interlocks.killActive || !o.rc.armSwitch || o.rc.override || !o.interlocks.onGround || !o.interlocks.motorsStopped) return reject('arming-interlocks')
-        reference = JSON.stringify([o.estimate.resets, o.estimate.localPosition!.origin])
+        const origin = o.estimate.localPosition?.origin
+        if (!origin || o.interlocks.killActive || !o.rc.armSwitch || o.rc.override || !o.interlocks.onGround || !o.interlocks.motorsStopped) return reject('arming-interlocks')
+        reference = {
+          resets: { ...o.estimate.resets },
+          origin: { latitudeDeg: origin.latitudeDeg, longitudeDeg: origin.longitudeDeg, ellipsoidHeightM: origin.ellipsoidHeightM },
+        }
         transition('armed-idle', 'operator-arm')
       }
       else {

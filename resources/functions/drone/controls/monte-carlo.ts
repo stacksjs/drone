@@ -1,3 +1,4 @@
+import { mulberry32 } from '../internal/math'
 import type { PlantMismatch } from './physics'
 import type { ReferenceDrive, ReferencePlant } from './reference-plant'
 import type { PhysicsSensorErrors } from './sensors'
@@ -45,22 +46,12 @@ export interface MonteCarloSample {
   passed: boolean
 }
 
-function uniform(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6D2B79F5) >>> 0
-    let t = state
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
 
 /** Draws one sample's declared conditions. Exposed so a single failing sample can be replayed. */
 export function drawMonteCarloSample(seed: number, index: number) {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xFFFFFFFF || !Number.isSafeInteger(index) || index < 0) throw new RangeError('Invalid Monte Carlo sample')
   const sampleSeed = (Math.imul(seed ^ 0x9E3779B9, 0x85EBCA6B) + Math.imul(index + 1, 0xC2B2AE35)) >>> 0
-  const next = uniform(sampleSeed), r = monteCarloRanges
+  const next = mulberry32(sampleSeed), r = monteCarloRanges
   const draw = ([low, high]: readonly [number, number]) => low + (high - low) * next()
   const vector = (range: readonly [number, number]) => [draw(range), draw(range), draw(range)] as [number, number, number]
   const sensorErrors: PhysicsSensorErrors = {

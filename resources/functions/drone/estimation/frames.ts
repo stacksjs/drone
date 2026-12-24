@@ -65,7 +65,13 @@ export function quaternionFromTilt(roll: number, pitch: number): Quaternion {
 }
 export function quaternionEuler(q: Quaternion): SensorVector {
   const [w, x, y, z] = q
-  return [Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))), Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))]
+  const sinp = 2 * (w * y - z * x)
+  if (Math.abs(sinp) >= 1 - 1e-9) {
+    const pitch = Math.sign(sinp) * Math.PI / 2
+    const yaw = 2 * Math.atan2(z, w)
+    return [0, pitch, yaw]
+  }
+  return [Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), Math.asin(sinp), Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))]
 }
 
 // The owned physics world is centred on the equator and prime meridian.

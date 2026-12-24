@@ -63,7 +63,7 @@ export function identifyRateAxes(samplesInput: RateIdentificationSample[], optio
     motor = motor.map((n, i) => n + (s.achievedTorqueNm[i]! - n) * blend) as SensorVector
     history.push({ atMs: s.controlAtMs, torqueNm: [...motor] as SensorVector }); previousAt = s.controlAtMs
   }
-  const torqueAt = (atMs: number) => [...history].reverse().find(h => h.atMs <= atMs)?.torqueNm ?? null
+  const torqueAt = (atMs: number) => history.findLast(h => h.atMs <= atMs)?.torqueNm ?? null
   return [0, 1, 2].map((axis) => {
     const [from, to] = rateDoubletWindow(axis, schedule)
     const rows: { x: [number, number, number], y: number }[] = []

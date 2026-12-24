@@ -298,13 +298,23 @@ export function predictOpticalFlow(
   const rl = multiply(r, l, 3, 3, 1)
   const height = model.groundDownM - nominal.positionM[2] - rl[2]!
   const c = r[8]!
-  const range = height / c
+  const range = c > 1e-6 ? height / c : Number.POSITIVE_INFINITY
+  const valid = c >= Math.cos(model.maximumTiltRad) && height > 0 && range >= model.minimumRangeM && range <= model.maximumRangeM
+  if (!valid || c <= 1e-6 || !(range > 0) || !Number.isFinite(range)) {
+    return {
+      valid: false,
+      heightM: height,
+      rangeM: range,
+      flowRadS: [0, 0],
+      rangeJacobian: Array.from({ length: 15 }, () => 0),
+      flowJacobian: Array.from({ length: 30 }, () => 0),
+    }
+  }
   const omega = sub(rateRadS, nominal.gyroBiasRadS)
   const rotated = multiply(transpose(r, 3, 3), nominal.velocityMps, 3, 3, 1) as SensorVector
   const swept: SensorVector = [omega[1] * l[2] - omega[2] * l[1], omega[2] * l[0] - omega[0] * l[2], omega[0] * l[1] - omega[1] * l[0]]
   const vb: SensorVector = [rotated[0] + swept[0], rotated[1] + swept[1], rotated[2] + swept[2]]
   const flow: [number, number] = [vb[1] / range - omega[0], -vb[0] / range - omega[1]]
-  const valid = c >= Math.cos(model.maximumTiltRad) && height > 0 && range >= model.minimumRangeM && range <= model.maximumRangeM
   // dh: -1 on down position; +(R [l]x)_z on attitude. dc on attitude: [-R21, R20, 0].
   const rlx = multiply(r, skew(l), 3, 3, 3)
   const dh = Array.from({ length: 15 }, () => 0)
@@ -412,9 +422,27 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     if (baro) offset += dx[BO]!
     const dtheta: SensorVector = [dx[TH]!, dx[TH + 1]!, dx[TH + 2]!]
     q = normalizeQuaternion(multiplyQuaternion(q, rotationQuaternion(dtheta)))
-    const g = identity(n)
-    setBlock(g, n, TH, TH, skew(dtheta).map((value, i) => (i % 4 === 0 ? 1 : 0) - value / 2))
-    cov = multiply(multiply(g, cov, n, n, n), transpose(g, n, n), n, n, n)
+    // G = I except for the 3x3 block G_th = I - 0.5 * [dtheta]_x at (TH..TH+2, TH..TH+2).
+    const hx = 0.5 * dtheta[0], hy = 0.5 * dtheta[1], hz = 0.5 * dtheta[2]
+    const g00 = 1, g01 = hz, g02 = -hy
+    const g10 = -hz, g11 = 1, g12 = hx
+    const g20 = hy, g21 = -hx, g22 = 1
+    // Left-multiply rows TH..TH+2 by G_th: P[TH..TH+2, j] = G_th * P[TH..TH+2, j]
+    const r0 = TH * n, r1 = (TH + 1) * n, r2 = (TH + 2) * n
+    for (let j = 0; j < n; j++) {
+      const a0 = cov[r0 + j]!, a1 = cov[r1 + j]!, a2 = cov[r2 + j]!
+      cov[r0 + j] = g00 * a0 + g01 * a1 + g02 * a2
+      cov[r1 + j] = g10 * a0 + g11 * a1 + g12 * a2
+      cov[r2 + j] = g20 * a0 + g21 * a1 + g22 * a2
+    }
+    // Right-multiply cols TH..TH+2 by G_th^T: P[i, TH..TH+2] = P[i, TH..TH+2] * G_th^T
+    for (let i = 0; i < n; i++) {
+      const row = i * n
+      const a0 = cov[row + TH]!, a1 = cov[row + TH + 1]!, a2 = cov[row + TH + 2]!
+      cov[row + TH] = a0 * g00 + a1 * g01 + a2 * g02
+      cov[row + TH + 1] = a0 * g10 + a1 * g11 + a2 * g12
+      cov[row + TH + 2] = a0 * g20 + a1 * g21 + a2 * g22
+    }
     symmetrize(cov, n)
   }
 
@@ -574,7 +602,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Absolute yaw from a declared calibrated source. Without it yaw stays as observable as motion allows. */
   function correctHeading(sample: InertialHeadingSample): InertialUpdateResult {
-    if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 10) || sample.variance <= 0) {
+    if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 1e4) || sample.variance <= 0) {
       updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
     }
@@ -774,15 +802,25 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
   function restore(saved: InertialEkfState) {
-    if (!saved || !Number.isSafeInteger(saved.atUs) || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
-      || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x)) || !cholesky(saved.covariance, n)
+    if (!saved || !Number.isSafeInteger(saved.atUs) || saved.atUs < 0 || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
+      || !Array.isArray(saved.quaternionWxyz) || saved.quaternionWxyz.length !== 4 || !saved.quaternionWxyz.every(x => Number.isFinite(x))
+      || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x))
       || !vec3(saved.rateRadS, 35) || (saved.headingAtUs !== null && !Number.isSafeInteger(saved.headingAtUs))
       || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0
       || (baro ? !finite(saved.barometerOffsetM, 1e4) : saved.barometerOffsetM !== null)) {
       throw new TypeError('Invalid inertial EKF state')
     }
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (Math.abs(saved.covariance[i * n + j]! - saved.covariance[j * n + i]!) > 1e-9) throw new TypeError('Invalid inertial EKF state')
+      }
+    }
+    if (!cholesky(saved.covariance, n)) throw new TypeError('Invalid inertial EKF state')
+    let nextQ: Quaternion
+    try { nextQ = normalizeQuaternion([...saved.quaternionWxyz] as Quaternion) }
+    catch { throw new TypeError('Invalid inertial EKF state') }
     atUs = saved.atUs
-    p = [...saved.positionM]; v = [...saved.velocityMps]; q = normalizeQuaternion([...saved.quaternionWxyz] as Quaternion)
+    p = [...saved.positionM]; v = [...saved.velocityMps]; q = nextQ
     bg = [...saved.gyroBiasRadS]; ba = [...saved.accelBiasMps2]; cov = [...saved.covariance]
     rate = [...saved.rateRadS]; headingAtUs = saved.headingAtUs
     headingRejections = saved.consecutiveHeadingRejections; yawResets = saved.yawResets

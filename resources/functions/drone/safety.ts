@@ -17,7 +17,21 @@ export const defaultLimits: Readonly<FlightLimits> = Object.freeze({
 })
 
 export function validateLimits(limits: FlightLimits): void {
-  if (!Object.values(limits).every(v => Number.isFinite(v) && v > 0)
+  const required = [
+    limits.radiusMeters,
+    limits.minAltitudeMeters,
+    limits.maxAltitudeMeters,
+    limits.maxSpeedMps,
+    limits.maxClimbMps,
+    limits.minSeparationMeters,
+    limits.minBatteryPercent,
+    limits.maxTelemetryAgeMs,
+    limits.maxTargetAgeMs,
+    limits.maxTargetAccuracyMeters,
+    limits.minConfidence,
+    limits.predictionSeconds,
+  ]
+  if (!required.every(v => Number.isFinite(v) && v > 0)
     || limits.minAltitudeMeters >= limits.maxAltitudeMeters || limits.radiusMeters > 500
     || limits.minConfidence > 1 || limits.minBatteryPercent > 100)
     throw new RangeError('Invalid flight limits')

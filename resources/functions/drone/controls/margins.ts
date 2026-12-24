@@ -201,7 +201,8 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
   const crossing = (values: number[], target: number) => {
     for (let i = values.length - 2; i >= 0; i--) {
       if ((values[i]! - target) * (values[i + 1]! - target) <= 0) {
-        const t = (target - values[i]!) / (values[i + 1]! - values[i]!)
+        const denom = values[i + 1]! - values[i]!
+        const t = denom === 0 ? 0 : (target - values[i]!) / denom
         const ratio = omega[i + 1]! / omega[i]!
         return { index: i, omega: omega[i]! * ratio ** t, t }
       }
@@ -221,7 +222,8 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
   for (let i = 0; i < points - 1; i++) {
     const a = response[i]!, b = response[i + 1]!
     if (a.im * b.im > 0 || omega[i]! < (gain?.omega ?? 0)) continue
-    const t = a.im / (a.im - b.im), re = a.re + t * (b.re - a.re), im = 0
+    const denom = a.im - b.im
+    const t = denom === 0 ? 0 : a.im / denom, re = a.re + t * (b.re - a.re), im = 0
     if (re >= 0) continue
     const margin = 1 / Math.hypot(re, im)
     const ratio = omega[i + 1]! / omega[i]!
@@ -230,11 +232,13 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
   const radius = (s: number) => { const m = closedLoopMatrix(axis, { ...options, rateGainScale: s }); return spectralRadius(m.matrix, m.size) }
   const own = radius(rateGainScale)
   let low = rateGainScale, high = rateGainScale
-  if (own < 1) { while (radius(high) < 1 && high < 64) high *= 1.5 }
-  for (let i = 0; i < 40; i++) {
-    const mid = (low + high) / 2
-    if (radius(mid) < 1) low = mid
-    else high = mid
+  if (own < 1) {
+    while (radius(high) < 1 && high < 64) high *= 1.5
+    for (let i = 0; i < 40; i++) {
+      const mid = (low + high) / 2
+      if (radius(mid) < 1) low = mid
+      else high = mid
+    }
   }
   return {
     axis,

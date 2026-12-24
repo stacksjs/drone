@@ -46,7 +46,8 @@ export interface MavlinkFrame { version: 1 | 2, sequence: number, signed: boolea
 
 function checksum(bytes: Uint8Array, extra: number): number {
   let crc = 0xFFFF
-  for (const byte of [...bytes, extra]) {
+  for (let i = 0; i <= bytes.length; i++) {
+    const byte = i < bytes.length ? bytes[i]! : extra
     let temporary = byte ^ (crc & 0xFF)
     temporary ^= (temporary << 4) & 0xFF
     crc = ((crc >> 8) ^ (temporary << 8) ^ (temporary << 3) ^ (temporary >> 4)) & 0xFFFF
@@ -99,17 +100,24 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     const incompatibilityFlags = v2 ? bytes[offset + 2]! : 0
     const signed = (incompatibilityFlags & 1) !== 0
     const total = header + length + 2 + (signed ? 13 : 0)
-    if (offset + total > bytes.length) break
+    if (offset + total > bytes.length) {
+      if (signed) break
+      offset++
+      continue
+    }
     const id = messageId(bytes, offset, v2)
     const definition = definitions[id]
     if (definition && (incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)) && (!signing || signed) && (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length)) {
       const expected = bytes[offset + header + length]! | (bytes[offset + header + length + 1]! << 8)
       const actual = checksum(bytes.subarray(offset + 1, offset + header + length), definition.crc)
       if (expected === actual && (!signed || signing!.verify(bytes.subarray(offset, offset + total)))) {
-        const payload = new Uint8Array(Math.max(definition.length, length))
+        const payload = new Uint8Array(Math.max(v2 ? (definition.maxLength ?? definition.length) : definition.length, length))
         payload.set(bytes.subarray(offset + header, offset + header + length))
         result.push({ version: v2 ? 2 : 1, sequence: bytes[offset + (v2 ? 4 : 2)]!, signed, id, payload, systemId: bytes[offset + (v2 ? 5 : 3)]!, componentId: bytes[offset + (v2 ? 6 : 4)]! })
+        offset += total
+        continue
       }
+      if (!signed) { offset++; continue }
     }
     offset += total
   }
@@ -146,12 +154,13 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           if (used < (v2 ? 3 : 2)) break
           // A stray start marker (including a corrupt packet's final CRC byte)
           // cannot start a supported frame when the header flags are impossible.
-          if (recovering && v2 && (pending[2]! & ~1) !== 0) { discard(1); continue }
+          if (v2 && (pending[2]! & ~1) !== 0) { discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
           // No CRC extra is known for an unsupported message. Its payload
-          // and checksum can contain start bytes or entire nested frames.
-          if (!definitions[messageId(pending, 0, v2)]) { discard(length); continue }
+          // and checksum can contain start bytes or entire nested frames; only
+          // skip the full envelope when already synchronized (recovering === 0).
+          if (!definitions[messageId(pending, 0, v2)]) { discard(recovering ? 1 : length); continue }
           const decoded = decodeDatagram(pending.subarray(0, length), signing)
           if (decoded.length === 1) {
             const frame = decoded[0]!

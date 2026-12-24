@@ -52,8 +52,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     telemetry = { ...telemetry, receivedAtMs: Math.min(heartbeatAt, positionAt, batteryAt), positionHealthy: kind === 'sitl' && !protocol.faulted }
     return structuredClone(telemetry)
   }
-  function transmit(velocity: Telemetry['velocity']) {
-    const timestamp = now()
+  function transmit(velocity: Telemetry['velocity'], timestamp = now()) {
     const frame = encodeVelocity(velocity, { sequence: sequence++ % 256, targetSystem: systemId, targetComponent: componentId, bootMs: timestamp, signing })
     try { transport.write(frame); lastSetpointAt = timestamp }
     catch { transportLost() }
@@ -68,12 +67,22 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = readAt ?? now()
       if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
-      if (kind === 'sitl' && frame.id === 32) {
-        // Over UDP a vehicle can restart before its heartbeat expires. Its plan, message rates and
-        // unfinished commands are gone, so the session ends. Reordering stays far below one second.
-        const nextBootMs = view.getUint32(0, true), behindMs = bootMs === null ? 0 : (bootMs - nextBootMs) | 0
-        if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
-        if (behindMs <= 0) bootMs = nextBootMs
+      if (frame.id === 32) {
+        // Over UDP a vehicle can restart before its heartbeat expires. In SITL its plan, message rates and
+        // unfinished commands are gone, so the session ends. In telemetry-only mode reject replayed or
+        // regressed upstream boot timestamps and non-finite coordinates before advancing freshness.
+        const nextBootMs = view.getUint32(0, true)
+        if (kind === 'sitl') {
+          const behindMs = bootMs === null ? 0 : (bootMs - nextBootMs) | 0
+          if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
+          if (behindMs <= 0) bootMs = nextBootMs
+        }
+        else {
+          const advance = bootMs === null ? 1 : (nextBootMs - bootMs) >>> 0
+          if (advance === 0 || advance >= 0x80000000) return false
+          if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(view.getFloat32(offset, true)))) return false
+          bootMs = nextBootMs
+        }
       }
       // A delayed frame can itself expire the session before the poll timer fires.
       protocol.receive(frame, readAt)
@@ -108,8 +117,9 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     },
     send(decision: Decision) {
       if (closed || transportError || protocol.faulted || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
-      if (driver === 'px4' && (now() - lastSetpointAt > 400 || now() < lastSetpointAt || now() - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return
-      transmit(decision.kind === 'velocity' ? decision.velocity : zero())
+      const timestamp = now()
+      if (driver === 'px4' && (timestamp - lastSetpointAt > 400 || timestamp < lastSetpointAt || timestamp - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return
+      transmit(decision.kind === 'velocity' ? decision.velocity : zero(), timestamp)
     },
     close() { if (!closed) { closed = true; protocol.close() } },
   }

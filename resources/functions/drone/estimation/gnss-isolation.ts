@@ -48,9 +48,22 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
   const states = new Map<string, ReceiverState>(receiverIds.map(id => [id, { votes: 0, clean: 0, isolated: false }]))
   let commonMode = 0
 
-  function agree(a: InertialGnssSample, b: InertialGnssSample): boolean {
+  function imuPosition(sample: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): SensorVector {
+    const lever = sample.antennaBodyM
+    if (!lever || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.positionM
+    if (!quaternionWxyz) return [sample.positionM[0]! - lever[0]!, sample.positionM[1]! - lever[1]!, sample.positionM[2]! - lever[2]!]
+    const [w, x, y, z] = quaternionWxyz
+    const lx = lever[0]!, ly = lever[1]!, lz = lever[2]!
+    const rx = (1 - 2 * (y * y + z * z)) * lx + 2 * (x * y - w * z) * ly + 2 * (x * z + w * y) * lz
+    const ry = 2 * (x * y + w * z) * lx + (1 - 2 * (x * x + z * z)) * ly + 2 * (y * z - w * x) * lz
+    const rz = 2 * (x * z - w * y) * lx + 2 * (y * z + w * x) * ly + (1 - 2 * (x * x + y * y)) * lz
+    return [sample.positionM[0]! - rx, sample.positionM[1]! - ry, sample.positionM[2]! - rz]
+  }
+
+  function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): boolean {
+    const pa = imuPosition(a, quaternionWxyz), pb = imuPosition(b, quaternionWxyz)
     let chi = 0
-    for (let i = 0; i < 3; i++) chi += (a.positionM[i]! - b.positionM[i]!) ** 2 / (a.positionVariance[i]! + b.positionVariance[i]!)
+    for (let i = 0; i < 3; i++) chi += (pa[i]! - pb[i]!) ** 2 / (a.positionVariance[i]! + b.positionVariance[i]!)
     return chi <= policy.pairGate
   }
 
@@ -59,18 +72,29 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
      * Decide one epoch. `test` is the filter's innovation test without fusion, such as
      * `ekf.testGnss`. Receivers absent from the epoch keep their state.
      */
-    decide(epoch: readonly GnssReceiverEpoch[], test: (sample: InertialGnssSample) => InertialUpdateResult): GnssIsolationDecision {
-      const known = epoch.filter(e => states.has(e.receiverId))
+    decide(epoch: readonly GnssReceiverEpoch[], test: (sample: InertialGnssSample) => InertialUpdateResult, options?: { quaternionWxyz?: readonly [number, number, number, number] }): GnssIsolationDecision {
+      const seen = new Set<string>()
+      const known: GnssReceiverEpoch[] = []
+      for (const e of epoch) {
+        if (!states.has(e.receiverId)) continue
+        if (seen.has(e.receiverId)) throw new RangeError(`Duplicate GNSS receiver ${e.receiverId} in epoch`)
+        seen.add(e.receiverId)
+        known.push(e)
+      }
+      const q = options?.quaternionWxyz
       const results = known.map(e => ({ ...e, passes: test(e.sample).accepted }))
       const reasons: string[] = []
-      const consistentWith = (e: GnssReceiverEpoch, others: readonly GnssReceiverEpoch[]) => others.every(o => o === e || agree(e.sample, o.sample))
+      const consistentWith = (e: GnssReceiverEpoch, others: readonly GnssReceiverEpoch[]) => others.every(o => o === e || agree(e.sample, o.sample, q))
 
-      // Votes are taken over every receiver present, isolated or not, so an isolated one can rejoin.
+      // Active (non-isolated) passing receivers govern voting so an already-isolated receiver
+      // cannot outvote a healthy receiver or reset another receiver's recovery count.
       const passing = results.filter(r => r.passes)
+      const activePassing = passing.filter(r => !states.get(r.receiverId)!.isolated)
+      const voters = activePassing.length > 0 ? activePassing : passing
       for (const r of results) {
         const state = states.get(r.receiverId)!
-        const outvoted = !r.passes && passing.some(p => !agree(r.sample, p.sample))
-        const clean = r.passes && consistentWith(r, passing)
+        const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q))
+        const clean = r.passes && consistentWith(r, voters)
         state.votes = outvoted ? state.votes + 1 : 0
         state.clean = clean ? state.clean + 1 : 0
         if (!state.isolated && state.votes >= policy.isolateAfter) state.isolated = true
