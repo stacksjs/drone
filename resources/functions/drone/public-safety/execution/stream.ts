@@ -79,7 +79,10 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
       if (Date.now() >= Math.min(deadline, Date.parse(waiting.value.availableUntil))) { finish(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
       pending = undefined; clearTimeout(waiting.timer); waiting.resolve()
     }, onClose: finish })
-    if (!native.ok || !native.body || ended) throw new PublicSafetyAccessError(404, 'Execution is unavailable')
+    if (!native.ok || !native.body || ended) {
+      void native.body?.cancel().catch(() => {})
+      throw new PublicSafetyAccessError(404, 'Execution is unavailable')
+    }
     reader = native.body.getReader()
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {

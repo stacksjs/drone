@@ -21,6 +21,7 @@ const timer = setInterval(() => {
 
 function shutdown() {
   clearInterval(timer)
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, shutdown)
   controller.close()
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, shutdown)

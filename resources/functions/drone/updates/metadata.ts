@@ -28,9 +28,20 @@ function publicKeyIdentity(value: unknown): string {
   const trimmed = text.trim()
   let source: Parameters<typeof createPublicKey>[0] = trimmed
   if (!trimmed.startsWith('-----BEGIN ')) {
-    if (!/^[a-f0-9]+$/i.test(trimmed)) throw new Error('Invalid TUF public key encoding')
+    if (!/^[a-f0-9]+$/i.test(trimmed) || trimmed.length % 2 !== 0) throw new Error('Invalid TUF public key encoding')
     const raw = Buffer.from(trimmed, 'hex')
-    const prefix = key.keytype === 'ed25519' ? '302a300506032b6570032100' : raw.length === 33 ? '3039301306072a8648ce3d020106082a8648ce3d030107032200' : '3059301306072a8648ce3d020106082a8648ce3d030107034200'
+    let prefix: string
+    if (key.keytype === 'ed25519') {
+      if (raw.length !== 32) throw new Error('Invalid Ed25519 public key length')
+      prefix = '302a300506032b6570032100'
+    }
+    else if (raw.length === 33) prefix = '3039301306072a8648ce3d020106082a8648ce3d030107032200'
+    else if (raw.length === 65) prefix = '3059301306072a8648ce3d020106082a8648ce3d030107034200'
+    else if (raw.length === 49) prefix = '3046301006072a8648ce3d020106052b81040022033200'
+    else if (raw.length === 97) prefix = '3076301006072a8648ce3d020106052b81040022036200'
+    else if (raw.length === 67) prefix = '3058301006072a8648ce3d020106052b81040023034400'
+    else if (raw.length === 133) prefix = '30819b301006072a8648ce3d020106052b8104002303818600'
+    else throw new Error('Unsupported TUF hex public key length')
     source = { key: Buffer.concat([Buffer.from(prefix, 'hex'), raw]), format: 'der', type: 'spki' }
   }
   const { kty, crv, x, y, n, e } = createPublicKey(source).export({ format: 'jwk' })

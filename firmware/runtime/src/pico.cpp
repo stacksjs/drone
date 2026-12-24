@@ -13,7 +13,12 @@
 
 namespace {
 constexpr uint output_pin = 15, trace_pin = 16;
+#if DRONE_SENSOR_BENCH
+// 128-byte DS telemetry + 64-byte DR handshake/reply needs >115200 to stay inside the 20 ms RTT anchor budget.
+constexpr uint baud = 460800;
+#else
 constexpr uint baud = 115200;
+#endif
 struct UartIO {
     bool readable() const { return uart_is_readable(uart0); }
     uint8_t read() { return uint8_t(uart_getc(uart0)); }

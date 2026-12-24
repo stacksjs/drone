@@ -1,7 +1,8 @@
-import { open, readdir } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { compareHarvestVisits, harvestAssessment, harvestByteLimit, HarvestWindowError } from '../../resources/functions/drone/agriculture/harvest'
 import { writeHarvestField } from '../../resources/functions/drone/agriculture/harvest-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -41,9 +42,7 @@ export default defineCommand({
       }
       const bundle = options.field === undefined ? undefined : await writeHarvestField(options.field, assessment, history)
       if (options.survey !== undefined) {
-        const file = await open(options.survey, 'wx', 0o600)
-        try { await file.writeFile(survey); await file.sync() }
-        finally { await file.close() }
+        await writePrivateFile(options.survey, survey, { exclusive: true, syncDir: true })
       }
       await printAsync(JSON.stringify({ ...report, repeat: history?.repeat, bundle }))
       const validation = report.validation

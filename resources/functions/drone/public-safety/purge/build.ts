@@ -13,7 +13,7 @@ import { requirePurgeEnabled } from './policy'
 import { appendPurgeEvent, purgeConflict, purgeTables, systemPurgeActor, transitionPurge } from './internal'
 import { inventoryGroups, inventoryPage, inventoryLine, inventoryAdd } from './inventory'
 import { assertPurgeItemBounds } from './item-bounds'
-export interface PurgeFilePlan { root: CompletedArtifactIdentity, tree: CompletedArtifactIdentity, ancestors: CompletedArtifactIdentity[], names: string[], expected: CompletedArtifactIdentity, registeredNames: Record<string, string[]>, artifactId: number }
+export interface PurgeFilePlan { root: CompletedArtifactIdentity, tree: CompletedArtifactIdentity, ancestors: CompletedArtifactIdentity[], names: string[], expected: CompletedArtifactIdentity, registeredNames?: Record<string, string[]>, artifactId: number }
 interface BuildCursor { group: number, after: number, ordinal: number, digest: string }
 async function insertItem(tx: TransactionHandle, row: PurgeRow, cursor: BuildCursor, values: Record<string, unknown>): Promise<number> {
   if (++cursor.ordinal >= 2147483647) purgeConflict()
@@ -27,8 +27,10 @@ async function insertItem(tx: TransactionHandle, row: PurgeRow, cursor: BuildCur
 }
 async function artifactItems(tx: TransactionHandle, row: PurgeRow, cursor: BuildCursor, artifact: Record<string, unknown>): Promise<void> {
   const artifactOrdinal = cursor.ordinal + 1
-  const id = await insertItem(tx, row, cursor, { kind: 'artifact', source_table: 'managed-artifact', source_row_id: artifact.id, planned_json: JSON.stringify(artifact), artifact_ordinal: artifactOrdinal })
-  if (artifact.receipt_json === null) return
+  if (artifact.receipt_json === null) {
+    await insertItem(tx, row, cursor, { kind: 'artifact', source_table: 'managed-artifact', source_row_id: artifact.id, planned_json: JSON.stringify(artifact), artifact_ordinal: artifactOrdinal })
+    return
+  }
   const receipt = JSON.parse(artifact.receipt_json as string) as PreparedCompletedArtifactReceipt
   const files = asRows<Record<string, unknown>>(await tx.selectFrom('public_safety_managed_artifact_files').select(['id', 'role', 'relative_path', 'planned_bytes', 'sha256', 'identity_json']).where('artifact_id', '=', artifact.id).orderBy('ordinal', 'asc').limit(772).execute())
   if (files.length !== Number(artifact.file_count) || files.length > 771 || dirname(receipt.directory) !== receipt.parent.path || receipt.directory !== artifact.target_path || receipt.root.path !== receipt.directory) purgeConflict()
@@ -37,15 +39,17 @@ async function artifactItems(tx: TransactionHandle, row: PurgeRow, cursor: Build
   for (const directory of receipt.directories) registeredNames[dirname(directory.path)]!.push(directory.path.slice(dirname(directory.path).length + 1))
   for (const file of receipt.files) registeredNames[dirname(file.path)]!.push(file.path.slice(dirname(file.path).length + 1))
   registeredNames[receipt.directory]!.push('manifest.pending.json', 'manifest.json')
+  // Store registeredNames once on the 4 MiB parent artifact item instead of duplicating across up to 771 file items.
+  const id = await insertItem(tx, row, cursor, { kind: 'artifact', source_table: 'managed-artifact', source_row_id: artifact.id, planned_json: JSON.stringify({ ...artifact, registeredNames }), artifact_ordinal: artifactOrdinal })
   for (const file of files) {
     const expected = file.role === 'manifest' ? receipt.pendingManifest : receipt.files.find(value => value.path === join(receipt.directory, file.relative_path as string))
     if (!expected || file.identity_json !== JSON.stringify(expected) || expected.bytes !== file.planned_bytes || expected.sha256 !== file.sha256) purgeConflict()
     const ancestors = directories.filter(directory => expected.path.startsWith(`${directory.path}/`)).sort((a, b) => a.path.length - b.path.length)
-    const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors, names: file.role === 'manifest' ? [receipt.pendingManifest.path, receipt.completedManifest] : [expected.path], expected, registeredNames, artifactId: artifact.id as number }
+    const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors, names: file.role === 'manifest' ? [receipt.pendingManifest.path, receipt.completedManifest] : [expected.path], expected, artifactId: artifact.id as number }
     await insertItem(tx, row, cursor, { kind: 'file', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(expected), planned_bytes: file.planned_bytes, planned_sha256: file.sha256 })
   }
   for (const directory of directories.sort((a, b) => b.path.length - a.path.length)) {
-    const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors: directories.filter(parent => directory.path.startsWith(`${parent.path}/`)).sort((a, b) => a.path.length - b.path.length), names: [directory.path], expected: directory, registeredNames, artifactId: artifact.id as number }
+    const plan: PurgeFilePlan = { root: receipt.parent, tree: receipt.root, ancestors: directories.filter(parent => directory.path.startsWith(`${parent.path}/`)).sort((a, b) => a.path.length - b.path.length), names: [directory.path], expected: directory, artifactId: artifact.id as number }
     await insertItem(tx, row, cursor, { kind: 'directory', parent_item_id: id, artifact_ordinal: artifactOrdinal, planned_json: JSON.stringify(plan), identity_json: JSON.stringify(directory) })
   }
 }

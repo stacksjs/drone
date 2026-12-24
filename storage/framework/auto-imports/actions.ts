@@ -855,6 +855,7 @@ export const actions = {
   'Actions/Dashboard/dashboard-response': '@stacksjs/defaults/app/Actions/Dashboard/dashboard-response.ts',
   'Actions/Dashboard/dashboard-subprocess': '@stacksjs/defaults/app/Actions/Dashboard/dashboard-subprocess.ts',
   'Actions/Dashboard/hq-read': '@stacksjs/defaults/app/Actions/Dashboard/hq-read.ts',
+  'Actions/Dashboard/hq-usage': '@stacksjs/defaults/app/Actions/Dashboard/hq-usage.ts',
   'Actions/Dashboard/named-search': '@stacksjs/defaults/app/Actions/Dashboard/named-search.ts',
   'Actions/Desktop/UpdateArtifactAction': '@stacksjs/defaults/app/Actions/Desktop/UpdateArtifactAction.ts',
   'Actions/Desktop/UpdateFeedAction': '@stacksjs/defaults/app/Actions/Desktop/UpdateFeedAction.ts',

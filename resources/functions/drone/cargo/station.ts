@@ -138,7 +138,7 @@ export function createCargoStationHandler(input: unknown) {
       if (extra.length || !Number.isSafeInteger(atMs) || atMs !== nowMs + 4 || atMs - config.atMs > 180000) throw new TypeError('cargo-station-clock')
       if (phase === 'falling') {
         const p = parcel!, down = p.positionM[2] - config.pickup.centerM[2], vz = p.velocityMps[2]
-        const speedAtPlane = Math.sqrt(vz * vz - 2 * gravity * down)
+        const speedAtPlane = Math.sqrt(Math.max(0, vz * vz - 2 * gravity * down))
         // Stable positive root for downward motion, including a point already at the plane.
         const hitSeconds = vz >= 0 ? (down === 0 ? 0 : -2 * down / (vz + speedAtPlane)) : (-vz + speedAtPlane) / gravity
         const seconds = Math.min(.004, hitSeconds)

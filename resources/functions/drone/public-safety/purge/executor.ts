@@ -141,19 +141,26 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
       }
       return { done: true as const }
     }
-    return { item, chargedBytes }
+    let registeredNames: Record<string, string[]> | undefined
+    if (item.parent_item_id !== null) {
+      const parent = asRow<PurgeItemRow>(await tx.selectFrom(purgeTables.item).selectAll().where('id', '=', item.parent_item_id).where('purge_id', '=', id).where('kind', '=', 'artifact').executeTakeFirst())
+      if (!parent) purgeConflict()
+      registeredNames = (JSON.parse(parent.planned_json) as { registeredNames?: Record<string, string[]> }).registeredNames
+    }
+    return { item, chargedBytes, registeredNames }
   }, { retries: 0 })
   if (!staged) return { progressed: false, chargedBytes: 0, budgetBlocked: false }
   if ('budgetBlocked' in staged) return { progressed: false, chargedBytes: 0, budgetBlocked: true }
   if ('done' in staged) return { progressed: true, chargedBytes: 0, budgetBlocked: false }
   let item = staged.item!
+  const registeredNames = staged.registeredNames
   if (item.state === 'planned') {
-    const arm = observePurgeFile(item)
+    const arm = observePurgeFile(item, registeredNames)
     await transaction(async tx => {
       const context = await current(tx, id), lockedItem = asRow<PurgeItemRow>(await lockRow(tx, purgeTables.item, { id: item.id })) ?? purgeConflict()
       requirePurgeEnabled()
       if (lockedItem.version !== item.version || lockedItem.generation !== item.generation || lockedItem.state !== 'planned') purgeConflict()
-      revalidatePurgeArmObservation(lockedItem, arm)
+      revalidatePurgeArmObservation(lockedItem, arm, registeredNames)
       item = await updateItem(tx, lockedItem, { state: 'armed', arm_json: JSON.stringify(arm), alias_json: JSON.stringify(arm.aliases), observed_bytes: arm.observedBytes, observed_sha256: arm.observedSha256, armed_at_iso: new Date().toISOString() })
       await recordStep(tx, context, 'arm')
     }, { retries: 0 })
@@ -165,7 +172,7 @@ async function fileUnit(id: number, remainingBytes: number): Promise<{ progresse
     if (lockedItem.version > maximumVersion - 2 || lockedItem.generation > maximumVersion - 2 || context.row.version >= maximumVersion || context.row.generation >= maximumVersion || context.incident.version >= maximumVersion) throw new PurgeFileBlocked('capacity-exceeded')
     const claimed = await updateItem(tx, lockedItem, {})
     continuity(tx, context.row, claimed)
-    const delta = executePurgeFile(claimed)
+    const delta = executePurgeFile(claimed, registeredNames)
     await updateItem(tx, claimed, { state: 'verified-absent', result_code: delta.namesUnlinked > 0 ? 'observed-unlinked' : 'absence-reconciled', verified_at_iso: new Date().toISOString() })
     await recordStep(tx, context, 'result', delta, { state: context.row.db_state === 'complete' ? 'running' : context.row.state, fs_state: 'running', outcome_code: null })
   }, { retries: 0 })

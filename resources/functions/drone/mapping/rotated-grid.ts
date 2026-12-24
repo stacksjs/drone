@@ -63,7 +63,9 @@ function fit(samples: number[]) {
 }
 
 export function rotatedGrid(image: CheckerImage, corners: VolumeXY[], left: number, top: number, right: number, bottom: number) {
-  const { data, width } = image
+  const { data, width, height } = image
+  if (corners.length !== 4 || !Number.isInteger(left) || !Number.isInteger(top) || !Number.isInteger(right) || !Number.isInteger(bottom)
+    || left < 1 || top < 1 || right + 1 >= width || bottom + 1 >= height || left >= right || top >= bottom) return
   // A rectangular outline with contradictory interior edges does not
   // warrant a rotation fit. Keep the original projected centre.
   if (corners.every(([x, y]) => (x === left + .5 || x === right + .5) && (y === top + .5 || y === bottom + .5))) return
@@ -78,10 +80,12 @@ export function rotatedGrid(image: CheckerImage, corners: VolumeXY[], left: numb
     const a = corners[i]!, b = corners[i + 1]!
     const dx = a[0] + b[0] - 2 * cx, dy = a[1] + b[1] - 2 * cy
     const length = Math.hypot(dx, dy)
+    if (!Number.isFinite(length) || length < 1e-6) return null
     const scale = 8 / (length * (length + 1))
     return { x: dx * scale, y: dy * scale }
   }
   const a = axis(0), b = axis(1)
+  if (!a || !b) return
   const [u, v] = Math.abs(a.x) > Math.abs(b.x) ? [a, b] : [b, a]
   function dark(p: number) {
     const i = p * 4

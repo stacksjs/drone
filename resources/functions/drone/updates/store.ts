@@ -121,8 +121,12 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
     const timeAuthority = options.timeAuthority ?? binding.timeAuthority
     let repair: ClockRepair | undefined
     if (options.repairClock) {
-      if (!timeAuthority) throw new Error('A clock floor repair needs a time authority')
-      const time = await acquireRuntimeTime({ authority: timeAuthority, storeId: binding.storeId, exchange: options.repairClock.exchange })
+      if (binding.timeAuthority && options.timeAuthority !== undefined && options.timeAuthority !== binding.timeAuthority) {
+        throw new Error('Cannot change a pinned time authority while repairing the clock floor')
+      }
+      const repairAuthority = binding.timeAuthority ?? timeAuthority
+      if (!repairAuthority) throw new Error('A clock floor repair needs a time authority')
+      const time = await acquireRuntimeTime({ authority: repairAuthority, storeId: binding.storeId, exchange: options.repairClock.exchange })
       if (time.read().getTime() >= current.clock_floor_ms) throw new Error('The clock floor is not ahead of the signed time')
       repair = { request: time.request, statement: time.statement }
     }

@@ -100,6 +100,7 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
       const previous = sightings.get(s.id)
       if (reviews.get(s.id)?.decision === 'rejected' || cleared.some(c => c.sightingId === s.id)) throw new TypeError('Wildlife sighting already closed by a human')
       if (previous && (s.capturedAtMs <= previous.capturedAtMs || previous.speciesId !== s.speciesId || previous.source !== s.source)) throw new TypeError('Wildlife sighting refresh must be newer and keep species and source')
+      if (!previous && sightings.size >= 1024) throw new RangeError('Too many active wildlife sightings')
       sightings.set(s.id, structuredClone(s))
     },
     /** Records one immutable human review. A rejection removes the sighting's constraint. */
@@ -114,7 +115,8 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
     },
     /** An identified operator removes a sighting, for example after seeing the animal leave. */
     clear(sightingId: string, operatorId: string, atMs: number, reason: string) {
-      if (!sightings.has(sightingId) || !identifier.test(operatorId) || !Number.isSafeInteger(atMs) || typeof reason !== 'string' || !reason.trim() || reason.length > 2000) throw new TypeError('Invalid wildlife clearance')
+      const existing = sightings.get(sightingId)
+      if (!existing || !identifier.test(operatorId) || !Number.isSafeInteger(atMs) || atMs < existing.capturedAtMs || typeof reason !== 'string' || !reason.trim() || reason.length > 2000) throw new TypeError('Invalid wildlife clearance')
       sightings.delete(sightingId)
       cleared.push({ sightingId, operatorId, atMs, reason })
     },
@@ -151,9 +153,15 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
     },
     /** Checks a planned path, sampled every `sampleM`, against current exclusions. */
     checkRoute(nowMs: number, points: readonly V3[], sampleM = 1): { clear: boolean, firstConflict: { index: number, sightingId: string } | null } {
-      if (!Number.isSafeInteger(nowMs) || !Array.isArray(points) || points.length < 2 || !points.every(vector) || !finite(sampleM, 0.1, 100)) throw new TypeError('Invalid wildlife route check')
+      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Array.isArray(points) || points.length < 2 || points.length > 2048 || !points.every(vector) || !finite(sampleM, 0.1, 100)) throw new TypeError('Invalid wildlife route check')
+      for (const s of sightings.values()) {
+        if (s.capturedAtMs > nowMs) return { clear: false, firstConflict: { index: 0, sightingId: s.id } }
+      }
+      let totalSteps = 0
       for (let i = 0; i + 1 < points.length; i++) {
         const a = points[i]!, b = points[i + 1]!, steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / sampleM))
+        totalSteps += steps
+        if (totalSteps > 100_000) throw new RangeError('Wildlife route check exceeds sample budget')
         for (let j = 0; j <= steps; j++) {
           const p = a.map((n, k) => n + (b[k]! - n) * j / steps) as V3
           for (const s of sightings.values()) {

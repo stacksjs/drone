@@ -25,8 +25,8 @@ useInterval(() => snapshot.set(simulation.step(200)), 200, { whileVisible: true 
   <section id="simulation" class="grid gap-8 lg:grid-cols-[1.6fr_1fr]" aria-label="Flight simulator">
     <div class="min-w-0">
       <div class="flex flex-wrap gap-4 items-center justify-between mb-5"><h2 class="font-semibold text-xl">Flight field</h2><span class="font-mono text-neutral-400 text-xs">LOCAL NED / METRES</span></div>
-      <div class="overflow-hidden relative border border-neutral-700 rounded-lg flight-field">
-        <svg viewBox="0 0 400 400" class="block w-full" role="img" aria-label="Top-down simulation showing aircraft, selected target and flight trail">
+      <div class="aspect-square overflow-hidden relative max-h-[590px] bg-[#1b1f1d] border border-neutral-700 rounded-lg">
+        <svg viewBox="0 0 400 400" class="block h-full w-full" role="img" aria-label="Top-down simulation showing aircraft, selected target and flight trail">
           <defs><pattern id="field-grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M 30 0 L 0 0 0 30" fill="none" stroke="#303335" stroke-width="0.5" /></pattern></defs>
           <rect width="400" height="400" fill="url(#field-grid)" />
           <circle cx="200" cy="200" r="180" fill="none" stroke="#5c6264" stroke-dasharray="4 6" />
@@ -63,8 +63,3 @@ useInterval(() => snapshot.set(simulation.step(200)), 200, { whileVisible: true 
     </div>
   </section>
 </template>
-
-<style>
-.flight-field { background: #1b1f1d; aspect-ratio: 1; max-height: 590px; }
-.flight-field svg { height: 100%; }
-</style>

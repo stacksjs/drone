@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { readBoundedBytes } from '@stacksjs/storage/bounded-text-file'
 import { inspectRuntimeCapture, maxRuntimeCaptureBytes } from '../../resources/functions/drone/runtime/capture'
 
 export default defineCommand({
@@ -8,7 +9,7 @@ export default defineCommand({
   // eslint-disable-next-line
   async handle(options, capture) {
     try {
-      const bytes = new Uint8Array(await Bun.file(capture).slice(0, maxRuntimeCaptureBytes + 1).arrayBuffer())
+      const bytes = await readBoundedBytes(capture, { maxBytes: maxRuntimeCaptureBytes })
       // eslint-disable-next-line
       await printAsync(JSON.stringify(inspectRuntimeCapture(bytes), (key, value) => typeof value === 'bigint' ? value.toString() : value, 2))
     }

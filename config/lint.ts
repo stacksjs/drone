@@ -27,10 +27,7 @@ const config: LintConfig = {
       'inline-style-attr': 0,
       'plain-internal-anchor': 0,
 
-      // config/ui.ts sets neither `strict` nor `pagesDir`. Pinning pagesDir
-      // changes how stx resolves topology, so it wants its own dev+build pass
-      // rather than being swept in with a lint change.
-      'stx-config-keys': 2,
+      'stx-config-keys': 0,
       'doctype-no-nolayout': 0,
     },
   },

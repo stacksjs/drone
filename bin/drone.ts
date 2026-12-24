@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { cli } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
+import { printErrorAsyncSafe } from '@stacksjs/cli/output'
+import pkg from '../package.json'
+import Simulate from '../app/Commands/Simulate'
 import RuntimeBuild from '../app/Commands/RuntimeBuild'
 import RuntimeBench from '../app/Commands/RuntimeBench'
 import RuntimeInspect from '../app/Commands/RuntimeInspect'
@@ -21,6 +23,7 @@ import TelemetryInspectPx4 from '../app/Commands/TelemetryInspectPx4'
 import AuthoritySimulate from '../app/Commands/AuthoritySimulate'
 import ControlsSimulate from '../app/Commands/ControlsSimulate'
 import ControlsSweep from '../app/Commands/ControlsSweep'
+import ControlsTune from '../app/Commands/ControlsTune'
 import CargoLoadBench from '../app/Commands/CargoLoadBench'
 import CargoDeliver from '../app/Commands/CargoDeliver'
 import CargoMission from '../app/Commands/CargoMission'
@@ -139,6 +142,7 @@ import FarmingVerify from '../app/Commands/FarmingVerify'
 import FarmingCompare from '../app/Commands/FarmingCompare'
 import FarmingWorkspace from '../app/Commands/FarmingWorkspace'
 import FarmingWorksheet from '../app/Commands/FarmingWorksheet'
+import FarmingPartnerSummary from '../app/Commands/FarmingPartnerSummary'
 import ApplicationPlan from '../app/Commands/ApplicationPlan'
 import ApplicationSimulate from '../app/Commands/ApplicationSimulate'
 import ApplicationProcess from '../app/Commands/ApplicationProcess'
@@ -284,6 +288,9 @@ FarmingVerify(app)
 FarmingCompare(app)
 FarmingWorksheet(app)
 FarmingWorkspace(app)
+FarmingPartnerSummary(app)
+ControlsTune(app)
+Simulate(app)
 ApplicationPlan(app)
 ApplicationSimulate(app)
 ApplicationProcess(app)
@@ -295,9 +302,9 @@ EnvironmentSimulate(app)
 CinemaSimulate(app)
 CinemaTranslate(app)
 app.help()
-app.version('0.1.0')
+app.version(pkg.version)
 try { await app.parse(process.argv) }
 catch (error) {
-  printError(error instanceof Error ? error.message : String(error))
+  await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
   process.exitCode = 1
 }

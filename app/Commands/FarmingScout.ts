@@ -23,8 +23,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(scoutDiagnostic(stage, error)) }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe(scoutDiagnostic(stage, error))
     }
   },
 })

@@ -1,5 +1,5 @@
 <script client>
-import type { SoilWalk, SoilSample } from '../functions/drone/agriculture/soil-client'
+import type { SoilSample, SoilWalk } from '../functions/drone/agriculture/soil-client'
 import { checkSoilCell, openSoilWalk, recordSoilSample, releaseSoilDownload, soilDownload } from '../functions/drone/agriculture/soil-client'
 
 const walk = state<SoilWalk | null>(null)
@@ -100,7 +100,7 @@ function removeReading(index: number) {
       <h2 data-soil-progress class="mt-2 font-semibold text-xl">{{ samples().length }} of {{ walk()?.indices.length }} recorded</h2>
       <div :if="teams().length" data-soil-teams class="mt-4 p-3 text-sm bg-neutral-900 rounded">
         <p class="font-semibold">Combined readings · {{ walk()?.grid.depthMm }} mm</p>
-        <ul><li :for="team in teams()" class="break-all">{{ team.file }} · {{ team.count }} recorded</li></ul>
+        <ul><li :for="team in teams()" :key="team.file" class="break-all">{{ team.file }} · {{ team.count }} recorded</li></ul>
         <p class="mt-2">Check each count before downloading. Correct the original walks separately and combine them again.</p>
         <p :if="remaining().length" data-soil-missing class="mt-2 text-amber-200">Missing cells · {{ remaining().join(', ') }}</p>
       </div>
@@ -111,7 +111,7 @@ function removeReading(index: number) {
         <label for="soil-index" class="block text-sm">Unrecorded cell</label>
         <select id="soil-index" name="index" required class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose a cell</option>
-          <option :for="index in remaining()" :value="index">{{ index }}</option>
+          <option :for="index in remaining()" :key="index" :value="index">{{ index }}</option>
         </select>
         <div class="grid gap-4 sm:grid-cols-2 mt-4">
           <div><label for="soil-eastM" class="block text-sm">UTM easting (m)</label><input id="soil-eastM" name="eastM" type="text" required inputmode="decimal" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></div>
@@ -137,7 +137,7 @@ function removeReading(index: number) {
     <p :if="message()" role="alert" data-soil-error class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-6">
       <ol class="divide-neutral-800 divide-y">
-        <li :for="sample in samples()" class="py-3 break-all text-sm">Cell {{ sample.index }} / {{ sample.readingId }} / {{ sample.waterPpm / 10000 }}% ± {{ sample.errorPpm / 10000 }} pp
+        <li :for="sample in samples()" :key="sample.index" class="py-3 break-all text-sm">Cell {{ sample.index }} / {{ sample.readingId }} / {{ sample.waterPpm / 10000 }}% ± {{ sample.errorPpm / 10000 }} pp
           <button :if="!teams().length" type="button" @click="removeReading(sample.index)" class="ml-2 py-2 text-amber-200 underline">Remove cell {{ sample.index }}</button>
         </li>
       </ol>

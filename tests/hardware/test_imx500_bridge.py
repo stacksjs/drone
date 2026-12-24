@@ -103,7 +103,7 @@ class PayloadContract(unittest.TestCase):
 
 
 class PayloadSdkBoundary(unittest.TestCase):
-    def run_worker(self, broken_metadata=False, no_camera=False, attempts=(1,), timeout=False, encoding_failure=False, negotiated=None, model="imx500"):
+    def run_worker(self, broken_metadata=False, no_camera=False, attempts=(1,), timeout=False, transient_timeouts=0, encoding_failure=False, negotiated=None, model="imx500"):
         class Request:
             released = False
             def get_metadata(self):
@@ -115,8 +115,11 @@ class PayloadSdkBoundary(unittest.TestCase):
                 self.released = True
 
         class Camera:
-            stopped = closed = pending = False
-            events = None
+            def __init__(self):
+                self.stopped = self.closed = self.pending = False
+                self.events = None
+                self.wait_timeouts = []
+                self.remaining_transient = transient_timeouts
             def create_preview_configuration(self, **kwargs):
                 return kwargs
             def start(self, config, **kwargs):
@@ -124,10 +127,18 @@ class PayloadSdkBoundary(unittest.TestCase):
             def camera_configuration(self):
                 return self.config if negotiated is None else negotiated
             def capture_request(self, **kwargs):
-                self.wait = kwargs["wait"]
-                if timeout:
-                    self.pending = True
+                self.capture_wait = kwargs["wait"]
+                self.pending = True
+                return "job-1"
+            def wait(self, job, *, timeout=None):
+                if job != "job-1":
+                    raise AssertionError("Expected the queued SDK job")
+                self.wait_timeouts.append(timeout)
+                if timeout_mode or self.remaining_transient > 0:
+                    if self.remaining_transient > 0:
+                        self.remaining_transient -= 1
                     raise TimeoutError("SDK request timed out")
+                self.pending = False
                 return request
             def cancel_all_and_flush(self):
                 self.pending = False
@@ -141,6 +152,7 @@ class PayloadSdkBoundary(unittest.TestCase):
                 self.events.append("close")
                 self.closed = True
 
+        timeout_mode = timeout
         request, camera = Request(), Camera()
         class Pi:
             def __new__(cls, number):
@@ -154,10 +166,16 @@ class PayloadSdkBoundary(unittest.TestCase):
         syncs = "".join(json.dumps({**command, "kind": "sync", "attempt": attempt}) + "\n" for attempt in attempts)
         source = io.TextIOWrapper(io.BytesIO((syncs + json.dumps(command) + "\n").encode()))
         output = io.StringIO()
+        clock_ns = [1040000000]
+        def fake_monotonic():
+            value = clock_ns[0]
+            if timeout_mode and camera.wait_timeouts:
+                clock_ns[0] += 300_000_000
+            return value
         with patch.dict(sys.modules, {"cv2": SimpleNamespace(IMWRITE_JPEG_QUALITY=1, imencode=lambda *args: (not encoding_failure, b"fixture-jpeg")), "picamera2": SimpleNamespace(Picamera2=Pi)}), \
                 patch.object(bridge.sys, "stdin", source), patch.object(bridge.sys, "stdout", output), \
                 patch.object(bridge.uuid, "uuid4", return_value=SimpleNamespace(hex="boot")), \
-                patch.object(bridge.time, "monotonic_ns", return_value=1040000000), \
+                patch.object(bridge.time, "monotonic_ns", side_effect=fake_monotonic), \
                 patch.object(bridge.time, "clock_gettime_ns", return_value=11040000000), \
                 patch.object(bridge.time, "CLOCK_BOOTTIME", 7, create=True):
             if timeout:
@@ -184,11 +202,18 @@ class PayloadSdkBoundary(unittest.TestCase):
     def test_still_acquisition_publishes_identity_and_releases_request(self):
         request, camera, packets = self.run_worker()
         self.assertTrue(request.released and camera.stopped and camera.closed)
-        self.assertEqual(camera.wait, 0.25)
+        self.assertEqual(camera.capture_wait, False)
+        self.assertEqual(camera.wait_timeouts, [0.25])
         self.assertEqual(packets[0]["model"], "imx500")
         self.assertEqual(packets[2]["capturedMonotonicMs"], 1030)
         self.assertEqual(packets[2]["sequence"], 1)
         self.assertLess(packets[2]["capturedMonotonicMs"], packets[2]["acknowledgedMonotonicMs"])
+
+    def test_long_exposure_retries_same_queued_job_until_deadline(self):
+        request, camera, packets = self.run_worker(transient_timeouts=2)
+        self.assertTrue(request.released and camera.stopped and camera.closed)
+        self.assertEqual(len(camera.wait_timeouts), 3)
+        self.assertEqual(packets[-1]["kind"], "capture")
 
     def test_invalid_metadata_releases_request_and_closes_device(self):
         request, camera, packets = self.run_worker(broken_metadata=True)
@@ -214,7 +239,7 @@ class PayloadSdkBoundary(unittest.TestCase):
             with self.subTest(stream=stream):
                 _, camera, packets = self.run_worker(negotiated={"main": stream})
                 self.assertEqual(packets, [])
-                self.assertFalse(hasattr(camera, "wait"))
+                self.assertFalse(hasattr(camera, "capture_wait"))
                 self.assertEqual(camera.events, ["cancel", "stop", "close"])
 
     def test_module_3_wide_cannot_identify_as_ai_camera(self):

@@ -331,7 +331,7 @@ function createVersionedMissionHelpers<V extends 3 | 4, E extends string, P exte
           if (current.lastNow !== null && o.nowMs <= current.lastNow || !sameOrigin(o.origin, plan.origin) || action !== undefined && action !== 'start' && action !== 'abort') return unavailable('invalid')
         }
         catch { if (poison) throw poison; return unavailable('invalid') }
-        const release = captureReadiness(readiness), next = transitionPolicy(policy, worstCaseMs, current, o, action, release), result = makeSnapshot(next)
+        const release = captureReadiness(readiness), next = transitionPolicy(policy, worstCaseMs, current, o, action, release, 'scaled'), result = makeSnapshot(next)
         const row: VersionedMissionTraceRow<V, E> = { observation: o, action: action ?? null, readiness: release, result }
         const rowBytes = readinessBytes(row), addition = rowBytes + (rows.length ? 1 : 0)
         if (rowBytes > 2048 || addition > missionLimits.bytes - encodedBytes) return unavailable('capacity')

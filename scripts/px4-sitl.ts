@@ -27,5 +27,9 @@ const timer = setInterval(() => {
   }
   if (nowMs - started >= 30000) shutdown()
 }, 200)
-function shutdown() { clearInterval(timer); controller.close() }
+function shutdown() {
+  clearInterval(timer)
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, shutdown)
+  controller.close()
+}
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, shutdown)

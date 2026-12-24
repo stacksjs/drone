@@ -204,7 +204,8 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
       const truth = flight.truth
       const camera = multiplyQuaternion(multiplyQuaternion(truth.quaternionWxyz, cinemaJointQuaternion(joints)), neutralOptical)
       const axis = rotateBodyToNed(camera, [0, 0, 1]), toPoi = subjectAt(shotS).map((n, i) => n - truth.positionM[i]!) as SensorVector
-      const cos = (axis[0] * toPoi[0] + axis[1] * toPoi[1] + axis[2] * toPoi[2]) / Math.hypot(...axis) / Math.hypot(...toPoi)
+      const axisNorm = Math.hypot(...axis), poiNorm = Math.hypot(...toPoi)
+      const cos = axisNorm > 1e-9 && poiNorm > 1e-9 ? (axis[0] * toPoi[0] + axis[1] * toPoi[1] + axis[2] * toPoi[2]) / axisNorm / poiNorm : 1
       rows.push({ atMs: nowMs, seen: !subject?.loss || shotS < subject.loss.atS || shotS >= subject.loss.atS + subject.loss.forS, jointRatesRadS: [...jointRates] as SensorVector, positionErrorM: Math.hypot(...truth.positionM.map((n, i) => n - sample.positionM[i]!)), pointingErrorRad: Math.acos(Math.max(-1, Math.min(1, cos))), accelerationMps2: [...truth.accelerationMps2] as SensorVector, jointsRad: [...joints] as SensorVector })
       if (holding) holdRows.push({ driftM: rows.at(-1)!.positionErrorM, pointingErrorRad: rows.at(-1)!.pointingErrorRad })
     }

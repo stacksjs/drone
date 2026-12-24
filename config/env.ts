@@ -17,6 +17,8 @@ import { schema } from '@stacksjs/validation/runtime'
 const envSchema = defineEnv({
   PUBLIC_SAFETY_PURGE_ENABLED: { validation: schema.boolean(), default: false },
   PUBLIC_SAFETY_MANAGED_ROOT: { validation: schema.string(), default: '' },
+  DRONE_CAMERA_TOKEN: { validation: schema.string(), default: '' },
+  STACKS_DEFAULT_ROUTES: { validation: schema.string(), default: 'none' },
   APP_NAME: {
     validation: schema.string(),
     default: 'Stacks',

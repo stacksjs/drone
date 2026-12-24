@@ -94,7 +94,7 @@ onDestroy(() => clearField())
       <label :if="comparison()?.choices.length" for="field-angle" class="block mb-2 text-sm">Survey direction from north</label>
       <select :if="comparison()?.choices.length" id="field-angle" :value="fieldPlan() ? String(fieldPlan()?.headingDeg) : ''" @change="showHeading($event.target.value)" class="p-3 w-full text-sm bg-neutral-900 border border-neutral-600 rounded">
         <option :if="!fieldPlan()" value="" disabled>Choose a preview</option>
-        <option :for="choice in comparison()?.choices ?? []" :value="choice.angle">{{ choice.label }}</option>
+        <option :for="choice in comparison()?.choices ?? []" :key="choice.angle" :value="choice.angle">{{ choice.label }}</option>
       </select>
       <p class="mt-2 text-neutral-300 text-sm">Ranking requires two modelled views at every sampled point. {{ comparison()?.priced ? 'Compare eligible costs first, then flights and energy.' : 'Fewer flights rank first, then lower energy.' }}</p>
       <button :if="comparison()?.best" id="field-best" type="button" @click="showHeading(comparison()?.best ?? '')" class="mt-3 px-4 py-3 font-semibold text-neutral-950 bg-lime-300 rounded">Preview best · {{ comparison()?.best }}°</button>
@@ -104,7 +104,7 @@ onDestroy(() => clearField())
       <button :if="comparison()?.simulation && comparison()?.simulation !== comparison()?.best" id="field-simulation" type="button" @click="showHeading(comparison()?.simulation ?? '')" class="mt-3 px-4 py-3 border border-neutral-600 rounded">Preview simulation candidate · {{ comparison()?.simulation }}°</button>
       <details :if="comparison()?.rejected.length" class="mt-2 text-sm">
         <summary>Unavailable directions ({{ comparison()?.rejected.length }})</summary>
-        <p :for="reason in comparison()?.rejected ?? []">{{ reason }}</p>
+        <p :for="reason in comparison()?.rejected ?? []" :key="reason">{{ reason }}</p>
       </details>
     </div>
     <div :if="fieldPlan()" class="grid gap-5 items-center md:grid-cols-2 mt-6">
@@ -125,7 +125,7 @@ onDestroy(() => clearField())
           <summary class="py-2 text-emerald-200 cursor-pointer">Lanes by flight · {{ fieldPlan()?.reservePercent }}% reserve</summary>
           <p class="text-neutral-300">Estimated with a fresh pack for each flight. Wind and loaded endurance remain unverified.</p>
           <ol class="mt-2 space-y-2">
-            <li :for="row in fieldPlan()?.flightRows ?? []">{{ row }}</li>
+            <li :for="row in fieldPlan()?.flightRows ?? []" :key="row">{{ row }}</li>
           </ol>
         </details>
         <p data-field-direction class="mt-2 font-semibold">Grid at {{ fieldPlan()?.headingDeg }}° · {{ fieldPlan()?.missed }} missed · {{ fieldPlan()?.singleView }} seen once</p>

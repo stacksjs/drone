@@ -102,11 +102,23 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       if (packet.flags & 8) quality.push('timestamp-estimated')
       if (packet.flags & 32) quality.push('timing-unvalidated')
       if (packet.uncertaintyUs === 0xFFFFFFFF) quality.push('measurement-epoch-unaligned')
-      if (!sameBytes(state.fingerprint, packet.payload)) {
-        state.changedUs = packet.capturedUs
-        state.fingerprint = new Uint8Array(packet.payload)
+      if (packet.kind !== 'gnss') {
+        if (!sameBytes(state.fingerprint, packet.payload)) {
+          state.changedUs = packet.capturedUs
+          state.fingerprint = new Uint8Array(packet.payload)
+        }
+        if (state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits[packet.kind].stuckMs) quality.push('stuck-suspected')
       }
-      if (state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits[packet.kind].stuckMs) quality.push('stuck-suspected')
+      else {
+        const kin = packet.payload.subarray(24, 60)
+        const view = new DataView(packet.payload.buffer, packet.payload.byteOffset, packet.payload.byteLength)
+        const moving = Math.hypot(view.getInt32(48, true), view.getInt32(52, true), view.getInt32(56, true)) >= 50
+        if (!moving || !sameBytes(state.fingerprint, kin)) {
+          state.changedUs = packet.capturedUs
+          state.fingerprint = new Uint8Array(kin)
+        }
+        if (moving && state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits.gnss.stuckMs) quality.push('stuck-suspected')
+      }
       let value: SensorObservation['value'], calibrationId: string | null = null
       try {
         if (packet.kind === 'imu') {

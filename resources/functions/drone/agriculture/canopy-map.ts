@@ -13,21 +13,34 @@ export function canopyMap(report: ReturnType<typeof analyzeCanopy>) {
   ] as const
   const scale = Math.min(638 / width, 430 / height)
   const left = 46 + (638 - width * scale) / 2, top = 142 + (430 - height * scale) / 2
-  const paths = palette.map(() => '')
+  const paths = palette.map(() => [] as string[])
   const annotations: string[] = []
   const peaks = new Set(report.inspectionPoints.map(point => point.peakIndex))
   const text = (x: number, y: number, value: string, size = 16, color = '#193b39', middle = false) =>
     `<text x="${x}" y="${y}" font-size="${size}" text-anchor="${middle ? 'middle' : 'start'}" fill="${color}">${value}</text>`
-  for (const [i, cell] of report.cells.entries()) {
-    const x = i % width, y = Math.floor(i / width)
-    const category = !cell ? 4 : cell.label === 'warm' ? 0 : cell.label === 'cool' ? 1 : cell.label === 'between' ? 2 : 3
-    paths[category] += `M${x} ${y}h1v1h-1z`
-    if (scale < 18) continue
-    const cx = left + (x + 0.5) * scale, cy = top + (y + 0.5) * scale
-    if (peaks.has(i)) annotations.push(`<circle cx="${cx}" cy="${cy}" r="${scale * 0.41}" fill="none" stroke="white" stroke-width="2"/>`)
-    if (scale >= 60) {
-      const label = cell ? cell.cwsi.toFixed(2) : 'NA'
-      if (label.length <= 6) annotations.push(text(cx, cy + 6, label, Math.min(20, scale / 5), category < 2 ? '#ffffff' : '#193b39', true))
+  const categoryOf = (cell: typeof report.cells[number] | undefined) => !cell ? 4 : cell.label === 'warm' ? 0 : cell.label === 'cool' ? 1 : cell.label === 'between' ? 2 : 3
+  for (let y = 0; y < height; y++) {
+    if (scale < 18) {
+      let x = 0
+      while (x < width) {
+        const category = categoryOf(report.cells[y * width + x])
+        let run = 1
+        while (x + run < width && categoryOf(report.cells[y * width + x + run]) === category) run++
+        paths[category]!.push(`M${x} ${y}h${run}v1h-${run}z`)
+        x += run
+      }
+      continue
+    }
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x, cell = report.cells[i]
+      const category = categoryOf(cell)
+      paths[category]!.push(`M${x} ${y}h1v1h-1z`)
+      const cx = left + (x + 0.5) * scale, cy = top + (y + 0.5) * scale
+      if (peaks.has(i)) annotations.push(`<circle cx="${cx}" cy="${cy}" r="${scale * 0.41}" fill="none" stroke="white" stroke-width="2"/>`)
+      if (scale >= 60) {
+        const label = cell ? cell.cwsi.toFixed(2) : 'NA'
+        if (label.length <= 6) annotations.push(text(cx, cy + 6, label, Math.min(20, scale / 5), category < 2 ? '#ffffff' : '#193b39', true))
+      }
     }
   }
   const previous = report.repeat
@@ -39,7 +52,7 @@ ${text(46, 46, report.visit.evidence === 'synthetic' ? 'SYNTHETIC EXAMPLE' : 'OP
 ${text(46, 87, 'Canopy inspection map', 33)}
 ${text(46, 117, 'North up  /  East right  /  ' + Number(cellSizeM.toPrecision(5)) + ' m cells')}
 <g transform="translate(${left} ${top}) scale(${scale})" shape-rendering="crispEdges">
-${palette.map(([color], i) => paths[i] ? `<path d="${paths[i]}" fill="${color}" stroke="#fbfaf6" stroke-width="${scale >= 18 ? 1 / scale : 0}"/>` : '').join('')}
+${palette.map(([color], i) => paths[i]!.length ? `<path d="${paths[i]!.join('')}" fill="${color}" stroke="#fbfaf6" stroke-width="${scale >= 18 ? 1 / scale : 0}"/>` : '').join('')}
 </g>
 ${annotations.join('')}
 ${text(726, 158, 'Crop water stress index', 20)}

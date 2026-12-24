@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { ReferenceDrive, ReferencePlant } from '../../resources/functions/drone/controls/reference-plant'
 import { monteCarloMultirotor } from '../../resources/functions/drone/controls/monte-carlo'
 
@@ -16,7 +17,7 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined })
+      const result = monteCarloMultirotor({ samples: parseIntOption(options.samples, { name: 'samples', min: 1, max: 200 }), seed: parseIntOption(options.seed, { name: 'seed', min: 0, max: 0xFFFFFFFF }), seconds: parseIntOption(options.seconds, { name: 'seconds', min: 10, max: 60 }), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined })
       await printAsync(JSON.stringify(result, null, 2))
       if (result.failed.length) process.exitCode = 1
     }

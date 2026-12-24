@@ -142,18 +142,20 @@ async function registerSource(key: string, input: unknown, check?: RegistrationC
 export async function readPublicSafetySource(key: string, hash: string): Promise<SourceRead> {
   digest(hash)
   await authorizePublicSafetyIncident(key, 'view')
-  const { row, incident } = await checkedIncidentResult(transaction(async tx => {
-    const { incident } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline({ row: await scopedSource(tx, key, hash), incident }, Date.parse(incident.retain_until))
+  const { row, incident, releaseDeadline } = await checkedIncidentResult(transaction(async tx => {
+    const { incident, principal } = await recordReadAccess(key, tx)
+    const releaseDeadline = Math.min(Date.parse(incident.retain_until), principal.tokenDeadline)
+    return associateIncidentDeadline({ row: await scopedSource(tx, key, hash), incident, releaseDeadline }, releaseDeadline)
   }))
   const { run, recording } = verifyStoredSourceWithRecording(row)
   matchConfig(run, incident)
   // Recheck live authority/retention after replay before returning the 16 MiB recording.
-  await checkedIncidentResult(transaction(async tx => {
-    const { incident: current } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline(current, Date.parse(current.retain_until))
+  const finalDeadline = await checkedIncidentResult(transaction(async tx => {
+    const { incident: current, principal } = await recordReadAccess(key, tx)
+    const deadline = Math.min(releaseDeadline, Date.parse(current.retain_until), principal.tokenDeadline)
+    return associateIncidentDeadline({ deadline }, deadline)
   }))
-  const result = associateIncidentDeadline({ source: sourceProjection(row), recording }, Date.parse(incident.retain_until))
+  const result = associateIncidentDeadline({ source: sourceProjection(row), recording }, finalDeadline.deadline)
   assertIncidentDeadline(result)
   return result
 }
@@ -161,8 +163,8 @@ export async function listPublicSafetySources(key: string, options: RecordPageOp
   const { after, limit } = pagination(options)
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline(await projectIncidentSourceCatalog(tx, incident, after, limit), Date.parse(incident.retain_until))
+    const { incident, principal } = await recordReadAccess(key, tx)
+    return associateIncidentDeadline(await projectIncidentSourceCatalog(tx, incident, after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 /** Internal handle-taking read seam. Metadata only; source planes are never catalog fields. */
@@ -199,17 +201,17 @@ export async function readPublicSafetyObservation(key: string, id: number): Prom
   rowId(id)
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline(observationProjection(await scopedObservation(tx, key, id)), Date.parse(incident.retain_until))
+    const { incident, principal } = await recordReadAccess(key, tx)
+    return associateIncidentDeadline(observationProjection(await scopedObservation(tx, key, id)), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 export async function listPublicSafetyObservations(key: string, options: RecordPageOptions = {}): Promise<RecordPage<ObservationProjection>> {
   const { after, limit } = pagination(options)
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident } = await recordReadAccess(key, tx)
+    const { incident, principal } = await recordReadAccess(key, tx)
     const rows = asRows<ObservationRow>(await tx.selectFrom('public_safety_observations').innerJoin('public_safety_sources', 'public_safety_sources.id', '=', 'public_safety_observations.source_id').select([...observationFields.map(field => `public_safety_observations.${field}`), 'public_safety_sources.digest as source_digest']).where('public_safety_sources.incident_id', '=', incident.id).where('public_safety_observations.created_sequence', '>', after).orderBy('public_safety_observations.created_sequence', 'asc').limit(limit + 1).execute())
-    return associateIncidentDeadline(page(rows.map(observationProjection), after, limit), Date.parse(incident.retain_until))
+    return associateIncidentDeadline(page(rows.map(observationProjection), after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 export async function appendPublicSafetyReview(key: string, observationId: number, input: unknown): Promise<ReviewAppend> {
@@ -242,9 +244,9 @@ export async function listPublicSafetyReviews(key: string, observationId: number
   const { after, limit } = pagination(options)
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
-    const { incident } = await recordReadAccess(key, tx)
+    const { incident, principal } = await recordReadAccess(key, tx)
     const observation = await scopedObservation(tx, key, observationId)
     const rows = asRows<ReviewRow>(await tx.selectFrom('public_safety_reviews').selectAll().where('observation_id', '=', observation.id).where('created_sequence', '>', after).orderBy('created_sequence', 'asc').limit(limit + 1).execute())
-    return associateIncidentDeadline(page(rows.map(row => reviewProjection(row, observation)), after, limit), Date.parse(incident.retain_until))
+    return associateIncidentDeadline(page(rows.map(row => reviewProjection(row, observation)), after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }

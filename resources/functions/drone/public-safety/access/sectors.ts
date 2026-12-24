@@ -6,7 +6,7 @@ import type { IncidentAuditAction } from './types'
 import type { SectorAccess } from './sector-policy'
 import type { SectorBoard, SectorCommandInput, SectorCommandKind, SectorHolder, SectorOpenInput, SectorReceipt, SectorRow } from './sector-types'
 import { types } from 'node:util'
-import { asRow, asRows, lockRow } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { createSectorLedger, sectorCollectionAdmission } from '../sector-responsibility'
 import { associateIncidentDeadline, checkedIncidentResult } from './deadline'
@@ -170,7 +170,7 @@ const digestOf = (key: string, userId: number, body: object) => hashHandover(JSO
 export async function openIncidentSectorBoard(key: string, input: unknown): Promise<SectorReceipt> {
   const body = openInput(input)
   await authorizePublicSafetySector(key, 'write')
-  return checkedIncidentResult(transaction(async (tx) => {
+  return checkedIncidentResult(writeTransaction(async (tx) => {
     const access = await locked(tx, key, 'write'), digest = digestOf(key, access.principal.userId, body)
     const prior = await replay(tx, access, body.requestId, digest)
     if (prior) return release(prior, access.incident)
@@ -186,7 +186,7 @@ export async function openIncidentSectorBoard(key: string, input: unknown): Prom
 export async function changeIncidentSectorBoard(key: string, input: unknown): Promise<SectorReceipt> {
   const body = commandInput(input)
   await authorizePublicSafetySector(key, 'write')
-  return checkedIncidentResult(transaction(async (tx) => {
+  return checkedIncidentResult(writeTransaction(async (tx) => {
     const access = await locked(tx, key, 'write'), digest = digestOf(key, access.principal.userId, body)
     const prior = await replay(tx, access, body.requestId, digest)
     if (prior) return release(prior, access.incident)

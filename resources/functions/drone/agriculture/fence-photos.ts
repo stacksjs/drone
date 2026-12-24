@@ -44,6 +44,7 @@ function extract(segment: FenceSegment, photo: Photo, pitch: number, tolerance: 
   // The existing comparison rejects a pair at half a sample of combined
   // displacement. Include nearest-pixel displacement in the declared budget.
   const registrationMilliPx = Math.ceil(1000 * (tolerance + maxOffsetMm) / unit)
+  if (!Number.isSafeInteger(registrationMilliPx) || registrationMilliPx > 1000000) invalid()
   return { bytes, visible, maxOffsetMm, registrationMilliPx }
 }
 

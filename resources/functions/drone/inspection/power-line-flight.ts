@@ -211,9 +211,12 @@ export function powerLineCaptureQuality(config: PowerLineFlightConfig, plan: Pow
   const gsdM = lineDistance(capture.positionM, geometry.conductorPoint(outer, station.alongM)) / line.camera.focalPx
   let covered = 0
   for (let x = 0; x < capture.width; x++) for (let y = 0; y < capture.height; y++) if (capture.thermalCentiKelvin[y * capture.width + x] !== 0) { covered++; break }
-  const blurPx = capture.velocityMps * config.exposureTimeUs / 1e6 / gsdM, stationOffsetM = lineDistance(capture.positionM, station.positionM), spanFraction = covered / capture.width, reasons: string[] = []
-  if (gsdM > line.camera.maxGsdM) reasons.push('gsd')
-  if (blurPx > 1) reasons.push('motion-blur')
+  const blurPx = gsdM > 0 ? capture.velocityMps * config.exposureTimeUs / 1e6 / gsdM : Infinity
+  const stationOffsetM = lineDistance(capture.positionM, station.positionM)
+  const spanFraction = capture.width > 0 ? covered / capture.width : 0
+  const reasons: string[] = []
+  if (!(gsdM > 0) || gsdM > line.camera.maxGsdM) reasons.push('gsd')
+  if (!Number.isFinite(blurPx) || blurPx > 1) reasons.push('motion-blur')
   if (stationOffsetM > line.clearance.positionBoundM) reasons.push('station-offset')
   if (spanFraction < .9) reasons.push('conductor-not-in-frame')
   return { qualified: reasons.length === 0, reasons, gsdM, blurPx, stationOffsetM, spanFraction }

@@ -76,7 +76,15 @@ export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigin
       if (active(state) && !problem && !o.rc.armSwitch) transition('disarmed', 'rc-disarm')
       if (active(state) && !problem && o.rc.override && state !== 'manual') transition('manual', 'rc-override')
       if (state === 'autonomous' && (leaseUntilMs === null || o.nowMs >= leaseUntilMs)) fault('command-lease-expired')
-      if (!command || epoch !== observedEpoch) return snapshot()
+      if (!command) return snapshot()
+      if (epoch !== observedEpoch) {
+        if (command.action !== 'kill') return snapshot()
+        if (command.version !== authorityVersion || command.sessionId !== sessionId || command.bootId !== bootId || command.epoch !== observedEpoch || !integer(command.sequence) || command.sequence <= sequence || !fresh(command.issuedAtMs, o.nowMs, authorityPolicy.commandAgeMs)) return snapshot()
+        sequence = command.sequence
+        const next = Object.hasOwn(authorityTransitions[state], 'kill') ? authorityTransitions[state].kill : undefined
+        if (next) { transition('killed', 'operator-kill'); commandAccepted = true }
+        return snapshot()
+      }
       const reject = (why: string, revoke = false) => { if (revoke && active(state)) fault(why); else if (state !== 'killed' && state !== 'failsafe') reason = why; return snapshot() }
       if (command.version !== authorityVersion || command.sessionId !== sessionId || command.bootId !== bootId || command.epoch !== epoch || !integer(command.sequence) || command.sequence <= sequence || !fresh(command.issuedAtMs, o.nowMs, authorityPolicy.commandAgeMs)) return reject('invalid-command-scope-or-time', true)
       sequence = command.sequence

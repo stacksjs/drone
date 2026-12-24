@@ -1,8 +1,7 @@
 import type { TransactionHandle } from '@stacksjs/orm'
 import type { IncidentAbility, IncidentAuditAction, IncidentAuditProjection, IncidentProjection } from './types'
 import type { IncidentRow, IncidentMemberRow } from './policy'
-import { asRow, lockRow, mutationCount } from '@stacksjs/database/runtime'
-import { transaction } from '@stacksjs/orm'
+import { asRow, lockRow, mutationCount, writeTransaction } from '@stacksjs/database/runtime'
 import { planPublicSafetyMission } from '../planner'
 import { PublicSafetyAccessError } from './errors'
 import { requireIncidentAccess, assertIncidentPayload } from './policy'
@@ -36,12 +35,12 @@ export async function audit(tx: TransactionHandle, incident: IncidentRow, actorI
 }
 
 export async function mutation<T extends object>(key: string, ability: Exclude<IncidentAbility, 'view' | 'audit'>, expected: number, work: (tx: TransactionHandle, access: Awaited<ReturnType<typeof requireIncidentAccess>>) => Promise<T>): Promise<T> {
-  return checkedIncidentResult(transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const row = asRow<IncidentRow>(await lockRow(tx, 'public_safety_incidents', { incident_key: key }))
     if (!row) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
     const access = await requireIncidentAccess(key, ability, tx, row)
     if (access.incident.version !== expected) throw new PublicSafetyAccessError(409, 'Incident version has changed')
-    const result = associateIncidentDeadline(await work(tx, access), Date.parse(access.incident.retain_until))
+    const result = associateIncidentDeadline(await work(tx, access), Math.min(Date.parse(access.incident.retain_until), access.principal.tokenDeadline))
     assertIncidentDeadline(result)
     return result
   }))

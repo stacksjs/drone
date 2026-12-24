@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseOptionalIntOption } from '@stacksjs/cli/parse'
 import { parseDiagnosticsJournal } from '../../resources/functions/drone/diagnostics/journal'
 import { readDiagnosticsFile } from '../../resources/functions/drone/diagnostics/files'
 import { createDiagnosticsReplay } from '../../resources/functions/drone/diagnostics/replay'
@@ -10,7 +11,7 @@ export default defineCommand({
   async handle(options, path) {
     try {
       const journal = await parseDiagnosticsJournal(await readDiagnosticsFile(path))
-      await printAsync(JSON.stringify(createDiagnosticsReplay(journal).advanceTo(options.atMs === undefined ? journal.footer?.atMs ?? journal.events.at(-1)?.atMs ?? 0 : Number(options.atMs)), null, 2))
+      await printAsync(JSON.stringify(createDiagnosticsReplay(journal).advanceTo(parseOptionalIntOption(options.atMs, { name: 'at-ms', min: 0 }) ?? journal.footer?.atMs ?? journal.events.at(-1)?.atMs ?? 0), null, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

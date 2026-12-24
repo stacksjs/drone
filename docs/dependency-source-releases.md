@@ -27,29 +27,32 @@ the decoded sample values as well as the writer.
 
 ## Native Stacks exports
 
-Drone consumes [Stacks 0.76.5](https://github.com/stacksjs/stacks/releases/tag/v0.76.5),
-released from `1ca08d1fe4e8d6c8eb80ed82c059ac6744313423` with the native
+Drone consumes [Stacks 0.76.8](https://github.com/stacksjs/stacks/releases/tag/v0.76.8),
+released from `b7c2eb5c4ce53d56363930ec44fd2207c7077e67` with the native
 `bun run release:patch` workflow. The
-[exact source CI](https://github.com/stacksjs/stacks/actions/runs/51523688613)
-and [package release](https://github.com/stacksjs/stacks/actions/runs/51523689570)
-passed before adoption. Upgrade with `./buddy upgrade --version 0.76.5`,
+[exact source CI](https://github.com/stacksjs/stacks/actions/runs/51652041118)
+and [package release](https://github.com/stacksjs/stacks/actions/runs/51652041629)
+passed before adoption. Upgrade with `./buddy upgrade --version 0.76.8`,
 then qualify the actual installed versions and frozen locks.
 
 The former source bridges and local mirrors now resolve through these public package exports:
 
 | Export | Application responsibility retained |
 |---|---|
+| `@stacksjs/auth/rbac-store-bqb` | Incident-level RBAC permission names, scope bindings and WeakMap schema caching |
 | `@stacksjs/cli/output` | Async pipe-safe stdout (`printAsync`) and EPIPE-tolerant stderr (`printErrorAsyncSafe`) across Buddy commands |
-| `@stacksjs/cli/parse` | Strict bounded numeric CLI option parsing (`parseIntOption`, `parseNumberOption`) |
+| `@stacksjs/cli/parse` | Strict bounded numeric and allowlist CLI option parsing (`parseIntOption`, `parseNumberOption`, `parseOptionalIntOption`, `parseOptionalNumberOption`, `parseEnumOption`) |
 | `@stacksjs/cli/process` | The host facade and caller-specific command trust, paths, deadlines, output limits and strict UTF-8 policy |
 | `@stacksjs/actions/runtime` | Process-wide singleton anchoring (`processSingleton`) across independently bundled Actions |
+| `@stacksjs/database/runtime` | Dialect-aware SQLite `BEGIN IMMEDIATE` write transactions (`writeTransaction`, `sqliteWriteOptions`), row locking and mutation counts |
 | `@stacksjs/storage/bounded-text-file` | Adaptive-size bounded regular-file reads (`readBoundedTextFile`, `readBoundedBytes`) with `O_NOFOLLOW` |
 | `@stacksjs/storage/private-file` | Private `0o600` file writes (`writePrivateFile`) with atomic temp-rename or `O_EXCL` and directory fsync |
-| `@stacksjs/storage/prepared-completed-artifact-directory` | Private roots, publication authority, fencing and artifact identity |
+| `@stacksjs/storage/prepared-completed-artifact-directory` | Private roots, publication authority, fencing, staged preparation unwind and artifact identity |
 | `@stacksjs/storage/temporary-workspaces` | Purge scope, namespace admission and mount visibility |
-| `@stacksjs/router` | Normalized security-boundary path matching (`normalizeRequestPath`) and strict allowlisted query/integer parsing (`parseStrictQuery`, `parseStrictIntegerParam`) |
-| `@stacksjs/router/json` | Current authorization, body limits, duplicate-key rejection and domain validation |
+| `@stacksjs/router` | Normalized security-boundary path matching (`normalizeRequestPath`), group-level `parseBody` opt-out and strict allowlisted query/canonical integer parsing (`parseStrictQuery`, `parseStrictIntegerParam`) |
+| `@stacksjs/router/json` | Current authorization, body limits, duplicate-key rejection, `quotedJsonStringBytes`, `parseBoundedJson` and domain validation |
 | `@stacksjs/realtime/stream` | Producer credit, current authority and the exact successfully enqueued view |
+| `@stacksjs/testing` | Single-call test bootstrap (`bootTestEnvironment`) with non-DOM `requestAnimationFrame` safety |
 
 The application-owned asynchronous completed-directory writer retains its own
 publication protocol. Framework primitives do not grant authority to publish,

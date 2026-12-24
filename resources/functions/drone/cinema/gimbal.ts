@@ -56,6 +56,7 @@ interface LegacyCinemaGimbal {
   retire(nowMs: number): void
   tail(): CinemaPlantRow[]
 }
+const gimbalEncoder = new TextEncoder()
 function unavailable(): never { throw new RangeError('cinema-unqualified-result') }
 function countedGoal(input: unknown): SensorVector {
   if (nodeTypes.isProxy(input) || !Array.isArray(input) || Object.getPrototypeOf(input) !== Array.prototype) return unavailable()
@@ -74,7 +75,7 @@ function createGimbal(kind: 'legacy' | 'counted'): LegacyCinemaGimbal | CinemaCo
   let previousTick: CinemaEncoderCountTick | null = null, countedPacket: CinemaCountedEncoder | null = null
   function nextRow(old: CinemaPlantRow): CinemaPlantRow {
     const row = substep(old, requested, requestedAtMs)
-    if (kind === 'counted' && new TextEncoder().encode(JSON.stringify(row)).length > 768) return unavailable()
+    if (kind === 'counted' && gimbalEncoder.encode(JSON.stringify(row)).length > 768) return unavailable()
     return row
   }
   function render(nowMs: number): CinemaPlantRow {

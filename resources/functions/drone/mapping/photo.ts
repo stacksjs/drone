@@ -52,7 +52,9 @@ function readScanlines(bytes: Buffer) {
       const expected = stride * height
       // Size one output chunk for all validated rows and a spare byte so
       // finishing an exact-size stream does not require joining chunks.
-      const scanlines = inflateSync(compressed, { chunkSize: Math.max(64, expected + 1), maxOutputLength: expected })
+      let scanlines: Buffer
+      try { scanlines = inflateSync(compressed, { chunkSize: Math.max(64, expected + 1), maxOutputLength: expected }) }
+      catch { invalid() }
       if (scanlines.length !== expected) invalid()
       for (let i = 0; i < scanlines.length; i += stride) if (scanlines[i]! > 4) invalid()
       return { width, height, channels, scanlines }

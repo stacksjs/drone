@@ -8,10 +8,11 @@ import type { FilePlan } from './files'
 import { randomUUID } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { types } from 'node:util'
-import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver } from '@stacksjs/database/runtime'
+import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { prepareCompletedArtifactDirectorySync } from '@stacksjs/storage/prepared-completed-artifact-directory'
 import { PublicSafetyAccessError } from '../access/errors'
+import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
 import { exactRecord, expectedVersion, advance, maximumVersion, pagination } from '../access/mutations'
 import { verifyStoredSource, matchConfig } from '../access/records'
 import { renderPublicSafetyDataset } from '../export'
@@ -37,6 +38,11 @@ type Reader = Pick<TransactionHandle, 'selectFrom'>
 const table = 'public_safety_managed_artifacts'
 const fileTable = 'public_safety_managed_artifact_files'
 const eventTable = 'public_safety_managed_artifact_events'
+const maxArtifactsPerIncident = 256
+const maxArtifactBytesPerIncident = managedBytes * 16
+function managedReleaseDeadline(access: Access): number {
+  return Math.min(Date.parse(access.incident.retain_until), access.principal.tokenDeadline)
+}
 const sourceFields = ['id', 'incident_id', 'digest', 'byte_length', 'canonical_json', 'replay_profile', 'evidence', 'uploader_id', 'uploaded_at_iso', 'created_sequence']
 const artifactListFields = ['id', 'artifact_key', 'version', 'state', 'source_id', 'source_digest', 'dataset_profile', 'requester_user_id', 'requested_at_iso', 'completed_at_iso', 'prepared_at_iso', 'file_count', 'total_planned_bytes', 'outcome_code']
 const metadataFields = sourceFields.filter(field => field !== 'canonical_json')
@@ -90,7 +96,7 @@ async function replay(tx: Reader, access: Access, requestId: string, fingerprint
   await boundSource(tx, access, row)
   const original = asRow<EventRow>(await tx.selectFrom(eventTable).selectAll().where('artifact_id', '=', row.id).where('step', '=', 'intent').executeTakeFirst()) ?? conflict()
   managedDeadline(access.incident)
-  return { artifact: artifactProjection(row, access), event: eventProjection(original), replayed: true }
+  return associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(original), replayed: true }, managedReleaseDeadline(access))
 }
 async function event(tx: TransactionHandle, access: Access, row: ArtifactRow, action: ManagedAction, requestId: string, fingerprint: string, step: EventRow['step']): Promise<ManagedReceipt> {
   const at = new Date().toISOString()
@@ -156,6 +162,11 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
     const current = asRow<SourceRow>(await tx.selectFrom('public_safety_sources').select(metadataFields).where('id', '=', staged.source!.id).where('incident_id', '=', access.incident.id).executeTakeFirst())
     if (!current || metadataFields.some(field => current[field as keyof SourceRow] !== staged.source![field as keyof SourceRow]) || access.incident.config_json !== staged.incident!.config_json) conflict()
     sameRoot(root)
+    const existingArtifacts = asRows<{ total_planned_bytes: number }>(await tx.selectFrom(table).select(['total_planned_bytes']).where('incident_id', '=', access.incident.id).limit(maxArtifactsPerIncident + 1).execute())
+    const usedBytes = existingArtifacts.reduce((sum, item) => sum + Number(item.total_planned_bytes || 0), 0)
+    if (existingArtifacts.length >= maxArtifactsPerIncident || usedBytes + total > maxArtifactBytesPerIncident) {
+      throw new PublicSafetyAccessError(422, 'Incident managed dataset quota exceeded')
+    }
     access.incident = await advance(tx, access.incident) as ContentIncidentRow
     managedDeadline(access.incident)
     await tx.insertInto(table).values({ artifact_key: artifactKey, incident_id: access.incident.id, retention_scope_id: scope.id, source_id: current.id, source_digest: current.digest, source_byte_length: current.byte_length, source_created_sequence: current.created_sequence, config_digest: sha256(access.incident.config_json), source_profile: current.replay_profile, dataset_profile: 'owned-public-safety-dataset-v1', request_id: requestId, request_digest: fingerprint, requester_user_id: access.principal.userId, requested_at_iso: at, version: 1, generation: 1, operation_nonce: randomUUID(), state: 'intent', created_incident_version: access.incident.version, latest_incident_version: access.incident.version, requested_retention_version: scope.version, planned_root_json: JSON.stringify(root), target_path: join(root.path, artifactKey), receipt_json: null, plan_digest: sha256(JSON.stringify(plan)), file_count: plan.length, total_planned_bytes: total, manifest_sha256: plan.at(-1)!.sha256, prepared_at_iso: null, completed_at_iso: null, interrupted_at_iso: null, completed_by_user_id: null, outcome_code: null, created_at: at, updated_at: at }).execute()
@@ -203,15 +214,18 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       return event(tx, access, next, 'published', requestId, fingerprint, 'publish')
     }, { retries: 0 })
   }
-  catch (error) { if (error instanceof PublicSafetyAccessError) throw error; throw new PublicSafetyAccessError(409, 'Managed dataset publication requires reconciliation') }
+  catch (error) {
+    if (error instanceof PublicSafetyAccessError) throw error
+    throw new PublicSafetyAccessError(409, 'Managed dataset publication requires reconciliation')
+  }
   finally { prepared = undefined }
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'create', tx), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     const result = { artifact: artifactProjection(row, access), event: eventProjection(await latest(tx, row)), replayed: false }
     managedDeadline(access.incident)
-    return result
-  }, { retries: 0 })
+    return associateIncidentDeadline(result, managedReleaseDeadline(access))
+  }, { retries: 0 }))
 }
 
 export async function listPublicSafetyManagedArtifacts(key: string, options: ManagedListOptions = {}): Promise<ManagedArtifactPage> {
@@ -220,14 +234,14 @@ export async function listPublicSafetyManagedArtifacts(key: string, options: Man
   if (request !== undefined) { uuid(request); if (descriptors.afterId || descriptors.limit) throw new PublicSafetyAccessError(422, 'Invalid managed dataset query') }
   const { after, limit } = pagination({ afterSequence: descriptors.afterId?.value, limit: descriptors.limit?.value })
   await authorizePublicSafetyManaged(key, 'read')
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'read', tx)
     let query = tx.selectFrom(table).select(artifactListFields).where('incident_id', '=', access.incident.id).where('id', '>', after).orderBy('id', 'asc').limit(request === undefined ? limit + 1 : 1)
     if (request !== undefined) query = query.where('request_id', '=', request)
     const rows = asRows<ArtifactRow>(await query.execute()), entries = rows.slice(0, limit)
     managedDeadline(access.incident)
-    return { entries: entries.map(row => artifactProjection(row, access)), cursor: entries.at(-1)?.id ?? after, hasMore: request === undefined && rows.length > limit }
-  }, { retries: 0 })
+    return associateIncidentDeadline({ entries: entries.map(row => artifactProjection(row, access)), cursor: entries.at(-1)?.id ?? after, hasMore: request === undefined && rows.length > limit }, managedReleaseDeadline(access))
+  }, { retries: 0 }))
 }
 function plainOptions(options: unknown, keys: string[]): PropertyDescriptorMap {
   if (!options || typeof options !== 'object' || types.isProxy(options) || Object.getPrototypeOf(options) !== Object.prototype || Object.getOwnPropertySymbols(options).length) throw new PublicSafetyAccessError(422, 'Invalid managed dataset query')
@@ -237,13 +251,13 @@ function plainOptions(options: unknown, keys: string[]): PropertyDescriptorMap {
 }
 export async function readPublicSafetyManagedArtifact(key: string, artifactKey: string): Promise<ManagedArtifactRead> {
   uuid(artifactKey); await authorizePublicSafetyManaged(key, 'read')
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'read', tx), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     const files = (await filesFor(tx, row)).map(fileProjection)
     managedDeadline(access.incident)
-    return { artifact: artifactProjection(row, access), files }
-  }, { retries: 0 })
+    return associateIncidentDeadline({ artifact: artifactProjection(row, access), files }, managedReleaseDeadline(access))
+  }, { retries: 0 }))
 }
 export async function readPublicSafetyManagedArtifactFile(key: string, artifactKey: string, fileId: number): Promise<ManagedDownload> {
   uuid(artifactKey)
@@ -259,44 +273,50 @@ export async function readPublicSafetyManagedArtifactFile(key: string, artifactK
   let bytes: Uint8Array, continuityHash: string
   try { bytes = readManagedBytes(staged.receipt, staged.files, staged.selected); continuityHash = managedFingerprint(staged.receipt) }
   catch { return managedUnavailable() }
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'read', tx), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     if (row.state !== 'complete' || row.version !== staged.row.version || row.receipt_json !== staged.row.receipt_json || managedFingerprint(staged.receipt) !== continuityHash) conflict()
     managedDeadline(access.incident)
-    return { bytes, mimeType: staged.selected.mime_type, filename: basename(staged.selected.relative_path), retainUntil: access.incident.retain_until }
-  }, { retries: 0 })
+    const releaseDeadline = managedReleaseDeadline(access)
+    const effectiveRetainUntil = Number.isFinite(releaseDeadline) ? new Date(releaseDeadline).toISOString() : access.incident.retain_until
+    return associateIncidentDeadline({ bytes, mimeType: staged.selected.mime_type, filename: basename(staged.selected.relative_path), retainUntil: effectiveRetainUntil }, releaseDeadline)
+  }, { retries: 0 }))
 }
 export async function listPublicSafetyManagedArtifactEvents(key: string, artifactKey: string, options: ManagedEventOptions = {}): Promise<ManagedEventPage> {
   uuid(artifactKey); plainOptions(options, ['afterSequence', 'limit']); const { after, limit } = pagination(options)
   await authorizePublicSafetyManaged(key, 'events')
-  return transaction(async tx => {
+  return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'events', tx), row = await findArtifact(tx, access, artifactKey)
     const rows = asRows<EventRow>(await tx.selectFrom(eventTable).selectAll().where('artifact_id', '=', row.id).where('sequence', '>', after).orderBy('sequence', 'asc').limit(limit + 1).execute()), entries = rows.slice(0, limit)
     managedDeadline(access.incident)
-    return { entries: entries.map(eventProjection), cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }
-  }, { retries: 0 })
+    return associateIncidentDeadline({ entries: entries.map(eventProjection), cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, managedReleaseDeadline(access))
+  }, { retries: 0 }))
 }
 export async function reconcilePublicSafetyManagedArtifact(key: string, artifactKey: string, input: unknown): Promise<ManagedReceipt> {
   uuid(artifactKey)
   const body = plain(input, ['expectedVersion', 'expectedArtifactVersion', 'requestId']), expected = expectedVersion(body.expectedVersion), expectedArtifact = expectedVersion(body.expectedArtifactVersion)
   uuid(body.requestId)
   await authorizePublicSafetyManaged(key, 'reconcile')
-  const claim = await transaction(async tx => {
+  const claim = await writeTransaction(async tx => {
     const access = await locked(tx, key, 'reconcile'), row = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, row)
     const fingerprint = sha256(JSON.stringify(['reconcile', access.principal.userId, artifactKey, body]))
     const previous = asRows<EventRow>(await tx.selectFrom(eventTable).selectAll().where('artifact_id', '=', row.id).where('request_id', '=', body.requestId).orderBy('sequence', 'asc').execute())
     if (previous.length) {
       if (previous.some(item => item.request_digest !== fingerprint || item.actor_user_id !== access.principal.userId || item.step !== 'claim' && item.step !== 'result')) conflict()
-      return { existing: { artifact: artifactProjection(row, access), event: eventProjection(previous.at(-1)!), replayed: true } }
+      // If a prior reconcile crashed after claim while stuck in 'inspecting', resume finalizing instead of replaying 200 'inspecting'.
+      if (row.state === 'inspecting' && !previous.some(item => item.step === 'result')) {
+        return { row, files: await filesFor(tx, row), fingerprint }
+      }
+      return { existing: associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(previous.at(-1)!), replayed: true }, managedReleaseDeadline(access)) }
     }
-    if (access.incident.version !== expected || row.version !== expectedArtifact) conflict()
+    if (row.state === 'inspecting' || access.incident.version !== expected || row.version !== expectedArtifact) conflict()
     const next = await transition(tx, access, row, 'inspecting')
     const result = await event(tx, access, next, 'reconcile-claimed', body.requestId as string, fingerprint, 'claim')
     return { row: next, files: await filesFor(tx, row), fingerprint, result }
   }, { retries: 0 })
-  if (claim.existing) return claim.existing
+  if (claim.existing) return checkedIncidentResult(Promise.resolve(claim.existing))
   const row = claim.row!, files = claim.files!
   let inspection, continuityHash: string | undefined
   try {
@@ -305,7 +325,7 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
     if (ownership && inspection.state !== 'blocked') continuityHash = managedFingerprint(ownership)
   }
   catch { inspection = { state: 'blocked' as const, observed: [] } }
-  return transaction(async tx => {
+  return checkedIncidentResult(writeTransaction(async tx => {
     const access = await locked(tx, key, 'reconcile'), current = await findArtifact(tx, access, artifactKey)
     await boundSource(tx, access, current)
     if (current.version !== row.version || current.generation !== row.generation || current.state !== 'inspecting' || current.receipt_json !== row.receipt_json) conflict()
@@ -316,6 +336,6 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
     for (const observed of inspection.observed) await tx.updateTable(fileTable).set({ observed_bytes: observed.bytes, observed_sha256: observed.sha256 }).where('id', '=', observed.id).where('artifact_id', '=', current.id).execute()
     const result = await event(tx, access, next, inspection.state === 'complete' ? 'reconciled-complete' : inspection.state, body.requestId as string, claim.fingerprint!, 'result')
     managedDeadline(access.incident)
-    return result
-  }, { retries: 0 })
+    return associateIncidentDeadline(result, managedReleaseDeadline(access))
+  }, { retries: 0 }))
 }

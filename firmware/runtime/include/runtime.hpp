@@ -12,6 +12,7 @@ public:
     void receive(const Frame& command, uint64_t now);
     void invalidate();
     Frame status(uint64_t now);
+    bool active() const { return session_ != 0; }
     bool faulted() const { return faults_ != 0; }
     bool neutral() const { return true; }
 private:

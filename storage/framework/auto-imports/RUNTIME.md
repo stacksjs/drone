@@ -95,162 +95,164 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `canonicalVersion`, `canopyByteLimit`, `canopyMap`, `captureCargoDeliveryDeclaration`, `captureExecutionContext` |
 | `auto-imports/functions.ts` | `capturePhysicsSensorErrors`, `capturePixel`, `captureSchedule`, `captureSingleStill`, `captureSlot`, `captureStillSeries` |
 | `auto-imports/functions.ts` | `captureSurfaceBytes`, `captureVehicleBatteryModel`, `captureWorkspaceCheck`, `cargoDeliveryScenarios`, `cargoDeliverySummary` |
-| `auto-imports/functions.ts` | `cargoFleetOperatorCases`, `cargoFleetScenarios`, `cargoFleetSummary`, `cargoLoadScenarios`, `cargoLoadSummary` |
-| `auto-imports/functions.ts` | `cargoNavigationErrors`, `cargoPlaces`, `carriedGenerations`, `carriedSchema`, `carrierCrossing`, `carrierCrossingScenarios` |
-| `auto-imports/functions.ts` | `carrierCrossingSummary`, `cascadeClosedLoopMatrix`, `ccpm120Swashplate`, `changeIncidentMembershipHttp` |
-| `auto-imports/functions.ts` | `changeIncidentSectorBoard`, `changePublicSafetyMembership`, `changeSectorBoardHttp`, `chapters`, `chargeModel` |
-| `auto-imports/functions.ts` | `chargeProfiles`, `checkCaptures`, `checkCurrentSchema`, `checkDrawPlan`, `checkElevationGrid`, `checkExecutionAuthority` |
-| `auto-imports/functions.ts` | `checkFieldTargets`, `checkHeldOutTargets`, `checkHerdJpegSize`, `checkPackPrice`, `checkPng`, `checkPowerLineStationHold` |
-| `auto-imports/functions.ts` | `checkSampleSupport`, `checkSchema`, `checkSoilCell`, `checkSurveyTerrain`, `checkTrialMethod`, `checkTuningCandidate` |
-| `auto-imports/functions.ts` | `checkedIncidentResult`, `checkedMetadataBytes`, `checkerCentres`, `checkerSearchMargin`, `checkpointLimits` |
-| `auto-imports/functions.ts` | `checkpointMission`, `checkpointOwnedMission`, `checkpointText`, `checkpointUrl`, `checkpointVehicleMission`, `cholesky` |
-| `auto-imports/functions.ts` | `cinemaCountedEncoderMethod`, `cinemaCountedTranslationScenarios`, `cinemaGoal`, `cinemaImageQuality`, `cinemaJointQuaternion` |
-| `auto-imports/functions.ts` | `cinemaManagedScenarios`, `cinemaModel`, `cinemaOffset`, `cinemaScenarios`, `clampControl`, `clampVelocity`, `clearAllToasts` |
-| `auto-imports/functions.ts` | `clearBuddyChat`, `clearDashboardClientCaches`, `clearTrialForms`, `clockReading`, `clockRequestPayload` |
-| `auto-imports/functions.ts` | `cloneBuilderDocument`, `closeExecutionHttp`, `closeIncidentExecution`, `closeIncidentHttp`, `closePublicSafetyIncident` |
-| `auto-imports/functions.ts` | `closeStore`, `closeTerminalSession`, `closedBy`, `closedLoopMatrix`, `closingPages`, `codedSurvey` |
-| `auto-imports/functions.ts` | `collectFarmingObservation`, `collectSurveyCampaign`, `collectiveForThrust`, `collectiveForThrustInDescent` |
-| `auto-imports/functions.ts` | `colmapIntrinsics`, `colmapPose`, `colourSupport`, `columnCrossing`, `combinedCaptureLimit`, `commandDigest`, `commandFrame` |
-| `auto-imports/functions.ts` | `commandPayload`, `commandTimeExchange`, `commissioningChecks`, `commissioningEvidenceName`, `commissioningLimits`, `compact` |
-| `auto-imports/functions.ts` | `compareAirframes`, `compareBenchSeries`, `compareCanopySoil`, `compareFarmCosts`, `compareFarmListings`, `compareFence` |
-| `auto-imports/functions.ts` | `compareFieldRepeat`, `compareHarvestVisits`, `compareHeadingScenarios`, `compareHeadings`, `compareHerdReference` |
-| `auto-imports/functions.ts` | `compareInspectionVisits`, `comparePhotoCounts`, `comparePowerLineVisits`, `compareQuotes`, `compareRoots`, `compareScouting` |
-| `auto-imports/functions.ts` | `compareSimulatedHeadings`, `compareSurveyEnergy`, `compareTableValues`, `compileClientStxPreview`, `compilePowerLineMission` |
-| `auto-imports/functions.ts` | `compileSurveyMission`, `completedArtifactLimits`, `conductorBlowoutRad`, `consumePatrolReview`, `consumePatrolReviewHttp` |
-| `auto-imports/functions.ts` | `contactEligibility`, `contactGeometry`, `contactModel`, `contactProfiles`, `contextCursor`, `continueRuntimeTrustMaintenance` |
-| `auto-imports/functions.ts` | `controlMarginModel`, `controlScenarios`, `convertImu`, `convertPressure`, `copyProtectedTree`, `copyToClipboard` |
-| `auto-imports/functions.ts` | `correctAxis`, `correctSurfaceSounding`, `countFormats`, `countPests`, `countScouting`, `createAckermannPlant` |
-| `auto-imports/functions.ts` | `createAckermannSteering`, `createAgricultureCamera`, `createAgriculturePlan`, `createAirController`, `createAirPlant` |
-| `auto-imports/functions.ts` | `createAirProfile`, `createAirshipController`, `createAirshipPlant`, `createAirshipProfile`, `createAntennaTracker` |
-| `auto-imports/functions.ts` | `createApplicationController`, `createApplicationFlightPower`, `createApplicationPlant`, `createArduPilotDriver` |
-| `auto-imports/functions.ts` | `createAuthorityHarness`, `createAuthorityKernel`, `createAuthoritySupervisor`, `createAutopilotSession`, `createAxisMpc` |
-| `auto-imports/functions.ts` | `createBoundedPid`, `createBuilderHistory`, `createCadenceWindow`, `createCalibratedCamera`, `createCameraCommandLink` |
-| `auto-imports/functions.ts` | `createCameraPacketReader`, `createCameraSession`, `createCargoDeliveryCoordinator`, `createCargoFleetSession` |
-| `auto-imports/functions.ts` | `createCargoIntakeCoordinator`, `createCargoStationHandler`, `createCarrierTraffic`, `createChargeDomain` |
+| `auto-imports/functions.ts` | `cargoFleetOperatorCases`, `cargoFleetScenarios`, `cargoFleetSeparation`, `cargoFleetSummary`, `cargoLoadScenarios` |
+| `auto-imports/functions.ts` | `cargoLoadSummary`, `cargoNavigationErrors`, `cargoPlaces`, `carriedGenerations`, `carriedSchema`, `carrierCrossing` |
+| `auto-imports/functions.ts` | `carrierCrossingScenarios`, `carrierCrossingSummary`, `cascadeClosedLoopMatrix`, `ccpm120Swashplate` |
+| `auto-imports/functions.ts` | `changeIncidentMembershipHttp`, `changeIncidentSectorBoard`, `changePublicSafetyMembership`, `changeSectorBoardHttp` |
+| `auto-imports/functions.ts` | `chapters`, `chargeModel`, `chargeProfiles`, `checkCaptures`, `checkCurrentSchema`, `checkDrawPlan`, `checkElevationGrid` |
+| `auto-imports/functions.ts` | `checkExecutionAuthority`, `checkFieldTargets`, `checkHeldOutTargets`, `checkHerdJpegSize`, `checkPackPrice`, `checkPng` |
+| `auto-imports/functions.ts` | `checkPowerLineStationHold`, `checkSampleSupport`, `checkSchema`, `checkSoilCell`, `checkSurveyTerrain`, `checkTrialMethod` |
+| `auto-imports/functions.ts` | `checkTuningCandidate`, `checkedIncidentResult`, `checkedMetadataBytes`, `checkerCentres`, `checkerSearchMargin` |
+| `auto-imports/functions.ts` | `checkpointLimits`, `checkpointMission`, `checkpointOwnedMission`, `checkpointText`, `checkpointUrl` |
+| `auto-imports/functions.ts` | `checkpointVehicleMission`, `cholesky`, `cinemaCountedEncoderMethod`, `cinemaCountedTranslationScenarios`, `cinemaGoal` |
+| `auto-imports/functions.ts` | `cinemaImageQuality`, `cinemaJointQuaternion`, `cinemaManagedScenarios`, `cinemaModel`, `cinemaOffset`, `cinemaScenarios` |
+| `auto-imports/functions.ts` | `clampControl`, `clampVelocity`, `clearAllToasts`, `clearBuddyChat`, `clearDashboardClientCaches`, `clearTrialForms` |
+| `auto-imports/functions.ts` | `clockReading`, `clockRequestPayload`, `cloneBuilderDocument`, `closeExecutionHttp`, `closeIncidentExecution` |
+| `auto-imports/functions.ts` | `closeIncidentHttp`, `closePublicSafetyIncident`, `closeStore`, `closeTerminalSession`, `closedBy`, `closedLoopMatrix` |
+| `auto-imports/functions.ts` | `closingPages`, `codedSurvey`, `collectFarmingObservation`, `collectSurveyCampaign`, `collectiveForThrust` |
+| `auto-imports/functions.ts` | `collectiveForThrustInDescent`, `colmapIntrinsics`, `colmapPose`, `colourSupport`, `columnCrossing`, `combinedCaptureLimit` |
+| `auto-imports/functions.ts` | `commandDigest`, `commandFrame`, `commandPayload`, `commandTimeExchange`, `commissioningChecks`, `commissioningEvidenceName` |
+| `auto-imports/functions.ts` | `commissioningLimits`, `compact`, `compareAirframes`, `compareBenchSeries`, `compareCanopySoil`, `compareFarmCosts` |
+| `auto-imports/functions.ts` | `compareFarmListings`, `compareFence`, `compareFieldRepeat`, `compareHarvestVisits`, `compareHeadingScenarios` |
+| `auto-imports/functions.ts` | `compareHeadings`, `compareHerdReference`, `compareInspectionVisits`, `comparePhotoCounts`, `comparePowerLineVisits` |
+| `auto-imports/functions.ts` | `compareQuotes`, `compareRoots`, `compareScouting`, `compareSimulatedHeadings`, `compareSurveyEnergy`, `compareTableValues` |
+| `auto-imports/functions.ts` | `compileClientStxPreview`, `compilePowerLineMission`, `compileSurveyMission`, `completedArtifactLimits`, `conductorBlowoutRad` |
+| `auto-imports/functions.ts` | `consumePatrolReview`, `consumePatrolReviewHttp`, `contactEligibility`, `contactGeometry`, `contactModel`, `contactProfiles` |
+| `auto-imports/functions.ts` | `contextCursor`, `continueRuntimeTrustMaintenance`, `controlMarginModel`, `controlScenarios`, `convertImu`, `convertPressure` |
+| `auto-imports/functions.ts` | `copyProtectedTree`, `copyToClipboard`, `correctAxis`, `correctSurfaceSounding`, `correctionChecksum`, `correctionLimits` |
+| `auto-imports/functions.ts` | `correctionPackets`, `countFormats`, `countPests`, `countScouting`, `createAckermannPlant`, `createAckermannSteering` |
+| `auto-imports/functions.ts` | `createAgricultureCamera`, `createAgriculturePlan`, `createAirController`, `createAirPlant`, `createAirProfile` |
+| `auto-imports/functions.ts` | `createAirshipController`, `createAirshipPlant`, `createAirshipProfile`, `createAntennaTracker`, `createApplicationController` |
+| `auto-imports/functions.ts` | `createApplicationFlightPower`, `createApplicationPlant`, `createArduPilotDriver`, `createAuthorityHarness` |
+| `auto-imports/functions.ts` | `createAuthorityKernel`, `createAuthoritySupervisor`, `createAutopilotSession`, `createAxisMpc`, `createBoundedPid` |
+| `auto-imports/functions.ts` | `createBuilderHistory`, `createCadenceWindow`, `createCalibratedCamera`, `createCameraCommandLink`, `createCameraPacketReader` |
+| `auto-imports/functions.ts` | `createCameraSession`, `createCargoDeliveryCoordinator`, `createCargoFleetSession`, `createCargoIntakeCoordinator` |
+| `auto-imports/functions.ts` | `createCargoStationHandler`, `createCarrierReportLink`, `createCarrierTraffic`, `createChargeDomain` |
 | `auto-imports/functions.ts` | `createChargeOutputWatchdog`, `createChargePlant`, `createCinemaGimbal`, `createCinemaRenderer`, `createClientBlock` |
-| `auto-imports/functions.ts` | `createCommerceResource`, `createContactFeed`, `createController`, `createCountedCinemaGimbal`, `createCustodyLog` |
-| `auto-imports/functions.ts` | `createDashboardResource`, `createDashboardShortcutHandler`, `createDashboardSidebarOrder`, `createDefaultClientBlockProps` |
-| `auto-imports/functions.ts` | `createDelayedInertialFusion`, `createDiagnosticsRecorder`, `createDiagnosticsReplay`, `createDriverBenchPeer` |
-| `auto-imports/functions.ts` | `createDriverConnection`, `createDriverProtocol`, `createDynamicNotch`, `createElectricalMultirotorPlant` |
-| `auto-imports/functions.ts` | `createEnvironmentCustody`, `createEnvironmentDetector`, `createEstimator`, `createEstimatorLanes`, `createEstimatorReplay` |
-| `auto-imports/functions.ts` | `createFileBenchServer`, `createFixtureInertialPrediction`, `createFlowQualityQualifier`, `createGimbalAuthority` |
-| `auto-imports/functions.ts` | `createGnssFaultIsolator`, `createGnssQualityQualifier`, `createGpsTargetSource`, `createGroundOdometry`, `createGroundPlant` |
-| `auto-imports/functions.ts` | `createGroundProfile`, `createGroundSession`, `createHelicopterController`, `createHelicopterPlant`, `createHelicopterProfile` |
-| `auto-imports/functions.ts` | `createHoneypot`, `createImuDeltaAccumulator`, `createIncidentHttp`, `createInertialEkf`, `createInspectionPlan` |
-| `auto-imports/functions.ts` | `createInspectionReview`, `createLivestockObservation`, `createManagedDatasetHttp`, `createMarkerScanner` |
-| `auto-imports/functions.ts` | `createMavlinkSigning`, `createMavlinkStreamDecoder`, `createMissionEngine`, `createModelRecord`, `createModeledCamera` |
-| `auto-imports/functions.ts` | `createModeledShutter`, `createMultirotorPlant`, `createMultirotorProfile`, `createMultirotorSession` |
-| `auto-imports/functions.ts` | `createNavigationFlight`, `createNavigationOccurrenceSession`, `createNavigationSensorFeed`, `createNavigationSession` |
-| `auto-imports/functions.ts` | `createNavigator`, `createNotchFilter`, `createOpenFarmingClient`, `createOutputDeadlines`, `createOutputWatchdogKernel` |
-| `auto-imports/functions.ts` | `createPatrolRecording`, `createPatrolRecurrence`, `createPatrolReviewHttp`, `createPatrolReviewSchedule` |
-| `auto-imports/functions.ts` | `createPayloadCaptureSession`, `createPayloadPoseTimeline`, `createPhysicsSensorFeed`, `createPowerLineGeometry` |
-| `auto-imports/functions.ts` | `createPowerLineReview`, `createPublicSafetyCamera`, `createPublicSafetyIncident`, `createPublicSafetyManagedDataset` |
-| `auto-imports/functions.ts` | `createPx4Driver`, `createReadinessMissionEngine`, `createReceivingRigidBody`, `createRecoveryDestination` |
-| `auto-imports/functions.ts` | `createRecoveryPolicy`, `createRedundantVehicleLinks`, `createReferencePlant`, `createReplayCameraPayload` |
-| `auto-imports/functions.ts` | `createRequestDigest`, `createResource`, `createRigidBody`, `createRuntimeSession`, `createRuntimeTrustStore` |
-| `auto-imports/functions.ts` | `createSectorLedger`, `createSelectedTargetGuard`, `createSensorPipeline`, `createSensorReplay`, `createSerialStream` |
-| `auto-imports/functions.ts` | `createSetupCode`, `createSigningStore`, `createSimulatedLiftController`, `createSimulatedMultirotorController` |
-| `auto-imports/functions.ts` | `createSimulatedOutputWatchdog`, `createSimulator`, `createSpacecraftController`, `createSpacecraftPlant` |
-| `auto-imports/functions.ts` | `createSpacecraftProfile`, `createStillVisitCampaign`, `createSubseaCapture`, `createSubseaController` |
-| `auto-imports/functions.ts` | `createSubseaNavigation`, `createSubseaPlant`, `createSubseaProfile`, `createSurfaceController`, `createSurfacePlant` |
-| `auto-imports/functions.ts` | `createSurfaceProfile`, `createSurfaceSampler`, `createSurveyCamera`, `createSurveyCampaign`, `createSurveyFlights` |
-| `auto-imports/functions.ts` | `createSurveyPlan`, `createSurveySortie`, `createSwashplateServos`, `createTaskMotionMissionEngine`, `createTcpAdapter` |
-| `auto-imports/functions.ts` | `createTecs`, `createThermalCentring`, `createTimeAuthority`, `createTuningRecord`, `createUdpAdapter` |
-| `auto-imports/functions.ts` | `createVehicleAuthoritySupervisor`, `createVehicleEventLog`, `createVehicleMeasurementQualifier`, `createVehicleMessageLog` |
-| `auto-imports/functions.ts` | `createVehicleMissionEngine`, `createVehicleOutputWatchdog`, `createVehicleSimulationSession`, `createVisionLocalizer` |
-| `auto-imports/functions.ts` | `createVisionTargetFusion`, `createVisualLockGuard`, `createVisualTracker`, `createVtolBackCaptureProfile` |
-| `auto-imports/functions.ts` | `createVtolBackCaptureResourceObserver`, `createVtolFlightController`, `createVtolHoverController`, `createVtolHoverProfile` |
-| `auto-imports/functions.ts` | `createVtolPlant`, `createVtolSimulationCase`, `createVtolTransitionProfile`, `createVtolVehicleHoverController` |
-| `auto-imports/functions.ts` | `createWeatherDomain`, `createWildlifeGuard`, `crewByteLimit`, `cropShortcuts`, `custodyCollection`, `custodyPermissions` |
-| `auto-imports/functions.ts` | `custodyRoles`, `dashboardApi`, `dashboardDownload`, `dashboardLoaderTimer`, `dashboardReloadingClass`, `dashboardStream` |
-| `auto-imports/functions.ts` | `data`, `dataRecord`, `databaseId`, `databaseVersion`, `decide`, `decideHandoverHttp`, `decideIncidentHandover` |
+| `auto-imports/functions.ts` | `createCommerceResource`, `createContactFeed`, `createController`, `createCorrectionReader`, `createCountedCinemaGimbal` |
+| `auto-imports/functions.ts` | `createCustodyLog`, `createDashboardResource`, `createDashboardShortcutHandler`, `createDashboardSidebarOrder` |
+| `auto-imports/functions.ts` | `createDefaultClientBlockProps`, `createDelayedInertialFusion`, `createDiagnosticsRecorder`, `createDiagnosticsReplay` |
+| `auto-imports/functions.ts` | `createDriverBenchPeer`, `createDriverConnection`, `createDriverProtocol`, `createDynamicNotch` |
+| `auto-imports/functions.ts` | `createElectricalMultirotorPlant`, `createEnvironmentCustody`, `createEnvironmentDetector`, `createEstimator` |
+| `auto-imports/functions.ts` | `createEstimatorLanes`, `createEstimatorReplay`, `createFileBenchServer`, `createFixtureInertialPrediction` |
+| `auto-imports/functions.ts` | `createFlowQualityQualifier`, `createGimbalAuthority`, `createGnssFaultIsolator`, `createGnssQualityQualifier` |
+| `auto-imports/functions.ts` | `createGpsTargetSource`, `createGroundOdometry`, `createGroundPlant`, `createGroundProfile`, `createGroundSession` |
+| `auto-imports/functions.ts` | `createHelicopterController`, `createHelicopterPlant`, `createHelicopterProfile`, `createHoneypot` |
+| `auto-imports/functions.ts` | `createImuDeltaAccumulator`, `createIncidentHttp`, `createInertialEkf`, `createInspectionPlan`, `createInspectionReview` |
+| `auto-imports/functions.ts` | `createLivestockObservation`, `createManagedDatasetHttp`, `createMarkerScanner`, `createMavlinkSigning` |
+| `auto-imports/functions.ts` | `createMavlinkStreamDecoder`, `createMissionEngine`, `createModelRecord`, `createModeledCamera`, `createModeledShutter` |
+| `auto-imports/functions.ts` | `createMultirotorPlant`, `createMultirotorProfile`, `createMultirotorSession`, `createNavigationFlight` |
+| `auto-imports/functions.ts` | `createNavigationOccurrenceSession`, `createNavigationSensorFeed`, `createNavigationSession`, `createNavigator` |
+| `auto-imports/functions.ts` | `createNotchFilter`, `createOpenFarmingClient`, `createOutputDeadlines`, `createOutputWatchdogKernel`, `createPatrolRecording` |
+| `auto-imports/functions.ts` | `createPatrolRecurrence`, `createPatrolReviewHttp`, `createPatrolReviewSchedule`, `createPayloadCaptureSession` |
+| `auto-imports/functions.ts` | `createPayloadPoseTimeline`, `createPhysicsSensorFeed`, `createPowerLineGeometry`, `createPowerLineReview` |
+| `auto-imports/functions.ts` | `createPublicSafetyCamera`, `createPublicSafetyIncident`, `createPublicSafetyManagedDataset`, `createPx4Driver` |
+| `auto-imports/functions.ts` | `createReadinessMissionEngine`, `createReceivingRigidBody`, `createRecoveryDestination`, `createRecoveryPolicy` |
+| `auto-imports/functions.ts` | `createRedundantVehicleLinks`, `createReferencePlant`, `createReplayCameraPayload`, `createRequestDigest`, `createResource` |
+| `auto-imports/functions.ts` | `createRigidBody`, `createRuntimeSession`, `createRuntimeTrustStore`, `createSectorLedger`, `createSelectedTargetGuard` |
+| `auto-imports/functions.ts` | `createSensorPipeline`, `createSensorReplay`, `createSerialStream`, `createSetupCode`, `createSigningStore` |
+| `auto-imports/functions.ts` | `createSimulatedLiftController`, `createSimulatedMultirotorController`, `createSimulatedOutputWatchdog`, `createSimulator` |
+| `auto-imports/functions.ts` | `createSpacecraftController`, `createSpacecraftPlant`, `createSpacecraftProfile`, `createStillVisitCampaign` |
+| `auto-imports/functions.ts` | `createSubseaCapture`, `createSubseaController`, `createSubseaNavigation`, `createSubseaPlant`, `createSubseaProfile` |
+| `auto-imports/functions.ts` | `createSurfaceController`, `createSurfacePlant`, `createSurfaceProfile`, `createSurfaceSampler`, `createSurveyCamera` |
+| `auto-imports/functions.ts` | `createSurveyCampaign`, `createSurveyFlights`, `createSurveyPlan`, `createSurveySortie`, `createSwashplateServos` |
+| `auto-imports/functions.ts` | `createTaskMotionMissionEngine`, `createTcpAdapter`, `createTecs`, `createThermalCentring`, `createTimeAuthority` |
+| `auto-imports/functions.ts` | `createTuningRecord`, `createUdpAdapter`, `createVehicleAuthoritySupervisor`, `createVehicleEventLog` |
+| `auto-imports/functions.ts` | `createVehicleMeasurementQualifier`, `createVehicleMessageLog`, `createVehicleMissionEngine`, `createVehicleOutputWatchdog` |
+| `auto-imports/functions.ts` | `createVehicleSimulationSession`, `createVisionLocalizer`, `createVisionTargetFusion`, `createVisualLockGuard` |
+| `auto-imports/functions.ts` | `createVisualTracker`, `createVtolBackCaptureProfile`, `createVtolBackCaptureResourceObserver`, `createVtolFlightController` |
+| `auto-imports/functions.ts` | `createVtolHoverController`, `createVtolHoverProfile`, `createVtolPlant`, `createVtolSimulationCase` |
+| `auto-imports/functions.ts` | `createVtolTransitionProfile`, `createVtolVehicleHoverController`, `createWeatherDomain`, `createWildlifeGuard` |
+| `auto-imports/functions.ts` | `crewByteLimit`, `cropShortcuts`, `custodyCollection`, `custodyPermissions`, `custodyRoles`, `cutVehicleMissionTrace` |
+| `auto-imports/functions.ts` | `dashboardApi`, `dashboardDownload`, `dashboardLoaderTimer`, `dashboardReloadingClass`, `dashboardStream`, `data` |
+| `auto-imports/functions.ts` | `dataRecord`, `databaseId`, `databaseVersion`, `datePayload`, `decide`, `decideHandoverHttp`, `decideIncidentHandover` |
 | `auto-imports/functions.ts` | `decidePatrolReview`, `decidePatrolReviewHttp`, `decideRelease`, `decideSampleCustody`, `decisionInput`, `declaredKeys` |
 | `auto-imports/functions.ts` | `decodeAutopilotMode`, `decodeDatagram`, `decodeRuntimeFrame`, `decodeSensorFrame`, `defaultLimits`, `defaultPackCents` |
 | `auto-imports/functions.ts` | `defaultPrices`, `defineBehavior`, `del`, `delayedFusionModel`, `deleteBlogPost`, `deleteInboxEmail`, `deleteModelRecord` |
 | `auto-imports/functions.ts` | `deleteModelRecords`, `demoFieldRepeat`, `demoLedger`, `denseArray`, `depressionMap`, `depthReplay`, `describeAuthError` |
-| `auto-imports/functions.ts` | `describeCounts`, `describeRejectedSync`, `designNotch`, `detectNavigationMap`, `diagnoseDiagnostics`, `diagnosticHash` |
-| `auto-imports/functions.ts` | `diagnosticHealthCodes`, `diagnosticInteger`, `diagnosticKeys`, `diagnosticLimits`, `diagnosticObject`, `diagnosticTime` |
-| `auto-imports/functions.ts` | `differentialOdometryChassis`, `digest`, `digestPhoto`, `digests`, `directory`, `directoryTimeExchange`, `discreteAxisPlant` |
-| `auto-imports/functions.ts` | `discreteLqrGain`, `dismissToast`, `distanceModels`, `downloadDashboardInboxAttachment`, `downloadVehicleFile` |
-| `auto-imports/functions.ts` | `downloadVehicleLog`, `drawMonteCarloSample`, `driverProfiles`, `driverProtocolLimits`, `droneKey`, `duration` |
-| `auto-imports/functions.ts` | `electricalSupply`, `empiricalInducedRatio`, `empiricalInflowMaximumAdvance`, `encodeEnvironmentDataset`, `encodeFrame` |
-| `auto-imports/functions.ts` | `encodeFrameV2`, `encodeRuntimeFrame`, `encodeSurveyDataset`, `encodeVelocity`, `endOfFile`, `enrollPublicSafetyRetention` |
-| `auto-imports/functions.ts` | `enrollRetentionHttp`, `enrollRuntimeTrust`, `ensureCraftNativeSidebarMarker`, `environmentFailureReasons`, `environmentField` |
-| `auto-imports/functions.ts` | `environmentHeldOut`, `environmentLimits`, `environmentMission`, `environmentModel`, `environmentOutputDirectory` |
-| `auto-imports/functions.ts` | `environmentPolicy`, `environmentProfiles`, `environmentSummary`, `environmentWildlife`, `errorGroupParams` |
-| `auto-imports/functions.ts` | `escapeDashboardCsvCell`, `estimateCameraLatency`, `estimateCameraRotation`, `estimateFlowScale`, `estimatorLanePolicy` |
-| `auto-imports/functions.ts` | `evaluateCinemaMotion`, `evaluateElevationGrid`, `eventProjection`, `exactRecord`, `exampleAerialApplicationConfig` |
-| `auto-imports/functions.ts` | `exampleAgricultureConfig`, `exampleApplicationConfig`, `exampleInspectionConfig`, `exampleMission`, `examplePowerLineFlight` |
-| `auto-imports/functions.ts` | `examplePublicSafetyConfig`, `exampleSurveyConfig`, `exampleVisionCalibration`, `exampleVisionValidation` |
-| `auto-imports/functions.ts` | `exampleVolumeRequest`, `execute`, `executePurgeFile`, `executionAccess`, `executionDigest`, `executionOwner` |
-| `auto-imports/functions.ts` | `executionWords`, `exercises`, `expectedVersion`, `exportDiagnostics`, `exportGridSurface`, `exportPlySurface` |
-| `auto-imports/functions.ts` | `exportSurfaceSurvey`, `exportTrial`, `exposureModel`, `exposurePose`, `exposureSamples`, `extractFencePhotos` |
-| `auto-imports/functions.ts` | `failPowerLineFlight`, `failure`, `farmAsset`, `farmCostsByteLimit`, `farmForecasts`, `farmIcon`, `farmListing`, `farmPages` |
-| `auto-imports/functions.ts` | `farmParts`, `farmingProducerSourcePaths`, `fenceByteLimit`, `fenceCoverage`, `fenceDecisions`, `fenceDigest`, `fenceItems` |
-| `auto-imports/functions.ts` | `fenceMaps`, `fenceProgress`, `fenceRegions`, `fenceRoute`, `fenceWalk`, `fetchAuditOperations`, `fetchBillingOverview` |
-| `auto-imports/functions.ts` | `fetchBlogPost`, `fetchBlogPosts`, `fetchBuddyChat`, `fetchCampaignAnalytics`, `fetchCapturedMail`, `fetchCapturedMailMessage` |
-| `auto-imports/functions.ts` | `fetchChangeOperations`, `fetchDashboardData`, `fetchDashboardHome`, `fetchDashboardInbox`, `fetchDashboardInboxBody` |
-| `auto-imports/functions.ts` | `fetchDashboardQueries`, `fetchDashboardQuery`, `fetchDashboardStats`, `fetchDeployScript`, `fetchDeployment` |
-| `auto-imports/functions.ts` | `fetchDeploymentTerminal`, `fetchDeployments`, `fetchErrorGroupPage`, `fetchEventAnalytics`, `fetchGlobalSearch` |
-| `auto-imports/functions.ts` | `fetchInboxActivity`, `fetchIncidentOperations`, `fetchJob`, `fetchJobDefinitions`, `fetchJobStats`, `fetchJobs` |
-| `auto-imports/functions.ts` | `fetchMailPreference`, `fetchMarkdownPreview`, `fetchMigrationOperations`, `fetchModelCapabilities`, `fetchModelCreateForm` |
-| `auto-imports/functions.ts` | `fetchModelOptions`, `fetchModelRecord`, `fetchModelRelated`, `fetchNotificationDeliveries` |
-| `auto-imports/functions.ts` | `fetchNotificationDeliveryHistory`, `fetchNotificationDeliveryOverview`, `fetchProjects`, `fetchQueueStats` |
-| `auto-imports/functions.ts` | `fetchQueueWorkers`, `fetchRealtimeDashboard`, `fetchRecoveryOperations`, `fetchRemoteRegistry`, `fetchSalesAnalytics` |
-| `auto-imports/functions.ts` | `fetchSchedulerOperations`, `fetchSearchEngineInventory`, `fetchWebAnalytics`, `fictionalPack`, `fieldChoices` |
-| `auto-imports/functions.ts` | `fieldDownloads`, `fieldMarkerWords`, `fieldPlot`, `fieldRay`, `fieldRecharge`, `fileChecksum`, `fileOperations`, `filePath` |
-| `auto-imports/functions.ts` | `fileRefusal`, `fileRequestPayload`, `filterDashboardShortcutGroups`, `filterProjects`, `findOffer`, `findPurge` |
-| `auto-imports/functions.ts` | `fineOffsets`, `finishRuntimeCandidate`, `finite`, `finiteVector`, `firmwareCommandPolicy`, `firmwarePolicyFlags` |
-| `auto-imports/functions.ts` | `firstLogId`, `firstStripStep`, `fitEnvironmentCalibration`, `fitQuadrilateral`, `fixtureInertialModel`, `flightCaptureLimit` |
-| `auto-imports/functions.ts` | `flowQualityPolicy`, `flyCameraPath`, `follow`, `followCampaignModel`, `followCampaignScenarios`, `fontClassFor` |
-| `auto-imports/functions.ts` | `fontStyleFor`, `footprintCoverage`, `forecastVtolBackCapture`, `formErrorMessages`, `formatSchema`, `formatSchemas` |
-| `auto-imports/functions.ts` | `formatTableCsvValue`, `frameLabels`, `frameToTimecode`, `fullRemapCost`, `fullStill`, `fullStillLens`, `gapHeader`, `gapText` |
-| `auto-imports/functions.ts` | `geodeticToEcef`, `geodeticToNed`, `geometricAttitudeGain`, `get`, `getMissionWorkspaceDefinition`, `gimbalCommand` |
-| `auto-imports/functions.ts` | `gimbalNumber`, `gimbalPayload`, `gnssAccelerationAiding`, `gnssIsolationPolicy`, `gnssQualityPolicy`, `goToProject` |
-| `auto-imports/functions.ts` | `gpsToLocal`, `greenSample`, `groundChassis`, `groundDownload`, `groundExercises`, `groundMission`, `groundModel` |
-| `auto-imports/functions.ts` | `groundPractice`, `groundProfile`, `groundScenarios`, `groundStoppingEnvelope`, `groundWalk`, `groupLimit`, `handoverBriefing` |
-| `auto-imports/functions.ts` | `handoverConflict`, `handoverDigest`, `handoverInteger`, `handoverPlain`, `handoverProfile`, `handoverRole` |
-| `auto-imports/functions.ts` | `handoverSourceFields`, `handoverTable`, `handoverUnavailable`, `handoverUuid`, `harbourBed`, `harbourObstacle` |
-| `auto-imports/functions.ts` | `harbourShoalBed`, `harvestAgeLimit`, `harvestArea`, `harvestAssessment`, `harvestByteLimit`, `harvestInterval`, `harvestMap` |
-| `auto-imports/functions.ts` | `harvestMoisture`, `harvestReadings`, `harvestReveal`, `harvestRows`, `hashDiagnostic`, `hashHandover`, `headingSummary` |
-| `auto-imports/functions.ts` | `helicopterAutorotation`, `helicopterCompletingScenarios`, `helicopterControl`, `helicopterModel`, `helicopterScenarios` |
-| `auto-imports/functions.ts` | `herdByteLimit`, `herdDigest`, `herdDownload`, `herdGridPaths`, `herdHistory`, `herdMapMatches`, `herdMarks`, `herdOverlay` |
-| `auto-imports/functions.ts` | `herdSheet`, `herdTiles`, `holdFarmWorkspace`, `horizontalDistance`, `hostRows`, `hostTranscript`, `hostTrialCommandOptions` |
-| `auto-imports/functions.ts` | `hostTrialFlags`, `id`, `idealStation`, `identifyRateAxes`, `identityMatches`, `imageBudget`, `imageLimit` |
-| `auto-imports/functions.ts` | `importGeoTiffSurface`, `importGridSurface`, `importLasSurface`, `importPlySurface`, `importSurveyField`, `imuCsvLimit` |
-| `auto-imports/functions.ts` | `imuDeltaModel`, `incidentAbilities`, `incidentDataExposureBoundary`, `incidentDeadline`, `incidentHttpBoundary` |
-| `auto-imports/functions.ts` | `incidentPermission`, `incidentRoles`, `incomingLeaseTicks`, `indexBlocks`, `indexColour`, `indexGeoTiff` |
-| `auto-imports/functions.ts` | `inertiaStabilityRange`, `inertialEkfModel`, `initialContactVerification`, `initializeStore`, `insertBuilderBlockAfter` |
-| `auto-imports/functions.ts` | `inspectCaptureQuality`, `inspectCargoFleet`, `inspectInstalledMass`, `inspectManagedArtifact`, `inspectPilotSource` |
-| `auto-imports/functions.ts` | `inspectPx4Compass`, `inspectPx4Current`, `inspectPx4Imu`, `inspectPx4Position`, `inspectRuntimeCapture` |
+| `auto-imports/functions.ts` | `describeCounts`, `describeRejectedSync`, `describeVehicleEvent`, `designNotch`, `detectNavigationMap`, `diagnoseDiagnostics` |
+| `auto-imports/functions.ts` | `diagnosticHash`, `diagnosticHealthCodes`, `diagnosticInteger`, `diagnosticKeys`, `diagnosticLimits`, `diagnosticObject` |
+| `auto-imports/functions.ts` | `diagnosticTime`, `differentialOdometryChassis`, `digest`, `digestPhoto`, `digests`, `directory`, `directoryTimeExchange` |
+| `auto-imports/functions.ts` | `discreteAxisPlant`, `discreteLqrGain`, `dismissToast`, `distanceModels`, `downloadDashboardInboxAttachment` |
+| `auto-imports/functions.ts` | `downloadVehicleFile`, `downloadVehicleLog`, `drawMonteCarloSample`, `driverProfiles`, `driverProtocolLimits`, `droneKey` |
+| `auto-imports/functions.ts` | `duration`, `electricalSupply`, `empiricalInducedRatio`, `empiricalInflowMaximumAdvance`, `encodeEnvironmentDataset` |
+| `auto-imports/functions.ts` | `encodeFrame`, `encodeFrameV2`, `encodeRuntimeFrame`, `encodeSurveyDataset`, `encodeVelocity`, `endOfFile` |
+| `auto-imports/functions.ts` | `enrollPublicSafetyRetention`, `enrollRetentionHttp`, `enrollRuntimeTrust`, `ensureCraftNativeSidebarMarker` |
+| `auto-imports/functions.ts` | `environmentFailureReasons`, `environmentField`, `environmentHeldOut`, `environmentLimits`, `environmentMission` |
+| `auto-imports/functions.ts` | `environmentModel`, `environmentOutputDirectory`, `environmentPolicy`, `environmentProfiles`, `environmentSummary` |
+| `auto-imports/functions.ts` | `environmentWildlife`, `errorGroupParams`, `escapeDashboardCsvCell`, `estimateCameraLatency`, `estimateCameraRotation` |
+| `auto-imports/functions.ts` | `estimateFlowScale`, `estimatorLanePolicy`, `evaluateCinemaMotion`, `evaluateElevationGrid`, `eventCatalogLimits` |
+| `auto-imports/functions.ts` | `eventProjection`, `exactRecord`, `exampleAerialApplicationConfig`, `exampleAgricultureConfig`, `exampleApplicationConfig` |
+| `auto-imports/functions.ts` | `exampleInspectionConfig`, `exampleMission`, `examplePowerLineFlight`, `examplePublicSafetyConfig`, `exampleSurveyConfig` |
+| `auto-imports/functions.ts` | `exampleVisionCalibration`, `exampleVisionValidation`, `exampleVolumeRequest`, `execute`, `executePurgeFile` |
+| `auto-imports/functions.ts` | `executionAccess`, `executionDigest`, `executionOwner`, `executionWords`, `exercises`, `expectedVersion`, `exportDiagnostics` |
+| `auto-imports/functions.ts` | `exportGridSurface`, `exportPlySurface`, `exportSurfaceSurvey`, `exportTrial`, `exposureModel`, `exposurePose` |
+| `auto-imports/functions.ts` | `exposureSamples`, `extractFencePhotos`, `failPowerLineFlight`, `failure`, `farmAsset`, `farmCostsByteLimit`, `farmForecasts` |
+| `auto-imports/functions.ts` | `farmIcon`, `farmListing`, `farmPages`, `farmParts`, `farmingProducerSourcePaths`, `fenceByteLimit`, `fenceCoverage` |
+| `auto-imports/functions.ts` | `fenceDecisions`, `fenceDigest`, `fenceItems`, `fenceMaps`, `fenceProgress`, `fenceRegions`, `fenceRoute`, `fenceWalk` |
+| `auto-imports/functions.ts` | `fetchAuditOperations`, `fetchBillingOverview`, `fetchBlogPost`, `fetchBlogPosts`, `fetchBuddyChat`, `fetchCampaignAnalytics` |
+| `auto-imports/functions.ts` | `fetchCapturedMail`, `fetchCapturedMailMessage`, `fetchChangeOperations`, `fetchDashboardData`, `fetchDashboardHome` |
+| `auto-imports/functions.ts` | `fetchDashboardInbox`, `fetchDashboardInboxBody`, `fetchDashboardQueries`, `fetchDashboardQuery`, `fetchDashboardStats` |
+| `auto-imports/functions.ts` | `fetchDeployScript`, `fetchDeployment`, `fetchDeploymentTerminal`, `fetchDeployments`, `fetchErrorGroupPage` |
+| `auto-imports/functions.ts` | `fetchEventAnalytics`, `fetchGlobalSearch`, `fetchInboxActivity`, `fetchIncidentOperations`, `fetchJob`, `fetchJobDefinitions` |
+| `auto-imports/functions.ts` | `fetchJobStats`, `fetchJobs`, `fetchMailPreference`, `fetchMarkdownPreview`, `fetchMigrationOperations` |
+| `auto-imports/functions.ts` | `fetchModelCapabilities`, `fetchModelCreateForm`, `fetchModelOptions`, `fetchModelRecord`, `fetchModelRelated` |
+| `auto-imports/functions.ts` | `fetchNotificationDeliveries`, `fetchNotificationDeliveryHistory`, `fetchNotificationDeliveryOverview`, `fetchProjects` |
+| `auto-imports/functions.ts` | `fetchQueueStats`, `fetchQueueWorkers`, `fetchRealtimeDashboard`, `fetchRecoveryOperations`, `fetchRemoteRegistry` |
+| `auto-imports/functions.ts` | `fetchSalesAnalytics`, `fetchSchedulerOperations`, `fetchSearchEngineInventory`, `fetchWebAnalytics`, `fictionalPack` |
+| `auto-imports/functions.ts` | `fieldChoices`, `fieldDownloads`, `fieldMarkerWords`, `fieldPlot`, `fieldRay`, `fieldRecharge`, `fileChecksum` |
+| `auto-imports/functions.ts` | `fileOperations`, `filePath`, `fileRefusal`, `fileRequestPayload`, `filterDashboardShortcutGroups`, `filterProjects` |
+| `auto-imports/functions.ts` | `findOffer`, `findPurge`, `fineOffsets`, `finishRuntimeCandidate`, `finite`, `finiteVector`, `firmwareCommandPolicy` |
+| `auto-imports/functions.ts` | `firmwarePolicyFlags`, `firstLogId`, `firstStripStep`, `fitEnvironmentCalibration`, `fitQuadrilateral`, `fixtureInertialModel` |
+| `auto-imports/functions.ts` | `flightCaptureLimit`, `flowQualityPolicy`, `flyCameraPath`, `follow`, `followCampaignModel`, `followCampaignScenarios` |
+| `auto-imports/functions.ts` | `fontClassFor`, `fontStyleFor`, `footprintCoverage`, `forecastVtolBackCapture`, `formErrorMessages`, `formatSchema` |
+| `auto-imports/functions.ts` | `formatSchemas`, `formatTableCsvValue`, `frameLabels`, `frameToTimecode`, `fullRemapCost`, `fullStill`, `fullStillLens` |
+| `auto-imports/functions.ts` | `gapHeader`, `gapText`, `geodeticToEcef`, `geodeticToNed`, `geometricAttitudeGain`, `get`, `getMissionWorkspaceDefinition` |
+| `auto-imports/functions.ts` | `gimbalCommand`, `gimbalControlCommand`, `gimbalNumber`, `gimbalPayload`, `gnssAccelerationAiding`, `gnssIsolationPolicy` |
+| `auto-imports/functions.ts` | `gnssQualityPolicy`, `goToProject`, `gpsToLocal`, `greenSample`, `groundChassis`, `groundDownload`, `groundExercises` |
+| `auto-imports/functions.ts` | `groundMission`, `groundModel`, `groundPractice`, `groundProfile`, `groundScenarios`, `groundStoppingEnvelope`, `groundWalk` |
+| `auto-imports/functions.ts` | `groupLimit`, `handoverBriefing`, `handoverConflict`, `handoverDigest`, `handoverInteger`, `handoverPlain`, `handoverProfile` |
+| `auto-imports/functions.ts` | `handoverRole`, `handoverSourceFields`, `handoverTable`, `handoverUnavailable`, `handoverUuid`, `harbourBed` |
+| `auto-imports/functions.ts` | `harbourObstacle`, `harbourShoalBed`, `harvestAgeLimit`, `harvestArea`, `harvestAssessment`, `harvestByteLimit` |
+| `auto-imports/functions.ts` | `harvestInterval`, `harvestMap`, `harvestMoisture`, `harvestReadings`, `harvestReveal`, `harvestRows`, `hashDiagnostic` |
+| `auto-imports/functions.ts` | `hashHandover`, `headingSummary`, `helicopterAutorotation`, `helicopterCompletingScenarios`, `helicopterControl` |
+| `auto-imports/functions.ts` | `helicopterModel`, `helicopterScenarios`, `herdByteLimit`, `herdDigest`, `herdDownload`, `herdGridPaths`, `herdHistory` |
+| `auto-imports/functions.ts` | `herdMapMatches`, `herdMarks`, `herdOverlay`, `herdSheet`, `herdTiles`, `holdFarmWorkspace`, `horizontalDistance`, `hostRows` |
+| `auto-imports/functions.ts` | `hostTranscript`, `hostTrialCommandOptions`, `hostTrialFlags`, `id`, `idealStation`, `identifyRateAxes`, `identityMatches` |
+| `auto-imports/functions.ts` | `imageBudget`, `imageLimit`, `importGeoTiffSurface`, `importGridSurface`, `importLasSurface`, `importPlySurface` |
+| `auto-imports/functions.ts` | `importSurveyField`, `imuCsvLimit`, `imuDeltaModel`, `incidentAbilities`, `incidentDataExposureBoundary`, `incidentDeadline` |
+| `auto-imports/functions.ts` | `incidentHttpBoundary`, `incidentPermission`, `incidentRoles`, `incomingLeaseTicks`, `indexBlocks`, `indexColour` |
+| `auto-imports/functions.ts` | `indexGeoTiff`, `inertiaStabilityRange`, `inertialEkfModel`, `initialContactVerification`, `initializeStore` |
+| `auto-imports/functions.ts` | `insertBuilderBlockAfter`, `inspectCaptureQuality`, `inspectCargoFleet`, `inspectInstalledMass`, `inspectManagedArtifact` |
+| `auto-imports/functions.ts` | `inspectPilotSource`, `inspectPx4Compass`, `inspectPx4Current`, `inspectPx4Imu`, `inspectPx4Position`, `inspectRuntimeCapture` |
 | `auto-imports/functions.ts` | `inspectRuntimeFirmwareCandidates`, `inspectRuntimeFirmwareSlots`, `inspectRuntimeTrust`, `inspectRuntimeTrustStore` |
 | `auto-imports/functions.ts` | `inspectSensorCapture`, `inspectStagedRuntimeFirmware`, `inspectionAssetPoint`, `inspectionCapturePolicy` |
 | `auto-imports/functions.ts` | `inspectionEvidenceLimits`, `inspectionImagePreview`, `inspectionProjector`, `inspectionRecordingJson`, `inspectionRotate` |
 | `auto-imports/functions.ts` | `inspectionScenarios`, `inspectionSegmentSeparation`, `int`, `integer`, `intersectFieldRays`, `intersectPieces` |
 | `auto-imports/functions.ts` | `intersectSurveyRay`, `invalid`, `inventoryAdd`, `inventoryFields`, `inventoryGroups`, `inventoryLine`, `inventoryPage` |
 | `auto-imports/functions.ts` | `inventoryTables`, `inviteUser`, `irrigationExercises`, `irrigationProfile`, `irrigationReview`, `isCanonicalBase64` |
-| `auto-imports/functions.ts` | `isCoordinator`, `isCraftNative`, `isEditableKeyboardTarget`, `isLoginResponse`, `isPatrolDatabaseBusy` |
+| `auto-imports/functions.ts` | `isCoordinator`, `isCraftNative`, `isEditableKeyboardTarget`, `isLoginResponse`, `isObject`, `isPatrolDatabaseBusy` |
 | `auto-imports/functions.ts` | `isShortcutEditableTarget`, `isTwoFactorChallenge`, `isaAtmosphere`, `iso`, `joinMarks`, `jpegDimensions`, `jpegFrame`, `json` |
 | `auto-imports/functions.ts` | `keepAlive`, `key`, `label`, `labelDownload`, `labelPosition`, `labelQueue`, `landingDwellMs`, `landmarkReach` |
 | `auto-imports/functions.ts` | `lastWaterStep`, `legDistanceM`, `legReaction`, `liftControlGains`, `liftObservationLimits`, `lineCamera`, `lineDistance` |
 | `auto-imports/functions.ts` | `lines`, `linkSurveyCosts`, `listManagedArtifactEventsHttp`, `listManagedArtifactsHttp`, `listObservationsHttp` |
 | `auto-imports/functions.ts` | `listPublicSafetyManagedArtifactEvents`, `listPublicSafetyManagedArtifacts`, `listPublicSafetyObservations` |
 | `auto-imports/functions.ts` | `listPublicSafetyPurgeEvents`, `listPublicSafetyRetentionEvents`, `listPublicSafetyReviews`, `listPublicSafetySources` |
-| `auto-imports/functions.ts` | `listPurgeEventsHttp`, `listRetentionEventsHttp`, `listReviewsHttp`, `listSourcesHttp`, `loadDiagnosticFile`, `loadFieldLog` |
-| `auto-imports/functions.ts` | `localProjection`, `localizeAuthHref`, `locatePowerLinePixel`, `locationCommandPayload`, `logDataPayload`, `logListPayload` |
-| `auto-imports/functions.ts` | `loopResponse`, `lqrAxisGain`, `lqrDelayStability`, `lqrDesignModel`, `lqrStableDelayPeriods`, `lqrWeights` |
-| `auto-imports/functions.ts` | `magnetometerCalibrationModel`, `mahalanobis`, `maintenanceSchema`, `maizeDates`, `maizeReview`, `managedAbilities` |
-| `auto-imports/functions.ts` | `managedActions`, `managedBytes`, `managedDeadline`, `managedDownloadDeadline`, `managedFingerprint`, `managedRoot` |
-| `auto-imports/functions.ts` | `managedStates`, `managedUnavailable`, `manualTuningGuard`, `mapDashboardInboxEntry`, `mapReplay`, `mapSurveyReplay` |
-| `auto-imports/functions.ts` | `markHerdPoint`, `markdownPreviewDocument`, `markerAnnotations`, `markerCosts`, `markerDetail`, `markerVisitPlan` |
-| `auto-imports/functions.ts` | `massSheetLimit`, `matchConfig`, `matchExecutionBinding`, `matchPlan`, `matchesCorrection`, `matchesDashboardShortcut` |
-| `auto-imports/functions.ts` | `matchesScheduledSession`, `matchesTableColumnFilter`, `maxJpegBytes`, `maxRuntimeCaptureBytes`, `maxSensorDatasetBytes` |
-| `auto-imports/functions.ts` | `maximumAttempts`, `maximumCandidates`, `maximumDatabaseBytes`, `maximumGeneration`, `maximumPages`, `maximumSlots` |
-| `auto-imports/functions.ts` | `maximumTimeExchangeMs`, `maximumTimeUncertaintyMs`, `maximumVersion`, `measureCountedCinemaEncoder`, `measurePhotoMarks` |
-| `auto-imports/functions.ts` | `measurePlanarOffsets`, `measuredGaps`, `measurementPeriods`, `memoryReading`, `memorySummary`, `messageView`, `metadataLimit` |
-| `auto-imports/functions.ts` | `minimumLossColumns`, `missingColour`, `missionAckPayload`, `missionContains`, `missionCountPayload` |
-| `auto-imports/functions.ts` | `missionDigest`, `missionDistance`, `missionEdges`, `missionGraphBudget`, `missionItemPayload`, `missionItems` |
-| `auto-imports/functions.ts` | `missionLimits`, `missionRunRecord`, `missionScenarios`, `missionTaskTarget`, `missionWorkspacePlot` |
+| `auto-imports/functions.ts` | `listPurgeEventsHttp`, `listRetentionEventsHttp`, `listReviewsHttp`, `listSourcesHttp`, `livePermissions` |
+| `auto-imports/functions.ts` | `loadDiagnosticFile`, `loadFieldLog`, `localProjection`, `localizeAuthHref`, `locatePowerLinePixel`, `locationCommandPayload` |
+| `auto-imports/functions.ts` | `logDataPayload`, `logListPayload`, `loopResponse`, `lqrAxisGain`, `lqrDelayStability`, `lqrDesignModel` |
+| `auto-imports/functions.ts` | `lqrStableDelayPeriods`, `lqrWeights`, `magnetometerCalibrationModel`, `mahalanobis`, `maintenanceSchema`, `maizeDates` |
+| `auto-imports/functions.ts` | `maizeReview`, `managedAbilities`, `managedActions`, `managedBytes`, `managedDeadline`, `managedDownloadDeadline` |
+| `auto-imports/functions.ts` | `managedFingerprint`, `managedRoot`, `managedStates`, `managedUnavailable`, `manualTuningGuard`, `mapDashboardInboxEntry` |
+| `auto-imports/functions.ts` | `mapReplay`, `mapSurveyReplay`, `markHerdPoint`, `markdownPreviewDocument`, `markerAnnotations`, `markerCosts`, `markerDetail` |
+| `auto-imports/functions.ts` | `markerVisitPlan`, `massSheetLimit`, `matchConfig`, `matchExecutionBinding`, `matchPlan`, `matchesCorrection` |
+| `auto-imports/functions.ts` | `matchesDashboardShortcut`, `matchesScheduledSession`, `matchesTableColumnFilter`, `maxJpegBytes`, `maxRuntimeCaptureBytes` |
+| `auto-imports/functions.ts` | `maxSensorDatasetBytes`, `maximumAttempts`, `maximumCandidates`, `maximumDatabaseBytes`, `maximumGeneration`, `maximumPages` |
+| `auto-imports/functions.ts` | `maximumSlots`, `maximumTimeExchangeMs`, `maximumTimeUncertaintyMs`, `maximumVersion`, `measureCountedCinemaEncoder` |
+| `auto-imports/functions.ts` | `measurePhotoMarks`, `measurePlanarOffsets`, `measuredGaps`, `measurementPeriods`, `memoryReading`, `memorySummary` |
+| `auto-imports/functions.ts` | `messageView`, `metadataLimit`, `minimumLossColumns`, `missingColour`, `missionAckPayload`, `missionContains` |
+| `auto-imports/functions.ts` | `missionCountPayload`, `missionDigest`, `missionDistance`, `missionEdges`, `missionGraphBudget`, `missionItemPayload` |
+| `auto-imports/functions.ts` | `missionItems`, `missionLimits`, `missionRunRecord`, `missionScenarios`, `missionTaskTarget`, `missionWorkspacePlot` |
 | `auto-imports/functions.ts` | `missionWorkspaceProfiles`, `mixSwashplate`, `modelActionAsks`, `modelActionIconClass`, `modelActionInput` |
 | `auto-imports/functions.ts` | `modelActionNotice`, `modelActionsFor`, `modelBadgeTone`, `modelBulkActionConfirm`, `modelBulkActionScope`, `modelBulkActions` |
 | `auto-imports/functions.ts` | `modelBulkDeleteConfirm`, `modelBulkDeleteTargets`, `modelBulkNotice`, `modelBulkRun`, `modelBulkTargets`, `modelByteSize` |
@@ -282,13 +284,15 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `openIncidentWorkspace`, `openIncidentWorkspaceStream`, `openLabelPhoto`, `openMoistureWalk`, `openPatrolReview` |
 | `auto-imports/functions.ts` | `openPiAiCameraPayload`, `openProject`, `openRuntimeHarness`, `openSectorBoardHttp`, `openSerialTelemetry`, `openSigningStore` |
 | `auto-imports/functions.ts` | `openSoilWalk`, `openTeamGroundWalk`, `openTerminalSession`, `operatingSixtieths`, `origin`, `outgoingLeaseTicks` |
-| `auto-imports/functions.ts` | `outputDeadlineMs`, `ownedDescription`, `pageControls`, `pagination`, `pairDetails`, `palettePresetFor`, `parameterBytes` |
-| `auto-imports/functions.ts` | `parameterId`, `parameterResponseId`, `parcelContains`, `parcelRing`, `parcelRingProblem`, `parseAgricultureRecording` |
-| `auto-imports/functions.ts` | `parseApplicationRecording`, `parseCameraPacket`, `parseCapabilities`, `parseChecks`, `parseClock`, `parseCommissioningPlan` |
-| `auto-imports/functions.ts` | `parseCommissioningRecord`, `parseDashboardDate`, `parseDiagnosticsJournal`, `parseExecutionWorkerMessage`, `parseFileEntries` |
-| `auto-imports/functions.ts` | `parseFileReply`, `parseGimbalAttitude`, `parseHome`, `parseInboxSender`, `parseInspectionRecording`, `parseLogData` |
+| `auto-imports/functions.ts` | `outputDeadlineMs`, `ownCarrierState`, `ownedDescription`, `pageControls`, `pagination`, `pairDetails`, `palettePresetFor` |
+| `auto-imports/functions.ts` | `parameterBytes`, `parameterCatalogLimits`, `parameterId`, `parameterResponseId`, `parameterValueProblem`, `parcelContains` |
+| `auto-imports/functions.ts` | `parcelRing`, `parcelRingProblem`, `parseAgricultureRecording`, `parseApplicationRecording`, `parseCameraPacket` |
+| `auto-imports/functions.ts` | `parseCapabilities`, `parseChecks`, `parseClock`, `parseCommissioningPlan`, `parseCommissioningRecord` |
+| `auto-imports/functions.ts` | `parseComponentMetadata`, `parseCorrectionFrame`, `parseDashboardDate`, `parseDate`, `parseDiagnosticsJournal` |
+| `auto-imports/functions.ts` | `parseEventCatalog`, `parseExecutionWorkerMessage`, `parseFileEntries`, `parseFileReply`, `parseGimbalAttitude` |
+| `auto-imports/functions.ts` | `parseGimbalControl`, `parseGimbalOutput`, `parseHome`, `parseInboxSender`, `parseInspectionRecording`, `parseLogData` |
 | `auto-imports/functions.ts` | `parseLogEntry`, `parseMessageInterval`, `parseMissionItem`, `parseMissionPlan`, `parseMissionProgress`, `parseMissionTrace` |
-| `auto-imports/functions.ts` | `parseOffer`, `parseOwnedMissionTrace`, `parseParameter`, `parsePlanItem`, `parsePowerLineRecording` |
+| `auto-imports/functions.ts` | `parseOffer`, `parseOwnedMissionTrace`, `parseParameter`, `parseParameterCatalog`, `parsePlanItem`, `parsePowerLineRecording` |
 | `auto-imports/functions.ts` | `parsePublicSafetyRecording`, `parseReadinessMissionTrace`, `parseSensorDataset`, `parseSoilWalk`, `parseSurvey` |
 | `auto-imports/functions.ts` | `parseTaskMotionMissionTrace`, `parseTrialReport`, `parseVehicleMissionTrace`, `parseVisionProfile`, `parseVolumeRequest` |
 | `auto-imports/functions.ts` | `parseWaypoint`, `participantPages`, `partitionStillVisit`, `partitionSurvey`, `partnerReview`, `patch`, `patrolHttpBoundary` |
@@ -328,53 +332,53 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `rallyItems`, `rallyPoints`, `rasterPreviewDataUri`, `rateAutotuneLimits`, `rateDisturbanceObserver`, `rateDoublet` |
 | `auto-imports/functions.ts` | `rateDoubletV1`, `rateDoubletWindow`, `reachableRoles`, `readAgricultureConfig`, `readAgricultureObservations` |
 | `auto-imports/functions.ts` | `readAgricultureRecording`, `readBody`, `readBytes`, `readCaptureSchedule`, `readCheckedGrid`, `readCommissioningPlan` |
-| `auto-imports/functions.ts` | `readContextCursor`, `readDiagnosticsFile`, `readEveryPage`, `readExecutionHttp`, `readFieldLog`, `readFullStill` |
-| `auto-imports/functions.ts` | `readGeoTiffFile`, `readHandoverBody`, `readHandoverDeskHttp`, `readHarvestVisit`, `readHerdCriteria`, `readIncidentExecution` |
-| `auto-imports/functions.ts` | `readIncidentHandoverDesk`, `readIncidentHttp`, `readIncidentSectorBoard`, `readIncidentWorkspace`, `readLasFile` |
-| `auto-imports/functions.ts` | `readManagedArtifactFileHttp`, `readManagedArtifactHttp`, `readManagedBytes`, `readMarkerLabels`, `readMissionFile` |
-| `auto-imports/functions.ts` | `readMissionSource`, `readObservationHttp`, `readParameterIndexPayload`, `readParameterPayload`, `readPatrolReviewHttp` |
-| `auto-imports/functions.ts` | `readPatrolReviewSchedule`, `readPhotoChecks`, `readPublicSafetyAudit`, `readPublicSafetyIncident` |
-| `auto-imports/functions.ts` | `readPublicSafetyManagedArtifact`, `readPublicSafetyManagedArtifactFile`, `readPublicSafetyObservation` |
-| `auto-imports/functions.ts` | `readPublicSafetyPurge`, `readPublicSafetyRetention`, `readPublicSafetySource`, `readPurgeHttp`, `readRecording` |
-| `auto-imports/functions.ts` | `readRetentionHttp`, `readReviewPng`, `readSectorBoardHttp`, `readSigningKey`, `readSourceHttp`, `readSurfaceGrid` |
-| `auto-imports/functions.ts` | `readTrialGroup`, `readWorkspaceAccess`, `readWorkspaceHttp`, `recheckableContactReasons`, `recommendRateGainScale` |
-| `auto-imports/functions.ts` | `reconcileCargoCustody`, `reconcileManagedArtifactHttp`, `reconcileMigrationLedger`, `reconcilePublicSafetyManagedArtifact` |
-| `auto-imports/functions.ts` | `reconnectDelayMs`, `reconnectLimits`, `record`, `recordAnalyticsEvent`, `recordFlight`, `recordRuntimeDiagnostics` |
-| `auto-imports/functions.ts` | `recordRuntimeFrame`, `recordSoilSample`, `recordedFlights`, `recordedStations`, `recordingLimits`, `recoverMission` |
-| `auto-imports/functions.ts` | `recoverOwnedMission`, `recoverRuntimeTrustStore`, `recoverVehicleMission`, `recurrenceProfile`, `redoBuilderHistory` |
-| `auto-imports/functions.ts` | `reduceContactVerification`, `reduceEnvironmentCount`, `reduceSubseaInspection`, `reduceSurfaceSurvey`, `referenceDrives` |
-| `auto-imports/functions.ts` | `referencePlants`, `referenceRotor`, `references`, `refreshAndComplete`, `refreshRuntimeTrustStore`, `registerPlane` |
-| `auto-imports/functions.ts` | `registerPublicSafetySource`, `registerPublicSafetySourceChecked`, `registerRemoteTerminal`, `registerRgbCampaign` |
-| `auto-imports/functions.ts` | `registerSourceHttp`, `registeredGeoTiff`, `regularFile`, `releaseField`, `releaseGroundDownload`, `releaseHerdFile` |
-| `auto-imports/functions.ts` | `releaseMoistureDownload`, `releasePhotoReview`, `releaseSoilDownload`, `releaseTrial`, `removeMoisture` |
-| `auto-imports/functions.ts` | `renderAckermannSensors`, `renderAgricultureImage`, `renderAirshipMeasurement`, `renderElectricalMeasurement` |
-| `auto-imports/functions.ts` | `renderHelicopterMeasurement`, `renderInspectionImage`, `renderInspectionRange`, `renderPublicSafetyDataset` |
-| `auto-imports/functions.ts` | `renderPublicSafetyImage`, `renderSpacecraftMeasurement`, `renderSubseaMeasurement`, `renderSurfaceMeasurement` |
-| `auto-imports/functions.ts` | `renderSurveyImage`, `renderVtolElectricalMeasurement`, `reorderBuilderBlocks`, `replaceRuntimeTrustStore`, `replayMission` |
-| `auto-imports/functions.ts` | `replayOwnedMission`, `replayOwnedMissionAt`, `replayPatrolDataset`, `replayPatrolRecording`, `replayPublicSafetyRecording` |
-| `auto-imports/functions.ts` | `replayPx4Survey`, `replayReadinessMission`, `replaySectorLedger`, `replaySurveyCamera`, `replaySurveyPairs` |
-| `auto-imports/functions.ts` | `replayTaskMotionMission`, `replayVehicleMission`, `reportBytes`, `repositoryFile`, `requestId`, `requestPattern` |
-| `auto-imports/functions.ts` | `requestRemoteCommand`, `requestedAuthReturn`, `requireExecutionScope`, `requireHandoverAccess`, `requireHandoverHuman` |
-| `auto-imports/functions.ts` | `requireIncidentAccess`, `requireIncidentUnfrozen`, `requirePatrolPrincipal`, `requirePublicSafetyManagedAccess` |
-| `auto-imports/functions.ts` | `requirePublicSafetyPrincipal`, `requirePublicSafetyPurgeAccess`, `requirePublicSafetyRetentionAccess`, `requirePurgeEnabled` |
-| `auto-imports/functions.ts` | `requireSectorAccess`, `requireSectorResponsibility`, `reserveRuntimeFirmwareCandidate`, `resizeTerminalSession` |
-| `auto-imports/functions.ts` | `resolveApiBaseUrl`, `resolveAuthI18n`, `restoreCheckpoint`, `restoreRecordedRuntimeFrame`, `resumeLabels`, `resumeMission` |
-| `auto-imports/functions.ts` | `resumeOwnedMission`, `resumeToast`, `resumeVehicleMission`, `retainedSurveyTiming`, `retentionAbilities` |
-| `auto-imports/functions.ts` | `retireRuntimeFirmwareCandidate`, `retryFailedJobs`, `retryJob`, `retryNotificationDelivery`, `retryPublicSafetyPurge` |
-| `auto-imports/functions.ts` | `retryPurgeHttp`, `retryQueueFailures`, `revalidatePurgeArmObservation`, `reviewCommissioning`, `reviewCommissioningFolder` |
-| `auto-imports/functions.ts` | `reviewDispositions`, `reviewDraw`, `reviewExercises`, `reviewFenceWalk`, `reviewGround`, `reviewGroundReturns` |
-| `auto-imports/functions.ts` | `reviewHarvest`, `reviewHerdOriginals`, `reviewHerdSplit`, `reviewJoins`, `reviewMarkerVisit`, `reviewPhotoCounts` |
-| `auto-imports/functions.ts` | `reviewProfile`, `reviewPublicSafetyRetentionHold`, `reviewRetentionHoldHttp`, `reviewTrial`, `reviewTrialFolder` |
-| `auto-imports/functions.ts` | `revokeCustodyMemberHttp`, `revokePublicSafetyCustodyMember`, `rollbackRuntimeFirmwareSlot`, `rootInputs`, `rootPlan` |
-| `auto-imports/functions.ts` | `rootWalk`, `rotateBodyToNed`, `rotateFieldWord`, `rotateNedToBody`, `rotatedGrid`, `rotationAngleRad`, `rotationQuaternion` |
-| `auto-imports/functions.ts` | `rotorInflow`, `routeDistance`, `routeDue`, `routeModels`, `routePreviewForViewPath`, `runAntennaBench` |
-| `auto-imports/functions.ts` | `runBoundedHostProcess`, `runDeploymentRollback`, `runDriverProtocolBench`, `runExecutionCheck`, `runFarmBench` |
-| `auto-imports/functions.ts` | `runFollowCampaign`, `runMissionWorkspace`, `runModelAction`, `runModelActionOnEach`, `runMonteCarloSample` |
-| `auto-imports/functions.ts` | `runNavigationFixture`, `runPayloadBench`, `runPublicSafetyPurgeBatch`, `runPublicSafetyWorker`, `runRecoveryPolicy` |
-| `auto-imports/functions.ts` | `runRecoveryRetention`, `runRuntimeBench`, `runSchedulerTask`, `runTerrainCampaign`, `runVehicleSimulation` |
-| `auto-imports/functions.ts` | `runVtolSimulation`, `runVtolWindCell`, `runtimeBenchFaults`, `runtimeCandidateOutput`, `runtimeCrc32`, `runtimeFlags` |
-| `auto-imports/functions.ts` | `runtimeHostBuildProject`, `runtimeProtocol`, `safeAuthRedirect`, `safeAuthReturn`, `safeHttpUrl`, `safePath`, `safety` |
-| `auto-imports/functions.ts` | `sameHome`, `samePlan`, `sameRoot`, `samples`, `saveBlogPost`, `saveMailPreference`, `saveModelRecordWithRelated` |
+| `auto-imports/functions.ts` | `readContextCursor`, `readDescriptionFile`, `readDiagnosticsFile`, `readEventCatalog`, `readEveryPage`, `readExecutionHttp` |
+| `auto-imports/functions.ts` | `readFieldLog`, `readFullStill`, `readGeoTiffFile`, `readHandoverBody`, `readHandoverDeskHttp`, `readHarvestVisit` |
+| `auto-imports/functions.ts` | `readHerdCriteria`, `readIncidentExecution`, `readIncidentHandoverDesk`, `readIncidentHttp`, `readIncidentSectorBoard` |
+| `auto-imports/functions.ts` | `readIncidentWorkspace`, `readLasFile`, `readManagedArtifactFileHttp`, `readManagedArtifactHttp`, `readManagedBytes` |
+| `auto-imports/functions.ts` | `readMarkerLabels`, `readMissionFile`, `readMissionSource`, `readObservationHttp`, `readParameterCatalog` |
+| `auto-imports/functions.ts` | `readParameterIndexPayload`, `readParameterPayload`, `readPatrolReviewHttp`, `readPatrolReviewSchedule`, `readPhotoChecks` |
+| `auto-imports/functions.ts` | `readPublicSafetyAudit`, `readPublicSafetyIncident`, `readPublicSafetyManagedArtifact`, `readPublicSafetyManagedArtifactFile` |
+| `auto-imports/functions.ts` | `readPublicSafetyObservation`, `readPublicSafetyPurge`, `readPublicSafetyRetention`, `readPublicSafetySource`, `readPurgeHttp` |
+| `auto-imports/functions.ts` | `readRecording`, `readRetentionHttp`, `readReviewPng`, `readSectorBoardHttp`, `readSigningKey`, `readSourceHttp` |
+| `auto-imports/functions.ts` | `readSurfaceGrid`, `readTrialGroup`, `readVersionedJson`, `readWorkspaceAccess`, `readWorkspaceHttp` |
+| `auto-imports/functions.ts` | `recheckableContactReasons`, `recommendRateGainScale`, `reconcileCargoCustody`, `reconcileManagedArtifactHttp` |
+| `auto-imports/functions.ts` | `reconcileMigrationLedger`, `reconcilePublicSafetyManagedArtifact`, `reconnectDelayMs`, `reconnectLimits`, `record` |
+| `auto-imports/functions.ts` | `recordAnalyticsEvent`, `recordFlight`, `recordRuntimeDiagnostics`, `recordRuntimeFrame`, `recordSoilSample` |
+| `auto-imports/functions.ts` | `recordedFlights`, `recordedStations`, `recordingLimits`, `recoverMission`, `recoverOwnedMission`, `recoverRuntimeTrustStore` |
+| `auto-imports/functions.ts` | `recoverVehicleMission`, `recurrenceProfile`, `redoBuilderHistory`, `reduceContactVerification`, `reduceEnvironmentCount` |
+| `auto-imports/functions.ts` | `reduceSubseaInspection`, `reduceSurfaceSurvey`, `referenceDrives`, `referencePlants`, `referenceRotor`, `references` |
+| `auto-imports/functions.ts` | `refreshAndComplete`, `refreshRuntimeTrustStore`, `registerPlane`, `registerPublicSafetySource` |
+| `auto-imports/functions.ts` | `registerPublicSafetySourceChecked`, `registerRemoteTerminal`, `registerRgbCampaign`, `registerSourceHttp` |
+| `auto-imports/functions.ts` | `registeredGeoTiff`, `regularFile`, `releaseField`, `releaseGroundDownload`, `releaseHerdFile`, `releaseMoistureDownload` |
+| `auto-imports/functions.ts` | `releasePhotoReview`, `releaseSoilDownload`, `releaseTrial`, `removeMoisture`, `renderAckermannSensors` |
+| `auto-imports/functions.ts` | `renderAgricultureImage`, `renderAirshipMeasurement`, `renderElectricalMeasurement`, `renderHelicopterMeasurement` |
+| `auto-imports/functions.ts` | `renderInspectionImage`, `renderInspectionRange`, `renderPublicSafetyDataset`, `renderPublicSafetyImage` |
+| `auto-imports/functions.ts` | `renderSpacecraftMeasurement`, `renderSubseaMeasurement`, `renderSurfaceMeasurement`, `renderSurveyImage` |
+| `auto-imports/functions.ts` | `renderVtolElectricalMeasurement`, `reorderBuilderBlocks`, `replaceRuntimeTrustStore`, `replayMission`, `replayOwnedMission` |
+| `auto-imports/functions.ts` | `replayOwnedMissionAt`, `replayPatrolDataset`, `replayPatrolRecording`, `replayPublicSafetyRecording`, `replayPx4Survey` |
+| `auto-imports/functions.ts` | `replayReadinessMission`, `replaySectorLedger`, `replaySurveyCamera`, `replaySurveyPairs`, `replayTaskMotionMission` |
+| `auto-imports/functions.ts` | `replayVehicleMission`, `reportBytes`, `repositoryFile`, `requestId`, `requestPattern`, `requestRemoteCommand` |
+| `auto-imports/functions.ts` | `requestedAuthReturn`, `requireExecutionScope`, `requireHandoverAccess`, `requireHandoverHuman`, `requireIncidentAccess` |
+| `auto-imports/functions.ts` | `requireIncidentUnfrozen`, `requirePatrolPrincipal`, `requirePublicSafetyManagedAccess`, `requirePublicSafetyPrincipal` |
+| `auto-imports/functions.ts` | `requirePublicSafetyPurgeAccess`, `requirePublicSafetyRetentionAccess`, `requirePurgeEnabled`, `requireSectorAccess` |
+| `auto-imports/functions.ts` | `requireSectorResponsibility`, `reserveRuntimeFirmwareCandidate`, `resizeTerminalSession`, `resolveApiBaseUrl` |
+| `auto-imports/functions.ts` | `resolveAuthI18n`, `restoreCheckpoint`, `restoreRecordedRuntimeFrame`, `resumeLabels`, `resumeMission`, `resumeOwnedMission` |
+| `auto-imports/functions.ts` | `resumeToast`, `resumeVehicleMission`, `retainedSurveyTiming`, `retentionAbilities`, `retireRuntimeFirmwareCandidate` |
+| `auto-imports/functions.ts` | `retryFailedJobs`, `retryJob`, `retryNotificationDelivery`, `retryPublicSafetyPurge`, `retryPurgeHttp`, `retryQueueFailures` |
+| `auto-imports/functions.ts` | `revalidatePurgeArmObservation`, `reviewCommissioning`, `reviewCommissioningFolder`, `reviewDispositions`, `reviewDraw` |
+| `auto-imports/functions.ts` | `reviewExercises`, `reviewFenceWalk`, `reviewGround`, `reviewGroundReturns`, `reviewHarvest`, `reviewHerdOriginals` |
+| `auto-imports/functions.ts` | `reviewHerdSplit`, `reviewJoins`, `reviewMarkerVisit`, `reviewPhotoCounts`, `reviewProfile`, `reviewPublicSafetyRetentionHold` |
+| `auto-imports/functions.ts` | `reviewRetentionHoldHttp`, `reviewTrial`, `reviewTrialFolder`, `revokeCustodyMemberHttp`, `revokePublicSafetyCustodyMember` |
+| `auto-imports/functions.ts` | `rollbackRuntimeFirmwareSlot`, `rootInputs`, `rootPlan`, `rootWalk`, `rotateBodyToNed`, `rotateFieldWord`, `rotateNedToBody` |
+| `auto-imports/functions.ts` | `rotatedGrid`, `rotationAngleRad`, `rotationQuaternion`, `rotorInflow`, `routeDistance`, `routeDue`, `routeModels` |
+| `auto-imports/functions.ts` | `routePreviewForViewPath`, `runAntennaBench`, `runBoundedHostProcess`, `runDeploymentRollback`, `runDriverProtocolBench` |
+| `auto-imports/functions.ts` | `runExecutionCheck`, `runFarmBench`, `runFollowCampaign`, `runMissionWorkspace`, `runModelAction`, `runModelActionOnEach` |
+| `auto-imports/functions.ts` | `runMonteCarloSample`, `runNavigationFixture`, `runPayloadBench`, `runPublicSafetyPurgeBatch`, `runPublicSafetyWorker` |
+| `auto-imports/functions.ts` | `runRecoveryPolicy`, `runRecoveryRetention`, `runRuntimeBench`, `runSchedulerTask`, `runTerrainCampaign` |
+| `auto-imports/functions.ts` | `runVehicleSimulation`, `runVtolSimulation`, `runVtolWindCell`, `runtimeBenchFaults`, `runtimeCandidateOutput`, `runtimeCrc32` |
+| `auto-imports/functions.ts` | `runtimeFlags`, `runtimeHostBuildProject`, `runtimeProtocol`, `safeAuthRedirect`, `safeAuthReturn`, `safeHttpUrl`, `safePath` |
+| `auto-imports/functions.ts` | `safety`, `sameHome`, `samePlan`, `sameRoot`, `samples`, `saveBlogPost`, `saveMailPreference`, `saveModelRecordWithRelated` |
 | `auto-imports/functions.ts` | `saveModelRelated`, `savePayloadCapture`, `saveStep`, `savedSelection`, `scaledLength`, `scaledTilt`, `scanHerdPixels` |
 | `auto-imports/functions.ts` | `schema`, `scopeDigest`, `scoreDraw`, `scoreFlatSurvey`, `scoreHerdBoxes`, `scoreMarkers`, `scoutDiagnostic` |
 | `auto-imports/functions.ts` | `scoutRegisteredMaps`, `scoutingByteLimit`, `scoutingWorksheet`, `scrollElementIntoView`, `sealDiagnostic`, `seamSupport` |
@@ -417,10 +421,10 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `timecodeToFrame`, `traceRgbCell`, `traceRgbPixel`, `transitionDigest`, `transitionPurge`, `trialClock`, `trialConfusions` |
 | `auto-imports/functions.ts` | `trialExercises`, `trialGroup`, `trialHeader`, `trialMethod`, `trialResponses`, `trialRuntimeFirmwareCandidate`, `trialStep` |
 | `auto-imports/functions.ts` | `triggerCsvBlobDownload`, `triggerJsonBlobDownload`, `triggerTextBlobDownload`, `tuningAxes`, `uint`, `unavailable` |
-| `auto-imports/functions.ts` | `unchangedHandoverSource`, `uncheckedSampling`, `undoBuilderHistory`, `unmixSwashplate`, `unscheduledPackBudget`, `unwrapPan` |
-| `auto-imports/functions.ts` | `updateDeployScript`, `updateIncident`, `updateModelRecord`, `updateSchedulerTask`, `updateSearchPoa`, `upgradeFormat` |
-| `auto-imports/functions.ts` | `uploadModelFile`, `useAnalytics`, `useApi`, `useAppControls`, `useAuth`, `useBillable`, `useCategories`, `useCoupons` |
-| `auto-imports/functions.ts` | `useCouriers`, `useCraft`, `useCraftSidebarSelection`, `useCustomers`, `useDashboard`, `useDeliveryRoutes` |
+| `auto-imports/functions.ts` | `unchangedHandoverSource`, `uncheckedSampling`, `undoBuilderHistory`, `unmixSwashplate`, `unpackXz`, `unscheduledPackBudget` |
+| `auto-imports/functions.ts` | `unwrapPan`, `updateDeployScript`, `updateIncident`, `updateModelRecord`, `updateSchedulerTask`, `updateSearchPoa` |
+| `auto-imports/functions.ts` | `upgradeFormat`, `uploadModelFile`, `useAnalytics`, `useApi`, `useAppControls`, `useAuth`, `useBillable`, `useCategories` |
+| `auto-imports/functions.ts` | `useCoupons`, `useCouriers`, `useCraft`, `useCraftSidebarSelection`, `useCustomers`, `useDashboard`, `useDeliveryRoutes` |
 | `auto-imports/functions.ts` | `useDigitalDeliveries`, `useDirectUpload`, `useErrors`, `useGiftCards`, `useInbox`, `useJobs`, `useLicenseKeys` |
 | `auto-imports/functions.ts` | `useManufacturers`, `useOrders`, `usePayments`, `useProducts`, `useQueue`, `useRealtimeStats`, `useRecordsDashboard` |
 | `auto-imports/functions.ts` | `useReleases`, `useReviews`, `useServerList`, `useShippingMethods`, `useShippingRates`, `useShippingZones`, `useTaxRates` |
@@ -438,15 +442,15 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `validateReadinessMission`, `validateSensorAnchor`, `validateSensorCalibrations`, `validateSpacecraftActuators` |
 | `auto-imports/functions.ts` | `validateSurfaceMetadata`, `validateSurfaceReference`, `validateSurveyDataset`, `validateTaskMotionMission` |
 | `auto-imports/functions.ts` | `validateTerrainGrid`, `validateTerrainRequest`, `validateVehicleActuators`, `validateVehicleMission`, `validateVolumeRequest` |
-| `auto-imports/functions.ts` | `validateWildlifePolicy`, `validatedSurveyMission`, `vector`, `vegetationIndex`, `vehicleAuthorityPolicy` |
+| `auto-imports/functions.ts` | `validateWildlifePolicy`, `validatedSurveyMission`, `vector`, `vegetationIndex`, `vehicleAuthorityPolicy`, `vehicleDate` |
 | `auto-imports/functions.ts` | `vehicleEventLimits`, `vehicleFileLimits`, `vehicleKinds`, `vehicleMessageLimits`, `vehicleMessageSeverities` |
-| `auto-imports/functions.ts` | `vehicleMissionContains`, `vehicleMissionLimits`, `vehicleReference`, `vehicleServiceLimits`, `vehicleTaskTarget` |
-| `auto-imports/functions.ts` | `verifiedHandoverSource`, `verifiedVisitIndex`, `verifyBenchSeries`, `verifyCustody`, `verifyFarmingCollection` |
-| `auto-imports/functions.ts` | `verifyFullStill`, `verifyPurgeConvergence`, `verifyRecoveryPoint`, `verifyRgbCampaign`, `verifyRgbJoins` |
-| `auto-imports/functions.ts` | `verifyRuntimeHostTranscript`, `verifyRuntimeTime`, `verifyScheduledVisit`, `verifySeriesHealth`, `verifyStoredSource` |
-| `auto-imports/functions.ts` | `verifySurveyBench`, `verifySurveyPairs`, `verifySyntheticSurvey`, `verifyTuningRecord`, `verifyVisit`, `verifyVisitFolder` |
-| `auto-imports/functions.ts` | `version`, `vioCalibrationPolicy`, `visionScenarios`, `visitArchiveLimits`, `visitInventory`, `visits`, `volumeBounds` |
-| `auto-imports/functions.ts` | `volumeBoundsOverlap`, `volumeCleanPolygon`, `volumeClipHalfPlane`, `volumeCross2D`, `volumeGeometryEpsilon` |
+| `auto-imports/functions.ts` | `vehicleMetadataPath`, `vehicleMissionContains`, `vehicleMissionLimits`, `vehicleReference`, `vehicleServiceLimits` |
+| `auto-imports/functions.ts` | `vehicleTaskTarget`, `verifiedHandoverSource`, `verifiedVisitIndex`, `verifyBenchSeries`, `verifyCustody` |
+| `auto-imports/functions.ts` | `verifyFarmingCollection`, `verifyFullStill`, `verifyPurgeConvergence`, `verifyRecoveryPoint`, `verifyRgbCampaign` |
+| `auto-imports/functions.ts` | `verifyRgbJoins`, `verifyRuntimeHostTranscript`, `verifyRuntimeTime`, `verifyScheduledVisit`, `verifySeriesHealth` |
+| `auto-imports/functions.ts` | `verifyStoredSource`, `verifySurveyBench`, `verifySurveyPairs`, `verifySyntheticSurvey`, `verifyTuningRecord`, `verifyVisit` |
+| `auto-imports/functions.ts` | `verifyVisitFolder`, `version`, `vioCalibrationPolicy`, `visionScenarios`, `visitArchiveLimits`, `visitInventory`, `visits` |
+| `auto-imports/functions.ts` | `volumeBounds`, `volumeBoundsOverlap`, `volumeCleanPolygon`, `volumeClipHalfPlane`, `volumeCross2D`, `volumeGeometryEpsilon` |
 | `auto-imports/functions.ts` | `volumeInsideRing`, `volumeIntersectConvex`, `volumeLimits`, `volumeOnSegment`, `volumeSamePoint`, `volumeScenarios` |
 | `auto-imports/functions.ts` | `volumeSegmentsTouch`, `volumeSignedArea`, `volumeTriangulateRing`, `vtolAerodynamics`, `vtolBackCaptureModel` |
 | `auto-imports/functions.ts` | `vtolBackHeadingRad`, `vtolElectricalLoad`, `vtolElectricalMaximumW`, `vtolElectricalModel`, `vtolElectricalSupply` |
@@ -457,11 +461,11 @@ If boot reports a failed package or barrel, its names are unavailable until it l
 | `auto-imports/functions.ts` | `withStore`, `withinCinemaTravel`, `worksheetContent`, `worksheetReceipt`, `workspaceAccess`, `workspaceCapturePreview` |
 | `auto-imports/functions.ts` | `workspaceCaptures`, `workspaceInteger`, `workspaceOptions`, `workspacePixel`, `workspaceRefreshChannel` |
 | `auto-imports/functions.ts` | `writeAgricultureDataset`, `writeApplicationDataset`, `writeCanopyWalk`, `writeCellTrace`, `writeCompletedArtifact` |
-| `auto-imports/functions.ts` | `writeEnvironmentDataset`, `writeExclusive`, `writeFencePhotos`, `writeFenceReview`, `writeHarvestField`, `writeHerdReview` |
-| `auto-imports/functions.ts` | `writeIndexMap`, `writeInspectionDataset`, `writeMarkerReview`, `writeMissionTrace`, `writePatrolDataset`, `writePestReview` |
-| `auto-imports/functions.ts` | `writePhotoArchive`, `writePixelTrace`, `writePowerLineDataset`, `writePreparedCandidate`, `writePublicSafetyDataset` |
-| `auto-imports/functions.ts` | `writeSurveyDataset`, `writeSynced`, `writeVisitArchive`, `writeVisitKit`, `writeVolumeDataset`, `writerSchema`, `zero` |
-| `auto-imports/functions.ts` | `zeroPurgeCounts`, `zeroPurgeProgress` |
+| `auto-imports/functions.ts` | `writeDescribedParameter`, `writeEnvironmentDataset`, `writeExclusive`, `writeFencePhotos`, `writeFenceReview` |
+| `auto-imports/functions.ts` | `writeHarvestField`, `writeHerdReview`, `writeIndexMap`, `writeInspectionDataset`, `writeMarkerReview`, `writeMissionTrace` |
+| `auto-imports/functions.ts` | `writePatrolDataset`, `writePestReview`, `writePhotoArchive`, `writePixelTrace`, `writePowerLineDataset` |
+| `auto-imports/functions.ts` | `writePreparedCandidate`, `writePublicSafetyDataset`, `writeSurveyDataset`, `writeSynced`, `writeVisitArchive` |
+| `auto-imports/functions.ts` | `writeVisitKit`, `writeVolumeDataset`, `writerSchema`, `zero`, `zeroPurgeCounts`, `zeroPurgeProgress` |
 | `auto-imports/models.ts` + ORM proxies | `Activity`, `AnalyticsEvent`, `ApiKey`, `Auction`, `AuctionItem`, `Author`, `Automation`, `AutomationRun`, `Bid` |
 | `auto-imports/models.ts` + ORM proxies | `Board`, `BoardColumn`, `Campaign`, `CampaignSend`, `CampaignVariant`, `Card`, `CardAttachment`, `CardComment` |
 | `auto-imports/models.ts` + ORM proxies | `Cart`, `CartItem`, `Categorizable`, `Category`, `Comment`, `CommunicationSuppression`, `ConsentEvent`, `Coupon` |

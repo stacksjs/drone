@@ -1,9 +1,10 @@
+import { constants } from 'node:fs'
 import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { flushRbacCache } from '@stacksjs/auth/rbac'
 import { createToken } from '@stacksjs/auth/tokens'
-import { transaction } from '@stacksjs/orm'
+import { writeTransaction } from '@stacksjs/database/runtime'
 
 export interface IncidentAccessProvision {
   userId: number
@@ -27,7 +28,7 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
     const file = await open(tokenPath, 'wx', 0o600)
     try {
       fileIdentity = await file.stat()
-      const result = await transaction(async tx => {
+      const minted = await writeTransaction(async tx => {
         const user = await tx.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()
         if (!user) throw new TypeError('Native user does not exist')
         const store = createBqbRbacStore()
@@ -35,14 +36,21 @@ export async function provisionIncidentAccess(input: IncidentAccessProvision) {
           const permission = await store.findPermissionByName(name, 'web') ?? await store.createPermission(name, 'web')
           await store.assignPermissionToUser(userId, permission.id)
         }
-        const minted = await createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
-        await file.writeFile(`${JSON.stringify({ userId, tokenType: 'Bearer', token: minted.plainTextToken, scopes, expiresInSeconds: minted.expiresIn })}\n`)
-        await file.sync()
-        return { userId, tokenId: minted.accessToken.id, scopes, grantedPermissions: permissions, expiresInSeconds: minted.expiresIn, tokenPath }
-      })
+        return createToken(userId, 'public-safety-operator', scopes, { expiresInMinutes: minutes, withRefreshToken: false })
+      }, { retries: 0 })
+      // Write and sync token.json only after DB COMMIT so retries or rollbacks never duplicate or orphan credentials.
+      await file.writeFile(`${JSON.stringify({ userId, tokenType: 'Bearer', token: minted.plainTextToken, scopes, expiresInSeconds: minted.expiresIn })}\n`)
+      await file.sync()
+      const dirHandle = await open(root, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0))
+      try { await dirHandle.sync() }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== 'EINVAL' && code !== 'EBADF' && code !== 'EROFS' && code !== 'EPERM') throw error
+      }
+      finally { await dirHandle.close() }
       published = true
       flushRbacCache()
-      return result
+      return { userId, tokenId: minted.accessToken.id, scopes, grantedPermissions: permissions, expiresInSeconds: minted.expiresIn, tokenPath }
     }
     finally { await file.close() }
   }

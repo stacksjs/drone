@@ -93,6 +93,7 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
   const port: VehiclePayloadPort = {
     observe(input) {
       const context = structuredClone(input)
+      if (!Number.isSafeInteger(context.nowMs) || context.nowMs < 0 || (lastObservedAtMs !== null && context.nowMs < lastObservedAtMs)) throw new RangeError('cargo-delivery-clock')
       if (lastObservedAtMs !== null && context.nowMs - lastObservedAtMs > authorityPolicy.schedulerGapMs) { readyCount = 0; readyStartMs = null; readyCaptureStartMs = null }
       lastObservedAtMs = context.nowMs
       try { context.measurement = measurements.qualify(context.measurement, context.nowMs, vehicleReference(context.estimate)) }
@@ -113,7 +114,7 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
     },
     request(command) {
       if (closed || requested || pending !== null) throw new TypeError('cargo-delivery-command-replayed')
-      requested = true; pending = structuredClone(command); delivery.requestedAtMs = command.issuedAtMs; delivery.mechanismOutcome = 'requested'
+      requested = true; pending = structuredClone(command); delivery.requestedAtMs = command.issuedAtMs
       const c = observed, scoped = c?.mission.payload
       if (!c || !scoped || c.mission.version !== 2 || c.mission.vehicle !== 'quadcopter' || c.mission.evidence !== 'owned-vehicle-mission-simulation' || c.mission.physicalFlightEnabled !== false || c.mission.state !== 'running' || c.mission.taskKind !== 'payload' || command.taskId !== c.mission.taskId || command.operation !== 'material-drop' || command.containerId !== site.containerId
         || typeof command.eventId !== 'string' || command.eventId.length < 1 || command.eventId.length > 160 || !Number.isSafeInteger(command.expiresAtMs) || command.expiresAtMs - c.nowMs > 10000
@@ -122,6 +123,7 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
         || !ready(c) || readyCount < 26 || readyStartMs === null || c.nowMs - readyStartMs < 500 || readyCaptureStartMs === null || !c.measurement || c.measurement.capturedAtMs - readyCaptureStartMs < 500) { refused = 'release-evidence-unqualified'; delivery.reason = refused }
       else {
         releaseAttempted = true
+        delivery.mechanismOutcome = 'requested'
         delivery.outcome = 'uncertain'
         try { mechanism.request(structuredClone(command)) }
         catch { refused = 'mechanism-transport-unavailable'; delivery.reason = refused }
@@ -140,7 +142,7 @@ export function createCargoDeliveryCoordinator(input: unknown, mechanism: Modele
       const received = releaseAttempted && delivery.mechanismOutcome === 'open' && delivery.mechanismCapturedAtMs !== null && m.values.mechanismEventId === pending.eventId && m.values.mechanismOpen === true && m.values.mechanismJammed === false && m.values.loadAttached === false
         && m.values.receiptEventId === pending.eventId && m.values.receiptContainerId === pending.containerId
         && m.values.recipientId === site.recipientId && m.values.siteId === site.id && m.values.recipientPresent === true && m.values.siteClear === true
-      if (releaseAttempted && m.values.receiptEventId !== '' && !received) { refused = 'receipt-scope-mismatch'; delivery.reason = refused; delivery.outcome = 'uncertain' }
+      if (releaseAttempted && m.values.receiptEventId !== undefined && m.values.receiptEventId !== '' && !received) { refused = 'receipt-scope-mismatch'; delivery.reason = refused; delivery.outcome = 'uncertain' }
       if (!refused && !received) return null
       const command = pending
       if (refused) cancel()

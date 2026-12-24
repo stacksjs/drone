@@ -5,6 +5,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, r
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildVirt, run } from './homeos-virt'
+import { reapProcessGroup } from './reap-process'
 
 assert(process.argv[3], 'Supply the verified Pi 5 firmware directory after the HomeOS path')
 const directory = resolve(process.argv[3])
@@ -28,7 +29,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
     '-device', 'loader,file=' + input + ',addr=0x42000000,force-raw=on',
     '-device', 'loader,addr=0x41000000,data=' + capacity + ',data-len=8',
     '-display', 'none', '-monitor', 'none', '-serial', 'none', '-kernel', elf,
-  ], { stdio: ['ignore', 'ignore', 'inherit'] })
+  ], { stdio: ['ignore', 'ignore', 'inherit'], detached: true })
   const closed = once(child, 'close')
   let fd: number | undefined
   try {
@@ -58,7 +59,7 @@ async function inspect(elf: string, bytes: Buffer, expectedProperties: readonly 
   }
   finally {
     if (fd !== undefined) closeSync(fd)
-    child.kill('SIGKILL')
+    reapProcessGroup(child, 'SIGKILL')
     await closed
     rmSync(file, { force: true })
   }

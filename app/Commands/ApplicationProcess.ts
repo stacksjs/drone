@@ -1,6 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { applicationEvidenceLimits, parseApplicationRecording } from '../../resources/functions/drone/application/evidence'
 import { processApplication } from '../../resources/functions/drone/application/coverage'
 import { writeApplicationDataset } from '../../resources/functions/drone/application/export'
@@ -17,6 +16,6 @@ export default defineCommand({
       const dataset = options.output ? await writeApplicationDataset(options.output, run) : null
       await printAsync(JSON.stringify({ report, dataset }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

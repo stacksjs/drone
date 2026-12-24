@@ -39,7 +39,11 @@ export function renderSurveyImage(plan: SurveyPlan, body: RigidBodyState, readou
           const colour = surveyWorldColour(hit[0], hit[1])
           red += colour[0]; green += colour[1]; blue += colour[2]
         }
-        rgba.set([Math.round(red / exposureSamples), Math.round(green / exposureSamples), Math.round(blue / exposureSamples), 255], (y * width + x) * 4)
+        const offset = (y * width + x) * 4
+        rgba[offset] = Math.round(red / exposureSamples)
+        rgba[offset + 1] = Math.round(green / exposureSamples)
+        rgba[offset + 2] = Math.round(blue / exposureSamples)
+        rgba[offset + 3] = 255
       }
     }
     return rgba

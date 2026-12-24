@@ -38,7 +38,7 @@ export async function cameraCommand(request: CameraRequest): Promise<Response> {
   if (denied) return denied
   try {
     const wireRequest = new Request('http://camera.internal/command', { method: 'POST', headers: request.headers, body: request.body ?? null })
-    const body = await readJsonBody(wireRequest, 2048)
+    const body = await readJsonBody(wireRequest, 2048, { rejectDuplicateKeys: true })
     return Response.json(applyCameraCommand(body), { headers })
   }
   catch (error) {

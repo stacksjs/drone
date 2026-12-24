@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { open } from 'node:fs/promises'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { depressionMap, terrainDepressions } from '../../resources/functions/drone/mapping/depressions'
 import { readCheckedGrid } from '../../resources/functions/drone/mapping/grid-files'
 
@@ -19,9 +19,7 @@ export default defineCommand({
       let mapSha256: string | null = null
       if (terrain && options.map !== undefined) {
         const svg = depressionMap(terrain, report.evidence === 'synthetic')
-        const file = await open(options.map, 'wx', 0o600)
-        try { await file.writeFile(svg); await file.sync() }
-        finally { await file.close() }
+        await writePrivateFile(options.map, svg, { exclusive: true, syncDir: true })
         mapSha256 = createHash('sha256').update(svg).digest('hex')
       }
       const status = !terrain ? 'checkpoint-review' : terrain.missing || terrain.unresolved ? 'partial' : 'computed'

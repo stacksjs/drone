@@ -34,6 +34,11 @@ int main(int argc, char** argv) {
     uint8_t bytes[drone::sensor_frame_size]; drone::encode_sensor(frame, bytes);
     drone::SensorFrame copy; CHECK(drone::decode_sensor(bytes, copy)); CHECK(copy.payload[6] == 0xf8);
     bytes[80] ^= 1; CHECK(!drone::decode_sensor(bytes, copy));
+    // Duration > 50 ms and missing valid/bus_error flags must be rejected.
+    drone::SensorFrame bad_frame = frame; bad_frame.completed_us = 60000;
+    drone::encode_sensor(bad_frame, bytes); CHECK(!drone::decode_sensor(bytes, copy));
+    bad_frame = frame; bad_frame.flags = drone::sensor_estimated_time;
+    drone::encode_sensor(bad_frame, bytes); CHECK(!drone::decode_sensor(bytes, copy));
     bus.fails = true; CHECK(imu.sample(bus, frame) == -1);
     RegisterBus bad; drone::Icm42688 absent; CHECK(!absent.begin(bad));
     RegisterBus pressure; pressure.registers[0xd0] = 0x58; pressure.registers[0x8e] = 1;
@@ -61,11 +66,14 @@ int main(int argc, char** argv) {
     ubx[6]--; checksum();
     for (unsigned i = 0; i < 100; ++i) CHECK(parser.feed(ubx[i], 5000 + i, frame) == (i == 99));
     CHECK(frame.flags & drone::sensor_source_time_error);
+    // Reversed packet must not regress last_tow (a replay of the original tow still fails).
+    ubx[6]++; checksum();
+    for (unsigned i = 0; i < 100; ++i) CHECK(!parser.feed(ubx[i], 5500 + i, frame));
     const uint32_t week_end = 604799000;
     for (unsigned i = 0; i < 4; ++i) ubx[6 + i] = uint8_t(week_end >> (8 * i));
     checksum();
     for (unsigned i = 0; i < 100; ++i) CHECK(parser.feed(ubx[i], 6000 + i, frame) == (i == 99));
-    for (unsigned i = 0; i < 4; ++i) ubx[6 + i] = 0;
+    for (unsigned i = 0; i < 4; ++i) ubx[6 + i] = uint8_t(5000u >> (8 * i));
     checksum();
     for (unsigned i = 0; i < 100; ++i) CHECK(parser.feed(ubx[i], 7000 + i, frame) == (i == 99));
     CHECK(!(frame.flags & drone::sensor_source_time_error));

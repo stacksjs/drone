@@ -14,12 +14,19 @@ function gapCounts() {
 // Reconcile the operator's interval report with the blind route and original survey.
 // The returned ground finding describes a whole segment and cannot resolve a coverage gap.
 export function fenceCoverage(text: string, walk: GroundWalk, observations: Map<string, string>) {
-  const report = JSON.parse(text)
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > 8 * 1024 * 1024 || !walk.sites.length) invalid()
+  let report: Record<string, unknown>
+  try {
+    const parsed = JSON.parse(text)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) invalid()
+    report = parsed as Record<string, unknown>
+  }
+  catch { invalid() }
   if (report.profile !== 'rail-contrast-v1' || report.surveySha256 !== walk.surveySha256
     || report.source !== walk.sites[0]!.source || report.damageVerified !== false
     || !Array.isArray(report.segments) || report.segments.length !== walk.sites.length || report.segments.length > 256) invalid()
-  const { minSpanMm } = report
-  if (!Number.isSafeInteger(minSpanMm) || minSpanMm < 1) invalid()
+  const minSpanMm = report.minSpanMm
+  if (typeof minSpanMm !== 'number' || !Number.isSafeInteger(minSpanMm) || minSpanMm < 1) invalid()
   const reviewGapMm = report.reviewGapMm === undefined ? undefined : int(report.reviewGapMm, 1, 1000000)
   const grower = reviewGapMm === undefined ? undefined : {
     minimumMm: reviewGapMm, ...gapCounts(), belowMinimum: 0, unmeasuredPresent: 0,

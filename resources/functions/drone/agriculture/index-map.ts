@@ -6,7 +6,6 @@ import { readBytes } from '../mapping/photo'
 import { indexBlocks } from './index-blocks'
 import { id, int, record } from './patrol-input'
 import { pestHash } from './pests'
-import { indexColour } from './presentation'
 import { vegetationIndex } from './radiometry'
 
 function invalid(): never { throw new TypeError('Invalid paired index raster') }
@@ -117,9 +116,12 @@ export async function writeIndexMap(metadata: string, destination: string, block
   const { input, grid } = current
   const values = delta?.values ?? current.values
   const preview = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
-  for (let i = 0; i < values.length; i += 4) {
-    const v = values.readFloatLE(i)
-    preview.data.set(delta ? changeColour(v) : indexColour(v), i)
+  const out = preview.data
+  if (delta) {
+    for (let i = 0; i < values.length; i += 4) writeChangeColour(out, i, values.readFloatLE(i))
+  }
+  else {
+    for (let i = 0; i < values.length; i += 4) writeIndexColour(out, i, values.readFloatLE(i))
   }
   const entries = [
     { path: 'input.json', contents: input }, { path: delta ? 'change.tif' : 'index.tif', contents: raster(current, values) },
@@ -142,10 +144,22 @@ export async function writeIndexMap(metadata: string, destination: string, block
   return { ...report, manifestSha256: pestHash(manifest) }
 }
 
+function writeIndexColour(out: Uint8Array | Uint8ClampedArray, offset: number, value: number) {
+  if (!Number.isFinite(value)) { out[offset] = 38; out[offset + 1] = 38; out[offset + 2] = 38; out[offset + 3] = 255; return }
+  const t = Math.max(0, Math.min(1, (value + 1) / 2))
+  out[offset] = Math.round(220 * (1 - t))
+  out[offset + 1] = Math.round(40 + 180 * t)
+  out[offset + 2] = Math.round(55 + 60 * (1 - Math.abs(2 * t - 1)))
+  out[offset + 3] = 255
+}
+
 // Fixed diverging scale. Saturation begins at +/-0.5. TIFF values remain unclipped.
-function changeColour(value: number) {
-  if (Number.isNaN(value)) return [38, 38, 38, 255]
+function writeChangeColour(out: Uint8Array | Uint8ClampedArray, offset: number, value: number) {
+  if (Number.isNaN(value)) { out[offset] = 38; out[offset + 1] = 38; out[offset + 2] = 38; out[offset + 3] = 255; return }
   const t = Math.min(1, Math.abs(value) * 2)
-  const end = value < 0 ? [129, 59, 30] : [19, 89, 73]
-  return [...end.map(c => Math.round(245 + t * (c - 245))), 255]
+  const r = value < 0 ? 129 : 19, g = value < 0 ? 59 : 89, b = value < 0 ? 30 : 73
+  out[offset] = Math.round(245 + t * (r - 245))
+  out[offset + 1] = Math.round(245 + t * (g - 245))
+  out[offset + 2] = Math.round(245 + t * (b - 245))
+  out[offset + 3] = 255
 }

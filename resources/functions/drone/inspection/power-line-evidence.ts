@@ -98,6 +98,7 @@ async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture)
 }
 /** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */
 export async function createPowerLineReview(flight: PowerLineFlight, input: PowerLineReviewInput): Promise<PowerLineReview> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) failPowerLineFlight('review')
   const r = structuredClone(input), named = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(v)
   if (![r.id, r.reviewerId].every(named) || !['suspected-defect', 'no-defect-observed', 'needs-follow-up'].includes(r.decision) || !['visible', 'thermal'].includes(r.modality) || typeof r.note !== 'string' || r.note.trim().length < 1 || r.note.length > 1000) failPowerLineFlight('review')
   if (typeof r.reviewedAt !== 'string' || !Number.isFinite(Date.parse(r.reviewedAt)) || new Date(r.reviewedAt).toISOString() !== r.reviewedAt) failPowerLineFlight('review time')
@@ -109,6 +110,7 @@ export async function createPowerLineReview(flight: PowerLineFlight, input: Powe
 
 /** Accept a retained review only if this recording still produces it exactly. */
 export async function validatePowerLineReview(flight: PowerLineFlight, input: unknown): Promise<PowerLineReview> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) failPowerLineFlight('review')
   const review = await createPowerLineReview(flight, input as PowerLineReviewInput)
   if (Object.keys(input as object).length !== Object.keys(review).length || Object.entries(review).some(([key, value]) => !same(value, (input as Record<string, unknown>)[key]))) failPowerLineFlight('review does not belong to this recording')
   return review
@@ -122,11 +124,14 @@ export function comparePowerLineVisits(before: PowerLineFlight, after: PowerLine
   const pairs = before.plan.stations.map((s) => {
     const a = before.captures.find(c => c.stationId === s.id), b = after.captures.find(c => c.stationId === s.id)
     if (!a || !b) return { stationId: s.id, comparable: false, reasons: ['missing-capture'], cameraOffsetM: null, viewAngleRad: null, gsdRatio: null }
-    const cameraOffsetM = lineDistance(a.positionM, b.positionM), turn = Math.abs(a.yawRad - b.yawRad) % (2 * Math.PI), viewAngleRad = Math.min(turn, 2 * Math.PI - turn), gsdRatio = Math.max(a.quality.gsdM, b.quality.gsdM) / Math.min(a.quality.gsdM, b.quality.gsdM), reasons: string[] = []
+    const cameraOffsetM = lineDistance(a.positionM, b.positionM), turn = Math.abs(a.yawRad - b.yawRad) % (2 * Math.PI), viewAngleRad = Math.min(turn, 2 * Math.PI - turn)
+    const minGsdM = Math.min(a.quality.gsdM, b.quality.gsdM)
+    const gsdRatio = minGsdM > 0 ? Math.max(a.quality.gsdM, b.quality.gsdM) / minGsdM : Infinity
+    const reasons: string[] = []
     if (!a.quality.qualified || !b.quality.qualified) reasons.push('unqualified-capture')
     if (cameraOffsetM > .7) reasons.push('camera-offset')
     if (viewAngleRad > .1) reasons.push('view-angle')
-    if (gsdRatio > 1.15) reasons.push('gsd-ratio')
+    if (!Number.isFinite(gsdRatio) || gsdRatio > 1.15) reasons.push('gsd-ratio')
     return { stationId: s.id, comparable: reasons.length === 0, reasons, cameraOffsetM, viewAngleRad, gsdRatio }
   })
   return { version: 1 as const, lineId: before.config.line.id, beforeVisitId: before.visitId, afterVisitId: after.visitId, comparable: pairs.every(p => p.comparable), pairs, defectChangeDetermined: false as const }

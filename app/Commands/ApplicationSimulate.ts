@@ -1,7 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import { parseJsonText } from '@stacksjs/router/json'
-import { printAsync } from '@stacksjs/cli/output'
 import type { ApplicationImplement, ApplicationScenario } from '../../resources/functions/drone/application/types'
 import { exampleApplicationConfig } from '../../resources/functions/drone/application/fixtures'
 import { applicationScenarios, simulateAerialApplication, simulateApplication } from '../../resources/functions/drone/application/runtime'
@@ -26,7 +26,8 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!['test', 'apply'].includes(options.mode) || !/^\d+$/.test(options.seconds)) throw new RangeError('Application requires mode test/apply and integer seconds 2..180')
+      if (!['test', 'apply'].includes(options.mode)) throw new RangeError('Application requires mode test/apply and integer seconds 2..180')
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 })
       if (!['ground', 'quadcopter'].includes(options.vehicle)) throw new RangeError('Application vehicle must be ground or quadcopter')
       if (options.config && options.implement) throw new TypeError('Choose an explicit configuration or an implement preset')
       if (options.vehicle === 'quadcopter' && !options.config) throw new TypeError('Quadcopter simulation requires an explicit aerial water configuration')
@@ -37,7 +38,7 @@ export default defineCommand({
         catch { throw new TypeError('Invalid application configuration JSON') }
       }
       else config = exampleApplicationConfig((options.implement ?? 'sprayer') as ApplicationImplement)
-      const request = { scenario: options.scenario as ApplicationScenario, visitId: options.visit, seconds: Number(options.seconds), authorizeImplement: options.authorizeImplement, testMode: options.mode === 'test' }
+      const request = { scenario: options.scenario as ApplicationScenario, visitId: options.visit, seconds, authorizeImplement: options.authorizeImplement, testMode: options.mode === 'test' }
       const aerial = options.vehicle === 'quadcopter' ? simulateAerialApplication(config, request) : null
       const run = aerial ?? simulateApplication({ ...request, config })
       const report = processApplication(run)
@@ -47,6 +48,6 @@ export default defineCommand({
       const expected = options.scenario === 'nominal' ? run.status === (run.options.testMode || !run.options.authorizeImplement ? 'dry-completed' : 'completed') : run.faultDemonstrated && ['blocked', 'host-lost'].includes(run.status)
       if (!expected) process.exitCode = 1
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

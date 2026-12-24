@@ -3,7 +3,7 @@ import type { Finding, GroundWalk } from '../functions/drone/agriculture/ground-
 import { gapText, measuredGaps } from '../functions/drone/agriculture/fence-gaps'
 import { fieldPlot, tappedSite } from '../functions/drone/agriculture/field-plot'
 import { blindDraw } from '../functions/drone/agriculture/blind-draw'
-import { fenceProgress, GroundOverlap, groundDownload, openGroundWalk, openTeamGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
+import { fenceProgress, groundDownload, GroundOverlap, openGroundWalk, openTeamGroundWalk, releaseGroundDownload } from '../functions/drone/agriculture/ground-client'
 import type { CountUnit } from '../functions/drone/agriculture/scouting-input'
 import { pestCount } from '../functions/drone/agriculture/scouting-input'
 
@@ -197,7 +197,7 @@ onDestroy(() => { generation++; release() })
       <p :if="progress()" class="mt-2">{{ progress()?.pendingM }} m unchecked · {{ progress()?.answeredM }} m with a response</p>
       <p :if="walk()?.countUnit" class="mt-2">Count unit · {{ walk()?.countUnit }}</p>
       <ul class="mt-3 divide-neutral-800 divide-y">
-        <li :for="team in teams()" class="py-2">{{ team.file }} · {{ team.checked }} checked
+        <li :for="team in teams()" :key="team.file" class="py-2">{{ team.file }} · {{ team.checked }} checked
           <span :if="team.contextOnly"> · {{ team.contextOnly }} with only weeds or damage recorded</span>
         </li>
       </ul>
@@ -262,7 +262,7 @@ onDestroy(() => { generation++; release() })
         <div :if="site()?.lengthMm && site()?.finding === 'present'" class="mt-4">
           <h3 class="font-semibold">Measure rail gaps</h3>
           <p class="mt-1 text-sm">Optional. Measure both ends from the first coordinate, from 0 to {{ site()?.lengthMm }} mm. Work in order and combine touching gaps.</p>
-          <p :for="gap in site()?.gaps ?? []" data-rail-measure class="mt-2 text-emerald-200">{{ gap.fromMm }} to {{ gap.toMm }} mm</p>
+          <p :for="gap in site()?.gaps ?? []" :key="gap.fromMm + '-' + gap.toMm" data-rail-measure class="mt-2 text-emerald-200">{{ gap.fromMm }} to {{ gap.toMm }} mm</p>
           <div class="grid gap-3 grid-cols-2 mt-3">
             <label>Start in mm<input id="rail-from" x-model="gapFrom" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
             <label>End in mm<input id="rail-to" x-model="gapTo" inputmode="numeric" class="mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>

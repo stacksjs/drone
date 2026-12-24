@@ -3,15 +3,15 @@ import { dirname, join, resolve } from 'node:path'
 import { writeVisitArchive } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
 import { readMissionFile } from '../missions/files'
-import { readFullStill } from './full-still'
+import { fullStillLens, readFullStill } from './full-still'
 import { archiveVisitPlan } from './marker-visit'
 
 function check(ok: unknown): asserts ok {
   if (!ok) throw new TypeError('Invalid full still archive')
 }
 
-async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[number]) {
-  const { capture, saved, sourceBytes, members, jpeg, png } = await readFullStill(root, frame)
+async function inspect(root: string, frame: ReturnType<typeof archiveVisitPlan>[number], lens: ReturnType<typeof fullStillLens>) {
+  const { capture, saved, sourceBytes, members, jpeg, png } = await readFullStill(root, frame, lens)
   return { directory: frame.directory, requestId: capture.requestId, calibrationSha256: String(saved.calibrationSha256),
     masked: Number(saved.masked), jpegBytes: jpeg.length, pngBytes: png.length, sourceBytes, members }
 }
@@ -26,10 +26,10 @@ async function inventory(path: string, digest: string) {
 
 async function inspectPlan(root: string, plan: string, digest: string) {
   const input = archiveVisitPlan(plan, digest)
-  const frames = [], requests = new Set<string>()
+  const frames = [], requests = new Set<string>(), lens = fullStillLens()
   let sourceBytes = 0, jpegBytes = 0, pngBytes = 0, uncollected = 0
   for (const frame of input) {
-    const entry = await inspect(root, frame)
+    const entry = await inspect(root, frame, lens)
     check(!requests.has(entry.requestId) && (!frames.length || frames[0]!.calibrationSha256 === entry.calibrationSha256))
     requests.add(entry.requestId)
     frames.push(entry)

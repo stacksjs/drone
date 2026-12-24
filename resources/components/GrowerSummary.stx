@@ -4,6 +4,8 @@ import { checkpointUrl, describeCounts, readTrialGroup, releaseTrial } from '../
 const group = state<Awaited<ReturnType<typeof readTrialGroup>> | null>(null)
 const groupUrl = state('')
 const groupMessage = state('')
+const groupError = state(false)
+const busy = state(false)
 let selection = 0
 function clearGroup() {
   selection++
@@ -11,53 +13,68 @@ function clearGroup() {
   groupUrl.set('')
   group.set(null)
   groupMessage.set('')
+  groupError.set(false)
+  busy.set(false)
 }
 onDestroy(() => clearGroup())
 async function loadGroup(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (busy()) return
   clearGroup()
   const token = selection
-  groupMessage.set('Reading private reports…')
+  busy.set(true)
+  groupError.set(false)
+  groupMessage.set('Reading private reports...')
   try {
-    const result = await readTrialGroup(event.target as HTMLInputElement)
+    const result = await readTrialGroup(input)
     if (token !== selection) return
     groupUrl.set(checkpointUrl(JSON.stringify(result, null, 2) + '\n'))
     group.set(result)
     groupMessage.set('')
   }
   catch {
-    if (token === selection) groupMessage.set('Cannot combine these reports. Check for duplicates, checkpoints, missing permission or different modes, task sets and revisions.')
+    if (token === selection) {
+      groupError.set(true)
+      groupMessage.set('Cannot combine these reports. Check for duplicates, checkpoints, missing permission or different modes, task sets and revisions.')
+    }
+  }
+  finally {
+    input.value = ''
+    if (token === selection) busy.set(false)
   }
 }
 </script>
 
-<section class="mt-10 pt-6 border-neutral-700 border-t" aria-labelledby="group-heading">
-  <h2 id="group-heading" class="font-semibold text-xl">Compare private walkthroughs</h2>
-  <p class="mt-2 max-w-2xl text-neutral-300">Select 2 to 100 original JSON reports together. Use one mode, task set and revision. Keep small groups private. Share only agreed totals.</p>
-  <label class="block mt-4" for="trial-group">Walkthrough files</label>
-  <input class="block py-3 max-w-full" type="file" multiple accept=".json" id="trial-group" @change="loadGroup($event)">
-  <p role="status" data-group-message>{{ groupMessage() }}</p>
-  <div :if="group()" data-group-summary class="mt-4">
-    <h3 class="text-emerald-200 text-lg">{{ group()?.mode }} · {{ group()?.sessions }} sessions · {{ group()?.partial }} partial</h3>
-    <p class="break-all text-sm">{{ group()?.profile }} / {{ group()?.revision }}</p>
-    <p class="mt-2 text-amber-200">Synthetic tasks. Sessions may include repeat participants. Identity and field acceptance remain unverified.</p>
-    <div data-group-outcomes class="mt-4 p-4 border border-neutral-700 rounded-lg">
-      <h4 class="font-semibold">Across the whole walkthrough</h4>
-      <p class="mt-2">All tasks completed without hints · {{ group()?.taskOutcomes.allWithoutHints }}</p>
-      <p>All tasks completed with at least one hint · {{ group()?.taskOutcomes.allWithHints }}</p>
-      <p>One or more tasks unfinished · {{ group()?.taskOutcomes.notAllCompleted }}</p>
-      <p class="mt-2 text-neutral-300 text-sm">These counts use observer ratings. A complete report can include unfinished tasks. Check saved answers separately.</p>
+<template>
+  <section class="mt-10 pt-6 border-neutral-700 border-t" aria-labelledby="group-heading">
+    <h2 id="group-heading" class="font-semibold text-xl">Compare private walkthroughs</h2>
+    <p class="mt-2 max-w-2xl text-neutral-300">Select 2 to 100 original JSON reports together. Use one mode, task set and revision. Keep small groups private. Share only agreed totals.</p>
+    <label class="block mt-4" for="trial-group">Walkthrough files</label>
+    <input class="block py-3 max-w-full" type="file" multiple accept=".json" id="trial-group" :disabled="busy()" @change="loadGroup($event)">
+    <p :role="groupError() ? 'alert' : 'status'" data-group-message>{{ groupMessage() }}</p>
+    <div :if="group()" data-group-summary class="mt-4">
+      <h3 class="text-emerald-200 text-lg">{{ group()?.mode }} · {{ group()?.sessions }} sessions · {{ group()?.partial }} partial</h3>
+      <p class="break-all text-sm">{{ group()?.profile }} / {{ group()?.revision }}</p>
+      <p class="mt-2 text-amber-200">Synthetic tasks. Sessions may include repeat participants. Identity and field acceptance remain unverified.</p>
+      <div data-group-outcomes class="mt-4 p-4 border border-neutral-700 rounded-lg">
+        <h4 class="font-semibold">Across the whole walkthrough</h4>
+        <p class="mt-2">All tasks completed without hints · {{ group()?.taskOutcomes.allWithoutHints }}</p>
+        <p>All tasks completed with at least one hint · {{ group()?.taskOutcomes.allWithHints }}</p>
+        <p>One or more tasks unfinished · {{ group()?.taskOutcomes.notAllCompleted }}</p>
+        <p class="mt-2 text-neutral-300 text-sm">These counts use observer ratings. A complete report can include unfinished tasks. Check saved answers separately.</p>
+      </div>
+      <p class="my-4">Responses / {{ describeCounts(group()?.responses || {}) }}</p>
+      <ul class="grid gap-4 sm:grid-cols-2">
+        <li :for="item in group()?.tasks || []" :key="item.title" class="p-4 text-sm border border-neutral-700 rounded-lg">
+          <h4 class="font-semibold text-base">{{ item.title }}</h4>
+          <p>{{ item.completed }} completed · {{ item.incomplete }} incomplete · {{ item.interrupted }} interrupted · {{ item.unattempted }} unattempted</p>
+          <p>{{ item.unassisted }} completed without hints · Median time without hints {{ item.medianUnassistedMs === null ? 'unavailable' : item.medianUnassistedMs / 1000 + ' s' }}</p>
+          <p>{{ item.requests }} requests · {{ item.hints }} hints · {{ item.corrections }} corrections</p>
+          <p>Confusion / {{ describeCounts(item.confusion) }}</p>
+        </li>
+      </ul>
+      <a :href="groupUrl()" download="grower-summary.json" class="inline-block mt-4 py-3 text-emerald-200 underline">Download private summary</a>
     </div>
-    <p class="my-4">Responses / {{ describeCounts(group()?.responses || {}) }}</p>
-    <ul class="grid gap-4 sm:grid-cols-2">
-      <li :for="item in group()?.tasks || []" class="p-4 text-sm border border-neutral-700 rounded-lg">
-        <h4 class="font-semibold text-base">{{ item.title }}</h4>
-        <p>{{ item.completed }} completed · {{ item.incomplete }} incomplete · {{ item.interrupted }} interrupted · {{ item.unattempted }} unattempted</p>
-        <p>{{ item.unassisted }} completed without hints · Median time without hints {{ item.medianUnassistedMs === null ? 'unavailable' : item.medianUnassistedMs / 1000 + ' s' }}</p>
-        <p>{{ item.requests }} requests · {{ item.hints }} hints · {{ item.corrections }} corrections</p>
-        <p>Confusion / {{ describeCounts(item.confusion) }}</p>
-      </li>
-    </ul>
-    <a :href="groupUrl()" download="grower-summary.json" class="inline-block mt-4 py-3 text-emerald-200 underline">Download private summary</a>
-  </div>
-  <button :if="group() || groupMessage()" type="button" class="py-3 underline" @click="clearGroup()">Clear walkthrough summary</button>
-</section>
+    <button :if="group() || groupMessage()" type="button" class="py-3 underline" @click="clearGroup()">Clear walkthrough summary</button>
+  </section>
+</template>

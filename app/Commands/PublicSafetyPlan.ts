@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseJsonText } from '@stacksjs/router/json'
 import { planPublicSafetyMission } from '../../resources/functions/drone/public-safety/planner'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -11,11 +11,11 @@ export default defineCommand({
   async handle(options, path) {
     try {
       let config: unknown
-      try { config = JSON.parse(await readMissionFile(path, { maxBytes: 256 * 1024 })) }
+      try { config = parseJsonText(await readMissionFile(path, { maxBytes: 256 * 1024 }), { rejectDuplicateKeys: true }) }
       catch { throw new TypeError('Invalid public-safety configuration JSON or file') }
       const plan = planPublicSafetyMission(config)
       await printAsync(JSON.stringify(plan, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

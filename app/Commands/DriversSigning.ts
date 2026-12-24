@@ -29,8 +29,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
-      catch { /* Preserve exit 1 when the diagnostic pipe also fails. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
     }
   },
 })

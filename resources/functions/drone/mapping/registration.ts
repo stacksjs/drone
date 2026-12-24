@@ -129,12 +129,22 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     return offset
   })
   const residuals = checks.map((p, i) => ({ id: p.key, errorMm: offsets[i]!.errorMm, boundMm: p.boundMm }))
+  let minEast = Infinity, maxEast = -Infinity, minSouth = Infinity, maxSouth = -Infinity
+  for (const [gx, gy] of ground) {
+    if (gx < minEast) minEast = gx
+    if (gx > maxEast) maxEast = gx
+    if (gy < minSouth) minSouth = gy
+    if (gy > maxSouth) maxSouth = gy
+  }
+  const invMaxSide = 1 / Math.max(width, height)
   function sample(eastMm: number, northMm: number) {
-    const point: VolumeXY = [eastMm, -northMm]
+    const southMm = -northMm
+    if (eastMm < minEast || eastMm > maxEast || southMm < minSouth || southMm > maxSouth) return null
+    const point: VolumeXY = [eastMm, southMm]
     if (!volumeInsideRing(point, ground)) return null
     const [u, v] = forward(point)
     if (u < 0 || u >= width || v < 0 || v >= height) return null
-    return { u, v, x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) / Math.max(width, height) }
+    return { u, v, x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) * invMaxSide }
   }
   function pixelCentre(x: number, y: number) {
     const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])
@@ -181,7 +191,7 @@ export function campaignCheckpoints(toleranceMm: number) {
   function report(grid?: LandmarkGrid) {
     return {
       toleranceMm, observations, locations: locations.size, repeatedLocations: repeated.size, pairs,
-      observationRmseMm: Math.sqrt(sumSquares / observations), maxErrorMm, largestShift,
+      observationRmseMm: observations > 0 ? Math.sqrt(sumSquares / observations) : 0, maxErrorMm, largestShift,
       comparisons: Array.from(comparisons.values(), ({ from, to, sites, maxShiftMm }) =>
         ({ from, to, locations: sites.size, maxShiftMm, ...(grid ? { withinReach: landmarkReach(grid, sites.values()) } : {}) })),
     }

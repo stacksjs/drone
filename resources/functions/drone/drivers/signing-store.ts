@@ -143,8 +143,6 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
     db.query('INSERT INTO retired_key VALUES (?, ?, ?)').run(key.fingerprint, key.generation, at)
     // The key is erased with its timestamps. They mean nothing for another key.
     db.exec('DELETE FROM signing_key; DELETE FROM outgoing; DELETE FROM incoming;')
-    floors.clear()
-    lastIncoming.clear()
   }
 
   return {
@@ -170,12 +168,16 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
         retireActive(at)
         insertKey(db, secret, generation, at)
       }).immediate()
+      floors.clear()
+      lastIncoming.clear()
     },
     /** Erases the key. Signed sessions stay unavailable until a rotation. */
     retire() {
       idle()
       if (!active()) throw new Error('No active signing key')
       db.transaction(() => retireActive(wallTicks(wallMs))).immediate()
+      floors.clear()
+      lastIncoming.clear()
     },
     /** Writes the key to a new private file, for wired provisioning by an operator. */
     exportKey(target: string) {
@@ -206,7 +208,8 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
         }).immediate()
       }
       const saveOutgoing = (floor: number) => db.query('INSERT INTO outgoing VALUES (?, ?) ON CONFLICT (link) DO UPDATE SET floor = excluded.floor').run(linkId, floor)
-      const saveIncoming = (stream: string, floor: number) => db.query('INSERT INTO incoming VALUES (?, ?) ON CONFLICT (stream) DO UPDATE SET floor = excluded.floor').run(stream, floor)
+      const advanceIncoming = (stream: string, floor: number) => db.query('INSERT INTO incoming VALUES (?, ?) ON CONFLICT (stream) DO UPDATE SET floor = max(floor, excluded.floor)').run(stream, floor)
+      const releaseIncoming = (stream: string, floor: number) => db.query('INSERT INTO incoming VALUES (?, ?) ON CONFLICT (stream) DO UPDATE SET floor = excluded.floor').run(stream, floor)
       // The current lease end is always the stored floor, never the value in use.
       const release = () => {
         if (ended) return
@@ -214,7 +217,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
         // Another open link may still depend on the inbound lease.
         record(() => {
           if (lastOutgoing >= 0) saveOutgoing(lastOutgoing)
-          if (links.size === 1) for (const [stream, floor] of lastIncoming) saveIncoming(stream, floor)
+          if (links.size === 1) for (const [stream, floor] of lastIncoming) releaseIncoming(stream, floor)
         })
         if (links.size === 1) for (const [stream, floor] of lastIncoming) floors.set(stream, floor)
         ended = true
@@ -257,7 +260,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
             if (previous === undefined && lastIncoming.size >= signingStreamLimit) throw new Error('Too many signed streams')
             if (at > (floors.get(stream) ?? -1)) {
               const next = Math.min(maximumTicks, at + incomingLeaseTicks)
-              record(() => saveIncoming(stream, next))
+              record(() => advanceIncoming(stream, next))
               floors.set(stream, next)
             }
             lastIncoming.set(stream, at)

@@ -1,6 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createAgriculturePlan } from '../../resources/functions/drone/agriculture/planner'
 import { readAgricultureConfig } from '../../resources/functions/drone/agriculture/files'
 
@@ -10,6 +9,6 @@ export default defineCommand({
   // eslint-disable-next-line
   async handle(options, path) {
     try { await printAsync(JSON.stringify(createAgriculturePlan(await readAgricultureConfig(path)), null, 2)) }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

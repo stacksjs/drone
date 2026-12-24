@@ -11,6 +11,7 @@ import { decide, defaultLimits } from '../resources/functions/drone/safety'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
 import { flyUploadedMission } from './uploaded-mission-flight'
+import { reapProcessGroup } from './reap-process'
 
 // Run inside a disposable Linux container with the trusted SIH build mounted read-only.
 const revision = '935addf1d6bec6e955b155494a52e7eb4b750eb3'
@@ -229,7 +230,7 @@ async function run(cwd: string) {
         airframe, rates, heartbeatRate, baseline, configured, preparation, observations, before, changed, restored, surveyTransfer, resume,
         silence: { lastHeartbeatAgeMs, fault: p.snapshot().fault, decision }, flightValidated: false, hardwareValidated: false }
     }
-    finally { sim.kill('SIGKILL'); await sim.exited }
+    finally { reapProcessGroup(sim, 'SIGKILL'); await sim.exited }
   }
   finally { adapter.close() }
 }

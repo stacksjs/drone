@@ -99,7 +99,11 @@ export function groundWalk(csv: string, locations: string) {
 }
 
 function groundMap(locations: string) {
-  const collection = fields(JSON.parse(locations), 'type features')
+  if (typeof locations !== 'string' || new TextEncoder().encode(locations).length > 8 * 1024 * 1024) invalid()
+  let parsed: unknown
+  try { parsed = JSON.parse(locations) }
+  catch { invalid() }
+  const collection = fields(parsed, 'type features')
   const features = collection.features
   if (collection.type !== 'FeatureCollection' || !Array.isArray(features) || !features.length || features.length > 10000) invalid()
   const sites = features.map(raw => {

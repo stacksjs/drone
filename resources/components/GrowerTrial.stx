@@ -35,15 +35,17 @@ onDestroy(() => {
 async function setup(event: Event) {
   if (opening()) return
   invalidate()
+  const request = generation
   opening.set(true)
   try {
     const { session, steps: saved } = await startTrial(event.target as HTMLFormElement)
+    if (generation !== request) return
     header.set(session)
     steps.set(saved)
     phase.set('ready')
   }
-  catch { error.set('Check the task set, session type, full Git revision and permission. If resuming, use the original checkpoint from this session.') }
-  finally { opening.set(false) }
+  catch { if (generation === request) error.set('Check the task set, session type, full Git revision and permission. If resuming, use the original checkpoint from this session.') }
+  finally { if (generation === request) opening.set(false) }
 }
 function start() {
   invalidate()

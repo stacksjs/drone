@@ -4,16 +4,35 @@ import type { SurveyConfig, SurveyPlan, SurveyPoint } from './types'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { rotateBodyToNed } from '../controls/physics'
 
+const heldOutDepthCache = new WeakMap<readonly { opticalDepthM: number }[], readonly [number, number]>()
+function heldOutDepthRange(heldOut: readonly { opticalDepthM: number }[]): readonly [number, number] {
+  const cached = heldOutDepthCache.get(heldOut)
+  if (cached) return cached
+  let min = Infinity, max = -Infinity
+  for (let i = 0; i < heldOut.length; i++) {
+    const d = heldOut[i]!.opticalDepthM
+    if (d < min) min = d
+    if (d > max) max = d
+  }
+  const range = [min, max] as const
+  heldOutDepthCache.set(heldOut, range)
+  return range
+}
+
 /** Plane intersection. Ray scale is preserved, so optical rays with Z=1 yield optical depth. */
 export function intersectSurveyRay(config: SurveyConfig, origin: SensorVector, ray: SensorVector): SensorVector {
-  if (![...origin, ...ray, config.terrain.downAtOriginM, ...config.terrain.gradient].every(Number.isFinite)) throw new RangeError('Invalid survey ray')
-  const [gn, ge] = config.terrain.gradient
-  const denominator = ray[2] - gn * ray[0] - ge * ray[1]
+  const ox = origin[0], oy = origin[1], oz = origin[2]
+  const rx = ray[0], ry = ray[1], rz = ray[2]
+  const down = config.terrain.downAtOriginM, gn = config.terrain.gradient[0], ge = config.terrain.gradient[1]
+  if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz)
+    || !Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(rz)
+    || !Number.isFinite(down) || !Number.isFinite(gn) || !Number.isFinite(ge)) throw new RangeError('Invalid survey ray')
+  const denominator = rz - gn * rx - ge * ry
   if (denominator <= .1) throw new RangeError('Survey ray is at or above the terrain horizon')
-  const depth = (config.terrain.downAtOriginM + gn * origin[0] + ge * origin[1] - origin[2]) / denominator
-  const depths = config.heldOut.map(sample => sample.opticalDepthM)
-  if (depth < Math.min(...depths) || depth > Math.max(...depths)) throw new RangeError('Survey terrain outside held-out optical depths')
-  return origin.map((value, i) => value + ray[i]! * depth) as SensorVector
+  const depth = (down + gn * ox + ge * oy - oz) / denominator
+  const [minDepth, maxDepth] = heldOutDepthRange(config.heldOut)
+  if (depth < minDepth || depth > maxDepth) throw new RangeError('Survey terrain outside held-out optical depths')
+  return [ox + rx * depth, oy + ry * depth, oz + rz * depth]
 }
 
 /** Four image-corner intersections including the calibrated body-to-camera lever arm. */

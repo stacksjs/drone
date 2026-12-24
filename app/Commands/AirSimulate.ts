@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { AirEnergyControl } from '../../resources/functions/drone/vehicles/air'
 import { airEnergyControls, airScenarios, createAirProfile } from '../../resources/functions/drone/vehicles/air'
 import { runVehicleSimulation } from '../../resources/functions/drone/vehicles/runtime'
@@ -13,7 +14,7 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const result = runVehicleSimulation(createAirProfile(options.scenario, { energyControl: options.energyControl as AirEnergyControl }), { scenario: options.scenario, seconds: Number(options.seconds) })
+      const result = runVehicleSimulation(createAirProfile(options.scenario, { energyControl: options.energyControl as AirEnergyControl }), { scenario: options.scenario, seconds: parseIntOption(options.seconds, { name: 'seconds', min: 2, max: 180 }) })
       const { trace, path, ...report } = result
       await printAsync(JSON.stringify({ ...report, recordedMissionRows: trace.rows.length, evaluatedPathRows: path.length }, (_key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = ['nominal', 'crosswind'].includes(options.scenario) ? 'completed' : options.scenario === 'host-loss' ? 'host-lost' : 'blocked'

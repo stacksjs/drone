@@ -46,13 +46,10 @@ function decode(data: Float32Array, x: number, y: number, tile: number, width: n
         const score = data[offset + 4]! * data[offset + best]!
         if (best !== 5 + 19 || score * 1000000 < threshold) continue
         const cx = (data[offset]! + col) * stride, cy = (data[offset + 1]! + row) * stride
-        if (cx < 0 || cy < 0 || cx >= side || cy >= side) continue
         const w = Math.exp(data[offset + 2]!) * stride / 2, h = Math.exp(data[offset + 3]!) * stride / 2
-        const left = Math.round((x + cx - w) * 1000), top = Math.round((y + cy - h) * 1000)
-        const right = Math.round((x + cx + w) * 1000), bottom = Math.round((y + cy + h) * 1000)
-        if (left < 0 || top < 0 || right > width * 1000 || bottom > height * 1000 || left >= right || top >= bottom)
-          throw new Error('Invalid detector box')
-        candidates.push({ tile, score, box: [left, top, right, bottom] })
+        const box: [number, number, number, number] = [Math.round((x + cx - w) * 1000), Math.round((y + cy - h) * 1000), Math.round((x + cx + w) * 1000), Math.round((y + cy + h) * 1000)]
+        if (box.some(n => !Number.isFinite(n)) || box[0] < 0 || box[1] < 0 || box[2] > width * 1000 || box[3] > height * 1000 || box[0] >= box[2] || box[1] >= box[3]) throw new Error('Invalid detector box')
+        candidates.push({ tile, score, box })
       }
     }
   }
@@ -66,9 +63,9 @@ export async function scanHerdPixels(width: number, height: number, rgba: Uint8C
   const raw: Candidate[] = []
   let unknownPixels = width * height
   const completed = []
+  const input = new Float32Array(3 * pixels)
   for (const [index, tile] of tiles.entries()) {
     if (signal?.aborted) break
-    const input = new Float32Array(3 * pixels)
     for (let i = 0; i < pixels; i++) {
       const src = ((tile.y + Math.floor(i / side)) * width + tile.x + i % side) * 4
       input[i] = rgba[src + 2]!

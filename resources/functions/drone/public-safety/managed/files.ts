@@ -141,9 +141,12 @@ export function readManagedBytes(receipt: PreparedCompletedArtifactReceipt, file
 export function managedFingerprint(receipt: PreparedCompletedArtifactReceipt): string {
   sameRoot(receipt.parent)
   const paths = [receipt.parent.path, receipt.root.path, ...receipt.directories.map(item => item.path), ...receipt.files.map(item => item.path), receipt.pendingManifest.path, receipt.completedManifest]
-  return sha256(JSON.stringify(paths.map(path => {
+  return sha256(JSON.stringify(paths.map((path, index) => {
     try {
       const stat = lstatSync(path, { bigint: true })
+      // Shared PUBLIC_SAFETY_MANAGED_ROOT changes mtime/ctime/nlink on unrelated sibling incidents;
+      // bind only immutable parent identity fields so cross-incident activity does not cause 409s.
+      if (index === 0) return [path, String(stat.dev), String(stat.ino), String(stat.birthtimeNs), String(stat.mode)]
       return [path, String(stat.dev), String(stat.ino), String(stat.birthtimeNs), String(stat.ctimeNs), String(stat.mtimeNs), String(stat.size), String(stat.mode), String(stat.nlink)]
     }
     catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [path, null]; throw error }

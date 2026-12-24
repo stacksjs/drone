@@ -1,5 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseNumberOption } from '@stacksjs/cli/parse'
+import { readBoundedTextFile } from '@stacksjs/storage/bounded-text-file'
 import { createSensorReplay, maxSensorDatasetBytes } from '../../resources/functions/drone/sensors/replay'
 
 export default defineCommand({
@@ -8,11 +10,11 @@ export default defineCommand({
   options: { '--at-ms <ms>': { description: 'Nonnegative virtual replay time in ms', default: '1000' } },
   async handle(options, dataset) {
     try {
-      const bytes = await Bun.file(dataset).slice(0, maxSensorDatasetBytes + 1).arrayBuffer()
-      if (bytes.byteLength > maxSensorDatasetBytes) throw new RangeError('Dataset exceeds 1 MiB')
-      const replay = createSensorReplay(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+      const text = await readBoundedTextFile(dataset, { maxBytes: maxSensorDatasetBytes })
+      const replay = createSensorReplay(JSON.parse(text))
+      const atMs = parseNumberOption(options.atMs, { name: 'at-ms', min: 0 })
       // eslint-disable-next-line
-      await printAsync(JSON.stringify(replay.advanceTo(Number(options.atMs)), (key, value) => typeof value === 'bigint' ? value.toString() : value, 2))
+      await printAsync(JSON.stringify(replay.advanceTo(atMs), (key, value) => typeof value === 'bigint' ? value.toString() : value, 2))
     }
     catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },

@@ -166,14 +166,19 @@ export type CustodyVerification =
 export function verifyCustody(input: unknown, registry: readonly CustodyKey[], policy: CustodyPolicy): CustodyVerification {
   const fail = (index: number, reason: CustodyInvalid): CustodyVerification => ({ valid: false, index, reason })
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return fail(0, 'malformed')
-  const keys = new Map(registry.map(k => [k.keyId, k]))
+  if (!Array.isArray(registry) || registry.length > 1024 || !policy || typeof policy !== 'object' || !Number.isSafeInteger(policy.maxHoldMs) || policy.maxHoldMs <= 0) return fail(0, 'malformed')
+  const keys = new Map<string, CustodyKey>()
+  for (const k of registry) {
+    if (!k || typeof k !== 'object' || !id(k.keyId) || keys.has(k.keyId) || !Number.isSafeInteger(k.validFromMs) || !Number.isSafeInteger(k.validToMs) || k.validFromMs < 0 || k.validFromMs > k.validToMs || typeof k.publicKeyDer !== 'string') return fail(0, 'malformed')
+    keys.set(k.keyId, k)
+  }
   let previous = ZERO, lastAtMs = -Infinity, holder: string | null = null, sealId: string | null = null, pendingTo: string | null = null
   let collection: CustodyCollection | null = null, collectedAtMs = 0, state: 'collected' | 'sealed' | 'in-transit' | 'held' | 'opened' = 'collected'
   const flags = new Set<CustodyFlag>(), custodians: string[] = []
   const first = input[0] as Partial<CustodyEvent> | undefined
   for (let i = 0; i < input.length; i++) {
     const e = input[i] as CustodyEvent
-    if (!e || typeof e !== 'object' || e.version !== 1 || !id(e.sampleId) || !id(e.containerId) || !Number.isSafeInteger(e.sequence) || !Number.isSafeInteger(e.atMs) || !id(e.signerKeyId) || !validDetails(e.details) || !hex64(e.previousSha256) || !hex64(e.sha256) || typeof e.signature !== 'string') return fail(i, 'malformed')
+    if (!e || typeof e !== 'object' || Array.isArray(e) || Object.keys(e).length !== 10 || e.version !== 1 || !id(e.sampleId) || !id(e.containerId) || !Number.isSafeInteger(e.sequence) || !Number.isSafeInteger(e.atMs) || e.atMs < 0 || !id(e.signerKeyId) || !validDetails(e.details) || !hex64(e.previousSha256) || !hex64(e.sha256) || typeof e.signature !== 'string') return fail(i, 'malformed')
     if (e.sampleId !== first?.sampleId || e.containerId !== first?.containerId) return fail(i, 'identity-mismatch')
     if (e.sequence !== i + 1) return fail(i, 'sequence')
     if (e.previousSha256 !== previous) return fail(i, 'chain-broken')
@@ -182,7 +187,10 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
     if (!key) return fail(i, 'unknown-key')
     if (e.atMs < key.validFromMs || e.atMs > key.validToMs) return fail(i, 'key-not-valid-at-time')
     let signatureOk = false
-    try { signatureOk = verify(null, Buffer.from(e.sha256, 'hex'), createPublicKey({ key: Buffer.from(key.publicKeyDer, 'base64'), format: 'der', type: 'spki' }), Buffer.from(e.signature, 'base64')) }
+    try {
+      const publicKey = createPublicKey({ key: Buffer.from(key.publicKeyDer, 'base64'), format: 'der', type: 'spki' })
+      signatureOk = publicKey.asymmetricKeyType === 'ed25519' && verify(null, Buffer.from(e.sha256, 'hex'), publicKey, Buffer.from(e.signature, 'base64'))
+    }
     catch { signatureOk = false }
     if (!signatureOk) return fail(i, 'bad-signature')
     if (!custodyPermissions[e.details.kind].includes(key.role)) return fail(i, 'role-not-permitted')

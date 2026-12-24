@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import type { VisionScenario } from '../../resources/functions/drone/vision/simulation'
 import { simulateVision, visionScenarios } from '../../resources/functions/drone/vision/simulation'
 
@@ -12,8 +13,8 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!/^\d+$/.test(options.seconds)) throw new RangeError('Vision seconds must be an integer from 8..30')
-      const { path, ...result } = simulateVision({ scenario: options.scenario as VisionScenario, seconds: Number(options.seconds) })
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 30 })
+      const { path, ...result } = simulateVision({ scenario: options.scenario as VisionScenario, seconds })
       // eslint-disable-next-line
       await printAsync(JSON.stringify({ ...result, recordedRows: path.length }, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
       const expected = options.scenario === 'follow' ? 'completed' : 'blocked'

@@ -2,8 +2,10 @@ import type { IncidentRequest } from '../access/http'
 import type { WorkspaceOptions } from './types'
 import { Gate } from '@stacksjs/auth/gate'
 import { PublicSafetyAccessError } from '../access/errors'
-import { execute, failure } from '../access/http'
+import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from '../access/deadline'
+import { execute, failure, privateHeaders } from '../access/http'
 import { requirePublicSafetyPrincipal } from '../access/principal'
+import { strictIncidentQuery } from '../access/query'
 import { readIncidentWorkspace } from './service'
 import { captureWorkspaceCheck, openIncidentWorkspaceStream } from './stream'
 
@@ -13,14 +15,12 @@ async function authorize(key: string): Promise<void> {
   if (!await Gate.allows('public-safety:workspace-read', principal.user, key)) throw new PublicSafetyAccessError(403, 'This workspace action is not permitted')
 }
 function options(request: IncidentRequest, events: boolean): WorkspaceOptions {
-  const url = new URL(request.url)
   const length = request.headers.get('content-length')
   // Bun may expose a GET body as null; reject its wire framing without reading it.
-  if (url.search.length > 4096 || request.body || request.headers.has('transfer-encoding') || length !== null && length !== '0') throw new PublicSafetyAccessError(422, 'Invalid workspace request')
-  const values = url.searchParams
-  if ([...values.keys()].some(name => events || !keys.includes(name as typeof keys[number]) || values.getAll(name).length !== 1)) throw new PublicSafetyAccessError(422, 'Invalid workspace options')
+  if (request.body || request.headers.has('transfer-encoding') || length !== null && length !== '0') throw new PublicSafetyAccessError(422, 'Invalid workspace request')
+  const values = strictIncidentQuery(request.url, events ? [] : keys, 'Invalid workspace options')
   const result: Record<string, string | number> = {}
-  for (const [key, value] of values) {
+  for (const [key, value] of Object.entries(values)) {
     if (['sourcesAfterSequence', 'handoverAfterSequence', 'membersAfterUserId', 'limit'].includes(key)) {
       const maximum = key === 'membersAfterUserId' ? Number.MAX_SAFE_INTEGER : key === 'limit' ? 100 : 2147483647
       if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)) || String(Number(value)) !== value || Number(value) > maximum || key === 'limit' && Number(value) < 1) throw new PublicSafetyAccessError(422, 'Invalid workspace cursor')
@@ -30,7 +30,19 @@ function options(request: IncidentRequest, events: boolean): WorkspaceOptions {
   }
   return result
 }
-export function readWorkspaceHttp(request: IncidentRequest): Promise<Response> {
+export async function readWorkspaceHttp(request: IncidentRequest): Promise<Response> {
+  if (request.method === 'HEAD') {
+    try {
+      const key = request.getParam('incident') ?? ''
+      await authorize(key)
+      const value = await readIncidentWorkspace(key, options(request, false))
+      assertIncidentDeadline(value)
+      const response = associateIncidentDeadline(new Response(null, { status: 200, headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8' } }), incidentDeadline(value))
+      assertIncidentDeadline(response)
+      return response
+    }
+    catch (error) { return failure(error) }
+  }
   return execute(async () => {
     const key = request.getParam('incident') ?? ''
     await authorize(key)

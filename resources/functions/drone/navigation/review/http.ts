@@ -1,4 +1,4 @@
-import { createMiddlewareErrorResponse, readJsonBody, RequestBodyError } from '@stacksjs/router'
+import { createMiddlewareErrorResponse, normalizeRequestPath, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PatrolReviewError, routeDue, isPatrolDatabaseBusy } from './contract'
 import { authorizePatrol } from './policy'
 import { createPatrolReviewSchedule, readPatrolReviewSchedule, decidePatrolReview, consumePatrolReview } from './service'
@@ -8,8 +8,9 @@ const messages: Record<number, string> = { 401: 'A valid patrol access token is 
 const failure = (status: number) => new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers })
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }
 export async function patrolHttpBoundary(request: Request, next: () => Response | null | Promise<Response | null>) {
-  const path = new URL(request.url).pathname
-  if (path !== '/api/patrol/reviews' && !path.startsWith('/api/patrol/reviews/')) return next()
+  const normalized = normalizeRequestPath(new URL(request.url).pathname)
+  const path = normalized?.toLowerCase()
+  if (!path || path !== '/api/patrol/reviews' && !path.startsWith('/api/patrol/reviews/')) return next()
   let result: Response | null
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request) }
@@ -28,18 +29,22 @@ async function execute(work: () => Promise<unknown>, created = false) {
   }
   catch (error) { return failure(error instanceof PatrolReviewError || error instanceof RequestBodyError ? error.status : isPatrolDatabaseBusy(error) ? 503 : 500) }
 }
+function rejectQuery(url: string): void {
+  const raw = url.split('#')[0] ?? ''
+  if (raw.includes('?')) throw new PatrolReviewError(422)
+}
 export function createPatrolReviewHttp(request: WireRequest) {
   return execute(async () => {
     const principal = await authorizePatrol('create')
-    if (new URL(request.url).search) throw new PatrolReviewError(422)
-    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192)
+    rejectQuery(request.url)
+    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192, { rejectDuplicateKeys: true })
     return createPatrolReviewSchedule(body, principal)
   }, true)
 }
 export function readPatrolReviewHttp(request: WireRequest) {
   return execute(async () => {
     const principal = await authorizePatrol('read')
-    if (new URL(request.url).search) throw new PatrolReviewError(422)
+    rejectQuery(request.url)
     return readPatrolReviewSchedule(request.getParam('schedule') ?? '', principal)
   })
 }
@@ -47,11 +52,11 @@ export function readPatrolReviewHttp(request: WireRequest) {
 export function decidePatrolReviewHttp(request: WireRequest) {
   return execute(async () => {
     const principal = await authorizePatrol('review')
-    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192)
+    rejectQuery(request.url)
+    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192, { rejectDuplicateKeys: true })
     let due: number
     try { due = routeDue(request.getParam('due') ?? '') }
     catch { throw new PatrolReviewError(422) }
-    if (new URL(request.url).search) throw new PatrolReviewError(422)
     return decidePatrolReview(request.getParam('schedule') ?? '', due, body, principal)
   })
 }
@@ -59,11 +64,11 @@ export function decidePatrolReviewHttp(request: WireRequest) {
 export function consumePatrolReviewHttp(request: WireRequest) {
   return execute(async () => {
     const principal = await authorizePatrol('consume')
-    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192)
+    rejectQuery(request.url)
+    const body = await readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), 8192, { rejectDuplicateKeys: true })
     let due: number
     try { due = routeDue(request.getParam('due') ?? '') }
     catch { throw new PatrolReviewError(422) }
-    if (new URL(request.url).search) throw new PatrolReviewError(422)
     return consumePatrolReview(request.getParam('schedule') ?? '', due, body, principal)
   })
 }

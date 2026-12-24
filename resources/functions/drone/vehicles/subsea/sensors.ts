@@ -22,9 +22,10 @@ export function renderSubseaMeasurement(state: VehiclePlantState, atMs: number, 
   const bottomRangeM = Math.max(0, 10 - state.positionM[2])
   const [w, x, y, z] = state.quaternionWxyz
   const directionNorth = 1 - 2 * (y * y + z * z), directionDown = 2 * (x * z - w * y)
-  const rayRangeM = Math.abs(directionNorth) > 1e-8 ? (6 - state.positionM[0]) / directionNorth : Infinity
+  const wallContact = state.positionM[0] >= 6 && directionNorth > 1e-8 && state.positionM[2] >= 0 && state.positionM[2] <= 10
+  const rayRangeM = wallContact ? 0.0001 : Math.abs(directionNorth) > 1e-8 ? (6 - state.positionM[0]) / directionNorth : Infinity
   const hitDownM = state.positionM[2] + rayRangeM * directionDown
-  const structureHit = rayRangeM > 0 && rayRangeM <= 50 && hitDownM >= 0 && hitDownM <= 10
+  const structureHit = wallContact || (rayRangeM > 0 && rayRangeM <= 50 && hitDownM >= 0 && hitDownM <= 10)
   const structureRangeM = structureHit ? rayRangeM : 50
   // A deterministic beam-facing hull texture. Brightness depends on idealized range and viewing direction.
   const facing = Math.max(0, 1 - 2 * (state.quaternionWxyz[2] ** 2 + state.quaternionWxyz[3] ** 2))

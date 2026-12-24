@@ -1,6 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { importSurveyField } from '../../resources/functions/drone/mapping/field'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { parseIntOption } from '@stacksjs/cli/parse'
 import { compareSimulatedHeadings } from '../../resources/functions/drone/mapping/simulated-headings'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import type { SurveyScenario } from '../../resources/functions/drone/mapping/runtime'
@@ -26,7 +27,7 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      if (!/^\d+$/.test(options.seconds)) throw new RangeError('Survey seconds must be an integer from 8..120')
+      const seconds = parseIntOption(options.seconds, { name: 'seconds', min: 8, max: 120 })
       let config: unknown
       if (options.config) {
         try { config = JSON.parse(await readMissionFile(options.config)) }
@@ -47,12 +48,12 @@ export default defineCommand({
           throw new RangeError('Campaign requires --config, nominal scenario and no individual sortie')
         const packs = options.packs === undefined ? undefined : JSON.parse(await readMissionFile(options.packs, { maxBytes: 4096 }))
         if (options.compareHeadings) {
-          const comparison = await compareSimulatedHeadings(config, packs, Number(options.seconds), readoutUs, options.output)
+          const comparison = await compareSimulatedHeadings(config, packs, seconds, readoutUs, options.output)
           await printAsync(JSON.stringify(comparison, null, 2))
           if (!comparison.best) process.exitCode = 2
           return
         }
-        const report = await collectSurveyCampaign(config, Number(options.seconds), readoutUs, options.output, packs)
+        const report = await collectSurveyCampaign(config, seconds, readoutUs, options.output, packs)
         await printAsync(JSON.stringify(report, null, 2))
         if (!report.flightsCompleted) process.exitCode = 1
         else if (report.visit && !report.visit.selected) process.exitCode = 2
@@ -61,7 +62,7 @@ export default defineCommand({
       if (options.sortie !== undefined && (!options.config || !/^[1-9][0-9]{0,2}$/.test(options.sortie)))
         throw new RangeError('Supply --config and a positive sortie number')
       const sortie = options.sortie === undefined ? undefined : Number(options.sortie)
-      const run = simulateSurvey({ sortie, readoutUs, scenario: options.scenario as SurveyScenario, seconds: Number(options.seconds), config })
+      const run = simulateSurvey({ sortie, readoutUs, scenario: options.scenario as SurveyScenario, seconds, config })
       const dataset = options.output ? await writeSurveyDataset(options.output, run) : null
       await printAsync(JSON.stringify({ status: run.status, sortie: run.plan.sortie, reason: run.reason, evidence: run.evidence, physicalFlightEnabled: run.physicalFlightEnabled, boardNeutral: run.boardNeutral, captures: run.captures.length, quality: surveyQuality(run), dataset }, null, 2))
       const expected = ['nominal', 'crosshatch', 'terrain'].includes(options.scenario) ? 'completed' : ['rc-override', 'position-loss', 'imu-loss'].includes(options.scenario) ? 'blocked' : 'aborted'
@@ -69,8 +70,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
-      catch { /* Preserve failure status when diagnostics close. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
     }
   },
 })

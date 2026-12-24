@@ -10,11 +10,7 @@ export function strictIncidentQuery(url: string, allowedKeys: readonly string[],
 }
 
 export function strictCanonicalInteger(raw: string | undefined, options: { name: string, fallback?: number, min: number, max: number }, message: string): number {
-  try {
-    const value = parseStrictIntegerParam(raw, options)
-    if (raw !== undefined && String(value) !== raw) throw new PublicSafetyAccessError(422, message)
-    return value
-  }
+  try { return parseStrictIntegerParam(raw, options) }
   catch (error) {
     if (error instanceof StrictQueryError) throw new PublicSafetyAccessError(422, message)
     throw error

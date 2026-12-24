@@ -73,7 +73,7 @@ const config: PickierOptions = {
     'shell/no-eval': 'off',
     // Align with Stacks 0.76 defaults: keep stx correctness/a11y rules active,
     // silence compact-template formatting noise on existing single-line views.
-    'stx/require-for-key': 'warn',
+    'stx/require-for-key': 'error',
     'stx/element-newline': 'off',
     'stx/max-attributes-per-line': 'off',
     'stx/html-indent': 'off',

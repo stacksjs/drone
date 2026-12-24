@@ -87,7 +87,7 @@ function remove(sample: string) {
       <p class="mt-2 break-all text-neutral-400 text-sm">Plan SHA-256 · {{ walk()?.planSha256 }}</p>
       <div :if="walk()?.teams.length" data-moisture-teams class="mt-4 p-3 text-sm bg-neutral-900 rounded">
         <p class="font-semibold">Combined walks · {{ walk()?.teams.length }} files</p>
-        <ul><li :for="team in walk()?.teams">{{ team.file }} · {{ team.count }} recorded</li></ul>
+        <ul><li :for="team in walk()?.teams" :key="team.file">{{ team.file }} · {{ team.count }} recorded</li></ul>
         <p class="mt-2">Check each count against its source. To correct a reading, reopen the individual walk and combine the files again.</p>
       </div>
       <h2 data-moisture-progress class="mt-5 font-semibold text-xl">{{ walk()?.count }} recorded · {{ walk()?.met }} of {{ walk()?.zones.length }} zones meet site count and age checks</h2>
@@ -96,7 +96,7 @@ function remove(sample: string) {
       <details :if="walk()?.pending.length" class="mt-3 px-3 py-2 bg-neutral-900 rounded">
         <summary data-moisture-pending class="py-2 font-semibold cursor-pointer">Zones to check · {{ walk()?.pending.length }}</summary>
         <ul data-moisture-zones class="divide-neutral-700 divide-y">
-          <li :for="plot in walk()?.pending" class="py-2 break-words text-sm">
+          <li :for="plot in walk()?.pending" :key="plot.name" class="py-2 break-words text-sm">
             <p class="font-semibold">{{ plot.name }}</p>
             <p>{{ plot.recent }} in window · {{ plot.shortfall }} short of minimum · {{ plot.older }} older</p>
           </li>
@@ -108,7 +108,7 @@ function remove(sample: string) {
         <label for="moisture-zone">Sampling zone</label>
         <select id="moisture-zone" name="zone" x-model="zone" required class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
           <option value="">Choose a zone</option>
-          <option :for="plot in walk()?.zones" :value="plot.name">{{ plot.name }} · {{ plot.recent }} in window</option>
+          <option :for="plot in walk()?.zones" :key="plot.name" :value="plot.name">{{ plot.name }} · {{ plot.recent }} in window</option>
         </select>
         <p :if="selected()" data-moisture-bounds class="mt-2 text-emerald-200 text-sm">{{ selected()?.bounds }}</p>
         <p class="mt-4 text-neutral-300 text-sm">Start IDs with a lowercase letter. Use lowercase letters, digits and hyphens. Enter metres to three decimal places and percentages to two.</p>
@@ -127,7 +127,7 @@ function remove(sample: string) {
     <p :if="message()" data-moisture-error role="alert" class="mt-4 text-red-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <ol class="divide-neutral-800 divide-y">
-        <li :for="row in walk()?.entries" class="py-3 break-words text-sm">
+        <li :for="row in walk()?.entries" :key="row.sample" class="py-3 break-words text-sm">
           <p>{{ row.zone }} / {{ row.sample }} · {{ row.reading }}</p>
           <p>{{ row.site }} · {{ row.utc }}</p>
           <p :if="row.stale" class="text-amber-200">Older than the agreed window at cutoff.</p>

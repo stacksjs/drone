@@ -1,6 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { processAgriculture } from '../../resources/functions/drone/agriculture/layer'
 import { readAgricultureObservations, readAgricultureRecording } from '../../resources/functions/drone/agriculture/files'
 import { validateLivestockObservations } from '../../resources/functions/drone/agriculture/evidence'
@@ -21,6 +20,6 @@ export default defineCommand({
       const dataset = options.output ? await writeAgricultureDataset(options.output, run, observations) : null
       await printAsync(JSON.stringify({ layer, observations: observations.length, dataset }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })
