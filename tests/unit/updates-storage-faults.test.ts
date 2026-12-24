@@ -32,6 +32,22 @@ test('a database that cannot grow stops the reservation at each page and can be 
   expect(result.refused).toBeGreaterThan(0)
 }, 100_000)
 
+test('an error at any storage step of a move, replacement, recovery or continuation leaves a usable store', async () => {
+  const result = await campaign('successor-faults')
+  for (const kind of ['move', 'replace']) {
+    const { operations, open, closed } = result[kind]
+    for (const step of ['mkdir', 'write', 'sync', 'statement', 'commit']) expect(operations[step], `${kind} ${step}`).toBeGreaterThan(0)
+    // Only the closing commit can succeed without its reply.
+    expect([open, closed]).toEqual([operations.mkdir + 4 * operations.write + operations.sync + operations.statement + 2 * operations.commit - 1, 1])
+  }
+  // Recovery and an explicit continuation can fail at any step too. Neither lowers a floor or blocks another try.
+  for (const kind of ['recover', 'maintain']) {
+    const { operations, refused } = result[kind]
+    expect(operations.statement, kind).toBeGreaterThan(0)
+    expect(refused).toBe(operations.mkdir + operations.write + operations.sync + operations.statement + 2 * operations.commit)
+  }
+}, 100_000)
+
 for (const [half, states] of [
   // A recorded failure, and a confirmation that committed before its reply was lost.
   ['single', ['maintenance/failed', 'maintenance/confirmed']],

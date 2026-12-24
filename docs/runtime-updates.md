@@ -536,6 +536,12 @@ A later confirmation always needs another real run of the runtime. These errors 
 The [host storage cases](adr/0030-host-storage-fault-fixtures.md) cover a real short write and
 a real full volume.
 
+It also fails every directory, file write, sync, database statement and commit of a move, a
+replacement, a recovery and an explicit continuation, including commits whose reply is lost. After a
+failed move or replacement, either the old store is unchanged and the operation can be repeated, or the
+old store names a successor that is complete. After a failed recovery or continuation, no floor is
+lower and another try succeeds. These errors are injected too.
+
 ## Owned host slots and observed health
 
 Host trials support `host-neutral-bench-v1`. Supply a trusted local source checkout
@@ -888,8 +894,9 @@ release floor 9 survive, and the prior known-good image remains intact. Recovery
 and the later unrestricted trial run in separate fresh Bun processes. Only the
 new slot can become known-good through actual fresh runtime health; the failed
 partial file stays retained. CI keeps the synthetic campaign artifacts for seven
-days. This file-size-limit evidence leaves zero-return writes, full-medium/quota,
-EIO, sync and physical power-loss campaigns open.
+days. This file-size limit alone says nothing about zero-return writes, quotas, EIO or sync
+errors, which [injected failures](#owned-candidate-reservations-and-retirement) cover. Physical
+power loss remains open.
 
 The opt-in [full-filesystem qualification](adr/0031-full-host-filesystem-fixture.md)
 uses a separate private Linux mount namespace and a new bounded tmpfs for the
@@ -902,5 +909,5 @@ exact-slot abandonment and a fresh host trial in new processes. Retained file
 archives are copied and hashed before unmount. CI executes both cases; a local
 skip is not positive ENOSPC evidence. Failure before any image bytes are written
 does not establish behavior for a write syscall that returns zero without an
-error. For reservations, injected EDQUOT, EIO, sync and zero-return failures are covered
+error. Injected EDQUOT, EIO, sync and zero-return failures are covered
 [above](#owned-candidate-reservations-and-retirement). Physical media and power loss remain separate.

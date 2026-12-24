@@ -348,6 +348,7 @@
       "app/Commands/UpdatesTimeSign.ts",
       "resources/functions/drone/updates/time.ts",
       "tests/unit/updates-time.test.ts",
+      "tests/fixtures/updates/successor-faults.ts",
       "tests/unit/updates-replacement.test.ts",
       "tests/unit/updates-move.test.ts",
       "tests/fixtures/updates/replace-worker.ts"
