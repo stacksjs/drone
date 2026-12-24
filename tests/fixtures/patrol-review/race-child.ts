@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { isInTransaction } from '@stacksjs/database/runtime'
 
-interface Input { path: string, body: unknown, credential: string, ownerId: number, ability: string, gateCount: number }
+interface Input { path: string, body: unknown, credential: string, ownerId: number, ability: string }
 let initialize!: (value: Input) => void, release!: () => void
 const initial = new Promise<Input>(resolve => { initialize = resolve })
 process.on('message', (message: { kind?: string, input?: Input }) => {
@@ -43,7 +43,8 @@ async function main() {
   Gate.after(async (user, ability, allowed) => {
     if (ability !== input.ability) return
     gates++
-    if (gates !== input.gateCount) return
+    // Each request passes this Gate once before its transaction. A second pass would mean a repeated check.
+    assert.equal(gates, 1)
     assert.equal(allowed, true)
     assert.equal(user?.id, input.ownerId)
     assert.equal(isInTransaction(), false)

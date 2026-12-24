@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { missionDigest, readMissionSource } from '../../resources/functions/drone/missions/provenance'
@@ -44,14 +43,14 @@ test('a changed checkout is marked and a folder without one stays unknown', asyn
   expect(await readMissionSource(root)).toEqual({ ...clean!, modified: true })
 })
 
-test('a recording cut off by a real file size limit has no run record and cannot be replayed', async () => {
+test('a recording cut off by a real file size limit leaves no partial file and cannot be replayed', async () => {
   const root = await folder(), output = join(root, 'limited')
   const limited = Bun.spawnSync(['/bin/sh', '-c', 'trap "" XFSZ; ulimit -f 64; exec "$@"', 'sh', ...cli, 'missions:simulate', '--seconds', '30', '--output', output], { stdout: 'pipe', stderr: 'pipe', timeout: 60_000 })
   expect(limited.exitCode).toBe(1)
   expect(limited.stdout.toString()).toBe('')
-  expect((await stat(join(output, 'mission.json'))).size).toBeLessThanOrEqual(64 * 1024)
-  expect(existsSync(join(output, 'run.json'))).toBe(false)
+  // The folder shows the write began; the cut-off trace is removed, so nothing partial can pass for a recording.
+  expect(await readdir(output)).toEqual([])
   expect(run('missions:replay', join(output, 'mission.json')).exitCode).toBe(1)
-  // The failed folder is kept for inspection and never overwritten by a retry.
+  // The failed folder is kept and never reused by a retry.
   expect(run('missions:simulate', '--output', output).exitCode).toBe(1)
 }, 120_000)

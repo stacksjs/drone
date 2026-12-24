@@ -95,8 +95,9 @@ async function main() {
         // eslint-disable-next-line no-console
         console.log(JSON.stringify({ label: 'actual-native-sqlite-busy', callbackAttempts, ...fields(observed), cause: 'cause' in observed && observed.cause && typeof observed.cause === 'object' ? fields(observed.cause) : null }))
         const approval = { expectedVersion: 1, requestId: '22222222-2222-4222-8222-222222222222', scopeDigest: schedule.occurrences[0].scopeDigest, decision: 'approve' }
-        assert.equal((await request('POST', `${path}/occurrences/1767225600000/decision`, token.plainTextToken, approval, { 'x-fixture-unread': 'busy-auth' })).status, 503)
-        assert.equal(observedBodies.get('busy-auth'), false)
+        assert.equal((await request('POST', `${path}/occurrences/1767225600000/decision`, token.plainTextToken, approval, { 'x-fixture-unread': 'busy-transaction' })).status, 503)
+        // Recently used tokens are checked without a write, so the request is read and the locked transaction refuses it.
+        assert.equal(observedBodies.get('busy-transaction'), true)
       }
       finally {
         writer.exec('ROLLBACK')

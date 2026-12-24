@@ -29,10 +29,10 @@ async function main() {
       }
     }
     const payloads = [0, 1].map(index => {
-      if (variant === 'race-quota' || variant === 'race-key') return { path: '/api/patrol/reviews', body: { ...intent, scheduleKey: variant === 'race-key' ? 'same-racing-key' : `race-key-${index}`, requestId: uuid(index + 20) }, ability: 'patrol:create', gateCount: 2, credential: token.plainTextToken, ownerId: userId }
-      if (variant === 'race-review') return { path: `${path}/occurrences/1767225600000/decision`, body: { expectedVersion: 1, requestId: uuid(index + 20), scopeDigest: baseline.occurrences[0].scopeDigest, decision: index === 0 ? 'approve' : 'deny' }, ability: index === 0 ? 'patrol:approve' : 'patrol:review', gateCount: index === 0 ? 1 : 3, credential: token.plainTextToken, ownerId: userId }
+      if (variant === 'race-quota' || variant === 'race-key') return { path: '/api/patrol/reviews', body: { ...intent, scheduleKey: variant === 'race-key' ? 'same-racing-key' : `race-key-${index}`, requestId: uuid(index + 20) }, ability: 'patrol:create', credential: token.plainTextToken, ownerId: userId }
+      if (variant === 'race-review') return { path: `${path}/occurrences/1767225600000/decision`, body: { expectedVersion: 1, requestId: uuid(index + 20), scopeDigest: baseline.occurrences[0].scopeDigest, decision: index === 0 ? 'approve' : 'deny' }, ability: index === 0 ? 'patrol:approve' : 'patrol:review', credential: token.plainTextToken, ownerId: userId }
       assert.equal(variant, 'race-consume')
-      return { path: `${path}/occurrences/1767225600000/consume`, body: { expectedVersion: 2, requestId: uuid(index + 20), scopeDigest: baseline.occurrences[0].scopeDigest }, ability: 'patrol:consume', gateCount: 3, credential: token.plainTextToken, ownerId: userId }
+      return { path: `${path}/occurrences/1767225600000/consume`, body: { expectedVersion: 2, requestId: uuid(index + 20), scopeDigest: baseline.occurrences[0].scopeDigest }, ability: 'patrol:consume', credential: token.plainTextToken, ownerId: userId }
     })
     const launched = payloads.map(input => {
       let ready!: () => void, rejectReady!: (error: Error) => void
