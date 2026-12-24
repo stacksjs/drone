@@ -243,7 +243,8 @@ Two workflows build the pinned commits and repeat this on every driver change. T
 | --- | --- | --- |
 | Message interval readback | 5 Hz as requested | 5 Hz as requested |
 | Clock offset | 8 round trips | 8 round trips |
-| Parameter table | 1,370 entries | 970 entries |
+| Parameter table | 1,389 entries | 970 entries |
+| Parameter descriptions | Refused, as it stores none | 1,880 read in 1 s. They cover all 970 live parameters with the right type and limits. A value above its limit was refused and an allowed one written |
 | Setting home | Confirmed by its own report | Confirmed by its own report |
 | `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
 | Aiming a gimbal and pointing it at a location | Reported angles within 0.5 degrees of the request and of the geometry | Not offered |
@@ -673,12 +674,12 @@ this on every driver change. Recorded flights: [ArduCopter 4.7.3](https://github
 | --- | --- | --- |
 | Take off, change speed, waypoints, hold, delay, land | Flown in order | Flown in order |
 | Jump back to the first waypoint once | Those places flown twice | Those places flown twice |
-| Closest approach to each point | 0.02 to 0.65 m | 0.10 to 0.87 m |
-| 24 m leg at the uploaded 2 m/s | 13.6 s | 14.4 s |
-| Drift during a 10 s pause | 0.15 m | 0.55 m. Three runs gave 0.34 to 1.0 m in the simulator's ground truth |
+| Closest approach to each point | 0.03 to 0.68 m | 0.12 to 1.20 m |
+| 24 m leg at the uploaded 2 m/s | 13.6 s | 16.9 s |
+| Drift during a 10 s pause | 0.15 m | 0.47 m. Four runs gave 0.34 to 1.0 m in the simulator's ground truth |
 | State during the pause | `paused` | `paused` |
 | `resumeMission` | Accepted, plan finished | Accepted, plan finished |
-| Landing | 3 cm from home, disarmed itself | 0.9 m from home, disarmed itself |
+| Landing | 3 cm from home, disarmed itself | 0.4 m from home, disarmed itself |
 | State after disarming | `active` at item 1 | `complete` |
 
 ArduCopter rewinds its plan when it disarms and says `active` on the ground. Check `armed` before reading
@@ -845,13 +846,13 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
 | Parameter persistence | A changed value survived killing and restarting both simulated firmwares. Real storage is untested. |
-| Parameter descriptions | [Limits, units and flags](#limits-and-units-from-the-vehicle) read from the vehicle, with scripted peers only so far. ArduPilot stores none. |
+| Parameter descriptions | [Limits, units and flags](#limits-and-units-from-the-vehicle) read from the vehicle, on simulated PX4. ArduPilot stores none. |
 | Extended parameters (`PARAM_EXT`) | Deferred under #7 |
 | Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
 | Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
-| PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. [Sentences](#px4-events) come from the vehicle's own file, with scripted peers only so far. |
+| PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. [Sentences](#px4-events) come from the vehicle's own file. In that flight they matched the plain text PX4 sent for arming and disarming. |
 | Setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. PX4 and real gimbals are deferred under #7/#8/#26. |
 | Other payload protocols | Deferred under #7/#8/#26 |

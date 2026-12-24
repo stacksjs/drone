@@ -15,10 +15,10 @@
     },
     "clock": {
       "result": {
-        "offsetMs": -184.240229,
-        "uncertaintyMs": 0.02350099999989652,
+        "offsetMs": -182.32152450000012,
+        "uncertaintyMs": 0.017329500000073494,
         "samples": 8,
-        "measuredAtMs": 1356.26373
+        "measuredAtMs": 1358.338854
       },
       "elapsedMs": 1
     },
@@ -26,7 +26,17 @@
       "result": {
         "count": 970
       },
-      "elapsedMs": 942
+      "elapsedMs": 931
+    },
+    "parameter descriptions": {
+      "result": {
+        "path": "/etc/extras/parameters.json.xz",
+        "described": 1880,
+        "live": 970,
+        "refused": "CAL_ACC0_ROT",
+        "liveOutsideDescription": []
+      },
+      "elapsedMs": 1032
     },
     "home": {
       "result": {
@@ -35,7 +45,7 @@
         "altitudeM": 11,
         "confirmed": true
       },
-      "elapsedMs": 19
+      "elapsedMs": 11
     },
     "reposition": {
       "result": {
@@ -65,7 +75,7 @@
           20
         ]
       },
-      "elapsedMs": 6
+      "elapsedMs": 5
     },
     "edited plan": {
       "result": {
@@ -73,16 +83,16 @@
           "count": 4,
           "id": 657865522,
           "changed": false,
-          "checkedAtMs": 2328.882983
+          "checkedAtMs": 3343.197454
         },
         "edited": {
           "count": 4,
           "id": 657865522,
           "changed": true,
-          "checkedAtMs": 2328.882983
+          "checkedAtMs": 3343.197454
         }
       },
-      "elapsedMs": 991
+      "elapsedMs": 988
     },
     "fence": {
       "result": {
@@ -108,7 +118,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 22
+      "elapsedMs": 21
     },
     "logs": {
       "result": {
@@ -116,17 +126,17 @@
         "copy": {
           "id": 0,
           "fromByte": 0,
-          "sizeBytes": 1989098,
-          "receivedSha256": "6247d04af90956198e0a9470c189d0b2137cca085b620b37ac8f5b4a4cadc6fe"
+          "sizeBytes": 2229634,
+          "receivedSha256": "3f6f12d32e8eedf2e745f8c564b9effa7330dc06bdb79006426f9db184fe79c5"
         },
         "fileCopy": {
-          "path": "@MAV_LOG/2026-12-24/01_07_58.ulg",
-          "sizeBytes": 1989098,
-          "checksum": 1974099328,
+          "path": "@MAV_LOG/2026-12-24/06_24_02.ulg",
+          "sizeBytes": 2229634,
+          "checksum": 2592003022,
           "verified": true
         }
       },
-      "elapsedMs": 27027
+      "elapsedMs": 27316
     }
   },
   "failures": [],

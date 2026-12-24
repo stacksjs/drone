@@ -4,6 +4,112 @@
   "firmware": "58ac30cff10310eb38bfa039246609e6ba85f3920bfdf1e94c0c4521642dd3cf",
   "arch": "x64",
   "flightSoftwareVersion": 17957119,
+  "eventCounts": {
+    "received": 26,
+    "waiting": 0,
+    "lost": 0,
+    "discarded": 0
+  },
+  "sentences": [
+    "No heading reference",
+    "No offboard signal",
+    "Navigation error: No valid position estimate",
+    "Navigation error: No valid global position estimate",
+    "No valid mission available",
+    "No manual control input",
+    "No connection to the ground control station",
+    "No offboard signal",
+    "No valid mission available",
+    "No manual control input",
+    "No offboard signal",
+    "No manual control input",
+    "Armed by external command",
+    "Executing Mission",
+    "Climb to 12.0 m above home",
+    "Takeoff detected",
+    "Executing Mission",
+    "Landing detected",
+    "Mission finished, landed",
+    "Disarmed by landing"
+  ],
+  "eventIds": [
+    30203637,
+    28241790,
+    30612409,
+    26788467,
+    17154777,
+    17231145,
+    23579003,
+    28241790,
+    17154777,
+    17231145,
+    28241790,
+    17231145,
+    26266355,
+    32375217,
+    24986204,
+    21054825,
+    32375217,
+    26622124,
+    24580612,
+    32794487
+  ],
+  "messages": [
+    {
+      "severity": "info",
+      "text": "[logger] ./log/2026-12-24/06_24_58.ulg",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "critical",
+      "text": "Preflight Fail: no heading reference",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Armed by external command",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Climb to 12.0 meters above home",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Takeoff detected",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Executing Mission",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Landing detected",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission finished, landed",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Disarmed by landing",
+      "complete": true,
+      "count": 1
+    }
+  ],
   "items": 9,
   "order": [
     0,
@@ -24,20 +130,20 @@
     "mission"
   ],
   "nearestM": {
-    "2": 0.8686896632266852,
-    "3": 0.09564359446406648,
-    "6": 0.46560782332338585,
-    "7": 0.8333860343624193
+    "2": 1.0350859387498241,
+    "3": 0.12410076127928936,
+    "6": 1.2049498137689427,
+    "7": 0.7902851660986658
   },
-  "returnLegS": 14.38381822,
-  "maxReportedSpeedMps": 2.0650237608931965,
-  "maxAltitudeM": 13.2611665725708,
-  "elapsedMs": 129726,
+  "returnLegS": 16.850205152000008,
+  "maxReportedSpeedMps": 2.1219691269125733,
+  "maxAltitudeM": 13.165478706359863,
+  "elapsedMs": 132237,
   "pause": {
     "item": 6,
-    "maxDriftM": 0.5464803320530361,
-    "trueDriftM": 0.550988173103561,
-    "remainingM": 19.560056207792343,
+    "maxDriftM": 0.47265947082287185,
+    "trueDriftM": 0.7112632537956666,
+    "remainingM": 19.777824191624944,
     "reportedWhilePaused": "paused",
     "resumed": {
       "index": 6,
@@ -46,19 +152,19 @@
     }
   },
   "landed": {
-    "north": -0.6065926551818848,
-    "east": -0.44432058930397034,
-    "down": -1.1297082901000977
+    "north": 0.13236108422279358,
+    "east": -0.36237290501594543,
+    "down": -0.5053138732910156
   },
   "trueLanding": {
-    "north": -0.81257,
-    "east": -0.3748
+    "north": -0.28194,
+    "east": -0.15717
   },
   "afterDisarm": {
     "currentIndex": 8,
     "itemCount": 9,
     "state": "complete",
-    "reportedAtMs": 141135.314877,
+    "reportedAtMs": 144000.382173,
     "reachedIndex": 8
   },
   "minimumReservePercent": 30,

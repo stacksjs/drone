@@ -4,6 +4,250 @@
   "firmware": "233dcb96e188f473d84d0bbb929e7ed1fcf58357331615e6632207ffc2731fd4",
   "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
   "flightSoftwareVersion": 67568639,
+  "eventCounts": {
+    "received": 0,
+    "waiting": 0,
+    "lost": 0,
+    "discarded": 0
+  },
+  "sentences": [],
+  "eventIds": [],
+  "messages": [
+    {
+      "severity": "info",
+      "text": "Barometer 1 calibration complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Barometer 2 calibration complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "ArduPilot Ready",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "AHRS: DCM active",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "RC7: SaveWaypoint LOW",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 initialised",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 initialised",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "AHRS: EKF3 active",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 tilt alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 tilt alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 MAG0 initial yaw alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 MAG0 initial yaw alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "GPS 1: probing for u-blox at 230400 baud",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "GPS 1: detected u-blox",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 origin set",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Field Elevation Set: 10m",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 origin set",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 is using GPS",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 is using GPS",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Flight plan received",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Arming motors",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU1 MAG0 in-flight yaw alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "EKF3 IMU0 MAG0 in-flight yaw alignment complete",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 2 ChangeSpeed",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 6 Jump 1/1",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 3 WP",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Reached command #3",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 4 LoitTime",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Reached command #4",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 5 Delay",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Delaying 3 sec",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 7 WP",
+      "complete": true,
+      "count": 2
+    },
+    {
+      "severity": "info",
+      "text": "Reached command #7",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 8 WP",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Reached command #8",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 9 Land",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "SIM Hit ground at 0.499468 m/s",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Disarming motors",
+      "complete": true,
+      "count": 1
+    },
+    {
+      "severity": "info",
+      "text": "Mission: 1 Takeoff",
+      "complete": true,
+      "count": 3
+    }
+  ],
   "items": 10,
   "order": [
     0,
@@ -23,20 +267,20 @@
     "mission"
   ],
   "nearestM": {
-    "3": 0.5168449749413158,
-    "4": 0.027043723895941618,
-    "7": 0.6549679187626432,
-    "8": 0.019971504448556426
+    "3": 0.5065051591034733,
+    "4": 0.028508719991615576,
+    "7": 0.6767569088750278,
+    "8": 0.030463746030695894
   },
-  "returnLegS": 13.572415058000013,
-  "maxReportedSpeedMps": 2.074121192191138,
-  "maxAltitudeM": 11.997945785522461,
-  "elapsedMs": 123138,
+  "returnLegS": 13.59479098999998,
+  "maxReportedSpeedMps": 2.0640815504869012,
+  "maxAltitudeM": 11.998578071594238,
+  "elapsedMs": 123189,
   "pause": {
     "item": 7,
-    "maxDriftM": 0.14621181195168642,
+    "maxDriftM": 0.14811776872229968,
     "trueDriftM": null,
-    "remainingM": 19.87556658221653,
+    "remainingM": 19.884615956875884,
     "reportedWhilePaused": "paused",
     "resumed": {
       "index": 7,
@@ -45,16 +289,16 @@
     }
   },
   "landed": {
-    "north": -0.021345853805541992,
-    "east": -0.02157723717391491,
-    "down": 0.017548328265547752
+    "north": -0.021210435777902603,
+    "east": -0.02167021483182907,
+    "down": 0.021981844678521156
   },
   "trueLanding": null,
   "afterDisarm": {
     "currentIndex": 1,
     "itemCount": 9,
     "state": "active",
-    "reportedAtMs": 174506.964761,
+    "reportedAtMs": 174497.521663,
     "reachedIndex": 8
   },
   "minimumReservePercent": 30,

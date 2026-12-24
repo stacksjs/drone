@@ -11,22 +11,26 @@
         "state": "streaming",
         "intervalUs": 200000
       },
-      "elapsedMs": 4
+      "elapsedMs": 1
     },
     "clock": {
       "result": {
-        "offsetMs": -27.62059500000032,
-        "uncertaintyMs": 0.031938000000081956,
+        "offsetMs": -39.61881749999884,
+        "uncertaintyMs": 0.05031149999922491,
         "samples": 8,
-        "measuredAtMs": 51532.966533
+        "measuredAtMs": 51532.488129
       },
       "elapsedMs": 41
     },
     "parameters": {
       "result": {
-        "count": 1370
+        "count": 1389
       },
-      "elapsedMs": 614
+      "elapsedMs": 626
+    },
+    "parameter descriptions": {
+      "result": "not offered",
+      "elapsedMs": 5
     },
     "home": {
       "result": {
@@ -35,11 +39,47 @@
         "altitudeM": 11,
         "confirmed": true
       },
-      "elapsedMs": 10
+      "elapsedMs": 11
     },
     "reposition": {
       "result": "rejected",
       "elapsedMs": 6
+    },
+    "gimbal": {
+      "result": {
+        "angles": {
+          "gimbal": 1,
+          "yawReference": "vehicle",
+          "bootMs": 52274,
+          "failureFlags": 0,
+          "rollDeg": -0.08143110802086445,
+          "pitchDeg": -29.990893364906817,
+          "yawDeg": 45.00000193369931
+        },
+        "north": {
+          "gimbal": 1,
+          "yawReference": "vehicle",
+          "bootMs": 52391,
+          "failureFlags": 0,
+          "rollDeg": 0.051026566210308655,
+          "pitchDeg": -60.064601209337205,
+          "yawDeg": -89.53856434640154
+        },
+        "place": {
+          "gimbal": 1,
+          "yawReference": "vehicle",
+          "bootMs": 52404,
+          "failureFlags": 0,
+          "rollDeg": -0.009555730563042163,
+          "pitchDeg": -23.1022773684011,
+          "yawDeg": -44.541007896933145
+        },
+        "expected": {
+          "pitchDeg": -22.987145480209623,
+          "yawDeg": -45.00008121918434
+        }
+      },
+      "elapsedMs": 251
     },
     "mission": {
       "result": {
@@ -63,7 +103,7 @@
           20
         ]
       },
-      "elapsedMs": 192
+      "elapsedMs": 210
     },
     "edited plan": {
       "result": {
@@ -71,16 +111,16 @@
           "count": 4,
           "id": null,
           "changed": null,
-          "checkedAtMs": 52419.291432
+          "checkedAtMs": 52716.178338
         },
         "edited": {
           "count": 4,
           "id": null,
           "changed": true,
-          "checkedAtMs": 52419.291432
+          "checkedAtMs": 52716.178338
         }
       },
-      "elapsedMs": 134
+      "elapsedMs": 145
     },
     "fence": {
       "result": {
@@ -106,7 +146,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 2303
+      "elapsedMs": 2758
     },
     "logs": {
       "result": {
@@ -114,26 +154,26 @@
         "copy": {
           "id": 1,
           "fromByte": 0,
-          "sizeBytes": 385115,
-          "receivedSha256": "9826bc8d1c06f3d4a99adfe8551976922ec3e3caa6098f7591c614a192171a82"
+          "sizeBytes": 372781,
+          "receivedSha256": "3d95aab0de4901bd212e66eea1e3dcb5ee9e5dc1d4e7bc0f146b8c928e299d1f"
         },
         "fileCopy": {
           "path": "/logs/00000001.BIN",
-          "sizeBytes": 385115,
-          "checksum": 1556528874,
+          "sizeBytes": 372781,
+          "checksum": 4105207871,
           "verified": true
         }
       },
-      "elapsedMs": 17699
+      "elapsedMs": 20399
     }
   },
   "failures": [],
   "generatedFile": {
     "path": "@PARAM/param.pck",
-    "sizeBytes": 15110,
-    "checksum": 4091222135,
+    "sizeBytes": 15314,
+    "checksum": 2545030540,
     "verified": false,
-    "parameters": 1370
+    "parameters": 1389
   },
   "flightValidated": false,
   "hardwareValidated": false
