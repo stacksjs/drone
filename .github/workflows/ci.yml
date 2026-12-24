@@ -662,6 +662,8 @@ jobs:
           bun scripts/qualify-farm-install.ts | tee "$RUNNER_TEMP/farm-qualified.json"
       - name: Check libcamera boot timestamp conversion through the Python acquisition pipe
         run: bun test tests/unit/camera-clock.test.ts
+      - name: Map full-size stills on ARM64 with missing frames, a full disk and killed writes
+        run: bun test tests/unit/mapping-archive-registration.test.ts tests/unit/mapping-visit-archive.test.ts tests/unit/mapping-still-registration.test.ts tests/unit/mapping-marker-visit.test.ts tests/unit/completed-artifact.test.ts
       - name: Exercise the Linux receive-only serial link with both entry points
         run: |
           bun test tests/unit/serial-telemetry.test.ts
