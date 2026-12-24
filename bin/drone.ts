@@ -9,6 +9,9 @@ import SensorsInspect from '../app/Commands/SensorsInspect'
 import EstimatorReplay from '../app/Commands/EstimatorReplay'
 import DriversBench from '../app/Commands/DriversBench'
 import DriversSigning from '../app/Commands/DriversSigning'
+import OpenFarmingConnect from '../app/Commands/OpenFarmingConnect'
+import OpenFarmingRecord from '../app/Commands/OpenFarmingRecord'
+import OpenFarmingSend from '../app/Commands/OpenFarmingSend'
 import TelemetryReceive from '../app/Commands/TelemetryReceive'
 import TelemetryInspectCurrent from '../app/Commands/TelemetryInspectCurrent'
 import TelemetryInspectCompass from '../app/Commands/TelemetryInspectCompass'
@@ -157,6 +160,9 @@ CargoFleetControl(app)
 AuthoritySimulate(app)
 DriversBench(app)
 DriversSigning(app)
+OpenFarmingConnect(app)
+OpenFarmingRecord(app)
+OpenFarmingSend(app)
 TelemetryReceive(app)
 TelemetryInspectCurrent(app)
 TelemetryInspectCompass(app)
