@@ -83,7 +83,7 @@ jobs:
           persist-credentials: true
 
       - name: Setup Pantry
-        uses: pantry-pm/pantry/packages/action@cdb82193cb344c2b881a88ea79f88243f5522e0f # v0.11.75
+        uses: pantry-pm/pantry/packages/action@f29640d8ed6d0727692822049629d1e65e4c8308 # v0.11.238
         with:
           version: '0.11.75'
           install: 'false'
