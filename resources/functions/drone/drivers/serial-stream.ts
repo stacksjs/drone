@@ -206,7 +206,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         batteryKnown = value !== -1
         if (batteryKnown) knownBattery.accept(receivedMs, readNumber)
       }
-      else if (heartbeatSequence !== null && frame.id === 253) {
+      else if (heartbeatSequence !== null && (frame.id === 253 || frame.id === 410 || frame.id === 411)) {
         if (!session.receive(frame, readAt)) return close('protocol-fault')
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
@@ -235,6 +235,8 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     read: () => active() ? session.read() : undefined,
     // Left out of the report on purpose. Autopilots print board serial numbers here.
     messages: session.protocol.messages,
+    events: session.protocol.events,
+    eventCounts: session.protocol.eventCounts,
     counters: () => ({
       heartbeatSequence, batterySequence, lastFix,
       heartbeats: heartbeat.count, positions: position.count, batteries: battery.count,

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import type { AutopilotSessionOptions } from './drivers/session'
 import type { AutopilotDriverId } from './drivers/profiles'
+import type { VehicleEvent, VehicleEventCounts } from './drivers/vehicle-events'
 import type { VehicleMessage } from './drivers/vehicle-messages'
 import type { Telemetry } from './types'
 import { createSerialStream } from './drivers/serial-stream'
@@ -19,6 +20,8 @@ export interface SerialTelemetryReader {
   report(): ReturnType<ReturnType<typeof createSerialStream>['report']> & { baud: number, settingsRestored: boolean }
   read(): Telemetry | undefined
   messages(after?: number): VehicleMessage[]
+  events(after?: number): VehicleEvent[]
+  eventCounts(): VehicleEventCounts
   close(): void
 }
 
@@ -106,5 +109,5 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Serial opening and cleanup failed') }
     throw error
   }
-  return { device, read: stream.read, messages: stream.messages, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
+  return { device, read: stream.read, messages: stream.messages, events: stream.events, eventCounts: stream.eventCounts, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
 }

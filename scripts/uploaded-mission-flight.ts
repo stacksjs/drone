@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { createPx4Driver, MissionItem } from '../resources/functions/drone/drivers'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
 import type { AutopilotProtocol } from '../resources/functions/drone/drivers/protocol'
+import { px4EventId } from '../resources/functions/drone/drivers/vehicle-events'
 import { defaultLimits } from '../resources/functions/drone/safety'
 
 const metersPerDegree = 6378137 * Math.PI / 180, altitudeM = 12
@@ -140,8 +141,14 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   const messages = p.messages().map(({ severity, text, complete, count }) => ({ severity, text, complete, count }))
   assert(messages.length > 0, 'The firmware said nothing during a whole flight')
   assert(messages.every(message => message.complete), `Incomplete vehicle message: ${JSON.stringify(messages)}`)
+  // PX4 also numbers its events, so a whole flight shows whether any went missing.
+  const events = p.events(), eventCounts = p.eventCounts()
+  if (driver === 'px4') {
+    for (const name of ['commander_armed_by', 'commander_takeoff_detected', 'commander_landing_detected', 'commander_disarmed_by']) assert(events.some(event => event.id === px4EventId(name)), `No ${name} event`)
+    assert.equal(eventCounts.lost, 0)
+  }
   return {
-    messages, items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
+    eventCounts, eventIds: events.filter(event => event.severity !== 'protocol').map(event => event.id), messages, items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
     pause: { item: interrupted, maxDriftM, trueDriftM, remainingM, reportedWhilePaused, resumed }, landed: down.position, trueLanding, afterDisarm: ended.progress, minimumReservePercent: 30,
   }
 }

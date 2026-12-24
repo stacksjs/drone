@@ -33,6 +33,10 @@ const definitions: Record<number, { crc: number, length: number, maxLength?: num
   242: { crc: 104, length: 52, maxLength: 60 },
   244: { crc: 95, length: 6 },
   253: { crc: 83, length: 51, maxLength: 54 },
+  410: { crc: 160, length: 53 },
+  411: { crc: 106, length: 3 },
+  412: { crc: 33, length: 6 },
+  413: { crc: 77, length: 7 },
   256: { crc: 71, length: 42 },
   84: { crc: 143, length: 53 },
 }
@@ -51,7 +55,8 @@ function checksum(bytes: Uint8Array, extra: number): number {
 
 export function encodeFrame(id: number, payload: Uint8Array, sequence = 0, systemId = 245, componentId = 191): Uint8Array {
   const definition = definitions[id]
-  if (!definition || payload.length !== definition.length) throw new RangeError('Unsupported MAVLink payload')
+  // MAVLink 1 has one byte for the message ID.
+  if (!definition || id > 255 || payload.length !== definition.length) throw new RangeError('Unsupported MAVLink payload')
   for (const value of [sequence, systemId, componentId]) {
     if (!Number.isInteger(value) || value < 0 || value > 255) throw new RangeError('Invalid MAVLink identity')
   }
