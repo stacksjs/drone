@@ -466,7 +466,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       gimbalNumber(gimbal)
       return requestMessage<GimbalAttitude>(285, frame => { const value = parseGimbalAttitude(frame); return value.gimbal === gimbal ? value : null }, operationOptions, true)
     },
-    /** Who may aim PX4's gimbal. */
+    /** Who may aim PX4's gimbal, by its last report. A change made milliseconds ago can still be missing. */
     async readGimbalControl(operationOptions: DriverOperationOptions = {}) {
       requirePx4Gimbal()
       return requestMessage<GimbalControl>(281, gimbalControl, operationOptions)

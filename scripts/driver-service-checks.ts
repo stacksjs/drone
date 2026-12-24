@@ -140,6 +140,9 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     // Another client takes control, as PX4 allows. Nothing here takes it back without being told to.
     const other = { systemId: 255, componentId: 190 }
     await p.sendCommand(1001, [other.systemId, other.componentId, -1, -1])
+    // PX4 repeats its report about every 10 ms, so the change can take a moment to show.
+    const shown = performance.now() + 2000
+    while ((await p.readGimbalControl()).holder?.systemId !== other.systemId) { assert(performance.now() < shown, 'PX4 never reported the other client'); await Bun.sleep(20) }
     assert.deepEqual((await p.readGimbalControl()).holder, other)
     await assert.rejects(aim(0, 0), rejected)
     await assert.rejects(p.claimGimbal(), rejected)
