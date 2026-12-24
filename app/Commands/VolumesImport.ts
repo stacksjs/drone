@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { importGridSurface, importPlySurface } from '../../resources/functions/drone/volumes/import'
 import { importGeoTiffSurface } from '../../resources/functions/drone/volumes/geotiff'
 import { readGeoTiffFile, readLasFile } from '../../resources/functions/drone/volumes/files'
@@ -56,7 +56,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(options.format === 'las' ? lasDiagnostic(error) : error instanceof Error ? error.message : 'Volume import unavailable') }
+      try { await printErrorAsyncSafe(options.format === 'las' ? lasDiagnostic(error) : error instanceof Error ? error.message : 'Volume import unavailable') }
       catch { /* Preserve failure when the diagnostic pipe is closed. */ }
     }
   },

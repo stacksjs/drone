@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { runDriverProtocolBench } from '../../resources/functions/drone/drivers/bench'
 export default defineCommand({
@@ -15,8 +15,8 @@ export default defineCommand({
     try {
       const result = await runDriverProtocolBench({ driver: options.driver as AutopilotDriverId, transport: options.transport as 'udp' | 'tcp', signed: options.signed, dropFirstAck: options.dropFirstAck })
       // eslint-disable-next-line
-      print(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+      await printAsync(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

@@ -157,12 +157,12 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
         peaks,
         sample(tS: number): CameraPathSample {
           const s = at(move, tS), look = pointing(s.p, poiM)
-          // Analytic gimbal rates from the line-of-sight derivative.
+          // Analytic gimbal rates from the line-of-sight derivative. Guard nadir singularity (horizontal ~ 0).
           const d = poiM.map((n, i) => n - s.p[i]!), horizontal2 = d[0]! ** 2 + d[1]! ** 2, range2 = horizontal2 + d[2]! ** 2
           const dd = s.velocity.map(n => -n)
-          const yawRate = (d[0]! * dd[1]! - d[1]! * dd[0]!) / horizontal2
           const horizontal = Math.sqrt(horizontal2)
-          const pitchRate = (-dd[2]! * horizontal + d[2]! * (d[0]! * dd[0]! + d[1]! * dd[1]!) / horizontal) / range2
+          const yawRate = horizontal2 < 1e-12 ? 0 : (d[0]! * dd[1]! - d[1]! * dd[0]!) / horizontal2
+          const pitchRate = range2 < 1e-12 ? 0 : horizontal < 1e-6 ? -dd[2]! / range2 : (-dd[2]! * horizontal + d[2]! * (d[0]! * dd[0]! + d[1]! * dd[1]!) / horizontal) / range2
           return { tS, positionM: s.p, velocityMps: s.velocity, accelerationMps2: s.acceleration, jerkMps3: s.jerk, gimbal: { yawRad: look.yaw, pitchRad: look.pitch, yawRateRadS: yawRate, pitchRateRadS: pitchRate } }
         },
       }

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { runFarmBench } from '../../resources/functions/drone/agriculture/bench'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync(options.piHealth ? 'Pi bench failed. Check Pi 5 identity, boot power properties, vcgencmd access, examples and unused destination.' : 'Farm bench failed. Check the original examples, software version and unused destination.') }
-      catch { /* Keep the failure status even if diagnostics cannot be delivered. */ }
+      await printErrorAsyncSafe(options.piHealth ? 'Pi bench failed. Check Pi 5 identity, boot power properties, vcgencmd access, examples and unused destination.' : 'Farm bench failed. Check the original examples, software version and unused destination.')
     }
   },
 })

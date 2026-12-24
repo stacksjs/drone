@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { herdByteLimit } from '../../resources/functions/drone/agriculture/herd'
 import { writeHerdReview } from '../../resources/functions/drone/agriculture/herd-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -24,8 +24,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Herd screening unavailable. Check the block revision, capture evidence, reference, time and destination.') }
-      catch { /* Keep a failure status when diagnostics cannot be written. */ }
+      await printErrorAsyncSafe('Herd screening unavailable. Check the block revision, capture evidence, reference, time and destination.')
     }
   },
 })

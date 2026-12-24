@@ -64,6 +64,13 @@ export function mapSurveyReplay(images: ReturnType<typeof replaySurveyCamera>['i
       else {
         rows.push([row, column, 0, '', '', ''].join(','))
         parcel.missingM2 += pitchM ** 2
+        if (run && run.parcel !== parcel.id) {
+          const key = [run.parcel, run.west, run.east].join(',')
+          const above = adjacent.get(key)
+          if (above && above.south === run.north) above.south = run.south
+          else { adjacent.set(key, run); gaps.push(run) }
+          run = null
+        }
         run ??= { parcel: parcel.id, north: top, south: top - pitchM, west: left, east: left }
         run.east += pitchM
       }

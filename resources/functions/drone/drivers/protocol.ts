@@ -378,7 +378,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       }
       if (frame.id === 42) progress = { ...parseMissionProgress(frame), reportedAtMs: receipt }
       else if (frame.id === 46) reached = messageView(frame).getUint16(0, true)
-      if (frame.id === 42 && plan && plan.id !== null) plan.changed = planId(frame, 6) !== plan.id
+      if (frame.id === 42 && plan && plan.id !== null && planId(frame, 6) !== plan.id) plan.changed = true
       if (completedDownload) {
         let matching = false
         try {
@@ -530,7 +530,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         // An older home may already be on its way, so only a matching report settles this.
         o.receive(frame => {
           if (frame.id === 242) { const home = parseHome(frame); if (sameHome(home, expected)) o.success({ ...home, confirmed: true }) }
-          else if (frame.id === 77 && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'Home was accepted but its position could not be read back')
+          else if (frame.id === 77) {
+            const targetSystem = frame.payload[8] ?? 0, targetComponent = frame.payload[9] ?? 0
+            if ((targetSystem === 0 || targetSystem === 245) && (targetComponent === 0 || targetComponent === 191)
+              && messageView(frame).getUint16(0, true) === 512 && ![0, 5].includes(frame.payload[2]!)) o.fail('rejected', 'Home was accepted but its position could not be read back')
+          }
         })
         o.phase(long(512, [242]))
       }))

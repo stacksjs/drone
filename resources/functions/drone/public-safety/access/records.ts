@@ -60,15 +60,19 @@ async function scopedObservation(handle: Reader, key: string, id: number): Promi
   const row = asRow<ObservationRow>(await handle.selectFrom('public_safety_observations').innerJoin('public_safety_sources', 'public_safety_sources.id', '=', 'public_safety_observations.source_id').innerJoin('public_safety_incidents', 'public_safety_incidents.id', '=', 'public_safety_sources.incident_id').select([...observationFields.map(field => `public_safety_observations.${field}`), 'public_safety_sources.digest as source_digest']).where('public_safety_incidents.incident_key', '=', key).where('public_safety_observations.id', '=', id).executeTakeFirst())
   return row ?? unavailable()
 }
-export function verifyStoredSource(row: SourceRow): PublicSafetyRun {
+function verifyStoredSourceWithRecording(row: SourceRow): { run: PublicSafetyRun, recording: RecordingData } {
   sourceProjection(row)
   if (typeof row.canonical_json !== 'string' || row.canonical_json.length > publicSafetyEvidenceLimits.recordingBytes || bytes(row.canonical_json) !== row.byte_length || digestOf(row.canonical_json) !== row.digest) inconsistent()
   try {
-    const { run, canonical } = replayPublicSafetyRecording(JSON.parse(row.canonical_json))
+    const recording = JSON.parse(row.canonical_json) as RecordingData
+    const { run, canonical } = replayPublicSafetyRecording(recording)
     if (canonical !== row.canonical_json) inconsistent()
-    return run
+    return { run, recording }
   }
   catch { return inconsistent() }
+}
+export function verifyStoredSource(row: SourceRow): PublicSafetyRun {
+  return verifyStoredSourceWithRecording(row).run
 }
 export function matchConfig(run: PublicSafetyRun, incident: IncidentRow, incoming = false): void {
   const config = run.plan.config
@@ -142,9 +146,14 @@ export async function readPublicSafetySource(key: string, hash: string): Promise
     const { incident } = await recordReadAccess(key, tx)
     return associateIncidentDeadline({ row: await scopedSource(tx, key, hash), incident }, Date.parse(incident.retain_until))
   }))
-  const run = verifyStoredSource(row)
+  const { run, recording } = verifyStoredSourceWithRecording(row)
   matchConfig(run, incident)
-  const result = associateIncidentDeadline({ source: sourceProjection(row), recording: JSON.parse(row.canonical_json) as RecordingData }, Date.parse(incident.retain_until))
+  // Recheck live authority/retention after replay before returning the 16 MiB recording.
+  await checkedIncidentResult(transaction(async tx => {
+    const { incident: current } = await recordReadAccess(key, tx)
+    return associateIncidentDeadline(current, Date.parse(current.retain_until))
+  }))
+  const result = associateIncidentDeadline({ source: sourceProjection(row), recording }, Date.parse(incident.retain_until))
   assertIncidentDeadline(result)
   return result
 }

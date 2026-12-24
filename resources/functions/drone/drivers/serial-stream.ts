@@ -87,6 +87,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   const profile = driverProfiles[driver]
   let closed = false, lastFix: number | null = null
   let heartbeatSequence: number | null = null, batterySequence: number | null = null
+  let framesSinceHeartbeat = 0, framesSinceBattery = 0
   const start = now()
   const heartbeat = arrivals(), position = arrivals(), battery = arrivals()
   const knownBattery = arrivals()
@@ -191,23 +192,29 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           if (heartbeatSequence !== null) return close('profile-changed')
           continue
         }
-        if (frame.sequence === heartbeatSequence) { skipped.sameHeartbeatSequence++; continue }
+        if (frame.sequence === heartbeatSequence && framesSinceHeartbeat < 255) { skipped.sameHeartbeatSequence++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         heartbeatSequence = frame.sequence
+        framesSinceHeartbeat = 0
+        framesSinceBattery++
         heartbeat.accept(receivedMs, readNumber)
       }
       else if (heartbeatSequence !== null && frame.id === 1) {
         const value = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength).getInt8(30)
-        if (frame.sequence === batterySequence) { skipped.sameBatterySequence++; continue }
+        if (frame.sequence === batterySequence && framesSinceBattery < 255) { skipped.sameBatterySequence++; continue }
         if (value < -1 || value > 100) { skipped.invalidBattery++; continue }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         batterySequence = frame.sequence
+        framesSinceBattery = 0
+        framesSinceHeartbeat++
         battery.accept(receivedMs, readNumber)
         batteryKnown = value !== -1
         if (batteryKnown) knownBattery.accept(receivedMs, readNumber)
       }
       else if (heartbeatSequence !== null && (frame.id === 253 || frame.id === 410 || frame.id === 411)) {
         if (!session.receive(frame, readAt)) return close('protocol-fault')
+        framesSinceHeartbeat++
+        framesSinceBattery++
       }
       else if (heartbeatSequence !== null && frame.id === 32) {
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
@@ -220,6 +227,8 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
           continue
         }
         if (!session.receive(frame, readAt)) return close('protocol-fault')
+        framesSinceHeartbeat++
+        framesSinceBattery++
         if (hasPosition) batchSpan += advance
         hasPosition = true
         timing.accept(receivedMs, advance, batchSpan)

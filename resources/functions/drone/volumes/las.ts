@@ -88,10 +88,17 @@ export async function importLasSurface(input: Uint8Array, declarationJson: strin
     const excluded = { withheld: 0, synthetic: 0, classification: 0, returns: 0, outsideGrid: 0 }
     const hasGps = format === 1 || format === 3, gpsType = hasGps ? v.getUint16(6, true) ? 'adjusted-standard-seconds' : 'week-seconds' : 'absent'
     let selected = 0, gpsMin = Infinity, gpsMax = -Infinity
+    const sx = scales[0]!, sy = scales[1]!, sz = scales[2]!
+    const ox = offsets[0]!, oy = offsets[1]!, oz = offsets[2]!
     for (let i = 0; i < count; i++) {
-      const at = offset + i * recordBytes, xyz = [0, 1, 2].map(axis => v.getInt32(at + axis * 4, true) * scales[axis]! + offsets[axis]!)
-      if (xyz.some(n => !finite(n, -1e8, 1e8))) return reject()
-      for (let axis = 0; axis < 3; axis++) { sourceMins[axis] = Math.min(sourceMins[axis]!, xyz[axis]!); sourceMaxs[axis] = Math.max(sourceMaxs[axis]!, xyz[axis]!) }
+      const at = offset + i * recordBytes
+      const x = v.getInt32(at, true) * sx + ox
+      const y = v.getInt32(at + 4, true) * sy + oy
+      const z = v.getInt32(at + 8, true) * sz + oz
+      if (!finite(x, -1e8, 1e8) || !finite(y, -1e8, 1e8) || !finite(z, -1e8, 1e8)) return reject()
+      if (x < sourceMins[0]!) sourceMins[0] = x; if (x > sourceMaxs[0]!) sourceMaxs[0] = x
+      if (y < sourceMins[1]!) sourceMins[1] = y; if (y > sourceMaxs[1]!) sourceMaxs[1] = y
+      if (z < sourceMins[2]!) sourceMins[2] = z; if (z > sourceMaxs[2]!) sourceMaxs[2] = z
       const returns = v.getUint8(at + 14), returned = returns & 7, totalReturns = (returns >> 3) & 7, classification = v.getUint8(at + 15), classId = classification & 31
       if (returned < 1 || returned > totalReturns || totalReturns > 5 || Math.abs(v.getInt8(at + 16)) > 90) return reject()
       byReturn[returned - 1] = byReturn[returned - 1]! + 1; byClass[classId] = byClass[classId]! + 1
@@ -104,9 +111,9 @@ export async function importLasSurface(input: Uint8Array, declarationJson: strin
       if (classification & 32 && d.selection.synthetic === 'exclude') { excluded.synthetic++; continue }
       if (!d.selection.classes.includes(classId)) { excluded.classification++; continue }
       if (d.selection.returns === 'first' && returned !== 1 || d.selection.returns === 'last' && returned !== totalReturns) { excluded.returns++; continue }
-      const column = Math.floor((xyz[0]! - grid.westM) / grid.cellSizeM), southRow = Math.floor((xyz[1]! - grid.southM) / grid.cellSizeM)
+      const column = Math.floor((x - grid.westM) / grid.cellSizeM), southRow = Math.floor((y - grid.southM) / grid.cellSizeM)
       if (column < 0 || southRow < 0 || column >= grid.width || southRow >= grid.height) { excluded.outsideGrid++; continue }
-      const cell = (grid.height - 1 - southRow) * grid.width + column, z = xyz[2]!, adjusted = z - corrections[cell]!, next = sums[cell]! + adjusted
+      const cell = (grid.height - 1 - southRow) * grid.width + column, adjusted = z - corrections[cell]!, next = sums[cell]! + adjusted
       corrections[cell] = (next - sums[cell]!) - adjusted; sums[cell] = next; counts[cell] = counts[cell]! + 1; mins[cell] = Math.min(mins[cell]!, z); maxs[cell] = Math.max(maxs[cell]!, z); selected++
     }
     for (let i = 0; i < 5; i++) if (byReturn[i] !== v.getUint32(111 + i * 4, true)) return reject()

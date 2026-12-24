@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { importSurveyField } from '../../resources/functions/drone/mapping/field'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { compareSimulatedHeadings } from '../../resources/functions/drone/mapping/simulated-headings'
 import { collectSurveyCampaign } from '../../resources/functions/drone/mapping/campaign-collection'
 import type { SurveyScenario } from '../../resources/functions/drone/mapping/runtime'
@@ -69,7 +69,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Preserve failure status when diagnostics close. */ }
     }
   },

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { collectFarmingObservation } from '../../resources/functions/drone/agriculture/farming-collection'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -16,8 +16,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Farming collection preview unavailable: invalid declaration, rejected collection or output failure') }
-      catch { /* A failed diagnostic pipe cannot change exit 1 or roll back completed evidence. */ }
+      await printErrorAsyncSafe('Farming collection preview unavailable: invalid declaration, rejected collection or output failure')
     }
   },
 })

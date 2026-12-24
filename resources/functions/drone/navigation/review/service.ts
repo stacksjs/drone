@@ -93,14 +93,15 @@ function receipt(row: ScheduleRow, audit: AuditRow, replayed: boolean, consumedN
   return release({ version: 1, canonicalVersion, scheduleKey: row.schedule_key, revision: 1, receipt: { requestId: audit.request_id, action: audit.action, dueUtcMs: details.dueUtcMs, scopeDigest: details.scopeDigest, at: audit.at_iso, resultVersion: audit.sequence, stateAfter: details.stateAfter }, currentVersion: row.version, replayed, consumedNow, ...safety }, 2048)
 }
 
-export async function createPatrolReviewSchedule(value: unknown) {
-  const captured = await authorizePatrol('create')
+type PatrolPrincipal = Awaited<ReturnType<typeof authorizePatrol>>
+
+export async function createPatrolReviewSchedule(value: unknown, preAuthorized?: PatrolPrincipal) {
+  const captured = preAuthorized ?? await authorizePatrol('create')
   let body: ReturnType<typeof normalizeCreate>
   try { body = normalizeCreate(value) }
   catch { throw new PatrolReviewError(422) }
   try {
     return await transaction(async tx => {
-      await requirePatrolPrincipal('create', captured)
       if (!await lockRow(tx, 'users', { id: captured.userId })) throw new PatrolReviewError(401)
       await requirePatrolPrincipal('create', captured)
       const existing = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: body.scheduleKey }))
@@ -130,8 +131,8 @@ export async function createPatrolReviewSchedule(value: unknown) {
   }
 }
 
-export async function readPatrolReviewSchedule(value: string) {
-  const captured = await authorizePatrol('read')
+export async function readPatrolReviewSchedule(value: string, preAuthorized?: PatrolPrincipal) {
+  const captured = preAuthorized ?? await authorizePatrol('read')
   let scheduleKey: string
   try { scheduleKey = key(value) }
   catch { throw new PatrolReviewError(422) }
@@ -144,8 +145,9 @@ export async function readPatrolReviewSchedule(value: string) {
   }, { retries: 0 })
 }
 
-async function mutateReview(schedule: string, dueValue: number, value: unknown, consuming: boolean) {
-  const entry = await authorizePatrol(consuming ? 'consume' : 'review')
+async function mutateReview(schedule: string, dueValue: number, value: unknown, consuming: boolean, preAuthorized?: PatrolPrincipal) {
+  const initialOperation = consuming ? 'consume' : 'review'
+  const entry = preAuthorized ?? await authorizePatrol(initialOperation)
   let scheduleKey: string, due: number, body: ReturnType<typeof normalizeDecision> | ReturnType<typeof normalizeConsume>
   let decision: 'approve' | 'deny' | null = null
   try {
@@ -160,7 +162,7 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
   }
   catch { throw new PatrolReviewError(422) }
   const operation = consuming ? 'consume' : decision === 'approve' ? 'approve' : 'review'
-  const captured = await authorizePatrol(operation, entry)
+  const captured = operation === initialOperation ? entry : await authorizePatrol(operation, entry)
   try {
     return await transaction(async tx => {
       const row = asRow<ScheduleRow>(await lockRow(tx, 'patrol_review_schedules', { owner_user_id: captured.userId, schedule_key: scheduleKey }))
@@ -205,9 +207,9 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
     throw error
   }
 }
-export function decidePatrolReview(schedule: string, due: number, value: unknown) {
-  return mutateReview(schedule, due, value, false)
+export function decidePatrolReview(schedule: string, due: number, value: unknown, preAuthorized?: PatrolPrincipal) {
+  return mutateReview(schedule, due, value, false, preAuthorized)
 }
-export function consumePatrolReview(schedule: string, due: number, value: unknown) {
-  return mutateReview(schedule, due, value, true)
+export function consumePatrolReview(schedule: string, due: number, value: unknown, preAuthorized?: PatrolPrincipal) {
+  return mutateReview(schedule, due, value, true, preAuthorized)
 }

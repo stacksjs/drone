@@ -69,9 +69,10 @@ function thermometer(c: Visit['calibration'], airK: number) {
   const signal = (k: number) => c.r / Math.expm1(c.b / k)
   const background = (1 - c.transmission) * signal(airK)
     + c.transmission * (1 - c.emissivity) * signal(c.reflectedK)
+  const transEmiss = c.transmission * c.emissivity
   return (dn: number) => {
     if (dn < c.min || dn > c.max) return null
-    const emitted = (dn + c.offset - background) / (c.transmission * c.emissivity)
+    const emitted = (dn + c.offset - background) / transEmiss
     if (emitted <= 0) return null
     const k = c.b / Math.log1p(c.r / emitted)
     return Number.isFinite(k) && k >= 200 && k <= 400 ? k : null
@@ -82,27 +83,30 @@ function indices(visit: Visit) {
   const { wet, dry, calibration, raw, mask, weather } = visit
   const temperature = thermometer(calibration, weather.airK)
   const counts = { warm: 0, cool: 0, between: 0, uncertain: 0, excluded: 0, missingMask: 0, invalidSignal: 0, unavailable: 0 }
-  const cells = Array.from(mask, (flag, i) => {
-    if (flag === 0) { counts.excluded++; return null }
-    if (flag === 2) { counts.missingMask++; return null }
-    if (visit.reason) { counts.unavailable++; return null }
+  const wLow = wet.k - wet.error, wHigh = wet.k + wet.error
+  const dLow = dry.k - dry.error, dHigh = dry.k + dry.error
+  const span = dry.k - wet.k
+  const dw00 = dLow - wLow, dw01 = dHigh - wLow, dw10 = dLow - wHigh, dw11 = dHigh - wHigh
+  const calErr = calibration.error
+  const cells = new Array<{ temperatureK: number, canopyMinusAirK: number, cwsi: number, lower: number, upper: number, label: 'warm' | 'cool' | 'between' | 'uncertain', outsideReferences: boolean } | null>(mask.length)
+  for (let i = 0; i < mask.length; i++) {
+    const flag = mask[i]!
+    if (flag === 0) { counts.excluded++; cells[i] = null; continue }
+    if (flag === 2) { counts.missingMask++; cells[i] = null; continue }
+    if (visit.reason) { counts.unavailable++; cells[i] = null; continue }
     const k = temperature(raw.readUInt16LE(2 * i))
-    if (k === null) { counts.invalidSignal++; return null }
-    const cwsi = (k - wet.k) / (dry.k - wet.k)
+    if (k === null) { counts.invalidSignal++; cells[i] = null; continue }
+    const cwsi = (k - wet.k) / span
     // For a strictly positive span the extrema occur at interval corners,
     // including when the target is cooler or warmer than both references.
-    let lower = Infinity, upper = -Infinity
-    for (const w of [wet.k - wet.error, wet.k + wet.error]) {
-      for (const d of [dry.k - dry.error, dry.k + dry.error]) {
-        lower = Math.min(lower, (k - calibration.error - w) / (d - w))
-        upper = Math.max(upper, (k + calibration.error - w) / (d - w))
-      }
-    }
+    const kLow = k - calErr, kHigh = k + calErr
+    const lower = Math.min((kLow - wLow) / dw00, (kLow - wLow) / dw01, (kLow - wHigh) / dw10, (kLow - wHigh) / dw11)
+    const upper = Math.max((kHigh - wLow) / dw00, (kHigh - wLow) / dw01, (kHigh - wHigh) / dw10, (kHigh - wHigh) / dw11)
     const label = lower > visit.warm ? 'warm' : upper < visit.cool ? 'cool'
       : lower >= visit.cool && upper <= visit.warm ? 'between' : 'uncertain'
     counts[label]++
-    return { temperatureK: k, canopyMinusAirK: k - weather.airK, cwsi, lower, upper, label, outsideReferences: cwsi < 0 || cwsi > 1 }
-  })
+    cells[i] = { temperatureK: k, canopyMinusAirK: k - weather.airK, cwsi, lower, upper, label, outsideReferences: cwsi < 0 || cwsi > 1 }
+  }
   return { cells, counts }
 }
 

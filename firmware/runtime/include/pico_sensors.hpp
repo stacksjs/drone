@@ -10,9 +10,9 @@ struct PicoImuBus {
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
         uint8_t command = reg | 0x80;
         gpio_put(5, false);
-        spi_write_blocking(spi0, &command, 1);
-        const int result = spi_read_blocking(spi0, 0, data, count);
-        gpio_put(5, true); return result == int(count);
+        const bool wrote = spi_write_blocking(spi0, &command, 1) == 1;
+        const int result = wrote ? spi_read_blocking(spi0, 0, data, count) : -1;
+        gpio_put(5, true); return wrote && result == int(count);
     }
     bool write(uint8_t reg, uint8_t value) {
         uint8_t bytes[2]{reg, value}; gpio_put(5, false);
@@ -21,12 +21,14 @@ struct PicoImuBus {
     void wait_us(uint32_t us) { busy_wait_us(us); }
 };
 struct PicoBaroBus {
+    // Keep total worst-case I2C time per tick (trigger + status + 6-byte read)
+    // well below the 500 us hard tick deadline, and always terminate with STOP.
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
-        return i2c_write_timeout_us(i2c0, 0x76, &reg, 1, true, 100) == 1
-            && i2c_read_timeout_us(i2c0, 0x76, data, count, false, count * 25 + 75) == int(count);
+        return i2c_write_timeout_us(i2c0, 0x76, &reg, 1, false, 50) == 1
+            && i2c_read_timeout_us(i2c0, 0x76, data, count, false, count * 20 + 40) == int(count);
     }
     bool write(uint8_t reg, uint8_t value) {
-        uint8_t bytes[2]{reg, value}; return i2c_write_timeout_us(i2c0, 0x76, bytes, 2, false, 150) == 2;
+        uint8_t bytes[2]{reg, value}; return i2c_write_timeout_us(i2c0, 0x76, bytes, 2, false, 70) == 2;
     }
     void wait_us(uint32_t us) { busy_wait_us(us); }
 };

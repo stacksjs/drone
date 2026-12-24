@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createOpenFarmingClient, droneKey } from '../../resources/functions/drone/openfarming/client'
 import { sendRecordings } from '../../resources/functions/drone/openfarming/send'
 
@@ -16,7 +16,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      await printErrorAsync(error instanceof Error ? error.message : 'Unable to send the recordings')
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Unable to send the recordings')
     }
   },
 })

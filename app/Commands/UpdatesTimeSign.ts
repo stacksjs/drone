@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { storeCommandFailure } from '../../resources/functions/drone/updates/command'
 import { signRuntimeTimeFile } from '../../resources/functions/drone/updates/time'
 

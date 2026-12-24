@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { InspectionReview, InspectionReviewInput } from '../../resources/functions/drone/inspection/types'
 import { createInspectionReview, parseInspectionRecording, validateInspectionReview } from '../../resources/functions/drone/inspection/evidence'
 import { writeInspectionDataset } from '../../resources/functions/drone/inspection/export'
@@ -35,8 +35,8 @@ export default defineCommand({
       }
       const review = await createInspectionReview(run, { id: options.id!, captureId: options.capture!, reviewerId: options.reviewer!, reviewedAt: options.reviewedAt!, decision: options.decision as InspectionReviewInput['decision'], modality: options.modality as InspectionReviewInput['modality'], pixel: [Number(options.x), Number(options.y)], note: options.note! })
       const dataset = await writeInspectionDataset(options.output!, run, [...reviews, review])
-      print(JSON.stringify({ review, retainedReviews: reviews.length, dataset }, null, 2))
+      await printAsync(JSON.stringify({ review, retainedReviews: reviews.length, dataset }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

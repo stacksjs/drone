@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { storeCommandFailure, storeCommandReference, storeReferenceFlags } from '../../resources/functions/drone/updates/command'
 import { recoverRuntimeTrustStore } from '../../resources/functions/drone/updates/store'
 

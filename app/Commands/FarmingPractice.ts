@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { groundPractice, moisturePractice } from '../../resources/functions/drone/agriculture/ground-practice'
 
 export default defineCommand({
@@ -17,8 +17,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Practice files unavailable. Use the original examples and a new private destination.') }
-      catch { /* Preserve the failure status. */ }
+      await printErrorAsyncSafe('Practice files unavailable. Use the original examples and a new private destination.')
     }
   },
 })

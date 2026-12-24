@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { compareFarmCosts, farmCostsByteLimit } from '../../resources/functions/drone/agriculture/costs'
 import { airframeByteLimit } from '../../resources/functions/drone/agriculture/airframe-costs'
 import { analyzeFarmCosts } from '../../resources/functions/drone/agriculture/cost-ledger'
@@ -44,8 +44,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Farm cost comparison unavailable. Check the ledger, amounts, work coverage and any time log, airframe quotes or survey files.') }
-      catch { /* Keep failure status when the error stream closes. */ }
+      await printErrorAsyncSafe('Farm cost comparison unavailable. Check the ledger, amounts, work coverage and any time log, airframe quotes or survey files.')
     }
   },
 })

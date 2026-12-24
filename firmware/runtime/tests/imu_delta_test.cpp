@@ -13,7 +13,8 @@ template<class T> void put(uint8_t*& at, const T& value) { std::memcpy(at, &valu
 int replay(unsigned every) {
     drone::ImuDeltaAccumulator accumulator(0);
     uint8_t input[32];
-    while (std::fread(input, 1, sizeof(input), stdin) == sizeof(input)) {
+    std::size_t read = 0;
+    while ((read = std::fread(input, 1, sizeof(input), stdin)) == sizeof(input)) {
         uint64_t at; float angle[3], velocity[3];
         std::memcpy(&at, input, 8); std::memcpy(angle, input + 8, 12); std::memcpy(velocity, input + 20, 12);
         if (accumulator.add(at, angle, velocity) != DeltaResult::accepted) return 3;
@@ -25,11 +26,17 @@ int replay(unsigned every) {
         put(next, delta.coning_rad); put(next, delta.rotation_mps); put(next, delta.increments); put(next, accumulator.pending()); put(next, uint32_t(sizeof(accumulator)));
         if (std::fwrite(output, 1, sizeof(output), stdout) != sizeof(output)) return 1;
     }
+    if (read != 0) return 2;
     return std::ferror(stdin) ? 1 : 0;
 }
 }
 int main(int argc, char** argv) {
-    if (argc == 3 && std::strcmp(argv[1], "--replay") == 0) return replay(unsigned(std::atoi(argv[2])));
+    if (argc == 3 && std::strcmp(argv[1], "--replay") == 0) {
+        char* end = nullptr;
+        const long every = std::strtol(argv[2], &end, 10);
+        if (!argv[2][0] || (end && *end) || every < 1 || every > int(drone::delta_max_increments)) return 2;
+        return replay(unsigned(every));
+    }
     const float angle[3] = {0.001f, 0, 0}, velocity[3] = {0, 0, -0.01f}, still[3] = {0, 0, 0};
     drone::ImuDelta delta;
     drone::ImuDeltaAccumulator accumulator(1000);

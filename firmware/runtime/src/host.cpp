@@ -47,8 +47,10 @@ int main(int argc, char** argv) {
         } else return 2;
         uint8_t bytes[drone::frame_size];
         drone::encode(runtime.status(now), bytes);
-        for (auto byte : bytes) std::printf("%02x", byte);
-        std::puts(""); std::fflush(stdout);
+        for (auto byte : bytes) {
+            if (std::printf("%02x", byte) < 0) return 1;
+        }
+        if (std::puts("") == EOF || std::fflush(stdout) != 0 || std::ferror(stdout)) return 1;
     }
     return std::ferror(stdin) ? 1 : 0;
 }

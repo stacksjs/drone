@@ -168,10 +168,22 @@ export function exportGridSurface(input: KnownSurface): string {
   if (surface.geometry.kind !== 'cell-grid')
     throw new Error('AAIGrid export requires a cell-grid surface')
   const grid = surface.geometry
-  const values = new Set(grid.rows.flat().filter(value => value !== null))
+  const values = new Set<number>()
+  let minimum = 0
+  for (const row of grid.rows) {
+    for (const value of row) {
+      if (value !== null) {
+        values.add(value)
+        if (value < minimum) minimum = value
+      }
+    }
+  }
   let nodata = -9999
-  while (values.has(nodata))
-    nodata *= 10
+  while (values.has(nodata) && Number.isSafeInteger(nodata * 10)) nodata *= 10
+  if (values.has(nodata)) {
+    nodata = Math.min(-9999, Math.floor(minimum) - 1)
+    while (values.has(nodata)) nodata--
+  }
   return [`ncols ${grid.width}`, `nrows ${grid.height}`, `xllcorner ${grid.westM}`, `yllcorner ${grid.southM}`, `cellsize ${grid.cellSizeM}`, `NODATA_value ${nodata}`, ...grid.rows.map(row => row.map(value => value === null ? nodata : value).join(' ')), ''].join('\n')
 }
 

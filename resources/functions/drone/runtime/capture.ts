@@ -1,4 +1,5 @@
 import { decodeRuntimeFrame, runtimeProtocol, type RuntimeFrame } from './protocol'
+import { decodeSensorFrame, sensorFrameBytes } from '../sensors/protocol'
 
 export const maxRuntimeCaptureBytes = 1048576
 /** Inspect receive-only UART evidence; never treats a recorded frame as live authority. */
@@ -7,6 +8,14 @@ export function inspectRuntimeCapture(bytes: Uint8Array) {
   let offset = 0, frames = 0, discardedBytes = 0, corruptCandidates = 0, boots = 0
   let latest: RuntimeFrame | null = null
   while (offset + runtimeProtocol.frameBytes <= bytes.length) {
+    if (bytes[offset] === 68 && bytes[offset + 1] === 83 && offset + sensorFrameBytes <= bytes.length) {
+      try {
+        decodeSensorFrame(bytes.subarray(offset, offset + sensorFrameBytes))
+        offset += sensorFrameBytes
+        continue
+      }
+      catch { /* Not a valid DS frame; fall through to standard byte scan. */ }
+    }
     if (bytes[offset] !== 68 || bytes[offset + 1] !== 82) { offset++; discardedBytes++; continue }
     let frame: RuntimeFrame
     try { frame = decodeRuntimeFrame(bytes.subarray(offset, offset + runtimeProtocol.frameBytes)) }

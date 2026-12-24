@@ -1,6 +1,6 @@
 import type { CarrierCrossingScenario } from '../../resources/functions/drone/cargo/crossing'
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { carrierCrossingScenarios, carrierCrossingSummary, simulateCarrierCrossing } from '../../resources/functions/drone/cargo/crossing'
 
 export default defineCommand({
@@ -9,13 +9,13 @@ export default defineCommand({
   options: {
     '--scenario <name>': { description: carrierCrossingScenarios.join(', '), default: 'nominal' },
   },
-  handle(options) {
+  async handle(options) {
     try {
       const summary = carrierCrossingSummary(simulateCarrierCrossing({ scenario: options.scenario as CarrierCrossingScenario }))
-      print(JSON.stringify(summary, null, 2))
+      await printAsync(JSON.stringify(summary, null, 2))
       // Both crossed with enough room between them. Anything else is an incomplete outcome, even when it ended safely.
       if (summary.status !== 'completed') process.exitCode = 2
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { process.exitCode = 1; await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
   },
 })

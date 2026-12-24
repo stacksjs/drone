@@ -1,5 +1,6 @@
 import { createMiddlewareErrorResponse, readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { PublicSafetyAccessError } from './errors'
+import { strictCanonicalInteger, strictIncidentQuery } from './query'
 import { associateManagedDownload, managedDownloadDeadline } from '../managed/download-deadline'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
 import { authorizePublicSafetyCreate, authorizePublicSafetyIncident, changePublicSafetyMembership, closePublicSafetyIncident, createPublicSafetyIncident, readPublicSafetyAudit, readPublicSafetyIncident } from './service'
@@ -8,7 +9,7 @@ export const privateHeaders = { 'Cache-Control': 'private, no-store', 'Vary': 'A
 export interface WireRequest { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null }
 export type IncidentRequest = WireRequest & { getParam: (name: string) => string | undefined }
 export function readBody(request: WireRequest, limit: number) {
-  return readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), limit)
+  return readJsonBody(new Request(request.url, { method: request.method, headers: request.headers, body: request.body ?? null }), limit, { rejectDuplicateKeys: true })
 }
 
 function privateResponse(response: Response): Response {
@@ -33,7 +34,7 @@ export async function incidentHttpBoundary(request: Request, next: () => Promise
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Incident request failed'), request) }
   if (!result) return result
-  if (result.status >= 400) return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: privateHeaders })
+  if (result.status >= 400) return Response.json({ error: result.status === 401 ? 'A valid incident access token is required' : result.status === 403 ? 'This incident action is not permitted' : result.status === 404 ? 'Incident is unavailable' : result.status === 409 ? 'Incident state conflicts with this request' : result.status === 413 ? 'Request body is too large' : result.status === 415 ? 'Content-Type must be application/json' : result.status === 422 ? 'Invalid incident request' : result.status === 429 ? 'Too many incident requests' : result.status === 400 ? 'Invalid incident JSON' : 'Incident request failed' }, { status: result.status, headers: privateHeaders })
   return privateResponse(result)
 }
 export async function execute(work: () => Promise<unknown>, status = 200): Promise<Response> {
@@ -62,14 +63,9 @@ export function auditIncidentHttp(request: IncidentRequest) {
   return execute(async () => {
     const key = request.getParam('incident') ?? ''
     await authorizePublicSafetyIncident(key, 'audit')
-    const query = new URL(request.url).searchParams
-    if ([...query.keys()].some(name => name !== 'after' && name !== 'limit') || query.getAll('after').length > 1 || query.getAll('limit').length > 1) throw new PublicSafetyAccessError(422, 'Invalid audit pagination')
-    const integer = (name: string, fallback: number, min: number, max: number) => {
-      const value = query.get(name)
-      if (value === null) return fallback
-      if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max) throw new PublicSafetyAccessError(422, 'Invalid audit pagination')
-      return Number(value)
-    }
-    return readPublicSafetyAudit(key, { afterSequence: integer('after', 0, 0, 2147483647), limit: integer('limit', 100, 1, 100) })
+    const params = strictIncidentQuery(request.url, ['after', 'limit'], 'Invalid audit pagination')
+    const afterSequence = strictCanonicalInteger(params.after, { name: 'after', fallback: 0, min: 0, max: 2147483647 }, 'Invalid audit pagination')
+    const limit = strictCanonicalInteger(params.limit, { name: 'limit', fallback: 100, min: 1, max: 100 }, 'Invalid audit pagination')
+    return readPublicSafetyAudit(key, { afterSequence, limit })
   })
 }

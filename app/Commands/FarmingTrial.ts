@@ -1,7 +1,7 @@
 import { defineCommand } from '@stacksjs/cli'
 import { reviewTrialFolder } from '../../resources/functions/drone/agriculture/trial-folder'
 import { parseTrialReport, reportBytes } from '../../resources/functions/drone/agriculture/trial-summary'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { reviewGroundReturns } from '../../resources/functions/drone/agriculture/ground-returns'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -26,8 +26,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync(options.group ? 'Use only 2 to 100 distinct walkthrough JSON files with matching mode, tasks and revision. For ground files, provide both the kit and a returns folder with one matching directory per report.' : 'Cannot read this walkthrough. Check the report and any paired kit and returns folders.') }
-      catch { /* Keep the failure status. */ }
+      await printErrorAsyncSafe(options.group ? 'Use only 2 to 100 distinct walkthrough JSON files with matching mode, tasks and revision. For ground files, provide both the kit and a returns folder with one matching directory per report.' : 'Cannot read this walkthrough. Check the report and any paired kit and returns folders.')
     }
   },
 })

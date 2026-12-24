@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { holdFarmWorkspace } from '../../resources/functions/drone/agriculture/hold-workspace'
-import { printErrorAsync } from '../../resources/functions/cli/output'
+import { printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { serveFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace'
 import { buildFarmWorkspace } from '../../scripts/build-farm-workspace'
 
@@ -21,7 +21,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      await printErrorAsync(error instanceof Error ? error.message : 'Farm workspace unavailable')
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Farm workspace unavailable')
     }
     finally { await workspace?.stop() }
   },

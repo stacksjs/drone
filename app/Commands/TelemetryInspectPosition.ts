@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { inspectPx4Position, positionCsvLimit } from '../../resources/functions/drone/drivers/px4-position'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -28,7 +28,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot inspect PX4 position or GPS timing. Check the CSV files and limits.')
+      await printErrorAsyncSafe('Cannot inspect PX4 position or GPS timing. Check the CSV files and limits.')
     }
   },
 })

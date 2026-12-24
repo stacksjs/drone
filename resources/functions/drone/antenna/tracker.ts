@@ -151,14 +151,20 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         if (outside) { halt(outside); return snapshot() }
       }
       if (dt <= 0) return snapshot()
-      const advance = (current: number, speed: number, target: number) => {
+      const advance = (current: number, speed: number, target: number, minLimit: number, maxLimit: number) => {
         const error = target - current
-        // Brake early, then slew velocity. A moving goal may reverse without a velocity discontinuity.
-        const desired = Math.sign(error) * Math.min(c.maxRateDegPerSecond, Math.sqrt(2 * c.maxAccelerationDegPerSecond2 * Math.abs(error)), Math.abs(error) / dt)
-        const nextSpeed = speed + clamp(desired - speed, -c.maxAccelerationDegPerSecond2 * dt, c.maxAccelerationDegPerSecond2 * dt)
+        const a = c.maxAccelerationDegPerSecond2
+        const desired = Math.sign(error) * Math.min(c.maxRateDegPerSecond, Math.sqrt(2 * a * Math.abs(error)), Math.abs(error) / dt)
+        let nextSpeed = speed + clamp(desired - speed, -a * dt, a * dt)
+        // Enforce discrete-time braking speed against hard travel/cable stops so Euler integration never overshoots a limit.
+        const brakeFor = (dist: number) => dist <= 0 ? 0 : -0.5 * a * dt + Math.sqrt((0.5 * a * dt) ** 2 + 2 * a * dist)
+        if (nextSpeed > 0) nextSpeed = Math.min(nextSpeed, brakeFor(maxLimit - current))
+        else if (nextSpeed < 0) nextSpeed = Math.max(nextSpeed, -brakeFor(current - minLimit))
         return { position: current + nextSpeed * dt, speed: nextSpeed }
       }
-      const pan = advance(position.panDeg, velocity.panDegPerSecond, goal!.panDeg), tilt = advance(position.tiltDeg, velocity.tiltDegPerSecond, goal!.tiltDeg)
+      const panMin = Math.max(c.panMinDeg, c.cableNeutralPanDeg - c.maxCableTwistDeg)
+      const panMax = Math.min(c.panMaxDeg, c.cableNeutralPanDeg + c.maxCableTwistDeg)
+      const pan = advance(position.panDeg, velocity.panDegPerSecond, goal!.panDeg, panMin, panMax), tilt = advance(position.tiltDeg, velocity.tiltDegPerSecond, goal!.tiltDeg, c.tiltMinDeg, c.tiltMaxDeg)
       const next = { panDeg: pan.position, tiltDeg: tilt.position }, outside = angleFailure(c, next)
       if (outside) { halt(outside); return snapshot() }
       position = next; velocity = { panDegPerSecond: pan.speed, tiltDegPerSecond: tilt.speed }

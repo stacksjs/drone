@@ -44,7 +44,7 @@ function applicationUsb(image: Buffer, board: number, target: string) {
 const reports = []
 for (const [target, board, digest] of targets) {
   const filename = `px4_fmu-${target}_default.px4`
-  const bytes = await Bun.file(join(directory, filename)).bytes()
+  const bytes: Uint8Array = await Bun.file(join(directory, filename)).bytes()
   assert.equal(createHash('sha256').update(bytes).digest('hex'), digest, filename)
   const bundle = JSON.parse(new TextDecoder().decode(bytes))
   assert.equal(bundle.magic, 'PX4FWv1')

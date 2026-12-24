@@ -24,6 +24,9 @@ export const navigationScenarios = ['avoid-land', 'replan', 'range-loss', 'range
 export type NavigationScenario = typeof navigationScenarios[number]
 /** When the operator link goes silent. The host sees only the age of the last heartbeat. */
 const linkFaults = { 'link-loss': [15_000, Infinity], 'link-gap': [15_000, 15_500], 'link-loss-parked': [50_000, Infinity] } as const
+const primaryObstacle = { id: 'post', northM: 2.5, eastM: 0, radiusM: 0.25 }
+const baseObstacles = [primaryObstacle]
+const replanObstacles = [primaryObstacle, { id: 'second-post', northM: 3.4, eastM: 2.5, radiusM: 0.25 }]
 export type LinkProfile = keyof typeof linkFaults
 /** One owned experiment. The legacy script is selected only by its fixed adapter below. */
 function createNavigationRuntime(options: { scenario?: NavigationScenario, seconds?: number }, legacy: boolean, multiple = false, contactProfile?: ContactProfile, chargeProfile?: ChargeProfile, weatherProfile?: WeatherProfile, linkProfile?: LinkProfile) {
@@ -130,7 +133,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     feed.capture(truth, nowMs, scenario === 'position-loss' && nowMs >= 6000)
     sensors = feed.advanceTo(nowMs)
     estimate = estimator.update(sensors)
-    const obstacles = [{ id: 'post', northM: 2.5, eastM: 0, radiusM: 0.25 }, ...(scenario === 'replan' && nowMs >= 5000 ? [{ id: 'second-post', northM: 3.4, eastM: 2.5, radiusM: 0.25 }] : [])]
+    const obstacles = scenario === 'replan' && nowMs >= 5000 ? replanObstacles : baseObstacles
     for (const obstacle of obstacles) minTruthClearanceM = Math.min(minTruthClearanceM, Math.hypot(truth.positionM[0] - obstacle.northM, truth.positionM[1] - obstacle.eastM) - obstacle.radiusM - 0.3)
     if (estimate.localPosition && estimate.attitude && estimate.health.tilt && estimate.health.localPosition && !(scenario === 'range-loss' && nowMs >= 6000)) {
       const pose: NavigationPose = { reference: `${estimate.bootId}:${Object.values(estimate.resets).join(',')}`, atMs: nowMs, positionM: [...estimate.localPosition.positionM] as [number, number, number], quaternionWxyz: [...estimate.attitude.quaternionWxyz], positionSigmaM: 0.02 }

@@ -1,7 +1,8 @@
+import { processSingleton } from '@stacksjs/actions/runtime'
 import { PublicSafetyAccessError } from './errors'
 
 // Private object identity metadata, never a response field, header or reusable capability.
-const deadlines = new WeakMap<object, number>()
+const deadlines = processSingleton('@stacksjs/drone:public-safety-deadlines', () => new WeakMap<object, number>())
 
 export function incidentDeadline(value: unknown): number | undefined {
   return value !== null && typeof value === 'object' ? deadlines.get(value) : undefined

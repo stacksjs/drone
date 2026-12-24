@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { prepareCaptures } from '../../resources/functions/drone/mapping/scheduled-capture'
 
 export default defineCommand({
@@ -12,8 +12,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cannot prepare visit. Check the lens, first flight, counts and new destination.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe('Cannot prepare visit. Check the lens, first flight, counts and new destination.')
     }
   },
 })

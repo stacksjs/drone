@@ -12,6 +12,7 @@ export function createRuntimeSession(options: { nonce?: () => bigint } = {}) {
   let sequence = 0
   let lastNow = -Infinity
   let progressAt = -Infinity
+  let handshakeAt = -Infinity
   let previous: RuntimeFrame | undefined
   function lose(message: string): never { phase = 'lost'; previous = undefined; throw new Error(message) }
   function clock(now: number) {
@@ -31,11 +32,14 @@ export function createRuntimeSession(options: { nonce?: () => bigint } = {}) {
       clock(now)
       const next = (options.nonce ?? nonce64)()
       if (typeof next !== 'bigint' || next <= 0n || next > 0xFFFFFFFFFFFFFFFFn || next === session) return lose('Runtime handshake needs a fresh nonzero nonce')
-      session = next; phase = 'handshaking'; sequence = 1; previous = undefined; progressAt = -Infinity
+      session = next; phase = 'handshaking'; sequence = 1; previous = undefined; progressAt = -Infinity; handshakeAt = now
       return encodeRuntimeFrame(commandFrame('hello', sequence, 0n, session))
     },
     accept(bytes: Uint8Array, now: number) {
       clock(now)
+      const maxGapMs = runtimeProtocol.freshnessUs / 1000
+      if (phase === 'handshaking' && now - handshakeAt > maxGapMs) return lose('Runtime handshake timed out')
+      if (phase === 'ready' && now - progressAt > maxGapMs) return lose('Runtime link stalled before status arrived')
       let status: RuntimeFrame
       try { status = decodeRuntimeFrame(bytes) }
       catch { return lose('Incompatible or corrupt runtime status') }

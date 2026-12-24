@@ -10,36 +10,342 @@ Object.assign(globalThis, autoImports)
 
 // TypeScript declarations
 declare global {
+  const writeSynced: typeof autoImports.writeSynced
   const writeCompletedArtifact: typeof autoImports.writeCompletedArtifact
+  const writePhotoArchive: typeof autoImports.writePhotoArchive
+  const writeVisitArchive: typeof autoImports.writeVisitArchive
+  const writeMarkerReview: typeof autoImports.writeMarkerReview
   const completedArtifactLimits: typeof autoImports.completedArtifactLimits
-  const printAsync: typeof autoImports.printAsync
-  const printErrorAsync: typeof autoImports.printErrorAsync
+  const photoArchiveLimits: typeof autoImports.photoArchiveLimits
+  const ArtifactSpaceError: typeof autoImports.ArtifactSpaceError
+  const visitArchiveLimits: typeof autoImports.visitArchiveLimits
+  const compareAirframes: typeof autoImports.compareAirframes
+  const airframeByteLimit: typeof autoImports.airframeByteLimit
+  const runFarmBench: typeof autoImports.runFarmBench
+  const blindDraw: typeof autoImports.blindDraw
+  const scoreDraw: typeof autoImports.scoreDraw
   const renderAgricultureImage: typeof autoImports.renderAgricultureImage
   const createAgricultureCamera: typeof autoImports.createAgricultureCamera
+  const digest: typeof autoImports.digest
+  const invalid: typeof autoImports.invalid
+  const record: typeof autoImports.record
+  const numeric: typeof autoImports.numeric
+  const id: typeof autoImports.id
+  const time: typeof autoImports.time
+  const canopyByteLimit: typeof autoImports.canopyByteLimit
+  const canopyMap: typeof autoImports.canopyMap
+  const compareCanopySoil: typeof autoImports.compareCanopySoil
+  const writeCanopyWalk: typeof autoImports.writeCanopyWalk
+  const analyzeCanopy: typeof autoImports.analyzeCanopy
+  const operatingSixtieths: typeof autoImports.operatingSixtieths
+  const calculateFarmCosts: typeof autoImports.calculateFarmCosts
+  const analyzeFarmCosts: typeof autoImports.analyzeFarmCosts
+  const farmCostsByteLimit: typeof autoImports.farmCostsByteLimit
+  const compareFarmCosts: typeof autoImports.compareFarmCosts
+  const auditCrewTime: typeof autoImports.auditCrewTime
+  const crewByteLimit: typeof autoImports.crewByteLimit
+  const alignmentReview: typeof autoImports.alignmentReview
+  const plotComparison: typeof autoImports.plotComparison
+  const demoLedger: typeof autoImports.demoLedger
+  const priceSeasons: typeof autoImports.priceSeasons
+  const sharingLedger: typeof autoImports.sharingLedger
+  const sharingReport: typeof autoImports.sharingReport
+  const visits: typeof autoImports.visits
+  const defaultPrices: typeof autoImports.defaultPrices
+  const maizeReview: typeof autoImports.maizeReview
+  const maizeDates: typeof autoImports.maizeDates
+  const partnerReview: typeof autoImports.partnerReview
+  const prompts: typeof autoImports.prompts
+  const checkPackPrice: typeof autoImports.checkPackPrice
+  const siteLedger: typeof autoImports.siteLedger
+  const siteShortfalls: typeof autoImports.siteShortfalls
+  const priceSiteLayouts: typeof autoImports.priceSiteLayouts
+  const priceSiteVisits: typeof autoImports.priceSiteVisits
+  const validMarkerTimes: typeof autoImports.validMarkerTimes
+  const priceMarkerLayouts: typeof autoImports.priceMarkerLayouts
+  const markerCosts: typeof autoImports.markerCosts
+  const defaultPackCents: typeof autoImports.defaultPackCents
+  const modeledPackSeconds: typeof autoImports.modeledPackSeconds
+  const compareQuotes: typeof autoImports.compareQuotes
+  const startDemo: typeof autoImports.startDemo
+  const advanceDemo: typeof autoImports.advanceDemo
+  const waterFrames: typeof autoImports.waterFrames
+  const perimeterReplay: typeof autoImports.perimeterReplay
+  const mapReplay: typeof autoImports.mapReplay
+  const depthReplay: typeof autoImports.depthReplay
+  const fenceWalk: typeof autoImports.fenceWalk
+  const spreadingLoss: typeof autoImports.spreadingLoss
+  const shortWalk: typeof autoImports.shortWalk
+  const pestVisits: typeof autoImports.pestVisits
+  const seasons: typeof autoImports.seasons
+  const harvestReveal: typeof autoImports.harvestReveal
+  const chapters: typeof autoImports.chapters
+  const duration: typeof autoImports.duration
+  const waterMaps: typeof autoImports.waterMaps
+  const lastWaterStep: typeof autoImports.lastWaterStep
+  const firstStripStep: typeof autoImports.firstStripStep
+  const farmForecasts: typeof autoImports.farmForecasts
   const createLivestockObservation: typeof autoImports.createLivestockObservation
   const validateLivestockObservation: typeof autoImports.validateLivestockObservation
   const validateLivestockObservations: typeof autoImports.validateLivestockObservations
+  const prepareAgricultureExport: typeof autoImports.prepareAgricultureExport
   const validateAgricultureRun: typeof autoImports.validateAgricultureRun
   const agricultureRecordingJson: typeof autoImports.agricultureRecordingJson
   const parseAgricultureRecording: typeof autoImports.parseAgricultureRecording
   const agricultureEvidenceLimits: typeof autoImports.agricultureEvidenceLimits
+  const buildAgricultureDataset: typeof autoImports.buildAgricultureDataset
   const writeAgricultureDataset: typeof autoImports.writeAgricultureDataset
+  const farmListing: typeof autoImports.farmListing
+  const compareFarmListings: typeof autoImports.compareFarmListings
+  const priceListedSurveys: typeof autoImports.priceListedSurveys
+  const farmParts: typeof autoImports.farmParts
   const collectFarmingObservation: typeof autoImports.collectFarmingObservation
+  const verifyFarmingCollection: typeof autoImports.verifyFarmingCollection
   const planFarmingObservation: typeof autoImports.planFarmingObservation
   const observeFarmingProducer: typeof autoImports.observeFarmingProducer
+  const observeFarmingExecutable: typeof autoImports.observeFarmingExecutable
+  const farmingProducerSourcePaths: typeof autoImports.farmingProducerSourcePaths
+  const fenceCoverage: typeof autoImports.fenceCoverage
+  const writeFenceReview: typeof autoImports.writeFenceReview
+  const writeFencePhotos: typeof autoImports.writeFencePhotos
+  const measuredGaps: typeof autoImports.measuredGaps
+  const gapText: typeof autoImports.gapText
+  const walkChecks: typeof autoImports.walkChecks
+  const splitGaps: typeof autoImports.splitGaps
+  const gapHeader: typeof autoImports.gapHeader
+  const fenceMaps: typeof autoImports.fenceMaps
+  const extractFencePhotos: typeof autoImports.extractFencePhotos
+  const minimumLossColumns: typeof autoImports.minimumLossColumns
+  const reviewFenceWalk: typeof autoImports.reviewFenceWalk
+  const fenceDigest: typeof autoImports.fenceDigest
+  const fenceRoute: typeof autoImports.fenceRoute
+  const compareFence: typeof autoImports.compareFence
+  const fenceDecisions: typeof autoImports.fenceDecisions
+  const fenceByteLimit: typeof autoImports.fenceByteLimit
+  const fieldPlot: typeof autoImports.fieldPlot
+  const pickSite: typeof autoImports.pickSite
+  const tappedSite: typeof autoImports.tappedSite
+  const fieldRecharge: typeof autoImports.fieldRecharge
+  const priceFieldRecharge: typeof autoImports.priceFieldRecharge
+  const planFieldRepeat: typeof autoImports.planFieldRepeat
+  const compareFieldRepeat: typeof autoImports.compareFieldRepeat
+  const demoFieldRepeat: typeof autoImports.demoFieldRepeat
   const readAgricultureConfig: typeof autoImports.readAgricultureConfig
   const readAgricultureRecording: typeof autoImports.readAgricultureRecording
   const readAgricultureObservations: typeof autoImports.readAgricultureObservations
   const exampleAgricultureConfig: typeof autoImports.exampleAgricultureConfig
+  const greenSample: typeof autoImports.greenSample
+  const openGroundWalk: typeof autoImports.openGroundWalk
+  const openTeamGroundWalk: typeof autoImports.openTeamGroundWalk
+  const groundWalk: typeof autoImports.groundWalk
+  const fenceProgress: typeof autoImports.fenceProgress
+  const serializeGround: typeof autoImports.serializeGround
+  const groundDownload: typeof autoImports.groundDownload
+  const releaseGroundDownload: typeof autoImports.releaseGroundDownload
+  const GroundOverlap: typeof autoImports.GroundOverlap
+  const groundPractice: typeof autoImports.groundPractice
+  const moisturePractice: typeof autoImports.moisturePractice
+  const practiceDigest: typeof autoImports.practiceDigest
+  const reviewGroundReturns: typeof autoImports.reviewGroundReturns
+  const prepareGroundReview: typeof autoImports.prepareGroundReview
+  const reviewGround: typeof autoImports.reviewGround
+  const pixelReuseBySite: typeof autoImports.pixelReuseBySite
+  const surveyFollowUp: typeof autoImports.surveyFollowUp
+  const pestCountRows: typeof autoImports.pestCountRows
+  const cropShortcuts: typeof autoImports.cropShortcuts
+  const reviewDraw: typeof autoImports.reviewDraw
+  const trialExercises: typeof autoImports.trialExercises
+  const trialHeader: typeof autoImports.trialHeader
+  const trialStep: typeof autoImports.trialStep
+  const reviewTrial: typeof autoImports.reviewTrial
+  const exercises: typeof autoImports.exercises
+  const groundExercises: typeof autoImports.groundExercises
+  const reviewExercises: typeof autoImports.reviewExercises
+  const waterExercises: typeof autoImports.waterExercises
+  const irrigationExercises: typeof autoImports.irrigationExercises
+  const irrigationProfile: typeof autoImports.irrigationProfile
+  const waterProfile: typeof autoImports.waterProfile
+  const reviewProfile: typeof autoImports.reviewProfile
+  const surveyProfile: typeof autoImports.surveyProfile
+  const groundProfile: typeof autoImports.groundProfile
+  const trialResponses: typeof autoImports.trialResponses
+  const trialConfusions: typeof autoImports.trialConfusions
+  const readHarvestVisit: typeof autoImports.readHarvestVisit
+  const harvestArea: typeof autoImports.harvestArea
+  const harvestRows: typeof autoImports.harvestRows
+  const harvestMap: typeof autoImports.harvestMap
+  const writeHarvestField: typeof autoImports.writeHarvestField
+  const validateHarvest: typeof autoImports.validateHarvest
+  const harvestReadings: typeof autoImports.harvestReadings
+  const reviewHarvest: typeof autoImports.reviewHarvest
+  const harvestAssessment: typeof autoImports.harvestAssessment
+  const harvestAgeLimit: typeof autoImports.harvestAgeLimit
+  const olderThanHarvestWindow: typeof autoImports.olderThanHarvestWindow
+  const harvestInterval: typeof autoImports.harvestInterval
+  const harvestMoisture: typeof autoImports.harvestMoisture
+  const compareHarvestVisits: typeof autoImports.compareHarvestVisits
+  const harvestByteLimit: typeof autoImports.harvestByteLimit
+  const HarvestWindowError: typeof autoImports.HarvestWindowError
+  const reviewHerdOriginals: typeof autoImports.reviewHerdOriginals
+  const scoreHerdBoxes: typeof autoImports.scoreHerdBoxes
+  const reviewHerdSplit: typeof autoImports.reviewHerdSplit
+  const digestPhoto: typeof autoImports.digestPhoto
+  const openHerdJpeg: typeof autoImports.openHerdJpeg
+  const openHerdView: typeof autoImports.openHerdView
+  const nearbyHerdMarks: typeof autoImports.nearbyHerdMarks
+  const markHerdPoint: typeof autoImports.markHerdPoint
+  const herdDownload: typeof autoImports.herdDownload
+  const releaseHerdFile: typeof autoImports.releaseHerdFile
+  const writeHerdReview: typeof autoImports.writeHerdReview
+  const herdHistory: typeof autoImports.herdHistory
+  const checkHerdJpegSize: typeof autoImports.checkHerdJpegSize
+  const jpegFrame: typeof autoImports.jpegFrame
+  const maxJpegBytes: typeof autoImports.maxJpegBytes
+  const HerdJpegSizeError: typeof autoImports.HerdJpegSizeError
+  const herdSheet: typeof autoImports.herdSheet
+  const herdMarks: typeof autoImports.herdMarks
+  const photoMarks: typeof autoImports.photoMarks
+  const auditHerdOriginals: typeof autoImports.auditHerdOriginals
+  const herdGridPaths: typeof autoImports.herdGridPaths
+  const herdOverlay: typeof autoImports.herdOverlay
+  const comparePhotoCounts: typeof autoImports.comparePhotoCounts
+  const reviewPhotoCounts: typeof autoImports.reviewPhotoCounts
+  const releasePhotoReview: typeof autoImports.releasePhotoReview
+  const pairDetails: typeof autoImports.pairDetails
+  const photoWindow: typeof autoImports.photoWindow
+  const compareHerdReference: typeof autoImports.compareHerdReference
+  const herdMapMatches: typeof autoImports.herdMapMatches
+  const scanHerdPixels: typeof autoImports.scanHerdPixels
+  const herdTiles: typeof autoImports.herdTiles
+  const numberField: typeof autoImports.numberField
+  const trialMethod: typeof autoImports.trialMethod
+  const readHerdCriteria: typeof autoImports.readHerdCriteria
+  const checkTrialMethod: typeof autoImports.checkTrialMethod
+  const assessHerdTrial: typeof autoImports.assessHerdTrial
+  const prepareHerdView: typeof autoImports.prepareHerdView
+  const herdDigest: typeof autoImports.herdDigest
+  const analyzeHerd: typeof autoImports.analyzeHerd
+  const herdByteLimit: typeof autoImports.herdByteLimit
+  const holdFarmWorkspace: typeof autoImports.holdFarmWorkspace
+  const indexBlocks: typeof autoImports.indexBlocks
+  const writeIndexMap: typeof autoImports.writeIndexMap
+  const irrigationReview: typeof autoImports.irrigationReview
   const processAgriculture: typeof autoImports.processAgriculture
+  const openMoistureWalk: typeof autoImports.openMoistureWalk
+  const addMoisture: typeof autoImports.addMoisture
+  const removeMoisture: typeof autoImports.removeMoisture
+  const moistureDownload: typeof autoImports.moistureDownload
+  const releaseMoistureDownload: typeof autoImports.releaseMoistureDownload
+  const parcelRing: typeof autoImports.parcelRing
+  const parcelContains: typeof autoImports.parcelContains
+  const parcelRingProblem: typeof autoImports.parcelRingProblem
+  const areaPieces: typeof autoImports.areaPieces
+  const intersectPieces: typeof autoImports.intersectPieces
+  const piecesArea: typeof autoImports.piecesArea
+  const summarizePartnerFolder: typeof autoImports.summarizePartnerFolder
+  const int: typeof autoImports.int
+  const isCanonicalBase64: typeof autoImports.isCanonicalBase64
+  const writePestReview: typeof autoImports.writePestReview
+  const scoutRegisteredMaps: typeof autoImports.scoutRegisteredMaps
+  const uncheckedSampling: typeof autoImports.uncheckedSampling
+  const pestHash: typeof autoImports.pestHash
+  const pestRoute: typeof autoImports.pestRoute
+  const analyzePests: typeof autoImports.analyzePests
+  const pestReviews: typeof autoImports.pestReviews
+  const pestLimit: typeof autoImports.pestLimit
+  const photoPixel: typeof autoImports.photoPixel
+  const capturePixel: typeof autoImports.capturePixel
+  const piBoard: typeof autoImports.piBoard
+  const piReading: typeof autoImports.piReading
+  const piMeasurements: typeof autoImports.piMeasurements
+  const piSnapshots: typeof autoImports.piSnapshots
+  const piBootPower: typeof autoImports.piBootPower
+  const piBenchMonitor: typeof autoImports.piBenchMonitor
+  const startPiHealth: typeof autoImports.startPiHealth
+  const piSeriesMonitor: typeof autoImports.piSeriesMonitor
+  const startPiSeriesHealth: typeof autoImports.startPiSeriesHealth
+  const memoryReading: typeof autoImports.memoryReading
+  const piMemory: typeof autoImports.piMemory
+  const memorySummary: typeof autoImports.memorySummary
   const createAgriculturePlan: typeof autoImports.createAgriculturePlan
+  const indexColour: typeof autoImports.indexColour
   const agricultureImagePreview: typeof autoImports.agricultureImagePreview
   const agricultureLayerPreview: typeof autoImports.agricultureLayerPreview
   const agricultureRadiance: typeof autoImports.agricultureRadiance
   const validateAgricultureRadiometry: typeof autoImports.validateAgricultureRadiometry
   const calibrateAgricultureImage: typeof autoImports.calibrateAgricultureImage
+  const vegetationIndex: typeof autoImports.vegetationIndex
+  const rootWalk: typeof autoImports.rootWalk
+  const rootInputs: typeof autoImports.rootInputs
+  const assessRoots: typeof autoImports.assessRoots
+  const rootPlan: typeof autoImports.rootPlan
+  const compareRoots: typeof autoImports.compareRoots
+  const soilHash: typeof autoImports.soilHash
   const simulateAgriculture: typeof autoImports.simulateAgriculture
   const agricultureScenarios: typeof autoImports.agricultureScenarios
+  const scoutDiagnostic: typeof autoImports.scoutDiagnostic
+  const countScouting: typeof autoImports.countScouting
+  const countPests: typeof autoImports.countPests
+  const label: typeof autoImports.label
+  const lines: typeof autoImports.lines
+  const samples: typeof autoImports.samples
+  const pestCount: typeof autoImports.pestCount
+  const parseChecks: typeof autoImports.parseChecks
+  const parseSurvey: typeof autoImports.parseSurvey
+  const scoutingByteLimit: typeof autoImports.scoutingByteLimit
+  const tasks: typeof autoImports.tasks
+  const sources: typeof autoImports.sources
+  const predictions: typeof autoImports.predictions
+  const references: typeof autoImports.references
+  const pestChecksLimit: typeof autoImports.pestChecksLimit
+  const pestChecksColumns: typeof autoImports.pestChecksColumns
+  const countFormats: typeof autoImports.countFormats
+  const worksheetContent: typeof autoImports.worksheetContent
+  const worksheetReceipt: typeof autoImports.worksheetReceipt
+  const savedSelection: typeof autoImports.savedSelection
+  const matchPlan: typeof autoImports.matchPlan
+  const scoutingWorksheet: typeof autoImports.scoutingWorksheet
+  const checkDrawPlan: typeof autoImports.checkDrawPlan
+  const compareScouting: typeof autoImports.compareScouting
+  const openSoilWalk: typeof autoImports.openSoilWalk
+  const parseSoilWalk: typeof autoImports.parseSoilWalk
+  const checkSoilCell: typeof autoImports.checkSoilCell
+  const recordSoilSample: typeof autoImports.recordSoilSample
+  const releaseSoilDownload: typeof autoImports.releaseSoilDownload
+  const soilDownload: typeof autoImports.soilDownload
+  const soilCentre: typeof autoImports.soilCentre
+  const soilDecimal: typeof autoImports.soilDecimal
+  const soilPosition: typeof autoImports.soilPosition
+  const soilReading: typeof autoImports.soilReading
+  const linkSurveyCosts: typeof autoImports.linkSurveyCosts
+  const peakEnergyWindow: typeof autoImports.peakEnergyWindow
+  const compareSurveyEnergy: typeof autoImports.compareSurveyEnergy
+  const teamWalkFiles: typeof autoImports.teamWalkFiles
+  const checkpointText: typeof autoImports.checkpointText
+  const restoreCheckpoint: typeof autoImports.restoreCheckpoint
+  const startTrial: typeof autoImports.startTrial
+  const readTrialGroup: typeof autoImports.readTrialGroup
+  const clearTrialForms: typeof autoImports.clearTrialForms
+  const trialClock: typeof autoImports.trialClock
+  const saveStep: typeof autoImports.saveStep
+  const exportTrial: typeof autoImports.exportTrial
+  const checkpointUrl: typeof autoImports.checkpointUrl
+  const releaseTrial: typeof autoImports.releaseTrial
+  const describeCounts: typeof autoImports.describeCounts
+  const reviewTrialFolder: typeof autoImports.reviewTrialFolder
+  const summarizeTrials: typeof autoImports.summarizeTrials
+  const parseTrialReport: typeof autoImports.parseTrialReport
+  const sessionOutcomes: typeof autoImports.sessionOutcomes
+  const trialGroup: typeof autoImports.trialGroup
+  const groupLimit: typeof autoImports.groupLimit
+  const reportBytes: typeof autoImports.reportBytes
+  const writeVisitKit: typeof autoImports.writeVisitKit
+  const verifyVisitFolder: typeof autoImports.verifyVisitFolder
+  const serveFarmWorkspace: typeof autoImports.serveFarmWorkspace
+  const participantPages: typeof autoImports.participantPages
+  const farmPages: typeof autoImports.farmPages
+  const farmIcon: typeof autoImports.farmIcon
+  const farmAsset: typeof autoImports.farmAsset
   const antennaBenchConfig: typeof autoImports.antennaBenchConfig
   const runAntennaBench: typeof autoImports.runAntennaBench
   const antennaBenchScenarios: typeof autoImports.antennaBenchScenarios
@@ -47,6 +353,10 @@ declare global {
   const unwrapPan: typeof autoImports.unwrapPan
   const validateAntennaConfig: typeof autoImports.validateAntennaConfig
   const createAntennaTracker: typeof autoImports.createAntennaTracker
+  const applicationFlightMotion: typeof autoImports.applicationFlightMotion
+  const applicationAircraftSummary: typeof autoImports.applicationAircraftSummary
+  const observeApplicationFlight: typeof autoImports.observeApplicationFlight
+  const createApplicationFlightPower: typeof autoImports.createApplicationFlightPower
   const applicationPulseFactor: typeof autoImports.applicationPulseFactor
   const applicationScaleFactor: typeof autoImports.applicationScaleFactor
   const applicationScaleMass: typeof autoImports.applicationScaleMass
@@ -60,14 +370,18 @@ declare global {
   const parseApplicationRecording: typeof autoImports.parseApplicationRecording
   const applicationEvidenceLimits: typeof autoImports.applicationEvidenceLimits
   const writeApplicationDataset: typeof autoImports.writeApplicationDataset
+  const exampleAerialApplicationConfig: typeof autoImports.exampleAerialApplicationConfig
   const exampleApplicationConfig: typeof autoImports.exampleApplicationConfig
   const applicationNeutralTailMs: typeof autoImports.applicationNeutralTailMs
+  const applicationAerialSpeedMps: typeof autoImports.applicationAerialSpeedMps
   const validateApplicationConfig: typeof autoImports.validateApplicationConfig
   const planApplication: typeof autoImports.planApplication
+  const planAerialApplication: typeof autoImports.planAerialApplication
   const createApplicationPlant: typeof autoImports.createApplicationPlant
   const applicationReportPreview: typeof autoImports.applicationReportPreview
   const applicationRatePlot: typeof autoImports.applicationRatePlot
   const simulateApplication: typeof autoImports.simulateApplication
+  const simulateAerialApplication: typeof autoImports.simulateAerialApplication
   const applicationScenarios: typeof autoImports.applicationScenarios
   const createAuthorityKernel: typeof autoImports.createAuthorityKernel
   const createAuthorityHarness: typeof autoImports.createAuthorityHarness
@@ -87,6 +401,8 @@ declare global {
   const createSimulatedOutputWatchdog: typeof autoImports.createSimulatedOutputWatchdog
   const follow: typeof autoImports.follow
   const defineBehavior: typeof autoImports.defineBehavior
+  const openCameraBootClock: typeof autoImports.openCameraBootClock
+  const openCameraMonotonicClock: typeof autoImports.openCameraMonotonicClock
   const createCalibratedCamera: typeof autoImports.createCalibratedCamera
   const cameraRequest: typeof autoImports.cameraRequest
   const createVisualLockGuard: typeof autoImports.createVisualLockGuard
@@ -95,15 +411,22 @@ declare global {
   const cameraState: typeof autoImports.cameraState
   const applyCameraCommand: typeof autoImports.applyCameraCommand
   const startImx500: typeof autoImports.startImx500
+  const startCameraProcess: typeof autoImports.startCameraProcess
   const parseCameraPacket: typeof autoImports.parseCameraPacket
+  const createCameraPacketReader: typeof autoImports.createCameraPacketReader
   const createCameraSession: typeof autoImports.createCameraSession
   const cameraSession: typeof autoImports.cameraSession
   const validBox: typeof autoImports.validBox
   const createVisualTracker: typeof autoImports.createVisualTracker
   const captureCargoDeliveryDeclaration: typeof autoImports.captureCargoDeliveryDeclaration
   const createCargoDeliveryCoordinator: typeof autoImports.createCargoDeliveryCoordinator
+  const simulateCarrierCrossing: typeof autoImports.simulateCarrierCrossing
+  const carrierCrossingSummary: typeof autoImports.carrierCrossingSummary
+  const carrierCrossingScenarios: typeof autoImports.carrierCrossingScenarios
+  const carrierCrossing: typeof autoImports.carrierCrossing
   const simulateCargoDelivery: typeof autoImports.simulateCargoDelivery
   const cargoDeliverySummary: typeof autoImports.cargoDeliverySummary
+  const cargoNavigationErrors: typeof autoImports.cargoNavigationErrors
   const cargoDeliveryScenarios: typeof autoImports.cargoDeliveryScenarios
   const simulateCargoFleetControl: typeof autoImports.simulateCargoFleetControl
   const cargoFleetOperatorCases: typeof autoImports.cargoFleetOperatorCases
@@ -116,7 +439,17 @@ declare global {
   const cargoLoadSummary: typeof autoImports.cargoLoadSummary
   const cargoLoadScenarios: typeof autoImports.cargoLoadScenarios
   const planCargoDelivery: typeof autoImports.planCargoDelivery
+  const inspectCargoFleet: typeof autoImports.inspectCargoFleet
+  const reconcileCargoCustody: typeof autoImports.reconcileCargoCustody
+  const cargoPlaces: typeof autoImports.cargoPlaces
   const createCargoStationHandler: typeof autoImports.createCargoStationHandler
+  const legDistanceM: typeof autoImports.legDistanceM
+  const createCarrierTraffic: typeof autoImports.createCarrierTraffic
+  const createCameraCommandLink: typeof autoImports.createCameraCommandLink
+  const frameToTimecode: typeof autoImports.frameToTimecode
+  const timecodeToFrame: typeof autoImports.timecodeToFrame
+  const cameraCommandPolicy: typeof autoImports.cameraCommandPolicy
+  const timecodeFps: typeof autoImports.timecodeFps
   const cinemaModel: typeof autoImports.cinemaModel
   const createCinemaRenderer: typeof autoImports.createCinemaRenderer
   const cinemaImageQuality: typeof autoImports.cinemaImageQuality
@@ -132,6 +465,15 @@ declare global {
   const evaluateCinemaMotion: typeof autoImports.evaluateCinemaMotion
   const neutralOptical: typeof autoImports.neutralOptical
   const cinemaManagedScenarios: typeof autoImports.cinemaManagedScenarios
+  const cameraPathClockRate: typeof autoImports.cameraPathClockRate
+  const flyCameraPath: typeof autoImports.flyCameraPath
+  const cameraPathFlightModel: typeof autoImports.cameraPathFlightModel
+  const cameraPathTrackingModel: typeof autoImports.cameraPathTrackingModel
+  const cameraPathFlightCases: typeof autoImports.cameraPathFlightCases
+  const cameraPathFlightLimits: typeof autoImports.cameraPathFlightLimits
+  const cameraPathFlightShapes: typeof autoImports.cameraPathFlightShapes
+  const planCameraPath: typeof autoImports.planCameraPath
+  const cameraPathModel: typeof autoImports.cameraPathModel
   const simulateCinema: typeof autoImports.simulateCinema
   const simulateManagedCinema: typeof autoImports.simulateManagedCinema
   const simulateCountedTranslatingCinema: typeof autoImports.simulateCountedTranslatingCinema
@@ -139,21 +481,88 @@ declare global {
   const createController: typeof autoImports.createController
   const quadXWrench: typeof autoImports.quadXWrench
   const allocateQuadX: typeof autoImports.allocateQuadX
+  const allocateQuadXPriority: typeof autoImports.allocateQuadXPriority
   const createSimulatedMultirotorController: typeof autoImports.createSimulatedMultirotorController
+  const payloadStateSchedule: typeof autoImports.payloadStateSchedule
+  const multirotorAllocationProfiles: typeof autoImports.multirotorAllocationProfiles
+  const rateDisturbanceObserver: typeof autoImports.rateDisturbanceObserver
+  const rateDoublet: typeof autoImports.rateDoublet
+  const rateDoubletWindow: typeof autoImports.rateDoubletWindow
+  const identifyRateAxes: typeof autoImports.identifyRateAxes
+  const recommendRateGainScale: typeof autoImports.recommendRateGainScale
+  const rateDoubletV1: typeof autoImports.rateDoubletV1
+  const rateAutotuneLimits: typeof autoImports.rateAutotuneLimits
+  const so3AttitudeError: typeof autoImports.so3AttitudeError
+  const scaledTilt: typeof autoImports.scaledTilt
   const createSimulatedLiftController: typeof autoImports.createSimulatedLiftController
+  const liftControlGains: typeof autoImports.liftControlGains
+  const liftObservationLimits: typeof autoImports.liftObservationLimits
+  const geometricAttitudeGain: typeof autoImports.geometricAttitudeGain
+  const lqrDesignModel: typeof autoImports.lqrDesignModel
+  const discreteLqrGain: typeof autoImports.discreteLqrGain
+  const lqrAxisGain: typeof autoImports.lqrAxisGain
+  const lqrDelayStability: typeof autoImports.lqrDelayStability
+  const lqrStableDelayPeriods: typeof autoImports.lqrStableDelayPeriods
+  const lqrWeights: typeof autoImports.lqrWeights
+  const measurementPeriods: typeof autoImports.measurementPeriods
+  const discreteAxisPlant: typeof autoImports.discreteAxisPlant
+  const closedLoopMatrix: typeof autoImports.closedLoopMatrix
+  const spectralRadius: typeof autoImports.spectralRadius
+  const loopResponse: typeof autoImports.loopResponse
+  const axisMargins: typeof autoImports.axisMargins
+  const cascadeClosedLoopMatrix: typeof autoImports.cascadeClosedLoopMatrix
+  const inertiaStabilityRange: typeof autoImports.inertiaStabilityRange
+  const controlMarginModel: typeof autoImports.controlMarginModel
   const multirotorModel: typeof autoImports.multirotorModel
   const validVector: typeof autoImports.validVector
   const clampControl: typeof autoImports.clampControl
+  const drawMonteCarloSample: typeof autoImports.drawMonteCarloSample
+  const runMonteCarloSample: typeof autoImports.runMonteCarloSample
+  const monteCarloMultirotor: typeof autoImports.monteCarloMultirotor
+  const monteCarloRanges: typeof autoImports.monteCarloRanges
+  const monteCarloEnvelope: typeof autoImports.monteCarloEnvelope
+  const axisMpcProblem: typeof autoImports.axisMpcProblem
+  const createAxisMpc: typeof autoImports.createAxisMpc
+  const axisMpcProfile: typeof autoImports.axisMpcProfile
+  const designNotch: typeof autoImports.designNotch
+  const notchResponse: typeof autoImports.notchResponse
+  const createNotchFilter: typeof autoImports.createNotchFilter
+  const createDynamicNotch: typeof autoImports.createDynamicNotch
   const createRigidBody: typeof autoImports.createRigidBody
   const createReceivingRigidBody: typeof autoImports.createReceivingRigidBody
+  const plantMismatchLimits: typeof autoImports.plantMismatchLimits
   const rotateBodyToNed: typeof autoImports.rotateBodyToNed
   const rotateNedToBody: typeof autoImports.rotateNedToBody
   const createBoundedPid: typeof autoImports.createBoundedPid
+  const rotorInflow: typeof autoImports.rotorInflow
+  const batteryBusVoltage: typeof autoImports.batteryBusVoltage
+  const createReferencePlant: typeof autoImports.createReferencePlant
+  const referencePlants: typeof autoImports.referencePlants
+  const referenceDrives: typeof autoImports.referenceDrives
+  const referenceRotor: typeof autoImports.referenceRotor
+  const capturePhysicsSensorErrors: typeof autoImports.capturePhysicsSensorErrors
   const createPhysicsSensorFeed: typeof autoImports.createPhysicsSensorFeed
   const simulateMultirotor: typeof autoImports.simulateMultirotor
   const controlScenarios: typeof autoImports.controlScenarios
+  const multirotorReferenceLimits: typeof autoImports.multirotorReferenceLimits
+  const payloadAcknowledgeMs: typeof autoImports.payloadAcknowledgeMs
+  const planJerkLimitedMove: typeof autoImports.planJerkLimitedMove
+  const createTuningRecord: typeof autoImports.createTuningRecord
+  const verifyTuningRecord: typeof autoImports.verifyTuningRecord
+  const proposeTuningStep: typeof autoImports.proposeTuningStep
+  const checkTuningCandidate: typeof autoImports.checkTuningCandidate
+  const manualTuningGuard: typeof autoImports.manualTuningGuard
+  const tuningAxes: typeof autoImports.tuningAxes
   const recordRuntimeDiagnostics: typeof autoImports.recordRuntimeDiagnostics
   const loadDiagnosticFile: typeof autoImports.loadDiagnosticFile
+  const readCommissioningPlan: typeof autoImports.readCommissioningPlan
+  const reviewCommissioningFolder: typeof autoImports.reviewCommissioningFolder
+  const commissioningEvidenceName: typeof autoImports.commissioningEvidenceName
+  const parseCommissioningPlan: typeof autoImports.parseCommissioningPlan
+  const parseCommissioningRecord: typeof autoImports.parseCommissioningRecord
+  const reviewCommissioning: typeof autoImports.reviewCommissioning
+  const commissioningLimits: typeof autoImports.commissioningLimits
+  const commissioningChecks: typeof autoImports.commissioningChecks
   const readDiagnosticsFile: typeof autoImports.readDiagnosticsFile
   const exportDiagnostics: typeof autoImports.exportDiagnostics
   const hashDiagnostic: typeof autoImports.hashDiagnostic
@@ -165,6 +574,7 @@ declare global {
   const diagnosticTime: typeof autoImports.diagnosticTime
   const diagnosticHash: typeof autoImports.diagnosticHash
   const validateDiagnosticProvenance: typeof autoImports.validateDiagnosticProvenance
+  const validateDiagnosticExit: typeof autoImports.validateDiagnosticExit
   const validateDiagnosticHeader: typeof autoImports.validateDiagnosticHeader
   const recordRuntimeFrame: typeof autoImports.recordRuntimeFrame
   const restoreRecordedRuntimeFrame: typeof autoImports.restoreRecordedRuntimeFrame
@@ -175,31 +585,125 @@ declare global {
   const diagnoseDiagnostics: typeof autoImports.diagnoseDiagnostics
   const diagnosticLimits: typeof autoImports.diagnosticLimits
   const diagnosticHealthCodes: typeof autoImports.diagnosticHealthCodes
+  const createFileBenchServer: typeof autoImports.createFileBenchServer
   const createDriverBenchPeer: typeof autoImports.createDriverBenchPeer
   const runDriverProtocolBench: typeof autoImports.runDriverProtocolBench
+  const createCadenceWindow: typeof autoImports.createCadenceWindow
+  const validSurveyCadence: typeof autoImports.validSurveyCadence
+  const gimbalNumber: typeof autoImports.gimbalNumber
+  const gimbalPayload: typeof autoImports.gimbalPayload
+  const parseGimbalAttitude: typeof autoImports.parseGimbalAttitude
+  const gimbalCommand: typeof autoImports.gimbalCommand
   const createArduPilotDriver: typeof autoImports.createArduPilotDriver
   const createPx4Driver: typeof autoImports.createPx4Driver
+  const downloadVehicleFile: typeof autoImports.downloadVehicleFile
+  const downloadVehicleLog: typeof autoImports.downloadVehicleLog
+  const createDriverConnection: typeof autoImports.createDriverConnection
+  const reconnectLimits: typeof autoImports.reconnectLimits
+  const px4EventId: typeof autoImports.px4EventId
+  const storedMissionFrame: typeof autoImports.storedMissionFrame
   const commandPayload: typeof autoImports.commandPayload
+  const parseHome: typeof autoImports.parseHome
+  const sameHome: typeof autoImports.sameHome
+  const parseMessageInterval: typeof autoImports.parseMessageInterval
+  const parseMissionProgress: typeof autoImports.parseMissionProgress
+  const locationCommandPayload: typeof autoImports.locationCommandPayload
   const parseCapabilities: typeof autoImports.parseCapabilities
   const parameterId: typeof autoImports.parameterId
   const parameterBytes: typeof autoImports.parameterBytes
   const parameterResponseId: typeof autoImports.parameterResponseId
   const parseParameter: typeof autoImports.parseParameter
   const readParameterPayload: typeof autoImports.readParameterPayload
+  const readParameterIndexPayload: typeof autoImports.readParameterIndexPayload
   const setParameterPayload: typeof autoImports.setParameterPayload
   const missionCountPayload: typeof autoImports.missionCountPayload
   const missionAckPayload: typeof autoImports.missionAckPayload
   const normalizeWaypoint: typeof autoImports.normalizeWaypoint
   const waypointPayload: typeof autoImports.waypointPayload
   const parseWaypoint: typeof autoImports.parseWaypoint
+  const signingSetupPayload: typeof autoImports.signingSetupPayload
   const driverProtocolLimits: typeof autoImports.driverProtocolLimits
   const messageView: typeof autoImports.messageView
+  const normalizeMissionItem: typeof autoImports.normalizeMissionItem
+  const missionItems: typeof autoImports.missionItems
+  const missionItemPayload: typeof autoImports.missionItemPayload
+  const parseMissionItem: typeof autoImports.parseMissionItem
+  const samePlan: typeof autoImports.samePlan
+  const createOutputDeadlines: typeof autoImports.createOutputDeadlines
+  const outputDeadlineMs: typeof autoImports.outputDeadlineMs
+  const fenceItems: typeof autoImports.fenceItems
+  const fenceRegions: typeof autoImports.fenceRegions
+  const rallyItems: typeof autoImports.rallyItems
+  const rallyPoints: typeof autoImports.rallyPoints
+  const planItemPayload: typeof autoImports.planItemPayload
+  const parsePlanItem: typeof autoImports.parsePlanItem
   const decodeAutopilotMode: typeof autoImports.decodeAutopilotMode
   const driverProfiles: typeof autoImports.driverProfiles
   const createDriverProtocol: typeof autoImports.createDriverProtocol
   const DriverProtocolError: typeof autoImports.DriverProtocolError
+  const inspectPx4Compass: typeof autoImports.inspectPx4Compass
+  const uint: typeof autoImports.uint
+  const numericRows: typeof autoImports.numericRows
+  const px4CsvLimit: typeof autoImports.px4CsvLimit
+  const inspectPx4Current: typeof autoImports.inspectPx4Current
+  const inspectPx4Imu: typeof autoImports.inspectPx4Imu
+  const imuCsvLimit: typeof autoImports.imuCsvLimit
+  const inspectPilotSource: typeof autoImports.inspectPilotSource
+  const inspectPx4Position: typeof autoImports.inspectPx4Position
+  const positionCsvLimit: typeof autoImports.positionCsvLimit
+  const replayPx4Survey: typeof autoImports.replayPx4Survey
+  const reconnectDelayMs: typeof autoImports.reconnectDelayMs
+  const modelSerialBudget: typeof autoImports.modelSerialBudget
+  const createSerialStream: typeof autoImports.createSerialStream
   const createAutopilotSession: typeof autoImports.createAutopilotSession
+  const readSigningKey: typeof autoImports.readSigningKey
+  const createSigningStore: typeof autoImports.createSigningStore
+  const openSigningStore: typeof autoImports.openSigningStore
+  const outgoingLeaseTicks: typeof autoImports.outgoingLeaseTicks
+  const incomingLeaseTicks: typeof autoImports.incomingLeaseTicks
+  const signingFingerprint: typeof autoImports.signingFingerprint
   const createMavlinkSigning: typeof autoImports.createMavlinkSigning
+  const signingStreamLimit: typeof autoImports.signingStreamLimit
+  const signingLeadTicks: typeof autoImports.signingLeadTicks
+  const verifySurveyPairs: typeof autoImports.verifySurveyPairs
+  const replaySurveyPairs: typeof autoImports.replaySurveyPairs
+  const retainedSurveyTiming: typeof autoImports.retainedSurveyTiming
+  const mapSurveyReplay: typeof autoImports.mapSurveyReplay
+  const observeSurveyPass: typeof autoImports.observeSurveyPass
+  const replaySurveyCamera: typeof autoImports.replaySurveyCamera
+  const syntheticFarmPlan: typeof autoImports.syntheticFarmPlan
+  const syntheticSurveyItems: typeof autoImports.syntheticSurveyItems
+  const verifySyntheticSurvey: typeof autoImports.verifySyntheticSurvey
+  const syntheticSurveyLane: typeof autoImports.syntheticSurveyLane
+  const syntheticSurveyPair: typeof autoImports.syntheticSurveyPair
+  const createVehicleEventLog: typeof autoImports.createVehicleEventLog
+  const vehicleEventLimits: typeof autoImports.vehicleEventLimits
+  const filePath: typeof autoImports.filePath
+  const fileRequestPayload: typeof autoImports.fileRequestPayload
+  const parseFileReply: typeof autoImports.parseFileReply
+  const parseFileEntries: typeof autoImports.parseFileEntries
+  const fileChecksum: typeof autoImports.fileChecksum
+  const vehicleFileLimits: typeof autoImports.vehicleFileLimits
+  const fileOperations: typeof autoImports.fileOperations
+  const endOfFile: typeof autoImports.endOfFile
+  const fileRefusal: typeof autoImports.fileRefusal
+  const createVehicleMessageLog: typeof autoImports.createVehicleMessageLog
+  const vehicleMessageSeverities: typeof autoImports.vehicleMessageSeverities
+  const vehicleMessageLimits: typeof autoImports.vehicleMessageLimits
+  const logListPayload: typeof autoImports.logListPayload
+  const logDataPayload: typeof autoImports.logDataPayload
+  const parseLogEntry: typeof autoImports.parseLogEntry
+  const parseLogData: typeof autoImports.parseLogData
+  const clockRequestPayload: typeof autoImports.clockRequestPayload
+  const parseClock: typeof autoImports.parseClock
+  const vehicleServiceLimits: typeof autoImports.vehicleServiceLimits
+  const firstLogId: typeof autoImports.firstLogId
+  const custodyCollection: typeof autoImports.custodyCollection
+  const decideSampleCustody: typeof autoImports.decideSampleCustody
+  const createCustodyLog: typeof autoImports.createCustodyLog
+  const verifyCustody: typeof autoImports.verifyCustody
+  const custodyRoles: typeof autoImports.custodyRoles
+  const custodyPermissions: typeof autoImports.custodyPermissions
   const writeEnvironmentDataset: typeof autoImports.writeEnvironmentDataset
   const environmentOutputDirectory: typeof autoImports.environmentOutputDirectory
   const encodeEnvironmentDataset: typeof autoImports.encodeEnvironmentDataset
@@ -213,6 +717,7 @@ declare global {
   const compact: typeof autoImports.compact
   const normalizeEnvironmentInput: typeof autoImports.normalizeEnvironmentInput
   const environmentModel: typeof autoImports.environmentModel
+  const environmentWildlife: typeof autoImports.environmentWildlife
   const environmentPolicy: typeof autoImports.environmentPolicy
   const environmentMission: typeof autoImports.environmentMission
   const environmentProfiles: typeof autoImports.environmentProfiles
@@ -231,10 +736,22 @@ declare global {
   const validateRawEnvironmentPacket: typeof autoImports.validateRawEnvironmentPacket
   const createEnvironmentDetector: typeof autoImports.createEnvironmentDetector
   const environmentHeldOut: typeof autoImports.environmentHeldOut
+  const validateWildlifePolicy: typeof autoImports.validateWildlifePolicy
+  const createWildlifeGuard: typeof autoImports.createWildlifeGuard
+  const validateAntiPoachingAuthorization: typeof autoImports.validateAntiPoachingAuthorization
+  const admitPersonObservation: typeof autoImports.admitPersonObservation
+  const createEstimatorLanes: typeof autoImports.createEstimatorLanes
+  const estimatorLanePolicy: typeof autoImports.estimatorLanePolicy
   const createEstimator: typeof autoImports.createEstimator
+  const gnssAccelerationAiding: typeof autoImports.gnssAccelerationAiding
   const createFixtureInertialPrediction: typeof autoImports.createFixtureInertialPrediction
   const fixtureInertialModel: typeof autoImports.fixtureInertialModel
+  const createFlowQualityQualifier: typeof autoImports.createFlowQualityQualifier
+  const estimateFlowScale: typeof autoImports.estimateFlowScale
+  const applyFlowScale: typeof autoImports.applyFlowScale
+  const flowQualityPolicy: typeof autoImports.flowQualityPolicy
   const geodeticToEcef: typeof autoImports.geodeticToEcef
+  const localProjection: typeof autoImports.localProjection
   const geodeticToNed: typeof autoImports.geodeticToNed
   const nedRotation: typeof autoImports.nedRotation
   const multiplyQuaternion: typeof autoImports.multiplyQuaternion
@@ -242,9 +759,38 @@ declare global {
   const quaternionFromTilt: typeof autoImports.quaternionFromTilt
   const quaternionEuler: typeof autoImports.quaternionEuler
   const nedToGeodetic: typeof autoImports.nedToGeodetic
+  const createGnssFaultIsolator: typeof autoImports.createGnssFaultIsolator
+  const gnssIsolationPolicy: typeof autoImports.gnssIsolationPolicy
+  const createGnssQualityQualifier: typeof autoImports.createGnssQualityQualifier
+  const qualifiedGnssSample: typeof autoImports.qualifiedGnssSample
+  const gnssQualityPolicy: typeof autoImports.gnssQualityPolicy
+  const createImuDeltaAccumulator: typeof autoImports.createImuDeltaAccumulator
+  const imuDeltaModel: typeof autoImports.imuDeltaModel
+  const createDelayedInertialFusion: typeof autoImports.createDelayedInertialFusion
+  const delayedFusionModel: typeof autoImports.delayedFusionModel
+  const quaternionMatrix: typeof autoImports.quaternionMatrix
+  const rotationQuaternion: typeof autoImports.rotationQuaternion
+  const quaternionRotationVector: typeof autoImports.quaternionRotationVector
+  const attitudeError: typeof autoImports.attitudeError
+  const cholesky: typeof autoImports.cholesky
+  const mahalanobis: typeof autoImports.mahalanobis
+  const predictOpticalFlow: typeof autoImports.predictOpticalFlow
+  const predictVisualVelocity: typeof autoImports.predictVisualVelocity
+  const createInertialEkf: typeof autoImports.createInertialEkf
+  const inertialEkfModel: typeof autoImports.inertialEkfModel
+  const applyMagnetometerCalibration: typeof autoImports.applyMagnetometerCalibration
+  const calibrateMagnetometer: typeof autoImports.calibrateMagnetometer
+  const magnetometerCalibrationModel: typeof autoImports.magnetometerCalibrationModel
+  const symmetricEigen3: typeof autoImports.symmetricEigen3
   const predictAxis: typeof autoImports.predictAxis
   const correctAxis: typeof autoImports.correctAxis
   const createEstimatorReplay: typeof autoImports.createEstimatorReplay
+  const scaledLength: typeof autoImports.scaledLength
+  const simulationLength: typeof autoImports.simulationLength
+  const estimateCameraRotation: typeof autoImports.estimateCameraRotation
+  const estimateCameraLatency: typeof autoImports.estimateCameraLatency
+  const rotationAngleRad: typeof autoImports.rotationAngleRad
+  const vioCalibrationPolicy: typeof autoImports.vioCalibrationPolicy
   const clampVelocity: typeof autoImports.clampVelocity
   const gpsToLocal: typeof autoImports.gpsToLocal
   const zero: typeof autoImports.zero
@@ -270,23 +816,226 @@ declare global {
   const projectInspectionPixel: typeof autoImports.projectInspectionPixel
   const createInspectionPlan: typeof autoImports.createInspectionPlan
   const inspectionCapturePolicy: typeof autoImports.inspectionCapturePolicy
+  const createPowerLineReview: typeof autoImports.createPowerLineReview
+  const validatePowerLineReview: typeof autoImports.validatePowerLineReview
+  const powerLineRecordingJson: typeof autoImports.powerLineRecordingJson
+  const parsePowerLineRecording: typeof autoImports.parsePowerLineRecording
+  const locatePowerLinePixel: typeof autoImports.locatePowerLinePixel
+  const comparePowerLineVisits: typeof autoImports.comparePowerLineVisits
+  const powerLineRecordingBytes: typeof autoImports.powerLineRecordingBytes
+  const writePowerLineDataset: typeof autoImports.writePowerLineDataset
+  const failPowerLineFlight: typeof autoImports.failPowerLineFlight
+  const validatePowerLineFlightConfig: typeof autoImports.validatePowerLineFlightConfig
+  const compilePowerLineMission: typeof autoImports.compilePowerLineMission
+  const lineCamera: typeof autoImports.lineCamera
+  const columnCrossing: typeof autoImports.columnCrossing
+  const powerLineCaptureQuality: typeof autoImports.powerLineCaptureQuality
+  const simulatePowerLineFlight: typeof autoImports.simulatePowerLineFlight
+  const examplePowerLineFlight: typeof autoImports.examplePowerLineFlight
+  const powerLineRaster: typeof autoImports.powerLineRaster
+  const powerLineScenarios: typeof autoImports.powerLineScenarios
+  const lineDistance: typeof autoImports.lineDistance
+  const checkPowerLineStationHold: typeof autoImports.checkPowerLineStationHold
+  const powerLineCatenary: typeof autoImports.powerLineCatenary
+  const conductorBlowoutRad: typeof autoImports.conductorBlowoutRad
+  const createPowerLineGeometry: typeof autoImports.createPowerLineGeometry
+  const planPowerLineInspection: typeof autoImports.planPowerLineInspection
+  const powerLineStandOffWindow: typeof autoImports.powerLineStandOffWindow
   const inspectionImagePreview: typeof autoImports.inspectionImagePreview
   const simulateInspection: typeof autoImports.simulateInspection
   const inspectionScenarios: typeof autoImports.inspectionScenarios
+  const mulberry32Uint32: typeof autoImports.mulberry32Uint32
+  const mulberry32: typeof autoImports.mulberry32
+  const prepareArchivedRegistration: typeof autoImports.prepareArchivedRegistration
+  const verifyBenchSeries: typeof autoImports.verifyBenchSeries
+  const compareBenchSeries: typeof autoImports.compareBenchSeries
+  const verifySeriesHealth: typeof autoImports.verifySeriesHealth
+  const benchPlan: typeof autoImports.benchPlan
+  const benchSurvey: typeof autoImports.benchSurvey
+  const surveyThroughput: typeof autoImports.surveyThroughput
+  const benchConcerns: typeof autoImports.benchConcerns
   const surveyWorldColour: typeof autoImports.surveyWorldColour
   const renderSurveyImage: typeof autoImports.renderSurveyImage
   const createSurveyCamera: typeof autoImports.createSurveyCamera
+  const surveyTriggerDue: typeof autoImports.surveyTriggerDue
+  const collectSurveyCampaign: typeof autoImports.collectSurveyCampaign
+  const campaignMap: typeof autoImports.campaignMap
+  const combinedCaptureLimit: typeof autoImports.combinedCaptureLimit
+  const supportsSurveyRaster: typeof autoImports.supportsSurveyRaster
+  const flightCaptureLimit: typeof autoImports.flightCaptureLimit
+  const surveyCaptureLimit: typeof autoImports.surveyCaptureLimit
+  const surveyTriggerFraction: typeof autoImports.surveyTriggerFraction
+  const surveyRawByteLimit: typeof autoImports.surveyRawByteLimit
+  const surveyDatasetImageLimit: typeof autoImports.surveyDatasetImageLimit
+  const SurveyCollectionLimit: typeof autoImports.SurveyCollectionLimit
+  const writeCellTrace: typeof autoImports.writeCellTrace
+  const readCaptureSchedule: typeof autoImports.readCaptureSchedule
+  const checkCaptures: typeof autoImports.checkCaptures
+  const verifyScheduledVisit: typeof autoImports.verifyScheduledVisit
+  const slotPrefix: typeof autoImports.slotPrefix
+  const matchesScheduledSession: typeof autoImports.matchesScheduledSession
+  const captureSchedule: typeof autoImports.captureSchedule
+  const checkerCentres: typeof autoImports.checkerCentres
+  const checkerSearchMargin: typeof autoImports.checkerSearchMargin
+  const evaluateElevationGrid: typeof autoImports.evaluateElevationGrid
+  const checkElevationGrid: typeof autoImports.checkElevationGrid
+  const checkpointLimits: typeof autoImports.checkpointLimits
+  const codedSurvey: typeof autoImports.codedSurvey
+  const createMarkerScanner: typeof autoImports.createMarkerScanner
+  const colmapIntrinsics: typeof autoImports.colmapIntrinsics
+  const colmapPose: typeof autoImports.colmapPose
+  const bearingErrorDeg: typeof autoImports.bearingErrorDeg
+  const scoreFlatSurvey: typeof autoImports.scoreFlatSurvey
+  const terrainDepressions: typeof autoImports.terrainDepressions
+  const depressionMap: typeof autoImports.depressionMap
+  const surveyEdges: typeof autoImports.surveyEdges
   const writeSurveyDataset: typeof autoImports.writeSurveyDataset
+  const encodeSurveyDataset: typeof autoImports.encodeSurveyDataset
+  const exposureModel: typeof autoImports.exposureModel
+  const exposurePose: typeof autoImports.exposurePose
+  const exposureSamples: typeof autoImports.exposureSamples
+  const fieldRay: typeof autoImports.fieldRay
+  const intersectFieldRays: typeof autoImports.intersectFieldRays
+  const checkFieldTargets: typeof autoImports.checkFieldTargets
+  const checkHeldOutTargets: typeof autoImports.checkHeldOutTargets
+  const planFieldFiles: typeof autoImports.planFieldFiles
+  const fieldChoices: typeof autoImports.fieldChoices
+  const fieldDownloads: typeof autoImports.fieldDownloads
+  const releaseField: typeof autoImports.releaseField
+  const loadFieldLog: typeof autoImports.loadFieldLog
+  const readFieldLog: typeof autoImports.readFieldLog
+  const requestPattern: typeof autoImports.requestPattern
+  const FieldLogError: typeof autoImports.FieldLogError
+  const rotateFieldWord: typeof autoImports.rotateFieldWord
+  const fieldMarkerWords: typeof autoImports.fieldMarkerWords
+  const importSurveyField: typeof autoImports.importSurveyField
+  const surveyCoordinate: typeof autoImports.surveyCoordinate
+  const surveyFieldPreview: typeof autoImports.surveyFieldPreview
+  const surveyFieldGaps: typeof autoImports.surveyFieldGaps
   const exampleSurveyConfig: typeof autoImports.exampleSurveyConfig
+  const readFullStill: typeof autoImports.readFullStill
+  const verifyFullStill: typeof autoImports.verifyFullStill
+  const fullStillLens: typeof autoImports.fullStillLens
   const intersectSurveyRay: typeof autoImports.intersectSurveyRay
   const projectSurveyFootprint: typeof autoImports.projectSurveyFootprint
+  const registeredGeoTiff: typeof autoImports.registeredGeoTiff
+  const indexGeoTiff: typeof autoImports.indexGeoTiff
+  const readCheckedGrid: typeof autoImports.readCheckedGrid
+  const readSurfaceGrid: typeof autoImports.readSurfaceGrid
+  const compareHeadings: typeof autoImports.compareHeadings
+  const compareHeadingScenarios: typeof autoImports.compareHeadingScenarios
+  const headingSummary: typeof autoImports.headingSummary
+  const prepareDirections: typeof autoImports.prepareDirections
+  const joinMarks: typeof autoImports.joinMarks
+  const addEarlierMarks: typeof autoImports.addEarlierMarks
+  const reviewJoins: typeof autoImports.reviewJoins
+  const landmarkReach: typeof autoImports.landmarkReach
+  const markerAnnotations: typeof autoImports.markerAnnotations
+  const scoreMarkers: typeof autoImports.scoreMarkers
+  const summarizeMarkers: typeof autoImports.summarizeMarkers
+  const openLabelPhoto: typeof autoImports.openLabelPhoto
+  const resumeLabels: typeof autoImports.resumeLabels
+  const labelQueue: typeof autoImports.labelQueue
+  const markerDetail: typeof autoImports.markerDetail
+  const labelPosition: typeof autoImports.labelPosition
+  const frameLabels: typeof autoImports.frameLabels
+  const labelDownload: typeof autoImports.labelDownload
+  const readMarkerLabels: typeof autoImports.readMarkerLabels
+  const reviewMarkerVisit: typeof autoImports.reviewMarkerVisit
+  const markerVisitPlan: typeof autoImports.markerVisitPlan
+  const archiveVisitPlan: typeof autoImports.archiveVisitPlan
+  const landingDwellMs: typeof autoImports.landingDwellMs
+  const validatedSurveyMission: typeof autoImports.validatedSurveyMission
+  const surveyMissionBudget: typeof autoImports.surveyMissionBudget
+  const nearestView: typeof autoImports.nearestView
+  const surveyPackInputs: typeof autoImports.surveyPackInputs
+  const surveyChargingBay: typeof autoImports.surveyChargingBay
+  const budgetSurveyPacks: typeof autoImports.budgetSurveyPacks
+  const unscheduledPackBudget: typeof autoImports.unscheduledPackBudget
+  const fullRemapCost: typeof autoImports.fullRemapCost
+  const readPhotoChecks: typeof autoImports.readPhotoChecks
+  const photoChecks: typeof autoImports.photoChecks
+  const photoModel: typeof autoImports.photoModel
+  const measurePhotoMarks: typeof autoImports.measurePhotoMarks
+  const photoLimits: typeof autoImports.photoLimits
+  const readBytes: typeof autoImports.readBytes
+  const readReviewPng: typeof autoImports.readReviewPng
+  const checkPng: typeof autoImports.checkPng
+  const campaignPointRoles: typeof autoImports.campaignPointRoles
+  const campaignPhotos: typeof autoImports.campaignPhotos
+  const widePixelLimit: typeof autoImports.widePixelLimit
+  const routeModels: typeof autoImports.routeModels
+  const routeDistance: typeof autoImports.routeDistance
   const createSurveyPlan: typeof autoImports.createSurveyPlan
+  const createSurveyCampaign: typeof autoImports.createSurveyCampaign
+  const createSurveyFlights: typeof autoImports.createSurveyFlights
+  const createStillVisitCampaign: typeof autoImports.createStillVisitCampaign
+  const createSurveySortie: typeof autoImports.createSurveySortie
+  const campaignDirection: typeof autoImports.campaignDirection
   const validateSurveyDataset: typeof autoImports.validateSurveyDataset
   const surveyQuality: typeof autoImports.surveyQuality
+  const footprintCoverage: typeof autoImports.footprintCoverage
   const surveyDatasetLimits: typeof autoImports.surveyDatasetLimits
+  const surveyGrid: typeof autoImports.surveyGrid
+  const registerRgbCampaign: typeof autoImports.registerRgbCampaign
+  const verifyRgbJoins: typeof autoImports.verifyRgbJoins
+  const verifyRgbCampaign: typeof autoImports.verifyRgbCampaign
+  const traceRgbPixel: typeof autoImports.traceRgbPixel
+  const traceRgbCell: typeof autoImports.traceRgbCell
+  const checkSampleSupport: typeof autoImports.checkSampleSupport
+  const weightedGreen: typeof autoImports.weightedGreen
+  const staggerOffsets: typeof autoImports.staggerOffsets
+  const colourSupport: typeof autoImports.colourSupport
+  const missingColour: typeof autoImports.missingColour
+  const fineOffsets: typeof autoImports.fineOffsets
+  const fitQuadrilateral: typeof autoImports.fitQuadrilateral
+  const measurePlanarOffsets: typeof autoImports.measurePlanarOffsets
+  const registerPlane: typeof autoImports.registerPlane
+  const campaignCheckpoints: typeof autoImports.campaignCheckpoints
+  const rotatedGrid: typeof autoImports.rotatedGrid
   const compileSurveyMission: typeof autoImports.compileSurveyMission
   const simulateSurvey: typeof autoImports.simulateSurvey
   const surveyScenarios: typeof autoImports.surveyScenarios
+  const prepareCaptures: typeof autoImports.prepareCaptures
+  const publishCaptureSchedule: typeof autoImports.publishCaptureSchedule
+  const captureSlot: typeof autoImports.captureSlot
+  const slotDirectory: typeof autoImports.slotDirectory
+  const seamSupport: typeof autoImports.seamSupport
+  const seriesCatalog: typeof autoImports.seriesCatalog
+  const seriesWorksheet: typeof autoImports.seriesWorksheet
+  const prepareSeriesRegistration: typeof autoImports.prepareSeriesRegistration
+  const seriesIds: typeof autoImports.seriesIds
+  const sharedControlPlan: typeof autoImports.sharedControlPlan
+  const compareSimulatedHeadings: typeof autoImports.compareSimulatedHeadings
+  const visitInventory: typeof autoImports.visitInventory
+  const simulatedVisit: typeof autoImports.simulatedVisit
+  const surveyStorage: typeof autoImports.surveyStorage
+  const surveyFlightSeconds: typeof autoImports.surveyFlightSeconds
+  const partitionSurvey: typeof autoImports.partitionSurvey
+  const partitionStillVisit: typeof autoImports.partitionStillVisit
+  const SurveyDirectionError: typeof autoImports.SurveyDirectionError
+  const SurveyLaneBudgetError: typeof autoImports.SurveyLaneBudgetError
+  const idealStation: typeof autoImports.idealStation
+  const stationSpacing: typeof autoImports.stationSpacing
+  const recordedStations: typeof autoImports.recordedStations
+  const prepareStillRegistration: typeof autoImports.prepareStillRegistration
+  const stillIds: typeof autoImports.stillIds
+  const stillWorksheet: typeof autoImports.stillWorksheet
+  const stillCampaignLimit: typeof autoImports.stillCampaignLimit
+  const prepareFieldCaptures: typeof autoImports.prepareFieldCaptures
+  const planFieldCaptures: typeof autoImports.planFieldCaptures
+  const surveyGridSize: typeof autoImports.surveyGridSize
+  const validateTerrainRequest: typeof autoImports.validateTerrainRequest
+  const checkSurveyTerrain: typeof autoImports.checkSurveyTerrain
+  const writePixelTrace: typeof autoImports.writePixelTrace
+  const utmPoint: typeof autoImports.utmPoint
+  const utmCoordinates: typeof autoImports.utmCoordinates
+  const utmRectangle: typeof autoImports.utmRectangle
+  const verifySurveyBench: typeof autoImports.verifySurveyBench
+  const archiveVisit: typeof autoImports.archiveVisit
+  const archiveCheckedFrames: typeof autoImports.archiveCheckedFrames
+  const verifiedVisitIndex: typeof autoImports.verifiedVisitIndex
+  const verifyVisit: typeof autoImports.verifyVisit
   const encodeFrame: typeof autoImports.encodeFrame
   const encodeFrameV2: typeof autoImports.encodeFrameV2
   const decodeDatagram: typeof autoImports.decodeDatagram
@@ -309,6 +1058,7 @@ declare global {
   const readMissionFile: typeof autoImports.readMissionFile
   const writeMissionTrace: typeof autoImports.writeMissionTrace
   const missionGraphBudget: typeof autoImports.missionGraphBudget
+  const missionDistance: typeof autoImports.missionDistance
   const missionContains: typeof autoImports.missionContains
   const missionTaskTarget: typeof autoImports.missionTaskTarget
   const missionEdges: typeof autoImports.missionEdges
@@ -317,6 +1067,10 @@ declare global {
   const parseMissionPlan: typeof autoImports.parseMissionPlan
   const validateReadinessMission: typeof autoImports.validateReadinessMission
   const validateTaskMotionMission: typeof autoImports.validateTaskMotionMission
+  const distanceModels: typeof autoImports.distanceModels
+  const readMissionSource: typeof autoImports.readMissionSource
+  const missionRunRecord: typeof autoImports.missionRunRecord
+  const missionDigest: typeof autoImports.missionDigest
   const parseOwnedMissionTrace: typeof autoImports.parseOwnedMissionTrace
   const replayOwnedMission: typeof autoImports.replayOwnedMission
   const checkpointOwnedMission: typeof autoImports.checkpointOwnedMission
@@ -351,10 +1105,19 @@ declare global {
   const reduceContactVerification: typeof autoImports.reduceContactVerification
   const contactProfiles: typeof autoImports.contactProfiles
   const contactModel: typeof autoImports.contactModel
+  const recheckableContactReasons: typeof autoImports.recheckableContactReasons
+  const createNavigationFlight: typeof autoImports.createNavigationFlight
+  const createSelectedTargetGuard: typeof autoImports.createSelectedTargetGuard
+  const runFollowCampaign: typeof autoImports.runFollowCampaign
+  const followCampaignScenarios: typeof autoImports.followCampaignScenarios
+  const followCampaignModel: typeof autoImports.followCampaignModel
+  const selectedTargetGuardPolicy: typeof autoImports.selectedTargetGuardPolicy
   const navigationGoal: typeof autoImports.navigationGoal
   const createNavigator: typeof autoImports.createNavigator
+  const navigatorTerrainSampleM: typeof autoImports.navigatorTerrainSampleM
   const normalizePatrolInput: typeof autoImports.normalizePatrolInput
   const simulatePatrol: typeof autoImports.simulatePatrol
+  const patrolProfiles: typeof autoImports.patrolProfiles
   const detectNavigationMap: typeof autoImports.detectNavigationMap
   const validateNavigationMap: typeof autoImports.validateNavigationMap
   const terrainDownAt: typeof autoImports.terrainDownAt
@@ -367,6 +1130,9 @@ declare global {
   const createPatrolRecording: typeof autoImports.createPatrolRecording
   const replayPatrolRecording: typeof autoImports.replayPatrolRecording
   const createPatrolRecurrence: typeof autoImports.createPatrolRecurrence
+  const patrolReviewBody: typeof autoImports.patrolReviewBody
+  const openPatrolReview: typeof autoImports.openPatrolReview
+  const patrolReviewTimes: typeof autoImports.patrolReviewTimes
   const data: typeof autoImports.data
   const key: typeof autoImports.key
   const requestId: typeof autoImports.requestId
@@ -383,7 +1149,6 @@ declare global {
   const utcMs: typeof autoImports.utcMs
   const routeDue: typeof autoImports.routeDue
   const version: typeof autoImports.version
-  const digest: typeof autoImports.digest
   const normalizeDecision: typeof autoImports.normalizeDecision
   const normalizeConsume: typeof autoImports.normalizeConsume
   const transitionDigest: typeof autoImports.transitionDigest
@@ -412,25 +1177,60 @@ declare global {
   const navigationScenarios: typeof autoImports.navigationScenarios
   const createNavigationSensorFeed: typeof autoImports.createNavigationSensorFeed
   const simulateNavigation: typeof autoImports.simulateNavigation
+  const runTerrainCampaign: typeof autoImports.runTerrainCampaign
+  const terrainCampaignScenarios: typeof autoImports.terrainCampaignScenarios
+  const terrainCampaignModel: typeof autoImports.terrainCampaignModel
+  const terrainCampaignTerrain: typeof autoImports.terrainCampaignTerrain
+  const validateTerrainGrid: typeof autoImports.validateTerrainGrid
+  const terrainGridDownAt: typeof autoImports.terrainGridDownAt
+  const terrainGridHighestDown: typeof autoImports.terrainGridHighestDown
+  const planTerrainFollowing: typeof autoImports.planTerrainFollowing
+  const terrainGridLimits: typeof autoImports.terrainGridLimits
+  const weatherTruth: typeof autoImports.weatherTruth
+  const legReaction: typeof autoImports.legReaction
+  const createWeatherDomain: typeof autoImports.createWeatherDomain
+  const weatherProfiles: typeof autoImports.weatherProfiles
+  const weatherModel: typeof autoImports.weatherModel
+  const createOpenFarmingClient: typeof autoImports.createOpenFarmingClient
+  const droneKey: typeof autoImports.droneKey
+  const createSetupCode: typeof autoImports.createSetupCode
+  const payloads: typeof autoImports.payloads
+  const recordFlight: typeof autoImports.recordFlight
+  const startFlightRecording: typeof autoImports.startFlightRecording
+  const recordedFlights: typeof autoImports.recordedFlights
+  const readRecording: typeof autoImports.readRecording
+  const recordingLimits: typeof autoImports.recordingLimits
+  const sendRecordings: typeof autoImports.sendRecordings
   const savePayloadCapture: typeof autoImports.savePayloadCapture
+  const captureSingleStill: typeof autoImports.captureSingleStill
   const runPayloadBench: typeof autoImports.runPayloadBench
   const payloadJson: typeof autoImports.payloadJson
   const payloadScenarios: typeof autoImports.payloadScenarios
   const jpegDimensions: typeof autoImports.jpegDimensions
   const validateCaptureCommand: typeof autoImports.validateCaptureCommand
   const validateCaptureAck: typeof autoImports.validateCaptureAck
+  const validateCameraDescriptor: typeof autoImports.validateCameraDescriptor
   const createPayloadCaptureSession: typeof autoImports.createPayloadCaptureSession
   const validatePayloadBus: typeof autoImports.validatePayloadBus
   const payloadInventory: typeof autoImports.payloadInventory
   const createGimbalAuthority: typeof autoImports.createGimbalAuthority
+  const inspectInstalledMass: typeof autoImports.inspectInstalledMass
+  const massSheetLimit: typeof autoImports.massSheetLimit
   const createModeledCamera: typeof autoImports.createModeledCamera
   const createModeledShutter: typeof autoImports.createModeledShutter
   const openPiAiCameraPayload: typeof autoImports.openPiAiCameraPayload
   const createPayloadPoseTimeline: typeof autoImports.createPayloadPoseTimeline
   const openCameraPayloadProcess: typeof autoImports.openCameraPayloadProcess
+  const prepareStillCorrection: typeof autoImports.prepareStillCorrection
+  const matchesCorrection: typeof autoImports.matchesCorrection
   const payloadFixtureJpeg: typeof autoImports.payloadFixtureJpeg
   const createReplayCameraPayload: typeof autoImports.createReplayCameraPayload
+  const seriesCapacity: typeof autoImports.seriesCapacity
+  const captureStillSeries: typeof autoImports.captureStillSeries
+  const describeRejectedSync: typeof autoImports.describeRejectedSync
+  const imageBudget: typeof autoImports.imageBudget
   const payloadLimits: typeof autoImports.payloadLimits
+  const fullStill: typeof autoImports.fullStill
   const PayloadCaptureError: typeof autoImports.PayloadCaptureError
   const rasterPreviewDataUri: typeof autoImports.rasterPreviewDataUri
   const checkedIncidentResult: typeof autoImports.checkedIncidentResult
@@ -447,6 +1247,7 @@ declare global {
   const handoverBriefing: typeof autoImports.handoverBriefing
   const offeredSource: typeof autoImports.offeredSource
   const handoverSourceFields: typeof autoImports.handoverSourceFields
+  const readHandoverBody: typeof autoImports.readHandoverBody
   const offerHandoverHttp: typeof autoImports.offerHandoverHttp
   const readHandoverDeskHttp: typeof autoImports.readHandoverDeskHttp
   const decideHandoverHttp: typeof autoImports.decideHandoverHttp
@@ -507,6 +1308,8 @@ declare global {
   const incidentPermission: typeof autoImports.incidentPermission
   const requirePublicSafetyPrincipal: typeof autoImports.requirePublicSafetyPrincipal
   const provisionIncidentAccess: typeof autoImports.provisionIncidentAccess
+  const strictIncidentQuery: typeof autoImports.strictIncidentQuery
+  const strictCanonicalInteger: typeof autoImports.strictCanonicalInteger
   const reviewDispositions: typeof autoImports.reviewDispositions
   const registerSourceHttp: typeof autoImports.registerSourceHttp
   const readSourceHttp: typeof autoImports.readSourceHttp
@@ -529,6 +1332,20 @@ declare global {
   const sourceProjection: typeof autoImports.sourceProjection
   const verifyStoredSource: typeof autoImports.verifyStoredSource
   const matchConfig: typeof autoImports.matchConfig
+  const readSectorBoardHttp: typeof autoImports.readSectorBoardHttp
+  const openSectorBoardHttp: typeof autoImports.openSectorBoardHttp
+  const changeSectorBoardHttp: typeof autoImports.changeSectorBoardHttp
+  const publicSafetySectorGate: typeof autoImports.publicSafetySectorGate
+  const authorizePublicSafetySector: typeof autoImports.authorizePublicSafetySector
+  const requireSectorAccess: typeof autoImports.requireSectorAccess
+  const sectorProfile: typeof autoImports.sectorProfile
+  const sectorCommands: typeof autoImports.sectorCommands
+  const projectIncidentSectorBoard: typeof autoImports.projectIncidentSectorBoard
+  const readIncidentSectorBoard: typeof autoImports.readIncidentSectorBoard
+  const openIncidentSectorBoard: typeof autoImports.openIncidentSectorBoard
+  const changeIncidentSectorBoard: typeof autoImports.changeIncidentSectorBoard
+  const requireSectorResponsibility: typeof autoImports.requireSectorResponsibility
+  const sectorEventLimits: typeof autoImports.sectorEventLimits
   const authorizePublicSafetyCreate: typeof autoImports.authorizePublicSafetyCreate
   const authorizePublicSafetyIncident: typeof autoImports.authorizePublicSafetyIncident
   const createPublicSafetyIncident: typeof autoImports.createPublicSafetyIncident
@@ -541,6 +1358,7 @@ declare global {
   const renderPublicSafetyImage: typeof autoImports.renderPublicSafetyImage
   const createPublicSafetyCamera: typeof autoImports.createPublicSafetyCamera
   const publicSafetyRecordingData: typeof autoImports.publicSafetyRecordingData
+  const replayPublicSafetyRecording: typeof autoImports.replayPublicSafetyRecording
   const validatePublicSafetyRun: typeof autoImports.validatePublicSafetyRun
   const publicSafetyRecordingJson: typeof autoImports.publicSafetyRecordingJson
   const parsePublicSafetyRecording: typeof autoImports.parsePublicSafetyRecording
@@ -571,6 +1389,7 @@ declare global {
   const writePublicSafetyDataset: typeof autoImports.writePublicSafetyDataset
   const renderPublicSafetyDataset: typeof autoImports.renderPublicSafetyDataset
   const examplePublicSafetyConfig: typeof autoImports.examplePublicSafetyConfig
+  const simulateIncidentSearch: typeof autoImports.simulateIncidentSearch
   const associateManagedDownload: typeof autoImports.associateManagedDownload
   const managedDownloadDeadline: typeof autoImports.managedDownloadDeadline
   const managedUnavailable: typeof autoImports.managedUnavailable
@@ -676,6 +1495,14 @@ declare global {
   const retentionAbilities: typeof autoImports.retentionAbilities
   const publicSafetyScenarios: typeof autoImports.publicSafetyScenarios
   const simulatePublicSafety: typeof autoImports.simulatePublicSafety
+  const planSearchSortie: typeof autoImports.planSearchSortie
+  const updateSearchPoa: typeof autoImports.updateSearchPoa
+  const searchModalities: typeof autoImports.searchModalities
+  const searchAllocationLimits: typeof autoImports.searchAllocationLimits
+  const createSectorLedger: typeof autoImports.createSectorLedger
+  const replaySectorLedger: typeof autoImports.replaySectorLedger
+  const sectorCollectionAdmission: typeof autoImports.sectorCollectionAdmission
+  const planAdmittedSectorMission: typeof autoImports.planAdmittedSectorMission
   const openIncidentWorkspace: typeof autoImports.openIncidentWorkspace
   const workspaceInteger: typeof autoImports.workspaceInteger
   const workspaceOptions: typeof autoImports.workspaceOptions
@@ -724,6 +1551,8 @@ declare global {
   const parseSensorDataset: typeof autoImports.parseSensorDataset
   const createSensorReplay: typeof autoImports.createSensorReplay
   const maxSensorDatasetBytes: typeof autoImports.maxSensorDatasetBytes
+  const openSerialTelemetry: typeof autoImports.openSerialTelemetry
+  const telemetrySerialRates: typeof autoImports.telemetrySerialRates
   const createSimulator: typeof autoImports.createSimulator
   const createGpsTargetSource: typeof autoImports.createGpsTargetSource
   const createTcpAdapter: typeof autoImports.createTcpAdapter
@@ -734,10 +1563,15 @@ declare global {
   const firmwareCommandPolicy: typeof autoImports.firmwareCommandPolicy
   const storeCommandEnrollment: typeof autoImports.storeCommandEnrollment
   const storeCommandReference: typeof autoImports.storeCommandReference
+  const commandTimeExchange: typeof autoImports.commandTimeExchange
+  const storeCommandClock: typeof autoImports.storeCommandClock
+  const timeAuthorityOption: typeof autoImports.timeAuthorityOption
   const hostTrialCommandOptions: typeof autoImports.hostTrialCommandOptions
   const firmwarePolicyFlags: typeof autoImports.firmwarePolicyFlags
   const storeEnrollmentFlags: typeof autoImports.storeEnrollmentFlags
   const storeReferenceFlags: typeof autoImports.storeReferenceFlags
+  const storeClockFlags: typeof autoImports.storeClockFlags
+  const timeAuthorityFlag: typeof autoImports.timeAuthorityFlag
   const hostTrialFlags: typeof autoImports.hostTrialFlags
   const enrollRuntimeTrust: typeof autoImports.enrollRuntimeTrust
   const inspectRuntimeTrust: typeof autoImports.inspectRuntimeTrust
@@ -757,50 +1591,199 @@ declare global {
   const RuntimeManifestRejected: typeof autoImports.RuntimeManifestRejected
   const object: typeof autoImports.object
   const validateMetadata: typeof autoImports.validateMetadata
+  const declaredKeys: typeof autoImports.declaredKeys
   const admitPolicy: typeof autoImports.admitPolicy
   const stageRuntimeFirmware: typeof autoImports.stageRuntimeFirmware
   const inspectStagedRuntimeFirmware: typeof autoImports.inspectStagedRuntimeFirmware
-  const createRuntimeTrustStore: typeof autoImports.createRuntimeTrustStore
-  const inspectRuntimeTrustStore: typeof autoImports.inspectRuntimeTrustStore
-  const refreshRuntimeTrustStore: typeof autoImports.refreshRuntimeTrustStore
-  const continueRuntimeTrustMaintenance: typeof autoImports.continueRuntimeTrustMaintenance
-  const prepareRuntimeFirmwareUpdate: typeof autoImports.prepareRuntimeFirmwareUpdate
   const inspectRuntimeFirmwareCandidates: typeof autoImports.inspectRuntimeFirmwareCandidates
   const retireRuntimeFirmwareCandidate: typeof autoImports.retireRuntimeFirmwareCandidate
   const reserveRuntimeFirmwareCandidate: typeof autoImports.reserveRuntimeFirmwareCandidate
+  const withStore: typeof autoImports.withStore
+  const initializeStore: typeof autoImports.initializeStore
+  const closeStore: typeof autoImports.closeStore
+  const protectedFile: typeof autoImports.protectedFile
+  const protectedDirectory: typeof autoImports.protectedDirectory
+  const databaseVersion: typeof autoImports.databaseVersion
+  const checkSchema: typeof autoImports.checkSchema
+  const upgradeFormat: typeof autoImports.upgradeFormat
+  const checkCurrentSchema: typeof autoImports.checkCurrentSchema
+  const state: typeof autoImports.state
+  const activeMetadata: typeof autoImports.activeMetadata
+  const checkedMetadataBytes: typeof autoImports.checkedMetadataBytes
+  const activeAttempts: typeof autoImports.activeAttempts
+  const closedBy: typeof autoImports.closedBy
+  const summary: typeof autoImports.summary
+  const candidateRows: typeof autoImports.candidateRows
+  const ownedDescription: typeof autoImports.ownedDescription
+  const candidateIntegrity: typeof autoImports.candidateIntegrity
+  const candidatesSummary: typeof autoImports.candidatesSummary
+  const hostRows: typeof autoImports.hostRows
+  const hostTranscript: typeof autoImports.hostTranscript
+  const slotsSummary: typeof autoImports.slotsSummary
+  const withOpenStore: typeof autoImports.withOpenStore
+  const acknowledgedUnresolved: typeof autoImports.acknowledgedUnresolved
+  const carriedGenerations: typeof autoImports.carriedGenerations
+  const copyProtectedTree: typeof autoImports.copyProtectedTree
+  const refreshAndComplete: typeof autoImports.refreshAndComplete
+  const refreshRuntimeTrustStore: typeof autoImports.refreshRuntimeTrustStore
+  const continueRuntimeTrustMaintenance: typeof autoImports.continueRuntimeTrustMaintenance
+  const writePreparedCandidate: typeof autoImports.writePreparedCandidate
+  const prepareRuntimeFirmwareUpdate: typeof autoImports.prepareRuntimeFirmwareUpdate
+  const recoverRuntimeTrustStore: typeof autoImports.recoverRuntimeTrustStore
+  const clockReading: typeof autoImports.clockReading
+  const reachableRoles: typeof autoImports.reachableRoles
+  const candidateDescription: typeof autoImports.candidateDescription
   const inspectRuntimeFirmwareSlots: typeof autoImports.inspectRuntimeFirmwareSlots
   const abandonRuntimeFirmwareTrial: typeof autoImports.abandonRuntimeFirmwareTrial
   const trialRuntimeFirmwareCandidate: typeof autoImports.trialRuntimeFirmwareCandidate
   const rollbackRuntimeFirmwareSlot: typeof autoImports.rollbackRuntimeFirmwareSlot
-  const recoverRuntimeTrustStore: typeof autoImports.recoverRuntimeTrustStore
+  const applicationId: typeof autoImports.applicationId
+  const maximumGeneration: typeof autoImports.maximumGeneration
+  const maximumAttempts: typeof autoImports.maximumAttempts
+  const maximumCandidates: typeof autoImports.maximumCandidates
+  const maximumSlots: typeof autoImports.maximumSlots
+  const maximumPages: typeof autoImports.maximumPages
+  const closingPages: typeof autoImports.closingPages
+  const maximumDatabaseBytes: typeof autoImports.maximumDatabaseBytes
+  const writerSchema: typeof autoImports.writerSchema
+  const metadataLimitBytes: typeof autoImports.metadataLimitBytes
+  const schema: typeof autoImports.schema
+  const candidateSchema: typeof autoImports.candidateSchema
+  const slotSchema: typeof autoImports.slotSchema
+  const maintenanceSchema: typeof autoImports.maintenanceSchema
+  const successorSchema: typeof autoImports.successorSchema
+  const carriedSchema: typeof autoImports.carriedSchema
+  const formatSchemas: typeof autoImports.formatSchemas
+  const formatSchema: typeof autoImports.formatSchema
+  const createRuntimeTrustStore: typeof autoImports.createRuntimeTrustStore
+  const replaceRuntimeTrustStore: typeof autoImports.replaceRuntimeTrustStore
+  const moveRuntimeTrustStore: typeof autoImports.moveRuntimeTrustStore
+  const inspectRuntimeTrustStore: typeof autoImports.inspectRuntimeTrustStore
+  const acquireRuntimeTime: typeof autoImports.acquireRuntimeTime
+  const timeAuthorityKey: typeof autoImports.timeAuthorityKey
+  const verifyRuntimeTime: typeof autoImports.verifyRuntimeTime
+  const signRuntimeTime: typeof autoImports.signRuntimeTime
+  const createTimeAuthority: typeof autoImports.createTimeAuthority
+  const signRuntimeTimeFile: typeof autoImports.signRuntimeTimeFile
+  const directoryTimeExchange: typeof autoImports.directoryTimeExchange
+  const maximumTimeUncertaintyMs: typeof autoImports.maximumTimeUncertaintyMs
+  const maximumTimeExchangeMs: typeof autoImports.maximumTimeExchangeMs
   const createAirController: typeof autoImports.createAirController
+  const airEnergyControls: typeof autoImports.airEnergyControls
   const createAirProfile: typeof autoImports.createAirProfile
   const airScenarios: typeof autoImports.airScenarios
   const validateAirActuators: typeof autoImports.validateAirActuators
   const airAerodynamics: typeof autoImports.airAerodynamics
+  const airThermalUpdraftMps: typeof autoImports.airThermalUpdraftMps
   const createAirPlant: typeof autoImports.createAirPlant
   const airModel: typeof autoImports.airModel
+  const airSinkPolarMps: typeof autoImports.airSinkPolarMps
+  const createThermalCentring: typeof autoImports.createThermalCentring
+  const airSoaringConfig: typeof autoImports.airSoaringConfig
+  const createTecs: typeof autoImports.createTecs
+  const tecsConfig: typeof autoImports.tecsConfig
+  const createAirshipController: typeof autoImports.createAirshipController
+  const airshipControl: typeof autoImports.airshipControl
+  const createAirshipProfile: typeof autoImports.createAirshipProfile
+  const airshipScenarios: typeof autoImports.airshipScenarios
+  const airshipCompletingScenarios: typeof autoImports.airshipCompletingScenarios
+  const isaAtmosphere: typeof autoImports.isaAtmosphere
+  const airshipEnvelope: typeof autoImports.airshipEnvelope
+  const validateAirshipActuators: typeof autoImports.validateAirshipActuators
+  const airshipPropulsion: typeof autoImports.airshipPropulsion
+  const createAirshipPlant: typeof autoImports.createAirshipPlant
+  const airshipModel: typeof autoImports.airshipModel
+  const airshipHeliumMassKg: typeof autoImports.airshipHeliumMassKg
+  const renderAirshipMeasurement: typeof autoImports.renderAirshipMeasurement
+  const qualifyAirshipMeasurement: typeof autoImports.qualifyAirshipMeasurement
+  const airshipEnvelopeLimits: typeof autoImports.airshipEnvelopeLimits
+  const electricalSupply: typeof autoImports.electricalSupply
+  const renderElectricalMeasurement: typeof autoImports.renderElectricalMeasurement
+  const fictionalPack: typeof autoImports.fictionalPack
+  const createAckermannPlant: typeof autoImports.createAckermannPlant
+  const renderAckermannSensors: typeof autoImports.renderAckermannSensors
+  const planAckermannCoverage: typeof autoImports.planAckermannCoverage
+  const ackermannPath: typeof autoImports.ackermannPath
+  const createAckermannSteering: typeof autoImports.createAckermannSteering
+  const ackermannMowingMission: typeof autoImports.ackermannMowingMission
+  const ackermannModel: typeof autoImports.ackermannModel
+  const ackermannWheelbaseM: typeof autoImports.ackermannWheelbaseM
+  const ackermannMinimumTurningRadiusM: typeof autoImports.ackermannMinimumTurningRadiusM
+  const ackermannOdometryChassis: typeof autoImports.ackermannOdometryChassis
+  const ackermannControl: typeof autoImports.ackermannControl
   const planGroundCoverage: typeof autoImports.planGroundCoverage
   const createGroundOdometry: typeof autoImports.createGroundOdometry
   const groundStoppingEnvelope: typeof autoImports.groundStoppingEnvelope
+  const differentialOdometryChassis: typeof autoImports.differentialOdometryChassis
   const createGroundPlant: typeof autoImports.createGroundPlant
   const groundModel: typeof autoImports.groundModel
   const groundMission: typeof autoImports.groundMission
   const createGroundSession: typeof autoImports.createGroundSession
   const createGroundProfile: typeof autoImports.createGroundProfile
   const groundScenarios: typeof autoImports.groundScenarios
+  const groundChassis: typeof autoImports.groundChassis
+  const polygonAreaM2: typeof autoImports.polygonAreaM2
+  const pointInPolygon: typeof autoImports.pointInPolygon
+  const segmentSegmentDistance: typeof autoImports.segmentSegmentDistance
+  const planSiteCoverage: typeof autoImports.planSiteCoverage
+  const siteCoverageLimits: typeof autoImports.siteCoverageLimits
+  const siteCoverageMissions: typeof autoImports.siteCoverageMissions
+  const siteMissionDefaults: typeof autoImports.siteMissionDefaults
+  const collectiveForThrustInDescent: typeof autoImports.collectiveForThrustInDescent
+  const createHelicopterController: typeof autoImports.createHelicopterController
+  const helicopterControl: typeof autoImports.helicopterControl
+  const helicopterAutorotation: typeof autoImports.helicopterAutorotation
+  const createHelicopterProfile: typeof autoImports.createHelicopterProfile
+  const helicopterScenarios: typeof autoImports.helicopterScenarios
+  const helicopterCompletingScenarios: typeof autoImports.helicopterCompletingScenarios
+  const empiricalInducedRatio: typeof autoImports.empiricalInducedRatio
+  const bladeElementRotor: typeof autoImports.bladeElementRotor
+  const collectiveForThrust: typeof autoImports.collectiveForThrust
+  const validateHelicopterActuators: typeof autoImports.validateHelicopterActuators
+  const createHelicopterPlant: typeof autoImports.createHelicopterPlant
+  const helicopterModel: typeof autoImports.helicopterModel
+  const empiricalInflowMaximumAdvance: typeof autoImports.empiricalInflowMaximumAdvance
+  const renderHelicopterMeasurement: typeof autoImports.renderHelicopterMeasurement
+  const qualifyHelicopterMeasurement: typeof autoImports.qualifyHelicopterMeasurement
+  const mixSwashplate: typeof autoImports.mixSwashplate
+  const unmixSwashplate: typeof autoImports.unmixSwashplate
+  const allocateSwashplate: typeof autoImports.allocateSwashplate
+  const createSwashplateServos: typeof autoImports.createSwashplateServos
+  const ccpm120Swashplate: typeof autoImports.ccpm120Swashplate
   const createRedundantVehicleLinks: typeof autoImports.createRedundantVehicleLinks
   const vehicleReference: typeof autoImports.vehicleReference
   const captureVehicleBatteryModel: typeof autoImports.captureVehicleBatteryModel
   const observeVehicleBattery: typeof autoImports.observeVehicleBattery
   const createVehicleMeasurementQualifier: typeof autoImports.createVehicleMeasurementQualifier
   const predictVehicleMeasurementPose: typeof autoImports.predictVehicleMeasurementPose
+  const multirotorElectricalLoad: typeof autoImports.multirotorElectricalLoad
+  const multirotorBatteryModel: typeof autoImports.multirotorBatteryModel
+  const createElectricalMultirotorPlant: typeof autoImports.createElectricalMultirotorPlant
+  const multirotorElectricalModel: typeof autoImports.multirotorElectricalModel
+  const multirotorMaximumSourceW: typeof autoImports.multirotorMaximumSourceW
   const multirotorMission: typeof autoImports.multirotorMission
   const createMultirotorPlant: typeof autoImports.createMultirotorPlant
+  const createMultirotorSession: typeof autoImports.createMultirotorSession
   const createMultirotorProfile: typeof autoImports.createMultirotorProfile
   const multirotorScenarios: typeof autoImports.multirotorScenarios
   const createVehicleSimulationSession: typeof autoImports.createVehicleSimulationSession
   const runVehicleSimulation: typeof autoImports.runVehicleSimulation
+  const spacecraftStoppingKg: typeof autoImports.spacecraftStoppingKg
+  const allocateSpacecraft: typeof autoImports.allocateSpacecraft
+  const createSpacecraftController: typeof autoImports.createSpacecraftController
+  const spacecraftControl: typeof autoImports.spacecraftControl
+  const createSpacecraftProfile: typeof autoImports.createSpacecraftProfile
+  const spacecraftScenarios: typeof autoImports.spacecraftScenarios
+  const spacecraftCompletingScenarios: typeof autoImports.spacecraftCompletingScenarios
+  const validateSpacecraftActuators: typeof autoImports.validateSpacecraftActuators
+  const createSpacecraftPlant: typeof autoImports.createSpacecraftPlant
+  const spacecraftWrench: typeof autoImports.spacecraftWrench
+  const spacecraftModel: typeof autoImports.spacecraftModel
+  const spacecraftThrusters: typeof autoImports.spacecraftThrusters
+  const spacecraftTankPressurePa: typeof autoImports.spacecraftTankPressurePa
+  const spacecraftPropellantKg: typeof autoImports.spacecraftPropellantKg
+  const renderSpacecraftMeasurement: typeof autoImports.renderSpacecraftMeasurement
+  const qualifySpacecraftMeasurement: typeof autoImports.qualifySpacecraftMeasurement
   const subseaWrenchFromThrusters: typeof autoImports.subseaWrenchFromThrusters
   const allocateSubseaWrench: typeof autoImports.allocateSubseaWrench
   const subseaThrusters: typeof autoImports.subseaThrusters
@@ -818,10 +1801,17 @@ declare global {
   const qualifySubseaMeasurement: typeof autoImports.qualifySubseaMeasurement
   const subseaCalibration: typeof autoImports.subseaCalibration
   const createSurfaceController: typeof autoImports.createSurfaceController
+  const surfaceControlEnvelope: typeof autoImports.surfaceControlEnvelope
   const createSurfaceProfile: typeof autoImports.createSurfaceProfile
   const surfaceScenarios: typeof autoImports.surfaceScenarios
-  const createSurfaceSampler: typeof autoImports.createSurfaceSampler
   const createSurfacePlant: typeof autoImports.createSurfacePlant
+  const harbourBed: typeof autoImports.harbourBed
+  const harbourShoalBed: typeof autoImports.harbourShoalBed
+  const surfaceHullDynamics: typeof autoImports.surfaceHullDynamics
+  const surfaceHullMotion: typeof autoImports.surfaceHullMotion
+  const surfaceSeaStates: typeof autoImports.surfaceSeaStates
+  const surfaceWaterLevelAboveDatumM: typeof autoImports.surfaceWaterLevelAboveDatumM
+  const createSurfaceSampler: typeof autoImports.createSurfaceSampler
   const surfaceHull: typeof autoImports.surfaceHull
   const renderSurfaceMeasurement: typeof autoImports.renderSurfaceMeasurement
   const qualifySurfaceMeasurement: typeof autoImports.qualifySurfaceMeasurement
@@ -830,6 +1820,7 @@ declare global {
   const correctSurfaceSounding: typeof autoImports.correctSurfaceSounding
   const exportSurfaceSurvey: typeof autoImports.exportSurfaceSurvey
   const reduceSurfaceSurvey: typeof autoImports.reduceSurfaceSurvey
+  const surfaceBeamTiltEnvelopeRad: typeof autoImports.surfaceBeamTiltEnvelopeRad
   const vehicleKinds: typeof autoImports.vehicleKinds
   const allocateVtolLift: typeof autoImports.allocateVtolLift
   const createVtolBackCaptureProfile: typeof autoImports.createVtolBackCaptureProfile
@@ -839,7 +1830,11 @@ declare global {
   const forecastVtolBackCapture: typeof autoImports.forecastVtolBackCapture
   const vtolBackCaptureModel: typeof autoImports.vtolBackCaptureModel
   const createVtolVehicleHoverController: typeof autoImports.createVtolVehicleHoverController
+  const vtolEnvelopeLimit: typeof autoImports.vtolEnvelopeLimit
+  const attitudeErrorVector: typeof autoImports.attitudeErrorVector
   const createVtolFlightController: typeof autoImports.createVtolFlightController
+  const vtolEnvelope: typeof autoImports.vtolEnvelope
+  const vtolEnvelopeReasons: typeof autoImports.vtolEnvelopeReasons
   const createVtolHoverController: typeof autoImports.createVtolHoverController
   const createVtolHoverProfile: typeof autoImports.createVtolHoverProfile
   const vtolHoverScenarios: typeof autoImports.vtolHoverScenarios
@@ -848,16 +1843,23 @@ declare global {
   const createVtolPlant: typeof autoImports.createVtolPlant
   const vtolModel: typeof autoImports.vtolModel
   const vtolElectricalLoad: typeof autoImports.vtolElectricalLoad
-  const vtolElectricalSupply: typeof autoImports.vtolElectricalSupply
   const vtolElectricalMaximumW: typeof autoImports.vtolElectricalMaximumW
-  const renderVtolElectricalMeasurement: typeof autoImports.renderVtolElectricalMeasurement
   const vtolElectricalModel: typeof autoImports.vtolElectricalModel
+  const vtolElectricalSupply: typeof autoImports.vtolElectricalSupply
+  const renderVtolElectricalMeasurement: typeof autoImports.renderVtolElectricalMeasurement
   const createVtolSimulationCase: typeof autoImports.createVtolSimulationCase
   const runVtolSimulation: typeof autoImports.runVtolSimulation
   const vtolSimulationScenarios: typeof autoImports.vtolSimulationScenarios
   const vtolSimulationPhases: typeof autoImports.vtolSimulationPhases
   const vtolSimulationWindPhases: typeof autoImports.vtolSimulationWindPhases
   const createVtolTransitionProfile: typeof autoImports.createVtolTransitionProfile
+  const vtolWindVector: typeof autoImports.vtolWindVector
+  const vtolBackHeadingRad: typeof autoImports.vtolBackHeadingRad
+  const vtolWindCellKey: typeof autoImports.vtolWindCellKey
+  const vtolWindCells: typeof autoImports.vtolWindCells
+  const runVtolWindCell: typeof autoImports.runVtolWindCell
+  const summarizeVtolWindCell: typeof autoImports.summarizeVtolWindCell
+  const vtolWindEnvelope: typeof autoImports.vtolWindEnvelope
   const getMissionWorkspaceDefinition: typeof autoImports.getMissionWorkspaceDefinition
   const runMissionWorkspace: typeof autoImports.runMissionWorkspace
   const missionWorkspacePlot: typeof autoImports.missionWorkspacePlot

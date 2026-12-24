@@ -4,7 +4,7 @@ import { incidentRoles } from '../../resources/functions/drone/public-safety/acc
 
 export default defineModel({
   name: 'PublicSafetyIncidentMember', table: 'public_safety_incident_members',
-  traits: { useTimestamps: true }, dashboard: { enabled: false },
+  traits: { useTimestamps: true, useApi: false, useSearch: false, useSeeder: false }, dashboard: { enabled: false },
   indexes: [{ name: 'public_safety_incident_member_unique', columns: ['incident_id', 'user_id'], unique: true }],
   attributes: {
     incidentId: { required: true, fillable: true, foreignKey: { table: 'public_safety_incidents', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },

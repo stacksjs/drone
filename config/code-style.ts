@@ -10,7 +10,7 @@ const config: PickierOptions = {
 
   rules: {
     // TypeScript rules
-    noDebugger: 'off',
+    noDebugger: 'error',
     noConsole: 'off',
   },
 
@@ -71,6 +71,16 @@ const config: PickierOptions = {
     // user-typed sub-commands through to bun. Block it project-wide rather
     // than scattering per-file disables.
     'shell/no-eval': 'off',
+    // Align with Stacks 0.76 defaults: keep stx correctness/a11y rules active,
+    // silence compact-template formatting noise on existing single-line views.
+    'stx/require-for-key': 'warn',
+    'stx/element-newline': 'off',
+    'stx/max-attributes-per-line': 'off',
+    'stx/html-indent': 'off',
+    'stx/padding-line-between-blocks': 'off',
+    'stx/html-closing-bracket-spacing': 'off',
+    'pickier/no-handrolled-migrations': 'error',
+    'pickier/no-inline-route-handlers': 'error',
   },
 
   ignores: [
@@ -81,6 +91,9 @@ const config: PickierOptions = {
     '**/cache/**',
     '**/storage/framework/cache/**',
     '**/storage/framework/auto-imports/**',
+    '**/storage/framework/defaults/**',
+    '**/database/migrations/0000000*.sql',
+    '**/database/migrations/178*.sql',
     '**/storage/framework/frontend-dist/**',
     '**/storage/framework/mobile/**',
     '**/storage/framework/server/storage/**',

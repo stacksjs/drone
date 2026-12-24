@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writeIndexMap } from '../../resources/functions/drone/agriculture/index-map'
 
 export default defineCommand({
@@ -17,8 +17,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Index unavailable. Check visit IDs, baseline alignment, band declarations, digests, raster data, block size and new output directory.') }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe('Index unavailable. Check visit IDs, baseline alignment, band declarations, digests, raster data, block size and new output directory.')
     }
   },
 })

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { antennaBenchScenarios, runAntennaBench } from '../../resources/functions/drone/antenna/bench'
 import type { AntennaBenchScenario } from '../../resources/functions/drone/antenna/bench'
 
@@ -18,8 +18,8 @@ export default defineCommand({
     '--scenario <name>': { description: antennaBenchScenarios.join(', '), default: 'nominal' },
     '--seconds <n>': { description: 'Integer virtual duration, 10..60 seconds', default: '12' },
   },
-  handle(options) {
-    try { print(JSON.stringify(runAntennaBench({ scenario: options.scenario as AntennaBenchScenario, seconds: validateNumber(options.seconds) }), null, 2)) }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+  async handle(options) {
+    try { await printAsync(JSON.stringify(runAntennaBench({ scenario: options.scenario as AntennaBenchScenario, seconds: validateNumber(options.seconds) }), null, 2)) }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

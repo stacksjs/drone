@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { px4CsvLimit, uint } from '../../resources/functions/drone/drivers/px4-csv'
 import { inspectPx4Current } from '../../resources/functions/drone/drivers/px4-current'
 import { compareSurveyEnergy } from '../../resources/functions/drone/agriculture/survey-energy'
@@ -36,7 +36,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Cannot inspect PX4 battery_status CSV')
+      await printErrorAsyncSafe('Cannot inspect PX4 battery_status CSV')
     }
   },
 })

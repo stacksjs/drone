@@ -134,6 +134,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
           const followed = followTerrain([o.positionM, ...route], intent.clearanceM)
           if (followed === 'unmapped') return blocked('navigation-terrain-unmapped')
           if (followed === 'ceiling') return blocked('navigation-terrain-ceiling')
+          if (followed.some(point => !observed(point))) return blocked('navigation-observed-coverage')
           route = followed
         }
       }

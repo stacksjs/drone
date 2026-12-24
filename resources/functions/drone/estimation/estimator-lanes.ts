@@ -1,5 +1,5 @@
 import type { InertialEkfInitial, InertialEkfNoise, InertialGnssSample, InertialImuSample, InertialUpdateResult } from './inertial-ekf'
-import { createInertialEkf } from './inertial-ekf'
+import { createInertialEkf, inertialEkfModel } from './inertial-ekf'
 
 /**
  * Redundant IMUs as estimator lanes: one inertial EKF per IMU, each fed the same GNSS.
@@ -31,8 +31,8 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
   const switches: { atUs: number, from: string, to: string }[] = []
 
   function score(lane: typeof lanes[number], result: InertialUpdateResult) {
-    const ratio = result.nis === null ? null : result.nis / result.dof
-    if (ratio === null) return
+    if (result.nis === null && (result.accepted || result.reason !== 'innovation-not-positive-definite')) return
+    const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
     lane.score = (1 - policy.scoreWeight) * lane.score + policy.scoreWeight * ratio
   }

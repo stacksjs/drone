@@ -224,18 +224,24 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
     plan: { lengthM: plan.lengthM, durationS: plan.durationS, peaks: plan.peaks },
     metrics: {
       positionErrorM: { max: max(r => r.positionErrorM, moving), final: rows.at(-1)!.positionErrorM },
-      pointingErrorRad: { p95: p95(pointing), max: Math.max(...pointing), final: rows.at(-1)!.pointingErrorRad },
-      horizontalAccelerationMps2: { p95: p95(accelerations), max: Math.max(...accelerations) },
-      horizontalJerkMps3: { p95: p95(jerks), max: Math.max(...jerks) },
+      pointingErrorRad: { p95: p95(pointing), max: arrayMax(pointing), final: rows.at(-1)!.pointingErrorRad },
+      horizontalAccelerationMps2: { p95: p95(accelerations), max: arrayMax(accelerations) },
+      horizontalJerkMps3: { p95: p95(jerks), max: arrayMax(jerks) },
       maxJointRad: [0, 1, 2].map(i => max(r => Math.abs(r.jointsRad[i]!), moving)),
       /** Seconds of the shot with no gimbal goal, or with a goal clamped to joint travel. */
       goalUnavailableS: goalUnavailableMs / 1000, travelLimitedS: travelLimitedMs / 1000,
       shotS: (finishedMs - startMs) / 1000,
     },
-    interruption: interruption && { ...interruption, rampS: k.interruptionRampS, holdSamples: holdRows.length, maxHoldDriftM: Math.max(...holdRows.map(r => r.driftM)), maxHoldPointingErrorRad: Math.max(...holdRows.map(r => r.pointingErrorRad)) },
+    interruption: interruption && { ...interruption, rampS: k.interruptionRampS, holdSamples: holdRows.length, maxHoldDriftM: arrayMax(holdRows.map(r => r.driftM)), maxHoldPointingErrorRad: arrayMax(holdRows.map(r => r.pointingErrorRad)) },
     ...(subject ? { tracking: trackingSummary(moving, subject, { aimedIds: [...aimedIds], coastedS: coastedMs / 1000, frozenS: frozenMs / 1000, pausedS: pausedMs / 1000, pauses, abandoned }) } : {}),
     ...(handoff ? { handoff: handoffSummary(rows.filter(r => r.atMs <= finishedMs), handoff, handbackAtMs) } : {}),
   }
+}
+
+function arrayMax(values: readonly number[]): number {
+  let highest = 0
+  for (let i = 0; i < values.length; i++) if (values[i]! > highest) highest = values[i]!
+  return highest
 }
 
 interface CameraPathRow { atMs: number, seen: boolean, pointingErrorRad: number, jointRatesRadS: SensorVector }
@@ -247,7 +253,7 @@ function trackingSummary(moving: CameraPathRow[], subject: CameraPathSubject, co
     ...counts,
     lossS: subject.loss?.forS ?? 0,
     pointingWhileSeenRad: { p95: sorted[Math.floor(0.95 * (sorted.length - 1))]!, max: sorted.at(-1)! },
-    maxPointingWhileLostRad: unseen.length ? Math.max(...unseen.map(r => r.pointingErrorRad)) : 0,
+    maxPointingWhileLostRad: arrayMax(unseen.map(r => r.pointingErrorRad)),
   }
 }
 
@@ -256,13 +262,28 @@ function handoffSummary(rows: CameraPathRow[], handoff: CameraPathHandoff, handb
   // Back on the subject from the first row after which pointing stays within the threshold.
   let settled = after.length
   while (settled > 0 && after[settled - 1]!.pointingErrorRad <= cameraPathTrackingModel.reconvergedRad) settled--
-  const rates = rows.flatMap(r => r.jointRatesRadS.map(Math.abs))
-  const changes = rows.slice(1).flatMap((r, i) => r.jointRatesRadS.map((n, j) => Math.abs(n - rows[i]!.jointRatesRadS[j]!) / 0.02))
+  let maxPointingDuringHandoffRad = 0
+  let maxJointRateRadS = 0
+  let maxJointAccelerationRadS2 = 0
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!
+    if (handbackAtMs !== null && r.atMs < handbackAtMs && r.atMs >= handbackAtMs - handoff.forS * 1000 && r.pointingErrorRad > maxPointingDuringHandoffRad) {
+      maxPointingDuringHandoffRad = r.pointingErrorRad
+    }
+    for (let j = 0; j < 3; j++) {
+      const rate = Math.abs(r.jointRatesRadS[j]!)
+      if (rate > maxJointRateRadS) maxJointRateRadS = rate
+      if (i > 0) {
+        const accel = Math.abs(r.jointRatesRadS[j]! - rows[i - 1]!.jointRatesRadS[j]!) / 0.02
+        if (accel > maxJointAccelerationRadS2) maxJointAccelerationRadS2 = accel
+      }
+    }
+  }
   return {
     ...handoff,
-    maxPointingDuringHandoffRad: Math.max(0, ...rows.filter(r => handbackAtMs !== null && r.atMs < handbackAtMs && r.atMs >= handbackAtMs - handoff.forS * 1000).map(r => r.pointingErrorRad)),
+    maxPointingDuringHandoffRad,
     reconvergedAfterS: handbackAtMs !== null && settled < after.length ? (after[settled]!.atMs - handbackAtMs) / 1000 : null,
-    maxJointRateRadS: Math.max(...rates),
-    maxJointAccelerationRadS2: Math.max(...changes),
+    maxJointRateRadS,
+    maxJointAccelerationRadS2,
   }
 }

@@ -38,7 +38,7 @@ export default defineModel({
     useApi: {
       uri: 'bids',
       routes: ['index', 'show'],
-      middleware: ['auth'],
+      middleware: ['auth', 'role:admin'],
     },
 
     observe: true,
@@ -119,7 +119,7 @@ export default defineModel({
       order: 6,
       fillable: true,
       validation: {
-        rule: schema.date().required(),
+        rule: schema.timestamp().required(),
       },
       factory: faker => faker.date.recent().toISOString(),
     },

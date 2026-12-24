@@ -6,16 +6,25 @@ import { imageBudget, PayloadCaptureError, payloadLimits } from './types'
 export function jpegDimensions(bytes: Uint8Array, camera?: CameraPayloadDescriptor) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 16 || bytes.length > (camera ? imageBudget(camera) : payloadLimits.maxImageBytes) || bytes[0] !== 255 || bytes[1] !== 216 || bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new PayloadCaptureError('invalid', 'Invalid JPEG envelope or size')
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  for (let offset = 2; offset + 4 <= bytes.length;) {
+  for (let offset = 2; offset + 2 <= bytes.length;) {
     if (bytes[offset] !== 255) break
-    const marker = bytes[offset + 1]!, length = v.getUint16(offset + 2, false)
-    if (length < 2 || offset + 2 + length > bytes.length) break
+    while (offset < bytes.length && bytes[offset] === 255) offset++
+    if (offset >= bytes.length) break
+    const marker = bytes[offset]!
+    // Standalone markers without length fields (TEM 0x01, RST0-RST7 0xD0-0xD7, SOI 0xD8, EOI 0xD9).
+    if (marker === 1 || (marker >= 208 && marker <= 217)) {
+      if (marker === 217) break
+      offset += 1
+      continue
+    }
+    if (marker === 218 || offset + 3 > bytes.length) break
+    const length = v.getUint16(offset + 1, false)
+    if (length < 2 || offset + 1 + length > bytes.length) break
     if ([192, 193, 194].includes(marker)) {
       if (length < 8) break
-      return { height: v.getUint16(offset + 5, false), width: v.getUint16(offset + 7, false) }
+      return { height: v.getUint16(offset + 4, false), width: v.getUint16(offset + 6, false) }
     }
-    if (marker === 218) break
-    offset += 2 + length
+    offset += 1 + length
   }
   throw new PayloadCaptureError('invalid', 'JPEG dimensions unavailable')
 }

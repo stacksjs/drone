@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { herdByteLimit } from '../../resources/functions/drone/agriculture/herd'
 import { reviewHerdOriginals, reviewHerdSplit, scoreHerdBoxes } from '../../resources/functions/drone/agriculture/herd-boxes'
 import { assessHerdTrial } from '../../resources/functions/drone/agriculture/herd-trial'
@@ -53,8 +53,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cattle split unavailable. Check inventory, original photos, protocol, paired options, retained digests and test frames.') }
-      catch { /* Keep the failure status when the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Cattle split unavailable. Check inventory, original photos, protocol, paired options, retained digests and test frames.')
     }
   },
 })

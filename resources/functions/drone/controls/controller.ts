@@ -31,15 +31,14 @@ export function createSimulatedMultirotorController(options: { simulationMath?: 
   const attitudeControl = options.attitudeControl ?? 'quaternion-error-v1'
   if (attitudeControl !== 'quaternion-error-v1' && attitudeControl !== 'geometric-so3-v1' && attitudeControl !== 'lqr-v1' && attitudeControl !== 'mpc-v1') throw new RangeError('Invalid simulated attitude control')
   if ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && (options.rateExcitation !== undefined || options.disturbanceObserver !== undefined)) throw new RangeError('The LQR and MPC laws replace the rate PID, so they take no rate excitation or observer')
-  const torqueBlend = 1 - Math.exp(-0.02 / model.motorTimeConstantS)
-  let stateFeedback: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: number[], torqueBlend: number } | null = null
+  let stateFeedback: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: number[], motorTimeConstantS: number, reset?: () => void } | null = null
   if (attitudeControl === 'lqr-v1') {
     const gains = (['roll', 'pitch', 'yaw'] as const).map(axis => lqrAxisGain(axis))
-    stateFeedback = { command: (axis, x) => -gains[axis]!.reduce((sum, k, i) => sum + k * x[i]!, 0), integralGain: gains.map(k => k[3]), torqueBlend }
+    stateFeedback = { command: (axis, x) => -gains[axis]!.reduce((sum, k, i) => sum + k * x[i]!, 0), integralGain: gains.map(k => k[3]), motorTimeConstantS: model.motorTimeConstantS }
   }
   else if (attitudeControl === 'mpc-v1') {
     const solvers = (['roll', 'pitch', 'yaw'] as const).map(axis => createAxisMpc(axis))
-    stateFeedback = { command: (axis, x) => solvers[axis]!.solve(x), integralGain: (['roll', 'pitch', 'yaw'] as const).map(axis => lqrAxisGain(axis)[3]), torqueBlend }
+    stateFeedback = { command: (axis, x) => solvers[axis]!.solve(x), integralGain: (['roll', 'pitch', 'yaw'] as const).map(axis => lqrAxisGain(axis)[3]), motorTimeConstantS: model.motorTimeConstantS, reset: () => { for (const solver of solvers) solver.reset() } }
   }
   // The observer models torque from fixed inertia, so it is not combined with a scheduled rate output.
   if (options.disturbanceObserver !== undefined && options.gainSchedule !== undefined) throw new RangeError('A gain schedule is not combined with the disturbance observer')

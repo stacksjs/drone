@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from 'node:fs'
 import type { FlightRecording } from './recorder'
+import { recordingLimits } from './recorder'
 
 /** What the vehicle carries, in the words Open Farming uses. */
 export const payloads = ['rgb', 'multispectral', 'thermal', 'lidar', 'hopper', 'speaker'] as const
@@ -42,7 +43,8 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
     })
     const answer = await response.json().catch(() => null) as Record<string, unknown> | null
     const message = [answer?.message, answer?.error].find(value => typeof value === 'string') as string | undefined
-    const wait = Number(response.headers.get('retry-after') ?? Number.NaN)
+    const rawRetry = response.headers.get('retry-after')
+    const wait = rawRetry !== null && rawRetry.trim() !== '' ? Number(rawRetry) : Number.NaN
     return { status: response.status, body: answer, message: message ?? null, retryAfterSeconds: Number.isFinite(wait) && wait >= 0 ? wait : null }
   }
 
@@ -57,21 +59,51 @@ export function createOpenFarmingClient(options: { url: string, key: string, fet
       ...(report.missionId ? { mission_id: report.missionId } : {}),
     }),
     sendTrack: flight => post(`/api/drones/flights/${flight.missionId}/track`, { started_at: flight.startedAt, points: flight.points }),
-    sendPicture: (missionId, sequence, picture) => post(`/api/drones/flights/${missionId}/frames`, {
-      sequence,
-      offset_seconds: picture.offsetSeconds,
-      latitude: picture.latitude,
-      longitude: picture.longitude,
-      altitude_m: picture.altitudeM,
-      jpeg_base64: readFileSync(picture.file).toString('base64'),
-    }),
+    sendPicture: (missionId, sequence, picture) => {
+      const fd = openSync(picture.file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      let bytes: Buffer
+      try {
+        const stat = fstatSync(fd)
+        if (!stat.isFile() || stat.size > recordingLimits.pictureBytes) throw new RangeError('Picture exceeds Open Farming upload size limit')
+        bytes = Buffer.alloc(stat.size)
+        let offset = 0
+        while (offset < stat.size) {
+          const n = readSync(fd, bytes, offset, stat.size - offset, null)
+          if (n <= 0) break
+          offset += n
+        }
+        bytes = bytes.subarray(0, offset)
+      }
+      finally { closeSync(fd) }
+      return post(`/api/drones/flights/${missionId}/frames`, {
+        sequence,
+        offset_seconds: picture.offsetSeconds,
+        latitude: picture.latitude,
+        longitude: picture.longitude,
+        altitude_m: picture.altitudeM,
+        jpeg_base64: bytes.toString('base64'),
+      })
+    },
   }
 }
 
 /** The secret this drone made on its first start. Whoever has it can speak as this drone. */
 export function droneKey(path: string): string {
-  if (!existsSync(path)) writeFileSync(path, `${randomBytes(36).toString('base64url')}\n`, { mode: 0o600, flag: 'wx' })
-  return readFileSync(path, 'utf8').trim()
+  try {
+    writeFileSync(path, `${randomBytes(36).toString('base64url')}\n`, { mode: 0o600, flag: 'wx' })
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.size > 1024) throw new RangeError('Invalid drone key file')
+    const buf = Buffer.alloc(stat.size)
+    const read = readSync(fd, buf, 0, stat.size, 0)
+    return buf.subarray(0, read).toString('utf8').trim()
+  }
+  finally { closeSync(fd) }
 }
 
 /** Eight characters a person can read off a sticker: no I, L, O or U. */

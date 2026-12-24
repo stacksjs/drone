@@ -7,15 +7,20 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   # Separate from the suite so one failed gate cannot leave the tests unobserved.
   gates:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -33,6 +38,7 @@ jobs:
       - run: ./buddy build:docs
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: test -f dist/docs/.bunpress/index.html
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun run roadmap:check
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bun run parity:check
@@ -45,11 +51,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
     runs-on: ubuntu-latest
+    # A passing run takes about 105 minutes.
+    timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -60,7 +69,7 @@ jobs:
           BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
           BROWSER_LAUNCH_LIVE_EVIDENCE: ${{ runner.temp }}/browser-launch-live
         run: bun test tests/unit/public-safety-browser-launch.test.ts tests/unit/public-safety-browser-launch-evidence.test.ts tests/unit/public-safety-browser-startup-process.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: browser-launch-native-evidence
@@ -73,7 +82,7 @@ jobs:
             ${{ runner.temp }}/browser-launch-live/chrome-startup-stderr.log
       - name: Qualify cold build setup across the former hook deadline
         run: bun scripts/qualify-runtime-cold-build.ts "$RUNNER_TEMP/runtime-cold-build"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-cold-build-evidence
@@ -88,7 +97,7 @@ jobs:
             ${{ runner.temp }}/runtime-cold-build/project/firmware/runtime/CMakeLists.txt
       - name: Verify cold-build evidence failure cannot bypass detached tool cleanup
         run: bun scripts/qualify-runtime-cold-build.ts "$RUNNER_TEMP/runtime-cold-report-failure" --interrupt-before-capture-report
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-cold-report-failure-evidence
@@ -105,7 +114,7 @@ jobs:
         env:
           RUNTIME_HOST_FILE_LIMIT_EVIDENCE: ${{ runner.temp }}/runtime-host-file-limit-evidence
         run: bun test tests/unit/updates-host-writes.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-host-file-limit-evidence
@@ -116,7 +125,7 @@ jobs:
         env:
           RUNTIME_MAINTENANCE_EVIDENCE: ${{ runner.temp }}/runtime-maintenance-evidence
         run: bun test tests/unit/updates-maintenance-cuts.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-maintenance-evidence
@@ -128,7 +137,7 @@ jobs:
           EXECUTION_LIFETIME_EVIDENCE: ${{ runner.temp }}/execution-lifetime-full-evidence
           RUNTIME_HOST_FILE_LIMIT_EVIDENCE: ${{ runner.temp }}/runtime-host-file-limit-full-evidence
           RUNTIME_MAINTENANCE_EVIDENCE: ${{ runner.temp }}/runtime-maintenance-full-evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: execution-lifetime-full-evidence
@@ -141,14 +150,14 @@ jobs:
             ${{ runner.temp }}/execution-lifetime-full-evidence/*/access.sqlite
             ${{ runner.temp }}/execution-lifetime-full-evidence/*/access.sqlite-wal
             ${{ runner.temp }}/execution-lifetime-full-evidence/*/access.sqlite-shm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-host-file-limit-full-evidence
           if-no-files-found: ignore
           retention-days: 7
           path: ${{ runner.temp }}/runtime-host-file-limit-full-evidence
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-maintenance-full-evidence
@@ -172,7 +181,7 @@ jobs:
         run: bun tests/fixtures/updates/qualify-host-slots.ts "$RUNNER_TEMP/runtime-host-slots-qualification" "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$GITHUB_WORKSPACE"
       - name: Verify explicit maintenance and format-4 runtime health through a copied CLI
         run: bun tests/fixtures/updates/qualify-maintenance.ts "$RUNNER_TEMP/runtime-maintenance-cli" "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-maintenance-cli-evidence
@@ -182,7 +191,7 @@ jobs:
           path: |
             ${{ runner.temp }}/runtime-maintenance-cli
             !${{ runner.temp }}/runtime-maintenance-cli/drone
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-host-slots-evidence
@@ -334,7 +343,7 @@ jobs:
           done
       - name: Qualify copied cargo delivery, custody and phase failures
         run: bun scripts/qualify-cargo-cli.ts "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$RUNNER_TEMP/cargo-delivery-cli"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: cargo-delivery-cli-evidence
@@ -347,7 +356,7 @@ jobs:
             ${{ runner.temp }}/cargo-delivery-cli/request.json
       - name: Qualify copied two-carrier fleet custody and failure outcomes
         run: bun scripts/qualify-cargo-fleet-cli.ts "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$RUNNER_TEMP/cargo-fleet-cli"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: cargo-fleet-cli-evidence
@@ -432,7 +441,7 @@ jobs:
         working-directory: ${{ runner.temp }}
       - name: Qualify copied LAS point-grid source and volume evidence
         run: bun scripts/qualify-las-cli.ts "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$RUNNER_TEMP/las-stockpile-cli"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: las-stockpile-cli-evidence
@@ -608,8 +617,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -628,11 +639,12 @@ jobs:
           test -x "$BROWSE_BROWSER"
           bun test tests/unit/public-safety-workspace-browser.test.ts
           bun test tests/unit/patrol-review-browser.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: workspace-browser-evidence
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             ${{ runner.temp }}/workspace-browser-evidence/*.png
             ${{ runner.temp }}/workspace-browser-evidence/compiled.html
@@ -642,8 +654,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - name: Check the native companion architecture and runtime
@@ -674,8 +688,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -700,7 +716,7 @@ jobs:
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/demo.html"
           bun scripts/qualify-partner-demo.ts "file://$RUNNER_TEMP/demo.html"
           bun scripts/qualify-cell-review.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: farm-browser-frontend-log
@@ -710,21 +726,22 @@ jobs:
   farm-workspace-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Each binary takes about five minutes to exercise, so they run side by side.
+    # Each binary takes about five minutes to exercise, so they run side by side. The participant binary is
+    # checked against an observer that runs in the workspace binary, so that one is always built.
     strategy:
       fail-fast: false
       matrix:
         include:
           - binary: workspace
-            build: --farm-ui
-            qualify: ''
           - binary: participant
-            build: --farm-participant
+            build: bun run runtime:cli --farm-participant
             qualify: --participant
     name: farm-workspace-browser (${{ matrix.binary }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -733,16 +750,22 @@ jobs:
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise the standalone ${{ matrix.binary }} binary without a source server
+        shell: bash
         run: |
+          set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome)"
-          bun run runtime:cli ${{ matrix.build }}
+          test -x "$CHROME_PATH"
+          bun run runtime:cli --farm-ui
+          ${{ matrix.build }}
           bun scripts/qualify-farm-workspace.ts ${{ matrix.qualify }}
   farm-offline-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -751,8 +774,11 @@ jobs:
       - name: Read the browser from disk before its startup deadline
         run: bun scripts/read-browser-files.ts "$(command -v google-chrome)"
       - name: Exercise all nine grower tools from an extracted folder offline
+        shell: bash
         run: |
+          set -euo pipefail
           export CHROME_PATH="$(command -v google-chrome)"
+          test -x "$CHROME_PATH"
           bun scripts/export-farm-demo.ts "$RUNNER_TEMP/Participant" --participant
           (cd "$RUNNER_TEMP" && zip -qr Grower.zip Participant && unzip -q Grower.zip -d 'Trial copy')
           bun scripts/qualify-farm-browser.ts "file://$RUNNER_TEMP/Trial%20copy/Participant/index.html"
@@ -761,8 +787,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -780,11 +808,12 @@ jobs:
           export BROWSE_BROWSER="$(command -v google-chrome)"
           test -x "$BROWSE_BROWSER"
           bun test tests/unit/public-safety-execution-browser.test.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: execution-browser-evidence
           if-no-files-found: ignore
+          retention-days: 7
           path: |
             ${{ runner.temp }}/execution-browser-evidence/*.png
             ${{ runner.temp }}/execution-browser-evidence/compiled.html
@@ -799,10 +828,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
@@ -821,7 +851,7 @@ jobs:
           if sudo --non-interactive test -d "$RUNNER_TEMP/runtime-host-enospc"; then
             sudo --non-interactive chown -R --no-dereference "$(id -u):$(id -g)" "$RUNNER_TEMP/runtime-host-enospc"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: runtime-host-enospc-evidence
@@ -832,9 +862,20 @@ jobs:
         run: sudo --non-interactive env PUBLIC_SAFETY_PURGE_NAMESPACE_TEST=1 unshare --fork --pid --mount-proc "$(command -v bun)" test ./tests/integration/public-safety-purge.test.ts
   firmware:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: pico-toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ runner.temp }}/arm-gnu-toolchain-14.3.rel1-x86_64-arm-none-eabi
+            ${{ runner.temp }}/pico-sdk
+          key: pico-sdk-2.3.1-arm-14.3.rel1
       - name: Fetch the recorded compiler and SDK
+        if: steps.pico-toolchain.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -863,25 +904,28 @@ jobs:
           test -n "$delta_object"
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u "$delta_object" | tee "$RUNNER_TEMP/delta-symbols.txt"
           if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/delta-symbols.txt"; then exit 1; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pico2-neutral-only-bench
+          retention-days: 7
           path: |
             storage/runtime-build/pico2/drone_runtime.uf2
             storage/runtime-build/pico2/drone_runtime.elf
             storage/runtime-build/pico2/drone_runtime.elf.map
             storage/runtime-build/pico2/**/*.su
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pico2-sensor-bench
+          retention-days: 7
           path: |
             storage/runtime-build/pico2-sensors/drone_runtime.uf2
             storage/runtime-build/pico2-sensors/drone_runtime.elf
             storage/runtime-build/pico2-sensors/drone_runtime.elf.map
             storage/runtime-build/pico2-sensors/**/*.su
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pico2-delta-bench
+          retention-days: 7
           path: |
             storage/runtime-build/pico2-deltas/drone_runtime.uf2
             storage/runtime-build/pico2-deltas/drone_runtime.elf

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { pestLimit } from '../../resources/functions/drone/agriculture/pests'
 import { writePestReview } from '../../resources/functions/drone/agriculture/pests-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -19,8 +19,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Pest scouting unavailable. Check the route, image evidence, dates, review and destination.') }
-      catch { /* Preserve failure when diagnostics cannot be written. */ }
+      await printErrorAsyncSafe('Pest scouting unavailable. Check the route, image evidence, dates, review and destination.')
     }
   },
 })

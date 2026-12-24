@@ -59,19 +59,19 @@ function targets(folder: string) {
 const points = directory ? targets(directory) : [{ x: 101, y: 105 }, { x: 514, y: 365 }]
 const scratch = mkdtempSync(join(tmpdir(), 'herd-jpeg-'))
 const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
-const press = (text: string) => click(cdp, { selector: 'button', text })
-const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
-const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-const sizeMessage = 'This JPEG is 16,777,217 bytes. The limit is 16,777,216 bytes (16 MiB). Leave this photo unassessed.'
-async function open(files: string[], selector = '#herd-jpeg') {
-  const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
-  await cdp.send('DOM.setFileInputFiles', { nodeId, files })
-}
-async function count(n: number) {
-  await waitFor(() => cdp.evaluate(`document.querySelector('[data-herd-total]')?.textContent.trim() === '${n} marked'`), 8000, { label: 'Herd count ' + n })
-}
 try {
+  const press = (text: string) => click(cdp, { selector: 'button', text })
+  const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
+  const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  const sizeMessage = 'This JPEG is 16,777,217 bytes. The limit is 16,777,216 bytes (16 MiB). Leave this photo unassessed.'
+  async function open(files: string[], selector = '#herd-jpeg') {
+    const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
+    await cdp.send('DOM.setFileInputFiles', { nodeId, files })
+  }
+  async function count(n: number) {
+    await waitFor(() => cdp.evaluate(`document.querySelector('[data-herd-total]')?.textContent.trim() === '${n} marked'`), 8000, { label: 'Herd count ' + n })
+  }
   await cdp.send('Network.enable', {})
   if (offline) await network(true)
   assert(await navigate(cdp, offline ? base.href : new URL('/herd', base).href))

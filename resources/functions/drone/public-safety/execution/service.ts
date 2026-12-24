@@ -132,7 +132,11 @@ function stop(slot: ExecutionSlot, reason: Exclude<ExecutionReason, null>, targe
     slot.producer = 'unconfirmed'; slot.phase = 'failed'; slot.reason = 'stop-unconfirmed'
     slot.owner = null; slot.recording = null; slot.completion = null; slot.latestEvent = null; slot.pendingEvent = null; slot.candidate = null; slot.subscriber = null
     // terminate and close mark termination only. This reservation remains quarantined.
-    slot.worker?.terminate()
+    if (slot.worker) {
+      slot.worker.onmessage = null
+      slot.worker.onerror = null
+      slot.worker.terminate()
+    }
   }, limits.stopGraceMs)
 }
 function finishStopped(slot: ExecutionSlot): void {

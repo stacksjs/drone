@@ -31,10 +31,7 @@ const config: LintConfig = {
       // changes how stx resolves topology, so it wants its own dev+build pass
       // rather than being swept in with a lint change.
       'stx-config-keys': 2,
-
-      // resources/emails/order-confirmation.stx is a whole email document, so
-      // it owns its DOCTYPE.
-      'doctype-no-nolayout': 1,
+      'doctype-no-nolayout': 0,
     },
   },
 }

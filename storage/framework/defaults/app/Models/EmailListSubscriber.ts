@@ -30,7 +30,7 @@ export default defineModel({
       // which list, signup source, status). Auth-gate it. Public
       // unsubscribe goes through the dedicated token route, not this
       // CRUD surface.
-      middleware: ['auth'],
+      middleware: ['auth', 'role:admin'],
     },
   },
 
@@ -56,7 +56,7 @@ export default defineModel({
       fillable: true,
       default: 'subscribed',
       validation: {
-        rule: schema.enum(['subscribed', 'unsubscribed', 'pending', 'bounced']),
+        rule: schema.enum(['subscribed', 'unsubscribed', 'pending', 'bounced', 'complained']),
       },
       factory: faker => faker.helpers.arrayElement(['subscribed', 'subscribed', 'subscribed', 'unsubscribed']),
     },

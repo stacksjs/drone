@@ -138,6 +138,7 @@ function reviewCheck(id: CommissioningCheckId, plan: CommissioningPlan, results:
 function reviewRecording(plan: CommissioningPlan, journal: DiagnosticJournal | null): CommissioningOutcome {
   const id = 'board-recording'
   if (!journal) return { id, state: 'blocked', detail: 'not-recorded' }
+  if (journal.header.version !== 2) return { id, state: 'fail', detail: 'version-2-recording-required' }
   if (journal.header.evidence !== 'board-capture') return { id, state: 'blocked', detail: `${journal.header.evidence} is not a board recording` }
   const changed = (['firmwareSha256', 'configurationSha256', 'modelSha256', 'calibrationSha256', 'runtimeProtocol'] as const).filter(key => journal.header.provenance[key] !== plan.provenance[key])
   if (changed.length) return { id, state: 'fail', detail: `differs from the plan: ${changed.join(', ')}` }

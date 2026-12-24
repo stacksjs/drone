@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { fenceByteLimit } from '../../resources/functions/drone/agriculture/fence'
 import { writeFenceReview } from '../../resources/functions/drone/agriculture/fence-export'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
@@ -19,8 +19,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Fence comparison unavailable. Check route, patrol evidence, review and destination.') }
-      catch { /* Preserve failure if the diagnostic stream closes. */ }
+      await printErrorAsyncSafe('Fence comparison unavailable. Check route, patrol evidence, review and destination.')
     }
   },
 })

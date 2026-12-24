@@ -6,7 +6,6 @@
 .env.local
 .env.keys
 *.local
-.env.keys
 
 # Encrypted, safe to commit
 !.env.production
@@ -32,6 +31,7 @@ dist*
 .fleet
 .idea
 .vscode
+.agents/skills
 .cursor
 .zed
 
@@ -119,7 +119,6 @@ storage/cloud/
 /bun-queue
 /headwind
 /bun-plugin-stx
-pantry
 
 # Build artifact directory used by docs/build steps — never tracked.
 storage/framework/cache/

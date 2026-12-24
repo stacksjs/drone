@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { benchSurvey } from '../../resources/functions/drone/mapping/bench-survey'
 
 export default defineCommand({
@@ -17,8 +17,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : 'Bench failed. Keep partial files for inspection.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Bench failed. Keep partial files for inspection.')
     }
   },
 })

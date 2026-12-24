@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createArduPilotDriver, downloadVehicleFile } from '../resources/functions/drone/drivers'
 import { syntheticSurveyItems, syntheticSurveyLane, syntheticSurveyPair, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
@@ -27,7 +28,7 @@ const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
 assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || recovery)
-const root = mkdtempSync('/tmp/copter-')
+const root = mkdtempSync(join(tmpdir(), 'copter-'))
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
   assert.equal(createHash('sha256').update(bytes).digest('hex'), digest)
@@ -121,7 +122,7 @@ async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilo
 }
 
 async function qualifyRecovery(firmware: string) {
-  const keys = mkdtempSync('/tmp/keys-')
+  const keys = mkdtempSync(join(tmpdir(), 'keys-'))
   try {
     // ArduPilot trusts its first port, meant for USB, even without a valid signature. A telemetry
     // link uses another port, so this uses the second one.

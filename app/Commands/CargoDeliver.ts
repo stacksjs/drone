@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { cargoDeliveryScenarios, cargoDeliverySummary, simulateCargoDelivery } from '../../resources/functions/drone/cargo/delivery'
 
 export default defineCommand({
@@ -16,8 +16,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Cargo delivery simulation failed: invalid input, unavailable result or output failure') }
-      catch { /* Closed stderr cannot turn a failed output into success. */ }
+      await printErrorAsyncSafe('Cargo delivery simulation failed: invalid input, unavailable result or output failure')
     }
   },
 })

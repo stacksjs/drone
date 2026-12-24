@@ -4,7 +4,7 @@ import { schema } from '@stacksjs/validation/runtime'
 /** System-owned incident scope. Access is exclusively through authenticated incident services. */
 export default defineModel({
   name: 'PublicSafetyIncident', table: 'public_safety_incidents',
-  traits: { useTimestamps: true }, dashboard: { enabled: false },
+  traits: { useTimestamps: true, useApi: false, useSearch: false, useSeeder: false }, dashboard: { enabled: false },
   indexes: [{ name: 'public_safety_incident_key_unique', columns: ['incident_key'], unique: true }],
   attributes: {
     incidentKey: { required: true, fillable: true, validation: { rule: schema.string().max(64) } },

@@ -1,4 +1,4 @@
-import type { BuddyConfig } from '@buddysh/buddy'
+import type { BuddyBotConfig } from '@stacksjs/types'
 
 /**
  * buddy-bot is the one dependency bot a Stacks app runs.
@@ -15,7 +15,7 @@ export default {
     // In Actions this is already the account or organization the repository
     // lives under, which is the only place the workflow above runs. Replace the
     // fallback if you also run buddy-bot locally.
-    owner: process.env.GITHUB_REPOSITORY_OWNER || 'your-github-owner',
+    owner: process.env.GITHUB_REPOSITORY_OWNER || 'stacksjs',
     name: 'drone',
     // token: process.env.BUDDY_BOT_TOKEN,
   },
@@ -47,4 +47,4 @@ export default {
   },
 
   verbose: false,
-} satisfies BuddyConfig
+} satisfies BuddyBotConfig

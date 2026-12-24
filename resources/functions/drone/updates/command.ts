@@ -1,5 +1,5 @@
 import type { RuntimeFirmwarePolicy } from './staging'
-import { printErrorAsync } from '../../cli/output'
+import { printErrorAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { directoryTimeExchange } from './time'
 
 export const firmwarePolicyFlags = {
@@ -59,6 +59,5 @@ export function hostTrialCommandOptions(options: { enrollment?: unknown, enrollm
 }
 export async function storeCommandFailure() {
   process.exitCode = 1
-  try { await printErrorAsync('Runtime update store unavailable: invalid trust, clock, state or storage failure') }
-  catch { /* Keep exit 1 if the diagnostic pipe also fails. */ }
+  await printErrorAsyncSafe('Runtime update store unavailable: invalid trust, clock, state or storage failure')
 }

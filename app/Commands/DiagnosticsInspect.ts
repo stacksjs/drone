@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseDiagnosticsJournal } from '../../resources/functions/drone/diagnostics/journal'
 import { readDiagnosticsFile } from '../../resources/functions/drone/diagnostics/files'
 import { diagnoseDiagnostics } from '../../resources/functions/drone/diagnostics/replay'
@@ -10,9 +10,9 @@ export default defineCommand({
   async handle(options, path) {
     try {
       const journal = await parseDiagnosticsJournal(await readDiagnosticsFile(path)), result = diagnoseDiagnostics(journal)
-      print(JSON.stringify({ ...result, provenance: journal.header.provenance }, null, 2))
+      await printAsync(JSON.stringify({ ...result, provenance: journal.header.provenance }, null, 2))
       if (options.check && result.diagnosticFailures) process.exitCode = 1
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

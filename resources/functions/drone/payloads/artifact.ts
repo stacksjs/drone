@@ -1,9 +1,9 @@
 import type { prepareStillCorrection } from './rectify'
 import type { createPayloadCaptureSession, PayloadCaptureResult } from './capture'
 import { createHash } from 'node:crypto'
-import { writeSynced } from '../../artifacts/completed-directory'
 import { mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { jpegDimensions } from './capture'
 import { payloadJson } from './bench'
 /** Exclusive new local directory. JSON is the completion marker; incomplete directories are retained for diagnosis. */
@@ -12,8 +12,8 @@ export async function savePayloadCapture(capture: PayloadCaptureResult, director
   if (createHash('sha256').update(jpeg).digest('hex') !== snapshot.sha256 || jpeg.length > snapshot.camera.maxImageBytes || jpeg.length !== snapshot.byteLength || dimensions.width !== snapshot.camera.width || dimensions.height !== snapshot.camera.height) throw new TypeError('Capture image and manifest disagree')
   const target = resolve(directory)
   await mkdir(target, { mode: 0o700 })
-  await writeSynced(join(target, 'capture.jpg'), jpeg)
-  await writeSynced(join(target, 'capture.json'), `${payloadJson(snapshot)}\n`)
+  await writePrivateFile(join(target, 'capture.jpg'), jpeg, { exclusive: true, syncDir: true })
+  await writePrivateFile(join(target, 'capture.json'), `${payloadJson(snapshot)}\n`, { exclusive: true, syncDir: true })
   return { directory: target, image: join(target, 'capture.jpg'), manifest: join(target, 'capture.json'), sha256: snapshot.sha256 }
 }
 

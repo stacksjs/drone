@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { startImx500 } from '../../resources/functions/drone/camera/imx500'
 import { recordFlight } from '../../resources/functions/drone/openfarming/record'
 import { openSerialTelemetry } from '../../resources/functions/drone/serial'
@@ -45,7 +45,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      await printErrorAsync(error instanceof Error ? error.message : 'Unable to record the flight')
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Unable to record the flight')
     }
     finally {
       try { link?.close() }

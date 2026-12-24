@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { parseOwnedMissionTrace, resumeOwnedMission } from '../../resources/functions/drone/missions/recording'
 import { readMissionFile, writeMissionTrace } from '../../resources/functions/drone/missions/files'
 
@@ -18,8 +18,8 @@ export default defineCommand({
       const engine = resumeOwnedMission(trace, fresh)
       const resumed = engine.trace()
       const tracePath = await writeMissionTrace(options.output, resumed, { command: 'missions:resume', files: { checkpoint: source, observation: text } })
-      print(JSON.stringify({ ...engine.snapshot(), rows: resumed.rows.length, tracePath }, null, 2))
+      await printAsync(JSON.stringify({ ...engine.snapshot(), rows: resumed.rows.length, tracePath }, null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

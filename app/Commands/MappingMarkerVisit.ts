@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { reviewMarkerVisit } from '../../resources/functions/drone/mapping/marker-visit'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Marker visit unavailable. Check the plan digest, original captures, correction records, annotations and new output directory.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe('Marker visit unavailable. Check the plan digest, original captures, correction records, annotations and new output directory.')
     }
   },
 })

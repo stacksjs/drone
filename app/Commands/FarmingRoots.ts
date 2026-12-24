@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { rootWalk } from '../../resources/functions/drone/agriculture/root-export'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Soil review unavailable. Check the plan, depth files, UTC review time and new destination.') }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe('Soil review unavailable. Check the plan, depth files, UTC review time and new destination.')
     }
   },
 })

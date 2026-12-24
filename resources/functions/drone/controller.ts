@@ -15,14 +15,16 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
   let closed = false
   return {
     enable(nowMs: number, leaseMs = 1000) {
-      if (closed || !Number.isFinite(nowMs) || !Number.isFinite(leaseMs) || leaseMs <= 0 || leaseMs > 5000)
+      if (closed || !Number.isFinite(nowMs) || !Number.isFinite(leaseMs) || leaseMs <= 0 || leaseMs > 5000 || nowMs < lastNow)
         throw new RangeError('Invalid autonomy lease')
+      lastNow = nowMs
       enabledUntil = nowMs + leaseMs
       enabledAt = nowMs
     },
     setTarget(next: Target) {
       if (closed || next.id !== targetId || !Number.isFinite(next.receivedAtMs)) return
-      if (!target || next.receivedAtMs > target.receivedAtMs) target = structuredClone(next)
+      const poisonedFuture = target !== undefined && Number.isFinite(lastNow) && target.receivedAtMs > lastNow && next.receivedAtMs <= lastNow
+      if (!target || poisonedFuture || next.receivedAtMs > target.receivedAtMs) target = structuredClone(next)
     },
     tick(nowMs: number): Decision {
       if (closed) return { kind: 'release', reason: 'Controller closed' }

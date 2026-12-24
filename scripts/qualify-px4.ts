@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createPx4Driver } from '../resources/functions/drone/drivers'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
@@ -60,7 +62,7 @@ const simulate = (cwd: string, settings: Record<string, string> = {}) => Bun.spa
 })
 
 async function qualifyRecovery(cwd: string) {
-  const keys = mkdtempSync('/tmp/keys-')
+  const keys = mkdtempSync(join(tmpdir(), 'keys-'))
   try {
     const checked = await checkDriverRecovery({
       driver: 'px4', root: keys, options: { transport: 'udp', listenPort: 14540, sitlPort }, parameter: 'SIH_WIND_N', start: () => simulate(cwd),
@@ -232,6 +234,6 @@ async function run(cwd: string) {
   finally { adapter.close() }
 }
 
-const cwd = mkdtempSync('/tmp/px4-')
+const cwd = mkdtempSync(join(tmpdir(), 'px4-'))
 try { console.log(JSON.stringify(await run(cwd), null, 2)) }
 finally { rmSync(cwd, { recursive: true, force: true }) }

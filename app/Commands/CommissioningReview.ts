@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { reviewCommissioningFolder } from '../../resources/functions/drone/diagnostics/commissioning-files'
 
 export default defineCommand({
@@ -8,9 +8,9 @@ export default defineCommand({
   async handle(_options, folder, planSha256) {
     try {
       const report = await reviewCommissioningFolder(folder, planSha256)
-      print(JSON.stringify(report, null, 2))
+      await printAsync(JSON.stringify(report, null, 2))
       if (!report.recordComplete) process.exitCode = 2
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

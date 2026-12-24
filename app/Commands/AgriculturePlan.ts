@@ -1,6 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { printError } from '@stacksjs/cli/output'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { createAgriculturePlan } from '../../resources/functions/drone/agriculture/planner'
 import { readAgricultureConfig } from '../../resources/functions/drone/agriculture/files'
 

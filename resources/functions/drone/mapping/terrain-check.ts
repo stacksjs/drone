@@ -103,7 +103,12 @@ function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, f
   const { terrain, altitudeAglM } = plan.config, { lanes } = plan
   // A campaign climbs to survey height over home. A single mission climbs to its first lane's height.
   const flights = campaign
-    ? campaign.map((f, i) => ({ name: `flight-${i + 1}-`, downM: terrain.downAtOriginM - altitudeAglM, lanes: lanes.slice(lanes.findIndex(l => l.id === f.firstLane), lanes.findIndex(l => l.id === f.lastLane) + 1) }))
+    ? campaign.map((f, i) => {
+        const start = lanes.findIndex(l => l.id === f.firstLane)
+        const end = lanes.findIndex(l => l.id === f.lastLane)
+        if (start < 0 || end < start) fail('campaign flight references unknown or reversed lanes')
+        return { name: `flight-${i + 1}-`, downM: terrain.downAtOriginM - altitudeAglM, lanes: lanes.slice(start, end + 1) }
+      })
     : [{ name: '', downM: lanes[0]!.fromM[2], lanes }]
   return flights.flatMap((flight) => {
     const overHome: SensorVector = [0, 0, flight.downM]
@@ -118,7 +123,10 @@ function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, f
 }
 
 function fitGradient(points: [number, number, number][]): TerrainCheck['suggestedGradient'] {
-  let kept = points, gradient: [number, number] = [0, 0]
+  // Bound regression sample set on ultra-fine DEMs to prevent multi-hundred-MiB allocations on Pi 5.
+  const stride = points.length > 16384 ? Math.ceil(points.length / 16384) : 1
+  const sample = stride === 1 ? points : points.filter((_, i) => i % stride === 0)
+  let kept = sample, gradient: [number, number] = [0, 0]
   const residual = ([n, e, z]: [number, number, number]) => Math.abs(z - gradient[0] * n - gradient[1] * e)
   // Refit without the points that stand well clear of the rest, such as trees and buildings.
   for (let pass = 0; pass < 3; pass++) {
@@ -127,10 +135,10 @@ function fitGradient(points: [number, number, number][]): TerrainCheck['suggeste
     const determinant = nn * ee - ne * ne
     if (determinant <= 1e-6) return null
     gradient = [(nz * ee - ez * ne) / determinant, (ez * nn - nz * ne) / determinant]
-    const typical = points.map(residual).sort((a, b) => a - b)[Math.floor(points.length / 2)]!
-    kept = points.filter(p => residual(p) <= Math.max(.05, 3 * typical))
+    const typical = sample.map(residual).sort((a, b) => a - b)[Math.floor(sample.length / 2)]!
+    kept = sample.filter(p => residual(p) <= Math.max(.05, 3 * typical))
   }
-  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share: kept.length / points.length, usable: Math.hypot(...gradient) <= .1 }
+  return { gradient, largestResidualM: kept.reduce((most, p) => Math.max(most, residual(p)), 0), share: kept.length / sample.length, usable: Math.hypot(...gradient) <= .1 }
 }
 
 export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: SurfaceMetadata, geometry: Grid }, input: unknown): TerrainCheck {

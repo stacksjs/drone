@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { ReferenceDrive, ReferencePlant } from '../../resources/functions/drone/controls/reference-plant'
 import type { ControlScenario } from '../../resources/functions/drone/controls/simulation'
 import { controlScenarios, simulateMultirotor } from '../../resources/functions/drone/controls/simulation'
@@ -14,13 +14,13 @@ export default defineCommand({
     '--drive <name>': 'Rotor plant drive: open-loop or bus-compensated-v1',
     '--battery-v <volts>': 'Rotor plant open-circuit battery voltage, 13.2..16.8',
   },
-  handle(options) {
+  async handle(options) {
     try {
       if (!controlScenarios.includes(options.scenario as ControlScenario)) throw new RangeError('Unknown control scenario')
       const result = simulateMultirotor({ scenario: options.scenario as ControlScenario, seconds: Number(options.seconds), sensorDelayMs: options.sensorDelayMs === undefined ? undefined : Number(options.sensorDelayMs), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined, openCircuitV: options.batteryV === undefined ? undefined : Number(options.batteryV) })
       // eslint-disable-next-line
-      print(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
+      await printAsync(JSON.stringify(result, (key, value) => typeof value === 'bigint' ? String(value) : value, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

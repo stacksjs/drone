@@ -89,8 +89,8 @@ export function createTecs(config = tecsConfig) {
         ? config.cruiseThrottle + totalRateDemand / fullClimbRate * (1 - config.cruiseThrottle)
         : config.cruiseThrottle * (1 + totalRateDemand / idleSinkRate)
       const unclampedThrottle = feedforward + config.throttleDamping * totalRateError + throttleIntegral
-      // Conditional integration: only integrate toward the throttle range.
-      if ((unclampedThrottle < 1 || totalRateError < 0) && (unclampedThrottle > 0 || totalRateError > 0))
+      // Conditional integration: only integrate toward the throttle range, and never wind up while underspeed forces full throttle.
+      if ((!underspeed || totalRateError < 0) && (unclampedThrottle < 1 || totalRateError < 0) && (unclampedThrottle > 0 || totalRateError > 0))
         throttleIntegral = clamp(throttleIntegral + config.throttleIntegralGain * totalRateError * dt, -config.throttleIntegralLimit, config.throttleIntegralLimit)
       const throttle = underspeed ? 1 : clamp(feedforward + config.throttleDamping * totalRateError + throttleIntegral, 0, 1)
 

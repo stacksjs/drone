@@ -17,6 +17,7 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
   })
   const closed = once(child, 'close')
   const timeout = setTimeout(() => child.kill('SIGKILL'), 240000)
+  let failed = false
   try {
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
     const url = (await lines.next()).value
@@ -24,9 +25,16 @@ async function withWorkspace<T>(binary: string, role: 'participant' | 'observer'
     assert.match(url, role === 'demo' ? /^http:\/\/127\.0\.0\.1:\d+\/demo$/ : role === 'observer' ? /^http:\/\/127\.0\.0\.1:\d+\/trial$/ : /^http:\/\/127\.0\.0\.1:\d+\/$/)
     return await check(url)
   }
+  catch (error) {
+    failed = true
+    throw error
+  }
   finally {
     child.kill('SIGTERM')
-    try { assert.equal((await closed)[0], 0) }
+    try {
+      const [code] = await closed
+      if (!failed) assert.equal(code, 0)
+    }
     finally {
       clearTimeout(timeout)
       rmSync(directory, { recursive: true, force: true })

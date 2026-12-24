@@ -95,14 +95,20 @@ export function planTerrainFollowing(grid: TerrainGrid, pathM: [number, number][
   for (let i = 1; i < profile.length; i++) profile[i] = Math.min(profile[i]!, profile[i - 1]! + maximumGrade * (points[i]!.alongM - points[i - 1]!.alongM))
   for (let i = profile.length - 2; i >= 0; i--) profile[i] = Math.min(profile[i]!, profile[i + 1]! + maximumGrade * (points[i + 1]!.alongM - points[i]!.alongM))
   const samples: TerrainFollowingSample[] = points.map((p, i) => ({ alongM: p.alongM, positionM: [p.point[0], p.point[1], profile[i]!], highestGroundDownM: ground[i]! }))
-  const heights = samples.map(s => s.highestGroundDownM - s.positionM[2])
+  let minimumHeightAboveFootprintM = Infinity, maximumHeightAboveFootprintM = -Infinity, highestDownM = Infinity
+  for (let i = 0; i < samples.length; i++) {
+    const h = samples[i]!.highestGroundDownM - samples[i]!.positionM[2]
+    if (h < minimumHeightAboveFootprintM) minimumHeightAboveFootprintM = h
+    if (h > maximumHeightAboveFootprintM) maximumHeightAboveFootprintM = h
+    if (profile[i]! < highestDownM) highestDownM = profile[i]!
+  }
   return {
     evidence: 'declared-terrain-grid' as const,
     lengthM: along,
     samples,
-    minimumHeightAboveFootprintM: Math.min(...heights),
-    maximumHeightAboveFootprintM: Math.max(...heights),
-    highestDownM: Math.min(...profile),
+    minimumHeightAboveFootprintM,
+    maximumHeightAboveFootprintM,
+    highestDownM,
     limitations: ['declared-grid-not-surveyed', 'no-obstacles-or-vegetation', 'footprint-is-a-tracking-allowance', 'grade-is-not-a-vehicle-climb-model'],
   }
 }

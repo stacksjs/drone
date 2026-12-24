@@ -1,3 +1,4 @@
+import { mulberry32Uint32 } from '../internal/math'
 import { countScouting } from './scouting-counts'
 import type { predictions, references } from './scouting-input'
 
@@ -10,15 +11,12 @@ export function blindDraw(sites: readonly { sample: string }[], seed: string, si
     const x = sites[a]!.sample, y = sites[b]!.sample
     return x < y ? -1 : x > y ? 1 : 0
   })
-  let state = Number(seed)
+  const nextUint32 = mulberry32Uint32(Number(seed))
   // Mulberry32 with rejection sampling to avoid modulo bias.
   function draw(limit: number) {
     const ceiling = Math.floor(2 ** 32 / limit) * limit
     while (true) {
-      state = (state + 0x6D2B79F5) >>> 0
-      let t = Math.imul(state ^ state >>> 15, 1 | state)
-      t ^= t + Math.imul(t ^ t >>> 7, 61 | t)
-      const value = (t ^ t >>> 14) >>> 0
+      const value = nextUint32()
       if (value < ceiling) return value % limit
     }
   }

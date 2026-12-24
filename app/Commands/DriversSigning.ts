@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createSigningStore, openSigningStore, readSigningKey } from '../../resources/functions/drone/drivers/signing-store'
 
 const actions = ['create', 'status', 'rotate', 'retire', 'export'] as const
@@ -29,7 +29,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Preserve exit 1 when the diagnostic pipe also fails. */ }
     }
   },

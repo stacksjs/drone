@@ -21,6 +21,10 @@ export default defineModel({
   primaryKey: 'id',
   autoIncrement: true,
 
+  indexes: [
+    { name: 'courier_pings_courier_recorded_at_unique', columns: ['courier_id', 'recorded_at'], unique: true },
+  ],
+
   traits: {
     gdpr: { subject: { via: 'Courier' }, erasure: 'delete', basis: 'contract', purpose: 'Courier location history' },
     useUuid: true,
@@ -37,7 +41,7 @@ export default defineModel({
       required: true,
       fillable: true,
       validation: {
-        rule: schema.number().required().min(-90).max(90),
+        rule: schema.double().required().min(-90).max(90),
         message: {
           min: 'Latitude must be between -90 and 90',
           max: 'Latitude must be between -90 and 90',
@@ -52,7 +56,7 @@ export default defineModel({
       required: true,
       fillable: true,
       validation: {
-        rule: schema.number().required().min(-180).max(180),
+        rule: schema.double().required().min(-180).max(180),
         message: {
           min: 'Longitude must be between -180 and 180',
           max: 'Longitude must be between -180 and 180',

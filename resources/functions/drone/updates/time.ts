@@ -1,5 +1,5 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto'
-import { existsSync, renameSync, unlinkSync } from 'node:fs'
+import { existsSync, linkSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { directory, regularFile, sha256, syncDirectory, writeExclusive } from './files'
 import { object } from './metadata'
@@ -74,7 +74,18 @@ export async function acquireRuntimeTime(options: { authority: string, storeId: 
   const statement = Buffer.from(answer).toString('utf8')
   const { timeMs, uncertaintyMs } = verifyRuntimeTime({ authority, storeId: options.storeId, request, statement })
   if (elapsed() > maximumTimeExchangeMs) throw new Error('The signed time statement took too long')
-  return Object.freeze({ source: `signed-time:${sha256(Buffer.from(statement))}`, timeMs, uncertaintyMs, request, statement, read: () => new Date(timeMs + uncertaintyMs + elapsed()) })
+  return Object.freeze({
+    source: `signed-time:${sha256(Buffer.from(statement))}`,
+    timeMs,
+    uncertaintyMs,
+    request,
+    statement,
+    read: () => {
+      const age = elapsed()
+      if (age > maximumTimeExchangeMs) throw new Error('The signed time statement took too long')
+      return new Date(timeMs + uncertaintyMs + age)
+    },
+  })
 }
 
 /** Runs on the independent machine whose clock is trusted. It never needs the store or its enrollment. */
@@ -96,11 +107,24 @@ export function createTimeAuthority(output: string): Readonly<{ schema: 'drone-t
 }
 /** Answer one request file. The statement appears complete or not at all. */
 export function signRuntimeTimeFile(options: { request: string, key: string, uncertaintyMs: number, output: string }) {
-  const output = resolve(options.output), partial = join(dirname(output), `.${basename(output)}.partial`)
+  const output = resolve(options.output), dir = dirname(output)
+  directory(dir)
   if (existsSync(output)) throw new Error('Time statement output already exists')
+  const partial = join(dir, `.${basename(output)}.${randomBytes(8).toString('hex')}.partial`)
   const statement = signRuntimeTime({ request: regularFile(resolve(options.request), messageLimit), privateKey: regularFile(resolve(options.key), messageLimit), uncertaintyMs: options.uncertaintyMs })
   writeExclusive(partial, Buffer.from(statement))
-  renameSync(partial, output); syncDirectory(dirname(output))
+  try {
+    try { linkSync(partial, output) }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('Time statement output already exists')
+      throw error
+    }
+    syncDirectory(dir)
+  }
+  finally {
+    try { unlinkSync(partial) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  }
   return JSON.parse(statement) as Record<string, unknown>
 }
 
@@ -122,7 +146,10 @@ export function directoryTimeExchange(path: string, options: { timeoutMs?: numbe
           await Bun.sleep(100)
         }
       }
-      finally { unlinkSync(paths.request) }
+      finally {
+        try { unlinkSync(paths.request) }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      }
     },
   }
 }

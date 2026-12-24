@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync } from '../../resources/functions/cli/output'
+import { printAsync } from '@stacksjs/cli/output'
 import { storeClockFlags, storeCommandClock, storeCommandFailure, storeCommandReference, storeReferenceFlags } from '../../resources/functions/drone/updates/command'
 import { reserveRuntimeFirmwareCandidate } from '../../resources/functions/drone/updates/store'
 

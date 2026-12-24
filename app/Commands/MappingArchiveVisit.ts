@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { archiveVisit } from '../../resources/functions/drone/mapping/visit-archive'
 
 export default defineCommand({
@@ -12,8 +12,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Visit archive unavailable. Check the plan, captures, free space and new output directory.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe('Visit archive unavailable. Check the plan, captures, free space and new output directory.')
     }
   },
 })

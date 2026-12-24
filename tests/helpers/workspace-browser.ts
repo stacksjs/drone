@@ -36,8 +36,14 @@ export async function startWorkspaceBrowser(root: string, markers = incidentMark
   const retain = (phase: BrowserLaunchObservation['phase']) => retainBrowserLaunchEvidence(root, { phase, elapsedMs: performance.now() - began, launch: { ...launch }, portProbe: { ...portProbe }, startup: startup.evidence() }, { startupStderr: !pageVisited, exportDirectory: process.env.WORKSPACE_BROWSER_EVIDENCE ?? process.env.EXECUTION_BROWSER_EVIDENCE })
   const cleanup = async () => {
     closing = true; launch.cleanupRequested = true
-    if (child.exitCode === null) child.kill()
-    await Promise.race([child.exited, Bun.sleep(2000)])
+    if (child.exitCode === null) {
+      child.kill('SIGTERM')
+      await Promise.race([child.exited, Bun.sleep(2000)])
+      if (child.exitCode === null) {
+        child.kill('SIGKILL')
+        await Promise.race([child.exited, Bun.sleep(1000)])
+      }
+    }
     if (!pageVisited) await startup.cleanupEnded()
   }
   void child.exited.then(code => {

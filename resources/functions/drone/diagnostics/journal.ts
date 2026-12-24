@@ -86,14 +86,16 @@ function parseDiagnosticJson(line: string): unknown {
 }
 /** Hash-chain validation is accidental-corruption detection, not sender authentication. Only a partial final line is recoverable. */
 export async function parseDiagnosticsJournal(text: string): Promise<DiagnosticJournal> {
-  if (typeof text !== 'string' || new TextEncoder().encode(text).length > diagnosticLimits.fileBytes) throw new RangeError('Diagnostic journal exceeds 4 MiB')
+  if (typeof text !== 'string') throw new TypeError('Diagnostic journal must be text')
+  const totalBytes = Buffer.byteLength(text, 'utf8')
+  if (totalBytes > diagnosticLimits.fileBytes) throw new RangeError('Diagnostic journal exceeds 4 MiB')
   const newline = text.lastIndexOf('\n')
   const tail = text.slice(newline + 1)
   const complete = text.slice(0, newline + 1).split('\n')
   complete.pop()
-  if (!complete.length || complete.length > diagnosticLimits.events + 2 || complete.some(line => !line || new TextEncoder().encode(line).length > diagnosticLimits.lineBytes)) throw new TypeError('Invalid bounded diagnostic lines')
+  if (!complete.length || complete.length > diagnosticLimits.events + 2 || complete.some(line => !line || Buffer.byteLength(line, 'utf8') > diagnosticLimits.lineBytes)) throw new TypeError('Invalid bounded diagnostic lines')
   const header = validateDiagnosticHeader(parseDiagnosticJson(complete[0]!))
-  if (new TextEncoder().encode(text).length > header.maxBytes) throw new RangeError('Journal exceeds its declared byte budget')
+  if (totalBytes > header.maxBytes) throw new RangeError('Journal exceeds its declared byte budget')
   let previousHash = await hashDiagnostic(JSON.stringify(header)), sequence = 0, atMs = 0
   const events: DiagnosticEntry[] = []
   let footer: DiagnosticFooter | null = null
@@ -118,5 +120,5 @@ export async function parseDiagnosticsJournal(text: string): Promise<DiagnosticJ
     }
   }
   if (footer && tail) throw new TypeError('Trailing bytes after completed journal')
-  return { header, events, footer, completion: footer?.reason ?? 'unfinalized', loss: { knownDropped: footer ? footer.attempted - footer.written : sequence - events.length, tailUnknown: !footer }, verifiedHash: previousHash, discardedTailBytes: new TextEncoder().encode(tail).length }
+  return { header, events, footer, completion: footer?.reason ?? 'unfinalized', loss: { knownDropped: footer ? footer.attempted - footer.written : sequence - events.length, tailUnknown: !footer }, verifiedHash: previousHash, discardedTailBytes: Buffer.byteLength(tail, 'utf8') }
 }

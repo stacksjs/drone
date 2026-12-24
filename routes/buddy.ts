@@ -12,8 +12,9 @@ route.get('/versions', 'Actions/Buddy/VersionsAction') // your-domain.com/api/bu
 
 // Admin-dashboard backends. The existing dashboard/jobs/*.stx views
 // expect these to exist; without them the dashboard renders empty
-// states. They're under /api/buddy/* so the same auth gate that
-// protects the rest of the buddy admin surface applies.
-route.post('/jobs/{id}/retry', 'Actions/Buddy/JobRetryAction')
-route.post('/jobs/{id}/cancel', 'Actions/Buddy/JobCancelAction')
-route.get('/schedule', 'Actions/Buddy/ScheduleListAction')
+// states. Require authenticated admin access explicitly on these routes.
+route.group({ middleware: ['auth', 'role:admin'] }, () => {
+  route.post('/jobs/{id}/retry', 'Actions/Buddy/JobRetryAction')
+  route.post('/jobs/{id}/cancel', 'Actions/Buddy/JobCancelAction')
+  route.get('/schedule', 'Actions/Buddy/ScheduleListAction')
+})

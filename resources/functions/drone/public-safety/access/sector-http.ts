@@ -1,7 +1,7 @@
 import type { SectorReceipt } from './sector-types'
 import type { IncidentRequest } from './http'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
-import { PublicSafetyAccessError } from './errors'
+import { strictIncidentQuery } from './query'
 import { readHandoverBody } from './handover-http'
 import { execute, failure, privateHeaders } from './http'
 import { authorizePublicSafetySector } from './sector-policy'
@@ -9,7 +9,7 @@ import { changeIncidentSectorBoard, openIncidentSectorBoard, readIncidentSectorB
 
 const incident = (request: IncidentRequest) => request.getParam('incident') ?? ''
 function noQuery(request: IncidentRequest) {
-  if ([...new URL(request.url).searchParams.keys()].length) throw new PublicSafetyAccessError(422, 'Invalid sector query')
+  strictIncidentQuery(request.url, [], 'Invalid sector query')
 }
 export function readSectorBoardHttp(request: IncidentRequest): Promise<Response> {
   return execute(async () => {

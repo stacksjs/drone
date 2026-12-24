@@ -1,8 +1,8 @@
 import type { IncidentRequest } from './http'
 import { readTextBody, RequestBodyError } from '@stacksjs/router'
 import { parseJsonText } from '@stacksjs/router/json'
-import { PublicSafetyAccessError } from './errors'
 import { assertIncidentDeadline, associateIncidentDeadline, incidentDeadline } from './deadline'
+import { strictCanonicalInteger, strictIncidentQuery } from './query'
 import { execute, failure, privateHeaders } from './http'
 import { authorizePublicSafetyHandover } from './handover-policy'
 import { decideIncidentHandover, offerIncidentCoordination, readIncidentHandoverDesk } from './handover'
@@ -15,16 +15,12 @@ export async function readHandoverBody(request: IncidentRequest): Promise<unknow
 }
 function incident(request: IncidentRequest) { return request.getParam('incident') ?? '' }
 function query(request: IncidentRequest, reading = false) {
-  const values = new URL(request.url).searchParams
-  const allowed = reading ? ['offer', 'after', 'limit'] : []
-  if ([...values.keys()].some(name => !allowed.includes(name) || values.getAll(name).length !== 1)) throw new PublicSafetyAccessError(422, 'Invalid handover query')
-  const integer = (name: string, fallback: number, minimum: number, maximum: number) => {
-    const value = values.get(name)
-    if (value === null) return fallback
-    if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)) || String(Number(value)) !== value || Number(value) < minimum || Number(value) > maximum) throw new PublicSafetyAccessError(422, 'Invalid handover cursor')
-    return Number(value)
+  const values = strictIncidentQuery(request.url, reading ? ['offer', 'after', 'limit'] : [], 'Invalid handover query')
+  return {
+    ...(Object.hasOwn(values, 'offer') ? { offerKey: values.offer! } : {}),
+    afterSequence: strictCanonicalInteger(values.after, { name: 'after', fallback: 0, min: 0, max: 2147483647 }, 'Invalid handover cursor'),
+    limit: strictCanonicalInteger(values.limit, { name: 'limit', fallback: 100, min: 1, max: 100 }, 'Invalid handover cursor'),
   }
-  return { ...(values.has('offer') ? { offerKey: values.get('offer')! } : {}), afterSequence: integer('after', 0, 0, 2147483647), limit: integer('limit', 100, 1, 100) }
 }
 export function readHandoverDeskHttp(request: IncidentRequest): Promise<Response> {
   return execute(async () => {

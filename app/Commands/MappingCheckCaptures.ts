@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { checkCaptures } from '../../resources/functions/drone/mapping/check-captures'
 
 export default defineCommand({
@@ -16,8 +16,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Capture check unavailable. Check the schedule, digest and optional archive destination.') }
-      catch { /* Preserve failure status on a closed stream. */ }
+      await printErrorAsyncSafe('Capture check unavailable. Check the schedule, digest and optional archive destination.')
     }
   },
 })

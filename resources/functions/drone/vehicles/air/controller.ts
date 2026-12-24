@@ -44,7 +44,12 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
     step(c) {
       if (!Number.isFinite(c.nowMs) || c.nowMs < lastNow || (lastNow !== -Infinity && c.nowMs - lastNow > 60 && c.enabled)) fault ||= 'air-control-clock-gap'
       lastNow = c.nowMs
-      if (!c.enabled) return output(c, [0, 0, 0, 0, 1], fault || 'authority-disabled', true)
+      if (!c.enabled) {
+        tecs?.reset()
+        lastControlMs = null
+        lastSpeed = null
+        return output(c, [0, 0, 0, 0, 1], fault || 'authority-disabled', true)
+      }
       if (fault) return output(c, [0, 0, 0, 0, 1], fault, true)
       if (!qualify(c, c.measurement)) fault = 'air-sensor-unqualified'
       if (!c.estimate.health.tilt || !c.estimate.health.localPosition || !c.estimate.attitude || !c.estimate.localPosition || c.nowMs !== c.estimate.nowMs || c.estimate.localPosition.predictedToMs !== c.nowMs || !vector(c.estimate.attitude.eulerRad) || !vector(c.estimate.localPosition.positionM) || !vector(c.estimate.localPosition.velocityMps)) fault ||= 'air-estimator-unhealthy'

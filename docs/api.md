@@ -135,3 +135,17 @@ retain precedence. The guard supplements an independently supplied position targ
 The authenticated `/api/camera/state` and `/api/camera/command` Actions own the shared camera session.
 Read [the camera guide](camera-tracking.md) for the command schema and process/clock contract.
 ArduPilot and PX4 factories are server-only imports from `drone/drivers`; see [drivers](drivers.md).
+
+## Authenticated workflow routes
+
+`routes/api.ts` mounts scoped, bearer-authenticated route groups for:
+
+- `/api/public-safety/incidents`: incident creation, membership, source registration, observations,
+  review append, sector assignments, handover, retention holds, managed exports, purge and execution.
+  See [public-safety workspace](public-safety-workspace.md), [handover](public-safety-handover.md),
+  [retention](public-safety-retention.md), [managed datasets](public-safety-managed.md) and
+  [purge](public-safety-purge.md).
+- `/api/patrol/reviews`: scheduled patrol review creation, listing, decision recording and consumption.
+  See [patrol review](patrol-review.md).
+
+None of these routes emit physical actuator or flight-control commands.

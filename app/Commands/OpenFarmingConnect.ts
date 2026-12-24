@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createOpenFarmingClient, createSetupCode, droneKey, payloads } from '../../resources/functions/drone/openfarming/client'
 
 export default defineCommand({
@@ -33,7 +33,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      await printErrorAsync(error instanceof Error ? error.message : 'Unable to connect')
+      await printErrorAsyncSafe(error instanceof Error ? error.message : 'Unable to connect')
     }
   },
 })

@@ -36,7 +36,7 @@ export const liftControlGains = Object.freeze({
  * stays within `coastSigmaM`. Beyond either bound the controller inhibits and latches as before.
  */
 export const liftObservationLimits = Object.freeze({ attitudeAgeMs: 60, predictionAgeMs: 40, fixAgeMs: 200, coastMs: 1000, coastSigmaM: 1 })
-interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2' | 'geometric-so3-v1' | 'lqr-v1' | 'mpc-v1', /** Per-axis state feedback on [torque model, rate, angle, angle integral] with the torque model's per-step blend, for `lqr-v1` and `mpc-v1`. `integralGain` bounds the integral by the rate loop's integral limit. */ stateFeedback?: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: readonly number[], torqueBlend: number }, /** Body inertia for the geometric variant's gyroscopic feedforward. */ inertiaKgM2?: SensorVector, allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
+interface LiftProfile { massKg: number, gravityMps2: number, rateScale: SensorVector, attitudeControl: 'quaternion-error-v1' | 'thrust-heading-v2' | 'geometric-so3-v1' | 'lqr-v1' | 'mpc-v1', /** Per-axis state feedback on [torque model, rate, angle, angle integral] with the torque model's time constant, for `lqr-v1` and `mpc-v1`. `integralGain` bounds the integral by the rate loop's integral limit. */ stateFeedback?: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: readonly number[], motorTimeConstantS: number, reset?: () => void }, /** Body inertia for the geometric variant's gyroscopic feedforward. */ inertiaKgM2?: SensorVector, allocate(wrench: Wrench, previous: Motors, dtS: number): { motorsN: Motors, achieved: Wrench, limited: boolean }, thrustTracking?: boolean, disturbanceObserver?: DisturbanceObserverProfile, /** Declared identification excitation added to the rate setpoint. */ rateExcitation?: (nowMs: number) => SensorVector, /** Scheduled mass for thrust and per-axis rate output scale, from a declared vehicle state such as an attached payload. */ gainSchedule?: (nowMs: number) => { massKg: number, rateScale: SensorVector, torqueTrimNm?: SensorVector } }
 /**
  * Rate-loop disturbance observer. Each step it compares inertia times the measured change in body rate
  * with the torque that acted while those rates were captured: allocated torque through a first-order
@@ -83,21 +83,32 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
   if (!Number.isFinite(horizontalSpeedLimitMps) || horizontalSpeedLimitMps <= 0 || horizontalSpeedLimitMps > 3) throw new RangeError('Invalid simulated horizontal speed limit')
   const model = { massKg: profile.massKg, gravityMps2: profile.gravityMps2 }, allocate = profile.allocate, attitudeControl = profile.attitudeControl, thrustTracking = profile.thrustTracking === true
   const rateScale = Array.isArray(profile.rateScale) ? [...profile.rateScale] : []
-  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2', 'geometric-so3-v1', 'lqr-v1', 'mpc-v1'].includes(attitudeControl) || ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && (!profile.stateFeedback || typeof profile.stateFeedback.command !== 'function' || profile.stateFeedback.integralGain.length !== 3 || !profile.stateFeedback.integralGain.every(n => Number.isFinite(n) && n >= 0) || !(profile.stateFeedback.torqueBlend > 0 && profile.stateFeedback.torqueBlend <= 1) || profile.rateExcitation !== undefined || profile.disturbanceObserver !== undefined)) || (attitudeControl === 'geometric-so3-v1' && (!validVector(profile.inertiaKgM2 ?? []) || profile.inertiaKgM2!.some(n => n <= 0))) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
+  if (!Number.isFinite(model.massKg) || model.massKg <= 0 || !Number.isFinite(model.gravityMps2) || model.gravityMps2 <= 0 || !validVector(rateScale) || rateScale.some(n => n <= 0) || !['quaternion-error-v1', 'thrust-heading-v2', 'geometric-so3-v1', 'lqr-v1', 'mpc-v1'].includes(attitudeControl) || ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && (!profile.stateFeedback || typeof profile.stateFeedback.command !== 'function' || profile.stateFeedback.integralGain.length !== 3 || !profile.stateFeedback.integralGain.every(n => Number.isFinite(n) && n >= 0) || !(profile.stateFeedback.motorTimeConstantS > 0 && profile.stateFeedback.motorTimeConstantS <= 0.5) || profile.rateExcitation !== undefined || profile.disturbanceObserver !== undefined)) || (attitudeControl === 'geometric-so3-v1' && (!validVector(profile.inertiaKgM2 ?? []) || profile.inertiaKgM2!.some(n => n <= 0))) || typeof allocate !== 'function') throw new RangeError('Invalid simulated lift profile')
   const velocityPid = [0, 1, 2].map(i => createBoundedPid({ ...(i === 2 ? liftControlGains.verticalVelocity : liftControlGains.velocity) }))
   const ratePid = [0, 1, 2].map((i) => {
     const g = liftControlGains.rate[i]!, scale = rateScale[i]!
     return createBoundedPid({ kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, integralLimit: g.integralLimit * scale, outputLimit: g.outputLimit * scale, derivativeTauS: g.derivativeTauS, trackingGain: g.trackingGain })
   })
-  let previous: Motors = [0, 0, 0, 0], lastNow: number | null = null, reference: string | null = null, fault: string | null = null
+  let previous: Motors = [0, 0, 0, 0], lastNow: number | null = null, fault: string | null = null
+  let reference: { bootId: bigint, resets: EstimatorSnapshot['resets'], origin: { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number } } | null = null
   const observer = profile.disturbanceObserver
   if (observer !== undefined && (!validVector(observer.inertiaKgM2) || observer.inertiaKgM2.some(n => n <= 0) || !Number.isFinite(observer.cutoffHz) || observer.cutoffHz < 0.2 || observer.cutoffHz > 10 || !Number.isFinite(observer.limitNm) || observer.limitNm <= 0 || observer.limitNm > 0.5 || !Number.isFinite(observer.motorTimeConstantS) || observer.motorTimeConstantS <= 0 || observer.motorTimeConstantS > 0.5)) throw new RangeError('Invalid disturbance observer')
   const lqrTorque: SensorVector = [0, 0, 0], lqrIntegral: SensorVector = [0, 0, 0]
   let observedRate: SensorVector | null = null, observedAtMs = 0, motorTorque: SensorVector = [0, 0, 0], disturbance: SensorVector = [0, 0, 0]
   const torqueHistory: { atMs: number, torqueNm: SensorVector }[] = []
   /** Modeled motor torque in effect at a time; the history spans the last 200 ms. */
-  const torqueAt = (atMs: number) => [...torqueHistory].reverse().find(entry => entry.atMs <= atMs)?.torqueNm ?? torqueHistory[0]?.torqueNm ?? [0, 0, 0]
-  function clear() { for (const pid of [...velocityPid, ...ratePid]) pid.reset(); previous = [0, 0, 0, 0]; observedRate = null; motorTorque = [0, 0, 0]; disturbance = [0, 0, 0]; torqueHistory.length = 0 }
+  const torqueAt = (atMs: number) => torqueHistory.findLast(entry => entry.atMs <= atMs)?.torqueNm ?? torqueHistory[0]?.torqueNm ?? [0, 0, 0]
+  function clear() {
+    for (const pid of [...velocityPid, ...ratePid]) pid.reset()
+    previous = [0, 0, 0, 0]
+    observedRate = null
+    motorTorque = [0, 0, 0]
+    disturbance = [0, 0, 0]
+    lqrTorque[0] = 0; lqrTorque[1] = 0; lqrTorque[2] = 0
+    lqrIntegral[0] = 0; lqrIntegral[1] = 0; lqrIntegral[2] = 0
+    profile.stateFeedback?.reset?.()
+    torqueHistory.length = 0
+  }
   function inhibit(reason: string, latch = reference !== null) {
     if (latch) fault = reason
     clear()
@@ -124,9 +135,24 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       if (!target || !validVector(target.positionM) || Math.hypot(...target.positionM) > 100 || !Number.isFinite(target.yawRad) || Math.abs(target.yawRad) > Math.PI || !Number.isFinite(target.issuedAtMs) || target.issuedAtMs > now || now - target.issuedAtMs > 200
         || (target.velocityMps !== undefined && (!validVector(target.velocityMps) || Math.hypot(...target.velocityMps) > 5))
         || (target.accelerationMps2 !== undefined && (!validVector(target.accelerationMps2) || Math.hypot(...target.accelerationMps2) > 5))) return inhibit('invalid-or-stale-target')
-      const identity = JSON.stringify([String(e.bootId), e.resets, position.origin])
-      if (reference !== null && identity !== reference) return inhibit('estimator-reference-reset', true)
-      reference = identity
+      if (reference !== null && (
+        reference.bootId !== e.bootId
+        || reference.resets.attitude !== e.resets.attitude
+        || reference.resets.position !== e.resets.position
+        || reference.resets.boot !== e.resets.boot
+        || reference.resets.manual !== e.resets.manual
+        || reference.resets.clock !== e.resets.clock
+        || reference.origin.latitudeDeg !== position.origin.latitudeDeg
+        || reference.origin.longitudeDeg !== position.origin.longitudeDeg
+        || reference.origin.ellipsoidHeightM !== position.origin.ellipsoidHeightM
+      )) return inhibit('estimator-reference-reset', true)
+      if (reference === null) {
+        reference = {
+          bootId: e.bootId,
+          resets: { ...e.resets },
+          origin: { latitudeDeg: position.origin.latitudeDeg, longitudeDeg: position.origin.longitudeDeg, ellipsoidHeightM: position.origin.ellipsoidHeightM },
+        }
+      }
       const velocity = target.positionM.map((n, i) => n - position.positionM[i]!) as SensorVector
       if (target.velocityMps) for (let i = 0; i < 3; i++) velocity[i]! += target.velocityMps[i]!
       const horizontal = simulationLength([velocity[0], velocity[1]], math)
@@ -214,8 +240,9 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       if (lqrAngle && law) {
         // The torque model follows the achieved torque; the integral holds while the allocation clips,
         // and its contribution is bounded by the rate loop's integral limit.
+        const torqueBlend = 1 - Math.exp(-dt / law.motorTimeConstantS)
         for (let i = 0; i < 3; i++) {
-          lqrTorque[i] = lqrTorque[i]! + law.torqueBlend * (allocation.achieved.torqueNm[i]! - lqrTorque[i]!)
+          lqrTorque[i] = lqrTorque[i]! + torqueBlend * (allocation.achieved.torqueNm[i]! - lqrTorque[i]!)
           const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
           if (!allocation.limited) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }

@@ -39,6 +39,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
   let state: DriverConnectionState = 'connecting', adapter: AutopilotAdapter | null = null, identity: string | null = null
   let session = 0, failures = 0, retryAtMs: number | null = null, lastError: string | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
+  let cancelSleep: (() => void) | null = null
   const snapshot = (): DriverConnectionSnapshot => ({ state, session, failures, retryAtMs, lastError, uncertain: [...uncertain] })
   const stopped = () => state === 'stopped'
 
@@ -46,8 +47,20 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     state = next
     onChange?.(snapshot())
   }
+  function clearPendingTimer() {
+    clearTimeout(timer)
+    timer = undefined
+    const cancel = cancelSleep
+    cancelSleep = null
+    cancel?.()
+  }
   function later(callback: () => void, delay: number) {
-    timer = setTimeout(callback, delay)
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = undefined
+      cancelSleep = null
+      callback()
+    }, delay)
     timer.unref()
   }
   function release(current: AutopilotAdapter | null) {
@@ -59,7 +72,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
   }
   function stop(reason: string | null) {
     if (stopped()) return
-    clearTimeout(timer)
+    clearPendingTimer()
     release(adapter)
     retryAtMs = null
     if (reason !== null) lastError = reason
@@ -91,13 +104,17 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       if (fault !== null) throw new Error(fault)
       if (Number.isFinite(lastHeartbeatAtMs)) return
       if (performance.now() >= deadline) throw new Error('No matching autopilot heartbeat')
-      await new Promise<void>(resolve => later(resolve, reconnectLimits.pollMs))
+      await new Promise<void>(resolve => {
+        cancelSleep = resolve
+        later(resolve, reconnectLimits.pollMs)
+      })
     }
   }
   async function connect() {
     if (stopped()) return
     retryAtMs = null
     change('connecting')
+    if (stopped()) return
     let current: AutopilotAdapter | null = null, capabilities: DriverCapabilities | null = null
     try {
       const create = driver === 'px4' ? createPx4Driver : createArduPilotDriver
@@ -141,7 +158,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     /** Replaces a working session on purpose. This does not count as a failure. */
     restart() {
       if (state !== 'ready') throw new Error('Only a ready connection can be restarted')
-      clearTimeout(timer)
+      clearPendingTimer()
       release(adapter)
       later(() => { void connect() }, 0)
       change('connecting')

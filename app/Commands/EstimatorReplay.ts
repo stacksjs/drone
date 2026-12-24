@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { createEstimatorReplay } from '../../resources/functions/drone/estimation/replay'
 import { maxSensorDatasetBytes } from '../../resources/functions/drone/sensors/replay'
 
@@ -14,8 +14,8 @@ export default defineCommand({
       const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data))
       const replay = createEstimatorReplay(input)
       // eslint-disable-next-line
-      print(JSON.stringify(replay.advanceTo(Number(options.atMs)), (key, value) => typeof value === 'bigint' ? value.toString() : value, 2))
+      await printAsync(JSON.stringify(replay.advanceTo(Number(options.atMs)), (key, value) => typeof value === 'bigint' ? value.toString() : value, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

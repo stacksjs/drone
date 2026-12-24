@@ -106,12 +106,32 @@ export function depressionMap(terrain: ReturnType<typeof terrainDepressions>, sy
   const label = (x: number, y: number, text: string, size = 15, center = false, color = '#173937') =>
     `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${center ? 'middle' : 'start'}">${text}</text>`
   const cells: string[] = []
+  const strokeWidth = Math.min(1, scale / 25)
   for (const [y, row] of depthRowsM.entries()) {
+    const cy = top + y * scale
+    if (scale < 48) {
+      let x = 0
+      while (x < row.length) {
+        const d0 = row[x]!
+        const category = d0 === null ? 4 : d0 === 'unresolved' ? 3 : d0 === 0 ? 0 : d0 <= maximumDepthM! / 2 ? 1 : 2
+        let end = x + 1
+        while (end < row.length) {
+          const dn = row[end]!
+          const nextCat = dn === null ? 4 : dn === 'unresolved' ? 3 : dn === 0 ? 0 : dn <= maximumDepthM! / 2 ? 1 : 2
+          if (nextCat !== category) break
+          end++
+        }
+        const cx = left + x * scale
+        cells.push(`<rect x="${cx}" y="${cy}" width="${(end - x) * scale}" height="${scale}" fill="${legend[category][0]}" stroke="#ffffff" stroke-width="${strokeWidth}"/>`)
+        x = end
+      }
+      continue
+    }
     for (const [x, depth] of row.entries()) {
       const category = depth === null ? 4 : depth === 'unresolved' ? 3 : depth === 0 ? 0 : depth <= maximumDepthM! / 2 ? 1 : 2
-      const cx = left + x * scale, cy = top + y * scale
-      cells.push(`<rect x="${cx}" y="${cy}" width="${scale}" height="${scale}" fill="${legend[category][0]}" stroke="#ffffff" stroke-width="${Math.min(1, scale / 25)}"/>`)
-      if (scale >= 48 && depth !== 0) {
+      const cx = left + x * scale
+      cells.push(`<rect x="${cx}" y="${cy}" width="${scale}" height="${scale}" fill="${legend[category][0]}" stroke="#ffffff" stroke-width="${strokeWidth}"/>`)
+      if (depth !== 0) {
         const value = depth === null ? 'NA' : depth === 'unresolved' ? '?' : String(Number(depth.toPrecision(3)))
         if (value.length <= 6) cells.push(label(cx + scale / 2, cy + scale / 2 + 5, value, 13, true, category === 2 ? '#ffffff' : '#173937'))
       }

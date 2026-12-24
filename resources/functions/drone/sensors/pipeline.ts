@@ -30,7 +30,12 @@ export function validateSensorAnchor(input: SensorClockAnchor): SensorClockAncho
     || anchor.driftPpm < 0 || anchor.driftPpm > 1000 || !['fixture', 'handshake'].includes(anchor.source)) throw new RangeError('Invalid sensor clock anchor')
   return anchor
 }
-interface State { packet?: SensorPacket, observation?: SensorObservation, fingerprint?: string, changedUs?: bigint, tow?: number, fault: string | null }
+interface State { packet?: SensorPacket, observation?: SensorObservation, fingerprint?: Uint8Array, changedUs?: bigint, tow?: number, towCapturedUs?: bigint, fault: string | null }
+function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
+  if (!a || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
 /** Sensor diagnostics only. No estimator, arming authority or flight Telemetry is produced. */
 export function createSensorPipeline(options: { anchor: SensorClockAnchor, calibrations?: SensorCalibrationSet }) {
   let anchor = validateSensorAnchor(options.anchor)
@@ -68,7 +73,7 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
         const skewUs = Math.abs((next.localMs - anchor.localMs) * 1000 - deltaUs)
         const boundUs = anchor.uncertaintyUs + next.uncertaintyUs + (next.localMs - anchor.localMs) * anchor.driftPpm / 1000
         if (deltaUs <= 0 || !Number.isSafeInteger(deltaUs) || skewUs > boundUs) throw new RangeError('Clock refresh disagrees with the existing board clock')
-        for (const state of Object.values(states)) if (state.observation) state.observation.estimatedCaptureMs = next.localMs + Number(state.observation.capturedUs - next.boardUs) / 1000
+        for (const state of Object.values(states)) if (state.observation) state.observation.estimatedCaptureMs = Math.min(nowMs, next.localMs + Number(state.observation.capturedUs - next.boardUs) / 1000)
       }
       else for (const kind of sensorKinds) states[kind] = { fault: 'board-boot-changed' }
       anchor = next; invalidAnchor = null
@@ -97,9 +102,10 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       if (packet.flags & 8) quality.push('timestamp-estimated')
       if (packet.flags & 32) quality.push('timing-unvalidated')
       if (packet.uncertaintyUs === 0xFFFFFFFF) quality.push('measurement-epoch-unaligned')
-      const fingerprint = Array.from(packet.payload).join(',')
-      if (state.fingerprint !== fingerprint) state.changedUs = packet.capturedUs
-      state.fingerprint = fingerprint
+      if (!sameBytes(state.fingerprint, packet.payload)) {
+        state.changedUs = packet.capturedUs
+        state.fingerprint = new Uint8Array(packet.payload)
+      }
       if (state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits[packet.kind].stuckMs) quality.push('stuck-suspected')
       let value: SensorObservation['value'], calibrationId: string | null = null
       try {
@@ -117,8 +123,16 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
         }
         else {
           value = gnssValue(packet.payload)
-          if (state.tow !== undefined && (value.sourceTowMs <= state.tow) && !(state.tow > 604798000 && value.sourceTowMs < 2000)) return reject('gnss', 'gnss-epoch-stalled-or-reversed')
+          if (state.tow !== undefined && state.towCapturedUs !== undefined) {
+            const weekMs = 604_800_000
+            const dtMs = Number(packet.capturedUs - state.towCapturedUs) / 1000
+            const rawDelta = value.sourceTowMs - state.tow
+            const wrappedDelta = (rawDelta + weekMs) % weekMs
+            const validRollover = rawDelta < 0 && wrappedDelta > 0 && Math.abs(wrappedDelta - dtMs) <= Math.max(2000, dtMs * 0.05)
+            if (rawDelta <= 0 && !validRollover) return reject('gnss', 'gnss-epoch-stalled-or-reversed')
+          }
           state.tow = value.sourceTowMs
+          state.towCapturedUs = packet.capturedUs
           quality.push('accuracy-derived-diagonal-covariance')
         }
       }
@@ -140,7 +154,7 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
         if (nowMs - anchor.localMs > 5000) observation.quality.push('clock-anchor-expired')
         if (invalidAnchor) observation.quality.push(invalidAnchor)
         if (observation.transportAgeUpperMs > sensorLimits[kind].maxAgeMs || (observation.measurementAgeUpperMs !== null && observation.measurementAgeUpperMs > sensorLimits[kind].maxAgeMs)) observation.quality.push('dropout-or-stale')
-        const faults = ['uncalibrated', 'covariance-unknown', 'field-calibration-missing', 'stuck-suspected', 'temperature-outside-calibration', 'measurement-epoch-unaligned', 'timing-unvalidated', 'dropout-or-stale', 'clock-anchor-expired']
+        const faults = ['uncalibrated', 'covariance-unknown', 'field-calibration-missing', 'stuck-suspected', 'temperature-outside-calibration', 'measurement-epoch-unaligned', 'timing-unvalidated', 'dropout-or-stale', 'clock-anchor-expired', 'stream-overrun']
         observation.healthy = !invalidAnchor && !observation.quality.some(q => faults.includes(q))
         return { kind, healthy: observation.healthy, quality: observation.quality, observation }
       })

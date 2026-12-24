@@ -31,7 +31,7 @@ export async function readBytes(path: string, maximum: number, minimum: number) 
 
 // Only non-interlaced 8-bit RGB/RGBA with no orientation or colour transform.
 function readScanlines(bytes: Buffer) {
-  if (bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
+  if (bytes.length < 57 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.readUInt32BE(8) !== 13
     || bytes.toString('hex', 12, 16) !== '49484452' || bytes[24] !== 8 || ![2, 6].includes(bytes[25]!)
     || bytes[26] || bytes[27] || bytes[28]) invalid()
   const width = int(bytes.readUInt32BE(16), 2, 16384), height = int(bytes.readUInt32BE(20), 2, 16384)
@@ -40,6 +40,7 @@ function readScanlines(bytes: Buffer) {
   let offset = 33
   if (crc32(bytes.subarray(12, 29)) !== bytes.readUInt32BE(29)) invalid()
   while (offset < bytes.length) {
+    if (offset + 12 > bytes.length) invalid()
     const size = bytes.readUInt32BE(offset), end = offset + 8 + size
     if (end + 4 > bytes.length || crc32(bytes.subarray(offset + 4, end)) !== bytes.readUInt32BE(end)) invalid()
     const type = bytes.toString('hex', offset + 4, offset + 8)

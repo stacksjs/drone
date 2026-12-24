@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { CinemaCountedTranslationRun } from '../../resources/functions/drone/cinema/runtime'
 import { simulateCountedTranslatingCinema } from '../../resources/functions/drone/cinema/runtime'
 
@@ -18,7 +18,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      await printErrorAsync('Counted cinema simulation failed: invalid input, unavailable result or output failure')
+      await printErrorAsyncSafe('Counted cinema simulation failed: invalid input, unavailable result or output failure')
     }
   },
 })

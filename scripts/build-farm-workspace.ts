@@ -35,10 +35,16 @@ export function buildFarmPages(pages: ('farm' | 'marking' | typeof farmPages[num
     const views = join(root, 'views')
     mkdirSync(views)
     for (const page of pages) copyFileSync('resources/views/' + page + '.stx', join(views, page + '.stx'))
-    const build = spawnSync('node_modules/.bin/stx', ['build', '--pages', views, '--concurrency', '1', '--out', out,
-      '--public', assets, '--no-cache', '--no-sitemap'], {
-      encoding: 'utf8', timeout: 180000, env: { ...process.env, DRONE_FARM_BUILD: '1' },
-    })
+    const stxBin = Bun.which('stx')
+    const build = stxBin
+      ? spawnSync(stxBin, ['build', '--pages', views, '--concurrency', '1', '--out', out,
+          '--public', assets, '--no-cache', '--no-sitemap'], {
+          encoding: 'utf8', timeout: 180000, env: { ...process.env, DRONE_FARM_BUILD: '1' },
+        })
+      : spawnSync(process.execPath, ['x', '--bun', 'stx', 'build', '--pages', views, '--concurrency', '1', '--out', out,
+          '--public', assets, '--no-cache', '--no-sitemap'], {
+          encoding: 'utf8', timeout: 180000, env: { ...process.env, DRONE_FARM_BUILD: '1' },
+        })
     if (build.error) throw build.error
     if (build.status !== 0 || build.signal)
       throw new Error('Farm stx build failed with status=' + build.status + ' signal=' + (build.signal ?? 'none') + '\n' + build.stderr + build.stdout)

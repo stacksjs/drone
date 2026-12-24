@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writePixelTrace } from '../../resources/functions/drone/mapping/trace'
 
 export default defineCommand({
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Trace failed. Check the receipt, survey, visit, zero-based column and row, and new output directory.') }
-      catch { /* Preserve failure status. */ }
+      await printErrorAsyncSafe('Trace failed. Check the receipt, survey, visit, zero-based column and row, and new output directory.')
     }
   },
 })

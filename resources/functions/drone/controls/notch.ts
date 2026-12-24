@@ -23,7 +23,7 @@ export function notchResponse(coefficients: NotchCoefficients, hz: number): { ga
   const re = (c0: number, c1: number, c2: number) => c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w)
   const im = (c1: number, c2: number) => -c1 * Math.sin(w) - c2 * Math.sin(2 * w)
   const nr = re(b0, b1, b2), ni = im(b1, b2), dr = re(1, a1, a2), di = im(a1, a2)
-  return { gain: Math.hypot(nr, ni) / Math.hypot(dr, di), phaseRad: Math.atan2(ni, nr) - Math.atan2(di, dr) }
+  return { gain: Math.hypot(nr, ni) / Math.hypot(dr, di), phaseRad: Math.atan2(ni * dr - nr * di, nr * dr + ni * di) }
 }
 
 /** Transposed direct form II; retuning keeps the two state values so a moving center stays continuous. */

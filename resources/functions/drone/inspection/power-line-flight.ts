@@ -150,11 +150,27 @@ export function lineCamera(positionM: SensorVector, yawRad: number, pitchRad: nu
 type LineGeometry = ReturnType<typeof createPowerLineGeometry>
 /** Along-span distance where a conductor crosses one image column. Image x is monotonic along the span here. */
 export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conductors'][number], swingRad: number, camera: ReturnType<typeof lineCamera>, column: number, aroundM: number, focalPx: number) {
-  const reach = 2 * powerLineRaster.width / focalPx * (Math.abs(geometry.toSpan(geometry.conductorPoint(k, aroundM)).lateral) + 40)
+  const center = camera.project(geometry.conductorPoint(k, Math.max(0, Math.min(geometry.spanM, aroundM)), swingRad))
+  const reach = 2 * powerLineRaster.width / focalPx * (Math.max(Math.abs(center.depth), Math.abs(geometry.toSpan(geometry.conductorPoint(k, aroundM)).lateral)) + 40)
   let lo = Math.max(0, aroundM - reach), hi = Math.min(geometry.spanM, aroundM + reach)
   const at = (x: number) => camera.project(geometry.conductorPoint(k, x, swingRad))
-  const first = at(lo), last = at(hi)
-  if (first.depth <= 0 || last.depth <= 0) return null
+  let first = at(lo), last = at(hi)
+  // Clip [lo, hi] to the positive-depth half-space so wide-angle views or moderate yaw do not drop visible spans.
+  if (first.depth <= 1e-3 || last.depth <= 1e-3) {
+    const mid = Math.max(lo, Math.min(hi, aroundM))
+    if (at(mid).depth <= 1e-3) return null
+    if (first.depth <= 1e-3) {
+      let a = lo, b = mid
+      for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (at(m).depth <= 1e-3) a = m; else b = m }
+      lo = b; first = at(lo)
+    }
+    if (last.depth <= 1e-3) {
+      let a = mid, b = hi
+      for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (at(m).depth <= 1e-3) b = m; else a = m }
+      hi = a; last = at(hi)
+    }
+    if (first.depth <= 1e-3 || last.depth <= 1e-3 || lo >= hi) return null
+  }
   const rising = last.x > first.x
   if ((first.x - column) * (last.x - column) > 0) return null
   for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (at(m).x > column === rising) hi = m; else lo = m }

@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { print, printError } from '@stacksjs/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { buildRuntime } from '../../resources/functions/drone/runtime/build'
 
 export default defineCommand({
@@ -17,8 +17,8 @@ export default defineCommand({
   async handle(options) {
     try {
       if (options.target !== 'host' && options.target !== 'pico2') throw new Error('Target must be host or pico2')
-      print(JSON.stringify(await buildRuntime({ target: options.target, project: options.project, sdk: options.sdk, toolchain: options.toolchain, watchdogTest: options.watchdogTest, deltas: options.deltas, sensors: options.sensors }), null, 2))
+      await printAsync(JSON.stringify(await buildRuntime({ target: options.target, project: options.project, sdk: options.sdk, toolchain: options.toolchain, watchdogTest: options.watchdogTest, deltas: options.deltas, sensors: options.sensors }), null, 2))
     }
-    catch (error) { printError(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
+    catch (error) { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
   },
 })

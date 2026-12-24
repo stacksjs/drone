@@ -55,9 +55,16 @@ export function observeMission(input: { estimate: EstimatorSnapshot, authority: 
 }
 type PolicyRate = { kind: 'global' } | { kind: 'task', speedMps: number }
 type PolicyTask = (MissionTask | ReadinessMissionTask) & { rate: PolicyRate }
-type PolicyPlan = Omit<MissionPlan, 'version' | 'tasks'> & { tasks: PolicyTask[] }
-function globalPolicy(plan: MissionPlan | ReadinessMissionPlan): PolicyPlan { return { ...plan, tasks: plan.tasks.map((t): PolicyTask => ({ ...t, rate: { kind: 'global' } })) } }
-function taskMotionPolicy(plan: TaskMotionMissionPlan): PolicyPlan { return { ...plan, tasks: plan.tasks.map((t): PolicyTask => ({ ...t, rate: t.kind === 'abort' || t.kind === 'payload' || t.kind === 'branch' ? { kind: 'global' } : { kind: 'task', speedMps: t.speedMps } })) } }
+type PolicyPlan = Omit<MissionPlan, 'version' | 'tasks'> & { tasks: PolicyTask[], taskMap: ReadonlyMap<string, PolicyTask> }
+function makePolicyPlan(plan: Omit<MissionPlan, 'version' | 'tasks'>, tasks: PolicyTask[]): PolicyPlan {
+  return { ...plan, tasks, taskMap: new Map(tasks.map(t => [t.id, t])) }
+}
+function globalPolicy(plan: MissionPlan | ReadinessMissionPlan): PolicyPlan {
+  return makePolicyPlan(plan, plan.tasks.map((t): PolicyTask => ({ ...t, rate: { kind: 'global' } })))
+}
+function taskMotionPolicy(plan: TaskMotionMissionPlan): PolicyPlan {
+  return makePolicyPlan(plan, plan.tasks.map((t): PolicyTask => ({ ...t, rate: t.kind === 'abort' || t.kind === 'payload' || t.kind === 'branch' ? { kind: 'global' } : { kind: 'task', speedMps: t.speedMps } })))
+}
 type PolicyReason = ReadinessMissionReason | 'operator-pause' | 'operator-resume' | 'operator-return' | 'checkpoint-recovered-awaiting-resume'
 interface PolicyState { state: MissionState, taskId: string, lastNow: number | null, startedAt: number | null, taskEnteredAt: number | null, reference: string | null, taskElapsedMs: number, settledMs: number, holdM: SensorVector | null, targetM: SensorVector | null, payload: MissionSnapshot['payload'], reason: PolicyReason }
 function initialPolicy(plan: PolicyPlan): PolicyState { return { state: 'ready', taskId: plan.start, lastNow: null, startedAt: null, taskEnteredAt: null, reference: null, taskElapsedMs: 0, settledMs: 0, holdM: null, targetM: null, payload: null, reason: 'awaiting-operator-start' } }
@@ -68,8 +75,11 @@ function policyContains(plan: PolicyPlan, p: SensorVector) {
 function policyTarget(plan: PolicyPlan, task: PolicyTask): SensorVector | null { return task.kind === 'return' ? [...plan.rallyM] : 'positionM' in task ? [...task.positionM] : null }
 /** One pure finite transition; wrappers own validation, capacity and versioned projection. */
 function transitionPolicy(plan: PolicyPlan, worstCaseMs: number, previous: PolicyState, o: MissionObservation, action: MissionAction | undefined, readiness: ReadinessMissionWire, model?: DistanceModel): PolicyState {
-  let { state, taskId, lastNow, startedAt, taskEnteredAt, reference, taskElapsedMs, settledMs, holdM, targetM, payload, reason } = structuredClone(previous)
-  const tasks = new Map(plan.tasks.map(t => [t.id, t]))
+  let { state, taskId, lastNow, startedAt, taskEnteredAt, reference, taskElapsedMs, settledMs, reason } = previous
+  let holdM: SensorVector | null = previous.holdM ? [previous.holdM[0], previous.holdM[1], previous.holdM[2]] : null
+  let targetM: SensorVector | null = previous.targetM ? [previous.targetM[0], previous.targetM[1], previous.targetM[2]] : null
+  let payload: MissionSnapshot['payload'] = null
+  const tasks = plan.taskMap
   function block(why: PolicyReason) { state = 'blocked'; reason = why; targetM = null; payload = null }
   function advance(next: string) { taskId = next; taskElapsedMs = 0; settledMs = 0; taskEnteredAt = o.nowMs; reason = 'task-entered' }
   const dt = lastNow === null ? 0 : o.nowMs - lastNow
@@ -150,7 +160,7 @@ export function createMissionEngine(input: unknown, model: DistanceModel = 'scal
         || (action !== undefined && !missionActions.includes(action))) { current = blockedPolicy(current, 'invalid-observation-or-clock'); throw new TypeError('Invalid mission observation or clock') }
       current = transitionPolicy(policy, worstCaseMs, current, o, action, null, model)
       const result = snapshot()
-      rows.push({ observation: o, action: action ?? null, result: structuredClone(result) })
+      rows.push({ observation: o, action: action ?? null, result: snapshot() })
       return result
     },
   }
@@ -171,7 +181,7 @@ export function replayMission(trace: MissionTrace, models: readonly DistanceMode
   return engines[0]!
 }
 export function parseMissionTrace(text: string): MissionTrace {
-  if (new TextEncoder().encode(text).length > missionLimits.bytes) throw new RangeError('Mission trace exceeds 8 MiB')
+  if (Buffer.byteLength(text) > missionLimits.bytes) throw new RangeError('Mission trace exceeds 8 MiB')
   let trace: MissionTrace
   try { trace = JSON.parse(text) }
   catch { throw new TypeError('Invalid mission trace JSON') }
@@ -251,51 +261,136 @@ function captureReadiness(value: unknown, canonical = false): ReadinessMissionWi
   }
   catch { if (canonical) return readinessInvalid(); return 'invalid' }
 }
-function readinessSnapshot(s: PolicyState): ReadinessMissionSnapshot {
-  const reason = readinessReasons.find(r => r === s.reason)
-  if (!reason || s.state === 'paused') return readinessInvalid()
-  return { version: 3, evidence: 'owned-readiness-mission-simulation', physicalFlightEnabled: false, state: s.state, taskId: s.taskId, targetM: s.targetM ? [...s.targetM] : null, payload: s.payload ? { ...s.payload } : null, reason, elapsedMs: s.startedAt === null || s.lastNow === null ? 0 : s.lastNow - s.startedAt, runStartedAtMs: s.startedAt, taskEnteredAtMs: s.taskEnteredAt }
+const readinessBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
+interface VersionedMissionConfig<V extends 3 | 4, E extends string, P extends ReadinessMissionPlan | TaskMotionMissionPlan> {
+  version: V
+  evidence: E
+  label: string
+  lowerLabel: string
+  validatePlan: (input: unknown) => { plan: P, worstCaseMs: number }
+  toPolicy: (plan: P) => PolicyPlan
 }
-const readinessBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
-/** Concrete v3 wrapper: preview/encode before committing any accepted policy state. */
-export function createReadinessMissionEngine(input: unknown) {
-  const { plan, worstCaseMs } = validateReadinessMission(input)
-  const policy = globalPolicy(plan)
-  let current = initialPolicy(policy), poison: TypeError | RangeError | null = null
-  const rows: ReadinessMissionTraceRow[] = []
-  let encodedBytes = readinessBytes({ version: 3, evidence: 'owned-readiness-mission-simulation', plan, rows: [] }) + 1
-  function snapshot(): ReadinessMissionSnapshot { return readinessSnapshot(current) }
-  function unavailable(kind: 'invalid' | 'capacity'): never {
-    poison = kind === 'invalid' ? new TypeError('Invalid readiness mission observation or action') : new RangeError('Readiness mission trace capacity exhausted')
-    current = blockedPolicy(current, kind === 'invalid' ? 'invalid-observation-or-clock' : 'mission-trace-capacity')
-    throw poison
+type VersionedMissionSnapshot<V extends 3 | 4, E extends string> = {
+  version: V
+  evidence: E
+  physicalFlightEnabled: false
+  state: Exclude<MissionState, 'paused'>
+  taskId: string
+  targetM: SensorVector | null
+  payload: MissionSnapshot['payload']
+  reason: ReadinessMissionReason
+  elapsedMs: number
+  runStartedAtMs: number | null
+  taskEnteredAtMs: number | null
+}
+type VersionedMissionTraceRow<V extends 3 | 4, E extends string> = {
+  observation: ReadinessMissionObservation
+  action: ReadinessMissionAction | null
+  readiness: ReadinessMissionWire
+  result: VersionedMissionSnapshot<V, E>
+}
+type VersionedMissionTrace<V extends 3 | 4, E extends string, P> = {
+  version: V
+  evidence: E
+  plan: P
+  rows: VersionedMissionTraceRow<V, E>[]
+}
+
+function createVersionedMissionHelpers<V extends 3 | 4, E extends string, P extends ReadinessMissionPlan | TaskMotionMissionPlan>(cfg: VersionedMissionConfig<V, E, P>) {
+  function failInvalid(): never { throw new TypeError(`Invalid ${cfg.lowerLabel} mission trace`) }
+  function makeSnapshot(s: PolicyState): VersionedMissionSnapshot<V, E> {
+    const reason = readinessReasons.find(r => r === s.reason)
+    if (!reason || s.state === 'paused') return failInvalid()
+    return { version: cfg.version, evidence: cfg.evidence, physicalFlightEnabled: false, state: s.state, taskId: s.taskId, targetM: s.targetM ? [...s.targetM] : null, payload: s.payload ? { ...s.payload } : null, reason, elapsedMs: s.startedAt === null || s.lastNow === null ? 0 : s.lastNow - s.startedAt, runStartedAtMs: s.startedAt, taskEnteredAtMs: s.taskEnteredAt }
   }
-  return {
-    snapshot,
-    trace(): ReadinessMissionTrace {
-      const out: ReadinessMissionTrace = { version: 3, evidence: 'owned-readiness-mission-simulation', plan: structuredClone(plan), rows: structuredClone(rows) }
-      if (readinessBytes(out) + 1 !== encodedBytes || encodedBytes > missionLimits.bytes) throw new RangeError('Readiness mission trace capacity exhausted')
-      return out
-    },
-    step(observation: ReadinessMissionObservation, action?: ReadinessMissionAction, readiness?: unknown): ReadinessMissionSnapshot {
-      if (poison) throw poison
-      if (rows.length >= missionLimits.rows) return unavailable('capacity')
-      let o: ReadinessMissionObservation
-      try {
-        o = captureReadinessObservation(observation)
-        if (current.lastNow !== null && o.nowMs <= current.lastNow || !sameOrigin(o.origin, plan.origin) || action !== undefined && action !== 'start' && action !== 'abort') return unavailable('invalid')
+  function createEngine(input: unknown) {
+    const { plan, worstCaseMs } = cfg.validatePlan(input)
+    const policy = cfg.toPolicy(plan)
+    let current = initialPolicy(policy), poison: TypeError | RangeError | null = null
+    const rows: VersionedMissionTraceRow<V, E>[] = []
+    let encodedBytes = readinessBytes({ version: cfg.version, evidence: cfg.evidence, plan, rows: [] }) + 1
+    function snapshot(): VersionedMissionSnapshot<V, E> { return makeSnapshot(current) }
+    function unavailable(kind: 'invalid' | 'capacity'): never {
+      poison = kind === 'invalid' ? new TypeError(`Invalid ${cfg.lowerLabel} mission observation or action`) : new RangeError(`${cfg.label} mission trace capacity exhausted`)
+      current = blockedPolicy(current, kind === 'invalid' ? 'invalid-observation-or-clock' : 'mission-trace-capacity')
+      throw poison
+    }
+    return {
+      snapshot,
+      trace(): VersionedMissionTrace<V, E, P> {
+        const out: VersionedMissionTrace<V, E, P> = { version: cfg.version, evidence: cfg.evidence, plan: structuredClone(plan), rows: structuredClone(rows) }
+        if (readinessBytes(out) + 1 !== encodedBytes || encodedBytes > missionLimits.bytes) throw new RangeError(`${cfg.label} mission trace capacity exhausted`)
+        return out
+      },
+      step(observation: ReadinessMissionObservation, action?: ReadinessMissionAction, readiness?: unknown): VersionedMissionSnapshot<V, E> {
+        if (poison) throw poison
+        if (rows.length >= missionLimits.rows) return unavailable('capacity')
+        let o: ReadinessMissionObservation
+        try {
+          o = captureReadinessObservation(observation)
+          if (current.lastNow !== null && o.nowMs <= current.lastNow || !sameOrigin(o.origin, plan.origin) || action !== undefined && action !== 'start' && action !== 'abort') return unavailable('invalid')
+        }
+        catch { if (poison) throw poison; return unavailable('invalid') }
+        const release = captureReadiness(readiness), next = transitionPolicy(policy, worstCaseMs, current, o, action, release), result = makeSnapshot(next)
+        const row: VersionedMissionTraceRow<V, E> = { observation: o, action: action ?? null, readiness: release, result }
+        const rowBytes = readinessBytes(row), addition = rowBytes + (rows.length ? 1 : 0)
+        if (rowBytes > 2048 || addition > missionLimits.bytes - encodedBytes) return unavailable('capacity')
+        current = next; rows.push(row); encodedBytes += addition
+        return makeSnapshot(current)
+      },
+    }
+  }
+  function captureSnapshot(value: unknown): VersionedMissionSnapshot<V, E> {
+    const d = readinessData(value, ['version', 'evidence', 'physicalFlightEnabled', 'state', 'taskId', 'targetM', 'payload', 'reason', 'elapsedMs', 'runStartedAtMs', 'taskEnteredAtMs'], true)
+    if (d.version !== cfg.version || d.evidence !== cfg.evidence || d.physicalFlightEnabled !== false) return failInvalid()
+    const state = (['ready', 'running', 'completed', 'aborted', 'blocked'] as const).find(s => s === d.state), reason = readinessReasons.find(r => r === d.reason)
+    if (!state || !reason) return failInvalid()
+    let payload: VersionedMissionSnapshot<V, E>['payload'] = null
+    if (d.payload !== null) { const p = readinessData(d.payload, ['taskId', 'channel'], true); if (p.channel !== 'camera-still') return failInvalid(); payload = { taskId: readinessId(p.taskId), channel: 'camera-still' } }
+    return { version: cfg.version, evidence: cfg.evidence, physicalFlightEnabled: false, state, taskId: readinessId(d.taskId), targetM: d.targetM === null ? null : readinessVector(d.targetM), payload, reason, elapsedMs: readinessEpoch(d.elapsedMs), runStartedAtMs: d.runStartedAtMs === null ? null : readinessEpoch(d.runStartedAtMs), taskEnteredAtMs: d.taskEnteredAtMs === null ? null : readinessEpoch(d.taskEnteredAtMs) }
+  }
+  function replay(input: unknown) {
+    let trace: VersionedMissionTrace<V, E, P>
+    const limitMessage = `${cfg.label} mission trace exceeds 8 MiB`
+    try {
+      const d = readinessData(input, ['version', 'evidence', 'plan', 'rows'], true)
+      if (d.version !== cfg.version || d.evidence !== cfg.evidence) return failInvalid()
+      const plan = cfg.validatePlan(d.plan).plan; readinessOrder(d.plan, plan)
+      const rows = readinessArray(d.rows, missionLimits.rows).map((value): VersionedMissionTraceRow<V, E> => {
+        const r = readinessData(value, ['observation', 'action', 'readiness', 'result'], true)
+        if (r.action !== null && r.action !== 'start' && r.action !== 'abort') return failInvalid()
+        return { observation: captureReadinessObservation(r.observation, true), action: r.action, readiness: captureReadiness(r.readiness, true), result: captureSnapshot(r.result) }
+      })
+      trace = { version: cfg.version, evidence: cfg.evidence, plan, rows }
+      if (cfg.version === 4) {
+        if (trace.rows.some(r => readinessBytes(r) > 2048)) return failInvalid()
+        if (readinessBytes(trace) + 1 > missionLimits.bytes) throw new RangeError(limitMessage)
       }
-      catch { if (poison) throw poison; return unavailable('invalid') }
-      const release = captureReadiness(readiness), next = transitionPolicy(policy, worstCaseMs, current, o, action, release), result = readinessSnapshot(next)
-      const row: ReadinessMissionTraceRow = { observation: o, action: action ?? null, readiness: release, result }
-      const rowBytes = readinessBytes(row), addition = rowBytes + (rows.length ? 1 : 0)
-      if (rowBytes > 2048 || addition > missionLimits.bytes - encodedBytes) return unavailable('capacity')
-      current = next; rows.push(row); encodedBytes += addition
-      return structuredClone(result)
-    },
+      else if (trace.rows.some(r => readinessBytes(r) > 2048) || readinessBytes(trace) + 1 > missionLimits.bytes) {
+        throw new RangeError(limitMessage)
+      }
+    }
+    catch (error) { if (error instanceof RangeError && error.message === limitMessage) throw error; return failInvalid() }
+    const engine = createEngine(trace.plan)
+    for (const row of trace.rows) {
+      let result: VersionedMissionSnapshot<V, E>
+      try { result = engine.step(row.observation, row.action ?? undefined, row.readiness) }
+      catch { return failInvalid() }
+      if (JSON.stringify(result) !== JSON.stringify(row.result)) throw new TypeError(`${cfg.label} mission trace decision mismatch`)
+    }
+    return engine
   }
+  function parse(text: string): VersionedMissionTrace<V, E, P> {
+    if (typeof text !== 'string') return failInvalid()
+    if (Buffer.byteLength(text) > missionLimits.bytes) throw new RangeError(`${cfg.label} mission trace exceeds 8 MiB`)
+    let value: unknown
+    try { value = JSON.parse(text) }
+    catch { return failInvalid() }
+    return replay(value).trace()
+  }
+  return { createEngine, replay, parse }
 }
-export type ReadinessMissionEngine = ReturnType<typeof createReadinessMissionEngine>
+
 /** Assert order only after bounded semantic capture; no serialization of untrusted objects. */
 function readinessOrder(value: unknown, template: unknown): void {
   if (template === null || typeof template !== 'object') return
@@ -308,48 +403,21 @@ function readinessOrder(value: unknown, template: unknown): void {
   const d = readinessData(value, Object.keys(template), true), ds = Object.getOwnPropertyDescriptors(template)
   for (const key of Object.keys(ds)) if (ds[key]!.value !== null && typeof ds[key]!.value === 'object') readinessOrder(d[key], ds[key]!.value)
 }
-function captureReadinessSnapshot(value: unknown): ReadinessMissionSnapshot {
-  const d = readinessData(value, ['version', 'evidence', 'physicalFlightEnabled', 'state', 'taskId', 'targetM', 'payload', 'reason', 'elapsedMs', 'runStartedAtMs', 'taskEnteredAtMs'], true)
-  if (d.version !== 3 || d.evidence !== 'owned-readiness-mission-simulation' || d.physicalFlightEnabled !== false) return readinessInvalid()
-  const state = (['ready', 'running', 'completed', 'aborted', 'blocked'] as const).find(s => s === d.state), reason = readinessReasons.find(r => r === d.reason)
-  if (!state || !reason) return readinessInvalid()
-  let payload: ReadinessMissionSnapshot['payload'] = null
-  if (d.payload !== null) { const p = readinessData(d.payload, ['taskId', 'channel'], true); if (p.channel !== 'camera-still') return readinessInvalid(); payload = { taskId: readinessId(p.taskId), channel: 'camera-still' } }
-  return { version: 3, evidence: 'owned-readiness-mission-simulation', physicalFlightEnabled: false, state, taskId: readinessId(d.taskId), targetM: d.targetM === null ? null : readinessVector(d.targetM), payload, reason, elapsedMs: readinessEpoch(d.elapsedMs), runStartedAtMs: d.runStartedAtMs === null ? null : readinessEpoch(d.runStartedAtMs), taskEnteredAtMs: d.taskEnteredAtMs === null ? null : readinessEpoch(d.taskEnteredAtMs) }
-}
+
+const readinessHelpers = createVersionedMissionHelpers({
+  version: 3,
+  evidence: 'owned-readiness-mission-simulation' as const,
+  label: 'Readiness',
+  lowerLabel: 'readiness',
+  validatePlan: validateReadinessMission,
+  toPolicy: globalPolicy,
+})
+/** Concrete v3 wrapper: preview/encode before committing any accepted policy state. */
+export function createReadinessMissionEngine(input: unknown) { return readinessHelpers.createEngine(input) }
+export type ReadinessMissionEngine = ReturnType<typeof createReadinessMissionEngine>
 /** Replay checks canonical data first, then recomputes every actual decision. Unsigned evidence. */
-export function replayReadinessMission(input: unknown): ReadinessMissionEngine {
-  let trace: ReadinessMissionTrace
-  try {
-    const d = readinessData(input, ['version', 'evidence', 'plan', 'rows'], true)
-    if (d.version !== 3 || d.evidence !== 'owned-readiness-mission-simulation') return readinessInvalid()
-    const plan = validateReadinessMission(d.plan).plan; readinessOrder(d.plan, plan)
-    const rows = readinessArray(d.rows, missionLimits.rows).map((value): ReadinessMissionTraceRow => {
-      const r = readinessData(value, ['observation', 'action', 'readiness', 'result'], true)
-      if (r.action !== null && r.action !== 'start' && r.action !== 'abort') return readinessInvalid()
-      return { observation: captureReadinessObservation(r.observation, true), action: r.action, readiness: captureReadiness(r.readiness, true), result: captureReadinessSnapshot(r.result) }
-    })
-    trace = { version: 3, evidence: 'owned-readiness-mission-simulation', plan, rows }
-    if (trace.rows.some(r => readinessBytes(r) > 2048) || readinessBytes(trace) + 1 > missionLimits.bytes) throw new RangeError('Readiness mission trace exceeds 8 MiB')
-  }
-  catch (error) { if (error instanceof RangeError && error.message === 'Readiness mission trace exceeds 8 MiB') throw error; return readinessInvalid() }
-  const engine = createReadinessMissionEngine(trace.plan)
-  for (const row of trace.rows) {
-    let result: ReadinessMissionSnapshot
-    try { result = engine.step(row.observation, row.action ?? undefined, row.readiness) }
-    catch { return readinessInvalid() }
-    if (JSON.stringify(result) !== JSON.stringify(row.result)) throw new TypeError('Readiness mission trace decision mismatch')
-  }
-  return engine
-}
-export function parseReadinessMissionTrace(text: string): ReadinessMissionTrace {
-  if (typeof text !== 'string') return readinessInvalid()
-  if (new TextEncoder().encode(text).length > missionLimits.bytes) throw new RangeError('Readiness mission trace exceeds 8 MiB')
-  let value: unknown
-  try { value = JSON.parse(text) }
-  catch { return readinessInvalid() }
-  return replayReadinessMission(value).trace()
-}
+export function replayReadinessMission(input: unknown): ReadinessMissionEngine { return readinessHelpers.replay(input) }
+export function parseReadinessMissionTrace(text: string): ReadinessMissionTrace { return readinessHelpers.parse(text) }
 
 export type TaskMotionMissionAction = ReadinessMissionAction
 export type TaskMotionMissionObservation = ReadinessMissionObservation
@@ -359,95 +427,18 @@ export type TaskMotionMissionReason = ReadinessMissionReason
 export interface TaskMotionMissionSnapshot { version: 4, evidence: 'owned-task-motion-mission-simulation', physicalFlightEnabled: false, state: Exclude<MissionState, 'paused'>, taskId: string, targetM: SensorVector | null, payload: MissionSnapshot['payload'], reason: TaskMotionMissionReason, elapsedMs: number, runStartedAtMs: number | null, taskEnteredAtMs: number | null }
 export interface TaskMotionMissionTraceRow { observation: TaskMotionMissionObservation, action: TaskMotionMissionAction | null, readiness: TaskMotionMissionWire, result: TaskMotionMissionSnapshot }
 export interface TaskMotionMissionTrace { version: 4, evidence: 'owned-task-motion-mission-simulation', plan: TaskMotionMissionPlan, rows: TaskMotionMissionTraceRow[] }
-function taskMotionInvalid(): never { throw new TypeError('Invalid task-motion mission trace') }
 
-function taskMotionSnapshot(s: PolicyState): TaskMotionMissionSnapshot {
-  const reason = readinessReasons.find(r => r === s.reason)
-  if (!reason || s.state === 'paused') return taskMotionInvalid()
-  return { version: 4, evidence: 'owned-task-motion-mission-simulation', physicalFlightEnabled: false, state: s.state, taskId: s.taskId, targetM: s.targetM ? [...s.targetM] : null, payload: s.payload ? { ...s.payload } : null, reason, elapsedMs: s.startedAt === null || s.lastNow === null ? 0 : s.lastNow - s.startedAt, runStartedAtMs: s.startedAt, taskEnteredAtMs: s.taskEnteredAt }
-}
-
+const taskMotionHelpers = createVersionedMissionHelpers({
+  version: 4,
+  evidence: 'owned-task-motion-mission-simulation' as const,
+  label: 'Task-motion',
+  lowerLabel: 'task-motion',
+  validatePlan: validateTaskMotionMission,
+  toPolicy: taskMotionPolicy,
+})
 /** Concrete v4 wrapper: preview/encode before committing any accepted policy state. */
-export function createTaskMotionMissionEngine(input: unknown) {
-  const { plan, worstCaseMs } = validateTaskMotionMission(input)
-  const policy = taskMotionPolicy(plan)
-  let current = initialPolicy(policy), poison: TypeError | RangeError | null = null
-  const rows: TaskMotionMissionTraceRow[] = []
-  let encodedBytes = readinessBytes({ version: 4, evidence: 'owned-task-motion-mission-simulation', plan, rows: [] }) + 1
-  function snapshot(): TaskMotionMissionSnapshot { return taskMotionSnapshot(current) }
-  function unavailable(kind: 'invalid' | 'capacity'): never {
-    poison = kind === 'invalid' ? new TypeError('Invalid task-motion mission observation or action') : new RangeError('Task-motion mission trace capacity exhausted')
-    current = blockedPolicy(current, kind === 'invalid' ? 'invalid-observation-or-clock' : 'mission-trace-capacity')
-    throw poison
-  }
-  return {
-    snapshot,
-    trace(): TaskMotionMissionTrace {
-      const out: TaskMotionMissionTrace = { version: 4, evidence: 'owned-task-motion-mission-simulation', plan: structuredClone(plan), rows: structuredClone(rows) }
-      if (readinessBytes(out) + 1 !== encodedBytes || encodedBytes > missionLimits.bytes) throw new RangeError('Task-motion mission trace capacity exhausted')
-      return out
-    },
-    step(observation: TaskMotionMissionObservation, action?: TaskMotionMissionAction, readiness?: unknown): TaskMotionMissionSnapshot {
-      if (poison) throw poison
-      if (rows.length >= missionLimits.rows) return unavailable('capacity')
-      let o: TaskMotionMissionObservation
-      try {
-        o = captureReadinessObservation(observation)
-        if (current.lastNow !== null && o.nowMs <= current.lastNow || !sameOrigin(o.origin, plan.origin) || action !== undefined && action !== 'start' && action !== 'abort') return unavailable('invalid')
-      }
-      catch { if (poison) throw poison; return unavailable('invalid') }
-      const release = captureReadiness(readiness), next = transitionPolicy(policy, worstCaseMs, current, o, action, release), result = taskMotionSnapshot(next)
-      const row: TaskMotionMissionTraceRow = { observation: o, action: action ?? null, readiness: release, result }
-      const rowBytes = readinessBytes(row), addition = rowBytes + (rows.length ? 1 : 0)
-      if (rowBytes > 2048 || addition > missionLimits.bytes - encodedBytes) return unavailable('capacity')
-      current = next; rows.push(row); encodedBytes += addition
-      return structuredClone(result)
-    },
-  }
-}
+export function createTaskMotionMissionEngine(input: unknown) { return taskMotionHelpers.createEngine(input) }
 export type TaskMotionMissionEngine = ReturnType<typeof createTaskMotionMissionEngine>
-
-function captureTaskMotionSnapshot(value: unknown): TaskMotionMissionSnapshot {
-  const d = readinessData(value, ['version', 'evidence', 'physicalFlightEnabled', 'state', 'taskId', 'targetM', 'payload', 'reason', 'elapsedMs', 'runStartedAtMs', 'taskEnteredAtMs'], true)
-  if (d.version !== 4 || d.evidence !== 'owned-task-motion-mission-simulation' || d.physicalFlightEnabled !== false) return taskMotionInvalid()
-  const state = (['ready', 'running', 'completed', 'aborted', 'blocked'] as const).find(s => s === d.state), reason = readinessReasons.find(r => r === d.reason)
-  if (!state || !reason) return taskMotionInvalid()
-  let payload: TaskMotionMissionSnapshot['payload'] = null
-  if (d.payload !== null) { const p = readinessData(d.payload, ['taskId', 'channel'], true); if (p.channel !== 'camera-still') return taskMotionInvalid(); payload = { taskId: readinessId(p.taskId), channel: 'camera-still' } }
-  return { version: 4, evidence: 'owned-task-motion-mission-simulation', physicalFlightEnabled: false, state, taskId: readinessId(d.taskId), targetM: d.targetM === null ? null : readinessVector(d.targetM), payload, reason, elapsedMs: readinessEpoch(d.elapsedMs), runStartedAtMs: d.runStartedAtMs === null ? null : readinessEpoch(d.runStartedAtMs), taskEnteredAtMs: d.taskEnteredAtMs === null ? null : readinessEpoch(d.taskEnteredAtMs) }
-}
-
 /** Replay checks canonical data first, then recomputes every actual decision. Unsigned evidence. */
-export function replayTaskMotionMission(input: unknown): TaskMotionMissionEngine {
-  let trace: TaskMotionMissionTrace
-  try {
-    const d = readinessData(input, ['version', 'evidence', 'plan', 'rows'], true)
-    if (d.version !== 4 || d.evidence !== 'owned-task-motion-mission-simulation') return taskMotionInvalid()
-    const plan = validateTaskMotionMission(d.plan).plan; readinessOrder(d.plan, plan)
-    const rows = readinessArray(d.rows, missionLimits.rows).map((value): TaskMotionMissionTraceRow => {
-      const r = readinessData(value, ['observation', 'action', 'readiness', 'result'], true)
-      if (r.action !== null && r.action !== 'start' && r.action !== 'abort') return taskMotionInvalid()
-      return { observation: captureReadinessObservation(r.observation, true), action: r.action, readiness: captureReadiness(r.readiness, true), result: captureTaskMotionSnapshot(r.result) }
-    })
-    trace = { version: 4, evidence: 'owned-task-motion-mission-simulation', plan, rows }
-    if (trace.rows.some(r => readinessBytes(r) > 2048)) return taskMotionInvalid()
-    if (readinessBytes(trace) + 1 > missionLimits.bytes) throw new RangeError('Task-motion mission trace exceeds 8 MiB')
-  }
-  catch (error) { if (error instanceof RangeError && error.message === 'Task-motion mission trace exceeds 8 MiB') throw error; return taskMotionInvalid() }
-  const engine = createTaskMotionMissionEngine(trace.plan)
-  for (const row of trace.rows) {
-    let result: TaskMotionMissionSnapshot
-    try { result = engine.step(row.observation, row.action ?? undefined, row.readiness) }
-    catch { return taskMotionInvalid() }
-    if (JSON.stringify(result) !== JSON.stringify(row.result)) throw new TypeError('Task-motion mission trace decision mismatch')
-  }
-  return engine
-}
-export function parseTaskMotionMissionTrace(text: string): TaskMotionMissionTrace {
-  if (typeof text !== 'string') return taskMotionInvalid()
-  if (new TextEncoder().encode(text).length > missionLimits.bytes) throw new RangeError('Task-motion mission trace exceeds 8 MiB')
-  let value: unknown
-  try { value = JSON.parse(text) }
-  catch { return taskMotionInvalid() }
-  return replayTaskMotionMission(value).trace()
-}
+export function replayTaskMotionMission(input: unknown): TaskMotionMissionEngine { return taskMotionHelpers.replay(input) }
+export function parseTaskMotionMissionTrace(text: string): TaskMotionMissionTrace { return taskMotionHelpers.parse(text) }

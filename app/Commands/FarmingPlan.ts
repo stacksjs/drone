@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { planFarmingObservation } from '../../resources/functions/drone/agriculture/farming-plan'
 import { readMissionFile } from '../../resources/functions/drone/missions/files'
 
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Farming planning preview unavailable: invalid declaration, rejected plan or output failure') }
-      catch { /* A failed error pipe cannot deliver a diagnostic. Preserve exit 1. */ }
+      await printErrorAsyncSafe('Farming planning preview unavailable: invalid declaration, rejected plan or output failure')
     }
   },
 })

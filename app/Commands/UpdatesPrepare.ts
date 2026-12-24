@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { storeClockFlags, storeCommandClock, storeCommandReference, storeReferenceFlags } from '../../resources/functions/drone/updates/command'
 import { prepareRuntimeFirmwareUpdate } from '../../resources/functions/drone/updates/store'
 
@@ -14,8 +14,7 @@ export default defineCommand({
     }
     catch {
       process.exitCode = 1
-      try { await printErrorAsync('Runtime image preparation unavailable: invalid trust, clock, rejected image or output failure') }
-      catch { /* Preserve failure when the diagnostic pipe also fails. */ }
+      await printErrorAsyncSafe('Runtime image preparation unavailable: invalid trust, clock, rejected image or output failure')
     }
   },
 })

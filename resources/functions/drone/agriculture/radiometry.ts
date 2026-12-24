@@ -149,15 +149,16 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
     raster(frame.counts, size, 'counts')
   }
   if (Math.abs(input.bands[0].capturedAtMs - input.bands[1].capturedAtMs) > c.maxSyncMs) fail('inter-band synchronization exceeded')
-  const image = structuredClone(input)
-  const profiles = image.bands.map((frame, index) => {
+  const width = input.width
+  const profiles = input.bands.map((frame, index) => {
     const b = c.bands[index]!
     const panel = c.panels.filter(p => p.band === frame.band && p.capturedAtMs <= frame.capturedAtMs).sort((a, z) => z.capturedAtMs - a.capturedAtMs)[0]
     if (!panel || frame.capturedAtMs - panel.capturedAtMs > c.maxPanelAgeMs) fail('no fresh earlier panel calibration')
     let panelL = 0, panelQuantization = 0
     for (const sample of panel.samples) {
-      panelL += radiance(b, sample.dn, sample.pixel, panel.exposureTimeUs, panel.gain) / panel.samples.length
-      panelQuantization += .5 * pixelScale(b, sample.pixel, panel.exposureTimeUs, panel.gain) / panel.samples.length
+      const scale = pixelScale(b, sample.pixel, panel.exposureTimeUs, panel.gain)
+      panelL += Math.max(0, sample.dn - b.blackLevelDn) * scale / panel.samples.length
+      panelQuantization += .5 * scale / panel.samples.length
     }
     const panelLow = panelL * (1 - c.relativeRadianceUncertainty) - panelQuantization
     const panelHigh = panelL * (1 + c.relativeRadianceUncertainty) + panelQuantization
@@ -172,21 +173,25 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
   const invalidReasons: Record<string, number> = {}
   const invalid = (reason: string) => { invalidReasons[reason] = (invalidReasons[reason] ?? 0) + 1 }
   let validCount = 0
+  const pixel: [number, number] = [0, 0]
+  const values: [number, number] = [0, 0], lows: [number, number] = [0, 0], highs: [number, number] = [0, 0]
   for (let index = 0; index < size; index++) {
-    const values: number[] = [], lows: number[] = [], highs: number[] = []
-    const pixel: [number, number] = [index % image.width, Math.floor(index / image.width)]
+    pixel[0] = index % width
+    pixel[1] = Math.floor(index / width)
     let rejected = false
-    for (const { b, frame, ratio, lowerRatio, upperRatio } of profiles) {
+    for (let bi = 0; bi < 2; bi++) {
+      const { b, frame, ratio, lowerRatio, upperRatio } = profiles[bi]!
       // Invalid calibration remains a whole-frame failure independently of
       // whether the sample's own DN will subsequently be masked.
-      const quantization = .5 * pixelScale(b, pixel, frame.exposureTimeUs, frame.gain)
+      const scale = pixelScale(b, pixel, frame.exposureTimeUs, frame.gain)
+      const quantization = .5 * scale
       const dn = frame.counts[index]!
       if (dn === 65535 || dn < b.blackLevelDn) { invalid(`${b.name}-${dn === 65535 ? 'saturated' : 'below-black'}`); rejected = true; continue }
-      const l = radiance(b, dn, pixel, frame.exposureTimeUs, frame.gain), rho = l * ratio
+      const l = Math.max(0, dn - b.blackLevelDn) * scale, rho = l * ratio
       if (!Number.isFinite(rho) || rho < 0 || rho > 1) { invalid(`${b.name}-reflectance-out-of-range`); rejected = true; continue }
-      values.push(rho)
-      lows.push(Math.max(0, l * (1 - c.relativeRadianceUncertainty) - quantization) * lowerRatio)
-      highs.push(Math.min(1, (l * (1 + c.relativeRadianceUncertainty) + quantization) * upperRatio))
+      values[bi] = rho
+      lows[bi] = Math.max(0, l * (1 - c.relativeRadianceUncertainty) - quantization) * lowerRatio
+      highs[bi] = Math.min(1, (l * (1 + c.relativeRadianceUncertainty) + quantization) * upperRatio)
     }
     if (rejected) continue
     const [r, n] = values as [number, number]
@@ -199,7 +204,7 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
     valid[index] = 1; validCount++
   }
   const validFraction = validCount / size
-  return { width: image.width, height: image.height, red, nir, ndvi, lower, upper, valid, invalidReasons, qualified: validFraction >= .5, validFraction, uncertaintyEvidence: 'conditional-declared-input-bounds' }
+  return { width: input.width, height: input.height, red, nir, ndvi, lower, upper, valid, invalidReasons, qualified: validFraction >= .5, validFraction, uncertaintyEvidence: 'conditional-declared-input-bounds' }
 }
 
 /** For nonnegative, co-registered bands on the same linear scale. */

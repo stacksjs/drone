@@ -1,5 +1,5 @@
 import { defineCommand } from '@stacksjs/cli'
-import { printAsync, printErrorAsync } from '../../resources/functions/cli/output'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { importSurveyField } from '../../resources/functions/drone/mapping/field'
 import { readSurfaceGrid } from '../../resources/functions/drone/mapping/grid-files'
 import { createSurveyFlights, createSurveyPlan } from '../../resources/functions/drone/mapping/planner'
@@ -32,7 +32,7 @@ export default defineCommand({
     }
     catch (error) {
       process.exitCode = 1
-      try { await printErrorAsync(error instanceof Error ? error.message : String(error)) }
+      try { await printErrorAsyncSafe(error instanceof Error ? error.message : String(error)) }
       catch { /* Keep failure status if stderr closes. */ }
     }
   },
