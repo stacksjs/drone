@@ -2,7 +2,7 @@ import type { MissionObservation, MissionTrace } from './engine'
 import type { VehicleMissionObservation } from '../vehicles/types'
 import type { VehicleMissionTrace } from './vehicle'
 import { checkpointMission, parseMissionTrace, recoverMission, replayMission, resumeMission } from './engine'
-import { checkpointVehicleMission, parseVehicleMissionTrace, recoverVehicleMission, replayVehicleMission, resumeVehicleMission, vehicleMissionLimits } from './vehicle'
+import { checkpointVehicleMission, cutVehicleMissionTrace, parseVehicleMissionTrace, recoverVehicleMission, replayVehicleMission, resumeVehicleMission, vehicleMissionLimits } from './vehicle'
 
 export type OwnedMissionTrace = MissionTrace | VehicleMissionTrace
 /** Explicit version dispatch. Both parsers recompute every recorded decision. */
@@ -35,8 +35,7 @@ export function replayOwnedMissionAt(trace: OwnedMissionTrace, atMs?: number) {
   const at = atMs ?? verified.rows.at(-1)?.observation.nowMs ?? 0
   const maximumMs = trace.version === 1 ? 120000 : vehicleMissionLimits.maximumMs
   if (!Number.isSafeInteger(at) || at < 0 || at > maximumMs) throw new RangeError(`Replay epoch must be an integer from 0..${maximumMs} ms`)
-  // Narrow each variant to preserve its observation and result types.
-  if (verified.version === 1) verified.rows = verified.rows.filter(row => row.observation.nowMs <= at)
-  else verified.rows = verified.rows.filter(row => row.observation.nowMs <= at)
+  if (verified.version !== 1) return replayOwnedMission(cutVehicleMissionTrace(verified, at))
+  verified.rows = verified.rows.filter(row => row.observation.nowMs <= at)
   return replayOwnedMission(verified)
 }

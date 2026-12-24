@@ -114,6 +114,12 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
 }
 /** Version 3 adds samples without a position, version 4 adds accepted or refused changes to the plan. */
 export interface VehicleMissionTrace { version: 2 | 3 | 4, evidence: 'owned-vehicle-mission-simulation', plan: VehicleMissionPlan, rows: { observation: VehicleMissionObservation, action: VehicleMissionAction | null, result: VehicleMissionSnapshot, revision?: VehicleMissionPlan }[] }
+const traceVersion = (rows: VehicleMissionTrace['rows']) => rows.some(row => row.revision) ? 4 : rows.some(row => row.observation.positionM === null) ? 3 : 2
+/** The recording up to one moment. Without its later changes to the plan it is an older version again. */
+export function cutVehicleMissionTrace(trace: VehicleMissionTrace, atMs: number): VehicleMissionTrace {
+  const rows = trace.rows.filter(row => row.observation.nowMs <= atMs)
+  return { ...trace, version: trace.version === 4 ? traceVersion(rows) : trace.version, rows }
+}
 function validAckPosition(value: unknown): value is SensorVector {
   return validVector(value) && [0, 1, 2].every(i => Object.hasOwn(value, i))
 }
@@ -250,7 +256,7 @@ export function createVehicleMissionEngine(input: unknown) {
   }
   return {
     snapshot,
-    trace(): VehicleMissionTrace { return structuredClone({ version: rows.some(row => row.revision) ? 4 : rows.some(row => row.observation.positionM === null) ? 3 : 2, evidence: 'owned-vehicle-mission-simulation', plan: original, rows }) },
+    trace(): VehicleMissionTrace { return structuredClone({ version: traceVersion(rows), evidence: 'owned-vehicle-mission-simulation', plan: original, rows }) },
     /** `replan` needs the new plan as `change`. A malformed one throws before anything is recorded or changed. */
     step(inputObservation: VehicleMissionObservation, action?: VehicleMissionAction, change?: unknown): VehicleMissionSnapshot {
       if (rows.length >= vehicleMissionLimits.rows) { block('mission-trace-capacity'); throw new RangeError('Vehicle mission trace exhausted') }
@@ -385,6 +391,7 @@ export function createVehicleMissionEngine(input: unknown) {
 }
 export function replayVehicleMission(trace: VehicleMissionTrace) {
   if (!object(trace) || !keys(trace, ['version', 'evidence', 'plan', 'rows']) || ![2, 3, 4].includes(trace.version) || trace.evidence !== 'owned-vehicle-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > vehicleMissionLimits.rows) throw new TypeError('Invalid vehicle mission trace')
+  if (trace.version === 4 && !trace.rows.some(row => row?.revision)) throw new TypeError('Vehicle mission trace version 4 requires a changed plan')
   const engine = createVehicleMissionEngine(trace.plan)
   for (const row of trace.rows) {
     if (!object(row) || !keys(row, ['observation', 'action', 'result', 'revision']) || (row.action !== null && !['start', 'pause', 'resume', 'abort', 'recover', 'replan'].includes(row.action)) || (row.action === 'replan') !== (row.revision !== undefined)) throw new TypeError('Invalid vehicle mission trace row')
@@ -408,9 +415,9 @@ export function recoverVehicleMission(trace: VehicleMissionTrace, observation: V
 }
 /** Verify the whole recording before selecting an active prefix without pending payload or transition work. */
 export function checkpointVehicleMission(trace: VehicleMissionTrace, atMs: number): VehicleMissionTrace {
-  const verified = replayVehicleMission(trace).trace()
-  if (!Number.isSafeInteger(atMs) || atMs < 0 || !verified.rows.some(row => row.observation.nowMs === atMs)) throw new RangeError('Checkpoint epoch must match a recorded observation')
-  verified.rows = verified.rows.filter(row => row.observation.nowMs <= atMs)
+  const whole = replayVehicleMission(trace).trace()
+  if (!Number.isSafeInteger(atMs) || atMs < 0 || !whole.rows.some(row => row.observation.nowMs === atMs)) throw new RangeError('Checkpoint epoch must match a recorded observation')
+  const verified = cutVehicleMissionTrace(whole, atMs)
   const snapshot = replayVehicleMission(verified).snapshot()
   if (!active(snapshot.state) || snapshot.payload !== null || snapshot.transition) throw new TypeError('Vehicle mission checkpoint is not resumable or has an uncertain payload')
   return verified

@@ -1,7 +1,7 @@
 import type { VehicleMissionAction, VehicleMissionObservation, VehicleMissionPlan, VehicleMissionTask } from '../../resources/functions/drone/vehicles/types'
 import { expect, test } from 'bun:test'
 import { simulateCarrierCrossing } from '../../resources/functions/drone/cargo/crossing'
-import { parseOwnedMissionTrace } from '../../resources/functions/drone/missions/recording'
+import { parseOwnedMissionTrace, replayOwnedMissionAt } from '../../resources/functions/drone/missions/recording'
 import { checkpointVehicleMission, createVehicleMissionEngine, parseVehicleMissionTrace, replayVehicleMission, resumeVehicleMission } from '../../resources/functions/drone/missions/vehicle'
 
 const spatial = { acceptanceM: .2, maxArrivalSpeedMps: .2, settleMs: 100, timeoutMs: 20000 }
@@ -47,9 +47,13 @@ test('a held mission takes a new plan for the work ahead, waits for a resume and
   const hidden = structuredClone(trace); hidden.version = 3
   expect(() => replayVehicleMission(hidden)).toThrow('version 4')
   const dropped = structuredClone(trace); delete dropped.rows.find(row => row.revision)!.revision
-  expect(() => replayVehicleMission(dropped)).toThrow('trace row')
+  expect(() => replayVehicleMission(dropped)).toThrow('requires a changed plan')
   const altered = structuredClone(trace); (altered.rows.find(row => row.revision)!.revision!.tasks[1] as { positionM: number[] }).positionM = [5, 0, 0]
   expect(() => replayVehicleMission(altered)).toThrow('mismatch')
+  // Cut before the change it is an ordinary recording again, and version 4 alone claims a change that is not there.
+  const count = trace.rows.findIndex(row => row.revision), before = trace.rows[count - 1]!.observation.nowMs
+  for (const early of [checkpointVehicleMission(trace, before), replayOwnedMissionAt(trace, before).trace()]) expect([early.version, early.rows.length]).toEqual([2, count])
+  expect(() => replayVehicleMission({ ...checkpointVehicleMission(trace, before), version: 4 })).toThrow('requires a changed plan')
   // A checkpoint taken after the change resumes the changed plan.
   const at = trace.rows.find(row => row.revision)!.observation, checkpoint = checkpointVehicleMission(trace, at.nowMs)
   expect(resumeVehicleMission(checkpoint, { ...at, nowMs: at.nowMs + 20 }).snapshot()).toMatchObject({ state: 'running', revision: { count: 1 } })

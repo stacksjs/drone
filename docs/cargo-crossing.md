@@ -56,7 +56,7 @@ The distance is horizontal and comes from the physics, not from the reports.
 | `report-gap` | 5.0 m | Reports stop for 10 s while B waits. It crosses only after they return |
 | `reports-lost` | 5.0 m | Reports never return. B lands at its alternate |
 | `crossing-blocked` | 5.0 m | A stops in the middle for 30 s. B lands at its alternate, and A finishes later |
-| `crossing-rerouted` | 4.0 m | A stops in the middle for 30 s. After A has stood still for 3 s, B gets a [new route](missions.md#changing-the-route-of-a-held-mission) behind it and crosses there |
+| `crossing-rerouted` | 3.6 m | A stops in the middle for 30 s. After A has stood still for 3 s, B gets a [new route](missions.md#changing-the-route-of-a-held-mission) behind it and lands 6 s before A moves on |
 | `priority-carrier-lost` | 5.0 m | A loses its motors in the middle and falls. B lands at its alternate |
 
 The alternate uses the mission engine's [declared landing for a failed waypoint](missions.md#alternate-landings).
