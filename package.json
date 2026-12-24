@@ -47,7 +47,7 @@
     "@stacksjs/router": "^0.75.633",
     "@stacksjs/security": "^0.75.633",
     "@stacksjs/storage": "^0.75.633",
-    "@stacksjs/stx": "0.2.914",
+    "@stacksjs/stx": "0.2.1078",
     "@stacksjs/testing": "^0.75.633",
     "@stacksjs/validation": "^0.75.633",
     "@tufjs/canonical-json": "2.0.0",
@@ -70,8 +70,8 @@
   },
   "devDependencies": {
     "@stacksjs/query-builder": "0.75.633",
-    "better-dx": "^0.2.37",
-    "@tufjs/models": "5.0.0"
+    "better-dx": "^0.2.47",
+    "@tufjs/models": "5.0.3"
   },
   "author": "Chris Breuer <chris@stacksjs.com>",
   "homepage": "https://github.com/stacksjs/drone",
