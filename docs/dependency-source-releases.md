@@ -27,21 +27,27 @@ the decoded sample values as well as the writer.
 
 ## Native Stacks exports
 
-Drone consumes [Stacks 0.75.301](https://github.com/stacksjs/stacks/releases/tag/v0.75.301),
-released from `fe69e25d5b60c8eb3a9b22e691c350fae1ba0349` with the native
+Drone consumes [Stacks 0.76.5](https://github.com/stacksjs/stacks/releases/tag/v0.76.5),
+released from `1ca08d1fe4e8d6c8eb80ed82c059ac6744313423` with the native
 `bun run release:patch` workflow. The
-[exact source CI](https://github.com/stacksjs/stacks/actions/runs/40155235120)
-and [package release](https://github.com/stacksjs/stacks/actions/runs/40155235514)
-passed before adoption. Upgrade with `./buddy upgrade --version 0.75.301`,
+[exact source CI](https://github.com/stacksjs/stacks/actions/runs/51523688613)
+and [package release](https://github.com/stacksjs/stacks/actions/runs/51523689570)
+passed before adoption. Upgrade with `./buddy upgrade --version 0.76.5`,
 then qualify the actual installed versions and frozen locks.
 
-The former source bridges now resolve through these public package exports:
+The former source bridges and local mirrors now resolve through these public package exports:
 
 | Export | Application responsibility retained |
 |---|---|
+| `@stacksjs/cli/output` | Async pipe-safe stdout (`printAsync`) and EPIPE-tolerant stderr (`printErrorAsyncSafe`) across Buddy commands |
+| `@stacksjs/cli/parse` | Strict bounded numeric CLI option parsing (`parseIntOption`, `parseNumberOption`) |
 | `@stacksjs/cli/process` | The host facade and caller-specific command trust, paths, deadlines, output limits and strict UTF-8 policy |
+| `@stacksjs/actions/runtime` | Process-wide singleton anchoring (`processSingleton`) across independently bundled Actions |
+| `@stacksjs/storage/bounded-text-file` | Adaptive-size bounded regular-file reads (`readBoundedTextFile`, `readBoundedBytes`) with `O_NOFOLLOW` |
+| `@stacksjs/storage/private-file` | Private `0o600` file writes (`writePrivateFile`) with atomic temp-rename or `O_EXCL` and directory fsync |
 | `@stacksjs/storage/prepared-completed-artifact-directory` | Private roots, publication authority, fencing and artifact identity |
 | `@stacksjs/storage/temporary-workspaces` | Purge scope, namespace admission and mount visibility |
+| `@stacksjs/router` | Normalized security-boundary path matching (`normalizeRequestPath`) and strict allowlisted query/integer parsing (`parseStrictQuery`, `parseStrictIntegerParam`) |
 | `@stacksjs/router/json` | Current authorization, body limits, duplicate-key rejection and domain validation |
 | `@stacksjs/realtime/stream` | Producer credit, current authority and the exact successfully enqueued view |
 

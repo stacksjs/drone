@@ -1,7 +1,8 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions/runtime'
+import { log } from '@stacksjs/logging'
 import { response } from '@stacksjs/router'
-import { dashboardOperationalError } from '../dashboard-response'
+import { dashboardOperationalError, requireDashboardAdmin } from '../dashboard-response'
 import { saveEnvironmentPage } from './environment-page'
 
 export default new Action({
@@ -11,6 +12,10 @@ export default new Action({
   apiResponse: true,
 
   async handle(request: RequestInstance) {
+    const denied = await requireDashboardAdmin(request)
+    if (denied)
+      return denied
+
     const content = request.get('content')
     const revision = request.get('revision')
 
@@ -43,6 +48,12 @@ export default new Action({
         message: 'The environment file changed on disk. Reload before saving your edits.',
       }, 409)
     }
+
+    const actor = await request.user?.().catch(() => null)
+    log.info('[dashboard/environment] env file updated', {
+      actorId: actor?.id ?? null,
+      file: String(request.get('file') || '.env'),
+    })
 
     return Response.json(
       { success: true, ...result.page },
