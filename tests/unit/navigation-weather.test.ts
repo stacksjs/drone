@@ -147,6 +147,6 @@ test('weather cases replay from their recordings and unknown cases are refused',
   expect(replayPatrolRecording(bundle, { unsignedLocalReview: true, enableCharge: false }).verified).toBe(true)
   expect(JSON.parse(summaryJson).weather.launchReason).toBe('weather-limit-exceeded')
   expect(recording.input.profile).toBe('high-wind')
-  expect(patrolProfiles).toHaveLength(11)
+  expect(patrolProfiles).toHaveLength(14)
   for (const profile of ['toString', 'calm', '']) expect(() => simulatePatrol({ profile })).toThrow('Invalid patrol input')
 }, 30_000)

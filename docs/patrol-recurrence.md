@@ -56,9 +56,8 @@ followed by runtime refusal stays consumed, without a retry or restored approval
 
 The separate [authenticated review ledger](patrol-review.md) persists owner-only intent,
 decisions and consumption metadata through native Auth, Gates and SQLite. It does not
-connect those records to this simulation or authorize launch. Issue #24 remains open for
-production scheduling, runtime handoff/recovery, a patrol workspace, weather and physical
-qualification. This finite recurrence model does not qualify unattended docking, charging or field operation.
+connect those records to this simulation or authorize launch. [Weather, dock and link faults](patrol-weather.md)
+have their own cases. Issue #24 remains open for production scheduling and physical qualification. This finite recurrence model does not qualify unattended docking, charging or field operation.
 
 The [finite patrol command](patrol-cli.md) now composes this ledger and retained model
 with explicit unsigned decision files. Its neutral default never supplies a review or charge

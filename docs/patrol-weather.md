@@ -1,6 +1,6 @@
-# Patrol weather and dock faults
+# Patrol weather, dock and link faults
 
-The simulated patrol can fly with a modeled weather station and dock faults. Pick a case with `--profile`:
+The simulated patrol can fly with a modeled weather station, dock faults and a lost operator link. Pick a case with `--profile`:
 
 ```sh
 ./buddy patrol:simulate --profile fair-weather
@@ -22,6 +22,19 @@ A decision file must name the same profile. With no decisions, nothing flies.
 | `dock-missing` | The dock never reports contact, so the second flight is refused |
 | `dock-wrong-pad` | Contact comes from another pad, so the second flight is refused |
 | `dock-settles` | Contact chatters and then settles. The second flight is refused unless an operator rechecks the dock. |
+| `link-loss` | The operator link goes silent in the first flight. The motors stop and the second flight is refused. |
+| `link-gap` | The link comes back after half a second. The result is the same: nothing resumes. |
+| `link-loss-parked` | The first patrol completes. The link is lost before the second, which never arms. |
+
+## Lost link
+
+The flight sees only the age of the last heartbeat. Once that passes 150 ms the
+[authority core](authority.md) stops every output, and the vehicle falls from where it is. It does not hold
+position or fly home. That is acceptable for this simulated bench model and would not be for a real aircraft,
+which needs its own flight controller to handle a lost link.
+
+A link that comes back does not restore permission or restart the mission. After a link loss in flight, the
+session refuses every later launch.
 
 ## Recheck a dock
 

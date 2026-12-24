@@ -22,11 +22,15 @@ import { createMissionEngine, observeMission, missionLimits } from '../missions/
 import { exampleMission, validateMission } from '../missions/plan'
 export const navigationScenarios = ['avoid-land', 'replan', 'range-loss', 'range-delay', 'position-loss', 'landing-loss', 'rc-override'] as const
 export type NavigationScenario = typeof navigationScenarios[number]
+/** When the operator link goes silent. The host sees only the age of the last heartbeat. */
+const linkFaults = { 'link-loss': [15_000, Infinity], 'link-gap': [15_000, 15_500], 'link-loss-parked': [50_000, Infinity] } as const
+export type LinkProfile = keyof typeof linkFaults
 /** One owned experiment. The legacy script is selected only by its fixed adapter below. */
-function createNavigationRuntime(options: { scenario?: NavigationScenario, seconds?: number }, legacy: boolean, multiple = false, contactProfile?: ContactProfile, chargeProfile?: ChargeProfile, weatherProfile?: WeatherProfile) {
+function createNavigationRuntime(options: { scenario?: NavigationScenario, seconds?: number }, legacy: boolean, multiple = false, contactProfile?: ContactProfile, chargeProfile?: ChargeProfile, weatherProfile?: WeatherProfile, linkProfile?: LinkProfile) {
   if (contactProfile !== undefined && (!multiple || !contactProfiles.includes(contactProfile))) throw new TypeError('Invalid contact profile')
   if (chargeProfile !== undefined && (!contactProfile || !chargeProfiles.includes(chargeProfile))) throw new TypeError('Charge requires a closed contact profile')
   if (weatherProfile !== undefined && !multiple) throw new TypeError('Weather requires an occurrence session')
+  if (linkProfile !== undefined && (!multiple || !Object.hasOwn(linkFaults, linkProfile))) throw new TypeError('Invalid link profile')
   const charge = chargeProfile ? createChargeDomain(chargeProfile) : null
   const weather = weatherProfile === undefined ? null : createWeatherDomain(weatherProfile)
   const scenario = options.scenario ?? 'avoid-land'
@@ -100,7 +104,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
   let lastTickMs = -4, lastHostAtMs: number | null = null
   // Nominal powered-time proxy only. No idle-current, charge or endurance measurement.
   let usedWh = 0
-  let hostAvailable = true, hostUnavailableReason: string | null = null
+  let hostAvailable = true, hostUnavailableReason: string | null = null, linkHeardAtMs = 0
   const start = { state: 'not-requested' as 'not-requested' | 'queued' | 'started' | 'refused', requestedAtMs: null as number | null, attemptedAtMs: null as number | null, reason: 'awaiting-explicit-start' }
   let terminal: ReturnType<typeof project> | null = null
   let terminalAtMs: number | null = null, terminalPlant: typeof truth | null = null
@@ -151,12 +155,13 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
     weather?.observe(nowMs)
     const batteryPercent = charge ? policyRemainingWh() / plan.power.availableWh * 100 : 100 - (legacy ? plan.power.hoverW * Math.max(0, nowMs - 600) / 3600000 : usedWh) / plan.power.availableWh * 100
     const runtime = board.snapshot()
+    if (!linkProfile || nowMs < linkFaults[linkProfile][0] || nowMs >= linkFaults[linkProfile][1]) linkHeardAtMs = nowMs
     const observation = {
       kind: 'simulation' as const, nowMs, estimate,
       runtime: { bootId: runtime.bootId, capturedAtMs: nowMs, watchdogHealthy: runtime.fault === null },
       rc: { capturedAtMs: nowMs, connected: true, armSwitch: true, override: scenario === 'rc-override' && nowMs >= 5000 },
       interlocks: { capturedAtMs: nowMs, killActive: false, onGround: legacy && nowMs === 600 || truth.groundContact, motorsStopped: truth.motorsN.every(n => n < 0.01) },
-      battery: { capturedAtMs: nowMs, remainingPercent: batteryPercent }, link: { capturedAtMs: nowMs, connected: true },
+      battery: { capturedAtMs: nowMs, remainingPercent: batteryPercent }, link: { capturedAtMs: linkHeardAtMs, connected: true },
     }
     const send = (action: 'arm' | 'engage' | 'renew' | 'disarm', targetM = mission.targetM) => {
       const s = supervisor.snapshot()
@@ -504,9 +509,9 @@ export function runNavigationFixture(options: { scenario?: NavigationScenario, s
 }
 
 /** Two manual flight approvals on one retained plant, with optional modeled contact and partial charge. */
-export function createNavigationOccurrenceSession(options: { scenario?: NavigationScenario, contact?: ContactProfile, charge?: ChargeProfile, weather?: WeatherProfile } = {}) {
+export function createNavigationOccurrenceSession(options: { scenario?: NavigationScenario, contact?: ContactProfile, charge?: ChargeProfile, weather?: WeatherProfile, link?: LinkProfile } = {}) {
   const chargeProfile = options.charge
-  const runtime = createNavigationRuntime({ scenario: options.scenario, seconds: 120 }, false, true, options.contact, chargeProfile, options.weather)
+  const runtime = createNavigationRuntime({ scenario: options.scenario, seconds: 120 }, false, true, options.contact, chargeProfile, options.weather, options.link)
   return {
     requestOccurrence: runtime.requestOccurrence,
     requestContactRecheck: runtime.requestContactRecheck,

@@ -1,4 +1,5 @@
 import type { ContactProfile } from './contact'
+import type { LinkProfile } from './runtime'
 import type { WeatherProfile } from './weather'
 import { createNavigationOccurrenceSession } from './runtime'
 import { createPatrolRecurrence } from './recurrence'
@@ -16,7 +17,10 @@ const profiles = {
   'dock-missing': { contact: 'missing' },
   'dock-wrong-pad': { contact: 'wrong-pad' },
   'dock-settles': { contact: 'settles' },
-} as const satisfies Record<string, { contact: ContactProfile, weather?: WeatherProfile }>
+  'link-loss': { contact: 'nominal', link: 'link-loss' },
+  'link-gap': { contact: 'nominal', link: 'link-gap' },
+  'link-loss-parked': { contact: 'nominal', link: 'link-loss-parked' },
+} as const satisfies Record<string, { contact: ContactProfile, weather?: WeatherProfile, link?: LinkProfile }>
 export type PatrolProfile = keyof typeof profiles
 export const patrolProfiles = Object.freeze(Object.keys(profiles)) as readonly PatrolProfile[]
 const anchorUtcMs = 1767225600000
