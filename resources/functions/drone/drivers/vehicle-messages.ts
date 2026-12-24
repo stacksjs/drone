@@ -30,7 +30,8 @@ export function createVehicleMessageLog() {
 
   function record(severity: number, raw: string, complete: boolean, atMs: number) {
     // Only printable ASCII is defined, so a control character cannot reach a terminal.
-    const text = raw.replace(/[^\x20-\x7E]/g, '\uFFFD').trim(), name = vehicleMessageSeverities[severity]!
+    // PX4 ends a text with a tab when it also sends the notice as an event.
+    const text = raw.replace(/[\t\r\n]/g, ' ').replace(/[^\x20-\x7E]/g, '\uFFFD').trim(), name = vehicleMessageSeverities[severity]!
     if (!text) return
     sequence++
     const known = messages.find(message => message.severity === name && message.text === text && message.complete === complete)

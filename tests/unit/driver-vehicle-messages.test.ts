@@ -91,7 +91,10 @@ test('a flood cannot push out an emergency, exhaust memory or reach a terminal',
   odd.receive(frame(statustext(8, 'no such severity')), 0)
   odd.receive(frame(statustext(3, '')), 0)
   odd.receive(frame(statustext(3, 'q', 3, vehicleMessageLimits.chunks)), 0)
-  expect(brief(odd.since())).toEqual([{ severity: 'error', text: '\uFFFD[2Jfake\uFFFD\uFFFDprompt', complete: true, count: 1 }])
+  expect(brief(odd.since())).toEqual([{ severity: 'error', text: '\uFFFD[2Jfake  prompt', complete: true, count: 1 }])
+  // PX4 marks a notice it also sends as an event with a final tab.
+  odd.receive(frame(statustext(6, 'Takeoff detected\t')), 0)
+  expect(odd.since().at(-1)!.text).toBe('Takeoff detected')
 })
 
 test('a receive-only link hears its own autopilot, sends nothing and keeps the words after loss', () => {

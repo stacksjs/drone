@@ -140,6 +140,7 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   // Both firmwares narrate a flight. Their wording is recorded and never used to decide anything.
   const messages = p.messages().map(({ severity, text, complete, count }) => ({ severity, text, complete, count }))
   assert(messages.length > 0, 'The firmware said nothing during a whole flight')
+  assert(messages.every(message => /^[\x20-\x7E]+$/.test(message.text)), `Unreadable vehicle message: ${JSON.stringify(messages)}`)
   assert(messages.every(message => message.complete), `Incomplete vehicle message: ${JSON.stringify(messages)}`)
   // PX4 also numbers its events, so a whole flight shows whether any went missing.
   const events = p.events(), eventCounts = p.eventCounts()
