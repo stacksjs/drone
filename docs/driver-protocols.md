@@ -245,6 +245,7 @@ Two workflows build the pinned commits and repeat this on every driver change. T
 | Clock offset | 8 round trips | 8 round trips |
 | Parameter table | 1,389 entries | 970 entries |
 | Parameter descriptions | Refused, as it stores none | 1,880 read in 1 s. They cover all 970 live parameters with the right type and limits. A value above its limit was refused and an allowed one written |
+| [Mode and disarm commands](#commands-that-check-the-vehicle-state) | Hold, return and hold again, each confirmed by a heartbeat. Starting a mission without a plan, taking off while disarmed and a forced arm were refused before sending | The same, and a raw takeoff was refused before sending |
 | Setting home | Confirmed by its own report | Confirmed by its own report |
 | `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
 | Aiming a gimbal and pointing it at a location | Reported angles within 0.5 degrees of the request and of the geometry | Angles sent to the servos within 2.5 degrees. A request of -60 degrees stopped near -45, while PX4's own report repeated -60 |
