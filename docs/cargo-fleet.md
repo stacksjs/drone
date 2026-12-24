@@ -189,8 +189,8 @@ initial loads, fault anchors and transfer history. Mutating a returned report ca
 rewrite later reads. Closing early revokes both actual board models
 and reports their current neutral outputs without advancing the plant, changing the
 last policy/measurement epochs or claiming that the moving parcel instantly stopped.
-A closed world cannot resume. Closing is not a durable checkpoint or physical settling
-procedure.
+A closed world cannot resume. Closing is not a physical settling procedure. To continue
+later, [save it first](#stop-and-continue-later).
 
 The exported `CargoFleetOperatorDecision` is a strict, data-only declaration:
 
@@ -255,6 +255,25 @@ outcomes, source/receiver scopes and physical ownership. Identity authentication
 physical outputs remain disabled. These are fixed simulation declarations, not an
 interactive control server or an arbitrary fleet mission interface.
 
+## Stop and continue later
+
+```sh
+./buddy cargo:fleet-checkpoint --scenario source-holds-after-delivery --at-ms 30000 --output handover.json
+./buddy cargo:fleet-restore handover.json
+```
+
+The first command runs to that moment, saves a new private file and stops. The second opens the file and runs to
+the end, with the same exit codes as `cargo:fleet`. In code, `saveCargoFleet(world)` returns the text and
+`restoreCargoFleet(text)` returns a world that takes its next step 4 ms later.
+
+The file holds the scenario, the time, the operator decisions so far and a SHA-256 digest of the state. It holds no
+positions or sensor data. Restoring replays the run from its start, which takes about a second here, and continues only
+when it reaches exactly the saved state. The restored run then ends the same as one that never stopped.
+
+- **Refused:** a changed file, a finished or closed run, and a build that no longer reaches the saved state.
+- **Not noticed:** a build that behaves the same up to the checkpoint and differently after it. Use the same build.
+- **Decisions:** used sequence numbers stay used. The file is not signed, and it restores no authority on real hardware.
+
 ## Evidence and remaining work
 
 `tests/unit/cargo-fleet.test.ts` exercises actual two-session physics, intake mass changes,
@@ -264,12 +283,13 @@ backup continuation, both-link braking, the host/grant gap and uncertain loaded 
 `tests/unit/cargo-fleet-operator.test.ts` exercises same-session recovery, braking,
 foreign/stale/replayed decisions, close reentry, retained output observations and the
 grant/execution gap. `tests/unit/cargo-fleet-control-cli.test.ts` exercises native command
-exits and bounded reports. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
-fault cases, the three cases with a slow or blocking source, four operator cases and four inspections through a copied standalone binary outside the
+exits and bounded reports. `tests/unit/cargo-fleet-checkpoint.test.ts` stops and restores runs at five phases and
+with operator decisions. `scripts/qualify-cargo-fleet-cli.ts` exercises all twelve
+fault cases, the three cases with a slow or blocking source, four operator cases, four inspections and two stopped runs through a copied standalone binary outside the
 checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, a new route after takeoff in this handover, durable whole-world checkpoints, general rendezvous and richer fleet planning
+wider late/foreign/replayed receipt campaigns, a new route after takeoff in this handover, general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
 A holds nothing back for B, and there is no third aircraft. The wider measured hardware, endurance and operational evidence requirements remain open.

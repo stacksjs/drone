@@ -101,7 +101,10 @@ function hasAuthority(p: Progress | null, command: VehiclePayloadCommand, nowMs:
 /** One modeled parcel, two retained raw-sensor/estimator/authority runtimes, and finite station physics. */
 export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]) {
   if (extra.length) throw new TypeError('cargo-fleet-arguments')
-  const scenario = captureScenario(input)
+  return openCargoFleetWorld(captureScenario(input), crypto.randomUUID())
+}
+/** The same world under a known context, so that a saved one can be opened again. */
+export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContextId: string) {
   const faultInjection: { scenario: Exclude<CargoFleetScenario, 'nominal'>, anchoredAtMs: number | null, triggeredAtMs: number | null, forceN?: SensorVector, forceRampMs?: number } | null = scenario === 'nominal' ? null : { scenario, anchoredAtMs: null, triggeredAtMs: null, ...(['receiver-pad-motion-during-rail', 'receiver-containment-breach-after-intake-receipt'].includes(scenario) ? { forceN: [scenario === 'receiver-pad-motion-during-rail' ? 4 : 8, 0, 0] as SensorVector, ...(scenario === 'receiver-containment-breach-after-intake-receipt' ? { forceRampMs: 2000 } : {}) } : {}) }
   const finalSite = scenario === 'source-blocks-delivery-route' ? farSite : nearSite
   const bodyA = createRigidBody({ positionM: [0, 0, -.1], groundDownM: -.1, carriedPointLoad: point })
@@ -109,7 +112,6 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
   const initialA = bodyA.loadSnapshot(), initialB = bodyB.loadSnapshot()
   let station: Station | null = null, recipient: Station | null = null, loose: Station | null = null
   const physical: { owner: Owner } = { owner: 'source-body' }
-  const operatorContextId = crypto.randomUUID()
   const operatorEvents: { atMs: number, sequence: number, action: 'cancel' | 'resume', outcome: 'accepted' | 'refused', reason: string }[] = []
   let operatorSequence = 0, operatorHold = false, currentAtMs: number | null = null, nextAtMs = 0, terminal = false, closed = false, stepping = false
   let maximumMassErrorKg = 0, massSamples = 0
@@ -410,6 +412,13 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
     operatorHold = false
     return record('accepted', 'transport-resumed')
   }
+  /** What a checkpoint needs: the inputs so far, and everything observable that they led to. */
+  function record() {
+    if (closed || terminal || stepping || currentAtMs === null) throw new Error('Cargo fleet session has no active state')
+    return structuredClone({ scenario, atMs: currentAtMs, contextId: operatorContextId, decisions: operatorEvents.map(({ atMs, sequence, action }) => ({ atMs, sequence, action })),
+      state: { world: snapshot(), bodies: [bodyA.snapshot(), bodyB.snapshot()], loads: [bodyA.loadSnapshot(), bodyB.loadSnapshot()], places: [recipient?.snapshot() ?? null, loose?.snapshot() ?? null], custody: [sourceCoordinator.snapshot(), deliveryCoordinator.snapshot()],
+        links: [linksA.snapshot(), linksB.snapshot()], traffic: traffic.snapshot(), reports: link.counts(), nearestFlying, faultInjection, transitions, maximumMassErrorKg, massSamples } })
+  }
   function result() {
     if (!terminal) throw new Error('Cargo fleet session is still active')
     const sourceRun = a.result(), receiverRun = b.result(), sourceDelivery = sourceCoordinator.snapshot().delivery, receiverDelivery = deliveryCoordinator.snapshot().delivery, receiverIntake = intakeCoordinator.snapshot()
@@ -418,7 +427,7 @@ export function createCargoFleetSession(input: unknown = {}, ...extra: unknown[]
       source: { links: linksA.snapshot(), linkEvents: linksA.events(), initialLoad: structuredClone(initialA), finalLoad: bodyA.loadSnapshot(), runtime: sourceRun, delivery: sourceDelivery }, receiver: { links: linksB.snapshot(), linkEvents: linksB.events(), initialLoad: structuredClone(initialB), finalLoad: bodyB.loadSnapshot(), runtime: receiverRun, intake: receiverIntake, delivery: receiverDelivery },
       separation: { protectedM: cargoFleetSeparation.protectedM, nearestFlying: { ...nearestFlying }, reports: link.counts(), traffic: traffic.snapshot() }, transfer: structuredClone({ sourceRelease, stationDeparture, intake, finalRelease }), station: station?.snapshot() ?? null, recipient: recipient?.snapshot() ?? null, loose: loose?.snapshot() ?? null, ownership: { owner: physical.owner, initialMassKg: 3.1, finalMassKg: totalMass(), maximumMassErrorKg, samples: massSamples, transitions: structuredClone(transitions) }, ...(operatorEvents.length ? { operator: { contextId: operatorContextId, identityAuthenticated: false as const, events: structuredClone(operatorEvents) } } : {}) }
   }
-  return { step, snapshot, decide, result, close }
+  return { step, snapshot, decide, record, result, close }
 }
 
 /** Finite one-shot facade over the same retained shared world. */
