@@ -246,6 +246,7 @@ Two workflows build the pinned commits and repeat this on every driver change. T
 | Parameter table | 1,370 entries | 970 entries |
 | Setting home | Confirmed by its own report | Confirmed by its own report |
 | `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
+| Aiming a gimbal and pointing it at a location | Reported angles within 0.5 degrees of the request and of the geometry | Not offered |
 | [Mission items](#missions) | 13 commands and terrain altitude, exact after its home item | The 12 commands it has, exact |
 | Fence and rally plans | Stored, read back, cleared | Stored, read back, cleared |
 | Listing and copying files | 31 entries over several pages, 70,000 bytes | 31 entries over several pages, 70,000 bytes |
@@ -809,7 +810,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | --- | --- |
 | Full ArduPilot and PX4 firmware SITL round trips | ArduCopter disarmed TCP, one Guided lane and 12 Guided pairs above. PX4 disarmed UDP transfer and preparation above. [Two uploaded PX4 missions](mapping.md#replay-the-uploaded-px4-survey) completed in SIH. [One uploaded plan](#both-firmwares-fly-an-uploaded-plan) flew on both with a pause and an accepted resume. |
 | Physical write capability and HIL | Disabled; requires independent authority, link, hardware and vehicle evidence |
-| `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing at a location has scripted peers only. |
+| `COMMAND_INT` location commands | Setting home and a disarmed reposition request ran on [both simulated firmwares](#driver-services-on-real-firmware). Pointing a servo gimbal at a location ran on simulated ArduCopter, and has scripted peers only for PX4. |
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
 | Command-specific state checks | Home and message interval are read back on both simulated firmwares. Other commands end at their ACK. |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
@@ -828,9 +829,10 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
 | Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
-| PX4 events | Received on every transport, with [gaps counted](#px4-events). Asking again for a lost event has scripted peers only. Event text is not decoded. |
+| PX4 events | Received on every transport, with [gaps counted](#px4-events). A whole simulated PX4 flight lost none. Asking again for a lost event has scripted peers only. Event text is not decoded. |
 | Setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
-| Payload and gimbal protocols | Deferred under #7/#8/#26 |
+| Gimbal | Aiming and reading back on simulated ArduCopter, whose servo mount reports the angles it asked for and measures nothing. PX4 and real gimbals are deferred under #7/#8/#26. |
+| Other payload protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |
 
 Sources: [MAVLink command protocol](https://mavlink.io/en/services/command.html),
