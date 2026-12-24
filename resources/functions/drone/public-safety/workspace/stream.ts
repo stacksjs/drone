@@ -69,11 +69,12 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
   if (signal.aborted) finish()
   try {
     createBroadcastHub()
+    // The framework rechecks access on a heartbeat only once a minute by default. Here every frame needs current access.
     const native = await createBroadcastResponse({ channels: [workspaceRefreshChannel(initial.incidentId)], authorize: async () => {
       if (ended) return false
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, maxPending: limits.nativePending })
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending })
     if (!native.ok || !native.body || ended) { finish(); return new Response(null, { status: 404, headers: privateHeaders }) }
     reader = native.body.getReader()
     // Native framing stays opaque. Only one chunk can wait for current authority.

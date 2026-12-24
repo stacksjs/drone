@@ -70,7 +70,7 @@ export function publish(channel, event, data) {
   const callbacks: string[] = []
   if (mode === 'source') createBroadcastHub()
   const options: BroadcastStreamOptions = {
-    channels: ['private-native-stream-fixture'], maxPending: 2, heartbeatMs: 20,
+    channels: ['private-native-stream-fixture'], maxPending: 2, heartbeatMs: 20, reauthorizeIntervalMs: 0,
     async authorize() {
       assert.equal(this, options)
       callbacks.push(identities.getStore()!)

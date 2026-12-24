@@ -65,10 +65,11 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
     timer = setTimeout(finish, Math.max(1, deadline - Date.now()))
     createBroadcastHub()
     requireUnbuffered(channel)
+    // The framework rechecks access on a heartbeat only once a minute by default. Here every frame needs current access.
     const native = await createBroadcastResponse({ channels: [channel], authorize: async () => {
       try { await check(); return !ended }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, maxPending: limits.nativePending,
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending,
     onEnqueue(chunk, broadcast) {
       if (ended || chunk.byteLength > limits.frameBytes || Date.now() >= deadline) { finish(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
       // Native connected/heartbeat frames have null metadata. Only this exact
