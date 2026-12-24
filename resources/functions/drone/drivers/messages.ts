@@ -16,9 +16,19 @@ export interface DriverCapabilities {
 }
 export type ParameterType = 1 | 2 | 3 | 4 | 5 | 6 | 9
 export interface DriverParameter { id: string, type: ParameterType, value: number, count: number, index: number | null }
+/**
+ * GLOBAL_INT (5) is above mean sea level. GLOBAL_RELATIVE_ALT_INT (6) is above home. ArduPilot also has
+ * GLOBAL_TERRAIN_ALT_INT (11), above its own terrain data. PX4 refuses that one.
+ */
+export type MissionFrame = 5 | 6 | 11
+/** ArduPilot answers MISSION_ITEM_INT with the older frame numbers. */
+export function storedMissionFrame(wire: number, driver?: AutopilotDriverId): MissionFrame {
+  if (wire === 11 && driver !== 'ardupilot') throw new Error('Only ArduPilot stores terrain altitude')
+  return (driver === 'ardupilot' ? { 0: 5, 3: 6, 10: 11 }[wire] ?? wire : wire) as MissionFrame
+}
 export interface MissionWaypoint {
   command: 16
-  frame: 5 | 6 // GLOBAL_INT (MSL), GLOBAL_RELATIVE_ALT_INT (home-relative)
+  frame: MissionFrame
   latitudeDeg: number
   longitudeDeg: number
   altitudeM: number
@@ -170,7 +180,7 @@ export function missionCountPayload(count: number, system: number, component: nu
 }
 export function missionAckPayload(result: number, system: number, component: number, missionType = 0) { return new Uint8Array([system, component, result, missionType]) }
 export function normalizeWaypoint(item: MissionWaypoint): Required<MissionWaypoint> {
-  if (!item || item.command !== 16 || ![5, 6].includes(item.frame) || ![item.latitudeDeg, item.longitudeDeg, item.altitudeM].every(Number.isFinite) || Math.abs(item.latitudeDeg) > 90 || Math.abs(item.longitudeDeg) > 180 || Math.abs(item.altitudeM) > 10000) throw new RangeError('Only bounded global NAV_WAYPOINT items are supported')
+  if (!item || item.command !== 16 || ![5, 6, 11].includes(item.frame) || ![item.latitudeDeg, item.longitudeDeg, item.altitudeM].every(Number.isFinite) || Math.abs(item.latitudeDeg) > 90 || Math.abs(item.longitudeDeg) > 180 || Math.abs(item.altitudeM) > 10000) throw new RangeError('Only bounded global NAV_WAYPOINT items are supported')
   const holdSeconds = item.holdSeconds ?? 0, acceptanceRadiusM = item.acceptanceRadiusM ?? 2, passRadiusM = item.passRadiusM ?? 0, yawDeg = item.yawDeg ?? null
   if (![holdSeconds, acceptanceRadiusM, passRadiusM].every(n => Number.isFinite(n) && n >= 0 && n <= 10000) || (yawDeg !== null && (!Number.isFinite(yawDeg) || Math.abs(yawDeg) > 360))) throw new RangeError('Invalid waypoint parameters')
   return { command: 16, frame: item.frame, latitudeDeg: Math.round(item.latitudeDeg * 1e7) / 1e7, longitudeDeg: Math.round(item.longitudeDeg * 1e7) / 1e7, altitudeM: Math.fround(item.altitudeM), holdSeconds: Math.fround(holdSeconds), acceptanceRadiusM: Math.fround(acceptanceRadiusM), passRadiusM: Math.fround(passRadiusM), yawDeg: yawDeg === null ? null : Math.fround(yawDeg) }
@@ -186,8 +196,15 @@ export function parseWaypoint(frame: MavlinkFrame, driver?: AutopilotDriverId) {
   const v = messageView(frame)
   if (![0, 1].includes(v.getUint8(35)) || v.getUint8(36) !== 1) throw new Error('Unsupported mission current/autocontinue fields')
   const yaw = v.getFloat32(12, true)
-  // ArduCopter returns GLOBAL and GLOBAL_RELATIVE_ALT even in MISSION_ITEM_INT.
-  const wireFrame = v.getUint8(34)
-  const coordinateFrame = driver === 'ardupilot' && (wireFrame === 0 || wireFrame === 3) ? (wireFrame === 0 ? 5 : 6) : wireFrame
-  return normalizeWaypoint({ command: v.getUint16(30, true) as 16, frame: coordinateFrame as 5 | 6, holdSeconds: v.getFloat32(0, true), acceptanceRadiusM: v.getFloat32(4, true), passRadiusM: v.getFloat32(8, true), yawDeg: Number.isNaN(yaw) ? null : yaw, latitudeDeg: v.getInt32(16, true) / 1e7, longitudeDeg: v.getInt32(20, true) / 1e7, altitudeM: v.getFloat32(24, true) })
+  return normalizeWaypoint({ command: v.getUint16(30, true) as 16, frame: storedMissionFrame(v.getUint8(34), driver), holdSeconds: v.getFloat32(0, true), acceptanceRadiusM: v.getFloat32(4, true), passRadiusM: v.getFloat32(8, true), yawDeg: Number.isNaN(yaw) ? null : yaw, latitudeDeg: v.getInt32(16, true) / 1e7, longitudeDeg: v.getInt32(20, true) / 1e7, altitudeM: v.getFloat32(24, true) })
+}
+
+/** SETUP_SIGNING. The payload holds the key, so only a simulator session may ever send it. */
+export function signingSetupPayload(key: Uint8Array, timestamp: bigint, targetSystem: number, targetComponent: number) {
+  if (!(key instanceof Uint8Array) || key.length !== 32 || timestamp < 1n || timestamp > 0xFFFFFFFFFFFFn) throw new RangeError('Signing setup needs a 32-byte key and a 48-bit timestamp')
+  const payload = new Uint8Array(42)
+  new DataView(payload.buffer).setBigUint64(0, timestamp, true)
+  payload.set([targetSystem, targetComponent], 8)
+  payload.set(key, 10)
+  return payload
 }

@@ -24,7 +24,7 @@ export type { TcpAdapter, TcpTransportSnapshot } from '../tcp'
 
 export type { AutopilotProtocol, DriverOperationOptions, CommandAcknowledgement, DriverProtocolError } from './protocol'
 export type { DriverCapabilities, DriverMissionProgress, DriverParameter, LocationCommand, MissionWaypoint, ParameterType } from './messages'
-export type { MissionDelay, MissionHold, MissionItem, MissionLand, MissionReturn, MissionSpeed, MissionTakeoff, StoredMissionItem } from './mission-items'
+export type { MissionDelay, MissionHold, MissionItem, MissionJump, MissionLand, MissionLookAhead, MissionLookAt, MissionPhotoDistance, MissionPhotos, MissionReturn, MissionSpeed, MissionTakeoff, MissionTurns, StoredMissionItem } from './mission-items'
 export type { DriverPosition, GeofenceRegion, RallyPoint } from './plan-items'
 export { downloadVehicleFile } from './vehicle-files'
 export type { DriverFile, DriverFilePart, FileCopyPoint } from './vehicle-files'

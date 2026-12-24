@@ -69,14 +69,22 @@ export async function checkDriverServices(adapter: Pick<Awaited<ReturnType<typeo
     return request.then(ack => ack, error => { assert(rejected(error)); return 'rejected' })
   })
   await step('mission', async () => {
-    const { home, keepsWaypointDetails } = reference.mission
+    const { home, keepsWaypointDetails } = reference.mission, arduPilotItems = home
     const details = keepsWaypointDetails ? { acceptanceRadiusM: 3, yawDeg: 90 } : { acceptanceRadiusM: 0, yawDeg: 0 }
     const items: MissionItem[] = [
       ...home ? [{ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 } as const] : [],
       { command: 22, frame: 6, ...place, altitudeM: 12 }, { command: 178, speedMps: 2.5 },
       { command: 16, frame: 6, latitudeDeg: 1.0002, longitudeDeg: 1, altitudeM: 12, ...details },
       { command: 19, frame: 6, latitudeDeg: 1.0002, longitudeDeg: 1.0001, altitudeM: 12, holdSeconds: 15 },
-      { command: 93, delaySeconds: 5 }, { command: 21, frame: 6, ...place, altitudeM: 0 }, { command: 20 },
+      { command: 93, delaySeconds: 5 },
+      { command: 195, frame: 6, latitudeDeg: 1.0002, longitudeDeg: 1.0002, altitudeM: 1 }, { command: 206, distanceM: 7.5, photoAtStart: true },
+      { command: 177, toIndex: home ? 3 : 2, repeats: 2 }, { command: 206, distanceM: 0 }, { command: 197 },
+      { command: 2000, photos: 1, sequence: 1 }, { command: 2000, photos: 5, intervalSeconds: 2 },
+      ...arduPilotItems ? [
+        { command: 18, frame: 6, ...place, altitudeM: 12, turns: 2, radiusM: 20, direction: 'counterclockwise' } as const,
+        { command: 16, frame: 11, ...place, altitudeM: 25, ...details } as const,
+      ] : [],
+      { command: 21, frame: 6, ...place, altitudeM: 0 }, { command: 20 },
     ]
     await p.uploadMission(items)
     const stored = await p.downloadMission(), from = home ? 1 : 0

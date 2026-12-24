@@ -11,14 +11,14 @@
         "state": "streaming",
         "intervalUs": 200000
       },
-      "elapsedMs": 1
+      "elapsedMs": 6
     },
     "clock": {
       "result": {
-        "offsetMs": -39.504722999998194,
-        "uncertaintyMs": 0.03500799999892479,
+        "offsetMs": -31.595948000001954,
+        "uncertaintyMs": 0.05409199999849079,
         "samples": 8,
-        "measuredAtMs": 51552.350731
+        "measuredAtMs": 51536.96404
       },
       "elapsedMs": 41
     },
@@ -26,7 +26,7 @@
       "result": {
         "count": 1370
       },
-      "elapsedMs": 620
+      "elapsedMs": 614
     },
     "home": {
       "result": {
@@ -50,18 +50,27 @@
           16,
           19,
           93,
+          195,
+          206,
+          177,
+          206,
+          197,
+          2000,
+          2000,
+          18,
+          16,
           21,
           20
         ]
       },
-      "elapsedMs": 99
+      "elapsedMs": 181
     },
     "fence": {
       "result": {
         "regions": 2,
         "cleared": true
       },
-      "elapsedMs": 75
+      "elapsedMs": 76
     },
     "rally": {
       "result": {
@@ -80,7 +89,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 3248
+      "elapsedMs": 2321
     },
     "logs": {
       "result": {
@@ -88,24 +97,24 @@
         "copy": {
           "id": 1,
           "fromByte": 0,
-          "sizeBytes": 364952,
-          "receivedSha256": "35bff6faf89770419e42c32de93677b40727596bba6b6557b3d2a679ac5903e7"
+          "sizeBytes": 378880,
+          "receivedSha256": "172a903db7e22a490c9ddcb3d09d27e1e77b439e5e0d98c23b71b6fe0a3871c6"
         },
         "fileCopy": {
           "path": "/logs/00000001.BIN",
-          "sizeBytes": 364952,
-          "checksum": 3561307505,
+          "sizeBytes": 378880,
+          "checksum": 2872077041,
           "verified": true
         }
       },
-      "elapsedMs": 20285
+      "elapsedMs": 17495
     }
   },
   "failures": [],
   "generatedFile": {
     "path": "@PARAM/param.pck",
     "sizeBytes": 15110,
-    "checksum": 479831502,
+    "checksum": 2495184744,
     "verified": false,
     "parameters": 1370
   },

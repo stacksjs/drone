@@ -3,6 +3,8 @@ import type { AutopilotDriverId } from './profiles'
 import type { GeofenceRegion, RallyPoint } from './plan-items'
 import type { DriverCapabilities, DriverHome, DriverMessageInterval, DriverMissionProgress, DriverParameter, LocationCommand, ParameterType } from './messages'
 import type { MissionItem } from './mission-items'
+import type { MavlinkSigningOptions } from './signing'
+import { createMavlinkSigning } from './signing'
 import { driverProfiles } from './profiles'
 import type { DriverClockOffset, DriverLog } from './vehicle-services'
 import type { DriverFile, DriverFilePart, FileRequest } from './vehicle-files'
@@ -10,7 +12,7 @@ import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, p
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
 import { missionItemPayload, missionItems, parseMissionItem } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
-import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload } from './messages'
+import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
 export type DriverErrorCode = 'read-only' | 'busy' | 'unavailable' | 'timeout' | 'cancelled' | 'rejected' | 'invalid-response' | 'ambiguous' | 'closed' | 'transport-lost'
 export class DriverProtocolError extends Error {
   constructor(public readonly code: DriverErrorCode, message: string) { super(message); this.name = 'DriverProtocolError' }
@@ -53,14 +55,14 @@ interface Operation<T> {
 }
 
 /** Poll-driven microservices. One transaction, one pinned source, no physical output path. */
-export function createDriverProtocol(options: { driver: AutopilotDriverId, kind: 'sitl' | 'telemetry-only', systemId: number, componentId: number, now: () => number, transmit: (id: number, payload: Uint8Array) => void, uncertain?: readonly string[] }) {
+export function createDriverProtocol(options: { driver: AutopilotDriverId, kind: 'sitl' | 'telemetry-only', systemId: number, componentId: number, now: () => number, transmit: (id: number, payload: Uint8Array) => void, uncertain?: readonly string[], signed?: { latest: () => bigint, writable: () => boolean } }) {
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
   let armed = false
   let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
-  let lastReadAt = -Infinity, heartbeatExpired = false
+  let lastReadAt = -Infinity, heartbeatExpired = false, nextIntroduction = -Infinity
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
   const inherited = new Set(options.uncertain)
@@ -99,6 +101,12 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) { expireHeartbeat('Autopilot heartbeat expired'); return }
     if (kind === 'sitl' && capabilities && t >= nextHeartbeat) {
       const heartbeat = new Uint8Array(9); heartbeat.set([6, 8, 0, 4, 3], 4); emit(0, heartbeat); nextHeartbeat = t + 1000
+    }
+    // PX4 keeps its signing time from the day its key was set and only follows signed packets it
+    // receives. Until it hears one after a restart, its own packets are too old to accept.
+    if (kind === 'sitl' && options.signed && !capabilities && t >= nextIntroduction && options.signed.writable()) {
+      nextIntroduction = t + (Number.isFinite(heartbeatAt) ? 1000 : 250)
+      emit(111, clockRequestPayload(BigInt(Math.max(1, Math.round(t * 1e6)))))
     }
     const p = pending
     if (!p) return
@@ -549,6 +557,31 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         })
         o.phase(request)
       })
+    },
+    /**
+     * Gives a disarmed simulator a new signing key. No firmware acknowledges this message, so it
+     * waits until this session can no longer read the vehicle, which then signs with that key. Open a
+     * new session with the same options to confirm it. Against a signed vehicle, call it from a
+     * session that still has the earlier key.
+     */
+    async provisionSigning(target: MavlinkSigningOptions, operationOptions: DriverOperationOptions = {}) {
+      if (armed) throw new DriverProtocolError('unavailable', 'Change a signing key only while the vehicle is disarmed')
+      const next = createMavlinkSigning(target).latest(), current = options.signed?.latest() ?? 0n
+      // The vehicle starts here. An earlier start would repeat times that either side has already used.
+      const payload = signingSetupPayload(target.key, next > current ? next : current, systemId, componentId)
+      try {
+        await run<never>('signing', operationOptions, o => {
+          pending!.keys.clear()
+          pending!.deadline = lastNow + 2 * limits.heartbeatMs
+          o.phase(() => emit(256, payload), Infinity)
+        })
+      }
+      catch (error) {
+        if (heartbeatExpired) return
+        if (error instanceof DriverProtocolError && error.code === 'timeout') throw new DriverProtocolError('timeout', 'The vehicle did not start using the new signing key')
+        throw error
+      }
+      finally { payload.fill(0) }
     },
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
       parameterId(id)

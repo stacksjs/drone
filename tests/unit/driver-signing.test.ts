@@ -201,7 +201,7 @@ test('a storage failure stops signing and verification instead of continuing in 
   const options = {
     key, linkId: 2, timestamp: () => ticks(clock.now),
     state: {
-      outgoingFloor: -1n, incomingStreams: 0, lastIncoming: () => undefined,
+      outgoingFloor: -1n, incomingStreams: 0, latestIncoming: -1n, lastIncoming: () => undefined,
       reserveOutgoing(at: bigint) { if (!writable) throw new Error('disk full'); recorded.push(at) },
       admitIncoming() { throw new Error('disk full') },
     },

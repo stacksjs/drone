@@ -1,6 +1,6 @@
 import type { Decision, FlightAdapter, Telemetry } from '../types'
 import type { MavlinkFrame } from '../mavlink'
-import type { MavlinkSigning, MavlinkSigningOptions } from './signing'
+import type { MavlinkSigner, MavlinkSigningOptions } from './signing'
 import type { AutopilotDriverId } from './profiles'
 import type { AutopilotProtocol } from './protocol'
 import { zero, finiteVector } from '../geometry'
@@ -31,7 +31,7 @@ export interface AutopilotAdapter extends FlightAdapter {
 }
 
 /** Shared driver policy. A transport owns bytes, peer pinning, polling and resource cleanup. */
-export function createAutopilotSession(options: AutopilotSessionOptions, signing: MavlinkSigning | undefined, transport: { available(): boolean, write(bytes: Uint8Array): void }) {
+export function createAutopilotSession(options: AutopilotSessionOptions, signing: MavlinkSigner | undefined, transport: { available(): boolean, write(bytes: Uint8Array): void }) {
   const driver = options.driver ?? 'ardupilot', kind = options.kind
   if (driver !== 'ardupilot' && driver !== 'px4') throw new TypeError('Unknown autopilot driver')
   if (kind !== 'sitl' && kind !== 'telemetry-only') throw new TypeError('Unknown adapter mode')
@@ -39,10 +39,10 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
   const systemId = options.systemId ?? 1, componentId = options.componentId ?? 1
   if (![systemId, componentId].every(id => Number.isInteger(id) && id >= 1 && id <= 255)) throw new RangeError('Invalid autopilot identity')
   let cadence = createCadenceWindow(now())
-  let sequence = 0, closed = false, transportError = false
+  let sequence = 0, closed = false, transportError = false, bootMs: number | null = null
   let heartbeatAt = -Infinity, positionAt = -Infinity, batteryAt = -Infinity, primeStarted = -Infinity, lastSetpointAt = -Infinity
   let telemetry: Telemetry = { position: zero(), velocity: zero(), batteryPercent: -1, positionHealthy: false, armed: false, mode: 'manual', receivedAtMs: -Infinity }
-  const protocol = createDriverProtocol({ driver, kind, systemId, componentId, now, uncertain: options.uncertain, transmit(id, payload) {
+  const protocol = createDriverProtocol({ driver, kind, systemId, componentId, now, uncertain: options.uncertain, signed: signing && { latest: signing.latest, writable: () => !closed && !transportError && transport.available() }, transmit(id, payload) {
     if (closed || transportError || kind !== 'sitl' || !transport.available()) throw new Error('No writable simulator peer')
     transport.write(encodeFrameV2(id, payload, sequence++ % 256, 245, 191, signing))
   } })
@@ -68,6 +68,13 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = readAt ?? now()
       if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
+      if (kind === 'sitl' && frame.id === 32) {
+        // Over UDP a vehicle can restart before its heartbeat expires. Its plan, message rates and
+        // unfinished commands are gone, so the session ends. Reordering stays far below one second.
+        const nextBootMs = view.getUint32(0, true), behindMs = bootMs === null ? 0 : (bootMs - nextBootMs) | 0
+        if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
+        if (behindMs <= 0) bootMs = nextBootMs
+      }
       // A delayed frame can itself expire the session before the poll timer fires.
       protocol.receive(frame, readAt)
       if (protocol.faulted) return false

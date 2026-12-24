@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bun:test'
-import { createDriverConnection, reconnectLimits } from '../../resources/functions/drone/drivers'
+import { createDriverConnection, createPx4Driver, reconnectLimits } from '../../resources/functions/drone/drivers'
 import { reconnectDelayMs } from '../../resources/functions/drone/drivers/reconnect'
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import { createSigningStore, openSigningStore } from '../../resources/functions/drone/drivers/signing-store'
@@ -242,4 +242,27 @@ test('a UDP connection rebinds its fixed port after heartbeat loss and an immedi
     expect(discoveries).toBe(3)
   }
   finally { connection.close(); clearInterval(timer); peer.close() }
+})
+
+test('a vehicle that restarts before its heartbeat expires ends the UDP session', async () => {
+  const peer = createSocket('udp4')
+  await new Promise<void>(resolve => peer.bind(0, '127.0.0.1', resolve))
+  const adapter = await createPx4Driver({ kind: 'sitl', listenPort: 0, sitlPort: peer.address().port })
+  let sequence = 0
+  const send = (id: number, payload: Uint8Array) => peer.send(encodeFrameV2(id, payload, sequence++ % 256, 1, 1), adapter.localPort, '127.0.0.1')
+  const position = (bootMs: number) => { const p = new Uint8Array(28); new DataView(p.buffer).setUint32(0, bootMs, true); send(32, p) }
+  const frames = () => adapter.telemetryWindow().localPosition.frames
+  try {
+    send(0, Uint8Array.of(0, 0, 0, 0, 2, 12, 0, 4, 3))
+    await until(() => adapter.read()?.armed === false && Number.isFinite(adapter.protocol.snapshot().lastHeartbeatAtMs))
+    // A reordered packet and the 49-day wrap of the counter are not restarts.
+    const continuing = [0xFFFF_FF00, 0xFFFF_FE00, 20, 90_000]
+    for (const [index, bootMs] of continuing.entries()) { position(bootMs); await until(() => frames() === index + 1) }
+    expect(adapter.protocol.faulted).toBe(false)
+    position(800)
+    await until(() => adapter.protocol.faulted)
+    expect(adapter.protocol.snapshot().fault).toBe('Vehicle restarted during this session')
+    expect(adapter.read()).toBeUndefined()
+  }
+  finally { adapter.close(); peer.close() }
 })

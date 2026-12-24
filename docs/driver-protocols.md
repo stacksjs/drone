@@ -246,7 +246,7 @@ Two workflows build the pinned commits and repeat this on every driver change. T
 | Parameter table | 1,370 entries | 970 entries |
 | Setting home | Confirmed by its own report | Confirmed by its own report |
 | `COMMAND_INT` reposition | Refused while disarmed | Accepted in Hold while disarmed |
-| Seven mission commands | Exact readback after its home item | Exact readback |
+| [Mission items](#missions) | 13 commands and terrain altitude, exact after its home item | The 12 commands it has, exact |
 | Fence and rally plans | Stored, read back, cleared | Stored, read back, cleared |
 | Listing and copying files | 31 entries over several pages, 70,000 bytes | 31 entries over several pages, 70,000 bytes |
 | Copying a flight log | Equal to the simulator's own file, two ways | Equal to the simulator's own file, two ways |
@@ -258,6 +258,30 @@ refused. The driver now keeps only the bytes it asked for, and the scripted peer
 ArduPilot's simulator does not list files that sit directly in `/`. Folders and everything inside them are
 listed. These are loopback runs of a simulator. They show protocol behavior, not flight, radio links or
 storage on a real board.
+
+### Restarted firmware and signing
+
+`--recovery` kills the actual firmware process and starts it again under `createDriverConnection`, first
+without signing and then with it. The vehicle stays disarmed. Retained results:
+[ArduCopter 4.7.3](https://github.com/stacksjs/drone/blob/main/docs/arducopter-sitl-recovery.json),
+[PX4 1.18.0](https://github.com/stacksjs/drone/blob/main/docs/px4-sitl-recovery.json).
+
+| Step | ArduCopter over TCP | PX4 over UDP |
+| --- | --- | --- |
+| Kill it while a request is unanswered, then reconnect | Same identity, request still blocked | Same identity, request still blocked |
+| Set a first key, then replace it | Both took effect | Both took effect |
+| Unsigned, wrongly signed and replayed writes | Ignored | Ignored |
+| Three signed restarts | Reconnected each time | Reconnected each time |
+| A changed parameter after those restarts | Kept | Kept |
+| The replaced key | Refused | Refused |
+
+Three driver faults came out of this work. Scripted peers had hidden all of them:
+
+- ArduPilot's signing time starts at least a minute ahead after each start. The driver refused anything
+  more than a minute ahead and did not follow the vehicle's time, so the two could refuse each other.
+- PX4 comes back with the time its key was set. The driver called those packets too old and waited for a
+  newer one, which PX4 sends only after it hears a signed packet.
+- A vehicle can restart over UDP before its heartbeat expires. The driver kept the old session.
 
 ## Native Stacks tooling
 
@@ -410,8 +434,11 @@ const driver = connection.current() // null until ready. Fetch it again after ev
 - A different UID, software version or capability set stops the connection instead of adopting it.
 - Signed connections need a [signing store](#signing-and-replay-boundaries), so packets from the earlier session stay refused.
 - `telemetry-only` connections come back without sending a byte.
+- A simulator session also ends when the vehicle's boot clock steps back by more than a second. Over UDP
+  that can be the only sign of a restart. A vehicle that restarts within about a second of its last start
+  can still go unnoticed, and so can one that does not send its position.
 
-Tests use scripted TCP and UDP peers. Reconnecting to restarted simulator firmware has not been run.
+Tests use scripted TCP and UDP peers. CI also [restarts both pinned firmwares](#restarted-firmware-and-signing).
 
 ## Discovery, commands and timing
 
@@ -522,9 +549,27 @@ and an unsolicited sentinel on the PX4 profile remain invalid.
 returns frames 0 and 3 in integer waypoint messages. On ArduPilot downloads
 only, normalize these to 5 and 6 respectively, preserving the altitude datum.
 
-A mission holds up to 128 items: waypoints, takeoff, landing, a timed hold, return, a delay and ground
-speed. Each reads back exactly or fails. A stored item with a setting this driver does not model, such as a
-loiter radius, a clock-time delay, a landing heading or a throttle, is refused instead of being simplified.
+A mission holds up to 128 items. Each reads back exactly or fails. A stored item with a setting this
+driver does not model, such as a clock-time delay, a landing heading or a throttle, is refused instead of
+being simplified.
+
+| Item | Command | ArduPilot | PX4 |
+| --- | --- | --- | --- |
+| Waypoint, takeoff, landing, timed hold, return | 16, 22, 21, 19, 20 | Yes | Yes |
+| Delay, ground speed | 93, 178 | Yes | Yes |
+| Jump back or ahead, 1 to 100 repeats | 177 | Yes, not to home | Yes |
+| Point at a place, stop pointing | 195, 197 | Yes | Yes |
+| Photo every so many metres, stop | 206 | Yes | Yes |
+| One photo, or several at an interval | 2000 | Yes | Yes |
+| Whole turns around a place, 1 to 255 m | 18 | Yes | No such item |
+| Altitude above terrain | frame 11 | Yes | No such frame |
+
+An upload is checked as a whole first. A jump must target another item of the same plan that is not itself
+a jump, and endless repeats are refused. Items a firmware lacks are refused before anything is sent.
+Both firmwares flew [a leg repeated by a jump](#both-firmwares-fly-an-uploaded-plan). For the photo,
+pointing, turn and terrain items only storage was checked: no simulator here has a camera, gimbal or
+terrain data. ArduPilot needs that data on board, or a terrain leg fails in flight.
+
 Hold and delay take whole seconds because ArduPilot stores a hold as an integer. Takeoff and landing leave
 the heading to the autopilot, since ArduPilot does not keep one. ArduPilot also
 [keeps home in the first item](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Mission/AP_Mission.cpp#L824-L828),
@@ -533,7 +578,7 @@ so its driver refuses anything but a waypoint there.
 Frames 5/6 mean GLOBAL_INT MSL or GLOBAL_RELATIVE_ALT_INT home-relative altitude; latitude/longitude use 1e7 scaled
 integers. These frames are distinct from the owned controller's LOCAL_NED. Latitude, longitude,
 altitude and waypoint parameters are bounded; yaw `null` encodes the standard NaN “use current yaw”.
-Other NaNs/infinities, local/terrain frames, other commands and non-autocontinue items are unsupported.
+Other NaNs/infinities, local frames, other commands and non-autocontinue items are unsupported.
 A mission item is not a flight command: uploading one does not arm the simulator or start the mission.
 This is a transport subset, not an airspace, terrain or mission safety validator.
 
@@ -561,7 +606,7 @@ so its driver refuses a fraction before sending.
 An accepted upload shows that the plan was stored. It does not show that fence checking is enabled, what
 the autopilot does at a boundary, or that a return will use a rally point. Those are autopilot settings
 this driver does not change. An empty list removes the stored plan, so send one deliberately. The scripted
-peers and pymavlink vectors cover this. No firmware has run it yet.
+peers, pymavlink vectors and [both simulated firmwares](#driver-services-on-real-firmware) cover storage. No plan was tested in flight.
 
 ## Resume
 
@@ -596,9 +641,10 @@ this on every driver change. Recorded flights: [ArduCopter 4.7.3](https://github
 | Step | ArduCopter | PX4 |
 | --- | --- | --- |
 | Take off, change speed, waypoints, hold, delay, land | Flown in order | Flown in order |
-| Closest approach to each point | 0.04 to 0.69 m | 0.23 to 1.15 m |
-| 24 m leg at the uploaded 2 m/s | 13.6 s | 16.2 s |
-| Drift during a 10 s pause | 0.14 m | 1.0 m, the same in the simulator's ground truth |
+| Jump back to the first waypoint once | Those places flown twice | Those places flown twice |
+| Closest approach to each point | 0.02 to 0.65 m | 0.10 to 0.87 m |
+| 24 m leg at the uploaded 2 m/s | 13.6 s | 14.4 s |
+| Drift during a 10 s pause | 0.15 m | 0.55 m, the same in the simulator's ground truth |
 | State during the pause | `paused` | `paused` |
 | `resumeMission` | Accepted, plan finished | Accepted, plan finished |
 | Landing | 3 cm from home, disarmed itself | 0.9 m from home, disarmed itself |
@@ -658,7 +704,13 @@ When configured, both directions use signed MAVLink 2 and unsigned input is refu
 verifier, signed input remains refused, preserving the original behavior.
 
 The verifier checks CRC, SHA-256's six-byte keyed signature and constant-time digest comparison.
-Per source-system/component/link timestamps must strictly increase, within a local +/-60 s window.
+Per source-system/component/link timestamps must strictly increase. A packet more than 60 s behind the
+local clock is refused, and so is one more than a day ahead, which would move the recorded floors for good.
+Outgoing timestamps follow the latest one received, as the specification requires. A vehicle refuses a new
+sender more than 60 s behind its own time, and ArduPilot adds a minute at every start.
+Until discovery, a signed simulator session sends `TIMESYNC` requests, because a restarted PX4 only
+catches up when it hears a signed packet. A receive-only link sends nothing, so it cannot read a signed PX4
+until another station with that key has done this.
 At most 16 inbound streams are retained. Clock reversal fails closed. Wire sequence wrap does not
 reset the signing watermark. Independent pymavlink vectors verify both signing and verification.
 
@@ -691,8 +743,15 @@ driver.close(); link.close(); store.close()
 - Rotation creates a new key with fresh timestamps and permanently refuses the old one. Retirement erases it.
 - A failed write to the store closes the signed session.
 
-These commands never contact a vehicle. Provision the peer by a wired, trusted path. The tests kill a
-real process with SIGKILL and replay its packets after reopening. They do not cover power loss, a
+These commands never contact a vehicle. In a simulator session, `protocol.provisionSigning(link)` gives a
+disarmed vehicle its key. Neither firmware acknowledges that message, so it resolves only when the session
+can no longer read the vehicle. Open a new session with the key to confirm it. To replace a key, call it
+from a session that still has the old one. A physical session never sends a key: set it over a wired,
+trusted path with your ground station. ArduPilot always trusts its first port, meant for USB, without a
+signature, so a radio must not use that port.
+
+The tests kill a real process with SIGKILL and replay its packets after reopening. Both pinned firmwares
+ran [signed sessions, replays and key changes](#restarted-firmware-and-signing). None of this covers power loss, a
 trusted clock source or a deployed autopilot. Unsigned loopback mode is not
 source authentication or cryptographic replay protection. Wire sequence numbers alone cannot
 supply those guarantees, and a sequence wrap must not discard fresh responses. Never route the conformance peer or its public key to hardware.
@@ -707,15 +766,16 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Remote command cancellation | Not offered. `COMMAND_CANCEL` is unfinished in MAVLink and absent from both pinned firmwares. |
 | Command-specific state checks | Home and message interval are read back on both simulated firmwares. Other commands end at their ACK. |
 | TCP stream framing, bounded output and explicit fresh-session reconnection | Scripted peers cover reconnection and backpressure. ArduCopter TCP also covers live firmware traffic and heartbeat expiry. |
-| Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. No restarted firmware run yet. |
+| Automatic reconnection | Scripted TCP and UDP peers cover loss, backoff, identity change and signed replay. Both pinned firmwares were killed and restarted under it, unsigned and signed. |
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
-| Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Peer provisioning, trusted time and power-loss evidence remain under #7/#9. |
+| Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. ArduPilot sends no ID, so it reports unknown. Scripted peers only. |
 | Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. Their effect in flight is untested. Return points are not supported. |
-| Mission commands | Waypoint, takeoff, landing, hold, return, delay and ground speed read back exactly on both simulated firmwares. Loiter turns, regions of interest, cameras, jumps and terrain altitude are not supported. |
+| Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
 | Partial transfers and exclusive mission ownership | Deferred under #7/#10/#11 |
 | Parameter list | Full tables from both simulated firmwares. Indexed repair has scripted peers only. |
-| Parameter EXT, metadata and persistence | Deferred under #7 |
+| Parameter persistence | A changed value survived killing and restarting both simulated firmwares. Real storage is untested. |
+| Parameter EXT and metadata | Deferred under #7 |
 | Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |

@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/arducopter-services.yml
       - scripts/qualify-arducopter.ts
+      - scripts/driver-recovery-checks.ts
       - scripts/driver-service-checks.ts
       - scripts/uploaded-mission-flight.ts
       - resources/functions/drone/drivers/**
@@ -68,11 +69,12 @@ jobs:
           campaign() {
             tar -cf - -C simulator arducopter copter.parm qualify.js |
               docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -w /tmp -i oven/bun:1.4.4 \
-                sh -ec 'tar xf -; timeout 300 bun qualify.js "$@"' sh "$@"
+                sh -ec 'tar xf -; timeout 420 bun qualify.js "$@"' sh "$@"
           }
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
           campaign --mission | tee "$RUNNER_TEMP/mission.json"
+          campaign --recovery | tee "$RUNNER_TEMP/recovery.json"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -82,3 +84,4 @@ jobs:
             ${{ runner.temp }}/disarmed.json
             ${{ runner.temp }}/services.json
             ${{ runner.temp }}/mission.json
+            ${{ runner.temp }}/recovery.json

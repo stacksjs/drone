@@ -4,55 +4,58 @@
   "firmware": "233dcb96e188f473d84d0bbb929e7ed1fcf58357331615e6632207ffc2731fd4",
   "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
   "flightSoftwareVersion": 67568639,
-  "items": 9,
+  "items": 10,
   "order": [
     0,
     1,
     3,
     4,
     5,
-    6,
+    3,
+    4,
+    5,
     7,
-    8
+    8,
+    9
   ],
   "modes": [
     "manual",
     "mission"
   ],
   "nearestM": {
-    "3": 0.5073156244896437,
-    "4": 0.04346941862802713,
-    "6": 0.6918838680091867,
-    "7": 0.04512075360687392
+    "3": 0.5168449749413158,
+    "4": 0.027043723895941618,
+    "7": 0.6549679187626432,
+    "8": 0.019971504448556426
   },
-  "returnLegS": 13.59215264300001,
-  "maxReportedSpeedMps": 2.0682594975656032,
-  "maxAltitudeM": 11.998568534851074,
-  "elapsedMs": 102144,
+  "returnLegS": 13.572415058000013,
+  "maxReportedSpeedMps": 2.074121192191138,
+  "maxAltitudeM": 11.997945785522461,
+  "elapsedMs": 123138,
   "pause": {
-    "item": 6,
-    "maxDriftM": 0.14176034626711484,
+    "item": 7,
+    "maxDriftM": 0.14621181195168642,
     "trueDriftM": null,
-    "remainingM": 19.582826383034227,
+    "remainingM": 19.87556658221653,
     "reportedWhilePaused": "paused",
     "resumed": {
-      "index": 6,
+      "index": 7,
       "accepted": true,
       "executionConfirmed": false
     }
   },
   "landed": {
-    "north": -0.021048778668045998,
-    "east": -0.021193204447627068,
-    "down": 0.03948969021439552
+    "north": -0.021345853805541992,
+    "east": -0.02157723717391491,
+    "down": 0.017548328265547752
   },
   "trueLanding": null,
   "afterDisarm": {
     "currentIndex": 1,
-    "itemCount": 8,
+    "itemCount": 9,
     "state": "active",
-    "reportedAtMs": 153513.234132,
-    "reachedIndex": 7
+    "reportedAtMs": 174506.964761,
+    "reachedIndex": 8
   },
   "minimumReservePercent": 30,
   "photosCaptured": 0,

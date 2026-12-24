@@ -16,7 +16,7 @@ test('MAVLink 2 protocol packets match independent pymavlink fixtures with exten
 
 import { createMavlinkSigning } from '../../resources/functions/drone/drivers/signing'
 import { syntheticSurveyItems, verifySyntheticSurvey } from '../../resources/functions/drone/drivers/synthetic-survey'
-import { commandPayload, locationCommandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
+import { commandPayload, locationCommandPayload, readParameterPayload, setParameterPayload, missionCountPayload, missionAckPayload, signingSetupPayload, waypointPayload } from '../../resources/functions/drone/drivers/messages'
 import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
 import { createDriverProtocol } from '../../resources/functions/drone/drivers/protocol'
 
@@ -28,6 +28,7 @@ test('protocol message builders agree with external wire vectors, including driv
     ['setCast', 23, setParameterPayload('TEST_INT', 42, 6, 'c-cast', 1, 1)], ['setBytes', 23, setParameterPayload('TEST_INT', 42, 6, 'bytewise', 1, 1)],
     ['count', 44, missionCountPayload(2, 1, 1)], ['request', 51, missionCountPayload(0, 1, 1)],
     ['missionAck', 47, missionAckPayload(0, 1, 1)], ['item', 73, waypointPayload(waypoint, 0, 1, 1)],
+    ['setupSigning', 256, signingSetupPayload(Uint8Array.from({ length: 32 }, (_, i) => i), 1000000n, 1, 1)],
   ]
   for (const [name, id, payload] of cases) expect(encodeFrameV2(id, payload, 11).toHex()).toBe(vectors.packets[name])
 })

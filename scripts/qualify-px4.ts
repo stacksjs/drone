@@ -6,6 +6,7 @@ import { driverProtocolLimits } from '../resources/functions/drone/drivers/messa
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functions/drone/drivers/synthetic-survey'
 import { decide, defaultLimits } from '../resources/functions/drone/safety'
+import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
 import { flyUploadedMission } from './uploaded-mission-flight'
 
@@ -16,7 +17,8 @@ const sitlPort = 14580
 assert.equal(process.platform, 'linux')
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
-assert(process.argv.length === 2 || services || missionFlight)
+const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
+assert(process.argv.length === 2 || services || missionFlight || recovery)
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const image = readFileSync(binary)
@@ -49,14 +51,28 @@ async function refusal(request: Promise<unknown>, command: number, result: numbe
   return { command, result }
 }
 
+const simulate = (cwd: string) => Bun.spawn([binary, '-d', '/sitl/etc'], {
+  cwd, env: { HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
+    PX4_HOME_LAT: '1', PX4_HOME_LON: '1', PX4_HOME_ALT: '10' },
+  stdout: 2, stderr: 'inherit',
+})
+
+async function qualifyRecovery(cwd: string) {
+  const keys = mkdtempSync('/tmp/keys-')
+  try {
+    const checked = await checkDriverRecovery({
+      driver: 'px4', root: keys, options: { transport: 'udp', listenPort: 14540, sitlPort }, parameter: 'SIH_WIND_N', start: () => simulate(cwd),
+    })
+    return { evidence: 'disarmed-px4-sih-recovery', revision, firmware, arch: process.arch, ...checked, flightValidated: false, hardwareValidated: false }
+  }
+  finally { rmSync(keys, { recursive: true, force: true }) }
+}
+
 async function run(cwd: string) {
+  if (recovery) return qualifyRecovery(cwd)
   const adapter = await createPx4Driver({ kind: 'sitl', listenPort: 14540, sitlPort })
   try {
-    const sim = Bun.spawn([binary, '-d', '/sitl/etc'], {
-      cwd, env: { HOME: cwd, PATH: '/sitl/bin:/usr/bin:/bin', PX4_SIM_MODEL: 'sihsim_quadx',
-        PX4_HOME_LAT: '1', PX4_HOME_LON: '1', PX4_HOME_ALT: '10' },
-      stdout: 2, stderr: 'inherit',
-    })
+    const sim = simulate(cwd)
     try {
       const p = adapter.protocol
       await until(() => Number.isFinite(p.snapshot().lastHeartbeatAtMs), 15000, 'No PX4 heartbeat')

@@ -1,0 +1,55 @@
+{
+  "evidence": "disarmed-arducopter-sitl-recovery",
+  "revision": "d9c5097c3d8333435712ffed86bca8ce00c4bb46",
+  "firmware": "233dcb96e188f473d84d0bbb929e7ed1fcf58357331615e6632207ffc2731fd4",
+  "defaults": "5e01345b45d1c6190b28bece5638bbdd4cf1cce35e05bbbf480ab24d2b51aa0e",
+  "restart": {
+    "reconnectedAfterMs": 1028,
+    "state": "ready",
+    "session": 2,
+    "failures": 2,
+    "retryAtMs": null,
+    "lastError": "TCP socket error",
+    "uncertain": [
+      "command:511"
+    ],
+    "interval": {
+      "messageId": 32,
+      "state": "disabled",
+      "intervalUs": null
+    }
+  },
+  "signing": {
+    "provisioned": {
+      "leadSeconds": 57.91928
+    },
+    "refused": {
+      "unsignedRead": null,
+      "forgedRead": null,
+      "afterReplayUnsignedAndForged": 0.25
+    },
+    "restarts": [
+      {
+        "reconnectedAfterMs": 1049,
+        "leadSeconds": 54.58214,
+        "parameterKept": 0.25
+      },
+      {
+        "reconnectedAfterMs": 1049,
+        "leadSeconds": 48.4226,
+        "parameterKept": 0.25
+      },
+      {
+        "reconnectedAfterMs": 2069,
+        "leadSeconds": 41.27715,
+        "parameterKept": 0.25
+      }
+    ],
+    "rotation": {
+      "oldKeyRefused": true,
+      "leadSeconds": 148.68168
+    }
+  },
+  "flightValidated": false,
+  "hardwareValidated": false
+}

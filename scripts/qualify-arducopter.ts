@@ -9,6 +9,7 @@ import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { flyUploadedMission } from './uploaded-mission-flight'
+import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
@@ -24,7 +25,8 @@ const surveyPass = process.argv.length === 3 && process.argv[2] === '--survey-pa
 const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(process.argv[2]!) : null
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
-assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight)
+const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
+assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || recovery)
 const root = mkdtempSync('/tmp/copter-')
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
@@ -76,9 +78,25 @@ async function qualifyServices(adapter: Awaited<ReturnType<typeof createArduPilo
   return { ...checked, generatedFile: { ...copy, parameters: head.readUInt16LE(2) } }
 }
 
+async function qualifyRecovery(firmware: string) {
+  const keys = mkdtempSync('/tmp/keys-')
+  try {
+    // ArduPilot trusts its first port, meant for USB, even without a valid signature. A telemetry
+    // link uses another port, so this uses the second one.
+    const checked = await checkDriverRecovery({
+      driver: 'ardupilot', root: keys, options: { transport: 'tcp', port: 5762 }, parameter: 'SIM_WIND_SPD',
+      start: () => Bun.spawn([join(root, 'arducopter'), '--defaults', 'copter.parm', '--model', 'quad', '--home=1,1,10,0',
+        '--serial0=tcp:5760', '--serial1=tcp:5762'], { cwd: root, stdout: 'ignore', stderr: 'inherit' }),
+    })
+    return { evidence: 'disarmed-arducopter-sitl-recovery', revision, firmware, defaults, ...checked, flightValidated: false, hardwareValidated: false }
+  }
+  finally { rmSync(keys, { recursive: true, force: true }) }
+}
+
 async function run() {
   const firmware = stageFirmware()
   stage('copter.parm', defaults)
+  if (recovery) return qualifyRecovery(firmware)
   const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', 'copter.parm', '--model', 'quad',
     '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdout: 'ignore', stderr: 'inherit' })
   try {

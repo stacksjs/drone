@@ -1,7 +1,7 @@
 {
   "evidence": "disarmed-px4-sih-services",
   "revision": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
-  "firmware": "af97ffe568339d4f881c99dbc0eb1d16fcb7f88f6cd2bc2dd944f71500a8192a",
+  "firmware": "58ac30cff10310eb38bfa039246609e6ba85f3920bfdf1e94c0c4521642dd3cf",
   "arch": "x64",
   "flightSoftwareVersion": 17957119,
   "steps": {
@@ -15,10 +15,10 @@
     },
     "clock": {
       "result": {
-        "offsetMs": -214.11690599999997,
-        "uncertaintyMs": 0.03703100000006998,
+        "offsetMs": -261.2215054999999,
+        "uncertaintyMs": 0.04886650000003101,
         "samples": 8,
-        "measuredAtMs": 1398.153937
+        "measuredAtMs": 1453.270372
       },
       "elapsedMs": 1
     },
@@ -26,7 +26,7 @@
       "result": {
         "count": 970
       },
-      "elapsedMs": 922
+      "elapsedMs": 947
     },
     "home": {
       "result": {
@@ -35,7 +35,7 @@
         "altitudeM": 11,
         "confirmed": true
       },
-      "elapsedMs": 10
+      "elapsedMs": 7
     },
     "reposition": {
       "result": {
@@ -54,11 +54,18 @@
           16,
           19,
           93,
+          195,
+          206,
+          177,
+          206,
+          197,
+          2000,
+          2000,
           21,
           20
         ]
       },
-      "elapsedMs": 7
+      "elapsedMs": 10
     },
     "fence": {
       "result": {
@@ -72,7 +79,7 @@
         "points": 1,
         "cleared": true
       },
-      "elapsedMs": 511
+      "elapsedMs": 2
     },
     "files": {
       "result": {
@@ -84,7 +91,7 @@
           "verified": true
         }
       },
-      "elapsedMs": 32
+      "elapsedMs": 41
     },
     "logs": {
       "result": {
@@ -92,17 +99,17 @@
         "copy": {
           "id": 0,
           "fromByte": 0,
-          "sizeBytes": 1989381,
-          "receivedSha256": "64df11b879bd43a5335358dd5bd84ee8e7480646bd19df4bd1a711c76e464244"
+          "sizeBytes": 1889762,
+          "receivedSha256": "a9ae8c3c000d5eb819924144903fe18017d5c00d50e9b88f50d8bbc89e7e0eb5"
         },
         "fileCopy": {
-          "path": "@MAV_LOG/2026-12-23/22_59_40.ulg",
-          "sizeBytes": 1989381,
-          "checksum": 2568981722,
+          "path": "@MAV_LOG/2026-12-24/00_56_29.ulg",
+          "sizeBytes": 1889762,
+          "checksum": 2433242273,
           "verified": true
         }
       },
-      "elapsedMs": 10319
+      "elapsedMs": 10224
     }
   },
   "failures": [],

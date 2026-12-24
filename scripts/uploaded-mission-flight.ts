@@ -49,15 +49,17 @@ function plan(profile: FlightProfile) {
     { command: 22, frame: 6, ...at(0, 0), altitudeM }, { command: 178, speedMps: 2 }, waypoint('first'),
     // PX4 starts a command 19 hold within NAV_ACC_RAD, 10 m by default. A waypoint has its own radius.
     profile.home ? { command: 19, frame: 6, ...at(...places.hold), altitudeM, holdSeconds: 4 } : { ...waypoint('hold'), holdSeconds: 4 }, { command: 93, delaySeconds: 3 },
+    // Fly to the first two places once more.
+    { command: 177, toIndex: base + 2, repeats: 1 },
     waypoint('far'), waypoint('back'), { command: 21, frame: 6, ...at(0, 0), altitudeM: 0 },
   )
-  const stops: Record<number, Place> = { [base + 2]: places.first, [base + 3]: places.hold, [base + 5]: places.far, [base + 6]: places.back }
-  return { items, stops, interrupted: base + 5, last: items.length - 1 }
+  const stops: Record<number, Place> = { [base + 2]: places.first, [base + 3]: places.hold, [base + 6]: places.far, [base + 7]: places.back }
+  return { items, stops, interrupted: base + 6, last: items.length - 1, flown: [2, 3, 2, 3, 6, 7].map(step => base + step) }
 }
 
 /** Flies the uploaded plan in the isolated simulator, interrupts one leg and lets the plan finish. */
 export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, driver: AutopilotDriverId, truth?: Truth) {
-  const profile: FlightProfile = flightProfiles[driver], { items, stops, interrupted, last } = plan(profile), travelItems = Object.keys(stops).map(Number)
+  const profile: FlightProfile = flightProfiles[driver], { items, stops, interrupted, last, flown } = plan(profile), travelItems = Object.keys(stops).map(Number)
   const p = adapter.protocol, started = performance.now(), nearest: Record<number, number> = {}, order: number[] = [], modes: string[] = []
   let maxSpeedMps = 0, maxAltitudeM = 0, travelling = false, landed = false
   const observe = () => {
@@ -98,7 +100,7 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   await profile.start(p)
   await until(s => s.armed && s.mode === 'mission' && s.progress?.state === 'active', 3000, 'Mission did not start')
 
-  await until(s => s.progress?.currentIndex === interrupted && distance(s.position, places.hold) > 3, 90_000, 'Interrupted leg not reached')
+  await until(s => s.progress?.currentIndex === interrupted && distance(s.position, places.hold) > 3, 150_000, 'Interrupted leg not reached')
   await profile.pause(p)
   await until(s => profile.toleranceM > 1 || s.speed < 0.15, 8000, 'Mission did not pause')
   if (profile.toleranceM > 1) for (let i = 0; i < 80; i++) { observe(); await Bun.sleep(50) }
@@ -133,7 +135,7 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   const ended = await until(s => s.progress !== null && profile.afterDisarm(s.progress), 3000, 'Unexpected report after disarming')
   assert.equal(ended.armed, false)
   for (const index of travelItems) assert(nearest[index]! < 2.5, `Item ${index} missed by ${nearest[index]} m`)
-  assert(order.every((index, i) => i === 0 || index > order[i - 1]!) && travelItems.every(index => order.includes(index)), `Items flown out of order: ${order}`)
+  assert.deepEqual(order.filter(index => travelItems.includes(index)), flown, `Items flown out of order: ${order}`)
   return {
     items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
     pause: { item: interrupted, maxDriftM, trueDriftM, remainingM, reportedWhilePaused, resumed }, landed: down.position, trueLanding, afterDisarm: ended.progress, minimumReservePercent: 30,

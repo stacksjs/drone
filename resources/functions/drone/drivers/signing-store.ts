@@ -236,6 +236,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
           // A later adapter on this link continues after the last value used.
           get outgoingFloor() { return BigInt(lastOutgoing) },
           get incomingStreams() { return lastIncoming.size },
+          get latestIncoming() { return BigInt(Math.max(-1, ...lastIncoming.values())) },
           lastIncoming(stream) {
             const at = lastIncoming.get(stream)
             return at === undefined ? undefined : BigInt(at)

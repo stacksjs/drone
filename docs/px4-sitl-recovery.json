@@ -1,0 +1,55 @@
+{
+  "evidence": "disarmed-px4-sih-recovery",
+  "revision": "935addf1d6bec6e955b155494a52e7eb4b750eb3",
+  "firmware": "58ac30cff10310eb38bfa039246609e6ba85f3920bfdf1e94c0c4521642dd3cf",
+  "arch": "x64",
+  "restart": {
+    "reconnectedAfterMs": 1330,
+    "state": "ready",
+    "session": 2,
+    "failures": 1,
+    "retryAtMs": null,
+    "lastError": "Autopilot transport failed",
+    "uncertain": [
+      "command:511"
+    ],
+    "interval": {
+      "messageId": 32,
+      "state": "streaming",
+      "intervalUs": 33333
+    }
+  },
+  "signing": {
+    "provisioned": {
+      "leadSeconds": 2e-05
+    },
+    "refused": {
+      "unsignedRead": null,
+      "forgedRead": null,
+      "afterReplayUnsignedAndForged": 0.25
+    },
+    "restarts": [
+      {
+        "reconnectedAfterMs": 1312,
+        "leadSeconds": 0,
+        "parameterKept": 0.25
+      },
+      {
+        "reconnectedAfterMs": 1312,
+        "leadSeconds": -0.001,
+        "parameterKept": 0.25
+      },
+      {
+        "reconnectedAfterMs": 2340,
+        "leadSeconds": 0,
+        "parameterKept": 0.25
+      }
+    ],
+    "rotation": {
+      "oldKeyRefused": true,
+      "leadSeconds": 1e-05
+    }
+  },
+  "flightValidated": false,
+  "hardwareValidated": false
+}
