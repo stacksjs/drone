@@ -1,10 +1,10 @@
 import { Auth } from '@stacksjs/auth/authentication'
 import { withRbac } from '@stacksjs/auth/rbac'
 import { requestToken } from '@stacksjs/auth/request-token'
-import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { DEFAULT_TOKENABLE_TYPE, findToken } from '@stacksjs/auth/tokens'
 import { getCurrentRequest } from '@stacksjs/router'
 import { PublicSafetyAccessError } from './errors'
+import { livePermissions } from './live-permissions'
 
 /** Native token-cookie/bearer principal. Session-only identity cannot satisfy this token-scoped phase. */
 export async function requirePublicSafetyPrincipal(scope: 'read' | 'coordinate', creating = false) {
@@ -19,9 +19,7 @@ export async function requirePublicSafetyPrincipal(scope: 'read' | 'coordinate',
   if (!user || !Number.isSafeInteger(userId) || userId < 1 || !token || token.subjectType !== DEFAULT_TOKENABLE_TYPE || token.subjectId !== userId || token.userId !== userId) throw new PublicSafetyAccessError(401, 'A valid incident access token is required')
   if (token.grantId != null || token.workspaceId != null || token.resources?.length || token.audiences?.length) throw new PublicSafetyAccessError(403, 'Delegated credentials cannot access incidents')
   if (!token.scopes.includes('*') && !token.scopes.includes(`public-safety:${scope}`)) throw new PublicSafetyAccessError(403, 'The token does not permit this incident action')
-  const store = createBqbRbacStore()
-  if (!store.getUserPermissions) throw new Error('Native permission resolution is unavailable')
-  const permissions = await store.getUserPermissions(userId)
+  const permissions = await livePermissions(userId)
   const has = (name: string) => permissions.some(permission => permission.guard_name === 'web' && permission.name === name)
   if (!has('public-safety:access') || creating && !has('public-safety:create')) throw new PublicSafetyAccessError(403, 'Incident platform permission is required')
   const gateUser = withRbac(user)

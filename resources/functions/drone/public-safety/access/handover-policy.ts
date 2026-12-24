@@ -1,12 +1,12 @@
 import type { TransactionHandle } from '@stacksjs/orm'
 import type { IncidentRow, IncidentMemberRow } from './policy'
 import { Gate } from '@stacksjs/auth/gate'
-import { createBqbRbacStore } from '@stacksjs/auth/rbac-store-bqb'
 import { asRow, db } from '@stacksjs/database/runtime'
 import { requirePublicSafetyPrincipal } from './principal'
 import { assertIncidentPayload, requireIncidentUnfrozen, validateIncidentKey } from './policy'
 import { projection } from './mutations'
 import { PublicSafetyAccessError } from './errors'
+import { livePermissions } from './live-permissions'
 
 export type HandoverAbility = 'read' | 'write'
 export type HandoverReader = Pick<TransactionHandle, 'selectFrom'>
@@ -30,9 +30,7 @@ export function isCoordinator(access: HandoverAccess): boolean { return access.m
 /** Native SQL eligibility for another human; current Auth always stays the request actor. */
 export async function requireHandoverHuman(handle: HandoverReader, userId: number): Promise<void> {
   const user = await handle.selectFrom('users').select('id').where('id', '=', userId).executeTakeFirst()
-  const store = createBqbRbacStore()
-  if (!store.getUserPermissions) throw new Error('Native permission resolution is unavailable')
-  const permissions = await store.getUserPermissions(userId)
+  const permissions = await livePermissions(userId)
   if (!user || !permissions.some(permission => permission.guard_name === 'web' && permission.name === 'public-safety:access')) throw new PublicSafetyAccessError(403, 'Handover participant eligibility is required')
 }
 export async function publicSafetyHandoverGate(user: unknown, key: string, ability: HandoverAbility): Promise<boolean> {
