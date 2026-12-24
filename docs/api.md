@@ -78,6 +78,12 @@ transport cancellation/recovery cases. The [operator contract](cargo-fleet.md#re
 retains current authority, a single physical point, original receive deadlines and
 attempted-intake uncertainty. It does not restore a failed vehicle session.
 
+`simulateCarrierCrossing({ scenario? })` in `cargo/crossing.ts` flies two carriers on
+[crossing routes](cargo-crossing.md), and `createCarrierTraffic(options)` in `cargo/traffic.ts`
+is the rule that decides when one waits. A vehicle session can supply `missionAction(context)`
+to pause, resume or abort its own mission. The recorded trace keeps each action, so replay
+does not need the rule.
+
 `importLasSurface(bytes, declarationJson)` in `volumes/las.ts` produces a declared
 cell-mean surface and separate point-selection/gridding audit. The [LAS contract](volumes-las.md)
 describes profile limits, missing cells and unknown representation error. The server-only

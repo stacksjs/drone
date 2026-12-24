@@ -68,6 +68,7 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
   const session = profileInput.createSession(), navigation = session.createNavigation?.()
   const targetHeading = session.targetHeadingRad?.bind(session)
   const linkProvider = session.linkObservation, renderMeasurement = session.renderMeasurement.bind(session)
+  const missionPolicy = session.missionAction?.bind(session)
   const observeIndependent = session.observeIndependent?.bind(session), updateNavigation = navigation?.update.bind(navigation)
   if (vehicle === 'subsea' && !navigation) throw new TypeError('Subsea profile requires owned pressure/DVL navigation')
   const engine = createVehicleMissionEngine(plan), plant = session.createPlant(), controller = session.createController()
@@ -167,6 +168,11 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
     let action: VehicleMissionAction | undefined = nowMs === 600 ? 'start' : undefined
     const scheduled = missionActions[missionActionIndex]
     if (scheduled?.atMs === nowMs) { action = scheduled.action; missionActionIndex++ }
+    else if (missionPolicy && nowMs > 600) {
+      const requested = captured(() => missionPolicy(structuredClone(context)))
+      if (requested !== undefined && !['pause', 'resume', 'abort'].includes(requested)) throw new TypeError('Invalid vehicle mission policy action')
+      action = requested
+    }
     mission = engine.step(missionObservation, action)
     if (mission.payloadFailure?.triggeredAtMs === nowMs) owned(() => observePayload?.(structuredClone({ ...context, mission })))
     if (mission.payload && !requested.has(mission.payload.eventId)) {

@@ -127,6 +127,8 @@ export interface VehicleMissionSnapshot {
   recovery?: { failedEventId: string | null, failedTaskId: string, hoverTaskId: string, triggeredAtMs: number, cause: 'timeout' | 'controller-aborted' | 'operator-abort' | 'operator-pause' | 'operator-recover', abortRequestedAtMs?: number }
   /** A declared one-way payload failure route. Landing it does not confirm delivery. */
   payloadFailure?: { eventId: string, taskId: string, operation: VehiclePayloadOperation, containerId: string | null, reason: 'timeout' | 'rejected' | 'uncertain' | 'scope-mismatch', triggeredAtMs: number, approachTaskId: string, landingTaskId: string }
+  /** A quadcopter waypoint that failed or was aborted, and the declared landing it left for. */
+  diversion?: { failedTaskId: string, cause: 'timeout' | 'abort', triggeredAtMs: number, approachTaskId: string, landingTaskId: string, abortRequestedAtMs?: number }
   reason: string
   elapsedMs: number
 }
@@ -181,6 +183,11 @@ export interface VehicleSession {
   targetHeadingRad?(taskId: string): number
   /** Optional received link evidence on the runtime's monotonic clock, without receipt-time restamping. */
   linkObservation?(nowMs: number): { capturedAtMs: number, connected: boolean }
+  /**
+   * Optional onboard mission policy, asked once per 20 ms step with the estimate and the mission before that step.
+   * It may hold, continue or abort its own mission. A scheduled operator action at the same step wins.
+   */
+  missionAction?(context: VehicleControllerContext): 'pause' | 'resume' | 'abort' | undefined
   createNavigation?(): VehicleNavigation
   createPlant(): VehiclePlant
   createController(): VehicleController

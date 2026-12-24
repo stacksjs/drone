@@ -26,6 +26,7 @@ import CargoDeliver from '../app/Commands/CargoDeliver'
 import CargoMission from '../app/Commands/CargoMission'
 import CargoFleet from '../app/Commands/CargoFleet'
 import CargoFleetControl from '../app/Commands/CargoFleetControl'
+import CargoCrossing from '../app/Commands/CargoCrossing'
 
 import PayloadsInspectMass from '../app/Commands/PayloadsInspectMass'
 import PayloadsBench from '../app/Commands/PayloadsBench'
@@ -161,6 +162,7 @@ CargoDeliver(app)
 CargoMission(app)
 CargoFleet(app)
 CargoFleetControl(app)
+CargoCrossing(app)
 AuthoritySimulate(app)
 DriversBench(app)
 DriversSigning(app)

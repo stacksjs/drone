@@ -189,6 +189,22 @@ Profile scenario lists are available through `air:simulate`, `ground:simulate`,
 `surface:simulate` and `subsea:simulate` help. Airship, helicopter and spacecraft scenarios are listed in
 [the airship](vehicles-airship.md), [helicopter](vehicles-helicopter.md) and [spacecraft](vehicles-spacecraft.md) profiles.
 
+### Alternate landings
+
+A quadcopter waypoint may name an `onFailure` task: an airborne approach waypoint followed by
+a landing at the same place. No normal route may lead to it. The mission leaves for it when the
+waypoint times out or the mission is aborted during that waypoint, and it does so once.
+
+- A timeout ends as `completed` with the reason `diversion-landed`.
+- An abort ends as `aborted` with the reason `abort-landed`. A second abort on the way down does
+  not stop the motors.
+- The result keeps the failed task and the cause in `diversion`.
+- The worst-case time and energy count the alternate route.
+
+It does not cover failures that remove authority or navigation, such as a kill, an RC takeover
+or lost position. A waypoint without `onFailure` keeps the earlier behavior: an abort releases
+the mission at once.
+
 `missions:checkpoint`, `missions:recover`, `missions:resume` and `missions:replay` dispatch
 by explicit trace version. V1 retains its 8 MiB / 6,001-row budget; v2 retains
 16 MiB / 9,001 rows. Playback verifies the entire source before selecting an earlier epoch.

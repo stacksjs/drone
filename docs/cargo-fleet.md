@@ -244,6 +244,7 @@ checkout and retains output hashes and factual outcomes.
 
 These cases do not cover a complete fleet fault envelope. Receiver/source kill or manual
 intervention at every phase, broader navigation degradation and containment campaigns,
-wider late/foreign/replayed receipt campaigns, general vehicle abort/replan, durable whole-world checkpoints, general rendezvous, collision avoidance and richer fleet planning
+wider late/foreign/replayed receipt campaigns, general vehicle abort/replan, durable whole-world checkpoints, general rendezvous and richer fleet planning
 remain open under [#25](https://github.com/stacksjs/drone/issues/25) and its dependencies.
-The wider measured hardware, endurance and operational evidence requirements remain open.
+Keeping two carriers apart is modeled separately in [crossing routes](cargo-crossing.md) and is not wired into
+this handover. The wider measured hardware, endurance and operational evidence requirements remain open.

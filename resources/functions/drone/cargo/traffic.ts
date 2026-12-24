@@ -1,0 +1,115 @@
+import type { SensorVector } from '../sensors/types'
+
+/** Where a carrier is and where it is going next, as its own estimator and mission report it. */
+export interface CarrierReport {
+  version: 1
+  evidence: 'modeled-carrier-report-v1'
+  carrierId: string
+  /** Boot and estimator resets. A new value starts a new sequence. */
+  reference: string
+  sequence: number
+  capturedAtMs: number
+  positionM: SensorVector
+  velocityMps: SensorVector
+  /** The end of the leg it is flying, or its own position when it has none. */
+  targetM: SensorVector
+  /** One standard deviation of the horizontal position. */
+  positionSigmaM: number
+  /** Its mission ended on the ground, so it stays where it is. */
+  finished: boolean
+}
+export interface CarrierTrafficOptions {
+  ownId: string
+  otherId: string
+  /** Horizontal distance that must stay between the two carriers. */
+  protectedM: number
+  /** A report older than this says nothing about where the other carrier is going. */
+  maximumAgeMs?: number
+  /** The way must stay clear this long before the held carrier continues. */
+  clearForMs?: number
+  /** After this long on hold the carrier leaves for its declared alternate landing. */
+  holdLimitMs?: number
+  /** Deceleration the held carrier is sure to reach. */
+  brakingMps2?: number
+}
+export type CarrierTrafficState = 'clear' | 'conflict' | 'unknown' | 'leaving'
+export interface OwnCarrierState { nowMs: number, positionM: SensorVector, velocityMps: SensorVector, targetM: SensorVector, positionSigmaM: number, missionState: string, enRoute: boolean }
+
+const finite = (v: unknown, limit: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit
+const vector = (v: unknown, limit: number): v is SensorVector => Array.isArray(v) && v.length === 3 && [0, 1, 2].every(i => finite(v[i], limit))
+type Point = readonly [number, number]
+const flat = (v: SensorVector): Point => [v[0], v[1]]
+
+function pointToSegment(p: Point, a: Point, b: Point) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], length2 = dx * dx + dy * dy
+  const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2))
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+}
+/** Least horizontal distance between two straight legs. */
+export function legDistanceM(a: Point, b: Point, c: Point, d: Point) {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+  if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return 0
+  return Math.min(pointToSegment(a, c, d), pointToSegment(b, c, d), pointToSegment(c, a, b), pointToSegment(d, a, b))
+}
+
+/**
+ * Right-of-way rule for the carrier that must yield. It compares the leg it is about to fly with the leg the other
+ * carrier reports, and holds while they come too close. It needs no speed or timing guess, so it holds early.
+ *
+ * A carrier already inside the other's path keeps going, because stopping there is worse. Height is ignored.
+ */
+export function createCarrierTraffic(input: CarrierTrafficOptions) {
+  const o = { maximumAgeMs: 500, clearForMs: 1000, holdLimitMs: 25000, brakingMps2: 1, ...input }
+  if (!o.ownId || !o.otherId || o.ownId === o.otherId || !(o.protectedM >= 0.5 && o.protectedM <= 100) || ![o.maximumAgeMs, o.clearForMs, o.holdLimitMs].every(n => Number.isSafeInteger(n) && n >= 100 && n <= 120000) || !(o.brakingMps2 >= 0.1 && o.brakingMps2 <= 10)) throw new RangeError('Invalid carrier traffic options')
+  let report: CarrierReport | null = null, clearSinceMs: number | null = null, holdSinceMs: number | null = null, lastNow = -Infinity, diverted = false
+  let state: CarrierTrafficState = 'unknown'
+  const events: { atMs: number, state: CarrierTrafficState, action: 'pause' | 'resume' | 'abort' | null, distanceM: number | null, requiredM: number | null }[] = []
+
+  /** Keeps only a newer, well-formed report from the declared other carrier. */
+  function ingest(value: unknown, nowMs: number): boolean {
+    const r = value as CarrierReport
+    if (!r || typeof r !== 'object' || r.version !== 1 || r.evidence !== 'modeled-carrier-report-v1' || r.carrierId !== o.otherId || typeof r.reference !== 'string' || !r.reference || r.reference.length > 120
+      || !Number.isSafeInteger(r.sequence) || r.sequence < 1 || !Number.isSafeInteger(r.capturedAtMs) || r.capturedAtMs < 0 || r.capturedAtMs > nowMs || typeof r.finished !== 'boolean'
+      || !vector(r.positionM, 1e5) || !vector(r.velocityMps, 100) || !vector(r.targetM, 1e5) || !finite(r.positionSigmaM, 100) || r.positionSigmaM < 0) return false
+    if (report && (r.capturedAtMs <= report.capturedAtMs || r.reference === report.reference && r.sequence <= report.sequence)) return false
+    report = structuredClone(r)
+    return true
+  }
+
+  function assess(own: OwnCarrierState) {
+    if (!report) return { state: 'unknown' as const, distanceM: null, requiredM: null }
+    const ageS = (own.nowMs - report.capturedAtMs) / 1000, a = flat(own.positionM), b = flat(own.targetM), c = flat(report.positionM), d = report.finished ? c : flat(report.targetM)
+    const speed = Math.hypot(own.velocityMps[0], own.velocityMps[1]), stoppingM = speed * speed / (2 * o.brakingMps2)
+    // How far the other carrier may be from its reported place by now, unless it is parked.
+    const movedM = report.finished ? 0 : Math.hypot(report.velocityMps[0], report.velocityMps[1]) * Math.min(ageS, o.maximumAgeMs / 1000)
+    const requiredM = o.protectedM + 3 * Math.hypot(own.positionSigmaM, report.positionSigmaM) + movedM
+    const inside = pointToSegment(a, c, d) - stoppingM < requiredM
+    const distanceM = legDistanceM(a, b, c, d)
+    if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) return { state: inside ? 'leaving' as const : 'unknown' as const, distanceM, requiredM }
+    if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM }
+    return { state: inside ? 'leaving' as const : 'conflict' as const, distanceM, requiredM }
+  }
+
+  /** Asked once per control step. Returns the action its own mission should take, if any. */
+  function decide(own: OwnCarrierState): 'pause' | 'resume' | 'abort' | undefined {
+    if (!Number.isFinite(own.nowMs) || own.nowMs <= lastNow || !vector(own.positionM, 1e5) || !vector(own.velocityMps, 100) || !vector(own.targetM, 1e5) || !finite(own.positionSigmaM, 100) || own.positionSigmaM < 0) throw new RangeError('Invalid own carrier state')
+    lastNow = own.nowMs
+    if (diverted || !own.enRoute) return undefined
+    const found = assess(own)
+    let action: 'pause' | 'resume' | 'abort' | undefined
+    if (found.state !== 'clear') clearSinceMs = null
+    else clearSinceMs ??= own.nowMs
+    const held = holdSinceMs !== null && own.missionState === 'paused'
+    if (!held) holdSinceMs = null
+    if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs = own.nowMs }
+    else if (held && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
+    // Only a hold this rule started. It never resumes an operator's pause.
+    else if (held && clearSinceMs !== null && own.nowMs - clearSinceMs >= o.clearForMs) { action = 'resume'; holdSinceMs = null }
+    if (found.state !== state || action) {
+      state = found.state
+      if (events.length < 64) events.push({ atMs: own.nowMs, state, action: action ?? null, distanceM: found.distanceM, requiredM: found.requiredM })
+    }
+    return action
+  }
+  return { ingest, decide, snapshot: () => structuredClone({ state, diverted, holdSinceMs, report, events }) }
+}

@@ -25,6 +25,13 @@ function followsCruise(plan: VehicleMissionPlan, task: VehicleMissionTask, seen 
   const sources = plan.tasks.filter(source => 'next' in source && source.next === task.id || source.kind === 'branch' && [source.then, source.otherwise].includes(task.id))
   return sources.length > 0 && sources.every(source => source.kind === 'vtol-mode' ? source.mode === 'cruise' : ['waypoint', 'branch', 'payload'].includes(source.kind) && followsCruise(plan, source, seen))
 }
+/** A declared approach above a landing at the same place, reached only when another task fails. */
+function alternateLanding(plan: VehicleMissionPlan, approach: VehicleMissionTask): boolean {
+  if (approach.kind !== 'waypoint' || !approach.next || approach.onFailure !== undefined || approach.positionM[2] >= 0) return false
+  const land = plan.tasks.find(candidate => candidate.id === approach.next)
+  if (!land || land.kind !== 'land' || land.next !== undefined || land.positionM[2] !== 0 || land.positionM[0] !== approach.positionM[0] || land.positionM[1] !== approach.positionM[1]) return false
+  return !plan.tasks.some(candidate => 'next' in candidate && candidate.next === approach.id || candidate.kind === 'branch' && [candidate.then, candidate.otherwise].includes(approach.id))
+}
 export function validateVehicleMission(input: unknown): { plan: VehicleMissionPlan, worstCaseMs: number, requiredWh: number } {
   function invalid(): never { throw new TypeError('Invalid vehicle mission or unsupported profile') }
   if (!object(input) || !keys(input, ['version', 'vehicle', 'id', 'frame', 'altitude', 'terrain', 'origin', 'fence', 'rallyM', 'power', 'start', 'tasks']) || input.version !== 2 || !vehicleKinds.some(kind => kind === input.vehicle) || !id(input.id) || input.frame !== 'LOCAL_NED' || input.altitude !== 'ORIGIN_RELATIVE_DOWN' || input.terrain !== 'DECLARED_MODEL_SURFACE' || !id(input.start)) invalid()
@@ -70,7 +77,7 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
       if (t.kind === 'land' && t.maxArrivalSpeedMps > 2) invalid()
       const terminal = t.kind === 'land' || t.kind === 'stop'
       if (!terminal && !id(t.next)) invalid()
-      if (t.kind === 'waypoint') { fields.push('onFailure'); if (t.onFailure !== undefined && (p.vehicle !== 'vtol' || !id(t.onFailure))) invalid() }
+      if (t.kind === 'waypoint') { fields.push('onFailure'); if (t.onFailure !== undefined && (!['vtol', 'quadcopter'].includes(p.vehicle) || !id(t.onFailure))) invalid() }
       if (t.next !== undefined && !id(t.next)) invalid()
       durationMs = t.timeoutMs; edges = [t.next, recoveryRoute(t)].filter(edge => edge !== undefined)
     }
@@ -81,10 +88,13 @@ export function validateVehicleMission(input: unknown): { plan: VehicleMissionPl
   for (const task of p.tasks) {
     if (task.kind === 'payload' && task.onFailure !== undefined) {
       const approach = p.tasks.find(candidate => candidate.id === task.onFailure)
-      if (!approach || approach.kind !== 'waypoint' || !approach.next || approach.positionM[2] >= 0) invalid()
-      const land = p.tasks.find(candidate => candidate.id === approach.next)
-      if (!land || land.kind !== 'land' || land.next !== undefined || land.positionM[2] !== 0 || land.positionM[0] !== approach.positionM[0] || land.positionM[1] !== approach.positionM[1]) invalid()
-      if (p.tasks.some(candidate => 'next' in candidate && candidate.next === approach.id || candidate.kind === 'branch' && [candidate.then, candidate.otherwise].includes(approach.id))) invalid()
+      if (!approach || !alternateLanding(p, approach)) invalid()
+    }
+    if (p.vehicle === 'quadcopter' && task.kind === 'waypoint') {
+      if (task.onFailure === undefined) continue
+      const approach = p.tasks.find(candidate => candidate.id === task.onFailure)
+      if (!approach || approach.id === task.id || !alternateLanding(p, approach)) invalid()
+      continue
     }
     const route = recoveryRoute(task)
     if (route === undefined) continue
@@ -145,9 +155,10 @@ export function createVehicleMissionEngine(input: unknown) {
   let transition: VehicleVtolTransitionCommand | null = null
   let recovery: VehicleMissionSnapshot['recovery']
   let payloadFailure: VehicleMissionSnapshot['payloadFailure']
+  let diversion: VehicleMissionSnapshot['diversion']
   let transitionObservation: { capturedAtMs: number, measurementCapturedAtMs: number, signature: string } | null = null
   const rows: VehicleMissionTrace['rows'] = []
-  function snapshot(): VehicleMissionSnapshot { return { version: 2, vehicle: plan.vehicle, evidence: 'owned-vehicle-mission-simulation', physicalFlightEnabled: false, state, taskId, taskKind: tasks.get(taskId)!.kind, targetM: targetM ? [...targetM] : null, payload: pending ? structuredClone(pending) : null, reason, elapsedMs: startedAt === null || lastNow === null ? 0 : lastNow - startedAt, ...(hasTransitions ? { transition: transition ? structuredClone(transition) : null } : {}), ...(recovery ? { recovery: { ...recovery } } : {}), ...(payloadFailure ? { payloadFailure: { ...payloadFailure } } : {}) } }
+  function snapshot(): VehicleMissionSnapshot { return { version: 2, vehicle: plan.vehicle, evidence: 'owned-vehicle-mission-simulation', physicalFlightEnabled: false, state, taskId, taskKind: tasks.get(taskId)!.kind, targetM: targetM ? [...targetM] : null, payload: pending ? structuredClone(pending) : null, reason, elapsedMs: startedAt === null || lastNow === null ? 0 : lastNow - startedAt, ...(hasTransitions ? { transition: transition ? structuredClone(transition) : null } : {}), ...(recovery ? { recovery: { ...recovery } } : {}), ...(payloadFailure ? { payloadFailure: { ...payloadFailure } } : {}), ...(diversion ? { diversion: { ...diversion } } : {}) } }
   function block(why: string) { state = 'blocked'; reason = why; targetM = null; pending = null; transition = null; transitionObservation = null }
   function advance(next: string) {
     taskId = next; taskElapsedMs = 0; settledMs = 0; pending = null; transition = null; transitionObservation = null; reason = 'task-entered'
@@ -178,6 +189,16 @@ export function createVehicleMissionEngine(input: unknown) {
     recovery = { failedEventId, failedTaskId: task.id, hoverTaskId: hover.id, triggeredAtMs: o.nowMs, cause, ...(cause === 'operator-abort' ? { abortRequestedAtMs: o.nowMs } : {}) }
     transition = { eventId: `${plan.id}:${reference}:${hover.id}`, taskId: hover.id, mode: 'hover', headingRad: hover.headingRad, issuedAtMs: o.nowMs, expiresAtMs: o.nowMs + hover.timeoutMs, positionM: [...o.positionM], reference: reference!, ...(failedEventId ? { supersedesEventId: failedEventId } : {}) }
     targetM = [...transition.positionM]; reason = 'vtol-transition-recovery-requested'
+    return true
+  }
+  /** A quadcopter leaves a failed waypoint for its declared alternate landing, once. */
+  function divertWaypoint(task: VehicleMissionTask, o: VehicleMissionObservation, cause: NonNullable<VehicleMissionSnapshot['diversion']>['cause']) {
+    if (plan.vehicle !== 'quadcopter' || task.kind !== 'waypoint' || !task.onFailure || diversion || payloadFailure || !o.healthy || !o.positionM || !o.velocityMps) return false
+    const approach = tasks.get(task.onFailure)!
+    if (approach.kind !== 'waypoint' || !approach.next) return false
+    advance(approach.id); state = 'running'
+    diversion = { failedTaskId: task.id, cause, triggeredAtMs: o.nowMs, approachTaskId: approach.id, landingTaskId: approach.next, ...(cause === 'abort' ? { abortRequestedAtMs: o.nowMs } : {}) }
+    reason = 'waypoint-diversion'
     return true
   }
   function divertPayload(task: Extract<VehicleMissionTask, { kind: 'payload' }>, o: VehicleMissionObservation, cause: NonNullable<VehicleMissionSnapshot['payloadFailure']>['reason']) {
@@ -220,6 +241,9 @@ export function createVehicleMissionEngine(input: unknown) {
       if (action === 'abort' && (active(state) || state === 'ready')) {
         const task = currentTask
         if (recovery && active(state)) { recovery.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'vtol-recovery-abort-requested' }
+        // It is already on its way down. Stopping the motors would drop it.
+        else if (diversion && active(state)) { diversion.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'diversion-abort-requested' }
+        else if (active(state) && divertWaypoint(task, o, 'abort')) { /* Declared alternate. */ }
         else if (active(state) && (task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
           if (transition) readTransitionObservation(o)
           if (active(state)) beginRecovery(task, o, 'operator-abort')
@@ -255,7 +279,7 @@ export function createVehicleMissionEngine(input: unknown) {
             readTransitionObservation(o)
             if (active(state) && !beginRecovery(t, o, 'timeout')) block('vtol-transition-outcome-uncertain')
           }
-          else if (t.kind === 'waypoint' && t.onFailure) { if (!beginRecovery(t, o, 'timeout')) block('task-timeout') }
+          else if (t.kind === 'waypoint' && t.onFailure) { if (!divertWaypoint(t, o, 'timeout') && !beginRecovery(t, o, 'timeout')) block('task-timeout') }
           else block(t.kind === 'payload' ? 'payload-outcome-uncertain' : t.kind === 'vtol-mode' ? 'vtol-transition-outcome-uncertain' : 'task-timeout')
         }
         else if (t.kind === 'abort') { state = 'aborted'; reason = 'mission-abort-task'; targetM = null }
@@ -298,8 +322,8 @@ export function createVehicleMissionEngine(input: unknown) {
             holdM = [...goal] as VehicleMissionSnapshot['targetM']
             if (t.next) advance(t.next)
             else {
-              const abortLanded = t.kind === 'land' && recovery?.abortRequestedAtMs !== undefined
-              state = abortLanded ? 'aborted' : 'completed'; reason = t.kind === 'land' ? payloadFailure ? 'payload-diversion-landed' : abortLanded ? 'vtol-abort-landed' : recovery ? 'vtol-recovery-landed' : 'landed' : 'stopped'; targetM = null
+              const abortLanded = t.kind === 'land' && (recovery ?? diversion)?.abortRequestedAtMs !== undefined
+              state = abortLanded ? 'aborted' : 'completed'; reason = t.kind === 'land' ? payloadFailure ? 'payload-diversion-landed' : diversion ? abortLanded ? 'abort-landed' : 'diversion-landed' : abortLanded ? 'vtol-abort-landed' : recovery ? 'vtol-recovery-landed' : 'landed' : 'stopped'; targetM = null
             }
           }
         }

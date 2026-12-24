@@ -1,0 +1,69 @@
+# Two carriers on crossing routes
+
+`simulateCarrierCrossing()` in `resources/functions/drone/cargo/crossing.ts` flies two
+owned carriers whose routes meet at the same place and time. Carrier A has the right of
+way and never yields. Carrier B waits when A's path comes too close to its own.
+
+This is a simulation with physical outputs inhibited. It is not a detect-and-avoid
+system. B only knows about an aircraft that reports itself, which other air traffic,
+birds and wires do not. See the [BVLOS evidence gates](bvlos-evidence.md).
+
+```sh
+./buddy cargo:crossing
+./buddy cargo:crossing --scenario reports-lost
+```
+
+Exit 0 means both crossed with enough room between them. Exit 2 is any other outcome,
+including one that ended safely at the alternate landing. Exit 1 is invalid input or a failed run.
+
+## What B knows
+
+A sends a report every 100 ms, which arrives 40 ms later. It holds A's own estimate of
+its position and speed, the position uncertainty and the end of the leg A is flying. B
+never sees A's true position. A report that is malformed, out of order, from the future
+or from another carrier is refused.
+
+## The rule
+
+`createCarrierTraffic()` in `cargo/traffic.ts` compares the leg B is about to fly with
+the leg A reports. It does not guess speeds or arrival times, so it holds early.
+
+The two legs must stay 1.5 m apart, plus three standard deviations of both position
+estimates and how far A may have moved since its report. Height is ignored: passing
+above or below does not count as clear.
+
+| What B sees | What B does |
+| --- | --- |
+| Legs far enough apart | Flies on |
+| Legs too close | Holds where it is |
+| No report for 500 ms | Holds, because it cannot tell |
+| B is already in A's path, or cannot stop before it | Flies on, because stopping there is worse |
+| Clear for 1 s | Continues, if this rule started the hold |
+| Held for 25 s | Leaves for its declared alternate landing |
+
+The rule only acts between takeoff and landing. It never resumes a pause an operator made.
+
+## Results
+
+The distance is horizontal and comes from the physics, not from the reports.
+
+| Scenario | Closest | Outcome |
+| --- | --- | --- |
+| `unmanaged` | 0.01 m | The rule is off. Both arrive in the middle together |
+| `nominal` | 5.0 m | B waits 4 s, then crosses |
+| `report-gap` | 5.0 m | Reports stop for 10 s while B waits. It crosses only after they return |
+| `reports-lost` | 5.0 m | Reports never return. B lands at its alternate |
+| `crossing-blocked` | 5.0 m | A stops in the middle for 30 s. B lands at its alternate, and A finishes later |
+| `priority-carrier-lost` | 5.0 m | A loses its motors in the middle and falls. B lands at its alternate |
+
+The alternate uses the mission engine's [declared landing for a failed waypoint](missions.md#alternate-landings).
+
+## Limits
+
+- One carrier yields and the other never does. There is no negotiation and no third aircraft.
+- A held carrier does not move out of the way if A changes its route toward it.
+- The path to the alternate is not checked against A.
+- Reports are not signed. The link, the clocks and the 1.5 m distance are declared, not measured.
+- Calm air only, with the nominal quadcopter model.
+- The [two-carrier handover](cargo-fleet.md) does not use this rule yet. Its fixed timing keeps
+  its carriers 2.1 m apart in the nominal case, and nothing checks that in flight.
