@@ -132,11 +132,12 @@
       "tests/unit/controls-margins.test.ts",
       "tests/unit/controls-allocation.test.ts",
       "tests/unit/camera-path.test.ts",
-      "tests/unit/controls-reference.test.ts"
+      "tests/unit/controls-reference.test.ts",
+      "tests/unit/controls-reference-plant.test.ts"
     ],
     "remaining": [
       "Measured estimator/heading/timing prerequisites in #2/#3/#4",
-      "Higher-fidelity models, noisy/biased sensors, delay distributions and measured stability margins beyond the linear attitude-axis reference",
+      "Measured rotor, battery and airframe parameters, vibration and measured stability margins",
       "Native scheduler port and disabled-prop harness with #6 authority gating",
       "Measured tuning, autotune, helicopter/autorotation and advanced controller variants"
     ]

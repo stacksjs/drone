@@ -10,6 +10,8 @@ import type { Motors } from './model'
 import { createEstimator } from '../estimation/estimator'
 import { quaternionEuler } from '../estimation/frames'
 import { createRigidBody, rotateBodyToNed } from './physics'
+import type { ReferenceDrive, ReferencePlant } from './reference-plant'
+import { createReferencePlant } from './reference-plant'
 import { createPhysicsSensorFeed } from './sensors'
 import type { PhysicsSensorErrors } from './sensors'
 import type { MultirotorAllocationProfile } from './controller'
@@ -48,7 +50,10 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
     }
     const payloadBody = payloadRelease ? createRigidBody({ carriedPointLoad: { id: 'payload', massKg: payloadRelease.massKg, forwardM: payloadRelease.forwardM } }) : null
     let payloadReleasedAtMs: number | null = null
-    const body = loadedBody ?? payloadBody ?? createRigidBody(plantMismatch === undefined ? undefined : { plantMismatch }), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
+    const plant = cargo ? undefined : (options as MultirotorSimulationOptions).plant, openCircuitV = cargo ? undefined : (options as MultirotorSimulationOptions).openCircuitV, drive = cargo ? undefined : (options as MultirotorSimulationOptions).drive
+    if (plant !== undefined && payloadRelease !== undefined || (openCircuitV !== undefined || drive !== undefined) && plant !== 'reference-rotor-v1') throw new RangeError('A reference plant carries no payload, and only the rotor plant has a battery and drive')
+    const reference = plant === undefined ? null : createReferencePlant({ plant, plantMismatch, openCircuitV, drive })
+    const body = loadedBody ?? payloadBody ?? reference ?? createRigidBody(plantMismatch === undefined ? undefined : { plantMismatch }), feed = createPhysicsSensorFeed(delay, 55n, sensorErrors)
     const cargoPhysical: CargoPhysicalRow[] = [], cargoPolicy: CargoPolicyRow[] = []
     let cargoSeparation: CargoScheduledSeparation = { scheduledAtMs: cargo === 'forward-separated' || cargo === 'link-loss' ? 12000 : null, attemptedAtMs: null, outcome: 'not-requested', reason: null, before: null, after: null, parcel: null }
     // Initial world yaw is exactly zero by construction. Only stationary startup uses gravity correction.
@@ -178,6 +183,7 @@ export function simulateMultirotor<const Options extends MultirotorSimulationOpt
       evidence: 'owned-rigid-body-simulation' as const, scenario, seconds, physicsStepMs: stepMs, additionalSensorDelayMs: delay, ...(rateGainScale === undefined ? {} : { rateGainScale }), ...(allocation === undefined ? {} : { allocation }), ...(targetYawRad === undefined ? {} : { targetYawRad }), ...(sensorErrors === undefined ? {} : { sensorErrors: structuredClone(sensorErrors) }), ...(gnssOutage === undefined ? {} : { gnssOutage }), ...(declaredWind === undefined ? {} : { wind: declaredWind.declared }), ...(estimatorAiding === undefined ? {} : { estimatorAiding }), ...(disturbanceObserver === undefined ? {} : { disturbanceObserver }), ...(torqueStep === undefined ? {} : { torqueStep: structuredClone(torqueStep) }), ...(identification === undefined ? {} : { identification: identificationReport() }), ...(plantMismatch === undefined ? {} : { plantMismatch: structuredClone(plantMismatch) }), ...(targetProfile === undefined ? {} : { targetProfile, ...(move ? { referenceDurationS: move.durationS } : {}) }),
       physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, headingAlignment: 'declared-initial-simulation-north', gravityCorrection: 'initialization-only', supportWarmupMs: 600,
       ...(payloadRelease ? { payload: { massKg: payloadRelease.massKg, forwardM: payloadRelease.forwardM, schedule: payloadRelease.schedule ?? 'none', acknowledged: payloadRelease.acknowledged ?? true, releasedAtMs: payloadReleasedAtMs, acknowledgeMs: payloadAcknowledgeMs, peakPositionErrorAfterReleaseM: payloadPeakErrorM, peakClimbAfterReleaseM: payloadPeakClimbM } } : {}),
+      ...(reference ? { plant: { name: plant!, ...(drive === undefined ? {} : { drive }), ...reference.limits() } } : {}),
       model: multirotorModel, response: {
         targetStepAtMs: scenario === 'hover' ? null : 2000,
         positionSettledAtMs: trace.find((row, index) => row.atMs >= (scenario === 'wind' ? 8000 : 2000) && trace.slice(index).length >= 6 && trace.slice(index).every(next => Math.hypot(...next.positionM.map((n, i) => n - next.targetM[i]!)) < 0.2))?.atMs ?? null,
@@ -216,6 +222,12 @@ interface MultirotorSimulationOptions {
   sensorErrors?: PhysicsSensorErrors
   /** Declared airframe difference from the nominal model the controller assumes. Omitted means none. */
   plantMismatch?: PlantMismatch
+  /** Independent plant the same sensors, estimator and controller fly on. Omitted means the recorded rigid body. */
+  plant?: ReferencePlant
+  /** Open-circuit battery voltage of the rotor plant, 13.2..16.8 V. Omitted means 15.2 V. */
+  openCircuitV?: number
+  /** Motor drive of the rotor plant. Omitted means an open-loop throttle calibrated at 15.2 V. */
+  drive?: ReferenceDrive
   /**
    * Declared carried point load released at a physics step, with the payload-state gain schedule or
    * without it. Omitted means the recorded empty airframe.

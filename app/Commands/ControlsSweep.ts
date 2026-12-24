@@ -1,5 +1,6 @@
 import { defineCommand } from '@stacksjs/cli'
 import { print, printError } from '@stacksjs/cli/output'
+import type { ReferenceDrive, ReferencePlant } from '../../resources/functions/drone/controls/reference-plant'
 import { monteCarloMultirotor } from '../../resources/functions/drone/controls/monte-carlo'
 
 export default defineCommand({
@@ -10,10 +11,12 @@ export default defineCommand({
     '--seed <n>': { description: 'Unsigned 32-bit seed that fixes every draw', default: '1' },
     '--seconds <n>': { description: 'Virtual duration per sample, 10..60 seconds', default: '20' },
     '--estimator-aiding <mode>': 'Optional in-flight attitude aiding: gnss-acceleration',
+    '--plant <name>': 'Independent plant: reference-rigid-v1 or reference-rotor-v1',
+    '--drive <name>': 'Rotor plant drive: open-loop or bus-compensated-v1',
   },
   handle(options) {
     try {
-      const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }) })
+      const result = monteCarloMultirotor({ samples: Number(options.samples), seed: Number(options.seed), seconds: Number(options.seconds), ...(options.estimatorAiding === undefined ? {} : { estimatorAiding: options.estimatorAiding as 'gnss-acceleration' }), plant: options.plant as ReferencePlant | undefined, drive: options.drive as ReferenceDrive | undefined })
       print(JSON.stringify(result, null, 2))
       if (result.failed.length) process.exitCode = 1
     }

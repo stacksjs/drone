@@ -239,6 +239,9 @@ Pitch equals roll. Yaw has larger gain margins (19.8, 12.1, 8.4) but phase margi
 so the recorded attitude response is lightly damped. This is a finding about the invented tuning,
 not a change to it.
 
+These yaw figures leave out rotor inertia. With the invented rotor below, the yaw gain limit is
+three to five times lower. See [independent reference plant](#independent-reference-plant).
+
 `simulateMultirotor({ rateGainScale })` scales every rate PID gain and limit for a declared sweep,
 from 0.25 to 10. The recorded report omits the field and is byte-identical to the retained
 evidence. Through the full nonlinear path (rigid body, sensors, estimator, slew-limited allocation
@@ -445,6 +448,69 @@ failure recovered to 0.02 to 0.09 m once its gyro bias was removed:
 
 That limit belongs to the bench estimator. The ranges were narrowed to realistic MEMS values rather
 than hiding it, and the aiding below then removed most of it.
+
+### Independent reference plant
+
+Every sweep above flies on one plant, so an error in that plant would go unseen.
+`resources/functions/drone/controls/reference-plant.ts` is a second one. It shares no equations or
+integrator with `physics.ts`: it sums forces rotor by rotor, carries attitude as a rotation matrix and
+integrates every state with fourth-order Runge-Kutta. The sensors, estimator and controller are unchanged.
+
+```bash
+./buddy controls:simulate --scenario step --plant reference-rotor-v1 --drive bus-compensated-v1 --battery-v 14
+./buddy controls:sweep --samples 40 --seed 1 --plant reference-rotor-v1
+```
+
+**`reference-rigid-v1`** makes the same assumptions as the recorded plant, to check its code:
+
+- Through a two-second tumble in wind, the two differ by 0.121, 0.061 and 0.030 m at 4, 2 and 1 ms steps.
+  Halving each time is first-order integration error in the recorded plant, not a different model.
+- Flown closed loop, hover, step, wind and delay stay within 0.03 m of the recorded path.
+
+**`reference-rotor-v1`** adds what the recorded plant leaves out:
+
+- Rotor speed as the motor state, with blade-element and momentum-theory inflow
+- In-plane rotor drag at the hub, quadratic body drag and ground effect
+- Rotor inertia: the yaw kick from changing speed, and precession
+- Battery sag from drawn power, 15.2 V open circuit and 0.05 ohm by default
+
+It found two things the recorded plant cannot show.
+
+**1. Rotor inertia cuts the yaw gain limit.** Speeding a rotor up pushes the body before its drag torque
+builds. For this rotor that is a 0.35 s lead in yaw torque. `axisMargins('yaw', { rotorLeadS })` adds the
+same term to the linear reference:
+
+| Yaw axis | 20 ms sample age | 40 ms | 60 ms |
+| --- | --- | --- | --- |
+| Gain limit without rotor inertia | 19.8 | 12.1 | 8.4 |
+| Gain limit with rotor inertia | 3.5 | 2.7 | 2.3 |
+| Same, at the sagged hover voltage | 3.9 | 3.0 | 2.6 |
+| Phase margin with rotor inertia | 78° | 74° | 70° |
+
+At 0.9 times the last gain limit the simulated yaw step settles. At 1.1 times it keeps hitting the motor
+slew limit. The recorded gains stay stable, with better phase margin but much less room to raise them.
+The roll limit moves only by the sag, and the same 0.9 and 1.1 bracket holds.
+
+**2. An open-loop throttle loses height as the battery drains.** The vertical integral covers 1.5 m/s².
+Sag uses that up. A drive that scales its throttle by measured bus voltage removes the problem:
+
+| Step case | Open loop | `bus-compensated-v1` |
+| --- | --- | --- |
+| 15.2 V, settle time | 9.2 s | 3.8 s |
+| 14 V, tail error | 1.33 m, never settles | 0.016 m |
+| 13.2 V | Never holds height, then inhibits | 0.016 m |
+| Monte Carlo seed 1, 40 samples | 24 pass, worst 3.40 m | 28 pass, worst 0.22 m |
+
+The recorded plant passes 28 of the same 40 samples. A physical drive needs this compensation, or a
+larger vertical integral, before a low battery is flown.
+
+**Limits**
+
+- The rotor and battery numbers are invented for a 10 inch propeller. None were measured.
+- Momentum theory fails once a rotor descends faster than half its induced velocity. The report counts those
+  steps in `outsideMomentumTheorySteps`. The enabled flights above have none.
+- Blade flapping, rotor-to-rotor wake, frame flex and vibration are not modeled.
+- A carried or released payload still needs the recorded plant.
 
 ### Rate identification and guarded autotune
 
@@ -752,9 +818,8 @@ To complete #5 and advance beyond this slice:
    covariance-weighted controlled estimator, a degraded descent after GNSS loss, vibration that scales with motor
    speed, asynchronous rates and wider parameter studies.
 2. Validate full-rate attitude/rate bandwidth and motor/ESC calibration. Add thrust/battery/propeller
-   nonlinearities, aerodynamic coupling and delay distributions. Linear margins and a declared priority
-   allocation profile exist above; measure margins and saturation on hardware and compare an
-   independent higher-fidelity model.
+   measurements and delay distributions. Linear margins, a declared priority allocation profile and an
+   independent rotor-level plant exist above; measure their parameters, margins and saturation on hardware.
 3. Port bounded loops to the native scheduler and disabled-prop harness. Keep outputs inhibited
    until #6 supplies independently validated authority, RC override, kill and reset/failsafe behavior.
 4. Add recorded manual tuning and guarded identification/autotune, then validate gain scheduling,

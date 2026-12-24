@@ -21,7 +21,15 @@ export const controlMarginModel = Object.freeze({
 })
 
 export type ControlAxis = 'roll' | 'pitch' | 'yaw'
-export interface MarginOptions { sensorDelayMs: number, rateGainScale?: number }
+export interface MarginOptions {
+  sensorDelayMs: number
+  rateGainScale?: number
+  /**
+   * Yaw only. Rotor inertia over the slope of reaction torque with rotor speed, in seconds. Speeding a
+   * rotor up pushes the body before thrust follows, so the torque gains a lead. Omitted means none.
+   */
+  rotorLeadS?: number
+}
 export interface Complex { re: number, im: number }
 
 const axisIndex = (axis: ControlAxis) => ({ roll: 0, pitch: 1, yaw: 2 } as const)[axis]
@@ -60,12 +68,14 @@ function expm(a: number[], n: number): number[] {
 }
 
 /** Exact zero-order-hold discretization of [torque, rate, angle] driven by the torque command. */
-export function discreteAxisPlant(axis: ControlAxis, periodS: number = liftControlGains.controlPeriodS) {
+export function discreteAxisPlant(axis: ControlAxis, periodS: number = liftControlGains.controlPeriodS, rotorLeadS = 0) {
+  if (!Number.isFinite(rotorLeadS) || rotorLeadS < 0 || rotorLeadS > 2 || rotorLeadS > 0 && axis !== 'yaw') throw new RangeError('Rotor lead applies to yaw, 0..2 s')
   const inertia = multirotorModel.inertiaKgM2[axisIndex(axis)]!, lag = multirotorModel.motorTimeConstantS, drag = multirotorModel.angularDragNms
+  const kick = rotorLeadS / lag
   // Augmented [A B; 0 0] so one exponential gives both Phi and Gamma.
   const a = [
     -1 / lag, 0, 0, 1 / lag,
-    1 / inertia, -drag / inertia, 0, 0,
+    (1 - kick) / inertia, -drag / inertia, 0, kick / inertia,
     0, 1, 0, 0,
     0, 0, 0, 0,
   ].map(v => v * periodS)
@@ -85,7 +95,7 @@ function axisController(axis: ControlAxis, options: MarginOptions) {
  * filtered derivative and the integral. The controller reads x[k-N] and x[k-N-1].
  */
 export function closedLoopMatrix(axis: ControlAxis, options: MarginOptions) {
-  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period)
+  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period, options.rotorLeadS)
   const blocks = c.delay + 2, size = 3 * blocks + 2, der = 3 * blocks, int = der + 1
   const m = Array.from({ length: size * size }, () => 0)
   // Linear controller rows over the state: e, derivative and u.
@@ -138,7 +148,7 @@ function solve3(m: Complex[], b: Complex[]): Complex[] {
 
 /** Loop transfer broken at the torque command; the closed loop is stable when 1 + L has no zeros outside the unit circle. */
 export function loopResponse(axis: ControlAxis, options: MarginOptions, omegaRadS: number): Complex {
-  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period)
+  const c = axisController(axis, options), { phi, gamma } = discreteAxisPlant(axis, c.period, options.rotorLeadS)
   const z = cx(Math.cos(omegaRadS * c.period), Math.sin(omegaRadS * c.period)), zi = div(cx(1), z)
   const system = [0, 1, 2].flatMap(i => [0, 1, 2].map(j => cx((i === j ? 1 : 0) * 0, 0)))
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) system[i * 3 + j] = sub(i === j ? z : cx(0), cx(phi[i * 3 + j]!))
