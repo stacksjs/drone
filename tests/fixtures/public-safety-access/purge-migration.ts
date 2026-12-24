@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { setupIncidentDatabase } from './setup'
 import { retainedPreview } from '../../helpers/public-safety-retained'
+import { isPermissionRead } from './permission-read'
 
 const root = realpathSync(process.cwd())
 assert(basename(root).startsWith('drone-incident-access-purge-migration-'))
@@ -63,7 +64,7 @@ else if (mode === 'seed' || mode === 'reconcile') {
             for (const value of ['intent-recorded', 'ownership-recorded']) if (event.params?.includes(value)) action = value
             if (state === 'blocked' && action === 'ownership-recorded') pause()
           }
-          if (sql.startsWith('select distinct permissions') && (state === 'intent' && action === 'intent-recorded' || (state === 'prepared' || state === 'interrupted') && action === 'ownership-recorded')) pause()
+          if (isPermissionRead(sql) && (state === 'intent' && action === 'intent-recorded' || (state === 'prepared' || state === 'interrupted') && action === 'ownership-recorded')) pause()
         } })
         function pause() { writeFileSync(join(root, 'kill-ready'), state); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000); throw new Error('Parent must terminate the child at the actual native barrier') }
         try { assert.equal((await managed.createPublicSafetyManagedDataset(config.id, { expectedVersion: 5, expectedRetentionVersion: 1, sourceDigest: registered.source.digest, datasetProfile: 'owned-public-safety-dataset-v1', requestId: randomUUID() })).artifact.state, 'complete'); assert.equal(state, 'complete') }

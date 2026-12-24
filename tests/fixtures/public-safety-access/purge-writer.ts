@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
 import { actor, as, seed, database, managed, root, status } from './managed-context'
+import { isPermissionRead } from './permission-read'
 const purge = await import('../../../resources/functions/drone/public-safety/purge/service')
 const { runPublicSafetyPurgeBatch } = await import('../../../resources/functions/drone/public-safety/purge/executor')
 const { purgeAbilities, purgePolicy, purgeCoverage, purgeExclusions } = await import('../../../resources/functions/drone/public-safety/purge/types')
@@ -28,7 +29,7 @@ try {
       const unhook = registerPersistentQueryHooks({ onQueryEnd(event) {
         const sql = event.sql.replace(/["`]/g, '').toLowerCase()
         if (sql.startsWith('insert into public_safety_managed_artifact_events') && event.params?.includes('ownership-recorded')) ownershipSeen = true
-        if (paused || !(stage === 'held-prepare' || stage === 'held-publish' ? sql.startsWith('update public_safety_managed_artifacts') && event.params?.includes(stage === 'held-prepare' ? 'prepared' : 'complete') : ownershipSeen && sql.startsWith('select distinct permissions'))) return
+        if (paused || !(stage === 'held-prepare' || stage === 'held-publish' ? sql.startsWith('update public_safety_managed_artifacts') && event.params?.includes(stage === 'held-prepare' ? 'prepared' : 'complete') : ownershipSeen && isPermissionRead(sql))) return
         paused = true; writeFileSync(pausedPath, JSON.stringify({ pid: process.pid })); process.kill(process.pid, 'SIGSTOP')
         // Explicit controlled wall-clock rollback in this old writer process only. Freeze/CAS must still refuse publication.
         Date.now = () => admittedAt

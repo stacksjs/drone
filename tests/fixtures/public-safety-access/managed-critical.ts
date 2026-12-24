@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
 import { database, actor, as, seed, status, managed, access, retention, Rbac } from './managed-context'
+import { isPermissionRead } from './permission-read'
 const onlyFence = process.argv[2]
 const writer = new Database(process.env.DB_DATABASE_PATH!, { strict: true })
 writer.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000')
@@ -113,7 +114,7 @@ try {
         const sql = event.sql.replace(/["`]/g, '').toLowerCase()
         if (sql.startsWith('insert into public_safety_managed_artifact_events')) for (const action of ['intent-recorded', 'ownership-recorded']) if (event.params?.includes(action)) lastAction = action
         const staged = phase === 'staged' && sql.startsWith('select') && sql.includes('canonical_json') && sql.includes('from public_safety_sources')
-        const committed = sql.startsWith('select distinct permissions') && (phase === 'prepared' && lastAction === 'intent-recorded' || phase === 'complete' && lastAction === 'ownership-recorded')
+        const committed = isPermissionRead(sql) && (phase === 'prepared' && lastAction === 'intent-recorded' || phase === 'complete' && lastAction === 'ownership-recorded')
         if (fired || !staged && !committed) return
         fired++
         if (change === 'token') writer.query('UPDATE oauth_access_tokens SET revoked=1 WHERE id=?').run(coordinator.token.accessToken.id)

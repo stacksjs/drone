@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { registerPersistentQueryHooks } from '@stacksjs/query-builder'
 import { database, actor, as, seed, managed, root, access, retention, status } from './managed-context'
+import { isPermissionRead } from './permission-read'
 const mode = process.argv[2]!, stage = process.argv[3]!
 const barrier = stage === 'partial-payload' || stage === 'generation-claim' || stage === 'watch-payload' ? 'ownership-committed' : stage === 'pending-manifest' || stage === 'two-aliases' ? 'complete-before-commit' : stage
 const rendezvous = join(root, 'managed-process.json'), pause = join(root, 'managed-pause.json')
@@ -33,7 +34,7 @@ try {
           for (const action of ['intent-recorded', 'ownership-recorded', 'published']) if (event.params?.includes(action)) lastAction = action
           if (barrier === 'zero-before-commit' && lastAction === 'ownership-recorded' || barrier === 'complete-before-commit' && lastAction === 'published') stop()
         }
-        if (sql.startsWith('select distinct permissions') && (barrier === 'intent-committed' && lastAction === 'intent-recorded' || barrier === 'ownership-committed' && lastAction === 'ownership-recorded')) stop()
+        if (isPermissionRead(sql) && (barrier === 'intent-committed' && lastAction === 'intent-recorded' || barrier === 'ownership-committed' && lastAction === 'ownership-recorded')) stop()
       } })
       function stop() {
         if (paused) return
