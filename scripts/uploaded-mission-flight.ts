@@ -136,8 +136,12 @@ export async function flyUploadedMission(adapter: Pick<Awaited<ReturnType<typeof
   assert.equal(ended.armed, false)
   for (const index of travelItems) assert(nearest[index]! < 2.5, `Item ${index} missed by ${nearest[index]} m`)
   assert.deepEqual(order.filter(index => travelItems.includes(index)), flown, `Items flown out of order: ${order}`)
+  // Both firmwares narrate a flight. Their wording is recorded and never used to decide anything.
+  const messages = p.messages().map(({ severity, text, complete, count }) => ({ severity, text, complete, count }))
+  assert(messages.length > 0, 'The firmware said nothing during a whole flight')
+  assert(messages.every(message => message.complete), `Incomplete vehicle message: ${JSON.stringify(messages)}`)
   return {
-    items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
+    messages, items: items.length, order, modes, nearestM: nearest, returnLegS, maxReportedSpeedMps: maxSpeedMps, maxAltitudeM, elapsedMs: Math.round(performance.now() - started),
     pause: { item: interrupted, maxDriftM, trueDriftM, remainingM, reportedWhilePaused, resumed }, landed: down.position, trueLanding, afterDisarm: ended.progress, minimumReservePercent: 30,
   }
 }

@@ -660,6 +660,25 @@ that as a flight. PX4 starts a timed hold within `NAV_ACC_RAD`, 10 m by default,
 arrives. Use a waypoint with `holdSeconds` and `acceptanceRadiusM` there. These were simulated flights
 without wind, a camera or a radio link.
 
+## What the vehicle says
+
+Both autopilots explain themselves in short texts, such as `PreArm: Compass not calibrated`.
+`protocol.messages(after)` returns them, oldest first. It needs no request, so it also works on a
+receive-only link, and the texts stay readable after the session ends.
+
+- Each has a severity from `emergency` to `debug`, receipt times and a count. A repeat raises the count
+  and its `sequence`. Pass the last `sequence` you saw to get only what is new.
+- Long texts arrive in pieces and are joined. If a piece is lost, `complete` is false after 2 s and
+  the text says `[missing]` in its place.
+- At most 64 are kept. The least urgent go first, so routine notices cannot push out an emergency.
+- Only the selected autopilot is heard, after its first matching heartbeat. Control characters are replaced.
+
+The text is for people. Either firmware can reword it, so the driver never acts on it. On an unsigned
+link it is no more trustworthy than other telemetry.
+
+`./buddy telemetry:receive` prints each new text as a `vehicle-message-v1` line. The serial `--summary`
+receipt leaves them out, because ArduPilot prints board serial numbers this way.
+
 ## Logs and clock offset
 
 `listLogs()` lists up to 1024 logs and asks again only from the first missing entry. `readLog(id, offset, length)`
@@ -785,7 +804,8 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Log listing and download | Whole logs from both simulated firmwares. Lost packets have scripted peers only. Erasing is not offered. |
 | Reading files (MAVLink FTP) | Listing and checksummed copies on both simulated firmwares. Lost packets have scripted peers only. Writing is not offered. |
 | Clock offset | `TIMESYNC` round trips with a stated uncertainty on both simulated firmwares |
-| Events, setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
+| Vehicle messages (`STATUSTEXT`) | Received on every transport, including receive-only. [Pieces are joined](#what-the-vehicle-says). |
+| PX4 events, setting the vehicle's date and RTCM corrections | Deferred under #7/#4/#9 |
 | Payload and gimbal protocols | Deferred under #7/#8/#26 |
 | DDS/ROS 2, CAN/DroneCAN/Cyphal routing/gateways | Deferred under #7/#8 |
 

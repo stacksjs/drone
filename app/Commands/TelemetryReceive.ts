@@ -34,9 +34,13 @@ export default defineCommand({
       if (stop.signal.aborted) return
       const source = 'device' in adapter ? adapter.device : `127.0.0.1:${adapter.localPort}`
       await printAsync(options.summary ? JSON.stringify({ kind: 'serial-open-v1', driver }) : `Receive-only ${driver} telemetry on ${source}`)
+      const messages = 'device' in adapter ? adapter.messages : adapter.protocol.messages
+      let heard = 0
       while (!stop.signal.aborted) {
         await delay(1000, undefined, { signal: stop.signal })
         const sample = adapter.read()
+        // The vehicle's own words often explain why the link or a check failed, so print them first.
+        if (!options.summary) for (const message of messages(heard)) { heard = message.sequence; await printAsync(JSON.stringify({ kind: 'vehicle-message-v1', ...message })) }
         if (!sample) throw new Error('Telemetry receiver unavailable')
         if (!options.summary) await printAsync(JSON.stringify(sample))
       }

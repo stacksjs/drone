@@ -73,6 +73,13 @@ test('native receiver accepts a PX4 heartbeat with loopback telemetry and never 
     const sample = await read()
     expect(sample).toMatchObject({ position: { north: -20, east: 0, down: -12 }, batteryPercent: 90, positionHealthy: false, armed: false })
     expect(typeof sample.receivedAtMs).toBe('number')
+    const warning = new Uint8Array(51)
+    warning[0] = 4
+    warning.set(new TextEncoder().encode('Low battery'), 1)
+    await send(encodeFrameV2(0, heartbeat, 1, 1, 1), encodeFrameV2(253, warning, 2, 1, 1))
+    let heard = await read()
+    if (heard.kind === undefined) heard = await read()
+    expect(heard).toMatchObject({ kind: 'vehicle-message-v1', severity: 'warning', text: 'Low battery', complete: true, count: 1 })
     expect(replies).toBe(0)
     child.kill('SIGTERM')
     expect(await exited).toEqual([0, null])

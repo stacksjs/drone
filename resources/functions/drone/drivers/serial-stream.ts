@@ -206,6 +206,9 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         batteryKnown = value !== -1
         if (batteryKnown) knownBattery.accept(receivedMs, readNumber)
       }
+      else if (heartbeatSequence !== null && frame.id === 253) {
+        if (!session.receive(frame, readAt)) return close('protocol-fault')
+      }
       else if (heartbeatSequence !== null && frame.id === 32) {
         const payload = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength)
         const bootMs = payload.getUint32(0, true)
@@ -230,6 +233,8 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
   return {
     active, push, close,
     read: () => active() ? session.read() : undefined,
+    // Left out of the report on purpose. Autopilots print board serial numbers here.
+    messages: session.protocol.messages,
     counters: () => ({
       heartbeatSequence, batterySequence, lastFix,
       heartbeats: heartbeat.count, positions: position.count, batteries: battery.count,

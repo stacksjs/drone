@@ -10,6 +10,8 @@ import type { DriverClockOffset, DriverLog } from './vehicle-services'
 import type { DriverFile, DriverFilePart, FileRequest } from './vehicle-files'
 import { endOfFile, filePath, fileOperations, fileRefusal, fileRequestPayload, parseFileEntries, parseFileReply, vehicleFileLimits as files } from './vehicle-files'
 import { clockRequestPayload, firstLogId, logDataPayload, logListPayload, parseClock, parseLogData, parseLogEntry, vehicleServiceLimits as services } from './vehicle-services'
+import type { VehicleMessage } from './vehicle-messages'
+import { createVehicleMessageLog } from './vehicle-messages'
 import { missionItemPayload, missionItems, parseMissionItem, samePlan } from './mission-items'
 import { fenceItems, fenceRegions, parsePlanItem, planItemPayload, rallyItems, rallyPoints } from './plan-items'
 import { commandPayload, driverProtocolLimits as limits, locationCommandPayload, messageView, missionAckPayload, missionCountPayload, parameterBytes, parameterId, parameterResponseId, parseCapabilities, parseHome, parseMessageInterval, parseMissionProgress, parseParameter, readParameterIndexPayload, readParameterPayload, sameHome, setParameterPayload, signingSetupPayload } from './messages'
@@ -64,6 +66,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   let progress: DriverMissionProgress & { reportedAtMs: number } | null = null, reached: number | null = null
   let logs: Map<number, DriverLog> | null = null
   let lastReadAt = -Infinity, heartbeatExpired = false, nextIntroduction = -Infinity
+  const vehicleMessages = createVehicleMessageLog()
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
   const inherited = new Set(options.uncertain)
@@ -98,6 +101,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   function tick() {
     const t = clock()
     if (terminal || t === null) return
+    vehicleMessages.tick(t)
     if (completedDownload && t >= completedDownload.untilMs) completedDownload = null
     if (heartbeatAt !== -Infinity && t - heartbeatAt > limits.heartbeatMs) { expireHeartbeat('Autopilot heartbeat expired'); return }
     if (kind === 'sitl' && capabilities && t >= nextHeartbeat) {
@@ -276,6 +280,8 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     get heartbeatExpired() { return heartbeatExpired },
     get faulted() { return terminal !== null },
     snapshot() { return { driver, kind, targetSystem: systemId, targetComponent: componentId, lastHeartbeatAtMs: heartbeatAt, capabilities: capabilities ? { ...capabilities } : null, active: pending ? { key: pending.key, attempts: pending.attempts, deadlineMs: pending.deadline, inProgress: pending.inProgress } : null, fault: terminal?.message ?? null, quarantined: [...new Set([...inherited, ...quarantine])], missionProgress: progress ? { ...progress, reachedIndex: reached } : null, knownMissionCount: plan?.count ?? null, plan: plan ? { ...plan } : null, physicalCommands: false as const } },
+    /** What the autopilot told its operator, also on a receive-only link and after the session ends. */
+    messages: (after?: number): VehicleMessage[] => vehicleMessages.since(after),
     /** Settles one outcome inherited from an earlier session, after checking the remote state. */
     reconcile(key: string) {
       if (quarantine.has(key) || !inherited.delete(key)) throw new DriverProtocolError('ambiguous', 'Only an outcome from an earlier session can be reconciled')
@@ -300,6 +306,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       }
       tick()
       if (terminal || !Number.isFinite(heartbeatAt) || frame.version !== 2) return
+      if (frame.id === 253) return vehicleMessages.receive(frame, receipt)
       if (frame.id === 148 && capabilities) {
         try { const next = parseCapabilities(frame, driver); if (JSON.stringify({ ...next, bits: String(next.bits), uid: String(next.uid) }) !== JSON.stringify({ ...capabilities, bits: String(capabilities.bits), uid: String(capabilities.uid) })) close('transport-lost', 'Autopilot identity/capabilities changed') }
         catch { close('transport-lost', 'Invalid updated capabilities') }

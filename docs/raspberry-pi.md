@@ -666,7 +666,8 @@ physical flight commands.
    to match a rate required by the endpoint. The [UART model](#would-the-recorded-stream-fit-a-serial-link)
    does not set a USB speed. For PX4, check the saved export with
    `telemetry:inspect-px4` before the session. The receiver uses a read-only descriptor and sends no
-   MAVLink bytes. It prints JSON once per second and reports the oldest component receipt time, or
+   MAVLink bytes. It also prints [what the vehicle says](driver-protocols.md#what-the-vehicle-says),
+   such as a failed arming check. It prints JSON once per second and reports the oldest component receipt time, or
    `null` while a component is missing. A disconnect, changed profile or
    heartbeat gap over 1,500 ms after matching ends the session. A repeated
    heartbeat sequence does not renew it. After checking the device and link,
