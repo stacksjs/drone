@@ -702,8 +702,8 @@ two fences on each pinned simulator, and only the fence action differs between t
 | --- | --- | --- |
 | Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
 | Report only, both fences | Crossed it, finished the plan, landed at home | The same |
-| Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m in three runs |
-| Return: deepest past the edge of the notch | 2.1 m | 2.4 m |
+| Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m |
+| Return: deepest past the edge of the notch | 2.1 m | 2.4 to 2.5 m |
 | Return: landing, both fences | 0.02 m from the rally point | 1.0 m from the rally point |
 
 What this showed:
@@ -743,7 +743,8 @@ A jump adds its leg back to the target. A leg has to satisfy every region, which
 ArduPilot can be set to accept any one of several stay-inside areas. This check stays stricter than that.
 
 It does not know the height, the fence settings, a detour the vehicle makes, or the way to a rally point. A clear
-result is not permission to fly.
+result is not permission to fly. The simulated flights confirm the legs it blocks. A route it calls clear has only
+unit tests.
 
 ## Resume
 
