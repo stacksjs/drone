@@ -1,4 +1,7 @@
 @nolayout
+<script server>
+const farmBuild = process.env.DRONE_FARM_BUILD === '1'
+</script>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -10,7 +13,21 @@
 </head>
 <body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950">
   <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-950 focus:bg-emerald-200 focus:rounded sr-only focus:not-sr-only">Skip to content</a>
-  <main id="main" tabindex="-1" class="mx-auto px-5 py-12 sm:py-20 max-w-6xl">
+  <div class="mx-auto px-5 max-w-6xl">
+    @if(!farmBuild)
+    <header class="py-6 border-b border-neutral-700">
+      <nav aria-label="Main navigation" class="flex flex-wrap gap-6 text-sm">
+        <a href="/" data-no-router>stacks / drone</a>
+        <a href="/setup" class="hover:text-white" data-no-router>X500 + Pi 5 Setup</a>
+        <a href="/farm" aria-current="page" class="text-emerald-200" data-no-router>Farm workspace</a>
+        <a href="/marking" class="hover:text-white" data-no-router>Survey marks</a>
+        <a href="/demo" class="hover:text-white" data-no-router>Farm tour</a>
+        <a href="/docs" class="hover:text-white" data-no-router>Docs</a>
+        <a href="https://github.com/stacksjs/drone/issues/21">Roadmap</a>
+      </nav>
+    </header>
+    @endif
+  <main id="main" tabindex="-1" class="py-12 sm:py-20">
     <p class="font-mono text-emerald-200 text-xs">STACKS / DRONE</p>
     <h1 class="mt-4 font-semibold text-4xl">Farm workspace</h1>
     <p class="mt-4 max-w-2xl text-neutral-300">Practice with a simulated survey or review files on this device. Save your work before leaving a page. These tools cannot fly an aircraft or release water.</p>
@@ -44,5 +61,6 @@
       </section>
     </div>
   </main>
+  </div>
 </body>
 </html>

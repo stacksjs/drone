@@ -12,6 +12,7 @@ const player = state(startDemo())
 const discussing = state(false)
 const pendingChoice = state(-1)
 const answers = state<number[]>([])
+const confirmingResetDiscussion = state(false)
 const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
@@ -53,6 +54,11 @@ function openDiscussion() {
 function resetDiscussion() {
   answers.set([])
   pendingChoice.set(-1)
+  confirmingResetDiscussion.set(false)
+}
+function requestResetDiscussion() {
+  if (!answers().length) { resetDiscussion(); return }
+  confirmingResetDiscussion.set(true)
 }
 function recordAnswer() {
   const choice = pendingChoice()
@@ -296,9 +302,9 @@ function toggle() {
   const p = player()
   player.set(p.tick === duration ? startDemo(p.tour ? 0 : p.index, p.tour, true) : { ...p, playing: !p.playing })
 }
-useInterval(() => {
+const tourTimer = useInterval(() => {
   if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) player.set(advanceDemo(player(), speed(), loop()))
-}, 100, { whileVisible: true })
+}, 100, { whileVisible: true, immediate: false })
 const maizeOpen = state(false)
 const maizeDay = state(maizeDates[0]!)
 const revealed = state(false)
@@ -347,11 +353,11 @@ function seek(event: Event) {
   playing.set(false)
   step.set(Number((event.target as HTMLInputElement).value))
 }
-useInterval(() => {
+const flightTimer = useInterval(() => {
   if (!reviewing() || !playing()) return
   step.set(step() + 1)
   if (step() === 500) playing.set(false)
-}, 50, { whileVisible: true })
+}, 50, { whileVisible: true, immediate: false })
 const comparing = state(false)
 const runningWater = state(false)
 const waterStep = state(lastWaterStep)
@@ -374,11 +380,23 @@ function seekWater(event: Event) {
   runningWater.set(false)
   waterStep.set(Number((event.target as HTMLInputElement).value))
 }
-useInterval(() => {
+const waterTimer = useInterval(() => {
   if (!comparing() || !runningWater()) return
   waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
   if (waterStep() === lastWaterStep) runningWater.set(false)
-}, 50, { whileVisible: true })
+}, 50, { whileVisible: true, immediate: false })
+effect(() => {
+  if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) tourTimer.resume()
+  else tourTimer.pause()
+})
+effect(() => {
+  if (reviewing() && playing()) flightTimer.resume()
+  else flightTimer.pause()
+})
+effect(() => {
+  if (comparing() && runningWater()) waterTimer.resume()
+  else waterTimer.pause()
+})
 </script>
 
 <template>
@@ -721,7 +739,11 @@ useInterval(() => {
       </article>
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
-    <a href="#farm-start" id="reset-discussion" @click="resetDiscussion()" class="inline-block py-4 font-semibold underline">Clear answers and start over</a>
+    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
+    <div :if="confirmingResetDiscussion()" class="flex flex-wrap gap-3 items-center py-4">
+      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
+      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
+    </div>
   </section>
   <section :if="maizeOpen()" aria-label="Maize image review">
     <a id="back-maize" href="#farm-start" @click="maizeOpen.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>

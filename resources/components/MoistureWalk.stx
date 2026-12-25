@@ -8,6 +8,7 @@ const busy = state(false)
 const message = state('')
 const download = state('')
 const zone = state('')
+const confirmingClear = state(false)
 const selected = derived(() => walk()?.zones.find(z => z.name === zone()))
 let generation = 0
 
@@ -22,6 +23,7 @@ function clearWalk() {
   cutoff.set('')
   zone.set('')
   message.set('')
+  confirmingClear.set(false)
   busy.set(false)
 }
 onDestroy(() => { generation++; releaseFile() })
@@ -134,7 +136,11 @@ function remove(sample: string) {
           <button :if="!walk()?.teams.length" type="button" @click="remove(row.sample)" :disabled="busy()" class="py-2 text-amber-200 underline">Remove {{ row.sample }}</button>
         </li>
       </ol>
-      <button type="button" @click="clearWalk()" class="mt-3 py-3 text-sm underline">Clear moisture walk</button>
+      <button :if="!confirmingClear()" type="button" @click="confirmingClear.set(true)" :disabled="busy()" class="mt-3 py-3 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear moisture walk</button>
+      <div :if="confirmingClear()" class="flex flex-wrap gap-3 items-center mt-3">
+        <button type="button" @click="clearWalk()" :disabled="busy()" class="px-4 py-2 font-semibold text-neutral-950 text-sm bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2 disabled:opacity-50">Confirm clear moisture walk</button>
+        <button type="button" @click="confirmingClear.set(false)" class="py-2 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel</button>
+      </div>
     </div>
   </section>
 </template>

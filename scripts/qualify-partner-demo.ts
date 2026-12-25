@@ -439,6 +439,7 @@ async function checkDiscussion() {
     rmSync(scratch, { recursive: true, force: true })
   }
   await press('#reset-discussion')
+  await press('#confirm-reset-discussion')
   await see('#topic', 'Mapping · 1 of 8')
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')

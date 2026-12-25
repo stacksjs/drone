@@ -3,8 +3,8 @@ import { diagnosticTime } from './journal'
 import { runtimeFlags, runtimeProtocol } from '../runtime/protocol'
 
 /** Pure diagnostic projection of verified records, never a transport or authority session. */
-export function createDiagnosticsReplay(input: DiagnosticJournal) {
-  const journal = structuredClone(input)
+export function createDiagnosticsReplay(input: DiagnosticJournal, options: { cloneInput?: boolean } = {}) {
+  const journal = options.cloneInput === false ? input : structuredClone(input)
   let cursor = 0, now = 0, latest: RecordedRuntimeFrame | null = null, receivedAtMs: number | null = null, commands = 0, boots = 0, wireGaps = 0, replayedStatus = 0
   const statusHighWater = new Map<string, { sequence: number, boardUs: bigint, ticks: number }>()
   const limits = journal.header.limits ?? runtimeProtocol, exit = journal.footer?.exit ?? null
