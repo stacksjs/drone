@@ -14,18 +14,24 @@ status and the dependency roadmap. Buddy serves the documentation at `/docs`.
 
 Requires Bun >= 1.4.4. The owner has a Raspberry Pi 5 with 8 GB RAM.
 
+**Fastest X500 + Raspberry Pi 5 setup:** see the [X500 + Pi 5 Quick Start](docs/x500-quickstart.md),
+or run `./scripts/setup-pi5.sh` on your Raspberry Pi 5 (`./buddy x500:setup` on a dev laptop).
+
 ```sh
 bun install --frozen-lockfile
-cp .env.example .env
-./buddy key:generate
-./buddy dev
+./buddy x500:setup      # creates .env (0600), APP_KEY, DRONE_CAMERA_TOKEN + runs x500:doctor
+./buddy dev             # open /setup for the X500 + Pi 5 hub, /camera for AI Camera tracking
 ```
 
-Open the frontend URL printed by Buddy. Run simulation, change following distance and altitude,
+Open the frontend URL printed by Buddy. Visit `/setup` for live Pi 5/USB readiness checks and the
+QGroundControl parameter checker, or run the home simulation, change following distance and altitude,
 then inject target loss or low battery. The browser simulation is local to each tab and has no
 connection to an aircraft. It deliberately pauses time when the tab is hidden.
 
 ```sh
+./buddy x500:doctor     # read-only Pi 5 power, thermals, IMX500 camera and Pixhawk USB check
+./buddy x500:watch      # auto-detect single Pixhawk USB controller, live receive-only telemetry
+./buddy x500:check --params-reference --pm02 # exact X500 v2 QGroundControl parameter checklist
 bun run simulate        # deterministic terminal demo, no hardware
 ./buddy drone:simulate  # the same library through a native Stacks command
 ./buddy telemetry:receive px4 --serial /dev/serial/by-id/YOUR_CONTROLLER # receive-only Linux USB telemetry

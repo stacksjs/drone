@@ -46,6 +46,7 @@ const config: BunPressOptions = {
           collapsed: true,
           items: [
             { text: 'Introduction', link: '/' },
+            { text: 'X500 + Pi 5 Quick Start', link: '/x500-quickstart' },
             { text: 'Architecture and failure behavior', link: '/architecture' },
             { text: 'Hardware', link: '/hardware' },
             { text: 'Raspberry Pi setup', link: '/raspberry-pi' },
