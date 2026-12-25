@@ -146,7 +146,12 @@ export function parameterResponseId(frame: MavlinkFrame) {
   if (end >= 0 && rawId.subarray(end).some(n => n !== 0)) throw new Error('Malformed parameter ID padding')
   return id
 }
-export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities['parameterEncoding'], namedDriver?: AutopilotDriverId): DriverParameter {
+export function parseParameter(
+  frame: MavlinkFrame,
+  encoding: DriverCapabilities['parameterEncoding'],
+  namedDriver?: AutopilotDriverId,
+  allowUnindexed = false,
+): DriverParameter {
   const id = parameterResponseId(frame), v = messageView(frame)
   const type = v.getUint8(24) as ParameterType
   let value: number
@@ -158,10 +163,16 @@ export function parseParameter(frame: MavlinkFrame, encoding: DriverCapabilities
   else if (type === 5) value = v.getUint32(0, true)
   else if (type === 6) value = v.getInt32(0, true)
   else throw new Error('Unsupported parameter type')
-  parameterBytes(value, type, encoding)
+  if (encoding === 'c-cast' && (type === 5 || type === 6)) {
+    const maxWire = Math.fround(ranges[type]![1])
+    if (!Number.isFinite(value) || !Number.isInteger(value) || value < ranges[type]![0] || value > maxWire)
+      throw new RangeError('Unsupported parameter type or out-of-range value')
+  }
+  else {
+    parameterBytes(value, type, encoding)
+  }
   const count = v.getUint16(4, true), wireIndex = v.getUint16(6, true)
-  // ArduPilot echoes the named request index (-1) in an unsigned PARAM_VALUE field.
-  const index = namedDriver === 'ardupilot' && wireIndex === 0xFFFF ? null : wireIndex
+  const index = (namedDriver === 'ardupilot' || allowUnindexed) && wireIndex === 0xFFFF ? null : wireIndex
   if (count === 0 || (index !== null && index >= count)) throw new Error('Invalid parameter count/index')
   return { id, type, value, count, index }
 }

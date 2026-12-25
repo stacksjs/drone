@@ -16,22 +16,41 @@ const eventFile = 4
 const sizes: Record<BaseType, number> = { uint8_t: 1, int8_t: 1, uint16_t: 2, int16_t: 2, uint32_t: 4, int32_t: 4, uint64_t: 8, int64_t: 8, float: 4 }
 const isBaseType = (value: unknown): value is BaseType => typeof value === 'string' && Object.hasOwn(sizes, value)
 
+const integerBounds: Record<Exclude<BaseType, 'float'>, readonly [bigint, bigint]> = {
+  uint8_t: [0n, 0xFFn],
+  int8_t: [-0x80n, 0x7Fn],
+  uint16_t: [0n, 0xFFFFn],
+  int16_t: [-0x8000n, 0x7FFFn],
+  uint32_t: [0n, 0xFFFFFFFFn],
+  int32_t: [-0x80000000n, 0x7FFFFFFFn],
+  uint64_t: [0n, 0xFFFFFFFFFFFFFFFFn],
+  int64_t: [-0x8000000000000000n, 0x7FFFFFFFFFFFFFFFn],
+}
+
 export function parseEventCatalog(bytes: Uint8Array): Map<number, EventDefinition> {
   const bad = (what: string): never => { throw new Error(`Invalid event description: ${what}`) }
   const entries = (value: unknown, what: string) => value === undefined ? [] : isObject(value) ? Object.entries(value) : bad(what)
   const text = (value: unknown, what: string) => typeof value === 'string' ? value : bad(what)
   const whole = (value: string, limit: bigint, what: string) => { const number = /^\d{1,20}$/.test(value) ? BigInt(value) : -1n; return number >= 0n && number <= limit ? number : bad(what) }
+  const enumValue = (value: string, type: Exclude<BaseType, 'float'>, what: string) => {
+    if (!/^-?\d{1,20}$/.test(value)) bad(what)
+    const number = BigInt(value)
+    const [min, max] = integerBounds[type]
+    if (number < min || number > max) bad(what)
+    return number
+  }
   const components = entries(readVersionedJson(bytes, 2).components, 'components').map(([id, item]) => isObject(item) ? { id: Number(whole(id, 255n, 'component')), space: text(item.namespace, 'namespace'), item } : bad('component'))
 
   const choices = new Map<string, { type: BaseType, choices: EventChoices }>()
   for (const { space, item } of components) for (const [name, value] of entries(item.enums, 'enums')) {
     if (!isObject(value) || !isBaseType(value.type) || value.type === 'float') return bad(`choices ${name}`)
+    const enumType = value.type
     const list = entries(value.entries, name)
     if (list.length > eventCatalogLimits.choices) bad(`choices ${name}`)
-    choices.set(`${space}::${name}`, { type: value.type, choices: {
+    choices.set(`${space}::${name}`, { type: enumType, choices: {
       bits: value.is_bitfield === true,
       separator: value.separator === undefined ? '|' : text(value.separator, name),
-      entries: new Map(list.map(([number, entry]) => [whole(number, 0xFFFFFFFFFFFFFFFFn, name), isObject(entry) ? text(entry.description, name) : bad(name)])),
+      entries: new Map(list.map(([number, entry]) => [enumValue(number, enumType, name), isObject(entry) ? text(entry.description, name) : bad(name)])),
     } })
   }
 
@@ -102,6 +121,31 @@ const sanitizeDisplay = (text: string) => text
   .replace(/[\t\r\n]/g, ' ')
   .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
 
+function findBalancedClose(template: string, tag: string, from: number): number {
+  const closeToken = `</${tag}>`
+  let depth = 1
+  for (let pos = from; pos < template.length;) {
+    if (template[pos] === '\\') { pos += 2; continue }
+    if (template.startsWith(closeToken, pos)) {
+      depth--
+      if (depth === 0) return pos
+      pos += closeToken.length
+      continue
+    }
+    if (template[pos] === '<') {
+      tagPattern.lastIndex = pos
+      const nested = tagPattern.exec(template)
+      if (nested && nested[1] === tag) {
+        depth++
+        pos += nested[0].length
+        continue
+      }
+    }
+    pos++
+  }
+  return -1
+}
+
 /** Fills one template in a single pass, so nothing inside a value is ever read as markup. */
 function expand(template: string, definition: EventDefinition, values: (number | bigint | null)[], depth = 0): string {
   const chunks: string[] = []
@@ -122,7 +166,7 @@ function expand(template: string, definition: EventDefinition, values: (number |
     }
     if (character === '<') {
       tagPattern.lastIndex = i
-      const open = tagPattern.exec(template), end = open ? template.indexOf(`</${open[1]}>`, i + open[0].length) : -1
+      const open = tagPattern.exec(template), end = open ? findBalancedClose(template, open[1]!, i + open[0].length) : -1
       if (open && end >= 0) {
         const [all, tag, key, value] = open, inside = template.slice(i + all.length, end)
         if (tag === 'param') push(inside)

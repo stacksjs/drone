@@ -59,7 +59,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   let closed = false, settingsRestored = false
   let timer: ReturnType<typeof setInterval> | undefined
 
-  function close(reason: 'transport-ended' | 'stopped' = 'stopped') {
+  function close(reason: 'transport-ended' | 'stopped' | 'protocol-fault' = 'stopped') {
     if (closed) return
     closed = true
     clearInterval(timer)
@@ -88,20 +88,44 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   }
 
   function poll() {
-    try {
-      if (!stream || !stream.active()) { close(); return }
-      // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
-      for (let i = 0; i < 4; i++) {
-        const count = readSync(readerFd!, buffer, 0, buffer.length, null)
-        if (count === 0) { close('transport-ended'); return }
+    if (!stream || !stream.active()) { close(); return }
+    // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
+    for (let i = 0; i < 4; i++) {
+      let count: number
+      try {
+        count = readSync(readerFd!, buffer, 0, buffer.length, null)
+      }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'EAGAIN' || code === 'EWOULDBLOCK' || code === 'EINTR') return
+        try { close('transport-ended') }
+        catch { /* Some detached endpoints cannot restore terminal settings. The descriptor is closed. */ }
+        return
+      }
+      if (count === 0) { close('transport-ended'); return }
+      try {
         if (!stream.push(buffer.subarray(0, count))) { close(); return }
       }
+      catch {
+        try { close('protocol-fault') }
+        catch { /* Descriptor is closed even if terminal settings cannot be restored. */ }
+        return
+      }
     }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code
-      if (code === 'EAGAIN' || code === 'EWOULDBLOCK' || code === 'EINTR') return
-      try { close('transport-ended') }
-      catch { /* Some detached endpoints cannot restore terminal settings. The descriptor is closed. */ }
+  }
+
+  function drainStaleInput(fd: number) {
+    // Discard any pre-stty bytes queued in the kernel tty input buffer at the old baud/line settings.
+    for (let i = 0; i < 16; i++) {
+      try {
+        const drained = readSync(fd, buffer, 0, buffer.length, null)
+        if (drained === 0) break
+      }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'EAGAIN' || code === 'EWOULDBLOCK' || code === 'EINTR') break
+        throw error
+      }
     }
   }
 
@@ -110,7 +134,6 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     if (!actual.isCharacterDevice() || actual.dev !== expected.dev || actual.ino !== expected.ino || actual.rdev !== expected.rdev) throw new Error('Serial device changed while opening')
   }
   try {
-    stream = createSerialStream(options)
     verifyDevice(settingsFd)
     const saved = terminalSettings(settingsFd, ['-g'])
     const savedParts = saved.split(':')
@@ -121,6 +144,8 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     // A child can set its standard input to blocking. Give the reader its own open file description.
     readerFd = openSync(path, flags)
     verifyDevice(readerFd)
+    drainStaleInput(readerFd)
+    stream = createSerialStream(options)
     timer = setInterval(poll, 20)
     timer.unref()
   }

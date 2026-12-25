@@ -49,7 +49,7 @@ export function parseFileEntries(data: Uint8Array): { count: number, files: Driv
   for (const entry of entries) {
     const kind = entry[0], [name = '', size, ...rest] = entry.slice(1).split('\t')
     if (kind === 'S') continue
-    if ((kind !== 'F' && kind !== 'D') || !name || name.includes('/') || rest.length || (kind === 'F') !== (size !== undefined) || size !== undefined && (!/^\d{1,10}$/.test(size) || Number(size) > 0xFFFFFFFF)) throw new Error('Invalid directory entry')
+    if ((kind !== 'F' && kind !== 'D') || !name || name === '.' || name === '..' || name.includes('/') || rest.length || (kind === 'F') !== (size !== undefined) || size !== undefined && (!/^\d{1,10}$/.test(size) || Number(size) > 0xFFFFFFFF)) throw new Error('Invalid directory entry')
     files.push({ name, kind: kind === 'F' ? 'file' : 'directory', sizeBytes: size === undefined ? null : Number(size) })
   }
   return { count: entries.length, files }
