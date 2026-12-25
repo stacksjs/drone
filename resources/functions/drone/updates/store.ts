@@ -128,6 +128,7 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
       if (!repairAuthority) throw new Error('A clock floor repair needs a time authority')
       const time = await acquireRuntimeTime({ authority: repairAuthority, storeId: binding.storeId, exchange: options.repairClock.exchange })
       if (time.read().getTime() >= current.clock_floor_ms) throw new Error('The clock floor is not ahead of the signed time')
+      if (time.timeMs - time.uncertaintyMs < Date.parse('2020-01-01T00:00:00Z')) throw new Error('Clock floor repair cannot lower the floor below minimum epoch')
       repair = { request: time.request, statement: time.statement }
     }
     const created = await initializeStore({ ...options, output }, trusted, { timeAuthority, clockRepair: repair, predecessor: { storeId: binding.storeId, storeSha256: options.storeSha256, enrollmentSha256: binding.enrollmentSha256, releaseFloor: current.release_floor, clockFloorMs: current.clock_floor_ms, unresolvedAttemptId } }, {

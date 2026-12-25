@@ -18,8 +18,10 @@ export default defineCommand({
   async handle(options) {
     try {
       if (!options.output) throw new TypeError('Supply --output <new-directory>')
-      const seconds = Number(options.telemetrySeconds ?? '0')
-      const baud = Number(options.baud ?? '115200')
+      const rawSeconds = options.telemetrySeconds ?? '0'
+      const rawBaud = options.baud ?? '115200'
+      const seconds = typeof rawSeconds === 'string' && /^\d+$/.test(rawSeconds.trim()) ? Number(rawSeconds.trim()) : Number.NaN
+      const baud = typeof rawBaud === 'string' && /^\d+$/.test(rawBaud.trim()) ? Number(rawBaud.trim()) : Number.NaN
       const driver = options.driver as AutopilotDriverId | undefined
       if (driver !== undefined && driver !== 'px4' && driver !== 'ardupilot') {
         throw new TypeError('Select --driver px4 or ardupilot')

@@ -23,7 +23,7 @@ import type {
 } from './store-types'
 
 const activeStores = new Set<string>()
-const slotImageHashCache = new Map<string, { dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string }>()
+const minimumRepairedClockFloorMs = Date.parse('2020-01-01T00:00:00Z')
 function strictJson(bytes: Buffer | Uint8Array): unknown {
   return parseJsonText(Buffer.from(bytes).toString('utf8'), { rejectDuplicateKeys: true })
 }
@@ -118,7 +118,9 @@ function clockRepair(binding: Binding): RuntimeTrustStoreSummary['clockRepair'] 
   if (typeof request !== 'string' || typeof statement !== 'string' || Object.keys(binding.clockRepair).length !== 2) throw new Error('Invalid clock floor repair')
   const { timeMs, uncertaintyMs } = verifyRuntimeTime({ authority: binding.timeAuthority!, storeId, request, statement })
   if (timeMs + uncertaintyMs >= clockFloorMs) throw new Error('Clock floor repair does not prove that the old floor was ahead')
-  return Object.freeze({ replacedFloorMs: clockFloorMs, floorMs: Math.max(timeMs - uncertaintyMs, 1), timeMs, uncertaintyMs })
+  const floorMs = timeMs - uncertaintyMs
+  if (floorMs < minimumRepairedClockFloorMs) throw new Error('Clock floor repair cannot lower the floor below minimum epoch')
+  return Object.freeze({ replacedFloorMs: clockFloorMs, floorMs, timeMs, uncertaintyMs })
 }
 function initialClockFloor(binding: Binding) { return clockRepair(binding)?.floorMs ?? binding.predecessor?.clockFloorMs ?? 0 }
 export function state(db: Database, binding: Binding) {
@@ -349,18 +351,8 @@ export function slotsSummary(db: Database, binding: Binding, trusted: Readonly<R
         if (readdirSync(directory).length !== 1) integrity = 'mismatch'
         else {
           const stat = protectedFile(file, imageLimit)
-          const cached = slotImageHashCache.get(file)
-          let digest: string
-          if (cached && cached.dev === stat.dev && cached.ino === stat.ino && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs && cached.ctimeMs === stat.ctimeMs) {
-            digest = cached.sha256
-          }
-          else {
-            const image = regularFile(file, imageLimit)
-            digest = sha256(image)
-            if (slotImageHashCache.size >= 256) slotImageHashCache.clear()
-            slotImageHashCache.set(file, { dev: stat.dev, ino: stat.ino, size: image.length, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256: digest })
-          }
-          integrity = stat.size === description.length && digest === description.sha256 ? 'recorded-bytes-match' : 'mismatch'
+          const image = regularFile(file, imageLimit)
+          integrity = stat.size === description.length && image.length === description.length && sha256(image) === description.sha256 ? 'recorded-bytes-match' : 'mismatch'
         }
       }
       catch { integrity = 'unavailable' }

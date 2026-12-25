@@ -1,3 +1,4 @@
+import { parseJsonText } from '@stacksjs/router/json'
 import type { PublicSafetyRun } from './runtime-types'
 import { routeModels } from '../mapping/planner'
 import { planPublicSafetyMission } from './planner'
@@ -101,7 +102,7 @@ export function publicSafetyRecordingJson(input: PublicSafetyRun): string {
 export function parsePublicSafetyRecording(text: string): PublicSafetyRun {
   if (typeof text !== 'string' || text.length > publicSafetyEvidenceLimits.recordingBytes || encoder.encode(text).length > publicSafetyEvidenceLimits.recordingBytes) fail('source exceeds 16 MiB')
   let input: unknown
-  try { input = JSON.parse(text) }
+  try { input = parseJsonText(text, { rejectDuplicateKeys: true }) }
   catch { fail('invalid source JSON') }
   return validatePublicSafetyRun(input)
 }
