@@ -3,7 +3,20 @@ import { readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { CameraCommandError, cameraSession } from './session'
 
 const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', 'Vary': 'Authorization', 'X-Content-Type-Options': 'nosniff' }
-interface CameraRequest { headers: Headers, body?: ReadableStream<Uint8Array> | null }
+interface CameraRequest { url?: string, headers: Headers, body?: ReadableStream<Uint8Array> | null }
+
+function rejectQuery(url?: string): Response | undefined {
+  if (typeof url === 'string' && (url.split('#')[0] ?? '').includes('?')) {
+    return Response.json({ error: 'Unexpected query parameters' }, { status: 422, headers })
+  }
+}
+
+const bodyErrorMessages: Record<number, string> = {
+  400: 'Invalid camera JSON',
+  413: 'Camera request body is too large',
+  415: 'Content-Type must be application/json',
+  422: 'Invalid camera command',
+}
 
 function hasExactKeys(body: Record<string, unknown>, keys: readonly string[]): boolean {
   const actual = Object.keys(body)
@@ -20,8 +33,8 @@ export function authorizeCamera(request: Pick<CameraRequest, 'headers'>, secret 
     return Response.json({ error: 'Camera operator authorization required' }, { status: 401, headers })
 }
 
-export function cameraState(request: Pick<CameraRequest, 'headers'>): Response {
-  return authorizeCamera(request) ?? Response.json(cameraSession().snapshot(), { headers })
+export function cameraState(request: Pick<CameraRequest, 'url' | 'headers'>): Response {
+  return authorizeCamera(request) ?? rejectQuery(request.url) ?? Response.json(cameraSession().snapshot(), { headers })
 }
 
 export function applyCameraCommand(input: unknown, session = cameraSession()): CameraCommandResult {
@@ -43,7 +56,7 @@ export function applyCameraCommand(input: unknown, session = cameraSession()): C
 type CameraCommandResult = ReturnType<ReturnType<typeof cameraSession>['snapshot']>
 
 export async function cameraCommand(request: CameraRequest): Promise<Response> {
-  const denied = authorizeCamera(request)
+  const denied = authorizeCamera(request) ?? rejectQuery(request.url)
   if (denied) return denied
   try {
     const wireRequest = new Request('http://camera.internal/command', { method: 'POST', headers: request.headers, body: request.body ?? null })
@@ -51,8 +64,11 @@ export async function cameraCommand(request: CameraRequest): Promise<Response> {
     return Response.json(applyCameraCommand(body), { headers })
   }
   catch (error) {
-    if (error instanceof RequestBodyError) return Response.json({ error: error.message }, { status: error.status, headers })
-    if (error instanceof CameraCommandError) return Response.json({ error: error.message }, { status: 422, headers })
+    if (error instanceof RequestBodyError) {
+      const status = error.status
+      return Response.json({ error: bodyErrorMessages[status] ?? 'Invalid camera request' }, { status, headers })
+    }
+    if (error instanceof CameraCommandError) return Response.json({ error: error.message.slice(0, 160) }, { status: 422, headers })
     return Response.json({ error: 'Camera command failed' }, { status: 500, headers })
   }
 }

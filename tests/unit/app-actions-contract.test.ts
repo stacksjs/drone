@@ -36,7 +36,12 @@ describe('app/Actions contract and safety boundaries', () => {
 
   test('DroneStatus reports receive-only capabilities and LOCAL_NED frame', async () => {
     const { default: DroneStatus } = await import('../../app/Actions/DroneStatus')
-    const result = await invokeAction<Record<string, unknown>>(DroneStatus)
+    const response = await invokeAction<Response>(DroneStatus)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(response.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin')
+    expect(response.headers.get('Cache-Control')).toContain('max-age')
+    const result = await response.json() as Record<string, unknown>
     expect(result).toMatchObject({
       physicalFlightEnabled: false,
       coordinateFrame: 'LOCAL_NED',

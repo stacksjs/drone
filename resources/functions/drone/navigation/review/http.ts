@@ -4,8 +4,8 @@ import { authorizePatrol } from './policy'
 import { createPatrolReviewSchedule, readPatrolReviewSchedule, decidePatrolReview, consumePatrolReview } from './service'
 
 const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', Vary: 'Authorization, Cookie', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8' }
-const messages: Record<number, string> = { 401: 'A valid patrol access token is required', 403: 'This patrol action is not permitted', 404: 'Patrol review is unavailable', 409: 'Patrol review conflicts with this request', 413: 'Request body is too large', 415: 'Content-Type must be application/json', 400: 'Invalid patrol JSON', 422: 'Invalid patrol request', 429: 'Too many patrol requests', 503: 'Patrol review is temporarily unavailable', 500: 'Patrol request failed' }
-const failure = (status: number) => new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers })
+const messages: Record<number, string> = { 401: 'A valid patrol access token is required', 403: 'This patrol action is not permitted', 404: 'Patrol review is unavailable', 405: 'Patrol method is not allowed', 409: 'Patrol review conflicts with this request', 413: 'Request body is too large', 415: 'Content-Type must be application/json', 400: 'Invalid patrol JSON', 422: 'Invalid patrol request', 429: 'Too many patrol requests', 503: 'Patrol review is temporarily unavailable', 500: 'Patrol request failed' }
+const failure = (status: number, extraHeaders?: Record<string, string>) => new Response(`${JSON.stringify({ error: messages[status] ?? messages[500] })}\n`, { status: messages[status] ? status : 500, headers: extraHeaders ? { ...headers, ...extraHeaders } : headers })
 type WireRequest = { url: string, method: string, headers: Headers, body?: ReadableStream<Uint8Array> | null, getParam: (name: string) => string | undefined }
 export async function patrolHttpBoundary(request: Request, next: () => Response | null | Promise<Response | null>) {
   const normalized = normalizeRequestPath(new URL(request.url).pathname)
@@ -15,7 +15,15 @@ export async function patrolHttpBoundary(request: Request, next: () => Response 
   try { result = await next() }
   catch (error) { result = await createMiddlewareErrorResponse(error instanceof Error ? error : new Error('Patrol request failed'), request) }
   if (!result) return result
-  if (result.status >= 400) { void result.body?.cancel().catch(() => {}); return failure(result.status) }
+  if (result.status >= 400) {
+    void result.body?.cancel().catch(() => {})
+    const extra: Record<string, string> = {}
+    const allow = result.headers.get('allow')
+    const retryAfter = result.headers.get('retry-after')
+    if (allow) extra.Allow = allow
+    if (retryAfter) extra['Retry-After'] = retryAfter
+    return failure(result.status, extra)
+  }
   if (result.status >= 300) { void result.body?.cancel().catch(() => {}); return failure(401) }
   const outputHeaders = new Headers(result.headers)
   for (const [key, value] of Object.entries(headers)) outputHeaders.set(key, value)

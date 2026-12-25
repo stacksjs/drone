@@ -23,6 +23,7 @@ export async function requirePublicSafetyPrincipal(scope: 'read' | 'coordinate',
   const has = (name: string) => permissions.some(permission => permission.guard_name === 'web' && permission.name === name)
   if (!has('public-safety:access') || creating && !has('public-safety:create')) throw new PublicSafetyAccessError(403, 'Incident platform permission is required')
   const gateUser = withRbac(user)
+  const tokenDeadline = token.expiresAt ? token.expiresAt.getTime() : undefined
   // Native Gate's legacy user declaration has an open unknown-field index; retain the real authenticated instance.
-  return { userId, tokenId: token.id, tokenDeadline: token.expiresAt?.getTime() ?? Number.POSITIVE_INFINITY, canCoordinate: token.scopes.includes('*') || token.scopes.includes('public-safety:coordinate'), user: gateUser as typeof gateUser & Record<string, unknown> }
+  return { userId, tokenId: token.id, tokenDeadline, canCoordinate: token.scopes.includes('*') || token.scopes.includes('public-safety:coordinate'), user: gateUser as typeof gateUser & Record<string, unknown> }
 }

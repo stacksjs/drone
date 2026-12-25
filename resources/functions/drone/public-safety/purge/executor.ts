@@ -20,6 +20,21 @@ import { assertPurgeItemBounds } from './item-bounds'
 interface Context { row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow }
 interface BatchOptions { maxPurges?: 1, maxItems?: number, maxRows?: number, maxBytes?: number, budgetMs?: number, purgeKey?: string }
 export interface PurgeBatchResult { unitsCommitted: number, enabled: boolean, selected: boolean }
+async function readCurrent(tx: Pick<TransactionHandle, 'selectFrom'>, id: number): Promise<Context> {
+  const row = asRow<PurgeRow>(await tx.selectFrom(purgeTables.purge).selectAll().where('id', '=', id).executeTakeFirst()) ?? purgeConflict()
+  const incident = asRow<IncidentRow>(await tx.selectFrom('public_safety_incidents').selectAll().where('id', '=', row.incident_id).executeTakeFirst()) ?? purgeConflict()
+  const scope = asRow<PurgeScopeRow>(await tx.selectFrom('public_safety_retention_scopes').selectAll().where('id', '=', row.retention_scope_id).executeTakeFirst()) ?? purgeConflict()
+  if (row.incident_id !== incident.id || scope.incident_id !== incident.id || scope.freeze_state === 'retained' || row.accepted_incident_version >= incident.version || row.accepted_retention_version >= scope.version) purgeConflict()
+  return { row, incident, scope }
+}
+function hasRunnableArm(row: PurgeRow): boolean {
+  if (row.state !== 'blocked') return true
+  if (row.build_digest === null && row.sealed_totals_json === '{}') return false
+  if (row.sealed_totals_json !== '{}') return false
+  const dbRunnable = row.db_state !== 'complete' && row.db_state !== 'blocked'
+  const fsRunnable = row.fs_state !== 'complete' && row.fs_state !== 'blocked'
+  return dbRunnable || fsRunnable
+}
 async function current(tx: TransactionHandle, id: number): Promise<Context> {
   const initial = asRow<PurgeRow>(await tx.selectFrom(purgeTables.purge).selectAll().where('id', '=', id).executeTakeFirst()) ?? purgeConflict()
   const incident = asRow<IncidentRow>(await lockRow(tx, 'public_safety_incidents', { id: initial.incident_id })) ?? purgeConflict()
@@ -123,7 +138,8 @@ async function noPreparation(tx: TransactionHandle, context: Context, item: Purg
 async function fileUnit(id: number, remainingBytes: number): Promise<{ progressed: boolean, chargedBytes: number, budgetBlocked: boolean }> {
   // This reads before it writes. Taking SQLite's only writer lock first would let a stopped executor block all others.
   const staged = await transaction(async tx => {
-    await current(tx, id)
+    const context = await readCurrent(tx, id)
+    if (context.row.fs_state === 'blocked') return undefined
     let item: PurgeItemRow | undefined
     for (const kind of ['file', 'directory', 'artifact']) {
       item = asRow<PurgeItemRow>(await tx.selectFrom(purgeTables.item).selectAll().where('purge_id', '=', id).where('kind', '=', kind).where('state', 'in', ['planned', 'armed']).orderBy('ordinal', 'asc').limit(1).executeTakeFirst())
@@ -246,16 +262,18 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
   if (options.maxPurges !== undefined && options.maxPurges !== 1 || !Number.isInteger(maxItems) || maxItems < 1 || maxItems > 16 || !Number.isInteger(maxRows) || maxRows < 1 || maxRows > 100 || maxBytes !== 33554432 || !Number.isInteger(budgetMs) || budgetMs < 1 || budgetMs > 5000) throw new PublicSafetyAccessError(422, 'Invalid internal purge batch bound')
   if (options.purgeKey !== undefined) purgeUuid(options.purgeKey)
   const { db } = await import('@stacksjs/database/runtime')
-  let query = db.primary.selectFrom(purgeTables.purge).selectAll().where('next_eligible_at_iso', '<=', new Date().toISOString()).orderBy('next_eligible_at_iso', 'asc').orderBy('id', 'asc').limit(1)
+  let query = db.primary.selectFrom(purgeTables.purge).selectAll().where('next_eligible_at_iso', '<=', new Date().toISOString()).orderBy('next_eligible_at_iso', 'asc').orderBy('id', 'asc')
   if (options.purgeKey) query = query.where('purge_key', '=', options.purgeKey)
-  const selected = asRow<PurgeRow>(await query.executeTakeFirst())
+  const candidates = asRows<PurgeRow>(await query.limit(options.purgeKey ? 1 : 32).execute())
+  const selected = candidates.find(hasRunnableArm)
   if (!selected) return { unitsCommitted: 0, enabled: true, selected: false }
   const deadline = performance.now() + budgetMs
   let units = 0, reservedBytes = 0
   while (units < maxItems && performance.now() < deadline && purgeEnabled()) {
     let phase: 'build' | 'db' | 'fs' | 'minimize' | 'retire' = 'build'
     try {
-      const context = await transaction(tx => current(tx, selected.id), { retries: 0 })
+      const context = await transaction(tx => readCurrent(tx, selected.id), { retries: 0 })
+      if (!hasRunnableArm(context.row)) break
       if (context.row.build_digest === null && context.row.sealed_totals_json === '{}') await writeTransaction(async tx => { const value = await current(tx, selected.id); await buildPurgePage(tx, value.row, value.incident, value.scope) }, { retries: 0 })
       else if (context.row.state === 'complete') {
         phase = 'retire'
@@ -270,6 +288,7 @@ export async function runPublicSafetyPurgeBatch(options: BatchOptions = {}): Pro
         phase = 'db'
         const removed = context.row.db_state !== 'blocked' && await writeTransaction(async tx => dbUnit(tx, await current(tx, selected.id), maxRows), { retries: 0 })
         if (!removed) {
+          if (context.row.fs_state === 'blocked') break
           phase = 'fs'
           const file = await fileUnit(selected.id, maxBytes - reservedBytes)
           if (file.budgetBlocked) break

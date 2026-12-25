@@ -297,6 +297,15 @@
               "sequence"
             ],
             "type": "index"
+          },
+          {
+            "name": "public_safety_audits_incident_action_sequence_idx",
+            "columns": [
+              "incident_id",
+              "action",
+              "sequence"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -788,6 +797,13 @@
               "created_sequence"
             ],
             "type": "unique"
+          },
+          {
+            "name": "public_safety_reviews_previous_review_id_idx",
+            "columns": [
+              "previous_review_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1652,6 +1668,13 @@
               "id"
             ],
             "type": "index"
+          },
+          {
+            "name": "public_safety_managed_artifacts_source_id_idx",
+            "columns": [
+              "source_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -2375,6 +2398,14 @@
               "id"
             ],
             "type": "index"
+          },
+          {
+            "name": "public_safety_purges_next_eligible_id_idx",
+            "columns": [
+              "next_eligible_at_iso",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -2854,6 +2885,36 @@
               "ordinal"
             ],
             "type": "index"
+          },
+          {
+            "name": "public_safety_purge_items_purge_kind_state_ordinal_idx",
+            "columns": [
+              "purge_id",
+              "kind",
+              "state",
+              "ordinal"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "public_safety_purge_items_db_unit_idx",
+            "columns": [
+              "purge_id",
+              "kind",
+              "state",
+              "source_table",
+              "source_row_id"
+            ],
+            "type": "index"
+          },
+          {
+            "name": "public_safety_purge_items_parent_id_idx",
+            "columns": [
+              "purge_id",
+              "parent_item_id",
+              "id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -3285,7 +3346,7 @@
       }
     ]
   },
-  "hash": "b4992e7e15477700b4315151c66248555cbff90a08d609ed0c09c04795dcf3bb",
+  "hash": "1db4a2387f25141b08f53aa51d0bf550e7e4af6c21213740dff8cba7bb46ac13",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-24T01:31:40.296Z"
+  "updatedAt": "2026-12-25T20:19:52.098Z"
 }

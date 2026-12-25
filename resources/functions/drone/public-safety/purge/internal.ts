@@ -5,7 +5,7 @@ import type { IncidentRow } from '../access/policy'
 import { randomUUID } from 'node:crypto'
 import { types } from 'node:util'
 import { asRow, mutationCount } from '@stacksjs/database/runtime'
-import { associateIncidentDeadline, incidentDeadline } from '../access/deadline'
+import { associateIncidentDeadline, incidentDeadline, minDeadline } from '../access/deadline'
 import { PublicSafetyAccessError } from '../access/errors'
 import { advance, maximumVersion } from '../access/mutations'
 import { purgeCoverage, purgePolicy, zeroPurgeProgress } from './types'
@@ -51,13 +51,10 @@ export function purgeEventProjection(row: PurgeEventRow): PurgeEvent {
 }
 export function purgeDeadline(row: PurgeRow, tokenDeadline?: number): number | undefined {
   const receiptDeadline = row.state === 'complete' || row.completed_at_iso !== null ? Date.parse(row.receipt_retain_until_iso ?? '') : undefined
-  if (receiptDeadline === undefined) return tokenDeadline
-  if (tokenDeadline === undefined) return receiptDeadline
-  return Math.min(receiptDeadline, tokenDeadline)
+  return minDeadline(receiptDeadline, tokenDeadline)
 }
 export function tagPurgeReceipt(receipt: PurgeReceipt, tokenDeadline?: number): PurgeReceipt {
-  const existing = incidentDeadline(receipt.purge)
-  const deadline = existing === undefined ? tokenDeadline : tokenDeadline === undefined ? existing : Math.min(existing, tokenDeadline)
+  const deadline = minDeadline(incidentDeadline(receipt.purge), tokenDeadline)
   associateIncidentDeadline(receipt.purge, deadline)
   associateIncidentDeadline(receipt.event, deadline)
   return associateIncidentDeadline(receipt, deadline)

@@ -10,14 +10,14 @@ import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from './errors'
 import { assertIncidentPayload } from './policy'
 import { maximumVersion, projection, advance, pagination } from './mutations'
-import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult } from './deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
 import { activeMember, authorizePublicSafetyHandover, isCoordinator, requireHandoverAccess, requireHandoverHuman } from './handover-policy'
 import { appendHandoverAudit, commandDigest, decisionInput, eventProjection, findOffer, handoverConflict, handoverPlain, handoverProfile, handoverTable, handoverUnavailable, handoverUuid, hashHandover, offerDigest, offerInput, parseOffer, terminalFor } from './handover-ledger'
 import { handoverBriefing, handoverSourceFields, newerHandoverContext, offeredSource, stageHandoverSource, unchangedHandoverSource, verifiedHandoverSource } from './handover-context'
 
 /** Also tag independently returnable nested projections, using the existing shared deadline. */
-function release<T extends object>(value: T, deadline: number): T {
+function release<T extends object>(value: T, deadline: number | undefined): T {
   const visit = (item: unknown) => {
     if (!item || typeof item !== 'object') return
     associateIncidentDeadline(item, deadline)
@@ -59,7 +59,7 @@ async function latestOffer(tx: HandoverReader, access: HandoverAccess, assignmen
 async function receipt(tx: HandoverReader, access: HandoverAccess, facts: OfferFacts, row: HandoverAuditRow, replayed: boolean): Promise<HandoverReceipt> {
   const offer = await offerProjection(tx, access, facts)
   if (offer.state === 'expired') handoverUnavailable()
-  const deadline = Math.min(access.principal.tokenDeadline, !replayed || !offer.terminalEvent ? Math.min(Date.parse(facts.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until))
+  const deadline = minDeadline(access.principal.tokenDeadline, !replayed || !offer.terminalEvent ? minDeadline(Date.parse(facts.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until))
   return release({ incident: projection(access.incident, access.member), offer, event: eventProjection(row, facts), replayed }, deadline)
 }
 async function replay(tx: HandoverReader, access: HandoverAccess, requestId: string, fingerprint: string): Promise<HandoverReceipt | undefined> {
@@ -99,7 +99,7 @@ export async function readIncidentHandoverDesk(key: string, options: HandoverDes
   const body = handoverPlain(options, names), { after, limit } = pagination(Object.fromEntries(['afterSequence', 'limit'].filter(name => body[name] !== undefined).map(name => [name, body[name]])))
   if (body.offerKey !== undefined) handoverUuid(body.offerKey)
   await authorizePublicSafetyHandover(key, 'read')
-  return checkedIncidentResult(transaction(async tx => projectIncidentHandoverDesk(tx, await lockedAccess(tx, key, 'read'), { offerKey: body.offerKey as string | undefined, afterSequence: after, limit })))
+  return checkedIncidentResult(transaction(async tx => projectIncidentHandoverDesk(tx, await requireHandoverAccess(key, 'read', tx), { offerKey: body.offerKey as string | undefined, afterSequence: after, limit })))
 }
 
 /** Internal metadata-only source discovery for a workspace's bounded outside-TX staging. */
@@ -138,7 +138,7 @@ export async function projectIncidentHandoverDesk(tx: HandoverReader, access: Ha
     const currentPending = current ? (await offerProjection(tx, access, parseOffer(current))).state === 'pending' : false
     const coordinate = access.principal.canCoordinate && access.incident.status === 'active'
     const desk: HandoverDesk = { assignment, incident: projection(access.incident, access.member), offer, briefing, actionability: { canOffer: coordinate && isCoordinator(access) && !currentPending, canAccept: coordinate && !!pending && access.principal.userId === facts?.recipientUserId, canDecline: coordinate && !!pending && access.principal.userId === facts?.recipientUserId, canCancel: coordinate && !!pending && isCoordinator(access) && access.principal.userId === facts?.coordinatorId } }
-    return release(desk, Math.min(access.principal.tokenDeadline, offer && !offer.terminalEvent ? Math.min(Date.parse(facts!.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until)))
+    return release(desk, minDeadline(access.principal.tokenDeadline, offer && !offer.terminalEvent ? minDeadline(Date.parse(facts!.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until)))
 }
 
 export async function offerIncidentCoordination(key: string, input: unknown): Promise<HandoverReceipt> {

@@ -9,7 +9,7 @@ import { types } from 'node:util'
 import { asRow, asRows, lockRow, writeTransaction } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { createSectorLedger, sectorCollectionAdmission } from '../sector-responsibility'
-import { associateIncidentDeadline, checkedIncidentResult } from './deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 import { PublicSafetyAccessError } from './errors'
 import { handoverInteger, handoverPlain, handoverUuid, hashHandover } from './handover-ledger'
 import { activeMember, isCoordinator, requireHandoverHuman } from './handover-policy'
@@ -139,8 +139,10 @@ async function projectBoard(tx: HandoverReader, access: SectorAccess, loaded: Lo
 export async function projectIncidentSectorBoard(tx: HandoverReader, access: SectorAccess, nowMs = Date.now()): Promise<SectorBoard> {
   return projectBoard(tx, access, await load(tx, access.incident), nowMs)
 }
-function release<T extends object>(value: T, incident: IncidentRow, tokenDeadline: number): T {
-  return associateIncidentDeadline(value, Math.min(Date.parse(incident.retain_until), tokenDeadline))
+function release<T extends object>(value: T, incident: IncidentRow, tokenDeadline: number | undefined): T {
+  const tagged = associateIncidentDeadline(value, minDeadline(Date.parse(incident.retain_until), tokenDeadline))
+  assertIncidentDeadline(tagged)
+  return tagged
 }
 async function locked(tx: TransactionHandle, key: string, ability: 'read' | 'write') {
   const row = asRow<IncidentRow>(await lockRow(tx, 'public_safety_incidents', { incident_key: key }))
@@ -150,7 +152,7 @@ async function locked(tx: TransactionHandle, key: string, ability: 'read' | 'wri
 export async function readIncidentSectorBoard(key: string): Promise<SectorBoard> {
   await authorizePublicSafetySector(key, 'read')
   return checkedIncidentResult(transaction(async (tx) => {
-    const access = await locked(tx, key, 'read')
+    const access = await requireSectorAccess(key, 'read', tx)
     return release(await projectIncidentSectorBoard(tx, access), access.incident, access.principal.tokenDeadline)
   }))
 }

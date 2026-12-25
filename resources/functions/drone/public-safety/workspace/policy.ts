@@ -1,13 +1,13 @@
 import type { TransactionHandle } from '@stacksjs/orm'
 import type { IncidentRow } from '../access/policy'
 import { createHash, randomUUID } from 'node:crypto'
-import { asRow, lockRow } from '@stacksjs/database/runtime'
+import { asRow } from '@stacksjs/database/runtime'
 import { transaction } from '@stacksjs/orm'
 import { Gate } from '@stacksjs/auth/gate'
 import { PublicSafetyAccessError } from '../access/errors'
 import { requireIncidentAccess, validateIncidentKey } from '../access/policy'
 import { projection } from '../access/mutations'
-import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
+import { associateIncidentDeadline, checkedIncidentResult, minDeadline } from '../access/deadline'
 
 // Native app builds bundle Actions independently. Keep the process incarnation
 // shared across those module copies, as native request/transaction stores do.
@@ -22,7 +22,7 @@ const validatedPlanScopes = new WeakMap<object, string>()
 export async function workspaceAccess(tx: TransactionHandle, key: string, expectedScope?: string, executionBinding?: object) {
   validateIncidentKey(key)
   if (expectedScope !== undefined && (typeof expectedScope !== 'string' || !/^[a-f0-9]{64}$/.test(expectedScope))) throw new PublicSafetyAccessError(422, 'Invalid workspace scope')
-  const row = asRow<IncidentRow & { created_at: string }>(await lockRow(tx, 'public_safety_incidents', { incident_key: key }))
+  const row = asRow<IncidentRow & { created_at: string }>(await tx.selectFrom('public_safety_incidents').selectAll().where('incident_key', '=', key).executeTakeFirst())
   if (!row) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
   const access = await requireIncidentAccess(key, 'view', tx, row)
   if (!await Gate.allows('public-safety:view', access.principal.user, key, access)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
@@ -33,7 +33,7 @@ export async function workspaceAccess(tx: TransactionHandle, key: string, expect
     if (executionBinding && scope === expectedScope) validatedPlanScopes.set(executionBinding, scope)
   }
   if (expectedScope !== undefined && scope !== expectedScope) throw new PublicSafetyAccessError(409, 'Workspace scope has changed')
-  const deadline = Math.min(Date.parse(row.retain_until), access.principal.tokenDeadline)
+  const deadline = minDeadline(Date.parse(row.retain_until), access.principal.tokenDeadline)!
   return { ...access, scope, deadline }
 }
 /** Fresh native read authority with no source staging. Its return is not an authorization capability. */

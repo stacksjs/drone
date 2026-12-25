@@ -10,6 +10,7 @@ export default defineModel({
     { name: 'public_safety_handover_step_unique', columns: ['incident_id', 'handover_key', 'handover_step'], unique: true },
     { name: 'public_safety_handover_request_unique', columns: ['incident_id', 'request_id'], unique: true },
     { name: 'public_safety_handover_assignment', columns: ['incident_id', 'actor_id', 'handover_assignment_version', 'action', 'sequence'] },
+    { name: 'public_safety_audits_incident_action_sequence_idx', columns: ['incident_id', 'action', 'sequence'] },
   ],
   attributes: {
     incidentId: { required: true, fillable: true, foreignKey: { table: 'public_safety_incidents', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1) } },

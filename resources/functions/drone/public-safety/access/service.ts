@@ -9,7 +9,7 @@ import { PublicSafetyAccessError } from './errors'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
 import { requirePublicSafetyPrincipal } from './principal'
 import { requireIncidentAccess, validateIncidentKey } from './policy'
-import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult } from './deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 
 import { maximumVersion, exactRecord, expectedVersion, projection, audit, mutation, advance, pagination } from './mutations'
 
@@ -19,9 +19,8 @@ export async function authorizePublicSafetyCreate(): Promise<void> {
   if (!await Gate.allows('public-safety:create', principal.user)) throw new PublicSafetyAccessError(403, 'Incident creation is not permitted')
 }
 export async function authorizePublicSafetyIncident(key: string, ability: IncidentAbility): Promise<void> {
-  validateIncidentKey(key)
-  const principal = await requirePublicSafetyPrincipal(ability === 'view' || ability === 'audit' ? 'read' : 'coordinate')
-  if (!await Gate.allows(`public-safety:${ability}`, principal.user, key)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
+  const access = await requireIncidentAccess(key, ability)
+  if (!await Gate.allows(`public-safety:${ability}`, access.principal.user, key, access)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
 }
 export async function createPublicSafetyIncident(input: unknown): Promise<IncidentProjection> {
   const body = exactRecord(input, ['config'])
@@ -49,7 +48,7 @@ export async function createPublicSafetyIncident(input: unknown): Promise<Incide
       await audit(tx, incident, principal.userId, 'created', null, { revision: incident.revision, purpose: incident.purpose })
       queueIncidentWorkspaceRefresh(incident.id)
       const member = asRow<IncidentMemberRow>(await tx.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('user_id', '=', principal.userId).executeTakeFirst())!
-      const result = associateIncidentDeadline(projection(incident, member), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+      const result = associateIncidentDeadline(projection(incident, member), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
       assertIncidentDeadline(result)
       return result
     }))
@@ -64,7 +63,7 @@ export async function readPublicSafetyIncident(key: string): Promise<IncidentPro
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
     const { incident, member, principal } = await requireIncidentAccess(key, 'view', tx)
-    return associateIncidentDeadline(projection(incident, member), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline(projection(incident, member), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 
@@ -109,6 +108,6 @@ export async function readPublicSafetyAudit(key: string, options: IncidentAuditO
     const { incident, principal } = await requireIncidentAccess(key, 'audit', tx)
     const rows = asRows<{ sequence: number, actor_id: number, action: IncidentAuditAction, target_user_id: number | null, at_iso: string, details_json: string }>(await tx.selectFrom('public_safety_audits').select(['sequence', 'actor_id', 'action', 'target_user_id', 'at_iso', 'details_json']).where('incident_id', '=', incident.id).where('sequence', '>', after).orderBy('sequence', 'asc').limit(limit + 1).execute())
     const entries = rows.slice(0, limit).map(row => ({ sequence: row.sequence, actorId: row.actor_id, action: row.action, targetUserId: row.target_user_id, at: row.at_iso, details: JSON.parse(row.details_json) }))
-    return associateIncidentDeadline({ entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline({ entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
