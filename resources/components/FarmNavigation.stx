@@ -12,8 +12,6 @@
       <a href="/scouting" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Scout review</a>
       <a href="/herd" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Herd count</a>
       <a href="/application" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Water simulation</a>
-      <a href="/marking" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Survey marks</a>
-      <a href="/demo" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Farm tour</a>
     </nav>
   </header>
 </template>
