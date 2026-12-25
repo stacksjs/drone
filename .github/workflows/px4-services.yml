@@ -79,6 +79,7 @@ jobs:
           campaign --fence=return | tee "$RUNNER_TEMP/fence-return.json"
           campaign --fence=notch-report | tee "$RUNNER_TEMP/fence-notch-report.json"
           campaign --fence=notch-return | tee "$RUNNER_TEMP/fence-notch-return.json"
+          campaign --fence=clear | tee "$RUNNER_TEMP/fence-clear.json"
           campaign --recovery | tee "$RUNNER_TEMP/recovery.json"
         shell: bash
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -94,4 +95,5 @@ jobs:
             ${{ runner.temp }}/fence-return.json
             ${{ runner.temp }}/fence-notch-report.json
             ${{ runner.temp }}/fence-notch-return.json
+            ${{ runner.temp }}/fence-clear.json
             ${{ runner.temp }}/recovery.json

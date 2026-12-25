@@ -7,8 +7,11 @@ import { at, flightProfiles } from './uploaded-mission-flight'
 
 type Place = readonly [north: number, east: number]
 type Reaction = 'report' | 'return'
-/** Each shape is flown twice. Between those two flights only the response differs. */
-export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return'] as const
+/**
+ * Each shape is flown twice across its forbidden ground, and only the response differs between those two flights.
+ * `clear` loads both shapes, set to return, and reaches the same places by a detour around them.
+ */
+export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'clear'] as const
 export type FenceFlight = typeof fenceFlights[number]
 
 const altitudeM = 12, radiusM = 6
@@ -20,6 +23,10 @@ const altitudeM = 12, radiusM = 6
 const home: Place = [0, 0], closed: Place = [20, 0], far: Place = [30, 0], rally: Place = [14, -12]
 /** A stay-inside area with a notch cut in from the east. Every place in the plan and the rally point are inside it. */
 const corners: Place[] = [[-8, -18], [38, -18], [38, 20], [26, 20], [26, -6], [14, -6], [14, 20], [-8, 20]]
+/** The way around both shapes, through the 12 m between the notch and the edge of the area. */
+const detour: Place[] = [[2, -12], [30, -12]]
+/** The detour is planned to keep 4 m from every edge. The check has to accept it with a margin of 3 m. */
+const plannedGapM = 4, marginM = 3
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
@@ -50,32 +57,39 @@ const settings: Record<AutopilotDriverId, { shared: Record<string, number>, acti
  */
 export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, driver: AutopilotDriverId, flight: FenceFlight, truth?: () => Promise<{ north: number, east: number }>) {
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
-  const response: Reaction = flight.endsWith('report') ? 'report' : 'return', shape = flight.startsWith('notch') ? 'notch' : 'circle'
-  const { region, insideM } = shapes[shape]
+  const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
+  const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : 'circle']
+  const regions = loaded.map(shape => shapes[shape].region)
+  const insideM = (position: { north: number, east: number }) => Math.max(...loaded.map(shape => shapes[shape].insideM(position)))
   const write = async (id: string, value: number) => {
     const current = await p.readParameter(id), written = await p.writeParameter(id, value, current.type)
     assert.equal(written.value, value)
     return { id, before: current.value, value }
   }
   const points: RallyPoint[] = [{ ...at(...rally), frame: 6, altitudeM: 0 }]
-  assert.equal((await p.uploadFence([region])).accepted, true)
+  assert.equal((await p.uploadFence(regions)).accepted, true)
   assert.equal((await p.uploadRally(points)).accepted, true)
-  const [stored, ...others] = await p.downloadFence()
-  assert(stored && !others.length && stored.kind === region.kind && stored.rule === region.rule)
+  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
   assert.equal((await p.downloadRally()).length, 1)
   const written = []
   for (const [id, value] of [...Object.entries(shared), [action, values[response]] as const]) written.push(await write(id, value))
 
   const waypoint = (place: Place) => ({ command: 16, frame: 6, ...at(...place), altitudeM, ...driver === 'px4' ? { acceptanceRadiusM: 1 } : {} } as const)
-  const items: MissionItem[] = [
+  const plan = (way: readonly Place[]): MissionItem[] => [
     ...profile.home ? [{ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 } as const] : [],
     { command: 22, frame: 6, ...at(...home), altitudeM }, { command: 178, speedMps: 2 },
-    waypoint(home), waypoint(far), waypoint(home), { command: 21, frame: 6, ...at(...home), altitudeM: 0 },
+    waypoint(home), ...way.map(waypoint), waypoint(far), ...way.toReversed().map(waypoint), waypoint(home),
+    { command: 21, frame: 6, ...at(...home), altitudeM: 0 },
   ]
-  // The driver's own check has to name both crossings before the vehicle accepts the same plan and flies them.
-  const route = checkRouteAgainstFence(items, [region], { driver, start: at(...home), marginM: 1 }), farIndex = items.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
-  assert.deepEqual(route.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.clearanceM]), [[farIndex - 1, farIndex, 0], [farIndex, farIndex + 1, 0]])
-  assert.deepEqual(route.unchecked, [])
+  const straight = plan([]), items = clear ? plan(detour) : straight
+  const check = (checked: readonly MissionItem[]) => checkRouteAgainstFence(checked, regions, { driver, start: at(...home), marginM })
+  // The driver's own check has to name both straight crossings, for every region, before the vehicle flies anything.
+  const crossing = check(straight), farIndex = straight.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
+  assert.deepEqual(crossing.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.region, leg.clearanceM]),
+    [farIndex - 1, farIndex].flatMap(from => regions.map((_, region) => [from, from + 1, region, 0])))
+  assert.deepEqual(crossing.unchecked, [])
+  const route = clear ? check(items) : crossing
+  assert.equal(route.clear, clear, JSON.stringify(route))
   assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
   if (profile.requestProgress) await p.setMessageRate(42, 5)
 
@@ -115,12 +129,19 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
   const trueLanding = await truth?.() ?? null, landing = trueLanding ?? down.position
   const breach = left as typeof left | null
   const result = {
-    shape, response, settings: written, items: items.length, route, modes, deepestInsideM, closestToFarM, maxAltitudeM, leftMission: breach,
+    shape: loaded.join('+'), response, settings: written, items: items.length, route, modes, deepestInsideM, closestToFarM, maxAltitudeM, leftMission: breach,
     modeAfterDisarm: down.mode, landed: down.position, trueLanding, fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally),
     messages: p.messages().map(({ severity, text }) => ({ severity, text })), minimumReservePercent: 30,
   }
   const facts = JSON.stringify(result)
-  if (response === 'report') {
+  if (clear) {
+    // Negative depth is the distance kept. The fence was set to return, so any crossing would have ended the plan.
+    assert(!modes.includes('rtl'), `The fence sent the vehicle back from a clear route: ${facts}`)
+    assert(plannedGapM + deepestInsideM < marginM, `The vehicle used up the margin the check was given: ${facts}`)
+    assert(closestToFarM < 2.5, `The vehicle did not reach the far place: ${facts}`)
+    assert(result.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
+  }
+  else if (response === 'report') {
     assert(!modes.includes('rtl'), `A fence that only reports sent the vehicle back: ${facts}`)
     assert(deepestInsideM > 4.5 && closestToFarM < 2.5, `The plan did not cross the forbidden ground: ${facts}`)
     assert(result.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
