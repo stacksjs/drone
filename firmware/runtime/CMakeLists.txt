@@ -26,7 +26,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_library(drone_kernel STATIC src/runtime.cpp src/protocol.cpp src/sensors.cpp src/imu_delta.cpp)
 target_include_directories(drone_kernel PUBLIC include)
 # The board FPU is single precision. Refuse silent soft-double promotions or oversized stack frames across kernel units.
-target_compile_options(drone_kernel PRIVATE -Wall -Wextra -Werror -Wdouble-promotion -fno-exceptions -fno-rtti -fstack-usage $<$<CXX_COMPILER_ID:GNU>:-Wstack-usage=256>)
+# Sanitizers add their own stack data to every frame, so only builds without them can check the size.
+target_compile_options(drone_kernel PRIVATE -Wall -Wextra -Werror -Wdouble-promotion -fno-exceptions -fno-rtti -fstack-usage $<$<AND:$<CXX_COMPILER_ID:GNU>,$<NOT:$<BOOL:${DRONE_HOST_SANITIZERS}>>>:-Wstack-usage=256>)
 if(DRONE_PICO2)
   pico_sdk_init()
   option(DRONE_WATCHDOG_TEST "Intentionally hang after two seconds for disabled-load watchdog measurement" OFF)
