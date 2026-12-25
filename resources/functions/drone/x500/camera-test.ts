@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { captureSingleStill } from '../payloads/artifact'
+import { resolveCameraPython } from '../camera/python'
 import { runPayloadBench } from '../payloads/bench'
 import { createPayloadCaptureSession } from '../payloads/capture'
 import { openPiAiCameraPayload } from '../payloads/pi-camera'
@@ -34,7 +35,7 @@ export interface X500CameraTestReport {
 export async function runX500CameraTest(options: { live?: boolean, output?: string, rootDir?: string } = {}): Promise<X500CameraTestReport> {
   const rootDir = resolve(options.rootDir ?? process.cwd())
   const steps: CameraTestStep[] = []
-  const python = process.env.DRONE_CAMERA_PYTHON ?? '/usr/bin/python3'
+  const python = resolveCameraPython()
 
   // 1. Replay payload bench (runs on every platform to verify Stacks capture, ACK, clock sync, manifest)
   try {
@@ -77,8 +78,10 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
     }
   }
   else {
-    const pyCheck = spawnSync(python, ['-c', 'import cv2, picamera2; from picamera2.devices import IMX500; print("ok")'], { encoding: 'utf8', timeout: 5000 })
-    const pyOk = !pyCheck.error && pyCheck.status === 0 && pyCheck.stdout.trim() === 'ok'
+    const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
+    const pyCheck = spawnSync(python, ['-c', pyProbeCode], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' })
+    const pyLastLine = (pyCheck.stdout ?? '').trim().split(/\r?\n/).at(-1)?.trim()
+    const pyOk = !pyCheck.error && pyCheck.status === 0 && pyLastLine === 'ok'
     steps.push({
       id: 'python-packages',
       title: 'Raspberry Pi OS camera packages (picamera2, opencv, IMX500)',
@@ -88,15 +91,26 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
     })
 
     if (existsSync(expectedImx500ModelPath)) {
-      const sha = createHash('sha256').update(readFileSync(expectedImx500ModelPath)).digest('hex')
-      const matches = sha === expectedImx500ModelSha256
-      steps.push({
-        id: 'imx500-model',
-        title: 'IMX500 SSD MobileNet person model',
-        status: matches ? 'pass' : 'warn',
-        summary: matches ? 'Model SHA-256 matches the verified Debian package.' : `Model SHA-256 differs (${sha.slice(0, 12)}...).`,
-        ...(matches ? {} : { fix: 'Run /usr/bin/python3 tests/hardware/check_imx500_sdk.py -v to inspect SDK compatibility.' }),
-      })
+      try {
+        const sha = createHash('sha256').update(readFileSync(expectedImx500ModelPath)).digest('hex')
+        const matches = sha === expectedImx500ModelSha256
+        steps.push({
+          id: 'imx500-model',
+          title: 'IMX500 SSD MobileNet person model',
+          status: matches ? 'pass' : 'warn',
+          summary: matches ? 'Model SHA-256 matches the verified Debian package.' : `Model SHA-256 differs (${sha.slice(0, 12)}...).`,
+          ...(matches ? {} : { fix: 'Run /usr/bin/python3 tests/hardware/check_imx500_sdk.py -v to inspect SDK compatibility.' }),
+        })
+      }
+      catch (error) {
+        steps.push({
+          id: 'imx500-model',
+          title: 'IMX500 SSD MobileNet person model',
+          status: 'fail',
+          summary: `Unable to read ${expectedImx500ModelPath}: ${error instanceof Error ? error.message : String(error)}`,
+          fix: 'Verify file permissions on /usr/share/imx500-models/ or reinstall imx500-all.',
+        })
+      }
     }
     else {
       steps.push({
@@ -108,7 +122,7 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
       })
     }
 
-    const rpicam = spawnSync('rpicam-hello', ['--list-cameras'], { encoding: 'utf8', timeout: 5000 })
+    const rpicam = spawnSync('rpicam-hello', ['--list-cameras'], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' })
     const camOut = `${rpicam.stdout ?? ''}\n${rpicam.stderr ?? ''}`
     const found = !rpicam.error && rpicam.status === 0 && /\bimx500\b/i.test(camOut)
     steps.push({
@@ -121,7 +135,7 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
 
     const sdkScript = resolve(rootDir, 'tests/hardware/check_imx500_sdk.py')
     if (pyOk && existsSync(sdkScript)) {
-      const sdk = spawnSync(python, [sdkScript], { cwd: rootDir, encoding: 'utf8', timeout: 15000 })
+      const sdk = spawnSync(python, [sdkScript], { cwd: rootDir, encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' })
       const sdkOk = !sdk.error && sdk.status === 0
       steps.push({
         id: 'imx500-sdk-contract',

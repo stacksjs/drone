@@ -22,6 +22,8 @@ export interface DiscoveredSerialDevice {
   readonly manufacturer: string | null
   readonly product: string | null
   readonly serial: string | null
+  readonly usbDevicePath?: string | null
+  readonly interfaceNumber?: string | null
   readonly readable: boolean
   readonly recognized: KnownUsbDevice | null
 }
@@ -33,7 +35,7 @@ export interface SerialDiscoveryReport {
   readonly devices: readonly DiscoveredSerialDevice[]
   readonly controllers: readonly DiscoveredSerialDevice[]
   readonly usbUartAdapters: readonly DiscoveredSerialDevice[]
-  /** Set only when exactly one unambiguous flight controller is present and readable. */
+  /** Set when exactly one unambiguous flight controller is present (check `.readable` before opening). */
   readonly uniqueController: DiscoveredSerialDevice | null
   readonly ambiguous: boolean
   readonly duplicateSerialZero: boolean
@@ -291,7 +293,8 @@ function createLinuxAdapters(): UsbScanAdapters {
 
 function findUsbAttributes(ttyName: string, adapters: UsbScanAdapters) {
   const devicePath = adapters.realpath(`/sys/class/tty/${ttyName}/device`)
-  if (!devicePath) return { vendorId: null, productId: null, manufacturer: null, product: null, serial: null }
+  if (!devicePath) return { vendorId: null, productId: null, manufacturer: null, product: null, serial: null, usbDevicePath: null, interfaceNumber: null }
+  const interfaceNumber = adapters.readSysfsText(`${devicePath}/bInterfaceNumber`)
   let current = devicePath
   for (let depth = 0; depth < 6; depth++) {
     const vendorId = adapters.readSysfsText(`${current}/idVendor`)
@@ -303,13 +306,15 @@ function findUsbAttributes(ttyName: string, adapters: UsbScanAdapters) {
         manufacturer: adapters.readSysfsText(`${current}/manufacturer`),
         product: adapters.readSysfsText(`${current}/product`),
         serial: adapters.readSysfsText(`${current}/serial`),
+        usbDevicePath: current,
+        interfaceNumber,
       }
     }
     const parent = current.replace(/\/[^/]+$/, '')
     if (!parent || parent === current || parent === '/sys') break
     current = parent
   }
-  return { vendorId: null, productId: null, manufacturer: null, product: null, serial: null }
+  return { vendorId: null, productId: null, manufacturer: null, product: null, serial: null, usbDevicePath: null, interfaceNumber }
 }
 
 /** Read-only Linux USB serial discovery for Holybro Pixhawk 6C/6X and ArduPilot controllers. */
@@ -353,12 +358,30 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
       manufacturer: attrs.manufacturer,
       product: attrs.product,
       serial: attrs.serial,
+      usbDevicePath: attrs.usbDevicePath,
+      interfaceNumber: attrs.interfaceNumber,
       readable: adapters.isReadable(devPath),
       recognized,
     }
   })
 
-  const controllers = devices.filter(d => d.recognized?.kind === 'flight-controller')
+  const rawControllers = devices.filter(d => d.recognized?.kind === 'flight-controller')
+  // Group multi-interface CDC-ACM ports (e.g. CubeOrange / ArduPilot ChibiOS if00 + if02) by physical USB device.
+  const groupedControllers = new Map<string, DiscoveredSerialDevice[]>()
+  for (const device of rawControllers) {
+    const key = device.usbDevicePath ?? device.devPath
+    const bucket = groupedControllers.get(key)
+    if (bucket) bucket.push(device)
+    else groupedControllers.set(key, [device])
+  }
+  const controllers = [...groupedControllers.values()].map((group) => {
+    if (group.length === 1) return group[0]!
+    return [...group].sort((a, b) => {
+      const ia = a.interfaceNumber ?? (a.preferredPath.includes('-if00') ? '00' : '99')
+      const ib = b.interfaceNumber ?? (b.preferredPath.includes('-if00') ? '00' : '99')
+      return ia.localeCompare(ib) || a.ttyName.localeCompare(b.ttyName)
+    })[0]!
+  })
   const usbUartAdapters = devices.filter(d => d.recognized?.kind === 'usb-uart')
   const serialZeroControllers = controllers.filter(d => d.serial === '0')
   const duplicateSerialZero = serialZeroControllers.length > 1

@@ -229,6 +229,7 @@ export function explainPx4Concerns(concerns: readonly string[]): Px4ConcernGuide
 
 /** Browser-safe QGroundControl 5-column PX4 export reviewer matching inspectPilotSource rules. */
 export function reviewPx4ParamsText(text: string, options: { pm02?: boolean } = {}): Px4BrowserReviewResult {
+  if (typeof text !== 'string' || text.length > 1024 * 1024) throw new RangeError('PX4 parameter export exceeds 1 MiB')
   const rows = new Map<string, { value: string, type: number }>()
   const headers = new Map<string, string>()
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -253,7 +254,7 @@ export function reviewPx4ParamsText(text: string, options: { pm02?: boolean } = 
   }
   const version = headers.get('Version: ')?.trim()
   if (headers.get('Onboard parameters for Vehicle ') !== '1' || !/^PX4(?: Pro)?$/.test(headers.get('Stack: ') ?? '')
-    || !version || !/^\d+\.\d+\.\d+(?: [A-Za-z0-9.-]+)?$/.test(version))
+    || !version || !/^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?: [A-Za-z0-9.()_-]+)*$/.test(version))
     throw new Error('Expected PX4 vehicle 1 export with firmware version')
 
   function integer(name: string) {
@@ -458,13 +459,18 @@ export function formatX500UdevRules(): string {
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="2dae", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
     'SUBSYSTEM=="tty", ATTRS{idVendor}=="26ac", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
+    'SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"',
     '',
   ].join('\n')
 }
 
 export function formatPiSystemdUnit(options: { workdir?: string, bunPath?: string } = {}): string {
-  const workdir = options.workdir ?? '%h/drone'
-  const bunPath = options.bunPath ?? '%h/.bun/bin/bun'
+  const rawWorkdir = options.workdir ?? '%h/drone'
+  const workdir = /\s/.test(rawWorkdir) ? `"${rawWorkdir.replace(/"/g, '\\"')}"` : rawWorkdir
+  const rawBun = options.bunPath ?? '%h/.bun/bin/bun'
+  const bunPath = /\s/.test(rawBun) ? `"${rawBun.replace(/"/g, '\\"')}"` : rawBun
   return [
     '# ~/.config/systemd/user/drone-companion.service',
     '# Opt-in user service for the Stacks Drone web workspace on Raspberry Pi 5.',

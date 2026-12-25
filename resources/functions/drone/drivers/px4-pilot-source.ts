@@ -65,7 +65,7 @@ export function inspectPilotSource(text: string, pm02 = false) {
   }
   const version = headers.get('Version: ')?.trim()
   if (headers.get('Onboard parameters for Vehicle ') !== '1' || !/^PX4(?: Pro)?$/.test(headers.get('Stack: ') ?? '')
-    || !version || !/^\d+\.\d+\.\d+(?: [A-Za-z0-9.-]+)?$/.test(version))
+    || !version || !/^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?: [A-Za-z0-9.()_-]+)*$/.test(version))
     throw new Error('Expected PX4 vehicle 1 export with firmware version')
 
   function integer(name: string) {

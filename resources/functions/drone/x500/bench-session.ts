@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { AutopilotDriverId } from '../drivers/profiles'
-import { openSerialTelemetry } from '../serial'
+import { openSerialTelemetry, telemetrySerialRates } from '../serial'
 import { createSimulator } from '../simulator'
 import { estimateX500Budget } from './budget'
 import type { X500DoctorReport } from './doctor'
@@ -17,6 +17,7 @@ export interface X500BenchSnapshotOptions {
   readonly serialDevice?: string
   readonly driver?: AutopilotDriverId
   readonly baud?: number
+  readonly signal?: AbortSignal
 }
 
 export interface X500BenchSnapshotResult {
@@ -120,6 +121,10 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
   if (!Number.isInteger(telemetrySeconds) || telemetrySeconds < 0 || telemetrySeconds > 120) {
     throw new RangeError('telemetrySeconds must be an integer from 0 to 120')
   }
+  const baud = options.baud ?? 115200
+  if (!telemetrySerialRates.some(rate => rate === baud)) {
+    throw new RangeError(`Unsupported serial baud rate (expected one of ${telemetrySerialRates.join(', ')})`)
+  }
 
   const fullDoctor = runX500Doctor({ rootDir: options.rootDir })
   const pubDoctor = publicX500Readiness(fullDoctor)
@@ -142,21 +147,28 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
   writePrivate('simulation-smoke.json', JSON.stringify(simulationSmoke, null, 2) + '\n')
 
   if (telemetrySeconds > 0) {
-    const device = options.serialDevice ?? fullDoctor.usb.uniqueController?.preferredPath
-    const driver: AutopilotDriverId = options.driver ?? fullDoctor.usb.uniqueController?.recognized?.suggestedDriver ?? 'px4'
-    const baud = options.baud ?? 115200
+    const controller = fullDoctor.usb.uniqueController
+    const device = options.serialDevice ?? (controller?.readable ? controller.preferredPath : undefined)
+    const driver: AutopilotDriverId = options.driver ?? controller?.recognized?.suggestedDriver ?? 'px4'
     if (process.platform !== 'linux') {
       note = 'Skipped serial capture (direct serial telemetry requires Linux on Raspberry Pi 5).'
     }
     else if (!device) {
       note = fullDoctor.usb.ambiguous
         ? 'Skipped serial capture (multiple controllers connected; pass --serial explicitly).'
-        : 'Skipped serial capture (no Pixhawk USB controller detected).'
+        : controller && !controller.readable
+          ? `Skipped serial capture (${controller.devPath} is not readable; check dialout group permissions).`
+          : 'Skipped serial capture (no Pixhawk USB controller detected).'
     }
     else {
       const reader = openSerialTelemetry({ device, driver, baud })
       try {
-        await delay(telemetrySeconds * 1000)
+        const deadline = Date.now() + telemetrySeconds * 1000
+        while (Date.now() < deadline && !options.signal?.aborted) {
+          if (reader.report().reason === 'transport-ended') break
+          try { await delay(Math.min(200, Math.max(1, deadline - Date.now())), undefined, { signal: options.signal }) }
+          catch { break }
+        }
       }
       finally {
         reader.close()
@@ -166,7 +178,11 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
       receiptFile = 'serial-receipt.json'
       review = reviewSerialReceipt(receipt)
       captured = true
-      note = `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`
+      note = options.signal?.aborted
+        ? `Recorded receive-only ${driver.toUpperCase()} session (stopped early by signal).`
+        : receipt.reason === 'transport-ended'
+          ? `Recorded receive-only ${driver.toUpperCase()} session (serial transport ended early).`
+          : `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`
     }
   }
 
