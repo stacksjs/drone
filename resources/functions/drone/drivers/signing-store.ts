@@ -197,7 +197,7 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       idle()
       const key = active()
       if (!key) throw new Error('No active signing key')
-      const encoded = new TextEncoder().encode(`${Buffer.from(key.secret).toString('hex')}\n`)
+      const encoded = new TextEncoder().encode(`${Buffer.from(key.secret.buffer, key.secret.byteOffset, key.secret.byteLength).toString('hex')}\n`)
       try { writeExclusive(target, encoded) }
       finally { encoded.fill(0); key.secret.fill(0) }
     },

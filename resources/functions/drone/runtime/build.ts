@@ -39,9 +39,10 @@ async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv): 
 }
 
 const buildLockTimeoutMs = 420_000
+const staleLockGraceMs = 2_000
 
 async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + buildLockTimeoutMs
+  const deadline = performance.now() + buildLockTimeoutMs
   while (true) {
     try {
       await mkdir(lockDir)
@@ -51,24 +52,30 @@ async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promis
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       const info = await stat(lockDir).catch(() => null)
-      if (info && Date.now() - info.mtimeMs > buildLockTimeoutMs) {
+      const ageMs = info ? Date.now() - info.mtimeMs : 0
+      if (info && ageMs > staleLockGraceMs) {
         const ownerRaw = await readFile(join(lockDir, 'owner.json'), 'utf8').catch(() => '')
-        let deadOwner = true
+        let deadOwner = false
         try {
           const parsed = JSON.parse(ownerRaw) as { pid?: number }
           if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
             try { process.kill(parsed.pid, 0); deadOwner = false }
             catch (signalError) { deadOwner = (signalError as NodeJS.ErrnoException).code === 'ESRCH' }
           }
+          else if (ageMs > buildLockTimeoutMs) {
+            deadOwner = true
+          }
         }
-        catch { deadOwner = true }
+        catch {
+          deadOwner = ageMs > buildLockTimeoutMs
+        }
         if (deadOwner) {
           const current = await stat(lockDir).catch(() => null)
           if (current && current.ino === info.ino) await rm(lockDir, { recursive: true, force: true }).catch(() => {})
           continue
         }
       }
-      if (Date.now() > deadline) throw new Error('Timed out waiting for runtime build lock')
+      if (performance.now() > deadline) throw new Error('Timed out waiting for runtime build lock')
       await Bun.sleep(100)
     }
   }
@@ -83,11 +90,12 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
   if (target !== 'host' && target !== 'pico2') throw new TypeError('Runtime target must be host or pico2')
   const firmwareDir = join(project, 'firmware/runtime')
   if (!await Bun.file(join(firmwareDir, 'CMakeLists.txt')).exists()) throw new Error('Use --project with the drone repository source checkout')
+  const env = { ...process.env }
+  const sanitizers = target === 'host' && /^(1|true|on|yes)$/i.test(env.DRONE_HOST_SANITIZERS?.trim() ?? '')
   const buildRoot = join(project, 'storage/runtime-build')
-  const directory = join(buildRoot, target + (options.sensors ? '-sensors' : '') + (options.deltas ? '-deltas' : '') + (options.watchdogTest ? '-watchdog' : ''))
+  const directory = join(buildRoot, target + (sanitizers ? '-sanitizers' : '') + (options.sensors ? '-sensors' : '') + (options.deltas ? '-deltas' : '') + (options.watchdogTest ? '-watchdog' : ''))
   const artifactName = target === 'host' ? `drone_runtime_host${process.platform === 'win32' ? '.exe' : ''}` : 'drone_runtime.uf2'
   const artifact = join(directory, artifactName)
-  const env = { ...process.env }
 
   if (target === 'pico2') {
     const sdk = options.sdk ?? env.PICO_SDK_PATH
@@ -119,7 +127,7 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
 
   await mkdir(buildRoot, { recursive: true })
   const stampPath = join(directory, '.drone-host-stamp')
-  const lockDir = join(buildRoot, '.host-build.lock')
+  const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
   const exe = process.platform === 'win32' ? '.exe' : ''
   const expectedArtifacts = [
     artifact,
@@ -133,7 +141,7 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
       const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
       if (existingStamp.trim() === inputDigest) return
     }
-    await run('host configure', ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=OFF', '-DDRONE_WATCHDOG_TEST=OFF', '-DDRONE_SENSOR_BENCH=OFF', '-DDRONE_DELTA_BENCH=OFF'], project, env)
+    await run('host configure', ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=OFF', '-DDRONE_WATCHDOG_TEST=OFF', '-DDRONE_SENSOR_BENCH=OFF', '-DDRONE_DELTA_BENCH=OFF', `-DDRONE_HOST_SANITIZERS=${sanitizers ? 'ON' : 'OFF'}`], project, env)
     await run('host compile', ['cmake', '--build', directory, '--parallel', '2'], project, env)
     await run('host contracts', ['ctest', '--test-dir', directory, '--output-on-failure'], project, env)
     await writeFile(stampPath, `${inputDigest}\n`, 'utf8')

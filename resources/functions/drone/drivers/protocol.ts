@@ -474,7 +474,10 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       }
       // PX4 keeps either mode while disarmed and would fly on its next arming.
       if (driver === 'px4' && (mode === 'mission' || mode === 'takeoff') && !armed) throw new DriverProtocolError('unavailable', `PX4 needs an armed vehicle for ${mode} mode`)
-      if (mode === 'takeoff' && await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
+      if (mode === 'takeoff') {
+        if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
+        if (driver === 'px4' && !armed) throw new DriverProtocolError('unavailable', `PX4 needs an armed vehicle for ${mode} mode`)
+      }
       return confirmState(176, request.params, () => customMode === request.customMode, `${mode} mode`, operationOptions)
     },
     /**
@@ -487,6 +490,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (driver === 'px4') throw new DriverProtocolError('unavailable', 'PX4 takes off by mode. Use setMode with takeoff')
       if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
       if (await api.readLandedState(operationOptions) !== 'on-ground') throw new DriverProtocolError('unavailable', 'Takeoff needs a vehicle that reports being on the ground')
+      if (!armed || customMode !== modeRequest(driver, 'guided')!.customMode) throw new DriverProtocolError('unavailable', 'Takeoff needs an armed vehicle in Guided mode')
       return run<{ landed: LandedState, confirmed: true }>('command:22', operationOptions, o => commandStage(o, 22, long(22, [0, 0, 0, 0, 0, 0, heightM]), () => {
         pending!.heartbeat = () => { if (!armed) o.fail('rejected', 'The vehicle disarmed before it left the ground', false) }
         o.receive(frame => {
@@ -645,6 +649,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           // PX4 opens its list with a table hash that has no index.
           if (frame.id !== 22 || parameterResponseId(frame) === '_HASH_CHECK') return
           const value = parseParameter(frame, capabilities!.parameterEncoding, driver)
+          if (mistyped(value)) return
           if (value.index === null) return
           if (value.count > limits.parameters) return o.fail('invalid-response', 'Parameter table exceeds its bound')
           const named = names.get(value.id)
@@ -744,6 +749,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     /** Reads part of a file in one open session. Fewer bytes than asked for means the file ended. */
     async readFile(path: string, offset: number, length: number, operationOptions: DriverOperationOptions = {}) {
       const data = filePath(path)
+      const isGenerated = /^@(?:PARAM|SYS|MISSION|FENCE|RALLY)(?:\/|$)/i.test(path)
       if (![offset, length].every(Number.isInteger) || offset < 0 || offset > 0xFFFFFFFF || length < 1 || length > files.readBytes || offset + length > 0xFFFFFFFF) throw new RangeError('File range is invalid or above its 64 KiB limit')
       return runFiles<DriverFilePart>(operationOptions, (o, step) => {
         const bytes = new Uint8Array(length)
@@ -755,9 +761,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           if (reply.refusal === endOfFile) return finish(true)
           if (!reply.accepted) return refusedFile(o, reply)
           if (reply.session !== session || reply.offset !== offset + received || reply.data.length < 1 || reply.data.length > length - received) return o.fail('invalid-response', 'File bytes do not match the request')
-          if (sizeBytes > 0 && offset + received + reply.data.length > sizeBytes) return o.fail('invalid-response', 'File exceeded its reported size')
+          if ((!isGenerated || sizeBytes > 0) && offset + received + reply.data.length > sizeBytes) return o.fail('invalid-response', 'File exceeded its reported size')
           bytes.set(reply.data, received); received += reply.data.length
-          if (received === length || (sizeBytes > 0 && offset + received === sizeBytes)) finish(false); else read()
+          if (received === length || ((!isGenerated || sizeBytes > 0) && offset + received === sizeBytes)) finish(false); else read()
         })
         step({ session: 0, operation: fileOperations.reset }, cleared => {
           if (!cleared.accepted) return refusedFile(o, cleared)
@@ -767,7 +773,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
             session = opened.session
             sizeBytes = new DataView(opened.data.buffer, opened.data.byteOffset, 4).getUint32(0, true)
             pending!.abandon = terminate
-            if (sizeBytes > 0 && offset >= sizeBytes) finish(true); else read()
+            if ((!isGenerated || sizeBytes > 0) && offset >= sizeBytes) finish(true); else read()
           })
         })
       })

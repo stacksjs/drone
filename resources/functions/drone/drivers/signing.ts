@@ -82,10 +82,16 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
   const digest = (bytes: Uint8Array) => createHash('sha256').update(key).update(bytes).digest().subarray(0, 6)
   return {
     sign(packet) {
+      if (!(packet instanceof Uint8Array) || packet.length < 12) throw new RangeError('Signing requires a MAVLink 2 frame of at least 12 bytes')
       // A receiver refuses a new sender more than a minute behind its own time, so follow the peer.
-      outgoing = latest(clock(), outgoing + 1n, latestIncoming() + 1n)
-      if (outgoing > 0xFFFFFFFFFFFFn) throw new Error('Signing timestamp exhausted')
-      if (state) persist(() => state.reserveOutgoing(outgoing))
+      const nextOutgoing = latest(clock(), outgoing + 1n, latestIncoming() + 1n)
+      if (nextOutgoing > 0xFFFFFFFFFFFFn) {
+        failed = true
+        faultMessage = 'Signing timestamp exhausted'
+        throw new Error(faultMessage)
+      }
+      if (state) persist(() => state.reserveOutgoing(nextOutgoing))
+      outgoing = nextOutgoing
       const signed = new Uint8Array(packet.length + 13)
       signed.set(packet); signed[packet.length] = linkId
       for (let i = 0; i < 6; i++) signed[packet.length + 1 + i] = Number((outgoing >> BigInt(i * 8)) & 255n)

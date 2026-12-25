@@ -35,7 +35,7 @@ export function readVersionedJson(bytes: Uint8Array, version: number): Record<st
 async function download(protocol: MetadataProtocol, path: string, maximumBytes: number, options: DriverOperationOptions) {
   const parts: Uint8Array[] = []
   const copy = await downloadVehicleFile(protocol, path, (bytes, _offset, next) => {
-    if (next.sizeBytes > maximumBytes) throw new RangeError('Description exceeds its size limit')
+    if (Math.max(next.offset, next.sizeBytes) > maximumBytes) throw new RangeError('Description exceeds its size limit')
     parts.push(bytes)
   }, options)
   return { bytes: new Uint8Array(Buffer.concat(parts)), checksum: copy.checksum }

@@ -157,8 +157,15 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
   return result
 }
 
+export interface SkippedMavlinkFrame {
+  systemId: number
+  componentId: number
+  sequence: number
+  decodedIndex: number
+}
+
 /** Bounded byte-stream framing. Partial frames belong to exactly one connection. */
-export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
+export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: { onSkippedFrame?: (frame: SkippedMavlinkFrame) => void }) {
   // MAVLink 2: 10-byte header, 255-byte payload, CRC and 13-byte signature.
   const pending = new Uint8Array(280)
   // Only timed streams need the parallel buffer. Keep each candidate's
@@ -190,10 +197,24 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           if (v2 && (pending[2]! & ~1) !== 0) { unsynced = true; discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
+          // Signed envelopes must not yield nested unsigned messages when signing is inactive,
+          // even for unsupported message IDs during noise or corruption recovery.
+          if (v2 && (pending[2]! & 1) !== 0 && !signing) { discard(length); continue }
           // No CRC extra is known for an unsupported message. Its payload
           // and checksum can contain start bytes or entire nested frames; only
           // skip the full envelope when not recovering from noise/corruption.
-          if (!definitions[messageId(pending, 0, v2)]) { discard(recovering || unsynced ? 1 : length); continue }
+          if (!definitions[messageId(pending, 0, v2)]) {
+            if (!recovering && !unsynced) {
+              options?.onSkippedFrame?.({
+                sequence: pending[v2 ? 4 : 2]!,
+                systemId: pending[v2 ? 5 : 3]!,
+                componentId: pending[v2 ? 6 : 4]!,
+                decodedIndex: frames.length,
+              })
+            }
+            discard(recovering || unsynced ? 1 : length)
+            continue
+          }
           const decoded = decodeExactFrame(pending.subarray(0, length), 0, signing)
           if (decoded && decoded.total === length) {
             const frame = decoded.frame
@@ -201,9 +222,6 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
             unsynced = false
             discard(length)
           }
-          // Signed envelopes must not yield nested unsigned messages when signing is inactive.
-          // When signing is required, decodeExactFrame rejects unsigned frames so 1-byte resync is safe.
-          else if (v2 && pending[2] !== 0 && !signing) discard(length)
           else {
             recovering = Math.max(recovering, length)
             discard(1) // Scan the failed candidate for a following frame.

@@ -17,6 +17,7 @@ export interface SerialTelemetryOptions extends Omit<AutopilotSessionOptions, 'k
 
 export interface SerialTelemetryReader {
   readonly device: string
+  active(): boolean
   report(): ReturnType<ReturnType<typeof createSerialStream>['report']> & { baud: number, settingsRestored: boolean }
   liveStatus(): ReturnType<ReturnType<typeof createSerialStream>['liveStatus']>
   read(): Telemetry | undefined
@@ -50,10 +51,10 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   if (!path.startsWith('/dev/')) throw new Error('Serial device resolves outside /dev')
   const expected = lstatSync(path)
   if (!expected.isCharacterDevice()) throw new Error('Serial path is not a character device')
-  const stream = createSerialStream(options)
   const buffer = Buffer.alloc(4096)
   const flags = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | constants.O_NOFOLLOW
   const settingsFd = openSync(path, flags)
+  let stream: ReturnType<typeof createSerialStream> | undefined
   let readerFd: number | undefined
   let originalSettings: string | undefined
   let closed = false, settingsRestored = false
@@ -63,7 +64,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     if (closed) return
     closed = true
     clearInterval(timer)
-    stream.close(reason)
+    stream?.close(reason)
     try {
       if (originalSettings) {
         try {
@@ -89,7 +90,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
 
   function poll() {
     try {
-      if (!stream.active()) { close(); return }
+      if (!stream || !stream.active()) { close(); return }
       // The nonblocking descriptor bounds the work per tick even when the peer floods the tty.
       for (let i = 0; i < 4; i++) {
         const count = readSync(readerFd!, buffer, 0, buffer.length, null)
@@ -110,6 +111,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     if (!actual.isCharacterDevice() || actual.dev !== expected.dev || actual.ino !== expected.ino || actual.rdev !== expected.rdev) throw new Error('Serial device changed while opening')
   }
   try {
+    stream = createSerialStream(options)
     verifyDevice(settingsFd)
     const saved = terminalSettings(settingsFd, ['-g'])
     const savedParts = saved.split(':')
@@ -129,5 +131,16 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Serial opening and cleanup failed') }
     throw error
   }
-  return { device, read: stream.read, liveStatus: stream.liveStatus, messages: stream.messages, events: stream.events, eventCounts: stream.eventCounts, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
+  const activeStream = stream!
+  return {
+    device,
+    active: () => !closed && activeStream.active(),
+    read: activeStream.read,
+    liveStatus: activeStream.liveStatus,
+    messages: activeStream.messages,
+    events: activeStream.events,
+    eventCounts: activeStream.eventCounts,
+    close() { activeStream.active(); close() },
+    report: () => ({ ...activeStream.report(), baud, settingsRestored }),
+  }
 }

@@ -53,8 +53,11 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     return structuredClone(telemetry)
   }
   function transmit(velocity: Telemetry['velocity'], timestamp = now()) {
-    const frame = encodeVelocity(velocity, { sequence: sequence++ % 256, targetSystem: systemId, targetComponent: componentId, bootMs: timestamp, signing })
-    try { transport.write(frame); lastSetpointAt = timestamp }
+    try {
+      const frame = encodeVelocity(velocity, { sequence: sequence++ % 256, targetSystem: systemId, targetComponent: componentId, bootMs: timestamp, signing })
+      transport.write(frame)
+      lastSetpointAt = timestamp
+    }
     catch { transportLost() }
   }
   return {
@@ -65,6 +68,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     beginRead: () => kind === 'telemetry-only' ? now() : undefined,
     receive(frame: MavlinkFrame, readAt?: number): boolean {
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
+      if (frame.id !== 0 && !Number.isFinite(heartbeatAt)) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = readAt ?? now()
       if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
       let positionAdvance = true
@@ -129,6 +133,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
     send(decision: Decision) {
       if (closed || transportError || protocol.faulted || kind !== 'sitl' || !transport.available() || decision.kind === 'release') return
       const timestamp = now()
+      if (!Number.isFinite(timestamp) || timestamp < 0) { transportLost('Invalid monotonic clock timestamp'); return }
       if (driver === 'px4' && (timestamp - lastSetpointAt > 400 || timestamp < lastSetpointAt || timestamp - primeStarted < 1500 || !Number.isFinite(primeStarted) || telemetry.mode !== 'guided')) return
       transmit(decision.kind === 'velocity' ? decision.velocity : zero(), timestamp)
     },

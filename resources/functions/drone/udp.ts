@@ -19,36 +19,44 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
   let peerPort = options.sitlPort, closed = false
   let timer: ReturnType<typeof setInterval> | undefined
   const stopPolling = () => { if (timer) { clearInterval(timer); timer = undefined } }
-  const socket = createSocket('udp4')
-  const session = createAutopilotSession(options, signing, {
-    available: () => !closed && peerPort !== undefined,
-    write(bytes) {
-      try {
-        socket.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session.transportLost() } })
-      }
-      catch (error) { stopPolling(); session.transportLost(); throw error }
-    },
-  })
-  socket.on('error', () => { stopPolling(); session.transportLost() })
-  socket.on('message', (bytes, remote) => {
-    if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
-    const readAt = session.beginRead()
-    const frames = decodeDatagram(bytes, signing)
-    if (signing?.fault) { stopPolling(); session.transportLost(signing.fault); return }
-    for (const frame of frames) {
-      if (session.protocol.faulted) { stopPolling(); return }
-      if (peerPort === undefined && frame.id !== 0) continue
-      if (session.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
-      if (session.protocol.faulted) { stopPolling(); return }
-    }
-  })
+  let session: ReturnType<typeof createAutopilotSession> | undefined
+  let socket: ReturnType<typeof createSocket> | undefined
   try {
+    socket = createSocket('udp4')
+    session = createAutopilotSession(options, signing, {
+      available: () => !closed && peerPort !== undefined,
+      write(bytes) {
+        try {
+          socket!.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session!.transportLost() } })
+        }
+        catch (error) { stopPolling(); session!.transportLost(); throw error }
+      },
+    })
+    socket.on('error', () => { stopPolling(); session!.transportLost() })
+    socket.on('message', (bytes, remote) => {
+      if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
+      const readAt = session!.beginRead()
+      const frames = decodeDatagram(bytes, signing)
+      if (signing?.fault) { stopPolling(); session!.transportLost(signing.fault); return }
+      for (const frame of frames) {
+        if (session!.protocol.faulted) { stopPolling(); return }
+        if (peerPort === undefined && frame.id !== 0) continue
+        if (session!.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
+        if (session!.protocol.faulted) { stopPolling(); return }
+      }
+    })
     await new Promise<void>((resolve, reject) => {
-      socket.once('error', reject)
-      socket.bind(options.listenPort, '127.0.0.1', () => { socket.off('error', reject); resolve() })
+      socket!.once('error', reject)
+      socket!.bind(options.listenPort, '127.0.0.1', () => { socket!.off('error', reject); resolve() })
     })
   }
-  catch (error) { session.close(); try { socket.close() } catch {} throw error }
+  catch (error) {
+    session?.close()
+    signing?.close?.()
+    try { socket?.close() }
+    catch {}
+    throw error
+  }
   timer = setInterval(() => {
     if (closed || session.protocol.faulted) { stopPolling(); return }
     session.protocol.tick()

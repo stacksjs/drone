@@ -44,12 +44,13 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
       // Bound outstanding write callbacks as well as the runtime's writableLength.
       // false means accepted by the stream. Never resend these bytes on drain.
       try {
-        if (!socket.write(bytes, error => {
+        const ok = socket.write(bytes, error => {
           const expired = expireIo()
           output.settled(bytes.length, !expired && !error)
           if (expired) return
           if (error) fail('TCP write failed; remote outcome is uncertain')
-        })) output.blocked()
+        })
+        if (!ok && !failed && !closed) output.blocked()
       }
       catch (error) {
         output.settled(bytes.length, false)
@@ -117,7 +118,7 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
     })
     if (failed || transport.destroyed || !connected) throw new Error('TCP connection unavailable')
   }
-  catch (error) { session.close(); transport.destroy(); throw error }
+  catch (error) { session.close(); signing?.close?.(); transport.destroy(); throw error }
   timer = setInterval(() => {
     if (expireIo()) return
     session.protocol.tick()
