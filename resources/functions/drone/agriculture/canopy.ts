@@ -79,7 +79,18 @@ function thermometer(c: Visit['calibration'], airK: number) {
   }
 }
 
-function indices(visit: Visit) {
+interface CompactIndices {
+  counts: { warm: number, cool: number, between: number, uncertain: number, excluded: number, missingMask: number, invalidSignal: number, unavailable: number }
+  supported: number
+  tempK: Float64Array
+  cwsi: Float64Array
+  lower: Float64Array
+  upper: Float64Array
+  /** 0 = null, 1 = warm, 2 = cool, 3 = between, 4 = uncertain */
+  label: Uint8Array
+}
+
+function indicesCompact(visit: Visit): CompactIndices {
   const { wet, dry, calibration, raw, mask, weather } = visit
   const temperature = thermometer(calibration, weather.airK)
   const counts = { warm: 0, cool: 0, between: 0, uncertain: 0, excluded: 0, missingMask: 0, invalidSignal: 0, unavailable: 0 }
@@ -88,29 +99,95 @@ function indices(visit: Visit) {
   const span = dry.k - wet.k
   const dw00 = dLow - wLow, dw01 = dHigh - wLow, dw10 = dLow - wHigh, dw11 = dHigh - wHigh
   const calErr = calibration.error
-  const cells = new Array<{ temperatureK: number, canopyMinusAirK: number, cwsi: number, lower: number, upper: number, label: 'warm' | 'cool' | 'between' | 'uncertain', outsideReferences: boolean } | null>(mask.length)
-  for (let i = 0; i < mask.length; i++) {
+  const len = mask.length
+  const tempK = new Float64Array(len)
+  const cwsiArr = new Float64Array(len)
+  const lowerArr = new Float64Array(len)
+  const upperArr = new Float64Array(len)
+  const labelArr = new Uint8Array(len)
+  let supported = 0
+  for (let i = 0; i < len; i++) {
     const flag = mask[i]!
-    if (flag === 0) { counts.excluded++; cells[i] = null; continue }
-    if (flag === 2) { counts.missingMask++; cells[i] = null; continue }
-    if (visit.reason) { counts.unavailable++; cells[i] = null; continue }
+    if (flag === 0) { counts.excluded++; continue }
+    if (flag === 2) { counts.missingMask++; continue }
+    if (visit.reason) { counts.unavailable++; continue }
     const k = temperature(raw.readUInt16LE(2 * i))
-    if (k === null) { counts.invalidSignal++; cells[i] = null; continue }
+    if (k === null) { counts.invalidSignal++; continue }
     const cwsi = (k - wet.k) / span
-    // For a strictly positive span the extrema occur at interval corners,
-    // including when the target is cooler or warmer than both references.
     const kLow = k - calErr, kHigh = k + calErr
     const lower = Math.min((kLow - wLow) / dw00, (kLow - wLow) / dw01, (kLow - wHigh) / dw10, (kLow - wHigh) / dw11)
     const upper = Math.max((kHigh - wLow) / dw00, (kHigh - wLow) / dw01, (kHigh - wHigh) / dw10, (kHigh - wHigh) / dw11)
-    const label = lower > visit.warm ? 'warm' : upper < visit.cool ? 'cool'
-      : lower >= visit.cool && upper <= visit.warm ? 'between' : 'uncertain'
-    counts[label]++
-    cells[i] = { temperatureK: k, canopyMinusAirK: k - weather.airK, cwsi, lower, upper, label, outsideReferences: cwsi < 0 || cwsi > 1 }
+    const code = lower > visit.warm ? 1 : upper < visit.cool ? 2
+      : lower >= visit.cool && upper <= visit.warm ? 3 : 4
+    if (code === 1) counts.warm++
+    else if (code === 2) counts.cool++
+    else if (code === 3) counts.between++
+    else counts.uncertain++
+    supported++
+    tempK[i] = k
+    cwsiArr[i] = cwsi
+    lowerArr[i] = lower
+    upperArr[i] = upper
+    labelArr[i] = code
   }
-  return { cells, counts }
+  return { counts, supported, tempK, cwsi: cwsiArr, lower: lowerArr, upper: upperArr, label: labelArr }
+}
+
+const labelNames = [null, 'warm', 'cool', 'between', 'uncertain'] as const
+
+function materializeCell(compact: CompactIndices, airK: number, i: number) {
+  const code = compact.label[i]!
+  if (!code) return null
+  const k = compact.tempK[i]!, cwsi = compact.cwsi[i]!
+  return {
+    temperatureK: k,
+    canopyMinusAirK: k - airK,
+    cwsi,
+    lower: compact.lower[i]!,
+    upper: compact.upper[i]!,
+    label: labelNames[code]!,
+    outsideReferences: cwsi < 0 || cwsi > 1,
+  }
+}
+
+function indices(visit: Visit) {
+  const compact = indicesCompact(visit)
+  const cells = new Array<{ temperatureK: number, canopyMinusAirK: number, cwsi: number, lower: number, upper: number, label: 'warm' | 'cool' | 'between' | 'uncertain', outsideReferences: boolean } | null>(compact.label.length)
+  for (let i = 0; i < compact.label.length; i++) cells[i] = materializeCell(compact, visit.weather.airK, i)
+  return { cells, counts: compact.counts }
 }
 
 type Cells = ReturnType<typeof indices>['cells']
+
+function patchesFromCompact(grid: Visit['grid'], compact: CompactIndices) {
+  const { width, height, westM, southM, cellSizeM } = grid
+  const { label: labels, cwsi } = compact
+  const visited = new Uint8Array(labels.length)
+  const groups = []
+  for (let first = 0; first < labels.length; first++) {
+    const code = labels[first]!
+    if (visited[first] || (code !== 1 && code !== 2)) continue
+    const queue = [first]
+    visited[first] = 1
+    let peak = first
+    function add(i: number) {
+      if (!visited[i] && labels[i] === code) { queue.push(i); visited[i] = 1 }
+    }
+    for (let j = 0; j < queue.length; j++) {
+      const i = queue[j]!, difference = cwsi[i]! - cwsi[peak]!
+      if (code === 1 ? difference > 0 : difference < 0) peak = i
+      if (i % width > 0) add(i - 1)
+      if (i % width < width - 1) add(i + 1)
+      if (i >= width) add(i - width)
+      if (i + width < labels.length) add(i + width)
+    }
+    groups.push({
+      label: code === 1 ? 'warm' as const : 'cool' as const, cells: queue.length, areaM2: queue.length * cellSizeM ** 2, peakIndex: peak,
+      eastM: westM + (peak % width + 0.5) * cellSizeM, northM: southM + (height - Math.floor(peak / width) - 0.5) * cellSizeM,
+    })
+  }
+  return groups
+}
 
 function patches(grid: Visit['grid'], cells: Cells) {
   const { width, height, westM, southM, cellSizeM } = grid
@@ -147,18 +224,18 @@ function identity(visit: Visit) {
   return details
 }
 
-function maintenanceReview(text: string, previous: Visit, current: Visit, before: Cells, cells: Cells, delta: ({ cwsi: number, lower: number, upper: number } | null)[]) {
+function maintenanceReview(text: string, previous: Visit, current: Visit, before: CompactIndices, cells: Cells, delta: ({ cwsi: number, lower: number, upper: number } | null)[]) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > canopyByteLimit) invalid()
   const input = record(JSON.parse(text), 'version evidence previousSha256 checks')
   if (input.version !== 1 || input.evidence !== previous.evidence || input.previousSha256 !== previous.sourceSha256 || !Array.isArray(input.checks)) invalid()
-  const points = patches(previous.grid, before)
+  const points = patchesFromCompact(previous.grid, before)
   if (!points.length || input.checks.length > points.length) invalid()
   const peaks = new Map(points.map(point => [point.peakIndex, point]))
   const ids = new Set<string>()
   const checks = new Map<number, ReturnType<typeof check>>()
   function check(entry: unknown) {
     const item = record(entry, 'id peakIndex eastM northM positionBoundM checkedAtMs clockBoundMs probeId soilWaterFraction boundFraction finding action')
-    const key = id(item.id), peakIndex = numeric(item.peakIndex, 0, before.length - 1, true)
+    const key = id(item.id), peakIndex = numeric(item.peakIndex, 0, before.label.length - 1, true)
     const point = peaks.get(peakIndex)
     if (!point) invalid()
     const eastM = numeric(item.eastM, -1e9, 1e9), northM = numeric(item.northM, -1e9, 1e9)
@@ -185,7 +262,7 @@ function maintenanceReview(text: string, previous: Visit, current: Visit, before
     checks.set(result.peakIndex, result)
   }
   const sites = points.map(point => {
-    const i = point.peakIndex, prior = before[i]!, next = cells[i], observation = checks.get(i) ?? null
+    const i = point.peakIndex, prior = materializeCell(before, previous.weather.airK, i)!, next = cells[i], observation = checks.get(i) ?? null
     const paired = delta[i]
     const aligned = observation && Math.max(Math.abs(observation.eastM - point.eastM), Math.abs(observation.northM - point.northM))
       + observation.positionBoundM + current.positionBoundM < current.grid.cellSizeM / 2
@@ -206,19 +283,21 @@ function changes(current: Visit, cells: Cells, previous: Visit, maintenance?: st
   if (current.captureId === previous.captureId || current.visitId === previous.visitId || current.evidence !== previous.evidence
     || current.capturedAtMs - current.clockBoundMs <= previous.capturedAtMs + previous.clockBoundMs
     || JSON.stringify(current.grid) !== JSON.stringify(previous.grid) || current.cool !== previous.cool || current.warm !== previous.warm) invalid()
-  const before = indices(previous)
+  const before = indicesCompact(previous)
   const aligned = current.positionBoundM + previous.positionBoundM < current.grid.cellSizeM / 2
   let comparable = 0
-  const delta = cells.map((cell, i) => {
-    const past = before.cells[i]
-    if (!aligned || !past || !cell) return null
+  const delta = new Array<{ cwsi: number, lower: number, upper: number } | null>(cells.length)
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i]
+    if (!aligned || !before.label[i] || !cell) { delta[i] = null; continue }
     comparable++
-    return { cwsi: cell.cwsi - past.cwsi, lower: cell.lower - past.upper, upper: cell.upper - past.lower }
-  })
-  const previousSupported = before.cells.reduce((n, cell) => n + (cell ? 1 : 0), 0)
+    delta[i] = { cwsi: cell.cwsi - before.cwsi[i]!, lower: cell.lower - before.upper[i]!, upper: cell.upper - before.lower[i]! }
+  }
+  const previousSupported = before.supported
+  const maintenanceResult = maintenance === undefined ? undefined : maintenanceReview(maintenance, previous, current, before, cells, delta)
   return {
     previous: identity(previous), counts: before.counts, aligned, previousSupported, comparable, delta,
-    ...(maintenance === undefined ? {} : { maintenance: maintenanceReview(maintenance, previous, current, before.cells, cells, delta) }),
+    ...(maintenanceResult === undefined ? {} : { maintenance: maintenanceResult }),
   }
 }
 

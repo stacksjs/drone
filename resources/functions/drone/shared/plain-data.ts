@@ -36,6 +36,18 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 }
 
+/** Reject lone UTF-16 surrogates before UTF-8 encoding. */
+export function assertWellFormedUtf16(text: string, onError: () => never): void {
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index)
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      const low = text.charCodeAt(++index)
+      if (!(low >= 0xDC00 && low <= 0xDFFF)) onError()
+    }
+    else if (code >= 0xDC00 && code <= 0xDFFF) onError()
+  }
+}
+
 /** Exact JSON UTF-8 byte length of a string without allocating an encoded string. */
 export function quotedJsonBytes(value: string): number {
   let bytes = 2

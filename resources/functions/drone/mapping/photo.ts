@@ -71,6 +71,17 @@ export function checkPng(bytes: Buffer) {
   return { width, height }
 }
 
+/** Validate PNG structure and verify every pixel is fully opaque in a single inflate pass. */
+export function checkOpaquePng(bytes: Buffer) {
+  const image = readScanlines(bytes)
+  if (image.channels === 3) return { width: image.width, height: image.height }
+  const { width, height, data } = unpack(image)
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] !== 255) invalid()
+  }
+  return { width, height }
+}
+
 function paeth(left: number, above: number, diagonal: number) {
   const a = Math.abs(above - diagonal), b = Math.abs(left - diagonal)
   const c = Math.abs(left + above - 2 * diagonal)

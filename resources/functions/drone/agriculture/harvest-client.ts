@@ -1,4 +1,5 @@
 import type { compareHarvestVisits } from './harvest'
+import { readBoundedUtf8File } from '../shared/browser-files'
 import { harvestAgeLimit, harvestAssessment, harvestByteLimit, harvestInterval, harvestMoisture, olderThanHarvestWindow } from './harvest'
 
 export function harvestArea(value?: number) {
@@ -14,11 +15,9 @@ export async function readHarvestVisit(files: File[], asOf: string) {
   if (files.length < 2 || files.length > names.length) throw new TypeError('Invalid selection')
   const inputs = new Map<string, string>()
   for (const file of files) {
-    if (!names.includes(file.name) || inputs.has(file.name) || file.size < 1 || file.size > harvestByteLimit)
+    if (!names.includes(file.name) || inputs.has(file.name))
       throw new TypeError('Invalid source')
-    const bytes = await file.arrayBuffer()
-    if (bytes.byteLength !== file.size) throw new TypeError('Invalid length')
-    inputs.set(file.name, new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes))
+    inputs.set(file.name, await readBoundedUtf8File(file, harvestByteLimit, () => { throw new TypeError('Invalid source') }))
   }
   const plan = inputs.get('plan.csv'), samples = inputs.get('samples.csv')
   if (!plan || !samples) throw new TypeError('Missing sources')

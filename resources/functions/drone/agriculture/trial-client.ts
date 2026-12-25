@@ -82,10 +82,9 @@ export function releaseTrial(url: string) {
 export async function readTrialGroup(input: HTMLInputElement) {
   const files = Array.from(input.files ?? [])
   input.value = ''
-  if (files.length < 2 || files.length > groupLimit || files.some(file => file.size > reportBytes || !file.name.endsWith('.json')))
+  if (files.length < 2 || files.length > groupLimit || files.some(file => !file.name.endsWith('.json')))
     throw new Error('Invalid selection')
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-  const texts = await Promise.all(files.map(async file => decoder.decode(await file.arrayBuffer())))
+  const texts = await Promise.all(files.map(file => readBoundedUtf8File(file, reportBytes, () => { throw new Error('Invalid selection') })))
   return summarizeTrials(texts)
 }
 

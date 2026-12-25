@@ -86,18 +86,22 @@ export function environmentPolicy(profile: EnvironmentProfile) {
   // Only this profile carries wildlife, so every other profile's policy and outputs stay unchanged.
   return profile === 'wildlife-sighting' ? { ...policy, wildlife: environmentWildlife() } : policy
 }
+let cachedEnvironmentMission: MissionPlan | null = null
 export function environmentMission(): MissionPlan {
-  return validateMission({
-    version: 1, id: 'environment-two-height-v1', frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE',
-    origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, fence: { radiusM: 12, minDownM: -5 }, rallyM: [0, 0, -1], power: { availableWh: 20, hoverW: 200, reservePercent: 30 }, start: 'takeoff', speedMps: 0.3,
-    tasks: [
-      { id: 'takeoff', kind: 'takeoff', positionM: [0, 0, -1], timeoutMs: 12000, next: 'low-point' },
-      { id: 'low-point', kind: 'waypoint', positionM: [1.2, 0, -1], timeoutMs: 12000, next: 'low-dwell' },
-      { id: 'low-dwell', kind: 'loiter', positionM: [1.2, 0, -1], durationMs: 2000, timeoutMs: 12000, next: 'high-point' },
-      { id: 'high-point', kind: 'waypoint', positionM: [1.2, 0, -2], timeoutMs: 12000, next: 'high-dwell' },
-      { id: 'high-dwell', kind: 'loiter', positionM: [1.2, 0, -2], durationMs: 2000, timeoutMs: 12000, next: 'return' },
-      { id: 'return', kind: 'return', timeoutMs: 16000, next: 'land' },
-      { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: 16000 },
-    ],
-  }).plan
+  if (!cachedEnvironmentMission) {
+    cachedEnvironmentMission = validateMission({
+      version: 1, id: 'environment-two-height-v1', frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'FLAT_ORIGIN_PLANE',
+      origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, fence: { radiusM: 12, minDownM: -5 }, rallyM: [0, 0, -1], power: { availableWh: 20, hoverW: 200, reservePercent: 30 }, start: 'takeoff', speedMps: 0.3,
+      tasks: [
+        { id: 'takeoff', kind: 'takeoff', positionM: [0, 0, -1], timeoutMs: 12000, next: 'low-point' },
+        { id: 'low-point', kind: 'waypoint', positionM: [1.2, 0, -1], timeoutMs: 12000, next: 'low-dwell' },
+        { id: 'low-dwell', kind: 'loiter', positionM: [1.2, 0, -1], durationMs: 2000, timeoutMs: 12000, next: 'high-point' },
+        { id: 'high-point', kind: 'waypoint', positionM: [1.2, 0, -2], timeoutMs: 12000, next: 'high-dwell' },
+        { id: 'high-dwell', kind: 'loiter', positionM: [1.2, 0, -2], durationMs: 2000, timeoutMs: 12000, next: 'return' },
+        { id: 'return', kind: 'return', timeoutMs: 16000, next: 'land' },
+        { id: 'land', kind: 'land', positionM: [0, 0, 0], timeoutMs: 16000 },
+      ],
+    }).plan
+  }
+  return cachedEnvironmentMission
 }

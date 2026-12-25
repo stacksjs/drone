@@ -1,6 +1,6 @@
 import { surveyChargingBay, surveyPackInputs } from '../mapping/packs'
 import { calculateFarmCosts } from './cost-ledger'
-import { siteLedger } from './demo-site-costs'
+import { siteLedger } from './site-costs'
 
 interface Layout {
   sites: number

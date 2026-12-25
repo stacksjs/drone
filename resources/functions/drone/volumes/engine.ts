@@ -31,11 +31,19 @@ export function processStockpile(input: unknown): VolumeReport {
   }
   else {
     const g = surface.geometry
-    for (let row = 0; row < g.height; row++) for (let column = 0; column < g.width; column++) {
-      const elevation = g.rows[row]![column]!
-      if (elevation === null) { excludedGridCells.push({ row, column }); continue }
-      const x = g.westM + column * g.cellSizeM - anchor[0], y = g.southM + (g.height - row - 1) * g.cellSizeM - anchor[1], s = g.cellSizeM
-      primitives.push({ id: `cell:${row}:${column}`, polygon: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], top: () => elevation })
+    const outerBbox = volumeBounds(request.boundary.outer.map(local))
+    const s = g.cellSizeM
+    for (let row = 0; row < g.height; row++) {
+      const y = g.southM + (g.height - row - 1) * s - anchor[1]
+      const rowOverlaps = y + s >= outerBbox[1] && y <= outerBbox[3]
+      for (let column = 0; column < g.width; column++) {
+        const elevation = g.rows[row]![column]!
+        if (elevation === null) { excludedGridCells.push({ row, column }); continue }
+        if (!rowOverlaps) continue
+        const x = g.westM + column * s - anchor[0]
+        if (x + s < outerBbox[0] || x > outerBbox[2]) continue
+        primitives.push({ id: `cell:${row}:${column}`, polygon: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]], top: () => elevation })
+      }
     }
   }
   const baseAtAnchor = base.anchorM[2] + base.gradientEast * (anchor[0] - base.anchorM[0]) + base.gradientNorth * (anchor[1] - base.anchorM[1])

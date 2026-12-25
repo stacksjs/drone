@@ -57,11 +57,28 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     }
     return result
   }
+  function containsConvex(outer: Polygon, inner: Polygon): boolean {
+    if (inner.bounds[0] < outer.bounds[0] - 1e-12 || inner.bounds[1] < outer.bounds[1] - 1e-12
+      || inner.bounds[2] > outer.bounds[2] + 1e-12 || inner.bounds[3] > outer.bounds[3] + 1e-12) return false
+    const pts = outer.points, orient = volumeSignedArea(pts) >= 0 ? 1 : -1
+    for (const p of inner.points) {
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i]!, b = pts[(i + 1) % pts.length]!
+        if (orient * volumeCross2D(a, b, p) < -1e-12) return false
+      }
+    }
+    return true
+  }
   function unionAdd(union: Polygon[], value: Polygon) {
+    for (const existing of union) {
+      if (containsConvex(existing, value)) return
+    }
     let pending = [value]
     for (const existing of union) {
       const next: Polygon[] = []
-      for (const piece of pending) next.push(...subtract(piece, existing))
+      for (const piece of pending) {
+        if (!containsConvex(existing, piece)) next.push(...subtract(piece, existing))
+      }
       pending = next
       if (!pending.length) break
       if (pending.length + storedPieces > applicationCoverageLimits.pieces) throw new RangeError('Exact application geometry fragment budget exhausted')
@@ -138,13 +155,21 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
   let coveredAreaM2 = 0, overlapAreaM2 = 0
   for (const cell of cells) {
     const union: Polygon[] = [], overlap: Polygon[] = []
-    for (const pass of cell.passes.values()) for (const piece of pass) {
-      for (const previousPiece of union) { const intersection = intersect(piece, previousPiece); if (intersection) unionAdd(overlap, intersection) }
-      unionAdd(union, piece)
+    let cellSourcePieces = cell.unknown.length
+    for (const pass of cell.passes.values()) {
+      cellSourcePieces += pass.length
+      for (const piece of pass) {
+        for (const previousPiece of union) { const intersection = intersect(piece, previousPiece); if (intersection) unionAdd(overlap, intersection) }
+        unionAdd(union, piece)
+      }
     }
     for (const piece of cell.unknown) unionAdd(union, piece)
     for (const piece of union) cell.report.coveredAreaM2 += support(piece).treatableArea
     for (const piece of overlap) cell.report.overlapAreaM2 += support(piece).treatableArea
+    // Release finished cell fragments and reclaim their live piece budget.
+    storedPieces = Math.max(0, storedPieces - cellSourcePieces - union.length - overlap.length)
+    cell.passes.clear()
+    cell.unknown.length = 0
     const treatable = Math.max(0, cell.report.areaM2 - cell.report.excludedAreaM2)
     if (treatable > epsilon) cell.report.dosePerHa = cell.report.depositedAmount * 10000 / treatable
     coveredAreaM2 += cell.report.coveredAreaM2; overlapAreaM2 += cell.report.overlapAreaM2

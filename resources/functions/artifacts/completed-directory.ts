@@ -23,7 +23,7 @@ export const completedArtifactLimits = Object.freeze({ files: 1024, bytes: 128 *
  * Parents must be operator controlled. Requires hard links and directory fsync;
  * this protocol is not a tested storage hardware power-loss guarantee.
  */
-export async function writeCompletedArtifact(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string, options: { directories?: readonly string[] } = {}): Promise<{ directory: string, manifest: string }> {
+export async function writeCompletedArtifact(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string, options: { directories?: readonly string[], owned?: boolean } = {}): Promise<{ directory: string, manifest: string }> {
   return publishDirectory(directory, entries, manifestJson, options, completedArtifactLimits.files)
 }
 
@@ -73,7 +73,7 @@ export async function writeMarkerReview(directory: string, html: string, manifes
 }
 
 async function publishDirectory(directory: string, entries: readonly CompletedArtifactEntry[], manifestJson: string,
-  options: { directories?: readonly string[] }, maxFiles: number, photos: readonly ArchivePhoto[] = [], visit: boolean | 'review' = false) {
+  options: { directories?: readonly string[], owned?: boolean }, maxFiles: number, photos: readonly ArchivePhoto[] = [], visit: boolean | 'review' = false) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid artifact directory')
   if (!Array.isArray(entries) || !Array.isArray(photos) || photos.length > (visit ? visitArchiveLimits.frames * 5 : photoArchiveLimits.photos) || entries.length + photos.length > maxFiles || typeof manifestJson !== 'string' || manifestJson.length > completedArtifactLimits.manifestBytes) throw new RangeError('Artifact resource limit')
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
@@ -122,7 +122,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
     if (photoBytes > (visit ? visitArchiveLimits.bytes : photoArchiveLimits.bytes)) throw new RangeError('Photo archive byte limit')
     return { path, source: resolve(source), bytes, sha256 }
   })
-  if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'directories') || options.directories !== undefined && (!Array.isArray(options.directories) || options.directories.length > completedArtifactLimits.files)) throw new TypeError('Invalid artifact directory options')
+  if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'directories' && key !== 'owned') || options.directories !== undefined && (!Array.isArray(options.directories) || options.directories.length > completedArtifactLimits.files) || (options.owned !== undefined && typeof options.owned !== 'boolean')) throw new TypeError('Invalid artifact directory options')
   const directorySpellings = new Map<string, string>()
   function registerDirectories(path: string, includeLeaf: boolean) {
     const parts = path.split('/')
@@ -143,7 +143,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   for (const photo of originals) registerDirectories(photo.path, false)
   // Validation and size accounting precede all cloning and filesystem mutation.
   const manifestBytes = new TextEncoder().encode(manifestJson)
-  const snapshot = files.map(file => ({ path: file.path, bytes: typeof file.contents === 'string' ? new TextEncoder().encode(file.contents) : new Uint8Array(file.contents) }))
+  const snapshot = files.map(file => ({ path: file.path, bytes: typeof file.contents === 'string' ? new TextEncoder().encode(file.contents) : options.owned ? file.contents : new Uint8Array(file.contents) }))
   const target = resolve(directory)
   const directories = [...directorySpellings.values()]
   // The archive's own directories were just created here, so none of them may be a link. Its parent may be.

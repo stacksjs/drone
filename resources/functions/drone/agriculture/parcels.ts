@@ -4,7 +4,7 @@ import { volumeBounds, volumeBoundsOverlap, volumeInsideRing, volumeIntersectCon
 
 export type ParcelBounds = [number, number, number, number]
 /** A convex part of an area. Holes carry weight -1. */
-export interface AreaPiece { ring: VolumeXY[], weight: number }
+export interface AreaPiece { ring: VolumeXY[], weight: number, bounds?: ParcelBounds }
 
 export function parcelRing(parcel: AgricultureParcel): VolumeXY[] {
   if ('polygonM' in parcel) return parcel.polygonM
@@ -29,18 +29,21 @@ export function parcelRingProblem(ring: unknown): string | null {
   return null
 }
 export function areaPieces(boundary: VolumeXY[], holes: VolumeXY[][] = []): AreaPiece[] {
-  return [{ ring: boundary, weight: 1 }, ...holes.map(ring => ({ ring, weight: -1 }))].flatMap(({ ring, weight }) => volumeTriangulateRing(ring).map(triangle => ({ ring: triangle, weight })))
+  return [{ ring: boundary, weight: 1 }, ...holes.map(ring => ({ ring, weight: -1 }))].flatMap(({ ring, weight }) => volumeTriangulateRing(ring).map(triangle => ({ ring: triangle, weight, bounds: volumeBounds(triangle) })))
 }
 /** Exact overlap of two areas made of convex pieces, itself as convex pieces. */
 export function intersectPieces(a: AreaPiece[], b: AreaPiece[]): AreaPiece[] {
-  const other = b.map(piece => ({ ...piece, bounds: volumeBounds(piece.ring) }))
-  return a.flatMap((piece) => {
-    const bounds = volumeBounds(piece.ring)
-    return other.flatMap((o) => {
-      if (!volumeBoundsOverlap(bounds, o.bounds)) return []
+  if (!a.length || !b.length) return []
+  const other = b.map(piece => piece.bounds ? piece : { ...piece, bounds: volumeBounds(piece.ring) })
+  const result: AreaPiece[] = []
+  for (const piece of a) {
+    const bounds = piece.bounds ?? volumeBounds(piece.ring)
+    for (const o of other) {
+      if (!volumeBoundsOverlap(bounds, o.bounds!)) continue
       const ring = volumeIntersectConvex(piece.ring, o.ring)
-      return ring.length >= 3 ? [{ ring, weight: piece.weight * o.weight }] : []
-    })
-  })
+      if (ring.length >= 3) result.push({ ring, weight: piece.weight * o.weight, bounds: volumeBounds(ring) })
+    }
+  }
+  return result
 }
 export const piecesArea = (pieces: AreaPiece[]) => Math.max(0, pieces.reduce((sum, { ring, weight }) => sum + weight * Math.abs(volumeSignedArea(ring)), 0))

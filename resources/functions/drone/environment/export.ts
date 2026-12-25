@@ -18,8 +18,7 @@ function encoded(value: unknown, bytes: number): string {
   return text
 }
 /** Pure wire preparation also serves bounded negative tests; the writer never accepts a caller run. */
-export function encodeEnvironmentDataset(run: EnvironmentRun) {
-  validateEnvironmentRun(run)
+function encodeValidatedEnvironmentDataset(run: EnvironmentRun) {
   const version = Bun.version, revision = Bun.revision
   if (typeof version !== 'string' || version.length > 64 || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) || typeof revision !== 'string' || !/^[a-f0-9]{7,64}$/.test(revision)) return unavailable()
   const diagnosticText = run.diagnostics.map(row => encoded(row, environmentLimits.diagnosticRow)).join('')
@@ -46,10 +45,15 @@ export function encodeEnvironmentDataset(run: EnvironmentRun) {
   if (bytes > environmentLimits.totalBytes) return unavailable()
   return { entries, manifest, manifestJson, bytes, manifestSha256: sha256(manifestJson) }
 }
+/** Pure wire preparation also serves bounded negative tests; the writer never accepts a caller run. */
+export function encodeEnvironmentDataset(run: EnvironmentRun) {
+  validateEnvironmentRun(run)
+  return encodeValidatedEnvironmentDataset(run)
+}
 /** Fresh owned run, full preflight, then unchanged exclusive completed-directory protocol. */
 export async function writeEnvironmentDataset(output: unknown, input: unknown = {}) {
   const directory = environmentOutputDirectory(output), options = normalizeEnvironmentInput(input)
-  const run = simulateEnvironment(options), encodedRun = encodeEnvironmentDataset(run)
+  const run = simulateEnvironment(options), encodedRun = encodeValidatedEnvironmentDataset(run)
   const receipt = { directory, manifestSha256: encodedRun.manifestSha256, files: 5 as const, bytes: encodedRun.bytes }
   environmentSummary(run, receipt)
   const published = await writeCompletedArtifact(directory, encodedRun.entries, encodedRun.manifestJson)

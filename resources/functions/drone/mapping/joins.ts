@@ -15,8 +15,14 @@ export function joinMarks(plane: Plane) {
 /** Held-out marks from the visits before the requested one, by surveyed location. */
 export type EarlierMarks = Map<string, { visitId: string, eastMm: number, northMm: number }[]>
 export function addEarlierMarks(earlier: EarlierMarks, visitId: string, plane: Plane) {
-  for (const [key, { offset }] of joinMarks(plane))
-    earlier.set(key, [...earlier.get(key) ?? [], { visitId, eastMm: offset.eastMm, northMm: offset.northMm }])
+  for (const [key, { offset }] of joinMarks(plane)) {
+    let list = earlier.get(key)
+    if (!list) {
+      list = []
+      earlier.set(key, list)
+    }
+    list.push({ visitId, eastMm: offset.eastMm, northMm: offset.northMm })
+  }
 }
 
 export function reviewJoins(plan: Route, visitId: string, radiusMm: number, toleranceMm: number,
@@ -75,11 +81,15 @@ export function reviewJoins(plan: Route, visitId: string, radiusMm: number, tole
     pair.edges++
     const column = i % width, row = Math.floor(i / width)
     const x = column * cellMm, y = row * cellMm
-    pair.pending = pair.pending.filter((mark) => {
-      if (!reaches(mark, x, y, across)) return true
-      atJoins.set(mark.key, mark)
-      return false
-    })
+    if (pair.pending.length > 0) {
+      let write = 0
+      for (let idx = 0; idx < pair.pending.length; idx++) {
+        const mark = pair.pending[idx]!
+        if (reaches(mark, x, y, across)) atJoins.set(mark.key, mark)
+        else pair.pending[write++] = mark
+      }
+      pair.pending.length = write
+    }
     if (pair.marks.some(mark => reaches(mark, x, y, across))) return
     pair.firstBeyondReach ??= { column, row, across }
     pair.beyondReach++

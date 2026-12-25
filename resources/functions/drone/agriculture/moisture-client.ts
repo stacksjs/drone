@@ -1,3 +1,4 @@
+import { readBoundedUtf8File } from '../shared/browser-files'
 import { harvestByteLimit, harvestReadings, olderThanHarvestWindow } from './harvest'
 import { teamWalkFiles } from './team-walk'
 
@@ -45,10 +46,7 @@ export async function openMoistureWalk(files: File[], cutoff: string) {
   const saved = files.find(file => file.name === 'independent.csv')
   if (!plan || files.length > 33) invalid()
   async function read(file: File) {
-    if (!file.size || file.size > harvestByteLimit) invalid()
-    const bytes = await file.arrayBuffer()
-    if (bytes.byteLength !== file.size) invalid()
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    return readBoundedUtf8File(file, harvestByteLimit, invalid)
   }
   const text = await read(plan)
   if (files.length === 1 || (files.length === 2 && saved)) return load(text, cutoff, saved ? await read(saved) : undefined)
