@@ -34,7 +34,8 @@ browser and has no aircraft connection. For a terminal demonstration:
 ```
 
 Read [architecture and failure behavior](architecture.md) before extending control.
-For your Pi 5, start with the [hardware list](hardware.md),
+For your Holybro X500 v2 and Raspberry Pi 5, start with the [X500 + Pi 5 Quick Start](x500-quickstart.md),
+then see the [hardware list](hardware.md),
 [Pi bring-up](raspberry-pi.md) and [Pi AI Camera tracking](camera-tracking.md).
 An image-space person lock does not establish identity or metric position.
 

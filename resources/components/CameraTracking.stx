@@ -8,9 +8,40 @@ const connected = state(false)
 const busy = state(false)
 const refreshing = state(false)
 const error = state('')
+const readinessHint = state<{ kind: 'ok' | 'warn', text: string } | null>(null)
 
 let revision = 0
 let activeRequest: AbortController | null = null
+let hintAbort: AbortController | null = null
+
+async function checkReadinessHint() {
+  hintAbort?.abort()
+  const controller = new AbortController()
+  hintAbort = controller
+  try {
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]) })
+    if (!response.ok) return
+    const data = await response.json() as { host?: { isPi5?: boolean }, checks?: { id: string, status: string, summary: string }[] }
+    const envCheck = data.checks?.find(c => c.id === 'env-file')
+    if (envCheck && envCheck.status === 'fail') {
+      readinessHint.set({ kind: 'warn', text: 'DRONE_CAMERA_TOKEN is not configured in .env yet. Run ./buddy x500:setup, restart ./buddy dev, then paste your token below.' })
+      return
+    }
+    const camCheck = data.checks?.find(c => c.id === 'camera-sensor-detect' || c.id === 'camera-python-packages')
+    if (data.host?.isPi5 && camCheck && camCheck.status !== 'pass') {
+      readinessHint.set({ kind: 'warn', text: `Pi AI Camera precheck: ${camCheck.summary} Run ./buddy x500:camera-test or open /setup.` })
+      return
+    }
+    readinessHint.set({
+      kind: 'ok',
+      text: data.host?.isPi5
+        ? 'Server token configured and Raspberry Pi 5 camera checks passed.'
+        : 'Server token configured. Replay mode is ready here (physical IMX500 runs on Raspberry Pi 5).',
+    })
+  }
+  catch { /* optional precheck */ }
+  finally { if (hintAbort === controller) hintAbort = null }
+}
 function abortActive() {
   activeRequest?.abort()
   activeRequest = null
@@ -62,7 +93,8 @@ function select(candidateId: string) {
   if (frame) void command({ command: 'select', candidateId, sequence: frame.tracking.sequence, sessionId: frame.sessionId })
 }
 function disconnect() { revision++; abortActive(); refreshing.set(false); busy.set(false); connected.set(false); current.set(null); token.set(''); error.set('') }
-onDestroy(() => { revision++; abortActive(); token.set('') })
+onMount(() => { void checkReadinessHint() })
+onDestroy(() => { revision++; abortActive(); hintAbort?.abort(); hintAbort = null; token.set('') })
 useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() }, 750, { whileVisible: true })
 </script>
 
@@ -70,11 +102,12 @@ useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() 
   <section aria-labelledby="camera-title">
     <h1 id="camera-title" class="font-semibold text-3xl tracking-tight">Choose who the camera tracks.</h1>
     <p class="mt-3 max-w-2xl text-neutral-400">Select a person explicitly. Ambiguity, missing detections, and stale inference invalidate the lock. A lost lock requires a new selection.</p>
-    <form :if="!connected()" method="post" @submit.prevent="refresh()" class="mt-8 space-y-3 max-w-lg">
+    <p :if="readinessHint()" :class="`mt-5 max-w-2xl p-3 text-sm border rounded ${readinessHint()?.kind === 'warn' ? 'text-amber-200 border-amber-400/60 bg-neutral-900' : 'text-emerald-200 border-emerald-400/50 bg-neutral-900'}`">{{ readinessHint()?.text }}</p>
+    <form :if="!connected()" method="post" @submit.prevent="refresh()" class="mt-6 space-y-3 max-w-lg">
       <label for="camera-token" class="block text-sm">Camera operator token</label>
       <input id="camera-token" x-model="token" type="password" autocomplete="off" minlength="32" maxlength="128" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
       <button type="submit" :disabled="busy() || refreshing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Connect</button>
-      <p class="text-neutral-400 text-sm">Use the token configured on your Pi. It stays in this tab's memory.</p>
+      <p class="text-neutral-400 text-sm">Use the token configured in your Pi .env file (run <code class="font-mono text-emerald-200">./buddy x500:setup</code> to generate one automatically). It stays in this tab's memory. Need hardware checks? Open <a href="/setup" class="text-emerald-200 underline underline-offset-4" data-no-router>X500 + Pi 5 Setup</a>.</p>
     </form>
     <p :if="error()" class="mt-5 p-3 text-sm border border-neutral-600 rounded" role="alert">{{ error() }}</p>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">

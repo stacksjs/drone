@@ -22,12 +22,12 @@ function heartbeat(autopilot = 12, mode = 6 << 16) {
   payload.set([2, autopilot, 129, 4, 3], 4)
   return encodeFrame(0, payload, 0, 1, 1)
 }
-// A live vehicle advances its boot clock. The session refuses a repeated position timestamp as a replay.
-let vehicleBootMs = 0
-function state() {
+function state(bootMs: number) {
   const battery = new Uint8Array(31); battery[30] = 90
-  const position = new Uint8Array(28); new DataView(position.buffer).setFloat32(12, -12, true)
-  new DataView(position.buffer).setUint32(0, vehicleBootMs += 20, true)
+  const position = new Uint8Array(28)
+  const view = new DataView(position.buffer)
+  view.setUint32(0, bootMs, true)
+  view.setFloat32(12, -12, true)
   return [encodeFrame(1, battery, 1, 1, 1), encodeFrame(32, position, 2, 1, 1)]
 }
 
@@ -49,7 +49,8 @@ test('PX4 prime is explicit, finite, rate-checked and never available for hardwa
   const driver = await createPx4Driver({ kind: 'sitl', listenPort: receivePort, now: () => now })
   const packets: Uint8Array[] = []
   peer.on('message', data => packets.push(data))
-  const sendState = () => { for (const data of [heartbeat(), ...state()]) peer.send(data, receivePort, '127.0.0.1') }
+  let bootMs = 1
+  const sendState = () => { for (const data of [heartbeat(), ...state(bootMs++)]) peer.send(data, receivePort, '127.0.0.1') }
   try {
     expect(driver.primeOffboard().ready).toBe(false)
     sendState()
@@ -86,12 +87,12 @@ test('drivers refuse the other autopilot heartbeat and retain an immutable profi
   const driver = await createPx4Driver({ kind: 'sitl', listenPort: receivePort })
   try {
     peer.send(heartbeat(3, 4), receivePort, '127.0.0.1')
-    for (const data of state()) peer.send(data, receivePort, '127.0.0.1')
+    for (const data of state(1)) peer.send(data, receivePort, '127.0.0.1')
     await Bun.sleep(25)
     expect(driver.read()?.receivedAtMs).toBe(-Infinity)
     expect(driver.driver).toBe('px4')
     peer.send(heartbeat(), receivePort, '127.0.0.1')
-    for (const data of state()) peer.send(data, receivePort, '127.0.0.1')
+    for (const data of state(2)) peer.send(data, receivePort, '127.0.0.1')
     await until(() => Number.isFinite(driver.read()?.receivedAtMs))
     expect(driver.read()?.mode).toBe('guided')
   }
@@ -107,7 +108,8 @@ test('PX4 mission and other AUTO heartbeats revoke priming even between Offboard
   const driver = await createPx4Driver({ kind: 'sitl', listenPort: 0, now: () => now })
   const packets: Uint8Array[] = []
   peer.on('message', packet => packets.push(packet))
-  const receive = (mode: number) => peer.send(Buffer.concat([heartbeat(12, mode), ...state()]), driver.localPort, '127.0.0.1')
+  let bootMs = 1
+  const receive = (mode: number) => peer.send(Buffer.concat([heartbeat(12, mode), ...state(bootMs++)]), driver.localPort, '127.0.0.1')
   try {
     for (let step = 0; step <= 8; step++) {
       now = step * 200

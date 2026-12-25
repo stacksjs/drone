@@ -16,13 +16,21 @@ export function startImx500(callbacks: CameraSourceCallbacks): CameraSource {
   return startCameraProcess(callbacks, [python, '-u', worker])
 }
 
+function sanitizeWorkerStderr(raw: string): string | null {
+  const lines = raw.split(/\r?\n/).map(line => line.replace(/[^\x20-\x7E]/g, ' ').trim()).filter(Boolean)
+  const preferred = [...lines].reverse().find(line => /IMX500 bridge:|ModuleNotFoundError|RuntimeError|ValueError|PermissionError/i.test(line)) ?? lines.at(-1)
+  if (!preferred) return null
+  // Remove filesystem paths before surfacing a brief diagnostic to the local operator UI.
+  return preferred.replace(/\/[^\s:'"]+/g, '<path>').slice(0, 160)
+}
+
 export function startCameraProcess(callbacks: CameraSourceCallbacks, command: string[]): CameraSource {
   const clock = openCameraBootClock()
   const readPacket = createCameraPacketReader()
   function launch() {
     try {
       clock.nowNs()
-      return Bun.spawn(command, { stdout: 'pipe', stderr: 'inherit', stdin: 'ignore' })
+      return Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe', stdin: 'ignore' })
     }
     catch (error) { clock.close(); throw error }
   }
@@ -30,9 +38,12 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
   let stopped = false, exited = false
   let termination: ReturnType<typeof setTimeout> | undefined
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  let stderrReader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  let stderrTail = ''
   function terminate() {
     clock.close()
     if (activeReader) { void activeReader.cancel().catch(() => {}) }
+    if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
     if (exited) return
     child.kill()
     termination = setTimeout(() => { if (!exited) child.kill('SIGKILL') }, 1000)
@@ -44,6 +55,22 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     terminate()
     callbacks.onError(message)
   }
+  const stderrDone = (async () => {
+    const reader = child.stderr.getReader()
+    stderrReader = reader
+    const decoder = new TextDecoder('utf-8', { fatal: false })
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        const chunk = decoder.decode(value, { stream: true })
+        process.stderr.write(chunk)
+        stderrTail = (stderrTail + chunk).slice(-2048)
+      }
+    }
+    catch { /* closed during shutdown */ }
+    finally { stderrReader = null; reader.releaseLock() }
+  })()
   void (async () => {
     const reader = child.stdout.getReader()
     activeReader = reader
@@ -67,17 +94,29 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
           callbacks.onFrame(frame, image)
         }
       }
-      if (!stopped) fail('Camera worker ended; inspect Pi diagnostics and restart explicitly')
+      if (!stopped) {
+        await Promise.race([stderrDone, Bun.sleep(100)])
+        const detail = sanitizeWorkerStderr(stderrTail)
+        fail(detail
+          ? `Camera worker ended (${detail}); inspect Pi diagnostics and restart explicitly`
+          : 'Camera worker ended; inspect Pi diagnostics and restart explicitly')
+      }
     }
     catch {
       fail('Camera worker failed or supplied invalid/stale inference; restart explicitly')
     }
     finally { activeReader = null; reader.releaseLock() }
   })()
-  void child.exited.then(code => {
+  void child.exited.then(async (code) => {
     exited = true
     if (termination) clearTimeout(termination)
-    if (!stopped) fail(`Camera worker exited (${code}); inspect Pi diagnostics`)
+    if (!stopped) {
+      await Promise.race([stderrDone, Bun.sleep(100)])
+      const detail = sanitizeWorkerStderr(stderrTail)
+      fail(detail
+        ? `Camera worker exited (${code}): ${detail}`
+        : `Camera worker exited (${code}); inspect Pi diagnostics`)
+    }
   })
   return { close() { if (!stopped) { stopped = true; terminate() } } }
 }

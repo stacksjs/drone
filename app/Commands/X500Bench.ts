@@ -1,0 +1,59 @@
+import { defineCommand } from '@stacksjs/cli'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import type { AutopilotDriverId } from '../../resources/functions/drone/drivers/profiles'
+import { runX500BenchSnapshot } from '../../resources/functions/drone/x500/bench-session'
+
+export default defineCommand({
+  name: 'x500:bench',
+  description: 'Record a private, secret-free X500 + Pi 5 bench readiness report, simulation smoke test and optional serial receipt',
+  options: {
+    '--output <directory>': 'Required new directory path (parent must exist)',
+    '--telemetry-seconds <seconds>': { description: 'Optional receive-only Pixhawk USB capture duration (0 to 120 seconds)', default: '0' },
+    '--serial <device>': 'Optional explicit Linux serial device under /dev for telemetry capture',
+    '--driver <name>': 'Optional driver override: px4 or ardupilot',
+    '--baud <rate>': { description: 'Serial baud rate for telemetry capture', default: '115200' },
+    '--json': 'Emit structured JSON summary',
+  },
+  async handle(options) {
+    try {
+      if (!options.output) throw new TypeError('Supply --output <new-directory>')
+      const seconds = Number(options.telemetrySeconds ?? '0')
+      const baud = Number(options.baud ?? '115200')
+      const driver = options.driver as AutopilotDriverId | undefined
+      if (driver !== undefined && driver !== 'px4' && driver !== 'ardupilot') {
+        throw new TypeError('Select --driver px4 or ardupilot')
+      }
+      if (!Number.isInteger(seconds) || seconds < 0 || seconds > 120) {
+        throw new RangeError('Select --telemetry-seconds between 0 and 120')
+      }
+      if (!Number.isInteger(baud) || baud <= 0) {
+        throw new RangeError('Invalid --baud rate')
+      }
+      const result = await runX500BenchSnapshot({
+        outputDir: options.output,
+        telemetrySeconds: seconds,
+        serialDevice: options.serial,
+        driver,
+        baud,
+      })
+      if (options.json) {
+        await printAsync(JSON.stringify(result, null, 2))
+      }
+      else {
+        await printAsync([
+          `X500 + Pi 5 Bench Snapshot saved to ${result.outputDir}`,
+          `  Overall:         ${result.overall.toUpperCase()}`,
+          `  Doctor tally:    ${result.doctor.counts.pass} ok / ${result.doctor.counts.warn} review / ${result.doctor.counts.fail} fix`,
+          `  Safety smoke:    ${result.simulationSmoke.passed ? 'PASS' : 'FAIL'} (nominal=${result.simulationSmoke.nominalDecision}, loss=${result.simulationSmoke.targetLossDecision}, lowBatt=${result.simulationSmoke.lowBatteryDecision})`,
+          `  Serial receipt:  ${result.telemetry.note}`,
+          `  Files written:   ${result.files.join(', ')}`,
+        ].join('\n'))
+      }
+      if (result.overall === 'action-required') process.exitCode = 2
+    }
+    catch (error) {
+      process.exitCode = 1
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
+    }
+  },
+})

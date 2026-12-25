@@ -9,6 +9,7 @@
         <h3 class="font-medium">Local workspaces</h3>
         <p class="mt-2 text-neutral-400">Synthetic workflows and explicit operator review. Camera hardware requires separate on-device validation.</p>
         <nav aria-label="Local workspaces" class="grid gap-3 sm:grid-cols-2 mt-4 text-emerald-200">
+          <a href="/setup" class="underline underline-offset-4 hover:text-white" data-no-router>X500 + Pi 5 setup hub</a>
           <a href="/missions" class="underline underline-offset-4 hover:text-white" data-no-router>Vehicle missions</a>
           <a href="/camera" class="underline underline-offset-4 hover:text-white" data-no-router>Camera tracking</a>
           <a href="/vision" class="underline underline-offset-4 hover:text-white" data-no-router>Target fusion</a>
