@@ -43,14 +43,26 @@ export interface CameraCommandRecord {
 
 export interface CameraAcknowledgement { sequence: number, cameraClockUs: number, captureTimecode?: string }
 
+const maxRetainedCameraRecords = 4096
+
 export function createCameraCommandLink(policy: CameraCommandPolicy = cameraCommandPolicy) {
   const records = new Map<number, CameraCommandRecord>()
+  const pending = new Set<number>()
   const clock: { sentAtMs: number, receivedAtMs: number, cameraClockUs: number }[] = []
   let sequence = 0, lastAtMs = -Infinity
   const rejected = { unknown: 0, duplicate: 0, late: 0 }
   const advance = (nowMs: number) => {
     if (!Number.isFinite(nowMs) || nowMs < lastAtMs) throw new RangeError('Camera link time must not go backwards')
     lastAtMs = nowMs
+  }
+  const pruneSettled = () => {
+    while (records.size > maxRetainedCameraRecords) {
+      let removed = false
+      for (const [seq, rec] of records) {
+        if (rec.state !== 'pending') { records.delete(seq); removed = true; break }
+      }
+      if (!removed) break
+    }
   }
 
   /** Least-squares camera = a + b * vehicle over the fastest round trips, with their midpoints. */
@@ -61,8 +73,9 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     const mx = points.reduce((t, p) => t + p.vehicleMs, 0) / points.length, my = points.reduce((t, p) => t + p.cameraMs, 0) / points.length
     const sxx = points.reduce((t, p) => t + (p.vehicleMs - mx) ** 2, 0)
     const spanMs = Math.max(...points.map(p => p.vehicleMs)) - Math.min(...points.map(p => p.vehicleMs))
-    const rate = spanMs >= policy.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
-    return { offsetMs: my - rate * mx, rate, uncertaintyMs: Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2)), samples: fast.length }
+    const fitted = spanMs >= policy.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
+    if (!Number.isFinite(fitted) || fitted <= 0) return null
+    return { offsetMs: my - fitted * mx, rate: fitted, uncertaintyMs: Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2)), samples: fast.length }
   }
 
   return {
@@ -70,15 +83,19 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
       advance(nowMs)
       const record: CameraCommandRecord = { sequence: ++sequence, kind, issuedAtMs: nowMs, attempts: [nowMs], state: 'pending', acknowledgedAtMs: null, cameraClockUs: null, captureTimecode: null, roundTripMs: null }
       records.set(record.sequence, record)
+      pending.add(record.sequence)
+      pruneSettled()
       return { ...record, attempts: [...record.attempts] }
     },
     /** Commands to resend now, each with its original sequence. Commands out of attempts fail. */
     tick(nowMs: number): CameraCommandRecord[] {
       advance(nowMs)
       const resend: CameraCommandRecord[] = []
-      for (const record of records.values()) {
-        if (record.state !== 'pending' || nowMs - record.attempts.at(-1)! < policy.ackDeadlineMs) continue
-        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; continue }
+      for (const seq of [...pending]) {
+        const record = records.get(seq)
+        if (!record || record.state !== 'pending') { pending.delete(seq); continue }
+        if (nowMs - record.attempts.at(-1)! < policy.ackDeadlineMs) continue
+        if (record.attempts.length >= policy.maxAttempts) { record.state = 'unconfirmed'; pending.delete(seq); continue }
         record.attempts.push(nowMs)
         resend.push({ ...record, attempts: [...record.attempts] })
       }
@@ -93,6 +110,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
       // The acknowledgement answers the latest attempt; earlier attempts cannot be told apart.
       const sentAtMs = record.attempts.at(-1)!
       Object.assign(record, { state: 'acknowledged', acknowledgedAtMs: nowMs, cameraClockUs: ack.cameraClockUs, captureTimecode: ack.captureTimecode ?? null, roundTripMs: nowMs - sentAtMs })
+      pending.delete(record.sequence)
       // Only an unambiguous first-attempt round trip bounds the clock offset.
       if (record.attempts.length === 1) {
         clock.push({ sentAtMs, receivedAtMs: nowMs, cameraClockUs: ack.cameraClockUs })
@@ -130,7 +148,7 @@ export function timecodeToFrame(timecode: string, rate: TimecodeRate): number {
   if (!match || (match[4] === ';') !== (rate === '29.97df')) throw new RangeError('Invalid timecode')
   const [h, m, s, f] = [match[1], match[2], match[3], match[5]].map(Number) as [number, number, number, number]
   const nominal = rate === '29.97df' ? 30 : rate
-  if (m > 59 || s > 59 || f >= nominal || (rate === '29.97df' && s === 0 && f < 2 && m % 10 !== 0)) throw new RangeError('Invalid timecode')
+  if (h > 23 || m > 59 || s > 59 || f >= nominal || (rate === '29.97df' && s === 0 && f < 2 && m % 10 !== 0)) throw new RangeError('Invalid timecode')
   const minutes = 60 * h + m
   return (3600 * h + 60 * m + s) * nominal + f - (rate === '29.97df' ? 2 * (minutes - Math.floor(minutes / 10)) : 0)
 }

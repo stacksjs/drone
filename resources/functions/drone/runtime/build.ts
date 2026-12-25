@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { runBoundedHostProcess } from '../../host/process'
 
 export const picoSdkRevision = '079c6f39023649b154152db30f1d781e884879bc'
@@ -12,9 +12,12 @@ async function run(stage: string, args: string[], cwd: string, env = process.env
   return result.stdout.trim()
 }
 
-async function hashFirmwareInputs(firmwareDir: string): Promise<string> {
+async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv): Promise<string> {
   const hash = createHash('sha256')
-  hash.update(`host-v1:${process.platform}:${process.arch}\n`)
+  hash.update(`host-v2:${process.platform}:${process.arch}\n`)
+  for (const key of ['CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DRONE_HOST_SANITIZERS']) {
+    hash.update(`${key}=${env[key] ?? ''}\0`)
+  }
   const files: string[] = []
   async function walk(dir: string, prefix: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
@@ -35,21 +38,37 @@ async function hashFirmwareInputs(firmwareDir: string): Promise<string> {
   return hash.digest('hex')
 }
 
-async function withHostBuildLock<T>(lockDir: string, work: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + 180_000
+const buildLockTimeoutMs = 420_000
+
+async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + buildLockTimeoutMs
   while (true) {
     try {
       await mkdir(lockDir)
+      await writeFile(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() }), 'utf8').catch(() => {})
       break
     }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       const info = await stat(lockDir).catch(() => null)
-      if (info && Date.now() - info.mtimeMs > 180_000) {
-        await rm(lockDir, { recursive: true, force: true }).catch(() => {})
-        continue
+      if (info && Date.now() - info.mtimeMs > buildLockTimeoutMs) {
+        const ownerRaw = await readFile(join(lockDir, 'owner.json'), 'utf8').catch(() => '')
+        let deadOwner = true
+        try {
+          const parsed = JSON.parse(ownerRaw) as { pid?: number }
+          if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+            try { process.kill(parsed.pid, 0); deadOwner = false }
+            catch (signalError) { deadOwner = (signalError as NodeJS.ErrnoException).code === 'ESRCH' }
+          }
+        }
+        catch { deadOwner = true }
+        if (deadOwner) {
+          const current = await stat(lockDir).catch(() => null)
+          if (current && current.ino === info.ino) await rm(lockDir, { recursive: true, force: true }).catch(() => {})
+          continue
+        }
       }
-      if (Date.now() > deadline) throw new Error('Timed out waiting for host runtime build lock')
+      if (Date.now() > deadline) throw new Error('Timed out waiting for runtime build lock')
       await Bun.sleep(100)
     }
   }
@@ -78,8 +97,12 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
     // A dirty SDK is not a reproducible input.
     if (await run('SDK worktree', ['git', 'status', '--porcelain', '--untracked-files=no'], env.PICO_SDK_PATH)) throw new Error('Pico SDK tracked files must be clean')
     if (options.toolchain) env.PICO_TOOLCHAIN_PATH = resolve(options.toolchain)
-    await run(`${target} configure`, ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=ON', `-DDRONE_WATCHDOG_TEST=${options.watchdogTest ? 'ON' : 'OFF'}`, `-DDRONE_SENSOR_BENCH=${options.sensors ? 'ON' : 'OFF'}`, `-DDRONE_DELTA_BENCH=${options.deltas ? 'ON' : 'OFF'}`], project, env)
-    await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env)
+    await mkdir(buildRoot, { recursive: true })
+    const lockDir = join(buildRoot, `.${basename(directory)}.lock`)
+    await withBuildLock(lockDir, async () => {
+      await run(`${target} configure`, ['cmake', '-S', firmwareDir, '-B', directory, '-DCMAKE_BUILD_TYPE=Release', '-DDRONE_PICO2=ON', `-DDRONE_WATCHDOG_TEST=${options.watchdogTest ? 'ON' : 'OFF'}`, `-DDRONE_SENSOR_BENCH=${options.sensors ? 'ON' : 'OFF'}`, `-DDRONE_DELTA_BENCH=${options.deltas ? 'ON' : 'OFF'}`], project, env)
+      await run(`${target} compile`, ['cmake', '--build', directory, '--parallel', '2'], project, env)
+    })
     return { target, directory, artifact, physicalFlightEnabled: false as const }
   }
 
@@ -97,9 +120,16 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
   await mkdir(buildRoot, { recursive: true })
   const stampPath = join(directory, '.drone-host-stamp')
   const lockDir = join(buildRoot, '.host-build.lock')
-  await withHostBuildLock(lockDir, async () => {
-    const inputDigest = await hashFirmwareInputs(firmwareDir)
-    if (!options.force && await Bun.file(artifact).exists()) {
+  const exe = process.platform === 'win32' ? '.exe' : ''
+  const expectedArtifacts = [
+    artifact,
+    join(directory, `drone_runtime_tests${exe}`),
+    join(directory, `drone_sensor_tests${exe}`),
+    join(directory, `drone_imu_delta_tests${exe}`),
+  ]
+  await withBuildLock(lockDir, async () => {
+    const inputDigest = await hashFirmwareInputs(firmwareDir, env)
+    if (!options.force && (await Promise.all(expectedArtifacts.map(file => Bun.file(file).exists()))).every(Boolean)) {
       const existingStamp = await readFile(stampPath, 'utf8').catch(() => '')
       if (existingStamp.trim() === inputDigest) return
     }

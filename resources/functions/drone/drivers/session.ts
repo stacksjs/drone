@@ -67,10 +67,11 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
       if (closed || transportError || frame.systemId !== systemId || frame.componentId !== componentId) return false
       const view = new DataView(frame.payload.buffer, frame.payload.byteOffset, frame.payload.byteLength), receivedAt = readAt ?? now()
       if (frame.id === 0 && (view.getUint8(5) !== profile.autopilotId || view.getUint8(4) !== profile.vehicleType)) return false
+      let positionAdvance = true
       if (frame.id === 32) {
         // Over UDP a vehicle can restart before its heartbeat expires. In SITL its plan, message rates and
-        // unfinished commands are gone, so the session ends. In telemetry-only mode reject replayed or
-        // regressed upstream boot timestamps and non-finite coordinates before advancing freshness.
+        // unfinished commands are gone, so the session ends. Reordered older packets within 1 s are not
+        // treated as restarts, but must not overwrite fresher position/velocity or refresh positionAt.
         const nextBootMs = view.getUint32(0, true)
         if (![4, 8, 12, 16, 20, 24].every(offset => Number.isFinite(view.getFloat32(offset, true)))) return false
         if (kind === 'sitl') {
@@ -78,7 +79,8 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
             const behindMs = (bootMs - nextBootMs) | 0
             if (behindMs > 1000) { transportLost('Vehicle restarted during this session'); return false }
             if (behindMs === 0) return false
-            if (behindMs < 0) bootMs = nextBootMs
+            if (behindMs > 0) positionAdvance = false
+            else bootMs = nextBootMs
           }
           else bootMs = nextBootMs
         }
@@ -104,7 +106,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         batteryAt = receivedAt
         telemetry.batteryPercent = batteryPercent
       }
-      else if (frame.id === 32) {
+      else if (frame.id === 32 && positionAdvance) {
         positionAt = receivedAt
         telemetry.position = { north: view.getFloat32(4, true), east: view.getFloat32(8, true), down: view.getFloat32(12, true) }
         telemetry.velocity = { north: view.getFloat32(16, true), east: view.getFloat32(20, true), down: view.getFloat32(24, true) }
@@ -121,7 +123,7 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         return { ready: false, reason: 'Fresh simulator telemetry and battery reserve required' }
       }
       if (timestamp < lastSetpointAt || timestamp - lastSetpointAt > 400 || !Number.isFinite(primeStarted)) primeStarted = timestamp
-      transmit(zero())
+      transmit(zero(), timestamp)
       return { ready: !transportError && timestamp - primeStarted >= 1500, reason: 'Stream zero-velocity setpoints before selecting PX4 Offboard' }
     },
     send(decision: Decision) {

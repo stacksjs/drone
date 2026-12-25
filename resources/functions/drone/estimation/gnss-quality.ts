@@ -71,9 +71,13 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
   return {
     qualify(report: GnssQualityReport): GnssQuality {
       const refuse = (reason: string): GnssQuality => ({ admitted: false, effectiveKind: 'none', reasons: [reason], positionSigmaM: null, velocitySigmaMps: null })
-      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs <= lastAtMs || !kinds.includes(report.fixKind) || !Number.isSafeInteger(report.satellites) || report.satellites < 0
+      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !kinds.includes(report.fixKind) || !Number.isSafeInteger(report.satellites) || report.satellites < 0
         || ![report.pdop, report.horizontalAccuracyM, report.verticalAccuracyM, report.speedAccuracyMps].every(nonNegative)
-        || (report.correctionAgeS !== null && !nonNegative(report.correctionAgeS)) || (report.baselineM !== null && !nonNegative(report.baselineM))) return refuse('gnss-quality-invalid')
+        || (report.correctionAgeS !== null && !nonNegative(report.correctionAgeS)) || (report.baselineM !== null && !nonNegative(report.baselineM))) {
+        fixedSinceMs = null
+        return refuse('gnss-quality-invalid')
+      }
+      if (lastAtMs !== -Infinity && report.atMs - lastAtMs > policy.fixedHoldMs) fixedSinceMs = null
       lastAtMs = report.atMs
       const reasons: string[] = []
       let kind = report.fixKind

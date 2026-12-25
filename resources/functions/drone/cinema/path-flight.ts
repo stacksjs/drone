@@ -213,7 +213,7 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
   }
   if (endMs === null) throw new RangeError('Camera path flight did not finish')
   const finishedMs = endMs
-  const moving = rows.filter(r => r.atMs <= finishedMs), max = (f: (r: typeof rows[number]) => number, from = rows) => Math.max(...from.map(f))
+  const moving = rows.filter(r => r.atMs <= finishedMs), max = (f: (r: typeof rows[number]) => number, from = rows) => arrayMax(from.map(f))
   // Realized horizontal acceleration and its 20 ms difference stand in for jerk; vertical includes thrust noise.
   const accelerations = moving.map(r => Math.hypot(r.accelerationMps2[0], r.accelerationMps2[1]))
   const jerks = moving.slice(1).map((r, i) => Math.hypot(r.accelerationMps2[0] - moving[i]!.accelerationMps2[0], r.accelerationMps2[1] - moving[i]!.accelerationMps2[1]) / 0.02)

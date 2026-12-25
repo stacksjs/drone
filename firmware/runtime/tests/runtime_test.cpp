@@ -147,8 +147,41 @@ int main() {
         drone::Runtime r(123); CHECK(r.tick(1000, 1000));
         auto h = command(drone::Kind::hello, 1, 0); h.boot = 0; r.receive(h, 1400);
         CHECK(r.status(1400).session == 456);
+        // Forged sample_time_us inside (sample_at_, now] must be rejected.
+        r.receive(command(drone::Kind::lease, 2, 1200, 100000), 1500);
+        CHECK(r.status(1500).session == 0 && !r.active());
+        r.receive(h, 1500);
+        CHECK(r.status(1500).session == 456);
         r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1500);
         CHECK(r.status(1500).lease_us == 100000 && r.active());
+    }
+    {
+        // RX fault, timeout, and header noise during an active session must reset wire.received and request immediate status.
+        drone::Runtime r(123); CHECK(r.tick(1000, 1000));
+        drone::Wire w; TestUART u;
+        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1000);
+        CHECK(r.active());
+        u.input[0] = 'D'; u.input[1] = 'R'; u.size = 2; u.read_at = 0;
+        w.poll(r, 1000, u);
+        CHECK(w.received == 2 && !w.response);
+        w.on_rx_fault(r);
+        CHECK(w.received == 0 && !r.active() && w.response);
+        // Idle RX fault must not set wire.response.
+        w.response = false;
+        w.on_rx_fault(r);
+        CHECK(!w.response);
+        // Timeout on partial frame during active session triggers immediate response.
+        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1000);
+        u.read_at = 0; w.poll(r, 1000, u);
+        CHECK(w.received == 2 && !w.response);
+        u.size = 0; w.poll(r, 25000, u);
+        CHECK(w.received == 0 && !r.active() && w.response);
+        // Header noise during active session triggers immediate response.
+        w.response = false;
+        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 25000);
+        u.input[0] = 0xff; u.size = 1; u.read_at = 0;
+        w.poll(r, 25000, u);
+        CHECK(w.received == 0 && !r.active() && w.response);
     }
     {
         drone::Runtime r(123); CHECK(r.tick(1000, 1000));

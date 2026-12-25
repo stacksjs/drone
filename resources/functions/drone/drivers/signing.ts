@@ -16,6 +16,10 @@ export interface MavlinkSigning {
 export interface MavlinkSigner extends MavlinkSigning {
   /** The latest timestamp this key has used or seen here, and never earlier than the clock. */
   latest: () => bigint
+  /** Non-null once a clock or durable-state failure has permanently faulted this signer. */
+  readonly fault: string | null
+  /** Clears the in-memory copy of the signing key when a session closes. */
+  close?: () => void
 }
 /**
  * Durable timestamp state for one key and link. Both writes happen before the
@@ -45,11 +49,21 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
   if (!(options.key instanceof Uint8Array) || options.key.length !== 32 || !Number.isInteger(options.linkId) || options.linkId < 0 || options.linkId > 255) throw new TypeError('Signing requires a 32-byte key and byte link ID')
   const key = Uint8Array.from(options.key), linkId = options.linkId, timestamp = options.timestamp, state = options.state
   const incoming = new Map<string, bigint>()
-  let lastClock: bigint | null = null, outgoing = state?.outgoingFloor ?? -1n, newest = -1n, failed = false
+  let lastClock: bigint | null = null, outgoing = state?.outgoingFloor ?? -1n, newest = -1n, failed = false, faultMessage: string | null = null
   function clock() {
-    const now = timestamp()
-    if (typeof now !== 'bigint' || now < 0n || now > 0xFFFFFFFFFFFFn || (lastClock !== null && now < lastClock)) failed = true
-    if (failed) throw new Error('Signing clock invalid or reversed')
+    if (failed) throw new Error(faultMessage ?? 'Signing clock invalid or reversed')
+    let now: bigint
+    try { now = timestamp() }
+    catch (cause) {
+      failed = true
+      faultMessage = cause instanceof Error ? cause.message : 'Signing clock invalid or reversed'
+      throw cause
+    }
+    if (typeof now !== 'bigint' || now < 0n || now > 0xFFFFFFFFFFFFn || (lastClock !== null && now < lastClock)) {
+      failed = true
+      faultMessage = 'Signing clock invalid or reversed'
+    }
+    if (failed) throw new Error(faultMessage ?? 'Signing clock invalid or reversed')
     lastClock = now
     return now
   }
@@ -57,7 +71,11 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
   // restart reuse or accept a timestamp that was never recorded.
   function persist(write: () => void) {
     try { write() }
-    catch (cause) { failed = true; throw new Error('Signing state could not be recorded', { cause }) }
+    catch (cause) {
+      failed = true
+      faultMessage = 'Signing state could not be recorded'
+      throw new Error(faultMessage, { cause })
+    }
   }
   const latestIncoming = () => state ? state.latestIncoming : newest
   const latest = (...values: bigint[]) => values.reduce((most, value) => value > most ? value : most)
@@ -91,6 +109,8 @@ export function createMavlinkSigning(options: MavlinkSigningOptions): MavlinkSig
       }
       catch { return false }
     },
+    get fault() { return faultMessage },
+    close() { key.fill(0) },
     latest: () => latest(clock(), outgoing, latestIncoming()),
   }
 }

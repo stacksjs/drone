@@ -40,7 +40,8 @@ void Runtime::receive(const Frame& c, uint64_t now) {
         invalidate(); session_ = c.session; session_since_ = ticks_ ? sample_at_ : now; last_command_ = c.sequence; return;
     }
     if (c.boot != boot_ || c.session == 0 || c.session != session_ || c.sequence <= last_command_
-        || c.sample_time_us < session_since_ || c.sample_time_us > now || now - c.sample_time_us > freshness_us) { invalidate(); return; }
+        || c.sample_time_us < session_since_ || c.sample_time_us > sample_at_
+        || c.sample_time_us > now || now - c.sample_time_us > freshness_us) { invalidate(); return; }
     if (c.kind == Kind::lease && c.lease_us > 0 && c.lease_us <= max_lease_us && ticks_ > 0 && now <= UINT64_MAX - c.lease_us) {
         last_command_ = c.sequence; expiry_ = now + c.lease_us;
     } else if (c.kind == Kind::stop && c.lease_us == 0) {

@@ -114,9 +114,12 @@ int main() {
         bool healthy = runtime.tick(start, start);
 #if DRONE_DELTA_BENCH
         // The recorded maximum execution time and trace pulse now include this work.
-        healthy = deltas.poll(start) && healthy;
+        if (!deltas.poll(start)) {
+            healthy = false;
+            runtime.invalidate();
+        }
 #endif
-        if (io.take_fault()) runtime.invalidate();
+        if (io.take_fault()) wire.on_rx_fault(runtime);
         wire.poll(runtime, start, io);
 #if DRONE_SENSOR_BENCH
         sensors.poll(start);

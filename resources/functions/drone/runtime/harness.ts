@@ -18,7 +18,7 @@ function runtimeInputPipe() {
   const root = mkdtempSync(join(tmpdir(), 'drone-runtime-input-')), path = join(root, 'stdin')
   let staged = -1, reader = -1, writer = -1
   try {
-    const result = spawnSync('mkfifo', ['-m', '600', path], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1000 })
+    const result = spawnSync('mkfifo', ['-m', '600', path], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1000, killSignal: 'SIGKILL' })
     if (result.error) throw result.error
     if (result.status !== 0) throw new Error('Runtime input pipe creation failed', { cause: { exitCode: result.status, signal: result.signal, stderr: result.stderr } })
     const before = lstatSync(path)
@@ -99,11 +99,11 @@ export function openRuntimeHarness(artifact: string) {
       }
     }
     finally {
+      stderrFinished = true
       try { await errors.cancel() }
       finally { errors.releaseLock() }
     }
-  })().then(() => { stderrFinished = true; return { ok: true } as const }, error => {
-    stderrFinished = true
+  })().then(() => ({ ok: true } as const), error => {
     failed = true
     kill()
     return { ok: false, error } as const
@@ -137,7 +137,7 @@ export function openRuntimeHarness(artifact: string) {
         }
         catch (error) {
           const code = (error as NodeJS.ErrnoException).code
-          if (code !== 'EAGAIN' && code !== 'EWOULDBLOCK') throw error
+          if (code !== 'EAGAIN' && code !== 'EWOULDBLOCK' && code !== 'EINTR') throw error
           await Bun.sleep(1)
         }
       }

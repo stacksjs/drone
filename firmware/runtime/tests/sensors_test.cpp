@@ -43,7 +43,12 @@ int main(int argc, char** argv) {
     CHECK(!imu.begin(bus) && !imu.initialized); // Failed re-init must clear initialized flag.
     RegisterBus bad; drone::Icm42688 absent; CHECK(!absent.begin(bad));
     RegisterBus pressure; pressure.registers[0xd0] = 0x58; pressure.registers[0x8e] = 1;
-    drone::Bmp280 baro; CHECK(baro.begin(pressure)); CHECK(baro.trigger(pressure, 1000));
+    drone::Bmp280 baro;
+    CHECK(!baro.begin(pressure)); // Reject zero dig_T1.
+    pressure.registers[0x88] = 0xff; pressure.registers[0x89] = 0xff;
+    CHECK(!baro.begin(pressure)); // Reject 0xffff dig_T1.
+    pressure.registers[0x88] = 1; pressure.registers[0x89] = 0;
+    CHECK(baro.begin(pressure)); CHECK(baro.trigger(pressure, 1000));
     CHECK(baro.sample(pressure, 10000, frame) == 0);
     pressure.registers[0xf3] = 8; CHECK(baro.sample(pressure, 11000, frame) == 0);
     // Split status poll and 6-byte readout across two ticks (at most 1 bus read per tick).

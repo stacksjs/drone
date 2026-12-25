@@ -112,7 +112,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
       catch { return blocked('navigation-range-invalid') }
       const ageMs = o.nowMs - map.capturedAtMs + map.clockUncertaintyMs
       const serialized = JSON.stringify(map)
-      if (map.reference !== reference || map.receivedAtMs > o.nowMs || ageMs < 0 || ageMs > navigationPolicy.maxRangeAgeMs || map.sequence < sequence || (map.sequence > sequence && map.capturedAtMs <= lastCapturedAt) || (map.sequence === sequence && serialized !== signature)) return blocked('navigation-range-stale-or-replayed')
+      if (map.reference !== reference || map.capturedAtMs > o.nowMs || map.receivedAtMs > o.nowMs || ageMs < 0 || ageMs > navigationPolicy.maxRangeAgeMs || map.sequence < sequence || (map.sequence > sequence && map.capturedAtMs <= lastCapturedAt) || (map.sequence === sequence && serialized !== signature)) return blocked('navigation-range-stale-or-replayed')
       sequence = map.sequence; signature = serialized; lastCapturedAt = map.capturedAtMs
       let goal: SensorVector
       try { goal = navigationGoal(intent, o, map, target) }
@@ -135,6 +135,7 @@ export function createNavigator(input: { fenceRadiusM: number, minDownM: number,
           if (followed === 'unmapped') return blocked('navigation-terrain-unmapped')
           if (followed === 'ceiling') return blocked('navigation-terrain-ceiling')
           if (followed.some(point => !observed(point))) return blocked('navigation-observed-coverage')
+          if (followed.some((point, idx) => Math.hypot(point[0], point[1]) + envelope.clearanceM > options.fenceRadiusM || point[2] < options.minDownM || point[2] > 0 || (idx > 0 && !navigationSegmentClear(followed[idx - 1]!, point, map, envelope.clearanceM)))) return blocked('navigation-no-observed-route')
           route = followed
         }
       }

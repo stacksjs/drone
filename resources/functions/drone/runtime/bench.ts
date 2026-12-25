@@ -41,7 +41,10 @@ export async function runRuntimeBench(options: { project?: string, ticks?: numbe
         session.accept(encodeRuntimeFrame(status), time / 1000)
       }
     }
-    if (fault === 'none') status = await exchange(`frame ${Buffer.from(session.stop(time / 1000)).toString('hex')}`)
+    if (fault === 'none') {
+      status = await exchange(`frame ${Buffer.from(session.stop(time / 1000)).toString('hex')}`)
+      session.accept(encodeRuntimeFrame(status), time / 1000)
+    }
     else if (fault === 'deadline') status = await exchange(`tick ${time += 2000}`)
     else if (fault === 'stale') {
       lastLease = session.lease(time / 1000)

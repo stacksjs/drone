@@ -11,11 +11,13 @@ export function navigationEnvelope(input: { speedMps: number, ageMs: number, unc
 }
 /** A round no-go area at every height. */
 export interface ExclusionColumn { northM: number, eastM: number, radiusM: number }
-function segmentClear(a: SensorVector, b: SensorVector, columns: readonly ExclusionColumn[], marginM: number): boolean {
-  for (const c of columns) {
+function segmentClear(a: SensorVector, b: SensorVector, columns: readonly ExclusionColumn[], marginM: number | readonly number[]): boolean {
+  for (let i = 0; i < columns.length; i++) {
+    const c = columns[i]!
+    const required = typeof marginM === 'number' ? marginM : marginM[i]!
     const x = b[0] - a[0], y = b[1] - a[1]
     const t = Math.max(0, Math.min(1, ((c.northM - a[0]) * x + (c.eastM - a[1]) * y) / (x * x + y * y || 1)))
-    if (Math.hypot(a[0] + t * x - c.northM, a[1] + t * y - c.eastM) < c.radiusM + marginM - 1e-9) return false
+    if (Math.hypot(a[0] + t * x - c.northM, a[1] + t * y - c.eastM) < c.radiusM + required - 1e-9) return false
   }
   return true
 }
@@ -40,9 +42,9 @@ interface ColumnRouteInput {
 export function planColumnRoute(input: ColumnRouteInput): SensorVector[] | null {
   const { columns, startM, goalM, marginM, startMarginM = marginM, within, ringScales = [1], stopCostM = 0 } = input
   const allowed = (p: SensorVector, margin = marginM) => within(p, margin) && segmentClear(p, p, columns, margin)
-  const firstLegM = Math.min(marginM, ...columns.map(c => Math.hypot(startM[0] - c.northM, startM[1] - c.eastM) - c.radiusM))
+  const firstLegMargins = columns.map(c => Math.min(marginM, Math.hypot(startM[0] - c.northM, startM[1] - c.eastM) - c.radiusM))
   if (!allowed(startM, startMarginM) || !allowed(goalM)) return null
-  if (segmentClear(startM, goalM, columns, firstLegM)) return [[...startM], [...goalM]]
+  if (segmentClear(startM, goalM, columns, firstLegMargins)) return [[...startM], [...goalM]]
   const vertices: SensorVector[] = [[...startM], [...goalM]]
   for (const column of columns) {
     for (const scale of ringScales) {
@@ -68,7 +70,7 @@ export function planColumnRoute(input: ColumnRouteInput): SensorVector[] | null 
     }
     visited.add(next)
     for (let i = 0; i < vertices.length; i++) {
-      if (visited.has(i) || !segmentClear(vertices[next]!, vertices[i]!, columns, next === 0 ? firstLegM : marginM)) continue
+      if (visited.has(i) || !segmentClear(vertices[next]!, vertices[i]!, columns, next === 0 ? firstLegMargins : marginM)) continue
       const candidate = distance[next]! + Math.hypot(...vertices[next]!.map((n, j) => n - vertices[i]![j]!)) + stopCostM
       if (candidate < distance[i]!) { distance[i] = candidate; previous[i] = next }
     }

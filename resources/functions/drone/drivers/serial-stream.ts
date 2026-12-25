@@ -150,6 +150,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       closed = true
       decoder.reset()
       session.close()
+      signing?.close?.()
     }
     return false
   }
@@ -167,6 +168,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     const receivedMs = readAt - start
     accountUntil(receivedMs)
     const frames = decoder.push(chunk, readAt)
+    if (signing?.fault) return close('protocol-fault')
     readNumber++
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
@@ -211,7 +213,7 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         batteryKnown = value !== -1
         if (batteryKnown) knownBattery.accept(receivedMs, readNumber)
       }
-      else if (heartbeatSequence !== null && (frame.id === 253 || frame.id === 410 || frame.id === 411)) {
+      else if (heartbeatSequence !== null && (frame.id === 253 || frame.id === 410 || frame.id === 411 || frame.id === 413)) {
         if (!session.receive(frame, readAt)) return close('protocol-fault')
         framesSinceHeartbeat++
         framesSinceBattery++
@@ -234,6 +236,12 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         timing.accept(receivedMs, advance, batchSpan)
         lastFix = bootMs
         position.accept(receivedMs, readNumber)
+      }
+      else if (heartbeatSequence !== null) {
+        // Count all other decoded frames from this vehicle so 8-bit sequence wraparound
+        // never triggers false duplicate rejection on heartbeats or SYS_STATUS.
+        framesSinceHeartbeat++
+        framesSinceBattery++
       }
     }
     return true

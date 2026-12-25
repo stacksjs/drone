@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import type { AutopilotSessionOptions } from './drivers/session'
 import type { AutopilotDriverId } from './drivers/profiles'
 import type { VehicleEvent, VehicleEventCounts } from './drivers/vehicle-events'
@@ -26,8 +26,10 @@ export interface SerialTelemetryReader {
   close(): void
 }
 
+const sttyBin = existsSync('/usr/bin/stty') ? '/usr/bin/stty' : existsSync('/bin/stty') ? '/bin/stty' : 'stty'
+
 function terminalSettings(fd: number, args: string[]): string {
-  const settings = spawnSync('/usr/bin/stty', args, { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 4096 })
+  const settings = spawnSync(sttyBin, args, { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 4096 })
   if (settings.error || settings.status !== 0) {
     const detail = (settings.stderr ?? '').trim()
     throw new Error(detail ? `Serial port settings unavailable: ${detail}` : 'Serial port settings unavailable', { cause: settings.error })
@@ -71,7 +73,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
         catch (error) {
           const code = (error as NodeJS.ErrnoException).code
           const message = error instanceof Error ? error.message : ''
-          if (code === 'EIO' || code === 'ENXIO' || code === 'ENOTTY' || code === 'EBADF' || /Input\/output error|not a tty|inappropriate ioctl|bad file descriptor|device not configured/i.test(message)) {
+          if (code === 'EIO' || code === 'ENXIO' || code === 'ENOTTY' || code === 'EBADF' || code === 'ENODEV' || code === 'EPIPE' || /Input\/output error|not a tty|inappropriate ioctl|bad file descriptor|device not configured|no such device|unable to perform/i.test(message)) {
             settingsRestored = false
           }
           else throw error
@@ -112,6 +114,7 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     if (!/^[0-9a-f]+(?::[0-9a-f]+)+$/i.test(saved)) throw new Error('Serial port settings are invalid')
     originalSettings = saved
     terminalSettings(settingsFd, ['raw', '-echo', 'clocal', '-hupcl', '-crtscts', '-ixon', '-ixoff', 'cs8', '-parenb', '-cstopb', String(baud), 'min', '1', 'time', '0'])
+    if (terminalSettings(settingsFd, ['speed']) !== String(baud)) throw new Error('Serial port did not apply requested baud rate')
     // A child can set its standard input to blocking. Give the reader its own open file description.
     readerFd = openSync(path, flags)
     verifyDevice(readerFd)

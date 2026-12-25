@@ -130,7 +130,7 @@ function createNavigationRuntime(options: { scenario?: NavigationScenario, secon
       contactPacket = contactFeed.advanceTo(nowMs)
     }
     if (!hostAvailable) return
-    feed.capture(truth, nowMs, scenario === 'position-loss' && nowMs >= 6000)
+    feed.capture(truth, nowMs, false, scenario === 'position-loss' && nowMs >= 6000)
     sensors = feed.advanceTo(nowMs)
     estimate = estimator.update(sensors)
     const obstacles = scenario === 'replan' && nowMs >= 5000 ? replanObstacles : baseObstacles

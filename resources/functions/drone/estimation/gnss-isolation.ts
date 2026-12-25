@@ -61,8 +61,13 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
   function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): boolean {
     const pa = imuPosition(a, quaternionWxyz), pb = imuPosition(b, quaternionWxyz)
     let chi = 0
-    for (let i = 0; i < 3; i++) chi += (pa[i]! - pb[i]!) ** 2 / (a.positionVariance[i]! + b.positionVariance[i]!)
-    return chi <= policy.pairGate
+    for (let i = 0; i < 3; i++) {
+      const va = a.positionVariance[i]!, vb = b.positionVariance[i]!
+      const da = pa[i]!, db = pb[i]!
+      if (!(va > 0 && vb > 0) || !Number.isFinite(va) || !Number.isFinite(vb) || !Number.isFinite(da) || !Number.isFinite(db)) return false
+      chi += (da - db) ** 2 / (va + vb)
+    }
+    return Number.isFinite(chi) && chi <= policy.pairGate
   }
 
   return {

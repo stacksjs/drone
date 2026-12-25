@@ -57,14 +57,14 @@ export function legReaction(truth: RigidBodyState) {
 export function createWeatherDomain(profile: WeatherProfile) {
   if (!weatherProfiles.includes(profile)) throw new TypeError('Invalid weather profile')
   const queue: WeatherPacket[] = []
-  let now = -1, sequence = 0, latest: WeatherPacket | null = null, first: WeatherPacket | null = null
+  let now = -1, lastObservedAt = -1, sequence = 0, latest: WeatherPacket | null = null, first: WeatherPacket | null = null
   let accepted: WeatherPacket | null = null, clearSinceMs: number | null = null, exceeded = false, latch: 'weather-replayed' | null = null
   const transitions: { atMs: number, reason: WeatherReason | null }[] = []
   let totalTransitions = 0
   let lastReason: WeatherReason | '' | null = null
 
-  const beyond = (packet: WeatherPacket, windMps: number, gustMps: number) => packet.precipitation || packet.windMps > windMps || packet.gustMps > gustMps
-  const fresh = (nowMs: number) => accepted !== null && nowMs - accepted.capturedAtMs + weatherModel.uncertaintyMs <= weatherModel.ageMs
+  const beyond = (packet: WeatherPacket, windMps: number, gustMps: number) => packet.precipitation || !Number.isFinite(packet.windMps) || !Number.isFinite(packet.gustMps) || packet.windMps > windMps || packet.gustMps > gustMps
+  const fresh = (nowMs: number) => accepted !== null && Number.isFinite(nowMs) && accepted.capturedAtMs <= nowMs && nowMs - accepted.capturedAtMs + weatherModel.uncertaintyMs <= weatherModel.ageMs
   function launchReason(nowMs: number): WeatherReason | '' {
     if (latch) return 'weather-recovery-required'
     if (!fresh(nowMs)) return 'weather-unavailable'
@@ -91,8 +91,10 @@ export function createWeatherDomain(profile: WeatherProfile) {
       while (queue[0] && queue[0].deliveredAtMs <= nowMs) latest = queue.shift()!
     },
     observe(nowMs: number) {
+      if (!Number.isSafeInteger(nowMs) || nowMs < 0 || nowMs < lastObservedAt) throw new RangeError('Invalid weather observation clock')
+      lastObservedAt = nowMs
       if (latest && latest !== accepted) {
-        if (accepted && (latest.sequence <= accepted.sequence || latest.capturedAtMs <= accepted.capturedAtMs)) latch = 'weather-replayed'
+        if (latest.capturedAtMs > nowMs || !Number.isFinite(latest.windMps) || !Number.isFinite(latest.gustMps) || (accepted && (latest.sequence <= accepted.sequence || latest.capturedAtMs <= accepted.capturedAtMs))) latch = 'weather-replayed'
         else {
           const gap = accepted !== null && latest.capturedAtMs - accepted.capturedAtMs > weatherModel.gapMs
           if (beyond(latest, weatherModel.launchWindMps, weatherModel.launchGustMps)) {

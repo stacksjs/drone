@@ -7,7 +7,15 @@ import { checkpointVehicleMission, cutVehicleMissionTrace, parseVehicleMissionTr
 export type OwnedMissionTrace = MissionTrace | VehicleMissionTrace
 /** Explicit version dispatch. Both parsers recompute every recorded decision. */
 export function parseOwnedMissionTrace(text: string): OwnedMissionTrace {
-  if (new TextEncoder().encode(text).length > vehicleMissionLimits.bytes) throw new RangeError('Mission recording exceeds 16 MiB')
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > vehicleMissionLimits.bytes) throw new RangeError('Mission recording exceeds 16 MiB')
+  const head = text.slice(0, 512)
+  const leading = /^\s*\{\s*"version"\s*:\s*([1-4])\b/.exec(head)
+  if (leading) {
+    const version = Number(leading[1])
+    if (version === 1) return parseMissionTrace(text)
+    if (version === 2) return parseVehicleMissionTrace(text)
+    if ((version === 3 || version === 4) && /"evidence"\s*:\s*"owned-vehicle-mission-simulation"/.test(head)) return parseVehicleMissionTrace(text)
+  }
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid mission trace JSON') }

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { createHash, randomBytes } from 'node:crypto'
-import { lstatSync, mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { directory, regularFile, syncDirectory, writeExclusive } from '../updates/files'
 import type { MavlinkSigningOptions } from './signing'
@@ -51,10 +51,13 @@ function admitKey(key: Uint8Array) {
 /** Reads a 32-byte key saved as raw bytes or 64 hexadecimal digits in a private file. */
 export function readSigningKey(path: string) {
   const bytes = regularFile(path, 66, { ownerOnly: true, ownerError: 'The signing key file must be private to its owner' })
-  if (bytes.length === 32) return admitKey(bytes)
-  const text = bytes.toString('latin1').trim()
-  if (!/^[a-f0-9]{64}$/i.test(text)) throw new Error('A signing key file holds 32 bytes or 64 hexadecimal digits')
-  return admitKey(Uint8Array.fromHex(text))
+  try {
+    if (bytes.length === 32) return admitKey(bytes)
+    const text = bytes.toString('latin1').trim()
+    if (!/^[a-f0-9]{64}$/i.test(text)) throw new Error('A signing key file holds 32 bytes or 64 hexadecimal digits')
+    return admitKey(Uint8Array.fromHex(text))
+  }
+  finally { bytes.fill(0) }
 }
 
 /** Creates a new private directory. An existing path is never adopted. */
@@ -62,20 +65,29 @@ export function createSigningStore(path: string, key: Uint8Array = randomBytes(3
   const secret = admitKey(key)
   directory(dirname(path))
   mkdirSync(path, { mode: 0o700 })
-  const file = join(path, 'signing.sqlite')
-  writeExclusive(file, new Uint8Array())
-  const db = new Database(file, { create: false, strict: true })
+  let db: Database | undefined
   try {
+    const file = join(path, 'signing.sqlite')
+    writeExclusive(file, new Uint8Array())
+    db = new Database(file, { create: false, strict: true })
     configure(db)
     db.transaction(() => {
-      db.exec(`PRAGMA application_id=${applicationId}; PRAGMA user_version=1;`)
-      for (const sql of schema) db.exec(sql)
-      insertKey(db, secret, 1, wallTicks(clock.wallMs ?? Date.now))
+      db!.exec(`PRAGMA application_id=${applicationId}; PRAGMA user_version=1;`)
+      for (const sql of schema) db!.exec(sql)
+      insertKey(db!, secret, 1, wallTicks(clock.wallMs ?? Date.now))
     }).immediate()
+    db.close(); db = undefined
+    syncDirectory(path)
+    syncDirectory(dirname(path))
   }
-  finally { db.close() }
-  syncDirectory(path)
-  syncDirectory(dirname(path))
+  catch (error) {
+    try { db?.close() }
+    catch {}
+    try { rmSync(path, { recursive: true, force: true }) }
+    catch {}
+    throw error
+  }
+  finally { secret.fill(0) }
 }
 
 function configure(db: Database) {
@@ -160,14 +172,17 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
     rotate(key: Uint8Array = randomBytes(32)) {
       idle()
       const secret = admitKey(key), at = wallTicks(wallMs)
-      if (active()?.fingerprint === signingFingerprint(secret)) throw new Error('Rotation requires a different key')
-      db.transaction(() => {
-        const generation = latestGeneration() + 1
-        retireActive(at)
-        insertKey(db, secret, generation, at)
-      }).immediate()
-      floors.clear()
-      lastIncoming.clear()
+      try {
+        if (active()?.fingerprint === signingFingerprint(secret)) throw new Error('Rotation requires a different key')
+        db.transaction(() => {
+          const generation = latestGeneration() + 1
+          retireActive(at)
+          insertKey(db, secret, generation, at)
+        }).immediate()
+        floors.clear()
+        lastIncoming.clear()
+      }
+      finally { secret.fill(0) }
     },
     /** Erases the key. Signed sessions stay unavailable until a rotation. */
     retire() {
@@ -182,7 +197,9 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       idle()
       const key = active()
       if (!key) throw new Error('No active signing key')
-      writeExclusive(target, new TextEncoder().encode(`${Buffer.from(key.secret).toString('hex')}\n`))
+      const encoded = new TextEncoder().encode(`${Buffer.from(key.secret).toString('hex')}\n`)
+      try { writeExclusive(target, encoded) }
+      finally { encoded.fill(0); key.secret.fill(0) }
     },
     /** Signing options for one adapter. Close the adapter before this session. */
     link(linkId: number): MavlinkSigningOptions & { close(): void } {
@@ -209,21 +226,28 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
       const advanceIncoming = (stream: string, floor: number) => db.query('INSERT INTO incoming VALUES (?, ?) ON CONFLICT (stream) DO UPDATE SET floor = max(floor, excluded.floor)').run(stream, floor)
       const releaseIncoming = (stream: string, floor: number) => db.query('INSERT INTO incoming VALUES (?, ?) ON CONFLICT (stream) DO UPDATE SET floor = excluded.floor').run(stream, floor)
       // The current lease end is always the stored floor, never the value in use.
+      const linkKey = Uint8Array.from(key.secret)
+      key.secret.fill(0)
       const release = () => {
         if (ended) return
         // A clean close returns unused leases, so an immediate restart loses nothing.
         // Another open link may still depend on the inbound lease.
-        record(() => {
-          if (lastOutgoing >= 0) saveOutgoing(lastOutgoing)
-          if (links.size === 1) for (const [stream, floor] of lastIncoming) releaseIncoming(stream, floor)
-        })
-        if (links.size === 1) for (const [stream, floor] of lastIncoming) floors.set(stream, floor)
-        ended = true
-        links.delete(linkId)
+        try {
+          record(() => {
+            if (lastOutgoing >= 0) saveOutgoing(lastOutgoing)
+            if (links.size === 1) for (const [stream, floor] of lastIncoming) releaseIncoming(stream, floor)
+          })
+          if (links.size === 1) for (const [stream, floor] of lastIncoming) floors.set(stream, floor)
+        }
+        finally {
+          ended = true
+          links.delete(linkId)
+          linkKey.fill(0)
+        }
       }
       links.set(linkId, release)
       return {
-        key: Uint8Array.from(key.secret), linkId,
+        key: linkKey, linkId,
         timestamp() {
           if (ended || closed) throw new Error('The signing session is closed')
           const nextWall = wallTicks(wallMs), nextMonotonic = monotonicMs()
@@ -269,8 +293,16 @@ export function openSigningStore(path: string, clock: StoreClock = {}) {
     },
     close() {
       if (closed) return
-      try { for (const release of [...links.values()]) release() }
+      const errors: unknown[] = []
+      try {
+        for (const release of [...links.values()]) {
+          try { release() }
+          catch (error) { errors.push(error) }
+        }
+      }
       finally { closed = true; db.close() }
+      if (errors.length === 1) throw errors[0]
+      if (errors.length > 1) throw new AggregateError(errors, 'Multiple signing links failed to close')
     },
   }
 }

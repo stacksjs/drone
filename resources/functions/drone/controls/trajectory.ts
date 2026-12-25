@@ -37,11 +37,11 @@ export function planJerkLimitedMove(distance: number, limits: JerkLimits): JerkL
   }
   const sign = distance < 0 ? -1 : 1, h = Math.abs(distance), { speed, acceleration, jerk } = limits
   let peakAcceleration = Math.min(acceleration, Math.sqrt(speed * jerk))
-  let tj = peakAcceleration / jerk, tc = speed / peakAcceleration - tj, cruise = 0
+  let tj = peakAcceleration / jerk, tc = Math.max(0, speed / peakAcceleration - tj), cruise = 0
   // Distance covered while accelerating to full speed and back down again.
   const ramp = speed * (2 * tj + tc)
   if (h >= ramp) {
-    cruise = (h - ramp) / speed
+    cruise = Math.max(0, (h - ramp) / speed)
   }
   else {
     // Full speed is not reached. Try the acceleration limit with a shorter constant phase.
@@ -54,6 +54,7 @@ export function planJerkLimitedMove(distance: number, limits: JerkLimits): JerkL
       tc = 0
       peakAcceleration = jerk * tj
     }
+    else tc = Math.max(0, tc)
   }
   const peakSpeed = peakAcceleration * (tj + tc)
   // Phase durations and jerks; boundary states are integrated exactly from them.

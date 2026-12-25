@@ -101,10 +101,10 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
   }
   const path = geometry(shape), h = cameraPathModel.sampleIntervalS
   if (limits.pitchRangeRad) {
-    // Pitch depends only on geometry, so check it along the path at 1 cm before any timing.
-    const [lowest, highest] = limits.pitchRangeRad, steps = Math.ceil(path.length / 0.01)
+    // Pitch depends only on geometry, so check it along the path with a bounded step budget before timing.
+    const [lowest, highest] = limits.pitchRangeRad, steps = Math.min(20000, Math.max(1, Math.ceil(path.length / 0.01)))
     for (let k = 0; k <= steps; k++) {
-      const { pitch } = pointing(path.at(Math.min(path.length, k * 0.01)).p, poiM)
+      const { pitch } = pointing(path.at(path.length * k / steps).p, poiM)
       if (pitch < lowest || pitch > highest) return { feasible: false, version: 'camera-path-v1', reason: 'gimbal-travel', attempts: 0, peaks: null }
     }
   }
@@ -121,20 +121,24 @@ export function planCameraPath(shape: CameraPathShape, poiM: SensorVector, limit
   const evaluate = (move: JerkLimitedMove): CameraPathPeaks => {
     const peaks: CameraPathPeaks = { speedMps: 0, accelerationMps2: 0, jerkMps3: 0, gimbalRateRadS: 0, gimbalAccelerationRadS2: 0, minimumRangeM: Infinity }
     const steps = Math.ceil(move.durationS / h)
-    let previous: { yaw: number, pitch: number } | null = null, previousRate: [number, number] | null = null
+    let previous: { yaw: number, pitch: number, t: number } | null = null, previousRate: [number, number] | null = null
     for (let k = 0; k <= steps; k++) {
-      const s = at(move, Math.min(k * h, move.durationS)), look = pointing(s.p, poiM)
+      const t = Math.min(k * h, move.durationS)
+      const s = at(move, t), look = pointing(s.p, poiM)
       peaks.speedMps = Math.max(peaks.speedMps, Math.hypot(...s.velocity))
       peaks.accelerationMps2 = Math.max(peaks.accelerationMps2, Math.hypot(...s.acceleration))
       peaks.jerkMps3 = Math.max(peaks.jerkMps3, Math.hypot(...s.jerk))
       peaks.minimumRangeM = Math.min(peaks.minimumRangeM, look.range)
       if (previous) {
-        const rate: [number, number] = [wrap(look.yaw - previous.yaw) / h, (look.pitch - previous.pitch) / h]
-        peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(rate[0]), Math.abs(rate[1]))
-        if (previousRate) peaks.gimbalAccelerationRadS2 = Math.max(peaks.gimbalAccelerationRadS2, Math.abs(rate[0] - previousRate[0]) / h, Math.abs(rate[1] - previousRate[1]) / h)
-        previousRate = rate
+        const dt = t - previous.t
+        if (dt > 0) {
+          const rate: [number, number] = [wrap(look.yaw - previous.yaw) / dt, (look.pitch - previous.pitch) / dt]
+          peaks.gimbalRateRadS = Math.max(peaks.gimbalRateRadS, Math.abs(rate[0]), Math.abs(rate[1]))
+          if (previousRate) peaks.gimbalAccelerationRadS2 = Math.max(peaks.gimbalAccelerationRadS2, Math.abs(rate[0] - previousRate[0]) / dt, Math.abs(rate[1] - previousRate[1]) / dt)
+          previousRate = rate
+        }
       }
-      previous = look
+      previous = { yaw: look.yaw, pitch: look.pitch, t }
     }
     return peaks
   }

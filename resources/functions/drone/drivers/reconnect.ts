@@ -33,6 +33,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 export function createDriverConnection(driver: AutopilotDriverId, options: AutopilotDriverOptions & { onChange?: (snapshot: DriverConnectionSnapshot) => void }) {
   if (driver !== 'ardupilot' && driver !== 'px4') throw new TypeError('Unknown autopilot driver')
   const { onChange, ...driverOptions } = options
+  const now = driverOptions.now ?? (() => performance.now())
   // A new adapter would otherwise forget which signed packets it had already seen.
   if (driverOptions.signing && !driverOptions.signing.state) throw new TypeError('Automatic reconnection needs a signing store')
   const uncertain = new Set(driverOptions.uncertain)
@@ -86,7 +87,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     const delay = reconnectDelayMs(failures)
     if (delay === null) return stop(`Stopped after ${failures} failed connections. ${reason}`)
     if (uncertain.size >= 64) return stop('Too many uncertain transactions to continue')
-    retryAtMs = performance.now() + delay
+    retryAtMs = now() + delay
     later(() => { void connect() }, delay)
     change('waiting')
   }
@@ -94,16 +95,16 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
     if (stopped() || adapter !== current) return
     if (current.protocol.faulted) return lost(current.protocol.snapshot().fault ?? 'Autopilot connection lost')
     // Resetting at once would let a flapping link retry forever at the first delay.
-    if (failures && performance.now() - readyAt >= reconnectLimits.stableMs) failures = 0
+    if (failures && now() - readyAt >= reconnectLimits.stableMs) failures = 0
     later(() => watch(current, readyAt), reconnectLimits.pollMs)
   }
   async function heartbeat(current: AutopilotAdapter) {
-    const deadline = performance.now() + reconnectLimits.heartbeatMs
+    const deadline = now() + reconnectLimits.heartbeatMs
     while (!stopped()) {
       const { fault, lastHeartbeatAtMs } = current.protocol.snapshot()
       if (fault !== null) throw new Error(fault)
       if (Number.isFinite(lastHeartbeatAtMs)) return
-      if (performance.now() >= deadline) throw new Error('No matching autopilot heartbeat')
+      if (now() >= deadline) throw new Error('No matching autopilot heartbeat')
       await new Promise<void>(resolve => {
         cancelSleep = resolve
         later(resolve, reconnectLimits.pollMs)
@@ -139,7 +140,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       identity = found
     }
     change('ready')
-    watch(current, performance.now())
+    watch(current, now())
   }
   later(() => { void connect() }, 0)
 

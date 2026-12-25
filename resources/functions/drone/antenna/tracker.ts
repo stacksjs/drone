@@ -121,7 +121,10 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
       if (!finite(leaseMs) || leaseMs < 1 || leaseMs > 1000) { halt('manual-expired'); throw new RangeError('Manual antenna lease must be 1..1000 ms') }
       const failure = angleFailure(c, next)
       if (failure) { halt(failure); return false }
-      if (mode !== 'manual') { velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }; tickAt = at }
+      if (mode !== 'manual') {
+        if (mode !== 'tracking') velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
+        tickAt = at
+      }
       mode = 'manual'; reason = null; goal = { panDeg: next.panDeg, tiltDeg: next.tiltDeg }; pointing = null; uncertainty = null; latest = null; manualUntil = at + leaseMs; return true
     },
     stop() { if (clock()) { halt('disabled', 'disabled'); latest = null; selection = null; tickAt = at } },
@@ -156,8 +159,10 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
         const a = c.maxAccelerationDegPerSecond2
         const desired = Math.sign(error) * Math.min(c.maxRateDegPerSecond, Math.sqrt(2 * a * Math.abs(error)), Math.abs(error) / dt)
         let nextSpeed = speed + clamp(desired - speed, -a * dt, a * dt)
-        // Enforce discrete-time braking speed against hard travel/cable stops so Euler integration never overshoots a limit.
-        const brakeFor = (dist: number) => dist <= 0 ? 0 : -0.5 * a * dt + Math.sqrt((0.5 * a * dt) ** 2 + 2 * a * dist)
+        // Enforce discrete-time braking speed against hard travel/cable stops using worst-case tick gap
+        // so variable dt never exceeds maxAccelerationDegPerSecond2 or overshoots a limit.
+        const brakeDt = Math.max(dt, c.maxTickGapMs / 1000)
+        const brakeFor = (dist: number) => dist <= 0 ? 0 : -0.5 * a * brakeDt + Math.sqrt((0.5 * a * brakeDt) ** 2 + 2 * a * dist)
         if (nextSpeed > 0) nextSpeed = Math.min(nextSpeed, brakeFor(maxLimit - current))
         else if (nextSpeed < 0) nextSpeed = Math.max(nextSpeed, -brakeFor(current - minLimit))
         return { position: current + nextSpeed * dt, speed: nextSpeed }
