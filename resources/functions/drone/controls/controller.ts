@@ -31,6 +31,7 @@ export function createSimulatedMultirotorController(options: { simulationMath?: 
   const attitudeControl = options.attitudeControl ?? 'quaternion-error-v1'
   if (attitudeControl !== 'quaternion-error-v1' && attitudeControl !== 'geometric-so3-v1' && attitudeControl !== 'lqr-v1' && attitudeControl !== 'mpc-v1') throw new RangeError('Invalid simulated attitude control')
   if ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && (options.rateExcitation !== undefined || options.disturbanceObserver !== undefined)) throw new RangeError('The LQR and MPC laws replace the rate PID, so they take no rate excitation or observer')
+  if ((attitudeControl === 'lqr-v1' || attitudeControl === 'mpc-v1') && scales.some(scale => scale !== 1)) throw new RangeError('The LQR and MPC laws replace the rate PID, so they do not accept rateGainScale')
   let stateFeedback: { command(axis: number, state: readonly [number, number, number, number]): number, integralGain: number[], motorTimeConstantS: number, reset?: () => void } | null = null
   if (attitudeControl === 'lqr-v1') {
     const gains = (['roll', 'pitch', 'yaw'] as const).map(axis => lqrAxisGain(axis))

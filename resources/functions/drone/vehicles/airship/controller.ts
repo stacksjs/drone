@@ -1,6 +1,7 @@
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { airshipModel } from './plant'
+import { createVehicleControllerClock } from '../clock'
 import { airshipEnvelopeLimits, qualifyAirshipMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
@@ -34,7 +35,8 @@ export const airshipControl = Object.freeze({
 })
 
 export function createAirshipController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  const clock = createVehicleControllerClock(60)
   // Adaptive heaviness: the upward force the vehicle currently needs, learned from vertical velocity error.
   let heavinessN = 0, holdYaw: number | null = null
   const windMps: [number, number] = [0, 0]
@@ -45,10 +47,13 @@ export function createAirshipController(): VehicleController {
   }
   return { step(c) {
     const neutral = [0, 0, 0, 0]
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || (now !== -Infinity && c.nowMs - now > 60)) latched ||= 'airship-control-clock-gap'
-    const dt = now === -Infinity ? 0.02 : Math.max(0.001, (c.nowMs - now) / 1000)
-    now = c.nowMs
-    if (!c.enabled) return result(c, neutral, latched || 'airship-authority-inhibited', true)
+    const tick = clock.step(c.nowMs, c.enabled)
+    if (!tick.ok) latched ||= 'airship-control-clock-gap'
+    const dt = tick.dtS
+    if (!c.enabled) {
+      heavinessN = 0; holdYaw = null; windMps[0] = 0; windMps[1] = 0
+      return result(c, neutral, latched || 'airship-authority-inhibited', true)
+    }
     if (latched) return result(c, neutral, latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral, 'airship-no-active-target', true)
     try {

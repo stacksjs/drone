@@ -2,20 +2,27 @@ import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { rotateNedToBody } from '../../controls/physics'
 import { allocateSubseaWrench } from './allocation'
+import { createVehicleControllerClock } from '../clock'
 import { subseaModel } from './plant'
 import { qualifySubseaMeasurement } from './sensors'
 import { pressureDepthM } from './navigation'
 
 function vector(v: unknown): v is SensorVector { return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) }
 export function createSubseaController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  const clock = createVehicleControllerClock(40)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'subsea', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
   return { step(c) {
     const neutral = Array(8).fill(0)
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || now !== -Infinity && c.nowMs - now > 40) latched ||= 'subsea-control-clock-gap'
-    now = c.nowMs
-    const observation = qualifySubseaMeasurement(c.measurement, c.nowMs, `${c.estimate.bootId}:${Object.values(c.estimate.resets).join(',')}`)
-    if (observation && (observation.values.leak || Number(observation.values.tetherTensionN) >= 40 || !observation.values.linkConnected || observation.values.emergency)) latched ||= 'subsea-leak-tether-or-emergency'
+    if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'subsea-control-clock-gap'
+    let observation: ReturnType<typeof qualifySubseaMeasurement> = null
+    try {
+      const resets = c.estimate?.resets
+      if (!resets || typeof resets !== 'object') throw new Error('subsea-estimate-unavailable')
+      observation = qualifySubseaMeasurement(c.measurement, c.nowMs, `${c.estimate.bootId}:${Object.values(resets).join(',')}`)
+      if (observation && (observation.values.leak || Number(observation.values.tetherTensionN) >= 40 || !observation.values.linkConnected || observation.values.emergency)) latched ||= 'subsea-leak-tether-or-emergency'
+    }
+    catch (error) { latched ||= error instanceof Error ? error.message : 'subsea-control-fault' }
     if (!c.enabled) return result(c, neutral, latched || 'subsea-authority-inhibited', true)
     if (latched) return result(c, neutral, latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral, 'subsea-no-active-target', true)

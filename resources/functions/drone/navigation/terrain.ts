@@ -40,6 +40,7 @@ export function terrainGridDownAt(grid: TerrainGrid, point: [number, number]): n
 
 /** Least down value (highest ground) of every cell touched by the square around a disk, or null if it leaves the grid. */
 export function terrainGridHighestDown(grid: TerrainGrid, point: [number, number], radiusM: number): number | null {
+  if (!Number.isFinite(radiusM) || radiusM < 0) throw new RangeError('Invalid terrain footprint radius')
   const u0 = (point[0] - radiusM - grid.originM[0]) / grid.cellM, u1 = (point[0] + radiusM - grid.originM[0]) / grid.cellM
   const v0 = (point[1] - radiusM - grid.originM[1]) / grid.cellM, v1 = (point[1] + radiusM - grid.originM[1]) / grid.cellM
   if (!(u0 >= 0 && v0 >= 0 && u1 <= grid.rows - 1 && v1 <= grid.columns - 1)) return null

@@ -1,5 +1,6 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput, VehicleMeasurement } from '../types'
 import { airModel } from './plant'
+import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
 import { createTecs } from './tecs'
 import type { AirSoaringConfig } from './soaring'
@@ -24,7 +25,8 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   const soaring = options.soaring ?? null, centring = soaring ? createThermalCentring(soaring) : null
   let lastThrottle = 0, lastSpeed: number | null = null, speedRate = 0, lift = 0, pausedAtMs: number | null = null
   let lastControlMs: number | null = null
-  let lastNow = -Infinity, lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
+  const clock = createVehicleControllerClock(60)
+  let lastSequence = -1, lastCaptured = -Infinity, signature = '', reference: string | null = null, fault = ''
   let hasFlown = false, lastTask = '', landingContact = false
   let loiterCenter: number[] | null = null, landingHeading: number | null = null, approach: 'established' | { holdDownM: number, outbound: boolean } | null = null
   function output(c: VehicleControllerContext, a: number[], reason: string, inhibited = false): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'fixed-wing', atMs: c.nowMs, actuators: [...a], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
@@ -42,14 +44,16 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
   }
   return {
     step(c) {
-      if (!Number.isFinite(c.nowMs) || c.nowMs < lastNow || (lastNow !== -Infinity && c.nowMs - lastNow > 60 && c.enabled)) fault ||= 'air-control-clock-gap'
-      lastNow = c.nowMs
+      if (!clock.step(c.nowMs, c.enabled).ok) fault ||= 'air-control-clock-gap'
       if (!c.enabled) {
         tecs?.reset()
         centring?.reset()
         pausedAtMs = null
         lastControlMs = null
         lastSpeed = null
+        speedRate = 0
+        lift = 0
+        lastThrottle = 0
         return output(c, [0, 0, 0, 0, 1], fault || 'authority-disabled', true)
       }
       if (fault) return output(c, [0, 0, 0, 0, 1], fault, true)

@@ -161,7 +161,9 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       const acceleration = velocity.map((n, i) => velocityPid[i]!.step(n - position.velocityMps[i]!, position.velocityMps[i]!, dt)) as SensorVector
       if (target.accelerationMps2) for (let i = 0; i < 3; i++) acceleration[i]! += target.accelerationMps2[i]!
       const beforeLimit = [...acceleration]
-      const horizontalAcceleration = simulationLength([acceleration[0], acceleration[1]], math), tiltBound = Math.tan(25 * Math.PI / 180) * (model.gravityMps2 - acceleration[2])
+      const maxDownAcceleration = Math.max(0, model.gravityMps2 - 1)
+      if (acceleration[2] > maxDownAcceleration) acceleration[2] = maxDownAcceleration
+      const horizontalAcceleration = simulationLength([acceleration[0], acceleration[1]], math), tiltBound = Math.max(0, Math.tan(25 * Math.PI / 180) * (model.gravityMps2 - acceleration[2]))
       if (horizontalAcceleration > Math.min(3, tiltBound)) {
         const scale = Math.min(3, tiltBound) / horizontalAcceleration
         acceleration[0] *= scale; acceleration[1] *= scale

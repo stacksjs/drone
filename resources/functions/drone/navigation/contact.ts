@@ -123,7 +123,8 @@ export function contactEligibility(o: ContactHostObservation, binding: ContactWi
   return result('', false, alignment)
 }
 export function initialContactVerification(binding: ContactWindowBinding, completedAtMs: number, previous?: ContactVerification): ContactVerification {
-  return { binding: { ...binding }, completedAtMs, deadlineMs: completedAtMs + contactModel.windowMs, nowMs: completedAtMs, phase: 'pending', reason: 'contact-pending', verifiedAtMs: null, candidateCapturedAtMs: null, lastSequence: 0, lastCapturedAtMs: -1, lastSignature: '', alignment: null, totalRows: previous?.totalRows ?? 0, totalTransitions: previous?.totalTransitions ?? 0, rows: [], transitions: [] }
+  const sameScope = previous && previous.binding.sessionId === binding.sessionId && previous.binding.bootId === binding.bootId
+  return { binding: { ...binding }, completedAtMs, deadlineMs: completedAtMs + contactModel.windowMs, nowMs: completedAtMs, phase: 'pending', reason: 'contact-pending', verifiedAtMs: null, candidateCapturedAtMs: null, lastSequence: sameScope ? previous.lastSequence : 0, lastCapturedAtMs: sameScope ? previous.lastCapturedAtMs : -1, lastSignature: sameScope ? previous.lastSignature : '', alignment: null, totalRows: previous?.totalRows ?? 0, totalTransitions: previous?.totalTransitions ?? 0, rows: [], transitions: [] }
 }
 /** Pure reducer; pending rows are bounded independently of continuous eligibility checks. */
 export function reduceContactVerification(previous: ContactVerification, o: ContactHostObservation): ContactVerification {

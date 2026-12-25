@@ -291,7 +291,7 @@ export function createVehicleMissionEngine(input: unknown) {
         if (recovery && active(state)) { recovery.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'vtol-recovery-abort-requested' }
         // It is already on its way down. Stopping the motors would drop it.
         else if (diversion && active(state)) { diversion.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'diversion-abort-requested' }
-        else if (payloadFailure && active(state)) { state = 'running'; reason = 'payload-diversion-abort-requested' }
+        else if (payloadFailure && active(state)) { payloadFailure.abortRequestedAtMs ??= o.nowMs; state = 'running'; reason = 'payload-diversion-abort-requested' }
         else if (active(state) && divertWaypoint(task, o, 'abort')) { /* Declared alternate. */ }
         else if (active(state) && (task.kind === 'vtol-mode' || task.kind === 'waypoint') && task.onFailure) {
           if (transition) readTransitionObservation(o)
@@ -372,8 +372,8 @@ export function createVehicleMissionEngine(input: unknown) {
             holdM = [...goal] as VehicleMissionSnapshot['targetM']
             if (t.next) advance(t.next)
             else {
-              const abortLanded = t.kind === 'land' && (recovery ?? diversion)?.abortRequestedAtMs !== undefined
-              state = abortLanded ? 'aborted' : 'completed'; reason = t.kind === 'land' ? payloadFailure ? 'payload-diversion-landed' : diversion ? abortLanded ? 'abort-landed' : 'diversion-landed' : abortLanded ? 'vtol-abort-landed' : recovery ? 'vtol-recovery-landed' : 'landed' : 'stopped'; targetM = null
+              const abortLanded = t.kind === 'land' && (recovery ?? diversion ?? payloadFailure)?.abortRequestedAtMs !== undefined
+              state = abortLanded ? 'aborted' : 'completed'; reason = t.kind === 'land' ? payloadFailure ? abortLanded ? 'payload-diversion-abort-landed' : 'payload-diversion-landed' : diversion ? abortLanded ? 'abort-landed' : 'diversion-landed' : abortLanded ? 'vtol-abort-landed' : recovery ? 'vtol-recovery-landed' : 'landed' : 'stopped'; targetM = null
             }
           }
         }

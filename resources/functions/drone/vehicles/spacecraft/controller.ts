@@ -1,5 +1,6 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { spacecraftModel, spacecraftPropellantKg, spacecraftThrusters } from './plant'
+import { createVehicleControllerClock } from '../clock'
 import { qualifySpacecraftMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
@@ -38,16 +39,19 @@ export function allocateSpacecraft(forwardN: number, rightN: number, yawNm: numb
 }
 
 export function createSpacecraftController(): VehicleController {
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = '', braking = false
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = '', braking = false
+  const clock = createVehicleControllerClock(60)
   // A valve is open for a whole control step or not at all. What a step could not deliver is carried over.
   const carried = spacecraftThrusters.map(() => 0)
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
     return { kind: 'simulated-vehicle-control', vehicle: 'spacecraft', atMs: c.nowMs, actuators, inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }
   }
   return { step(c) {
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || (now !== -Infinity && c.nowMs - now > 60)) latched ||= 'spacecraft-control-clock-gap'
-    now = c.nowMs
-    if (!c.enabled) return result(c, neutral(), latched || 'spacecraft-authority-inhibited', true)
+    if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'spacecraft-control-clock-gap'
+    if (!c.enabled) {
+      carried.fill(0)
+      return result(c, neutral(), latched || 'spacecraft-authority-inhibited', true)
+    }
     if (latched) return result(c, neutral(), latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral(), 'spacecraft-no-active-target', true)
     try {

@@ -5,6 +5,7 @@ import { bladeElementRotor, collectiveForThrust, helicopterModel } from './plant
 import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
 import type { SwashplateProfile } from './swashplate'
+import { createVehicleControllerClock } from '../clock'
 import { createSwashplateServos } from './swashplate'
 
 const clamp = (n: number, low: number, high = -low) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), n))
@@ -80,7 +81,8 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
   const autorotationEnabled = options.powerLossResponse === 'autorotation-v1'
   const servos = options.swashplate ? createSwashplateServos(options.swashplate) : null
   let autorotating = false, flaring = false, lowTorqueSinceMs: number | null = null, autoCollective: number = k.flatPitchRad
-  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, now = -Infinity, latched = ''
+  let reference: string | null = null, sequence = 0, signature = '', capture = -Infinity, latched = ''
+  const clock = createVehicleControllerClock(60)
   let spoolTarget = 0, governor = 0, throttle = 0, airborne = false, heading: number | null = null
   const approach = { key: '', downM: 0 }
   const integral: [number, number, number] = [0, 0, 0]
@@ -130,10 +132,13 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
   }
   return { step(c) {
     const neutral = [0, 0, 0, 0, 0]
-    if (!Number.isFinite(c.nowMs) || c.nowMs < now || (now !== -Infinity && c.nowMs - now > 60)) latched ||= 'helicopter-control-clock-gap'
-    const dt = now === -Infinity ? 0.02 : Math.max(0.001, (c.nowMs - now) / 1000)
-    now = c.nowMs
-    if (!c.enabled) return result(c, neutral, latched || 'helicopter-authority-inhibited', true)
+    const tick = clock.step(c.nowMs, c.enabled)
+    if (!tick.ok) latched ||= 'helicopter-control-clock-gap'
+    const dt = tick.dtS
+    if (!c.enabled) {
+      spoolTarget = 0; governor = 0; throttle = 0; integral[0] = 0; integral[1] = 0; integral[2] = 0; lowTorqueSinceMs = null
+      return result(c, neutral, latched || 'helicopter-authority-inhibited', true)
+    }
     if (latched) return result(c, neutral, latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral, 'helicopter-no-active-target', true)
     try {

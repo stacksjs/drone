@@ -19,7 +19,7 @@ export function createOutputWatchdogKernel<Frame extends AuthorityFrameMetadata>
     accept(frame: Frame, nowMs: number) {
       if (!Number.isFinite(nowMs) || nowMs < 0 || (lastNow !== null && nowMs < lastNow)) { trip('board-clock-discontinuity'); return false }
       lastNow = nowMs
-      if (expiresAtMs !== null && nowMs > expiresAtMs) trip('output-lease-expired')
+      if (expiresAtMs !== null && nowMs >= expiresAtMs) trip('output-lease-expired')
       if (fault) return false
       let qualified = false
       try { qualified = !!frame && valid(frame) } catch { /* Malformed output is a latched fault. */ }

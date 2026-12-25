@@ -444,9 +444,10 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       cov[row + TH + 2] = a0 * g20 + a1 * g21 + a2 * g22
     }
     symmetrize(cov, n)
+    if (!vec3(p) || !vec3(v, 1e3) || !vec3(bg, 1) || !vec3(ba, 10) || (baro && !finite(offset, 1e4))) fail('state-out-of-bounds')
   }
 
-  function correct(h: number[], residual: number[], r: number[], gate: number, apply = true): InertialUpdateResult {
+  function correct(h: number[], residual: number[], r: number[], gate: number, apply = true, count = true): InertialUpdateResult {
     const m = residual.length
     if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: m }
     const ht = transpose(h, m, n)
@@ -454,10 +455,10 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const innovation = multiply(h, pht, m, n, m).map((value, i) => value + r[i]!)
     symmetrize(innovation, m)
     const l = cholesky(innovation, m)
-    if (!l) { if (apply) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
+    if (!l) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-not-positive-definite', nis: null, dof: m } }
     const solved = choleskySolve(l, residual, m, 1)
     const nis = residual.reduce((sum, value, i) => sum + value * solved[i]!, 0)
-    if (!(nis <= gate)) { if (apply) updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
+    if (!(nis <= gate)) { if (apply && count) updates.rejected++; return { accepted: false, reason: 'innovation-gate', nis, dof: m } }
     if (!apply) return { accepted: true, nis, dof: m }
     // K = P H^T S^-1, solved as S K^T = H P.
     const gain = transpose(choleskySolve(l, transpose(pht, n, m), m, n), m, n)
@@ -474,7 +475,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     return { accepted: true, nis, dof: m }
   }
 
-  function predict(sample: InertialImuSample): { accepted: boolean, reason?: string } {
+  function predict(sample: InertialImuSample, options?: { replay?: boolean }): { accepted: boolean, reason?: string } {
     if (fault) return { accepted: false, reason: 'filter-invalid' }
     if (!sample || !Number.isSafeInteger(sample.atUs) || !vec3(sample.angularRateRadS, 35) || !vec3(sample.specificForceMps2, 1e3)) {
       fail('invalid-imu')
@@ -489,7 +490,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     propagate(dt, [omega[0] * dt, omega[1] * dt, omega[2] * dt], force)
     atUs = sample.atUs
     rate = [...sample.angularRateRadS]
-    predictions++
+    if (!options?.replay) predictions++
     return fault ? { accepted: false, reason: fault } : { accepted: true }
   }
 
@@ -513,11 +514,17 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       fail(dt <= 0 ? 'imu-time-reversal' : 'imu-gap')
       return { accepted: false, reason: fault! }
     }
+    const impliedRate: SensorVector = [delta.deltaAngleRad[0] / dt, delta.deltaAngleRad[1] / dt, delta.deltaAngleRad[2] / dt]
+    const impliedForce: SensorVector = [delta.deltaVelocityMps[0] / dt, delta.deltaVelocityMps[1] / dt, delta.deltaVelocityMps[2] / dt]
+    if (!vec3(impliedRate, 35) || !vec3(impliedForce, 1e3)) {
+      fail('invalid-imu')
+      return { accepted: false, reason: 'invalid-imu' }
+    }
     const angle = sub(delta.deltaAngleRad, [bg[0] * dt, bg[1] * dt, bg[2] * dt])
-    const force = sub([delta.deltaVelocityMps[0] / dt, delta.deltaVelocityMps[1] / dt, delta.deltaVelocityMps[2] / dt], ba)
+    const force = sub(impliedForce, ba)
     propagate(dt, angle, force)
     atUs = delta.atUs
-    rate = [delta.deltaAngleRad[0] / dt, delta.deltaAngleRad[1] / dt, delta.deltaAngleRad[2] / dt]
+    rate = impliedRate
     predictions++
     return fault ? { accepted: false, reason: fault } : { accepted: true }
   }
@@ -556,8 +563,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   /** Antenna position and velocity at the current filter epoch, including the declared lever arm. */
-  function correctGnss(sample: InertialGnssSample): InertialUpdateResult {
-    return gnssUpdate(sample, true)
+  function correctGnss(sample: InertialGnssSample, options?: { replay?: boolean }): InertialUpdateResult {
+    return gnssUpdate(sample, true, !options?.replay)
   }
 
   /**
@@ -565,13 +572,13 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
    * Fault isolation compares receivers with it before deciding which to fuse.
    */
   function testGnss(sample: InertialGnssSample): InertialUpdateResult {
-    return gnssUpdate(sample, false)
+    return gnssUpdate(sample, false, false)
   }
 
-  function gnssUpdate(sample: InertialGnssSample, apply: boolean): InertialUpdateResult {
+  function gnssUpdate(sample: InertialGnssSample, apply: boolean, count: boolean): InertialUpdateResult {
     if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)
       || (sample.antennaBodyM !== undefined && !vec3(sample.antennaBodyM, 10))) {
-      if (apply) updates.rejected++
+      if (apply && count) updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 6 }
     }
     const lever: SensorVector = sample.antennaBodyM ? [...sample.antennaBodyM] : [0, 0, 0]
@@ -595,21 +602,22 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     const noise = Array.from({ length: 36 }, () => 0)
     const variances = [...sample.positionVariance, ...sample.velocityVariance]
     variances.forEach((value, i) => { noise[i * 6 + i] = value })
-    const result = correct(h, residual, noise, inertialEkfModel.gnssGate, apply)
-    if (apply && result.accepted) updates.gnss++
+    const result = correct(h, residual, noise, inertialEkfModel.gnssGate, apply, count)
+    if (apply && count && result.accepted) updates.gnss++
     return result
   }
 
   /** Absolute yaw from a declared calibrated source. Without it yaw stays as observable as motion allows. */
-  function correctHeading(sample: InertialHeadingSample): InertialUpdateResult {
+  function correctHeading(sample: InertialHeadingSample, options?: { replay?: boolean }): InertialUpdateResult {
+    const count = !options?.replay
     if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 1e4) || sample.variance <= 0) {
-      updates.rejected++
+      if (count) updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
     }
     const r = quaternionMatrix(q)
     const r00 = r[0]!, r10 = r[3]!, d = r00 * r00 + r10 * r10
     if (d < 1e-6) {
-      updates.rejected++
+      if (count) updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
     }
     // yaw = atan2(R10, R00); for R' = R (I + [dtheta]x): dR10 = R11 dz - R12 dy, dR00 = R01 dz - R02 dy.
@@ -618,8 +626,8 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     h[TH + 2] = (r00 * r[4]! - r10 * r[1]!) / d
     const yaw = Math.atan2(r10, r00)
     const residual = Math.atan2(Math.sin(sample.yawRad - yaw), Math.cos(sample.yawRad - yaw))
-    const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate)
-    if (result.accepted) { updates.heading++; headingAtUs = atUs; headingRejections = 0 }
+    const result = correct(h, [residual], [sample.variance], inertialEkfModel.headingGate, true, count)
+    if (result.accepted) { if (count) updates.heading++; headingAtUs = atUs; headingRejections = 0 }
     else if (result.reason === 'innovation-gate') headingRejections++
     return result
   }
@@ -765,18 +773,19 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   /** Camera-frame velocity from visual-inertial odometry through declared extrinsics. */
-  function correctVisualVelocity(sample: InertialVisualVelocitySample): InertialUpdateResult {
+  function correctVisualVelocity(sample: InertialVisualVelocitySample, options?: { replay?: boolean }): InertialUpdateResult {
+    const count = !options?.replay
     const extrinsics = sample?.extrinsics, mount = extrinsics?.cameraToBodyWxyz
     if (!sample || !vec3(sample.velocityCameraMps, 1e3) || !positive3(sample.variance) || !extrinsics || !vec3(extrinsics.cameraBodyM, 10)
       || !Array.isArray(mount) || mount.length !== 4 || !mount.every(x => finite(x, 2)) || Math.abs(Math.hypot(...mount) - 1) > 1e-6) {
-      updates.rejected++
+      if (count) updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 3 }
     }
     if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 3 }
     const prediction = predictVisualVelocity({ velocityMps: v, quaternionWxyz: q, gyroBiasRadS: bg }, rate, extrinsics)
     const residual = sub(sample.velocityCameraMps, prediction.velocityCameraMps)
     const noise = [sample.variance[0], 0, 0, 0, sample.variance[1], 0, 0, 0, sample.variance[2]]
-    return correct(widen(prediction.jacobian, 3), residual, noise, inertialEkfModel.visualVelocityGate)
+    return correct(widen(prediction.jacobian, 3), residual, noise, inertialEkfModel.visualVelocityGate, true, count)
   }
 
   /** Rangefinder distance along body +z to the declared ground. */
