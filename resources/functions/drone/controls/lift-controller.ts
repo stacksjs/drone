@@ -89,7 +89,7 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
     const g = liftControlGains.rate[i]!, scale = rateScale[i]!
     return createBoundedPid({ kp: g.kp * scale, ki: g.ki * scale, kd: g.kd * scale, integralLimit: g.integralLimit * scale, outputLimit: g.outputLimit * scale, derivativeTauS: g.derivativeTauS, trackingGain: g.trackingGain })
   })
-  let previous: Motors = [0, 0, 0, 0], lastNow: number | null = null, fault: string | null = null
+  let previous: Motors = [0, 0, 0, 0], lastClockMs: number | null = null, lastNow: number | null = null, fault: string | null = null
   let reference: { bootId: bigint, resets: EstimatorSnapshot['resets'], origin: { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number } } | null = null
   const observer = profile.disturbanceObserver
   if (observer !== undefined && (!validVector(observer.inertiaKgM2) || observer.inertiaKgM2.some(n => n <= 0) || !Number.isFinite(observer.cutoffHz) || observer.cutoffHz < 0.2 || observer.cutoffHz > 10 || !Number.isFinite(observer.limitNm) || observer.limitNm <= 0 || observer.limitNm > 0.5 || !Number.isFinite(observer.motorTimeConstantS) || observer.motorTimeConstantS <= 0 || observer.motorTimeConstantS > 0.5)) throw new RangeError('Invalid disturbance observer')
@@ -112,21 +112,25 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
   function inhibit(reason: string, latch = reference !== null) {
     if (latch) fault = reason
     clear()
-    return { kind: 'simulated-control' as const, atMs: lastNow, inhibited: true, reason, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: false, desiredVelocityMps: null, desiredAccelerationMps2: null, desiredRatesRadS: null, desiredWrench: null, achievedWrench: null, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
+    return { kind: 'simulated-control' as const, atMs: lastClockMs, inhibited: true, reason, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, motorsN: [...previous] as Motors, limited: false, desiredVelocityMps: null, desiredAccelerationMps2: null, desiredRatesRadS: null, desiredWrench: null, achievedWrench: null, integrals: { velocity: velocityPid.map(p => p.state().integral), rate: ratePid.map(p => p.state().integral) } }
   }
+  const resetKeys = ['attitude', 'position', 'boot', 'manual', 'clock'] as const
+  const validResets = (resets: unknown): resets is EstimatorSnapshot['resets'] =>
+    !!resets && typeof resets === 'object' && resetKeys.every(k => Object.hasOwn(resets, k) && Number.isInteger((resets as Record<string, unknown>)[k]) && ((resets as Record<string, unknown>)[k] as number) >= 0)
   return {
-    reset() { clear(); lastNow = null; reference = null; fault = null },
+    reset() { clear(); lastClockMs = null; lastNow = null; reference = null; fault = null },
     step(input: SimulatedControlInput) {
       if (input.kind !== 'simulation') return inhibit('simulation-only', true)
       const now = input.nowMs
-      if (!Number.isFinite(now) || (lastNow !== null && now <= lastNow)) return inhibit('control-clock-discontinuity', true)
+      if (!Number.isFinite(now) || (lastClockMs !== null && now <= lastClockMs)) return inhibit('control-clock-discontinuity', true)
+      lastClockMs = now
+      if (!input.enabled) { lastNow = null; reference = null; fault = null; return inhibit('disabled', false) }
       const dt = lastNow === null ? 0.02 : (now - lastNow) / 1000
       lastNow = now
-      if (!input.enabled) { reference = null; fault = null; return inhibit('disabled', false) }
       if (fault) return inhibit(fault, true)
       if (dt < 0.005 || dt > 0.04) return inhibit('control-schedule-gap', true)
       const e = input.estimate, attitude = e?.attitude, position = e?.localPosition, target = input.target
-      if (!e || typeof e.bootId !== 'bigint' || e.bootId <= 0n || !Object.values(e.resets).every(n => Number.isInteger(n) && n >= 0) || e.evidence !== 'fixture' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !attitude || !position) return inhibit('estimator-unhealthy')
+      if (!e || typeof e.bootId !== 'bigint' || e.bootId <= 0n || !validResets(e.resets) || e.evidence !== 'fixture' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !attitude || !position) return inhibit('estimator-unhealthy')
       if (!Number.isFinite(e.nowMs) || Math.abs(e.nowMs - now) > 1e-6 || attitude.capturedAtMs === null || !Number.isFinite(attitude.capturedAtMs) || attitude.capturedAtMs > now || now - attitude.capturedAtMs > liftObservationLimits.attitudeAgeMs
         || position.capturedAtMs === null || !Number.isFinite(position.capturedAtMs) || !Number.isFinite(position.predictedToMs) || position.predictedToMs > now || now - position.predictedToMs > liftObservationLimits.predictionAgeMs || position.capturedAtMs > now || !acceptableFixAge(now - position.capturedAtMs, position.covarianceBlocks) || !Number.isFinite(input.rateCapturedAtMs) || input.rateCapturedAtMs > now || now - input.rateCapturedAtMs > liftObservationLimits.attitudeAgeMs) return inhibit('stale-control-observation')
       if (attitude.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || position.frame !== 'LOCAL_NED' || position.altitudeDatum !== 'WGS84_ELLIPSOID' || !validVector(position.positionM) || !validVector(position.velocityMps) || !validVector(input.angularRateRadS)
@@ -215,11 +219,14 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       // A scaled rate output is the rate PID with every gain and limit scaled; tracking stays in PID units.
       const outputScale = scheduled?.rateScale ?? [1, 1, 1], massKg = scheduled?.massKg ?? model.massKg
       const law = profile.stateFeedback
+      const lqrSaturated = [false, false, false]
       const feedback = lqrAngle && law
         ? lqrAngle.map((angle, i) => {
             const command = law.command(i, [lqrTorque[i]!, input.angularRateRadS[i]!, angle, lqrIntegral[i]!])
             if (!Number.isFinite(command)) return Number.NaN
-            return clampControl(command, liftControlGains.rate[i]!.outputLimit) * outputScale[i]!
+            const limit = liftControlGains.rate[i]!.outputLimit
+            if (Math.abs(command) > limit) lqrSaturated[i] = true
+            return clampControl(command, limit) * outputScale[i]!
           }) as SensorVector
         : rates.map((n, i) => ratePid[i]!.step(n - input.angularRateRadS[i]!, input.angularRateRadS[i]!, dt) * outputScale[i]!) as SensorVector
       if (observer && observedRate && input.rateCapturedAtMs > observedAtMs) {
@@ -248,7 +255,8 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
           const achievedFeedback = (allocation.achieved.torqueNm[i]! - trim) / outputScale[i]!
           lqrTorque[i] = lqrTorque[i]! + torqueBlend * (achievedFeedback - lqrTorque[i]!)
           const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
-          if (!allocation.limited) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
+          const pushingIntoLimit = lqrSaturated[i] && lqrAngle[i]! * lqrIntegral[i]! >= 0
+          if (!allocation.limited && !pushingIntoLimit) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }
       }
       else for (let i = 0; i < 3; i++) ratePid[i]!.track((allocation.achieved.torqueNm[i]! - torque[i]!) / outputScale[i]!, dt)

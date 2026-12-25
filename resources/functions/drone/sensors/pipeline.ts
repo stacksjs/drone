@@ -89,10 +89,11 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       if (invalidAnchor) return reject(null, invalidAnchor)
       const delta = Number(packet.capturedUs - anchor.boardUs)
       if (!Number.isSafeInteger(delta)) return reject(packet.kind, 'timestamp-range')
-      const estimatedCaptureMs = anchor.localMs + delta / 1000
-      const estimatedCompletionMs = estimatedCaptureMs + Number(packet.completedUs - packet.capturedUs) / 1000
+      const rawEstimatedCaptureMs = anchor.localMs + delta / 1000
+      const estimatedCompletionMs = rawEstimatedCaptureMs + Number(packet.completedUs - packet.capturedUs) / 1000
       const uncertaintyMs = (anchor.uncertaintyUs + Math.max(Math.abs(receivedAtMs - anchor.localMs), Math.abs(estimatedCompletionMs - anchor.localMs)) * anchor.driftPpm / 1000) / 1000
       if (estimatedCompletionMs - uncertaintyMs > receivedAtMs) return reject(packet.kind, 'future-sample')
+      const estimatedCaptureMs = Math.min(receivedAtMs, rawEstimatedCaptureMs)
       if (state.packet && (packet.sequence <= state.packet.sequence || packet.capturedUs <= state.packet.capturedUs)) return reject(packet.kind, 'replayed-or-reversed-sample')
       if (!(packet.flags & 1) || (packet.flags & 18)) return reject(packet.kind, packet.flags & 2 ? 'sensor-bus-error' : 'source-time-error')
       const quality: string[] = []

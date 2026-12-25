@@ -13,7 +13,11 @@ export function createVtolVehicleHoverController(): VehicleController {
   }
   return {
     step(c) {
-      if (!c.enabled || fault) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault || 'authority-disabled', true)
+      if (!c.enabled) {
+        hover.reset()
+        return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault || 'authority-disabled', true)
+      }
+      if (fault) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault, true)
       let measurement
       try { measurement = qualifier.qualify(c.measurement, c.nowMs, vehicleReference(c.estimate)) }
       catch { fault = 'vtol-sensor-unqualified' }

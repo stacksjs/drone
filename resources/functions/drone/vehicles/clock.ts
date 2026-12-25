@@ -5,15 +5,21 @@
  * and enforces the schedule-gap ceiling only while control authority is enabled.
  */
 export function createVehicleControllerClock(maxGapMs: number, defaultDtS = 0.02) {
-  let lastNow = -Infinity
+  let lastSeenNow = -Infinity
+  let lastEnabledNow = -Infinity
   return {
     step(nowMs: number, enabled: boolean): { ok: boolean, dtS: number } {
-      if (!Number.isFinite(nowMs) || (lastNow !== -Infinity && nowMs < lastNow)) {
+      if (!Number.isFinite(nowMs) || (lastSeenNow !== -Infinity && nowMs < lastSeenNow)) {
         return { ok: false, dtS: 0 }
       }
-      const gapExceeded = enabled && lastNow !== -Infinity && nowMs - lastNow > maxGapMs
-      const dtS = lastNow === -Infinity ? defaultDtS : (nowMs - lastNow) / 1000
-      lastNow = nowMs
+      lastSeenNow = nowMs
+      if (!enabled) {
+        lastEnabledNow = -Infinity
+        return { ok: true, dtS: 0 }
+      }
+      const gapExceeded = lastEnabledNow !== -Infinity && nowMs - lastEnabledNow > maxGapMs
+      const dtS = lastEnabledNow === -Infinity ? defaultDtS : (nowMs - lastEnabledNow) / 1000
+      lastEnabledNow = nowMs
       return { ok: !gapExceeded, dtS }
     },
   }

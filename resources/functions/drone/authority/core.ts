@@ -4,7 +4,18 @@ import type { SensorVector } from '../sensors/types'
 import { validVector } from '../controls/model'
 export interface AuthorityFrameMetadata { version: 1, bootId: bigint, sessionId: bigint, epoch: number, sequence: number, issuedAtMs: number, expiresAtMs: number }
 const active = (s: AuthorityState) => s === 'armed-idle' || s === 'autonomous' || s === 'manual'
-const integer = (n: number) => Number.isSafeInteger(n) && n >= 0 && n <= 0xFFFFFFFF
+const integer = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 0xFFFFFFFF
+const resetKeys = ['attitude', 'position', 'boot', 'manual', 'clock'] as const
+const validResets = (resets: unknown): resets is { attitude: number, position: number, boot: number, manual: number, clock: number } =>
+  !!resets && typeof resets === 'object' && resetKeys.every(k => Object.hasOwn(resets, k) && integer((resets as Record<string, unknown>)[k]))
+const validOrigin = (origin: unknown): origin is { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number } => {
+  if (!origin || typeof origin !== 'object') return false
+  const o = origin as Record<string, unknown>
+  return Object.hasOwn(o, 'latitudeDeg') && Object.hasOwn(o, 'longitudeDeg') && Object.hasOwn(o, 'ellipsoidHeightM')
+    && typeof o.latitudeDeg === 'number' && Number.isFinite(o.latitudeDeg) && Math.abs(o.latitudeDeg) <= 90
+    && typeof o.longitudeDeg === 'number' && Number.isFinite(o.longitudeDeg) && Math.abs(o.longitudeDeg) <= 180
+    && typeof o.ellipsoidHeightM === 'number' && Number.isFinite(o.ellipsoidHeightM)
+}
 const fresh = (at: number, now: number, age: number) => Number.isFinite(at) && at >= 0 && at <= now && now - at <= age
 /** Shared authority lifecycle. Wrappers own actuator units, limits and frame construction. */
 export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigint, bootId: bigint, fence: { radiusM: number, minDownM: number, maxDownM: number }, interlockAgeMs?: number, altitudeDatum?: 'WGS84_ELLIPSOID' | 'LOCAL_WATER_SURFACE', validateOutput: (output: Output, atMs: number) => boolean, createFrame: (output: Output, metadata: AuthorityFrameMetadata) => Frame }) {
@@ -43,9 +54,9 @@ export function createAuthorityKernel<Output, Frame>(options: { sessionId: bigin
     if (!fresh(o.link.capturedAtMs, now, authorityPolicy.linkAgeMs) || !o.link.connected) return 'link-loss'
     if (!fresh(o.battery.capturedAtMs, now, authorityPolicy.batteryAgeMs) || !Number.isFinite(o.battery.remainingPercent) || o.battery.remainingPercent < 0 || o.battery.remainingPercent > 100) return 'invalid-battery'
     if (o.battery.remainingPercent <= authorityPolicy.reservePercent) return 'battery-reserve'
-    if (!e || e.evidence !== 'fixture' || e.physicalFlightEnabled !== false || e.nowMs !== now || !e.health.tilt || !e.health.localPosition || !a || !p || !Object.values(e.resets).every(integer)) return 'estimator-loss'
+    if (!e || e.evidence !== 'fixture' || e.physicalFlightEnabled !== false || e.nowMs !== now || !e.health.tilt || !e.health.localPosition || !a || !p || !validResets(e.resets)) return 'estimator-loss'
     if (a.capturedAtMs === null || !fresh(a.capturedAtMs, now, 60) || p.capturedAtMs === null || !fresh(p.capturedAtMs, now, 200) || !fresh(p.predictedToMs, now, 40)) return 'stale-estimator'
-    if (a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || p.frame !== 'LOCAL_NED' || p.altitudeDatum !== altitudeDatum || !validVector(p.velocityMps) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 1e-6 || !p.origin || !Object.values(p.origin).every(Number.isFinite)) return 'invalid-estimator-frame'
+    if (a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || p.frame !== 'LOCAL_NED' || p.altitudeDatum !== altitudeDatum || !validVector(p.velocityMps) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 1e-6 || !validOrigin(p.origin)) return 'invalid-estimator-frame'
     if (!insideFence(p.positionM)) return 'fence-breach'
     if (active(state) && reference !== null && (
       reference.resets.attitude !== e.resets.attitude

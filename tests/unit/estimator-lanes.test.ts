@@ -14,7 +14,7 @@ describe('redundant IMU estimator lanes', () => {
     lanes.imu({ a: run.imu[0]!, b: run.imu[1]! })
     expect(lanes.primary()).toBe('b')
     expect(lanes.lanes().map(l => l.valid)).toEqual([false, true])
-    expect(lanes.switches()).toEqual([{ atUs: run.imu[0]!.atUs, from: 'a', to: 'b' }])
+    expect(lanes.switches()).toEqual([{ atUs: run.imu[1]!.atUs, from: 'a', to: 'b' }])
   })
 
   test('switches away from a failing IMU that locks out a single filter', () => {

@@ -81,12 +81,21 @@ export function estimateCameraRotation(pairs: readonly { camera: SensorVector, b
   const mean = (pick: (pair: typeof finite[number]) => SensorVector) => [0, 1, 2].map(i => options.center ? finite.reduce((sum, pair) => sum + pick(pair)[i]!, 0) / finite.length : 0)
   const cameraMean = mean(pair => pair.camera), bodyMean = mean(pair => pair.body)
   const usable = finite.map(pair => ({ camera: pair.camera.map((x, i) => x - cameraMean[i]!) as SensorVector, body: pair.body.map((x, i) => x - bodyMean[i]!) as SensorVector }))
-  const s = Array.from({ length: 9 }, () => 0), scatter = Array.from({ length: 9 }, () => 0)
+  const s = Array.from({ length: 9 }, () => 0), scatter = Array.from({ length: 9 }, () => 0), bodyScatter = Array.from({ length: 9 }, () => 0)
   for (const { camera: c, body: b } of usable) {
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { s[i * 3 + j]! += c[i]! * b[j]!; scatter[i * 3 + j]! += c[i]! * c[j]! }
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) {
+        s[i * 3 + j]! += c[i]! * b[j]!
+        scatter[i * 3 + j]! += c[i]! * c[j]!
+        bodyScatter[i * 3 + j]! += b[i]! * b[j]!
+      }
+    }
   }
   const spread = symmetricEigen(scatter, 3).values.sort((x, y) => x - y)
-  const excitationRatio = spread[1]! / Math.max(spread[2]!, 1e-30)
+  const bodySpread = symmetricEigen(bodyScatter, 3).values.sort((x, y) => x - y)
+  const cameraExcitation = spread[2]! > 1e-12 ? spread[1]! / spread[2]! : 0
+  const bodyExcitation = bodySpread[2]! > 1e-12 ? bodySpread[1]! / bodySpread[2]! : 0
+  const excitationRatio = Math.min(cameraExcitation, bodyExcitation)
   if (!(excitationRatio >= policy.minimumExcitationRatio)) return null
   const [xx, xy, xz, yx, yy, yz, zx, zy, zz] = s as [number, number, number, number, number, number, number, number, number]
   const horn = [
@@ -96,7 +105,9 @@ export function estimateCameraRotation(pairs: readonly { camera: SensorVector, b
     xy - yx, zx + xz, yz + zy, -xx - yy + zz,
   ]
   const { values, vectors } = symmetricEigen(horn, 4)
-  const best = values.indexOf(Math.max(...values))
+  const maxEigen = Math.max(...values)
+  if (!(maxEigen > 0)) return null
+  const best = values.indexOf(maxEigen)
   let q = [0, 1, 2, 3].map(i => vectors[i * 4 + best]!) as Quaternion
   const norm = Math.hypot(...q)
   q = q.map(x => x / norm * (q[0] < 0 ? -1 : 1)) as Quaternion

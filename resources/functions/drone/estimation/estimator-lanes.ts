@@ -40,6 +40,7 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
       lane.valid = false
       return
     }
+    if (!result.accepted && result.reason === 'invalid-input') return
     if (result.accepted && result.nis === null) return
     const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
@@ -62,10 +63,13 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
     imu(samples: Readonly<Record<string, InertialImuSample>>) {
       for (const lane of lanes) {
         if (!lane.valid) continue
-        const sample = samples[lane.laneId]
+        const sample = Object.hasOwn(samples, lane.laneId) ? samples[lane.laneId] : undefined
         if (!sample || !lane.ekf.predict(sample).accepted) lane.valid = false
       }
-      if (!primary.valid) choose(Object.values(samples)[0]?.atUs ?? 0)
+      if (!primary.valid) {
+        const best = lanes.filter(l => l.valid).sort((a, b) => a.score - b.score)[0]
+        if (best) choose(best.ekf.state().atUs)
+      }
     },
     gnss(sample: InertialGnssSample, atUs: number) {
       for (const lane of lanes) if (lane.valid) score(lane, lane.ekf.correctGnss(sample))

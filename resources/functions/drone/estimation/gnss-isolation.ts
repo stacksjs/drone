@@ -50,15 +50,39 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
   const states = new Map<string, ReceiverState>(receiverIds.map(id => [id, { votes: 0, clean: 0, isolated: false }]))
   let commonMode = 0
 
-  function imuPosition(sample: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): SensorVector {
+  function validateQuaternion(quaternionWxyz?: readonly [number, number, number, number]): Quaternion | undefined {
+    if (quaternionWxyz === undefined) return undefined
+    if (!Array.isArray(quaternionWxyz) || quaternionWxyz.length !== 4 || !quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...quaternionWxyz) - 1) > 1e-6) {
+      throw new RangeError('Invalid attitude quaternionWxyz for GNSS lever-arm transformation')
+    }
+    return [quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]]
+  }
+
+  function imuPosition(sample: InertialGnssSample, quaternionWxyz?: Quaternion): SensorVector {
     const lever = sample.antennaBodyM
     if (!lever || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.positionM
     if (!quaternionWxyz) throw new TypeError('Attitude quaternionWxyz is required when GNSS receiver declares a non-zero antennaBodyM lever arm')
-    const rotated = rotateBodyToNed([quaternionWxyz[0], quaternionWxyz[1], quaternionWxyz[2], quaternionWxyz[3]] as Quaternion, lever)
+    if (!lever.every(Number.isFinite)) return [Number.NaN, Number.NaN, Number.NaN]
+    const rotated = rotateBodyToNed(quaternionWxyz, lever)
     return [sample.positionM[0]! - rotated[0], sample.positionM[1]! - rotated[1], sample.positionM[2]! - rotated[2]]
   }
 
-  function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: readonly [number, number, number, number]): boolean {
+  function imuVelocity(sample: InertialGnssSample, quaternionWxyz?: Quaternion, angularRateRadS?: SensorVector): SensorVector {
+    const lever = sample.antennaBodyM
+    if (!lever || !angularRateRadS || (lever[0] === 0 && lever[1] === 0 && lever[2] === 0)) return sample.velocityMps
+    if (!quaternionWxyz) throw new TypeError('Attitude quaternionWxyz is required when GNSS receiver declares a non-zero antennaBodyM lever arm')
+    if (!lever.every(Number.isFinite) || !angularRateRadS.every(Number.isFinite)) return [Number.NaN, Number.NaN, Number.NaN]
+    const cross: SensorVector = [
+      angularRateRadS[1]! * lever[2]! - angularRateRadS[2]! * lever[1]!,
+      angularRateRadS[2]! * lever[0]! - angularRateRadS[0]! * lever[2]!,
+      angularRateRadS[0]! * lever[1]! - angularRateRadS[1]! * lever[0]!,
+    ]
+    const rotated = rotateBodyToNed(quaternionWxyz, cross)
+    return [sample.velocityMps[0]! - rotated[0], sample.velocityMps[1]! - rotated[1], sample.velocityMps[2]! - rotated[2]]
+  }
+
+  function agree(a: InertialGnssSample, b: InertialGnssSample, quaternionWxyz?: Quaternion): boolean {
+    if (!a.velocityMps.every(Number.isFinite) || !b.velocityMps.every(Number.isFinite)) return false
     const pa = imuPosition(a, quaternionWxyz), pb = imuPosition(b, quaternionWxyz)
     let chi = 0
     for (let i = 0; i < 3; i++) {
@@ -75,7 +99,7 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
      * Decide one epoch. `test` is the filter's innovation test without fusion, such as
      * `ekf.testGnss`. Receivers absent from the epoch keep their state.
      */
-    decide(epoch: readonly GnssReceiverEpoch[], test: (sample: InertialGnssSample) => InertialUpdateResult, options?: { quaternionWxyz?: readonly [number, number, number, number] }): GnssIsolationDecision {
+    decide(epoch: readonly GnssReceiverEpoch[], test: (sample: InertialGnssSample) => InertialUpdateResult, options?: { quaternionWxyz?: readonly [number, number, number, number], angularRateRadS?: SensorVector }): GnssIsolationDecision {
       const seen = new Set<string>()
       const known: GnssReceiverEpoch[] = []
       for (const e of epoch) {
@@ -84,16 +108,18 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
         seen.add(e.receiverId)
         known.push(e)
       }
-      const q = options?.quaternionWxyz
+      const q = validateQuaternion(options?.quaternionWxyz)
+      const omega = options?.angularRateRadS
+      if (omega !== undefined && (!Array.isArray(omega) || omega.length !== 3 || !omega.every(Number.isFinite))) {
+        throw new RangeError('Invalid angularRateRadS for GNSS lever-arm velocity correction')
+      }
       const results = known.map(e => ({ ...e, passes: test(e.sample).accepted }))
       const reasons: string[] = []
       const consistentWith = (e: GnssReceiverEpoch, others: readonly GnssReceiverEpoch[]) => others.every(o => o === e || agree(e.sample, o.sample, q))
 
-      // Active (non-isolated) passing receivers govern voting so an already-isolated receiver
-      // cannot outvote a healthy receiver or reset another receiver's recovery count.
-      const passing = results.filter(r => r.passes)
-      const activePassing = passing.filter(r => !states.get(r.receiverId)!.isolated)
-      const voters = activePassing.length > 0 ? activePassing : passing
+      // Only active (non-isolated) passing receivers may vote. Falling back to isolated
+      // receivers would allow an isolated spoofing receiver to outvote healthy receivers.
+      const voters = results.filter(r => r.passes && !states.get(r.receiverId)!.isolated)
       for (const r of results) {
         const state = states.get(r.receiverId)!
         const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q))
@@ -109,9 +135,13 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
 
       // Every active receiver fails the filter, yet they agree: the filter is the odd one out.
       if (active.length >= 2 && active.every(r => !r.passes) && active.every(r => consistentWith(r, active))) {
-        commonMode++
         const mean = (pick: (s: InertialGnssSample) => SensorVector) => [0, 1, 2].map(i => active.reduce((sum, r) => sum + pick(r.sample)[i]!, 0) / active.length) as SensorVector
-        const consensus = { positionM: mean(s => imuPosition(s, q)), velocityMps: mean(s => s.velocityMps) }
+        const consensus = { positionM: mean(s => imuPosition(s, q)), velocityMps: mean(s => imuVelocity(s, q, omega)) }
+        if (!consensus.positionM.every(Number.isFinite) || !consensus.velocityMps.every(Number.isFinite)) {
+          commonMode = 0
+          return { action: 'withhold', fuse: [], isolated, reasons: [...reasons, 'gnss-consensus-nonfinite'], consensus: null }
+        }
+        commonMode++
         if (commonMode >= policy.reinitializeAfter) {
           commonMode = 0
           return { action: 'reinitialize', fuse: [], isolated, reasons: [...reasons, 'filter-inconsistent-with-receivers'], consensus }

@@ -33,13 +33,21 @@ export interface FlowQuality { admitted: boolean, variance: number | null, reaso
 
 export function createFlowQualityQualifier(baseVariance: number, policy: FlowQualityPolicy = flowQualityPolicy) {
   if (!(Number.isFinite(baseVariance) && baseVariance > 0)) throw new RangeError('Invalid flow base variance')
+  if (!policy || typeof policy !== 'object'
+    || !Number.isFinite(policy.maximumQuality) || policy.maximumQuality <= 0
+    || !Number.isFinite(policy.minimumQuality) || policy.minimumQuality < 0 || policy.minimumQuality > policy.maximumQuality
+    || !Number.isFinite(policy.qualityExponent) || policy.qualityExponent < 0
+    || !Number.isFinite(policy.maximumImageFlowRadS) || policy.maximumImageFlowRadS <= 0
+    || !Number.isSafeInteger(policy.recoverSamples) || policy.recoverSamples < 0) {
+    throw new RangeError('Invalid flow quality policy')
+  }
   let lastAtMs = -Infinity, recovering = 0
   return {
     qualify(report: FlowQualityReport): FlowQuality {
-      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs <= lastAtMs || !Number.isFinite(report.quality) || report.quality < 0 || report.quality > policy.maximumQuality
-        || !Array.isArray(report.flowRadS) || report.flowRadS.length !== 2 || !report.flowRadS.every(Number.isFinite)) return { admitted: false, variance: null, reasons: ['flow-quality-invalid'] }
-      lastAtMs = report.atMs
       const refuse = (reason: string): FlowQuality => { recovering = policy.recoverSamples; return { admitted: false, variance: null, reasons: [reason] } }
+      if (!report || !Number.isSafeInteger(report.atMs) || report.atMs < 0 || report.atMs <= lastAtMs || !Number.isFinite(report.quality) || report.quality < 0 || report.quality > policy.maximumQuality
+        || !Array.isArray(report.flowRadS) || report.flowRadS.length !== 2 || !report.flowRadS.every(Number.isFinite)) return refuse('flow-quality-invalid')
+      lastAtMs = report.atMs
       if (report.quality < policy.minimumQuality) return refuse('flow-low-quality')
       if (Math.hypot(...report.flowRadS) > policy.maximumImageFlowRadS) return refuse('flow-saturated')
       if (recovering > 0) { recovering--; return { admitted: false, variance: null, reasons: ['flow-recovering'] } }
@@ -74,9 +82,11 @@ export function estimateFlowScale(pairs: readonly { measuredRadS: [number, numbe
   }
   if (usable.length < minimum.samples || pp < minimum.sumSquaredRadS2) return null
   const a = dot / pp, b = cross / pp
+  const scale = Math.hypot(a, b)
+  if (!(scale > 0.5 && scale < 2)) return null
   let residual = 0
   for (const { measuredRadS: m, predictedRadS: p } of usable) residual += (m[0] - a * p[0] + b * p[1]) ** 2 + (m[1] - b * p[0] - a * p[1]) ** 2
-  return { scale: Math.hypot(a, b), rotationRad: Math.atan2(b, a), standardError: Math.sqrt(residual / Math.max(1, 2 * usable.length - 2) / pp), samples: usable.length }
+  return { scale, rotationRad: Math.atan2(b, a), standardError: Math.sqrt(residual / Math.max(1, 2 * usable.length - 2) / pp), samples: usable.length }
 }
 
 export function applyFlowScale(flowRadS: [number, number], scale: number): [number, number] {
