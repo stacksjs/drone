@@ -75,6 +75,7 @@ export async function downloadVehicleFile(protocol: Pick<AutopilotProtocol, 'rea
     const part = await protocol.readFile(path, offset, vehicleFileLimits.readBytes, operation)
     if (sizeBytes !== null && part.sizeBytes !== sizeBytes) throw new Error('File changed size while it was copied')
     if (!once && part.sizeBytes > vehicleFileLimits.fileBytes) throw new RangeError('File exceeds the 16 MiB copy limit')
+    if (!once && offset + part.bytes.length > part.sizeBytes) throw new Error('File exceeded its declared size')
     const complete = part.ended || offset + part.bytes.length === part.sizeBytes
     if (once && !complete) throw new RangeError('Generated file does not fit in one read')
     if (!once && part.ended && offset + part.bytes.length !== part.sizeBytes) throw new Error('File ended before its declared size')

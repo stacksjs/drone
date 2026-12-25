@@ -79,7 +79,13 @@ function positionTiming() {
 export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind' | 'driver'> & { driver: AutopilotDriverId }) {
   const { driver, signing: signingOptions, systemId = 1, componentId = 1, now = () => performance.now() } = options
   const signing = signingOptions ? createMavlinkSigning(signingOptions) : undefined
-  const decoder = createMavlinkStreamDecoder(signing)
+  const skippedAt = new Map<number, number>()
+  const decoder = createMavlinkStreamDecoder(signing, {
+    onSkippedFrame(skipped) {
+      if (skipped.systemId !== systemId || skipped.componentId !== componentId) return
+      skippedAt.set(skipped.decodedIndex, (skippedAt.get(skipped.decodedIndex) ?? 0) + 1)
+    },
+  })
   const session = createAutopilotSession({ kind: 'telemetry-only', driver, systemId, componentId, now }, signing, {
     available: () => false,
     write() { throw new Error('Serial telemetry has no writable transport') },
@@ -167,13 +173,20 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
     if (!active()) return false
     const receivedMs = readAt - start
     accountUntil(receivedMs)
+    skippedAt.clear()
     const frames = decoder.push(chunk, readAt)
     if (signing?.fault) return close('protocol-fault')
     readNumber++
     input.bytes += chunk.byteLength
     input.decodedFrames += frames.length
     let batchSpan = 0, hasPosition = false
-    for (const frame of frames) {
+    for (let i = 0; i < frames.length; i++) {
+      const skippedBefore = skippedAt.get(i) ?? 0
+      if (skippedBefore > 0 && heartbeatSequence !== null) {
+        framesSinceHeartbeat += skippedBefore
+        framesSinceBattery += skippedBefore
+      }
+      const frame = frames[i]!
       if (frame.systemId !== systemId || frame.componentId !== componentId) {
         if (frame.id === 0) input.otherSourceHeartbeats++
         continue
@@ -243,6 +256,11 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
         framesSinceHeartbeat++
         framesSinceBattery++
       }
+    }
+    const trailingSkipped = skippedAt.get(frames.length) ?? 0
+    if (trailingSkipped > 0 && heartbeatSequence !== null) {
+      framesSinceHeartbeat += trailingSkipped
+      framesSinceBattery += trailingSkipped
     }
     return true
   }

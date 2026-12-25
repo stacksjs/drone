@@ -130,6 +130,7 @@ export function createDriverConnection(driver: AutopilotDriverId, options: Autop
       if (current.kind === 'sitl') capabilities = await current.protocol.discover()
     }
     catch (error) {
+      release(current)
       return lost(message(error))
     }
     if (stopped()) return

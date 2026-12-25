@@ -555,3 +555,58 @@ test('the exact frame window is accepted, unrelated fragments do not age the sel
     heartbeat: { firstMs: 4000 }, jointFreshness: { freshMs: 10 }, positionHealthy: false,
   })
 })
+
+test('skipped unsupported PX4 frames advance the 8-bit sequence count without dropping wrapped heartbeats', () => {
+  let now = 100
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  // MAVLink v2 frame with unsupported ID 30 (ATTITUDE) from vehicle 1/1.
+  const unknownV2 = (sequence: number) => {
+    const frame = new Uint8Array(12 + 4)
+    frame[0] = 0xFD
+    frame[1] = 4
+    frame[4] = sequence & 0xFF
+    frame[5] = 1
+    frame[6] = 1
+    frame[7] = 30
+    return frame
+  }
+  expect(stream.push(heartbeat(12, 10))).toBe(true)
+  now += 500
+  // Send 255 unsupported frames (sequences 11..255, 0..9) followed by heartbeat wrapping back to seq 10.
+  const burst: Uint8Array[] = []
+  for (let i = 1; i <= 255; i++) burst.push(unknownV2((10 + i) & 0xFF))
+  burst.push(heartbeat(12, 10))
+  expect(stream.push(Buffer.concat(burst))).toBe(true)
+  now += 100
+  stream.close()
+  expect(stream.report()).toMatchObject({
+    reason: 'stopped',
+    heartbeat: { count: 2 },
+    skipped: { sameHeartbeatSequence: 0 },
+  })
+})
+
+test('unknown signed MAVLink v2 envelopes never yield nested unsigned frames during noise recovery', () => {
+  let now = 10
+  const stream = createSerialStream({ driver: 'px4', now: () => now })
+  const nested = heartbeat(12, 7)
+  // Build an unknown signed MAVLink 2 frame (ID 30, incompat flag 1) whose payload contains a valid unsigned heartbeat.
+  const signedUnknown = new Uint8Array(10 + nested.length + 2 + 13)
+  signedUnknown[0] = 0xFD
+  signedUnknown[1] = nested.length
+  signedUnknown[2] = 1 // signed flag
+  signedUnknown[4] = 1
+  signedUnknown[5] = 1
+  signedUnknown[6] = 1
+  signedUnknown[7] = 30
+  signedUnknown.set(nested, 10)
+  // Prefix with noise bytes to force unsynced/recovery mode.
+  const noisy = Buffer.concat([new Uint8Array([0x00, 0xAA, 0x55]), signedUnknown])
+  expect(stream.push(noisy)).toBe(true)
+  now += 10
+  stream.close()
+  expect(stream.report()).toMatchObject({
+    reason: 'stopped',
+    heartbeat: { count: 0 },
+  })
+})

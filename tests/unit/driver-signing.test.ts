@@ -299,3 +299,13 @@ test('the signing command manages a private store without printing the key', () 
   expect(run('export', path).code).toBe(1)
   expect(run('erase', path).code).toBe(1)
 }, 60000)
+
+test('48-bit signing timestamp exhaustion latches fault and rejects subsequent verification', () => {
+  const signer = createMavlinkSigning({ key, linkId: 2, timestamp: () => 0xFFFFFFFFFFFFn })
+  const first = signer.sign(new Uint8Array(12))
+  expect(first).toHaveLength(25)
+  expect(signer.fault).toBeNull()
+  expect(() => signer.sign(new Uint8Array(12))).toThrow('Signing timestamp exhausted')
+  expect(signer.fault).toBe('Signing timestamp exhausted')
+  expect(signer.verify(first)).toBe(false)
+})
