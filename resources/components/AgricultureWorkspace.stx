@@ -33,18 +33,19 @@ const observations = state<LivestockObservation[]>([])
 const frame = derived(() => run()?.captures.find(c => c.captureId === captureId()) ?? null)
 const source = derived(() => run()?.survey.captures.find(c => c.id === captureId()) ?? null)
 const calibrated = derived<AgricultureCalibratedImage | null>(() => frame() && run() ? calibrateAgricultureImage(run()!.plan.config.radiometry, frame()!.image, frame()!.capturedAtMs) : null)
-let cachedPreviewKey = '', cachedPreviewUri = ''
+// Two runs can use the same visit and photo ids, so both caches follow the images themselves.
+let cachedImage: AgricultureCalibratedImage | null = null, cachedMode = '', cachedPreviewUri = ''
 const preview = derived(() => {
   const currentFrame = frame(), currentCal = calibrated(), currentMode = mode()
-  if (!currentFrame || !currentCal) { cachedPreviewKey = ''; cachedPreviewUri = ''; return '' }
-  const key = `${run()?.visitId ?? ''}:${currentFrame.captureId}:${currentMode}`
-  if (key !== cachedPreviewKey) {
-    cachedPreviewKey = key
+  if (!currentFrame || !currentCal) { cachedImage = null; cachedPreviewUri = ''; return '' }
+  if (currentCal !== cachedImage || currentMode !== cachedMode) {
+    cachedImage = currentCal
+    cachedMode = currentMode
     cachedPreviewUri = agricultureImagePreview(currentFrame, currentCal, currentMode)
   }
   return cachedPreviewUri
 })
-let cachedEvidenceKey = '', cachedEvidenceUrl = ''
+let cachedEvidence: unknown = null, cachedEvidenceUrl = ''
 const mapPreview = derived(() => layer() ? agricultureLayerPreview(layer()!) : '')
 const cell = derived(() => {
   if (!String(row()).trim() || !String(column()).trim()) return null
@@ -57,10 +58,9 @@ const evidence = derived(() => {
   const link = sample.source
   const capture = current.captures.find(item => item.captureId === link.captureId)
   if (!capture) return null
-  const key = `${current.visitId}:${capture.captureId}`
-  if (key !== cachedEvidenceKey) {
+  if (capture !== cachedEvidence) {
     const image = calibrateAgricultureImage(current.plan.config.radiometry, capture.image, capture.capturedAtMs)
-    cachedEvidenceKey = key
+    cachedEvidence = capture
     cachedEvidenceUrl = agricultureImagePreview(capture, image, 'visible')
   }
   return { ...link, width: capture.image.width, height: capture.image.height, url: cachedEvidenceUrl }

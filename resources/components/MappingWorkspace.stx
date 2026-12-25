@@ -17,12 +17,13 @@ const rows = derived(() => recording()?.path.slice(0, (validIndex() ? rowIndex()
 const current = derived(() => rows().at(-1) ?? null)
 const captures = derived(() => recording()?.captures.filter(capture => capture.acknowledgedAtMs <= (current()?.atMs ?? -1)) ?? [])
 const latestCapture = derived(() => captures().at(-1) ?? null)
-let cachedPhotoId = '', cachedPhotoUri = ''
+// Two recordings can use the same photo ids, so the cache follows the photo itself.
+let cachedFrame: unknown = null, cachedPhotoUri = ''
 const photo = derived(() => {
   const frame = latestCapture()
-  if (!frame) { cachedPhotoId = ''; cachedPhotoUri = ''; return '' }
-  if (frame.id !== cachedPhotoId) {
-    cachedPhotoId = frame.id
+  if (!frame) { cachedFrame = null; cachedPhotoUri = ''; return '' }
+  if (frame !== cachedFrame) {
+    cachedFrame = frame
     cachedPhotoUri = rasterPreviewDataUri(frame.width, frame.height, frame.rgba)
   }
   return cachedPhotoUri
