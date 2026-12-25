@@ -52,22 +52,14 @@ function map(report: Report, samplingChecked: boolean) {
     else parts.push(text(x + 331, 161, Number(area.toFixed(4)) + ' m² flagged', 15, '#9d3924'))
     if (view.belowRelativeThreshold) parts.push(text(x, 505, 'Check grey cells for loss below the relative threshold (' + view.belowRelativeThreshold.length + ')', 14, '#9d3924'))
     parts.push(`<g transform="translate(${left} ${top}) scale(${scale})">`)
-    // Run-length encode contiguous same-state cells per row into 3 compact paths.
-    const runs: Record<string, string[]> = { '#dae9d9': [], '#bf4825': [], '#b6bfc2': [] }
-    for (let row = 0; row < height; row++) {
-      const base = row * width
-      let col = 0
-      while (col < width) {
-        const v = view.grid[base + col]!
-        let end = col + 1
-        while (end < width && view.grid[base + end] === v) end++
-        const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
-        runs[fill]!.push(`M${col} ${row}h${end - col}v1h-${end - col}z`)
-        col = end
-      }
+    // One compact path per state. Every cell keeps its own border, so distances can be counted on the map.
+    const cells: Record<string, string[]> = { '#dae9d9': [], '#bf4825': [], '#b6bfc2': [] }
+    for (const [i, v] of view.grid.entries()) {
+      const fill = v === -1 ? '#b6bfc2' : v ? '#bf4825' : '#dae9d9'
+      cells[fill]!.push(`M${i % width} ${Math.floor(i / width)}h1v1h-1z`)
     }
     const strokeWidth = Math.min(0.04, 1 / scale)
-    for (const [fill, segments] of Object.entries(runs)) {
+    for (const [fill, segments] of Object.entries(cells)) {
       if (segments.length) parts.push(`<path d="${segments.join('')}" fill="${fill}" stroke="#faf9f3" stroke-width="${strokeWidth}"/>`)
     }
     for (const p of view.patches) {

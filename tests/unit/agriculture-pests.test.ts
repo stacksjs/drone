@@ -164,6 +164,10 @@ test('Buddy publishes a private survey and keeps a rejected review from creating
     expect(map).toContain('Green cover loss between surveys')
     expect(map).toContain('Check crops and weeds separately on foot')
     expect(map).toContain('Narrow losses between samples were not checked for.')
+    // Every cell is outlined, so distances can be counted in both directions.
+    const cells = map.match(/M\d+ \d+h1v1h-1z/g) ?? []
+    expect(cells.length).toBeGreaterThan(0)
+    expect(map.match(/M\d+ \d+h/g)).toHaveLength(cells.length)
     expect(statSync(out).mode & 0o777).toBe(0o700)
     expect(readFileSync(join(out, 'history.json'), 'utf8')).toBe(history)
     expect(run().status).toBe(1)
