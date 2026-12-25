@@ -1,6 +1,7 @@
 import type { SimulationMath } from './simulation-math'
 import { simulationLength } from './simulation-math'
 import type { SensorVector } from '../sensors/types'
+import { wrapAngleRad } from '../internal/math'
 export interface GeodeticOrigin { latitudeDeg: number, longitudeDeg: number, ellipsoidHeightM: number }
 
 type Direction = (degrees: number) => [number, number]
@@ -68,7 +69,7 @@ export function quaternionEuler(q: Quaternion): SensorVector {
   const sinp = 2 * (w * y - z * x)
   if (Math.abs(sinp) >= 1 - 1e-9) {
     const pitch = Math.sign(sinp) * Math.PI / 2
-    const yaw = 2 * Math.atan2(z, w)
+    const yaw = wrapAngleRad(2 * Math.atan2(z, w))
     return [0, pitch, yaw]
   }
   return [Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), Math.asin(sinp), Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))]

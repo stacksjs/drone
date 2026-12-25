@@ -163,7 +163,7 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
       }
       else {
         const innovation = predicted.reduce((sum, s, i) => sum + (p[i]! - s.p) ** 2 / (s.pp + rp[i]!) + (velocity[i]! - s.v) ** 2 / (s.vv + rv[i]!), 0)
-        if (innovation > 36) { gpsFault = 'gnss-innovation-rejected'; gpsExpires = -Infinity; return }
+        if (!(innovation <= 36)) { gpsFault = 'gnss-innovation-rejected'; gpsExpires = -Infinity; return }
         axes = predicted.map((s, i) => correctAxis(s, p[i]!, velocity[i]!, rp[i]!, rv[i]!))
       }
     }

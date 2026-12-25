@@ -32,7 +32,15 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
       if (!clockValid) enabledUntil = -Infinity
       else lastNow = nowMs
       if (nowMs < enabledAt) enabledUntil = -Infinity
-      let decision = decide({ telemetry: adapter.read(), target, targetId, enabled: clockValid && nowMs >= enabledAt && nowMs < enabledUntil, nowMs, behavior, limits })
+      let telemetry
+      try { telemetry = adapter.read() }
+      catch (error) {
+        enabledUntil = -Infinity
+        try { adapter.send({ kind: 'release', reason: 'Adapter read failed' }) }
+        catch {}
+        throw error
+      }
+      let decision = decide({ telemetry, target, targetId, enabled: clockValid && nowMs >= enabledAt && nowMs < enabledUntil, nowMs, behavior, limits })
       if (guard && decision.kind === 'velocity') {
         try {
           const blocked = guard(nowMs)

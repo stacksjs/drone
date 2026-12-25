@@ -81,6 +81,12 @@ export function planTerrainFollowing(grid: TerrainGrid, pathM: [number, number][
     || !Number.isFinite(clearanceM) || clearanceM < 0.5 || clearanceM > 120 || !Number.isFinite(footprintM) || footprintM < 0 || footprintM > 50
     || !Number.isFinite(sampleM) || sampleM < 0.1 || sampleM > 2 * footprintM || sampleM > 50 || !Number.isFinite(maximumGrade) || maximumGrade < 0.02 || maximumGrade > 2)
     throw new RangeError('Invalid terrain following: 2..64 path points, 0.5..120m clearance, 0..50m footprint, 0.1m to twice the footprint sampling and 0.02..2 grade')
+  let plannedSamples = 1
+  for (let i = 1; i < pathM.length; i++) {
+    const a = pathM[i - 1]!, b = pathM[i]!, leg = Math.hypot(b[0] - a[0], b[1] - a[1])
+    plannedSamples += Math.max(1, Math.ceil(leg / sampleM))
+    if (plannedSamples > 20000) throw new RangeError('Terrain following exceeds 20000 samples')
+  }
   const points: { alongM: number, point: [number, number] }[] = []
   let along = 0
   for (let i = 1; i < pathM.length; i++) {
@@ -88,7 +94,6 @@ export function planTerrainFollowing(grid: TerrainGrid, pathM: [number, number][
     for (let k = i === 1 ? 0 : 1; k <= steps; k++) points.push({ alongM: along + leg * k / steps, point: [a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps] })
     along += leg
   }
-  if (points.length > 20000) throw new RangeError('Terrain following exceeds 20000 samples')
   const ground = points.map(p => terrainGridHighestDown(grid, p.point, footprintM))
   if (ground.some(g => g === null)) throw new RangeError('Terrain following path leaves the terrain grid')
   const required = ground.map(g => g! - clearanceM - maximumGrade * sampleM / 2)

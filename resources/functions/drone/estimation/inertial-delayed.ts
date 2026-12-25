@@ -91,6 +91,10 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     let own: InertialUpdateResult | null = null, replayRejected = 0
     for (const earlier of stagedMeasurements) {
       const result = apply(earlier, earlier !== measurement)
+      if (!ekf.snapshot().valid) {
+        ekf.restore(beforeState)
+        return reject('filter-invalid', delayUs)
+      }
       if (earlier === measurement) own = result
       else if (!result.accepted) replayRejected++
     }
@@ -107,7 +111,14 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
         return reject('filter-invalid', delayUs)
       }
       stagedPredicted.push(ekf.state())
-      for (const replay of later.measurements) if (!apply(replay, true).accepted) replayRejected++
+      for (const replay of later.measurements) {
+        const applied = apply(replay, true)
+        if (!ekf.snapshot().valid) {
+          ekf.restore(beforeState)
+          return reject('filter-invalid', delayUs)
+        }
+        if (!applied.accepted) replayRejected++
+      }
     }
     entry.measurements = stagedMeasurements
     for (let i = 0; i < stagedPredicted.length; i++) history[index + 1 + i]!.predicted = stagedPredicted[i]!

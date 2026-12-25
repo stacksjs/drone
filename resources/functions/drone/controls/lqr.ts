@@ -43,6 +43,7 @@ export function discreteLqrGain(a: readonly number[], b: readonly number[], q: r
     const pa = Array.from({ length: n * n }, (_, k) => { const i = Math.floor(k / n), j = k % n; let s = 0; for (let m = 0; m < n; m++) s += p[i * n + m]! * a[m * n + j]!; return s })
     const pb = Array.from({ length: n }, (_, i) => { let s = 0; for (let m = 0; m < n; m++) s += p[i * n + m]! * b[m]!; return s })
     const bpb = b.reduce((s, v, i) => s + v * pb[i]!, 0)
+    if (!Number.isFinite(bpb) || !(r + bpb > 0)) throw new RangeError('LQR Riccati recursion diverged')
     const bpa = Array.from({ length: n }, (_, j) => { let s = 0; for (let m = 0; m < n; m++) s += b[m]! * pa[m * n + j]!; return s })
     gain = bpa.map(v => v / (r + bpb))
     const next = Array.from({ length: n * n }, (_, k) => {
@@ -51,17 +52,31 @@ export function discreteLqrGain(a: readonly number[], b: readonly number[], q: r
       for (let m = 0; m < n; m++) apa += a[m * n + i]! * pa[m * n + j]!
       return (i === j ? q[i]! : 0) + apa - bpa[i]! * gain[j]!
     })
-    const change = Math.max(...next.map((v, k) => Math.abs(v - p[k]!))) / Math.max(1e-300, Math.max(...next.map(Math.abs)))
+    let maxDiff = 0, maxMag = 0
+    for (let k = 0; k < next.length; k++) {
+      const v = next[k]!
+      if (!Number.isFinite(v)) throw new RangeError('LQR Riccati recursion diverged')
+      const diff = Math.abs(v - p[k]!), mag = Math.abs(v)
+      if (diff > maxDiff) maxDiff = diff
+      if (mag > maxMag) maxMag = mag
+    }
+    const change = maxDiff / Math.max(1e-300, maxMag)
     p = next
     if (change < 1e-12) return { gain, cost: p, iterations: iteration }
   }
   throw new RangeError('LQR Riccati recursion did not converge')
 }
 
+const cachedAxisGains = new Map<ControlAxis, Axis4>()
+
 /** Declared LQR gains for an axis: [torque model, rate, angle, angle integral]. */
 export function lqrAxisGain(axis: ControlAxis): Axis4 {
+  const existing = cachedAxisGains.get(axis)
+  if (existing) return [...existing] as Axis4
   const { a, b } = lqrDesignModel(axis)
-  return discreteLqrGain(a, b, lqrWeights.q, lqrWeights.r).gain as Axis4
+  const solved = discreteLqrGain(a, b, lqrWeights.q, lqrWeights.r).gain as Axis4
+  cachedAxisGains.set(axis, solved)
+  return [...solved] as Axis4
 }
 
 /**

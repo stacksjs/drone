@@ -94,7 +94,6 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       const uncertaintyMs = (anchor.uncertaintyUs + Math.max(Math.abs(receivedAtMs - anchor.localMs), Math.abs(estimatedCompletionMs - anchor.localMs)) * anchor.driftPpm / 1000) / 1000
       if (estimatedCompletionMs - uncertaintyMs > receivedAtMs) return reject(packet.kind, 'future-sample')
       if (state.packet && (packet.sequence <= state.packet.sequence || packet.capturedUs <= state.packet.capturedUs)) return reject(packet.kind, 'replayed-or-reversed-sample')
-      state.packet = packet
       if (!(packet.flags & 1) || (packet.flags & 18)) return reject(packet.kind, packet.flags & 2 ? 'sensor-bus-error' : 'source-time-error')
       const quality: string[] = []
       if (anchor.source === 'fixture') quality.push('synthetic-fixture')
@@ -102,24 +101,27 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
       if (packet.flags & 8) quality.push('timestamp-estimated')
       if (packet.flags & 32) quality.push('timing-unvalidated')
       if (packet.uncertaintyUs === 0xFFFFFFFF) quality.push('measurement-epoch-unaligned')
+      let nextChangedUs = state.changedUs
+      let nextFingerprint = state.fingerprint
       if (packet.kind !== 'gnss') {
         if (!sameBytes(state.fingerprint, packet.payload)) {
-          state.changedUs = packet.capturedUs
-          state.fingerprint = new Uint8Array(packet.payload)
+          nextChangedUs = packet.capturedUs
+          nextFingerprint = new Uint8Array(packet.payload)
         }
-        if (state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits[packet.kind].stuckMs) quality.push('stuck-suspected')
+        if (nextChangedUs !== undefined && Number(packet.capturedUs - nextChangedUs) / 1000 >= sensorLimits[packet.kind].stuckMs) quality.push('stuck-suspected')
       }
       else {
         const kin = packet.payload.subarray(24, 60)
         const view = new DataView(packet.payload.buffer, packet.payload.byteOffset, packet.payload.byteLength)
         const moving = Math.hypot(view.getInt32(48, true), view.getInt32(52, true), view.getInt32(56, true)) >= 50
         if (!moving || !sameBytes(state.fingerprint, kin)) {
-          state.changedUs = packet.capturedUs
-          state.fingerprint = new Uint8Array(kin)
+          nextChangedUs = packet.capturedUs
+          nextFingerprint = new Uint8Array(kin)
         }
-        if (moving && state.changedUs !== undefined && Number(packet.capturedUs - state.changedUs) / 1000 >= sensorLimits.gnss.stuckMs) quality.push('stuck-suspected')
+        if (moving && nextChangedUs !== undefined && Number(packet.capturedUs - nextChangedUs) / 1000 >= sensorLimits.gnss.stuckMs) quality.push('stuck-suspected')
       }
       let value: SensorObservation['value'], calibrationId: string | null = null
+      let nextTow = state.tow, nextTowCapturedUs = state.towCapturedUs
       try {
         if (packet.kind === 'imu') {
           const cal = calibrations.imu
@@ -143,8 +145,8 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
             const validRollover = rawDelta < 0 && wrappedDelta > 0 && Math.abs(wrappedDelta - dtMs) <= Math.max(2000, dtMs * 0.05)
             if (rawDelta <= 0 && !validRollover) return reject('gnss', 'gnss-epoch-stalled-or-reversed')
           }
-          state.tow = value.sourceTowMs
-          state.towCapturedUs = packet.capturedUs
+          nextTow = value.sourceTowMs
+          nextTowCapturedUs = packet.capturedUs
           quality.push('accuracy-derived-diagonal-covariance')
         }
       }
@@ -153,6 +155,11 @@ export function createSensorPipeline(options: { anchor: SensorClockAnchor, calib
         estimatedCaptureMs, measurementAgeUpperMs: null, transportAgeUpperMs: 0, timeUncertaintyUs: null, quality, healthy: false, calibrationId, value }
       Object.assign(observation, age(observation, packet, receivedAtMs))
       if (observation.transportAgeUpperMs > sensorLimits[packet.kind].maxAgeMs || (observation.measurementAgeUpperMs !== null && observation.measurementAgeUpperMs > sensorLimits[packet.kind].maxAgeMs)) return reject(packet.kind, 'stale-at-ingress')
+      state.packet = packet
+      state.changedUs = nextChangedUs
+      state.fingerprint = nextFingerprint
+      state.tow = nextTow
+      state.towCapturedUs = nextTowCapturedUs
       state.observation = observation; state.fault = null
       return { accepted: true as const, kind: packet.kind }
     },

@@ -60,15 +60,27 @@ export function createSelectedTargetGuard(policy = selectedTargetGuardPolicy) {
     admit(tracks: readonly { id: string, positionM: SensorVector, capturedAtMs: number }[]): { track: { id: string, positionM: SensorVector, capturedAtMs: number } | null, reason: string } {
       if (selectedId === null) return { track: null, reason: 'no-selection' }
       if (latched) return { track: null, reason: latched }
-      const track = tracks.find(t => t.id === selectedId)
-      if (!track) return { track: null, reason: 'selected-track-missing' }
-      if (tracks.some(t => t.id !== selectedId && Math.hypot(t.positionM[0] - track.positionM[0], t.positionM[1] - track.positionM[1]) < policy.ambiguityM)) {
+      const matches = tracks.filter(t => t.id === selectedId)
+      if (matches.length === 0) return { track: null, reason: 'selected-track-missing' }
+      if (matches.length > 1) {
         latched = 'selected-track-ambiguous'
         return { track: null, reason: latched }
       }
-      if (last && track.capturedAtMs > last.atMs) {
+      const track = matches[0]!
+      if (!Number.isFinite(track.capturedAtMs) || track.capturedAtMs < 0 || !Array.isArray(track.positionM) || track.positionM.length !== 3 || !track.positionM.every(Number.isFinite)) {
+        return { track: null, reason: 'selected-track-invalid' }
+      }
+      if (tracks.some(t => t.id !== selectedId && (!Array.isArray(t.positionM) || t.positionM.length < 2 || !(Math.hypot(t.positionM[0] - track.positionM[0], t.positionM[1] - track.positionM[1]) >= policy.ambiguityM)))) {
+        latched = 'selected-track-ambiguous'
+        return { track: null, reason: latched }
+      }
+      if (last) {
+        if (!(track.capturedAtMs > last.atMs)) {
+          if (track.capturedAtMs === last.atMs && track.positionM[0] === last.positionM[0] && track.positionM[1] === last.positionM[1] && track.positionM[2] === last.positionM[2]) return { track, reason: 'admitted' }
+          return { track: null, reason: 'selected-track-stale' }
+        }
         const jump = Math.hypot(track.positionM[0] - last.positionM[0], track.positionM[1] - last.positionM[1])
-        if (jump > policy.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + policy.noiseM) return { track: null, reason: 'selected-track-jump' }
+        if (!(jump <= policy.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + policy.noiseM)) return { track: null, reason: 'selected-track-jump' }
       }
       last = { positionM: [...track.positionM] as SensorVector, atMs: track.capturedAtMs }
       return { track, reason: 'admitted' }

@@ -240,11 +240,13 @@ export function createSimulatedLiftController(options: { simulationMath?: Simula
       const desiredWrench = { thrustN: massKg * simulationLength([acceleration[0], acceleration[1], vertical], math), torqueNm: torque }
       const allocation = allocate(desiredWrench, previous, dt)
       if (lqrAngle && law) {
-        // The torque model follows the achieved torque; the integral holds while the allocation clips,
-        // and its contribution is bounded by the rate loop's integral limit.
+        // The torque model follows the unscaled, untrimmed feedback torque so scheduled trim and
+        // output scaling do not fight the LQR/MPC state feedback loop.
         const torqueBlend = 1 - Math.exp(-dt / law.motorTimeConstantS)
         for (let i = 0; i < 3; i++) {
-          lqrTorque[i] = lqrTorque[i]! + torqueBlend * (allocation.achieved.torqueNm[i]! - lqrTorque[i]!)
+          const trim = scheduled?.torqueTrimNm?.[i] ?? 0
+          const achievedFeedback = (allocation.achieved.torqueNm[i]! - trim) / outputScale[i]!
+          lqrTorque[i] = lqrTorque[i]! + torqueBlend * (achievedFeedback - lqrTorque[i]!)
           const k3 = law.integralGain[i]!, bound = k3 > 0 ? liftControlGains.rate[i]!.integralLimit / k3 : 0
           if (!allocation.limited) lqrIntegral[i] = Math.max(-bound, Math.min(bound, lqrIntegral[i]! + lqrAngle[i]! * dt))
         }

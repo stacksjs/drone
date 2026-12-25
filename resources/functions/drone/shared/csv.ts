@@ -5,7 +5,7 @@ export interface CsvCellOptions {
 }
 
 const numericLiteral = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
-const formulaTrigger = /^[=+\-@\t\r]/
+const formulaTrigger = /^[\s\r\n]*[=+\-@\t\r]/
 
 export function csvCell(value: string | number | boolean | null | undefined, options: CsvCellOptions = {}): string {
   if (value === null || value === undefined) return ''

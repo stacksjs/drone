@@ -26,12 +26,21 @@ export interface EstimatorLaneStatus { laneId: string, score: number, valid: boo
 
 export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialEkfInitial, laneIds: readonly string[], policy: EstimatorLanePolicy = estimatorLanePolicy) {
   if (laneIds.length < 2 || new Set(laneIds).size !== laneIds.length) throw new RangeError('Estimator lanes need at least two distinct IMUs')
+  if (!policy || typeof policy !== 'object' || !Number.isFinite(policy.scoreWeight) || policy.scoreWeight <= 0 || policy.scoreWeight > 1
+    || !Number.isFinite(policy.switchMargin) || policy.switchMargin < 0
+    || !Number.isSafeInteger(policy.switchHoldUpdates) || policy.switchHoldUpdates < 1) {
+    throw new RangeError('Invalid estimator lane policy')
+  }
   const lanes = laneIds.map(laneId => ({ laneId, ekf: createInertialEkf(noise, initial), score: 1, valid: true, gated: 0, betterFor: 0 }))
   let primary = lanes[0]!
   const switches: { atUs: number, from: string, to: string }[] = []
 
   function score(lane: typeof lanes[number], result: InertialUpdateResult) {
-    if (result.nis === null && (result.accepted || result.reason !== 'innovation-not-positive-definite')) return
+    if (!lane.ekf.snapshot().valid || (!result.accepted && result.reason === 'innovation-not-positive-definite')) {
+      lane.valid = false
+      return
+    }
+    if (result.accepted && result.nis === null) return
     const ratio = result.accepted && result.nis !== null ? result.nis / result.dof : inertialEkfModel.gnssGate
     if (!result.accepted) lane.gated++
     lane.score = (1 - policy.scoreWeight) * lane.score + policy.scoreWeight * ratio
@@ -52,9 +61,9 @@ export function createEstimatorLanes(noise: InertialEkfNoise, initial: InertialE
     /** One sample per lane, keyed by lane id, at the same epoch. */
     imu(samples: Readonly<Record<string, InertialImuSample>>) {
       for (const lane of lanes) {
+        if (!lane.valid) continue
         const sample = samples[lane.laneId]
-        if (!lane.valid || !sample) continue
-        if (!lane.ekf.predict(sample).accepted) lane.valid = false
+        if (!sample || !lane.ekf.predict(sample).accepted) lane.valid = false
       }
       if (!primary.valid) choose(Object.values(samples)[0]?.atUs ?? 0)
     },
