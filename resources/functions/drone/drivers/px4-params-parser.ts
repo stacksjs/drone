@@ -102,8 +102,12 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
     rows.set(name, { value, type: Number(type) })
   }
   const version = headers.get('Version: ')?.trim()
+  const versionTokens = version ? version.split(' ') : []
+  const validVersion = versionTokens.length > 0
+    && /^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(versionTokens[0]!)
+    && versionTokens.slice(1).every(token => /^[A-Za-z0-9.()_-]+$/.test(token))
   if (headers.get('Onboard parameters for Vehicle ') !== '1' || !/^PX4(?: Pro)?$/.test(headers.get('Stack: ') ?? '')
-    || !version || !/^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?: [A-Za-z0-9.()_-]+)*$/.test(version))
+    || !version || !validVersion)
     throw new Error('Expected PX4 vehicle 1 export with firmware version')
 
   function integer(name: string) {

@@ -44,11 +44,11 @@ export default {
    */
 
   sections: {
-    library: { enabled: true },
-    content: { enabled: true },
-    commerce: { enabled: true },
-    marketing: { enabled: true },
-    analytics: { enabled: true },
+    library: { enabled: false },
+    content: { enabled: false },
+    commerce: { enabled: false },
+    marketing: { enabled: false },
+    analytics: { enabled: false },
     management: { enabled: true },
     utilities: { enabled: true },
     data: {
@@ -58,7 +58,7 @@ export default {
       activity: { enabled: true },
       users: { enabled: true },
       teams: { enabled: true },
-      subscribers: { enabled: true },
+      subscribers: { enabled: false },
       allModels: { enabled: true },
     },
   },

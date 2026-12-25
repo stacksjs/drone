@@ -3,11 +3,12 @@ import type { BuddyBotConfig } from '@stacksjs/types'
 /**
  * buddy-bot is the one dependency bot a Stacks app runs.
  *
- * `.github/workflows/buddy-bot.yml` is what drives it: updates every two
- * hours, a dashboard issue 15 minutes later, and a daily pass that closes pull
- * requests whose bump already landed. Nothing else should be opening
- * dependency pull requests here - two bots proposing the same bump is
- * stacksjs/stacks#2574, and it costs a full CI matrix per duplicate.
+ * `.github/workflows/buddy-bot.yml` is what drives it: twice-daily patch checks
+ * (03:00 and 15:00 UTC), a dashboard refresh 15 minutes later, and a daily
+ * 04:00 UTC pass that closes pull requests whose bump already landed. Nothing
+ * else should be opening dependency pull requests here - two bots proposing
+ * the same bump is stacksjs/stacks#2574, and it costs a full CI matrix per
+ * duplicate.
  */
 export default {
   repository: {
@@ -37,13 +38,18 @@ export default {
   },
 
   packages: {
-    strategy: 'all',
+    strategy: 'patch',
     ignore: [
-      // Packages to hold back, e.g. '@types/node'
+      // Exact-pinned and source-tarball dependencies are qualified manually per
+      // docs/dependency-source-releases.md rather than auto-bumped.
+      'tuf-js',
+      '@stacksjs/stx',
+      '@stacksjs/bunpress',
+      'ts-images',
+      '@tufjs/canonical-json',
+      '@tufjs/models',
     ],
-    ignorePaths: [
-      // Glob patterns to skip, e.g. 'apps/legacy/**'
-    ],
+    ignorePaths: [],
   },
 
   verbose: false,

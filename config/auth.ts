@@ -150,7 +150,7 @@ export default {
      *
      * @default 60
      */
-    expire: env.AUTH_PASSWORD_RESET_EXPIRE ||60,
+    expire: env.AUTH_PASSWORD_RESET_EXPIRE || 60,
 
     /**
      * Throttle time in seconds between password reset requests.
@@ -158,7 +158,7 @@ export default {
      *
      * @default 60
      */
-    throttle: env.AUTH_PASSWORD_RESET_THROTTLE ||60,
+    throttle: env.AUTH_PASSWORD_RESET_THROTTLE || 60,
   },
 
   /**
