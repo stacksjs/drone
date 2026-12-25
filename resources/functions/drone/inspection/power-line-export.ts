@@ -1,19 +1,22 @@
 import type { PowerLineFlight } from './power-line-flight'
 import type { PowerLineReview } from './power-line-evidence'
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { parsePowerLineRecording, powerLineRecordingJson, validatePowerLineReview } from './power-line-evidence'
+import { sha256Hex } from '../shared/digest'
+import { powerLineRecordingBytes, powerLineRecordingJson, validatePowerLineFlight, validatePowerLineReview } from './power-line-evidence'
 
-const sha256 = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const sha256 = sha256Hex
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 
 /** New private dataset: the recording, its reviews, viewable PNGs, and a manifest published last. */
 export async function writePowerLineDataset(directory: string, input: PowerLineFlight, declarations: readonly PowerLineReview[] = []) {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid power-line export directory')
   if (declarations.length > 64) throw new RangeError('A power-line dataset holds at most 64 reviews')
-  const recording = powerLineRecordingJson(input), flight = parsePowerLineRecording(recording), reviews: PowerLineReview[] = []
+  const flight = validatePowerLineFlight(input)
+  const recording = powerLineRecordingJson(flight)
+  if (Buffer.byteLength(recording, 'utf8') > powerLineRecordingBytes) throw new RangeError('Power-line recording exceeds 8 MiB')
+  const reviews: PowerLineReview[] = []
   for (const review of structuredClone(declarations)) {
     if (reviews.some(r => r.id === review.id)) throw new TypeError('Duplicate power-line review identity')
     reviews.push(await validatePowerLineReview(flight, review))

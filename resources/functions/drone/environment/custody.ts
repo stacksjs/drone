@@ -17,7 +17,8 @@
 import type { KeyObject } from 'node:crypto'
 import type { CustodyLink, Observation } from './runtime'
 import type { VehiclePayloadAck } from '../vehicles/types'
-import { createHash, createPublicKey, sign, verify } from 'node:crypto'
+import { createPublicKey, sign, verify } from 'node:crypto'
+import { sha256Hex } from '../shared/digest'
 
 export const custodyRoles = ['vehicle', 'field-operator', 'courier', 'laboratory'] as const
 export type CustodyRole = typeof custodyRoles[number]
@@ -71,7 +72,7 @@ const ZERO = '0'.repeat(64)
  * largest estimated horizontal or vertical standard deviation plus the declared clock travel bound.
  */
 export function custodyCollection(observation: Observation, link: CustodyLink, calibrationSha256: string): CustodyCollection {
-  if (link.sequence !== observation.sequence || link.observationSha256 !== createHash('sha256').update(JSON.stringify(observation)).digest('hex')) throw new RangeError('Custody link does not match the observation')
+  if (link.sequence !== observation.sequence || link.observationSha256 !== sha256Hex(JSON.stringify(observation))) throw new RangeError('Custody link does not match the observation')
   return {
     observationSha256: link.observationSha256,
     observationCustodySha256: link.sha256,
@@ -106,10 +107,24 @@ function plainRecord(value: unknown, keys: readonly string[]): value is Record<s
   return true
 }
 
+const b64Check = new Int8Array(128).fill(-1)
+for (let i = 0; i < 26; i++) { b64Check[65 + i] = i; b64Check[97 + i] = 26 + i }
+for (let i = 0; i < 10; i++) b64Check[48 + i] = 52 + i
+b64Check[43] = 62
+b64Check[47] = 63
+
 function isCanonicalBase64(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0) return false
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false
-  return Buffer.from(value, 'base64').toString('base64') === value
+  const len = value.length
+  const pad = value.charCodeAt(len - 1) === 61 ? (value.charCodeAt(len - 2) === 61 ? 2 : 1) : 0
+  const dataLen = len - pad
+  for (let i = 0; i < dataLen; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 128 || b64Check[code]! < 0) return false
+  }
+  if (pad === 2 && (b64Check[value.charCodeAt(dataLen - 1)]! & 0x0f) !== 0) return false
+  if (pad === 1 && (b64Check[value.charCodeAt(dataLen - 1)]! & 0x03) !== 0) return false
+  return true
 }
 
 function validDetails(d: unknown): d is CustodyDetails {
@@ -158,7 +173,7 @@ export function decideSampleCustody(input: { containerId: string, ack: VehiclePa
     action: 'open-custody',
     containerId,
     atMs: ack.capturedAtMs,
-    collection: { observationSha256: createHash('sha256').update(JSON.stringify(ack)).digest('hex'), observationCustodySha256: input.traceSha256, calibrationSha256: input.calibrationSha256, positionM: [...ack.positionM], positionSigmaM: input.positionSigmaM },
+    collection: { observationSha256: sha256Hex(JSON.stringify(ack)), observationCustodySha256: input.traceSha256, calibrationSha256: input.calibrationSha256, positionM: [...ack.positionM], positionSigmaM: input.positionSigmaM },
   }
 }
 
@@ -170,7 +185,7 @@ export function createCustodyLog(sampleId: string, containerId: string) {
     append(details: CustodyDetails, atMs: number, signer: { keyId: string, privateKey: KeyObject }): CustodyEvent {
       if (!validDetails(details) || !Number.isSafeInteger(atMs) || atMs < 0 || !id(signer.keyId)) throw new TypeError('Invalid custody event')
       const unsigned = { version: 1 as const, sampleId, containerId, sequence: events.length + 1, atMs, signerKeyId: signer.keyId, details, previousSha256: events.at(-1)?.sha256 ?? ZERO }
-      const text = canonical(unsigned), sha256 = createHash('sha256').update(text).digest('hex')
+      const text = canonical(unsigned), sha256 = sha256Hex(text)
       const event = { ...unsigned, sha256, signature: sign(null, Buffer.from(sha256, 'hex'), signer.privateKey).toString('base64') }
       events.push(structuredClone(event))
       return structuredClone(event)
@@ -207,7 +222,7 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
     if (e.sampleId !== first?.sampleId || e.containerId !== first?.containerId) return fail(i, 'identity-mismatch')
     if (e.sequence !== i + 1) return fail(i, 'sequence')
     if (e.previousSha256 !== previous) return fail(i, 'chain-broken')
-    if (createHash('sha256').update(canonical(e)).digest('hex') !== e.sha256) return fail(i, 'hash-mismatch')
+    if (sha256Hex(canonical(e)) !== e.sha256) return fail(i, 'hash-mismatch')
     const key = keys.get(e.signerKeyId)
     if (!key) return fail(i, 'unknown-key')
     if (e.atMs < key.validFromMs || e.atMs > key.validToMs) return fail(i, 'key-not-valid-at-time')

@@ -1,13 +1,13 @@
 import { SurveyCollectionLimit } from './capture-limits'
 import { exposureModel } from './exposure'
 import type { SurveyRun } from './types'
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { surveyDatasetLimits, surveyQuality, validateSurveyDataset } from './quality'
+import { sha256Hex } from '../shared/digest'
+import { surveyDatasetLimits, surveyQualityValidated, validateSurveyDataset } from './quality'
 
-function sha256(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
+const sha256 = sha256Hex
 /**
  * Server-only local export. A new private directory and wx writes prevent
  * replacement. Files and directory entries receive fsync barriers before a
@@ -31,7 +31,7 @@ export async function writeSurveyDataset(directory: string, input: SurveyRun) {
 export async function encodeSurveyDataset(input: SurveyRun) {
   validateSurveyDataset(input)
   const run = structuredClone(input)
-  const quality = surveyQuality(run)
+  const quality = surveyQualityValidated(run)
   const encoded: { filename: string, bytes: Uint8Array }[] = []
   const images: Record<string, unknown>[] = []
   let encodedBytes = 0
@@ -65,7 +65,7 @@ export async function encodeSurveyDataset(input: SurveyRun) {
   }
   const geo = ['EPSG:4326', ...run.captures.map(c => `${c.filename} ${c.pose.geodetic.longitudeDeg} ${c.pose.geodetic.latitudeDeg} ${c.pose.geodetic.ellipsoidHeightM}`)].join('\n') + '\n'
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`, qualityJson = `${JSON.stringify(quality, null, 2)}\n`
-  const manifestBytes = new TextEncoder().encode(manifestJson).length
+  const manifestBytes = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestBytes > surveyDatasetLimits.metadataBytes)
     throw new SurveyCollectionLimit('metadata', manifestBytes, surveyDatasetLimits.metadataBytes, 'Survey manifest exceeds resource bound')
   const readme = [

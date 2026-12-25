@@ -182,7 +182,12 @@ export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conducto
 function renderLine(geometry: LineGeometry, config: PowerLineFlightConfig, swing: (k: LineGeometry['conductors'][number]) => number, positionM: SensorVector, yawRad: number, pitchRad: number) {
   const { width, height } = powerLineRaster, focalPx = config.line.camera.focalPx, camera = lineCamera(positionM, yawRad, pitchRad, focalPx)
   const rgba = new Uint8Array(width * height * 4), thermalCentiKelvin = new Uint16Array(width * height), depths = new Float64Array(width * height).fill(Infinity)
-  for (let i = 0; i < width * height; i++) rgba.set([150, 178, 205, 255], i * 4)
+  for (let o = 0; o < rgba.length; o += 4) {
+    rgba[o] = 150
+    rgba[o + 1] = 178
+    rgba[o + 2] = 205
+    rgba[o + 3] = 255
+  }
   const aroundM = geometry.toSpan(positionM).x
   for (const k of geometry.conductors) {
     const swingRad = swing(k)
@@ -196,7 +201,18 @@ function renderLine(geometry: LineGeometry, config: PowerLineFlightConfig, swing
         if (hit.depth >= depths[index]!) continue
         depths[index] = hit.depth
         const shade = Math.round(35 * (1 - Math.abs(y + .5 - hit.y) / (half + .5)))
-        rgba.set(joint ? [104 + shade, 88 + shade, 70 + shade, 255] : [58 + shade, 62 + shade, 66 + shade, 255], index * 4)
+        const o = index * 4
+        if (joint) {
+          rgba[o] = 104 + shade
+          rgba[o + 1] = 88 + shade
+          rgba[o + 2] = 70 + shade
+        }
+        else {
+          rgba[o] = 58 + shade
+          rgba[o + 1] = 62 + shade
+          rgba[o + 2] = 66 + shade
+        }
+        rgba[o + 3] = 255
         thermalCentiKelvin[index] = joint?.centiKelvin ?? ambientCentiKelvin + 200
       }
     }

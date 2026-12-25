@@ -160,7 +160,7 @@ export function validatePlainData(input: unknown, limits: PlainDataLimits): void
         const descriptor = Object.getOwnPropertyDescriptor(v, key)!
         if (!('value' in descriptor)) onError('accessors are unsupported')
         if (array && key !== String(count)) onError('sparse or extended numeric array')
-        if (++count > maxObjectKeys) onError('object resource bound')
+        if (++count > (array ? maxArrayLength : maxObjectKeys)) onError(array ? 'array resource bound' : 'object resource bound')
         if (!array && key.length > maxKeyLength) onError('field name resource bound')
         add((count > 1 ? 1 : 0) + (array ? 0 : quotedJsonBytes(key) + 1), raster)
         visit(descriptor.value, depth + 1, raster || (!array && Boolean(isRasterKey?.(key))))

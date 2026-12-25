@@ -19,36 +19,71 @@ function snapshotImage(image: AgricultureImage): AgricultureImage {
 function sceneDn(band: AgricultureBandCalibration, radiance: number, x: number, y: number, exposureTimeUs: number, gain: number): number {
   const exposure = exposureTimeUs / 1e6, [a1, a2, a3] = band.coefficients
   const radius = Math.hypot(x - band.vignetteCenterPx[0], y - band.vignetteCenterPx[1])
-  const vignette = 1 + band.vignettePolynomial.reduce((sum, coefficient, i) => sum + coefficient * radius ** (i + 1), 0)
+  const poly = band.vignettePolynomial
+  let polyVal = 0
+  for (let i = poly.length - 1; i >= 0; i--) polyVal = (polyVal + poly[i]!) * radius
+  const vignette = 1 + polyVal
   const row = 1 + a2 * y / exposure - a3 * y
   const dn = band.blackLevelDn + radiance * gain * exposure * 65536 * vignette * row / a1
   if (!Number.isFinite(dn) || dn < 0 || dn > 65535) throw new RangeError('Agriculture modeled radiance outside sensor range')
   return Math.round(dn)
+}
+const planCameraCache = new WeakMap<AgriculturePlan, { originBodyM: SensorVector, bodyRays: Float64Array, width: number, height: number }>()
+function cachedPlanCamera(plan: AgriculturePlan, width: number, height: number) {
+  const existing = planCameraCache.get(plan)
+  if (existing && existing.width === width && existing.height === height) return existing
+  const survey = plan.survey.config
+  const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
+  const bodyRays = new Float64Array(width * height * 3)
+  let o = 0
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const ray = camera.bodyRay([x + .5, y + .5])
+    bodyRays[o++] = ray[0]
+    bodyRays[o++] = ray[1]
+    bodyRays[o++] = ray[2]
+  }
+  const entry = { originBodyM: camera.originBodyM, bodyRays, width, height }
+  planCameraCache.set(plan, entry)
+  return entry
 }
 /** Truth is used only here to produce independent raw numeric bands and the visible scene. */
 export function renderAgricultureImage(plan: AgriculturePlan, body: RigidBodyState, nowMs: number, scenario: AgricultureScenario = 'nominal'): AgricultureImage {
   if (!Number.isFinite(nowMs) || nowMs < 0) throw new RangeError('Invalid agriculture image clock')
   const config = plan.config, survey = plan.survey.config, { width, height } = survey.calibration.output
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 16 || height < 16 || width * height > 65536) throw new RangeError('Invalid agriculture image dimensions')
-  const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
-  const lever = rotateBodyToNed(body.quaternionWxyz, camera.originBodyM)
-  const origin = body.positionM.map((n, i) => n + lever[i]!) as SensorVector
-  const illumination = [1 + .2 * Math.sin(nowMs / 3000), .9 + .15 * Math.cos(nowMs / 3700)]
+  const { originBodyM, bodyRays } = cachedPlanCamera(plan, width, height)
+  const lever = rotateBodyToNed(body.quaternionWxyz, originBodyM)
+  const origin: SensorVector = [body.positionM[0] + lever[0], body.positionM[1] + lever[1], body.positionM[2] + lever[2]]
+  const illumination0 = 1 + .2 * Math.sin(nowMs / 3000), illumination1 = .9 + .15 * Math.cos(nowMs / 3700)
+  const illumination = [illumination0, illumination1]
   const fault = nowMs >= 10000 && nowMs < 12000
   const bands = config.radiometry.bands.map((band, i) => ({ band: band.name, capturedAtMs: nowMs + (fault && scenario === 'band-skew' && i === 1 ? config.radiometry.maxSyncMs + 1 : 0), exposureTimeUs: survey.exposureTimeUs, gain: 1, irradiance: { capturedAtMs: fault && scenario === 'irradiance-loss' ? nowMs - config.radiometry.maxIrradianceAgeMs - 1 : nowMs, valueWm2Nm: illumination[i]! }, counts: new Uint16Array(width * height) })) as AgricultureImage['bands']
   const rgba = new Uint8Array(width * height * 4)
+  const band0 = config.radiometry.bands[0]!, band1 = config.radiometry.bands[1]!
+  const counts0 = bands[0]!.counts, counts1 = bands[1]!.counts
+  const saturate = fault && scenario === 'saturation'
+  const rayBuf: SensorVector = [0, 0, 0]
+  const pointBuf: [number, number] = [0, 0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const ray = rotateBodyToNed(body.quaternionWxyz, camera.bodyRay([x + .5, y + .5]))
-    const hit = intersectSurveyRay(survey, origin, ray), point: [number, number] = [hit[0], hit[1]]
-    const field = volumeInsideRing(point, survey.boundary) && !survey.holes.some(hole => volumeInsideRing(point, hole))
+    const index = y * width + x, rayOffset = index * 3
+    rayBuf[0] = bodyRays[rayOffset]!; rayBuf[1] = bodyRays[rayOffset + 1]!; rayBuf[2] = bodyRays[rayOffset + 2]!
+    const ray = rotateBodyToNed(body.quaternionWxyz, rayBuf)
+    const hit = intersectSurveyRay(survey, origin, ray)
+    pointBuf[0] = hit[0]; pointBuf[1] = hit[1]
+    const field = volumeInsideRing(pointBuf, survey.boundary) && !survey.holes.some(hole => volumeInsideRing(pointBuf, hole))
     const lightAnimal = field && ((hit[0] + .35) / .13) ** 2 + ((hit[1] + .3) / .075) ** 2 < 1
     const darkAnimal = field && ((hit[0] - .35) / .12) ** 2 + ((hit[1] - .3) / .07) ** 2 < 1
-    const reflectance = lightAnimal ? [.35, .4] : darkAnimal ? [.06, .08] : !field ? [.15, .18] : hit[0] < 0 ? [.1, .7] : hit[1] < 0 ? [.2, .4] : [.25, .15]
-    const index = y * width + x
-    for (let i = 0; i < 2; i++) bands[i]!.counts[index] = fault && scenario === 'saturation' ? 65535 : sceneDn(config.radiometry.bands[i]!, reflectance[i]! * illumination[i]! / Math.PI, x, y, survey.exposureTimeUs, 1)
-    // Independent visible landmarks, not an index palette or automatic animal labels.
-    const colour = lightAnimal ? [235, 230, 211] : darkAnimal ? [48, 42, 36] : !field ? [126, 96, 68] : hit[0] < 0 ? [58, 112, 50] : hit[1] < 0 ? [112, 130, 59] : [149, 118, 65]
-    rgba.set([...colour, 255], index * 4)
+    let r0: number, r1: number, cr: number, cg: number, cb: number
+    if (lightAnimal) { r0 = .35; r1 = .4; cr = 235; cg = 230; cb = 211 }
+    else if (darkAnimal) { r0 = .06; r1 = .08; cr = 48; cg = 42; cb = 36 }
+    else if (!field) { r0 = .15; r1 = .18; cr = 126; cg = 96; cb = 68 }
+    else if (hit[0] < 0) { r0 = .1; r1 = .7; cr = 58; cg = 112; cb = 50 }
+    else if (hit[1] < 0) { r0 = .2; r1 = .4; cr = 112; cg = 130; cb = 59 }
+    else { r0 = .25; r1 = .15; cr = 149; cg = 118; cb = 65 }
+    counts0[index] = saturate ? 65535 : sceneDn(band0, r0 * illumination0 / Math.PI, x, y, survey.exposureTimeUs, 1)
+    counts1[index] = saturate ? 65535 : sceneDn(band1, r1 * illumination1 / Math.PI, x, y, survey.exposureTimeUs, 1)
+    const out = index * 4
+    rgba[out] = cr; rgba[out + 1] = cg; rgba[out + 2] = cb; rgba[out + 3] = 255
   }
   return { width, height, rgba, registrationId: 'synthetic-common-optical-grid-v1', registrationErrorPx: 0, bands }
 }

@@ -4,7 +4,7 @@ import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { sha256Hex } from '../shared/digest'
 import { agricultureEvidenceLimits, prepareAgricultureExport } from './evidence'
-import { processAgriculture } from './layer'
+import { processValidatedAgriculture } from './layer'
 
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
 export interface PrecomputedAgricultureExport {
@@ -18,7 +18,7 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
     ? { run: input, observations: [] as LivestockObservation[], recording: precomputed.recording }
     : await prepareAgricultureExport(input, declarations)
   const { run, observations, recording } = prepared
-  const layer = precomputed?.layer ?? processAgriculture(run)
+  const layer = precomputed?.layer ?? processValidatedAgriculture(run)
   const layerJson = precomputed?.layerJson ?? json(layer)
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'recording.json', contents: recording },

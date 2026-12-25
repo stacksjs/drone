@@ -12,7 +12,11 @@ import { calibrateAgricultureImage } from './radiometry'
 
 /** Area-weighted cell-centre samples from real retained raw bands, not an orthomosaic or reconstructed cell-wide crop measurement. */
 export function processAgriculture(input: AgricultureRun): AgricultureLayer {
-  const run = validateAgricultureRun(input), config = run.plan.config, survey = config.survey
+  return processValidatedAgriculture(validateAgricultureRun(input))
+}
+/** Process an already-validated agriculture run into area-weighted cell-centre samples. */
+export function processValidatedAgriculture(run: AgricultureRun): AgricultureLayer {
+  const config = run.plan.config, survey = config.survey
   const [northMinM, eastMinM, northMaxM, eastMaxM] = volumeBounds(survey.boundary), resolutionM = config.gridResolutionM
   const rows = Math.ceil((northMaxM - northMinM) / resolutionM), columns = Math.ceil((eastMaxM - eastMinM) / resolutionM)
   if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(columns) || rows < 1 || columns < 1 || rows * columns > 4096) throw new RangeError('Agriculture layer exceeds 4096 cells')

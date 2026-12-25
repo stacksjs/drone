@@ -4,6 +4,7 @@ import type { VehicleMissionPlan, VehicleMissionTask } from '../vehicles/types'
 import { volumeBounds, volumeIntersectConvex, volumeOnSegment, volumeSegmentsTouch, volumeSignedArea, volumeTriangulateRing } from '../volumes/geometry'
 import { validateVehicleMission } from '../missions/vehicle'
 import { multirotorModel } from '../controls/model'
+import { validatePlainData } from '../shared/plain-data'
 import { applicationPulseFactor, applicationRatePerSecond, applicationScaleFactor } from './calibration'
 
 function fail(reason: string): never { throw new TypeError(`Invalid application configuration: ${reason}`) }
@@ -23,34 +24,16 @@ export function applicationAerialSpeedMps(implement: ApplicationConfig['implemen
 }
 /** Reject accessors/cycles/prototypes and bound configuration work before cloning any input. */
 function bounded(input: unknown) {
-  let nodes = 0, bytes = 0
-  const ancestors = new Set<object>()
-  function walk(value: unknown, depth: number): void {
-    if (++nodes > 6000 || depth > 12) fail('config structure bound')
-    if (typeof value === 'number') { if (!Number.isFinite(value)) fail('finite config quantity'); bytes += 24 }
-    else if (typeof value === 'string') { if (value.length > 2048) fail('text bound'); bytes += value.length * 3 + 2 }
-    else if (value === null || typeof value === 'boolean') bytes += 5
-    else if (value && typeof value === 'object' && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype)) {
-      if (ancestors.has(value) || Object.getOwnPropertySymbols(value).length) fail('cyclic or symbolic config')
-      if (Array.isArray(value) && (Object.getPrototypeOf(value) !== Array.prototype || value.length > 64)) fail('array prototype or resource bound')
-      ancestors.add(value)
-      const names = Object.getOwnPropertyNames(value)
-      if (names.length > 65) fail('record resource bound')
-      let count = 0
-      for (const name of names) {
-        if (Array.isArray(value) && name === 'length') continue
-        if (Array.isArray(value) && name !== String(count++)) fail('sparse or extended array')
-        const descriptor = Object.getOwnPropertyDescriptor(value, name)!
-        if (!('value' in descriptor) || !descriptor.enumerable) fail('accessor or hidden config')
-        bytes += name.length * 3 + 4; walk(descriptor.value, depth + 1)
-      }
-      if (Array.isArray(value) && count !== value.length) fail('sparse array')
-      ancestors.delete(value)
-    }
-    else fail('unsupported config value')
-    if (bytes > 256 * 1024) fail('config byte bound')
-  }
-  walk(input, 0)
+  validatePlainData(input, {
+    maxNodes: 6000,
+    maxDepth: 12,
+    maxWireBytes: 256 * 1024,
+    maxStringLength: 2048,
+    maxArrayLength: 64,
+    maxObjectKeys: 65,
+    allowTypedArrays: 'none',
+    onError: fail,
+  })
 }
 function point(input: unknown): asserts input is VolumeXY {
   if (!Array.isArray(input) || input.length !== 2) fail('north/east point')

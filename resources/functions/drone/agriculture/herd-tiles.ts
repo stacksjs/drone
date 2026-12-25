@@ -68,11 +68,13 @@ export async function scanHerdPixels(width: number, height: number, rgba: Uint8C
   const input = new Float32Array(3 * pixels)
   for (const [index, tile] of tiles.entries()) {
     if (signal?.aborted) { stoppedReason = 'aborted'; break }
-    for (let i = 0; i < pixels; i++) {
-      const src = ((tile.y + Math.floor(i / side)) * width + tile.x + i % side) * 4
-      input[i] = rgba[src + 2]!
-      input[i + pixels] = rgba[src + 1]!
-      input[i + 2 * pixels] = rgba[src]!
+    for (let dy = 0, dst = 0; dy < side; dy++) {
+      let src = ((tile.y + dy) * width + tile.x) * 4
+      for (let dx = 0; dx < side; dx++, dst++, src += 4) {
+        input[dst] = rgba[src + 2]!
+        input[dst + pixels] = rgba[src + 1]!
+        input[dst + 2 * pixels] = rgba[src]!
+      }
     }
     let output: Float32Array
     try { output = await infer(input) }

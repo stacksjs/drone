@@ -6,6 +6,7 @@
  * range checked, not recomputed. Hashes are unsigned, so they bind content and prove no authorship.
  */
 import type { PowerLineCapture, PowerLineFlight, PowerLineScenario } from './power-line-flight'
+import { sha256HexWeb } from '../shared/digest-web'
 import { columnCrossing, compilePowerLineMission, failPowerLineFlight, lineCamera, lineDistance, powerLineCaptureQuality, powerLineRaster, powerLineScenarios, validatePowerLineFlightConfig } from './power-line-flight'
 import { createPowerLineGeometry } from './power-line'
 
@@ -38,6 +39,11 @@ const captureKeys = new Set([
   'yawRad', 'pitchRad', 'velocityMps', 'width', 'height',
   'rgbaBase64', 'thermalUint16leBase64', 'quality',
 ])
+const inMemoryCaptureKeys = new Set([
+  'id', 'stationId', 'capturedAtMs', 'acknowledgedAtMs', 'positionM',
+  'yawRad', 'pitchRad', 'velocityMps', 'width', 'height',
+  'rgba', 'thermalCentiKelvin', 'quality',
+])
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 }
@@ -46,11 +52,7 @@ function hasOnlyKeys(value: Record<string, unknown>, allowed: ReadonlySet<string
   return keys.length === allowed.size && keys.every(key => allowed.has(key))
 }
 
-export function parsePowerLineRecording(text: string): PowerLineFlight {
-  if (typeof text !== 'string' || text.length > powerLineRecordingBytes || utf8Encoder.encode(text).byteLength > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
-  let parsed: unknown
-  try { parsed = JSON.parse(text) }
-  catch { throw new TypeError('Invalid power-line recording JSON') }
+function validateFlightObject(parsed: unknown, mode: 'wire' | 'memory'): PowerLineFlight {
   if (!isPlainObject(parsed) || !hasOnlyKeys(parsed, recordingKeys)) failPowerLineFlight('recording scope')
   const r = parsed as any
   if (r.version !== 1 || r.evidence !== 'owned-power-line-physics-simulation' || r.physicalFlightEnabled !== false || r.physicalInspectionVerified !== false || typeof r.visitId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(r.visitId) || !powerLineScenarios.includes(r.scenario)) failPowerLineFlight('recording scope')
@@ -61,21 +63,45 @@ export function parsePowerLineRecording(text: string): PowerLineFlight {
   if (!Array.isArray(r.path) || r.path.length > 1000 || !r.path.every((p: unknown) => isPlainObject(p) && hasOnlyKeys(p, pathKeys) && epoch(p.atMs) && point(p.positionM) && typeof p.taskId === 'string' && p.taskId.length <= 64 && finite(p.conductorM))) failPowerLineFlight('recorded path')
   if (!Array.isArray(r.captures) || r.captures.length > plan.stations.length) failPowerLineFlight('recorded captures')
   const pixels = powerLineRaster.width * powerLineRaster.height
+  const allowedCaptureKeys = mode === 'wire' ? captureKeys : inMemoryCaptureKeys
+  const expectedPitchRad = Math.atan2(0 - config.line.heightOffsetM, config.line.standOffM)
   const captures = r.captures.map((rawCapture: unknown, i: number): PowerLineCapture => {
     // Photos are taken in station order, one each, so position in the list fixes both identities.
-    if (!isPlainObject(rawCapture) || !hasOnlyKeys(rawCapture, captureKeys)) failPowerLineFlight('recorded capture')
+    if (!isPlainObject(rawCapture) || !hasOnlyKeys(rawCapture, allowedCaptureKeys)) failPowerLineFlight('recorded capture')
     const c = rawCapture as any
-    const expectedPitchRad = Math.atan2(0 - config.line.heightOffsetM, config.line.standOffM)
     if (c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || Math.abs(c.pitchRad - expectedPitchRad) > 1e-9 || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
-    const rgba = decoded(c.rgbaBase64, pixels * 4), counts = decoded(c.thermalUint16leBase64, pixels * 2), view = new DataView(counts.buffer)
-    const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: c.positionM, yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin: Uint16Array.from({ length: pixels }, (_, k) => view.getUint16(k * 2, true)) }
+    let rgba: Uint8Array, thermalCentiKelvin: Uint16Array
+    if (mode === 'wire') {
+      rgba = decoded(c.rgbaBase64, pixels * 4)
+      const counts = decoded(c.thermalUint16leBase64, pixels * 2), view = new DataView(counts.buffer)
+      thermalCentiKelvin = Uint16Array.from({ length: pixels }, (_, k) => view.getUint16(k * 2, true))
+    }
+    else {
+      if (!(c.rgba instanceof Uint8Array) || c.rgba.length !== pixels * 4 || !(c.thermalCentiKelvin instanceof Uint16Array) || c.thermalCentiKelvin.length !== pixels) failPowerLineFlight('recorded image size')
+      rgba = new Uint8Array(c.rgba)
+      thermalCentiKelvin = new Uint16Array(c.thermalCentiKelvin)
+    }
+    const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: [...c.positionM] as [number, number, number], yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin }
     const quality = powerLineCaptureQuality(config, plan, capture)
     if (!same(c.quality, quality)) failPowerLineFlight('recorded quality does not match its image')
     return { ...capture, quality }
   })
   const missingStations = plan.stations.slice(captures.length).map(s => s.id), approachDistanceKept = r.minimumConductorM === null || r.minimumConductorM >= config.line.minimumApproachM, positionBoundKept = r.maximumRouteErrorM <= config.line.clearance.positionBoundM
   if (!same(r.missingStations, missingStations) || r.approachDistanceKept !== approachDistanceKept || r.positionBoundKept !== positionBoundKept) failPowerLineFlight('recorded summary does not match its data')
-  return { version: 1, evidence: r.evidence, physicalFlightEnabled: false, physicalInspectionVerified: false, visitId: r.visitId, scenario: r.scenario as PowerLineScenario, config, plan, mission, status: r.status, reason: r.reason, captures, missingStations, minimumConductorM: r.minimumConductorM, minimumTowerM: r.minimumTowerM, approachDistanceKept, boardNeutral: r.boardNeutral, maximumRouteErrorM: r.maximumRouteErrorM, positionBoundKept, path: r.path.map((p: any) => ({ atMs: p.atMs, positionM: p.positionM, taskId: p.taskId, conductorM: p.conductorM })) }
+  return { version: 1, evidence: r.evidence, physicalFlightEnabled: false, physicalInspectionVerified: false, visitId: r.visitId, scenario: r.scenario as PowerLineScenario, config, plan, mission, status: r.status, reason: r.reason, captures, missingStations, minimumConductorM: r.minimumConductorM, minimumTowerM: r.minimumTowerM, approachDistanceKept, boardNeutral: r.boardNeutral, maximumRouteErrorM: r.maximumRouteErrorM, positionBoundKept, path: r.path.map((p: any) => ({ atMs: p.atMs, positionM: [...p.positionM] as [number, number, number], taskId: p.taskId, conductorM: p.conductorM })) }
+}
+
+/** Validate an in-memory power-line flight without base64-encoding and decoding all rasters. */
+export function validatePowerLineFlight(input: unknown): PowerLineFlight {
+  return validateFlightObject(input, 'memory')
+}
+
+export function parsePowerLineRecording(text: string): PowerLineFlight {
+  if (typeof text !== 'string' || text.length > powerLineRecordingBytes || utf8Encoder.encode(text).byteLength > powerLineRecordingBytes) failPowerLineFlight('recording exceeds 8 MiB')
+  let parsed: unknown
+  try { parsed = JSON.parse(text) }
+  catch { throw new TypeError('Invalid power-line recording JSON') }
+  return validateFlightObject(parsed, 'wire')
 }
 
 export interface PowerLinePixel { conductorId: string, alongM: number, missM: number }
@@ -120,7 +146,7 @@ async function captureDigest(flight: PowerLineFlight, capture: PowerLineCapture)
   const header = new TextEncoder().encode(`${JSON.stringify({ version: 1, encoding: 'power-line-metadata-then-rgba-then-uint16le', visitId: flight.visitId, config: flight.config, metadata })}\n`)
   const bytes = new Uint8Array(header.length + rgba.length + thermalCentiKelvin.length * 2)
   bytes.set(header); bytes.set(rgba, header.length); bytes.set(thermalBytes(thermalCentiKelvin), header.length + rgba.length)
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(bytes)
 }
 /** A person's own judgement about one pixel, tied to the exact image bytes. The person names the conductor. */
 export async function createPowerLineReview(flight: PowerLineFlight, input: PowerLineReviewInput): Promise<PowerLineReview> {

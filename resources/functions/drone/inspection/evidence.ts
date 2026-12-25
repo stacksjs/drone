@@ -192,9 +192,7 @@ export async function validateInspectionReview(input: InspectionRun, declaration
   const run = validateInspectionRun(input), item = reviewDeclaration(declaration)
   return checkedReview(run, item)
 }
-/** One bounded snapshot for batch export, with no mutable declarations retained across digest calls. */
-export async function validateInspectionReviews(input: InspectionRun, declarations: unknown): Promise<InspectionReview[]> {
-  const run = validateInspectionRun(input)
+async function validateReviewsForRun(run: InspectionRun, declarations: unknown): Promise<InspectionReview[]> {
   if (!Array.isArray(declarations) || declarations.length > inspectionEvidenceLimits.reviews) fail('reviews exceed resource bound')
   bounded(declarations)
   const items = declarations.map(reviewDeclaration), ids = new Set<string>()
@@ -205,6 +203,18 @@ export async function validateInspectionReviews(input: InspectionRun, declaratio
   const result: InspectionReview[] = []
   for (const item of items) result.push(await checkedReview(run, item))
   return result
+}
+/** One bounded snapshot for batch export, with no mutable declarations retained across digest calls. */
+export async function validateInspectionReviews(input: InspectionRun, declarations: unknown): Promise<InspectionReview[]> {
+  return validateReviewsForRun(validateInspectionRun(input), declarations)
+}
+/** Single-pass validated snapshot for dataset export without repeating full run validation. */
+export async function prepareInspectionExport(input: InspectionRun, declarations: unknown): Promise<{ run: InspectionRun, reviews: InspectionReview[], recordingJson: string }> {
+  const run = validateInspectionRun(input)
+  const reviews = await validateReviewsForRun(run, declarations)
+  const recordingJson = JSON.stringify({ ...run, captures: run.captures.map(capture => ({ ...capture, image: { width: capture.image.width, height: capture.image.height, rgba: Array.from(capture.image.rgba), thermalCentiKelvin: Array.from(capture.image.thermalCentiKelvin) } })) })
+  if (Buffer.byteLength(recordingJson, 'utf8') > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB')
+  return { run, reviews, recordingJson }
 }
 
 /** Conservative view comparability, with no pixel subtraction or automatic condition assessment. */

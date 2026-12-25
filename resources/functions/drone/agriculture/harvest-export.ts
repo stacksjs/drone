@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint, utmRectangle } from '../mapping/utm'
+import { sha256Hex } from '../shared/digest'
 import { harvestMoisture, squareMm } from './harvest'
 import type { compareHarvestVisits, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
-const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+const hash = sha256Hex
 
 export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>, history?: {
   previous: { plan: string, samples: string, review: string, independent?: string, outcomes?: string }
