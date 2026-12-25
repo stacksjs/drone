@@ -112,6 +112,7 @@ station reports mechanical work; each vehicle's reserve remains the shared longe
 | `source-holds-after-delivery` | Completed | A stops above the station for 15 s after its delivery. B waits on its pad for 9 s until A has left, then delivers. They stay 3.4 m apart in the air |
 | `source-silent-after-receiver-departs` | Incomplete | The same slow A stops reporting once B is leaving. B holds in the air for 25 s, then lands at its alternate with the parcel |
 | `source-blocks-delivery-route` | Completed | After its delivery A is sent to wait beside B's route for 55 s. B plans a way round it before takeoff, delivers and lands before A leaves. They stay 3.3 m apart in the air |
+| `source-blocks-route-in-flight` | Completed | A waits clear of the route and moves into it just after B starts its delivery leg. B holds in the air for 8.5 s, plans a way round, delivers and lands before A leaves. They stay 3.3 m apart in the air |
 
 The loaded containment case explicitly opts into the existing `fixture-imu` position
 prediction model, including its assumed initial north heading and synthetic uncertainty.

@@ -42,6 +42,22 @@ test('a run stopped at any phase and opened again ends exactly like one that nev
   }
 }, 120000)
 
+test('a run stopped while the receiver holds in the air, with both carriers changing plans, still ends the same', () => {
+  const scenario = 'source-blocks-route-in-flight', whole = simulateCargoFleet({ scenario })
+  const phases: ((state: ReturnType<World['snapshot']>) => boolean)[] = [
+    state => state.receiver?.mission.taskId === 'site' && state.receiver.mission.state === 'paused',
+    state => state.receiver?.mission.taskId === 'detour-out-2',
+  ]
+  for (const phase of phases) {
+    const world = createCargoFleetSession({ scenario })
+    world.step(0); advance(world, phase)
+    expect(phase(world.snapshot())).toBe(true)
+    const text = saveCargoFleet(world)
+    world.close()
+    expect(finish(restoreCargoFleet(text))).toEqual(whole)
+  }
+}, 120000)
+
 test('operator decisions survive a stop, and a used one cannot be used again', () => {
   const world = createCargoFleetSession()
   advance(world, state => state.station?.phase === 'moving' && Math.hypot(...state.station.parcel!.velocityMps) > .1)
