@@ -59,7 +59,8 @@ export interface SpacecraftPlantOptions {
 export function createSpacecraftPlant(options: SpacecraftPlantOptions = {}): VehiclePlant {
   const m = spacecraftModel, { propellantKg = m.propellantKg, floorSlopeMps2: slope = [0, 0], stuckOpen, stuckClosed, failsAtS = 0 } = options
   if (!Number.isFinite(propellantKg) || propellantKg < 0 || propellantKg > m.propellantKg || slope.length !== 2 || !slope.every(n => Number.isFinite(n) && Math.abs(n) <= 0.05) || !Number.isFinite(failsAtS) || failsAtS < 0
-    || [stuckOpen, stuckClosed].some(n => n !== undefined && (!Number.isInteger(n) || n < 0 || n > 7))) throw new RangeError('Invalid modeled spacecraft configuration')
+    || [stuckOpen, stuckClosed].some(n => n !== undefined && (!Number.isInteger(n) || n < 0 || n > 7))
+    || (stuckOpen !== undefined && stuckOpen === stuckClosed)) throw new RangeError('Invalid modeled spacecraft configuration')
   let north = 0, east = 0, yaw = 0, velocityN = 0, velocityE = 0, rate = 0, gasKg = propellantKg, atS = 0, supply = 0
   const thrust = spacecraftThrusters.map(() => 0)
   let state: VehiclePlantState

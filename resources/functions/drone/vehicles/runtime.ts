@@ -116,18 +116,11 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
       if (sequence > sensorSequences[kind]) { observedSensors[kind]++; sensorSequences[kind] = sequence }
     }
     const baseEstimate = estimator.update(sensors)
-    estimate = updateNavigation ? captured(() => updateNavigation(baseEstimate, measurement, nowMs)) : baseEstimate
-    if (nowMs % 20 !== 0) return true
-    const reference = vehicleReference(estimate)
-    const imuObservation = sensors.sensors.find(s => s.kind === 'imu')?.observation
-    const capturePose = predictVehicleMeasurementPose(estimate, imuObservation, nowMs, { includeMotion: captureMotion })
-    if ((capturePose || vehicle === 'subsea') && !faults.dropVehicleSensor) {
-      if (queue.length >= 8) throw new RangeError('Vehicle sensor queue exhausted')
-      const packet = captured(() => renderMeasurement(truth, nowMs, reference))
-      if (packet.capturedAtMs !== nowMs || !Number.isSafeInteger(packet.receivedAtMs) || packet.receivedAtMs < nowMs + 20 || packet.receivedAtMs > nowMs + 100) throw new TypeError('Vehicle renderer must declare capture and bounded receipt epochs')
-      queue.push({ measurement: packet, pose: capturePose })
-      queue.sort((a, b) => a.measurement.receivedAtMs - b.measurement.receivedAtMs || a.measurement.sequence - b.measurement.sequence)
+    if (nowMs % 20 !== 0) {
+      estimate = updateNavigation ? captured(() => updateNavigation(baseEstimate, measurement, nowMs)) : baseEstimate
+      return true
     }
+    const reference = vehicleReference(baseEstimate)
     while (queue[0] && queue[0].measurement.receivedAtMs <= nowMs) { const entry = queue.shift()!; measurement = entry.measurement; measurementPose = entry.pose }
     let qualified: VehicleMeasurement | null = null
     try { qualified = qualifier.qualify(measurement, nowMs, reference) }
@@ -137,7 +130,16 @@ export function createVehicleSimulationSession(profileInput: VehicleProfile, opt
       batteryObservation = observeVehicleBattery(qualified, batteryModel, nowMs)
       if (batteryObservation.cutoff) fault ??= 'modeled-battery-supply-cutoff'
     }
-    if (updateNavigation) estimate = captured(() => updateNavigation(baseEstimate, qualified, nowMs))
+    estimate = updateNavigation ? captured(() => updateNavigation(baseEstimate, qualified, nowMs)) : baseEstimate
+    const imuObservation = sensors.sensors.find(s => s.kind === 'imu')?.observation
+    const capturePose = predictVehicleMeasurementPose(estimate, imuObservation, nowMs, { includeMotion: captureMotion })
+    if ((capturePose || vehicle === 'subsea') && !faults.dropVehicleSensor) {
+      if (queue.length >= 8) throw new RangeError('Vehicle sensor queue exhausted')
+      const packet = captured(() => renderMeasurement(truth, nowMs, reference))
+      if (packet.capturedAtMs !== nowMs || !Number.isSafeInteger(packet.receivedAtMs) || packet.receivedAtMs < nowMs + 20 || packet.receivedAtMs > nowMs + 100) throw new TypeError('Vehicle renderer must declare capture and bounded receipt epochs')
+      queue.push({ measurement: packet, pose: capturePose })
+      queue.sort((a, b) => a.measurement.receivedAtMs - b.measurement.receivedAtMs || a.measurement.sequence - b.measurement.sequence)
+    }
     let link = linkProvider === undefined ? { capturedAtMs: nowMs, connected: !faults.linkLost } : { capturedAtMs: 0, connected: false }
     if (typeof linkProvider === 'function') {
       try { link = captured(() => captureLinkObservation(linkProvider.call(session, nowMs), nowMs)) }

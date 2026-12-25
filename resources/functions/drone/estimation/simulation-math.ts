@@ -2,11 +2,17 @@
 export type SimulationMath = 'scaled-tilt-v1'
 
 export function scaledLength(vector: readonly number[]) {
-  const scale = Math.max(...vector.map(Math.abs))
+  let scale = 0
+  for (let i = 0; i < vector.length; i++) {
+    const abs = Math.abs(vector[i]!)
+    if (Number.isNaN(abs)) return Number.NaN
+    if (abs > scale) scale = abs
+  }
   if (scale === 0) return 0
+  if (!Number.isFinite(scale)) return Number.POSITIVE_INFINITY
   let sum = 0
-  for (const value of vector) {
-    const component = value / scale
+  for (let i = 0; i < vector.length; i++) {
+    const component = vector[i]! / scale
     sum += component * component
   }
   return scale * Math.sqrt(sum)

@@ -161,6 +161,7 @@ export function createHelicopterPlant(options: HelicopterPlantOptions = {}): Veh
   if (!vector(positionM) || positionM[2] > 0) throw new RangeError('Invalid initial helicopter state')
   let quaternionWxyz: Quaternion = [1, 0, 0, 0], angularRateRadS: SensorVector = [0, 0, 0], timeS = 0
   let rotorSpeedRadS = options.rotorSpeedRadS ?? 0
+  if (!Number.isFinite(rotorSpeedRadS) || rotorSpeedRadS < 0 || rotorSpeedRadS > m.nominalRotorSpeedRadS * 2) throw new RangeError('Invalid initial helicopter rotor speed')
   // Servo positions: collective, longitudinal and lateral cyclic, tail pitch. Disk tilt forward and right.
   let servos = [0, 0, 0, 0], diskForwardRad = 0, diskRightRad = 0
   let onSurface = positionM[2] >= 0, details: VehiclePlantState['details'] = {}

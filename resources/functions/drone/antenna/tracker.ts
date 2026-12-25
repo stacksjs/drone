@@ -79,6 +79,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
     },
     ingest(sample: AntennaTelemetry): { accepted: boolean, reason: AntennaStopReason | null } {
       if (!clock()) return { accepted: false, reason: 'clock' }
+      if (mode === 'emergency' || mode === 'fault') return { accepted: false, reason: reason ?? (mode === 'emergency' ? 'emergency' : 'disabled') }
       if (!sample || typeof sample !== 'object') { latest = null; halt('invalid-target'); return { accepted: false, reason: 'invalid-target' } }
       if (!selection || sample.targetId !== selection.targetId) return { accepted: false, reason: selection ? 'other-target' : 'no-selection' }
       let failure: AntennaStopReason | null = null

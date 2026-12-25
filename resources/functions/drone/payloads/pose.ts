@@ -19,15 +19,16 @@ export interface PayloadPose {
 }
 /** Nearest qualified snapshot, with explicit component epochs. No extrapolation, heading or camera calibration claim. */
 export function createPayloadPoseTimeline() {
-  let revision = 0, identity: string | null = null, lastReceived = -Infinity, lastSnapshot = -Infinity, reason = 'no-pose'
+  let revision = 0, identity: string | null = null, lastBootId: bigint | null = null, lastReceived = -Infinity, lastSnapshot = -Infinity, reason = 'no-pose'
   let samples: PayloadPose[] = []
-  function clear(why = 'operator-clear') { samples = []; identity = null; revision++; reason = why }
+  function clear(why = 'operator-clear') { samples = []; identity = null; lastBootId = null; lastSnapshot = -Infinity; revision++; reason = why }
   return {
     clear,
     snapshot() { return { revision, samples: samples.length, reason, lastSnapshotAtMs: Number.isFinite(lastSnapshot) ? lastSnapshot : null } },
     record(e: EstimatorSnapshot, receivedAtMs: number) {
       if (!Number.isFinite(receivedAtMs) || receivedAtMs < 0 || receivedAtMs < lastReceived) { clear('pose-clock-discontinuity'); return false }
       lastReceived = receivedAtMs
+      if (e && typeof e.bootId === 'bigint' && e.bootId > 0n && lastBootId !== null && e.bootId !== lastBootId) clear('pose-reference-changed')
       const a = e?.attitude, p = e?.localPosition
       if (!e || !a || !p || !e.health.tilt || !e.health.localPosition || e.physicalFlightEnabled !== false || !['fixture', 'handshake'].includes(e.evidence!) || typeof e.bootId !== 'bigint' || e.bootId <= 0n
         || !Number.isFinite(e.nowMs) || e.nowMs < 0 || e.nowMs > receivedAtMs || receivedAtMs - e.nowMs > payloadLimits.poseOffsetMs || e.nowMs <= lastSnapshot
@@ -38,7 +39,7 @@ export function createPayloadPoseTimeline() {
         || !validVector(p.positionM) || !validVector(p.velocityMps) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 1e-6) { clear('unqualified-pose'); return false }
       const context = JSON.stringify([String(e.bootId), e.evidence, e.resets, p.origin])
       if (identity !== null && identity !== context) clear('pose-reference-changed')
-      identity = context; lastSnapshot = e.nowMs; reason = 'qualified'
+      identity = context; lastBootId = e.bootId; lastSnapshot = e.nowMs; reason = 'qualified'
       samples.push(structuredClone({ snapshotAtMs: e.nowMs, attitudeAtMs: a.capturedAtMs, positionMeasurementAtMs: p.capturedAtMs, positionPredictedToMs: p.predictedToMs, bootId: e.bootId, evidence: e.evidence!, origin: p.origin, positionM: p.positionM, quaternionWxyz: a.quaternionWxyz, frame: p.frame, attitudeReference: a.reference, altitudeDatum: p.altitudeDatum }))
       samples = samples.filter(s => s.snapshotAtMs >= e.nowMs - payloadLimits.poseWindowMs).slice(-payloadLimits.poseSamples)
       return true

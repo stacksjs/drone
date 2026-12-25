@@ -50,7 +50,14 @@ export function createPayloadCaptureSession(options: { adapter: CameraPayloadAda
   catch (error) { adapter.close(); throw error }
   let sequence = 0, lastNow = -Infinity, closed = false, busy = false
   let cancelPending: (() => void) | undefined
-  function close() { if (!closed) { closed = true; cancelPending?.(); adapter.close() } }
+  function close() {
+    if (!closed) {
+      closed = true
+      cancelPending?.()
+      try { adapter.close() }
+      catch { /* preserve primary failure when retiring an adapter */ }
+    }
+  }
   return {
     describe() { return structuredClone(descriptor) }, close,
     async capture(options: { requirePose?: boolean, signal?: AbortSignal } = {}) {

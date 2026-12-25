@@ -63,6 +63,9 @@ export interface TecsOutput {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
 export function createTecs(config = tecsConfig) {
+  if (!config || typeof config !== 'object' || !(config.speedRateTauS > 0) || !(config.underspeedMarginMps > 0) || !(config.maxClimbMps > 0) || !(config.maxSinkMps > 0) || !(config.maxAccelerationMps2 > 0) || !(config.speedGain >= 0)) {
+    throw new RangeError('Invalid TECS configuration')
+  }
   let throttleIntegral = 0, pitchIntegral = 0, lastAirspeed: number | null = null, speedRate = 0
   return {
     reset() { throttleIntegral = 0; pitchIntegral = 0; lastAirspeed = null; speedRate = 0 },

@@ -152,5 +152,5 @@ export function evaluateCinemaMotion(rows: CinemaPlantRow[], tail: CinemaPlantRo
     jerk = Math.max(jerk, ...row.accelerationRadS2.map((n, i) => Math.abs((n - previous.accelerationRadS2[i]!) / 0.004)))
     slew = Math.max(slew, ...row.appliedTorqueNm.map((n, i) => Math.abs((n - previous.appliedTorqueNm[i]!) / 0.004)))
   }
-  return { rows: rows.length, tailRows: 501, maxRateRadS: rate, maxAccelerationRadS2: acceleration, maxJerkRadS3: jerk, maxAppliedTorqueNm: torque, maxTorqueSlewNmS: slew, withinDynamicBounds: rate <= 2 + 1e-9 && acceleration <= 4 + 1e-9 && jerk <= 6 + 1e-9 && torque <= 0.02 + 1e-9 && slew <= 0.02 + 1e-9, withinMechanicalBounds: mechanical }
+  return { rows: rows.length, tailRows: tail.length, maxRateRadS: rate, maxAccelerationRadS2: acceleration, maxJerkRadS3: jerk, maxAppliedTorqueNm: torque, maxTorqueSlewNmS: slew, withinDynamicBounds: rate <= 2 + 1e-9 && acceleration <= 4 + 1e-9 && jerk <= 6 + 1e-9 && torque <= 0.02 + 1e-9 && slew <= 0.02 + 1e-9, withinMechanicalBounds: mechanical }
 }

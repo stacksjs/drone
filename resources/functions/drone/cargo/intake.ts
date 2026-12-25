@@ -59,8 +59,10 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
       && Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (a.quaternionWxyz[1] ** 2 + a.quaternionWxyz[2] ** 2)))) <= .15 && Math.hypot(...rate.angularRateRadS) <= .2
   }
   function ack(nowMs: number, outcome: VehiclePayloadAck['outcome']): VehiclePayloadAck | null {
-    const command = pending!, c = observed!, m = c.measurement!, pose = c.measurementPose!
-    const result: VehiclePayloadAck = { eventId: command.eventId, taskId: command.taskId, operation: command.operation, containerId: command.containerId, reference: command.reference, capturedAtMs: m.capturedAtMs, positionM: [...pose.positionM], outcome,
+    const command = pending!, c = observed, m = c?.measurement, pose = c?.measurementPose
+    const validPos = pose && pose.reference === command.reference && finiteTuple(pose.positionM, 3) && pose.positionM.every(value => Math.abs(value) <= 1e6)
+    const capturedAtMs = m && m.reference === command.reference && m.capturedAtMs >= command.issuedAtMs && m.capturedAtMs < command.expiresAtMs ? m.capturedAtMs : command.issuedAtMs
+    const result: VehiclePayloadAck = { eventId: command.eventId, taskId: command.taskId, operation: command.operation, containerId: command.containerId, reference: command.reference, capturedAtMs, positionM: validPos ? [...pose.positionM] : [...command.positionM], outcome,
       metadata: { modeledOnly: true, receiverId: declaration.receiverId, sourceEventId: custody.sourceEventId ?? 'unavailable', reason: custody.reason ?? 'captured-intake' } }
     // Consume the terminal command before calling the injected adapter. It may
     // synchronously close or poll this port, but cannot consume the same ACK.
@@ -105,11 +107,14 @@ export function createCargoIntakeCoordinator(input: unknown, mechanism: ModeledC
     poll(nowMs) {
       if (!Number.isSafeInteger(nowMs) || nowMs < 0 || nowMs < lastPoll) throw new TypeError('cargo-intake-clock')
       lastPoll = nowMs
+      if (closed || !pending) return null
       const c = observed, m = c?.measurement, pose = c?.measurementPose
-      if (closed || !pending || !c || c.nowMs !== nowMs || !qualified(c) || !m || !pose || pose.reference !== pending.reference || m.reference !== pending.reference || pose.capturedAtMs !== m.capturedAtMs || pose.positionPredictedToMs !== m.capturedAtMs || !finiteTuple(pose.positionM, 3) || !pose.positionM.every(value => Math.abs(value) <= 1e6) || !finiteTuple(pending.positionM, 3) || !pending.positionM.every(value => Math.abs(value) <= 1e6) || Math.hypot(...pose.positionM.map((value, i) => value - pending!.positionM[i]!)) > 1
+      const navCaptureMs = c?.estimate.localPosition?.capturedAtMs
+      const hasValidNavEpoch = typeof navCaptureMs === 'number' && Number.isFinite(navCaptureMs) && navCaptureMs >= 0
+      if (hasValidNavEpoch && custody.outcome === 'rejected') return ack(nowMs, 'rejected')
+      if (hasValidNavEpoch && custody.outcome === 'uncertain' && custody.reason !== null) return ack(nowMs, 'uncertain')
+      if (!c || c.nowMs !== nowMs || !qualified(c) || !m || !pose || pose.reference !== pending.reference || m.reference !== pending.reference || pose.capturedAtMs !== m.capturedAtMs || pose.positionPredictedToMs !== m.capturedAtMs || !finiteTuple(pose.positionM, 3) || !pose.positionM.every(value => Math.abs(value) <= 1e6) || !finiteTuple(pending.positionM, 3) || !pending.positionM.every(value => Math.abs(value) <= 1e6) || Math.hypot(...pose.positionM.map((value, i) => value - pending!.positionM[i]!)) > 1
         || m.capturedAtMs < pending.issuedAtMs || m.capturedAtMs >= pending.expiresAtMs || nowMs >= pending.expiresAtMs) return null
-      if (custody.outcome === 'rejected') return ack(nowMs, 'rejected')
-      if (custody.outcome === 'uncertain' && custody.reason !== null) return ack(nowMs, 'uncertain')
       if (!attempted && captures >= 26 && sinceMs !== null && nowMs - sinceMs >= 500 && sinceCaptureMs !== null && m.capturedAtMs - sinceCaptureMs >= 500 && sourceEventId !== null) {
         attempted = true; custody.outcome = 'uncertain'; custody.grantedAtMs = nowMs; custody.sourceEventId = sourceEventId
         grant = { evidence: 'modeled-cargo-intake-grant-v1', receiverId: declaration.receiverId, bootId: declaration.bootId, sessionId: declaration.sessionId, command: structuredClone(pending), sourceEventId, issuedAtMs: nowMs, expiresAtMs: Math.min(nowMs + 40, pending.expiresAtMs) }

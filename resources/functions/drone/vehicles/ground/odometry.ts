@@ -37,7 +37,7 @@ export const differentialOdometryChassis: GroundOdometryChassis = Object.freeze(
 export function createGroundOdometry(chassis: GroundOdometryChassis = differentialOdometryChassis) {
   let previous: VehicleMeasurement | null = null, signature = '', position: [number, number, number] = [0, 0, 0], wheelSpeed = 0, wheelYawRate = 0, slipSince: number | null = null
   let lastNow = -1
-  function invalid(reason: string): GroundObservation { return { healthy: false, reason, positionM: [...position], speedMps: 0, wheelSpeedMps: wheelSpeed, yawRad: 0, yawRateRadS: 0, obstacleM: 0, personM: 0, onSurface: false, stopped: false, guardClosed: false, emergency: true, uncertaintyM: 100 } }
+  function invalid(reason: string, resetSlip = true): GroundObservation { if (resetSlip) slipSince = null; return { healthy: false, reason, positionM: [...position], speedMps: 0, wheelSpeedMps: wheelSpeed, yawRad: 0, yawRateRadS: 0, obstacleM: 0, personM: 0, onSurface: false, stopped: false, guardClosed: false, emergency: true, uncertaintyM: 100 } }
   return {
     step(packet: VehicleMeasurement | null, estimate: EstimatorSnapshot, nowMs: number): GroundObservation {
       if (!Number.isFinite(nowMs) || nowMs < lastNow) return invalid('ground-clock-reversal')
@@ -69,9 +69,10 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       const lateralSpeed = -p.velocityMps[0]! * Math.sin(yaw) + p.velocityMps[1]! * Math.cos(yaw) - chassis.axleBehindReferenceM * wheelYawRate
       if (Math.abs(wheelSpeed - speed) > 0.55 || Math.abs(lateralSpeed) > 0.3) slipSince ??= nowMs
       else slipSince = null
+      if (!Array.isArray(p.covarianceBlocks) || p.covarianceBlocks.length < 2 || !p.covarianceBlocks.slice(0, 2).every(c => c && Number.isFinite(c.positionM2) && c.positionM2 >= 0)) return invalid('ground-localization-uncertainty')
       const uncertainty = Math.sqrt(Math.max(...p.covarianceBlocks.slice(0, 2).map(c => c.positionM2))) * 3 + 0.03
       if (!Number.isFinite(uncertainty) || uncertainty > 1) return invalid('ground-localization-uncertainty')
-      if (slipSince !== null && nowMs - slipSince >= 200) return invalid('ground-traction-loss')
+      if (slipSince !== null && nowMs - slipSince >= 200) return invalid('ground-traction-loss', false)
       return { healthy: true, reason: 'ground-encoder-gnss-fused', positionM: [...position], speedMps: 0.8 * speed + 0.2 * wheelSpeed, wheelSpeedMps: wheelSpeed, yawRad: yaw, yawRateRadS: wheelYawRate, obstacleM: Number(v.obstacleMm) / 1000, personM: Number(v.personMm) / 1000, onSurface: v.onSurface as boolean, stopped: v.stopped as boolean, guardClosed: v.guardClosed as boolean, emergency: !!v.emergency || !!v.bumper, uncertaintyM: uncertainty }
     },
   }

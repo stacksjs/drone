@@ -138,8 +138,8 @@ export function flyCameraPath(options: { case?: CameraPathFlightCase, shape?: Ca
         const desired = Math.abs(error) <= stopping ? 0 : Math.sign(error) * k.gimbalRateRadS
         const change = Math.max(-k.gimbalAccelerationRadS2 * 0.004, Math.min(k.gimbalAccelerationRadS2 * 0.004, desired - jointRates[i]!))
         jointRates[i] = jointRates[i]! + change
-        // Settle exactly once within one step of the goal, only from a rate one step of acceleration can stop.
-        if (Math.abs(error) <= Math.abs(jointRates[i]!) * 0.004 && Math.abs(jointRates[i]!) <= k.gimbalAccelerationRadS2 * 0.004) { joints[i] = goal[i]!; jointRates[i] = 0 }
+        // Settle exactly once within one step of the goal, only when moving toward the goal from a rate one step of acceleration can stop.
+        if (error * jointRates[i]! >= 0 && Math.abs(error) <= Math.abs(jointRates[i]!) * 0.004 && Math.abs(jointRates[i]!) <= k.gimbalAccelerationRadS2 * 0.004) { joints[i] = goal[i]!; jointRates[i] = 0 }
         else joints[i] = joints[i]! + jointRates[i]! * 0.004
         // The joint stops at its mechanical travel.
         if (Math.abs(joints[i]!) > jointTravelRad[i]!) { joints[i] = Math.sign(joints[i]!) * jointTravelRad[i]!; jointRates[i] = 0 }
@@ -253,7 +253,7 @@ function trackingSummary(moving: CameraPathRow[], subject: CameraPathSubject, co
   return {
     ...counts,
     lossS: subject.loss?.forS ?? 0,
-    pointingWhileSeenRad: { p95: sorted[Math.floor(0.95 * (sorted.length - 1))]!, max: sorted.at(-1)! },
+    pointingWhileSeenRad: sorted.length > 0 ? { p95: sorted[Math.floor(0.95 * (sorted.length - 1))]!, max: sorted.at(-1)! } : { p95: 0, max: 0 },
     maxPointingWhileLostRad: arrayMax(unseen.map(r => r.pointingErrorRad)),
   }
 }

@@ -159,7 +159,7 @@ export function simulatePatrol(input: unknown = {}) {
     if (d.kind === 'flight' && d.decision === 'approve' && d.requestOutcome === 'queued') {
       const flight = s.occurrences.find(o => o.id === d.occurrenceId)
       const contact = s.contact!.outcomes.find(o => o.occurrenceId === d.occurrenceId)
-      const rechecked = s.contactRechecks?.some(o => o.occurrenceId === d.occurrenceId && o.verifiedAtMs !== null) === true
+      const rechecked = s.contactRechecks?.some(o => o.occurrenceId === d.occurrenceId && o.state === 'verified' && o.verifiedAtMs !== null) === true
       if (flight?.earlyReturn) d.fulfillmentReason = 'patrol-returned-early'
       else if (flight?.state !== 'completed') d.fulfillmentReason = flight && ['refused', 'blocked', 'aborted'].includes(flight.state) ? flight.reason : 'patrol-flight-incomplete'
       else if (rechecked) {

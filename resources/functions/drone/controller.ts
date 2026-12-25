@@ -57,10 +57,10 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
     },
     close() {
       if (closed) return
-      enabledUntil = -Infinity
-      adapter.send({ kind: 'release', reason: 'Controller closed' })
-      adapter.close()
       closed = true
+      enabledUntil = -Infinity
+      try { adapter.send({ kind: 'release', reason: 'Controller closed' }) }
+      finally { adapter.close() }
     },
   }
 }

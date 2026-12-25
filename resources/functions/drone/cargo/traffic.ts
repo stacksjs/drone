@@ -72,7 +72,7 @@ export function legDistanceM(a: Point, b: Point, c: Point, d: Point) {
 export function createCarrierTraffic(input: CarrierTrafficOptions) {
   const o = { maximumAgeMs: 500, clearForMs: 1000, holdLimitMs: 25000, brakingMps2: 1, ...input }
   if (!o.ownId || !o.otherId || o.ownId === o.otherId || !(o.protectedM >= 0.5 && o.protectedM <= 100) || ![o.maximumAgeMs, o.clearForMs, o.holdLimitMs].every(n => Number.isSafeInteger(n) && n >= 100 && n <= 120000) || !(o.brakingMps2 >= 0.1 && o.brakingMps2 <= 10)) throw new RangeError('Invalid carrier traffic options')
-  let report: CarrierReport | null = null, clearSinceMs: number | null = null, holdSinceMs: number | null = null, lastNow = -Infinity, diverted = false
+  let report: CarrierReport | null = null, clearSinceMs: number | null = null, holdSinceMs: number | null = null, pauseRequestedAtMs: number | null = null, lastNow = -Infinity, diverted = false
   let state: CarrierTrafficState = 'unknown'
   let still: { sinceMs: number, positionM: SensorVector } | null = null
   const events: { atMs: number, state: CarrierTrafficState, action: 'pause' | 'resume' | 'abort' | null, distanceM: number | null, requiredM: number | null }[] = []
@@ -92,7 +92,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     return true
   }
 
-  function assess(own: OwnCarrierState) {
+  function assess(own: OwnCarrierState, held = false) {
     if (!report) return { state: 'unknown' as const, distanceM: null, requiredM: null }
     const ageS = Math.max(0, (own.nowMs - report.capturedAtMs) / 1000), a = flat(own.positionM), b = flat(own.targetM), c = flat(report.positionM), d = report.finished ? c : flat(report.targetM)
     const speed = Math.hypot(own.velocityMps[0], own.velocityMps[1]), stoppingM = speed * speed / (2 * o.brakingMps2)
@@ -101,7 +101,9 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
     const requiredM = o.protectedM + 3 * Math.hypot(own.positionSigmaM, report.positionSigmaM) + movedM
     const inside = !own.grounded && pointToSegment(a, c, d) - stoppingM < requiredM
     const distanceM = legDistanceM(a, b, c, d)
-    if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) return { state: inside ? 'leaving' as const : 'unknown' as const, distanceM, requiredM }
+    if (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) {
+      return { state: inside && !held && speed > 0.1 ? 'leaving' as const : 'unknown' as const, distanceM, requiredM }
+    }
     if (distanceM >= requiredM) return { state: 'clear' as const, distanceM, requiredM }
     return { state: inside ? 'leaving' as const : 'conflict' as const, distanceM, requiredM }
   }
@@ -110,14 +112,16 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
   function decide(own: OwnCarrierState): 'pause' | 'resume' | 'abort' | undefined {
     if (!Number.isFinite(own.nowMs) || own.nowMs <= lastNow || !vector(own.positionM, 1e5) || !vector(own.velocityMps, 100) || !vector(own.targetM, 1e5) || !finite(own.positionSigmaM, 100) || own.positionSigmaM < 0) throw new RangeError('Invalid own carrier state')
     lastNow = own.nowMs
-    if (diverted || !own.enRoute) { holdSinceMs = null; clearSinceMs = null; return undefined }
-    const found = assess(own)
+    if (diverted || !own.enRoute) { holdSinceMs = null; pauseRequestedAtMs = null; clearSinceMs = null; return undefined }
+    if (own.missionState === 'paused') pauseRequestedAtMs = null
+    const pendingPause = pauseRequestedAtMs !== null && own.nowMs - pauseRequestedAtMs <= 100
+    const held = holdSinceMs !== null && own.missionState === 'paused'
+    if (!held && !pendingPause) { holdSinceMs = null; pauseRequestedAtMs = null }
+    const found = assess(own, held || pendingPause)
     let action: 'pause' | 'resume' | 'abort' | undefined
     if (found.state !== 'clear') clearSinceMs = null
     else clearSinceMs ??= own.nowMs
-    const held = holdSinceMs !== null && own.missionState === 'paused'
-    if (!held) holdSinceMs = null
-    if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs = own.nowMs }
+    if (own.missionState === 'running' && (found.state === 'conflict' || found.state === 'unknown')) { action = 'pause'; holdSinceMs ??= own.nowMs; pauseRequestedAtMs = own.nowMs }
     else if (held && found.state === 'leaving') { action = 'resume'; holdSinceMs = null }
     else if (held && own.nowMs - holdSinceMs! >= o.holdLimitMs) { action = 'abort'; diverted = true }
     // Only a hold this rule started. It never resumes an operator's pause.
@@ -135,7 +139,7 @@ export function createCarrierTraffic(input: CarrierTrafficOptions) {
   function wayRound(own: OwnCarrierState, stopsM: readonly SensorVector[], options: WayRoundOptions): SensorVector[][] | null {
     const { stillForMs, marginM, areaRadiusM } = options
     if (!stopsM.length || stopsM.length > 4 || !stopsM.every(stop => vector(stop, 1e5)) || !Number.isSafeInteger(stillForMs) || stillForMs < o.maximumAgeMs || stillForMs > 120000 || !(marginM >= 0 && marginM <= 10) || !(areaRadiusM >= 1 && areaRadiusM <= 1000)) throw new RangeError('Invalid way round request')
-    if (!report || !still || holdSinceMs === null || own.missionState !== 'paused' || state !== 'conflict' || own.nowMs - still.sinceMs < stillForMs) return null
+    if (!report || (!report.finished && own.nowMs - report.capturedAtMs > o.maximumAgeMs) || !still || holdSinceMs === null || own.missionState !== 'paused' || state !== 'conflict' || own.nowMs - still.sinceMs < stillForMs) return null
     const { requiredM } = assess(own), columns = [{ northM: report.positionM[0], eastM: report.positionM[1], radiusM: requiredM! }]
     const legs: SensorVector[][] = []
     let from: SensorVector = own.positionM
