@@ -1,10 +1,10 @@
 // Celikkan et al., WeedsGalore (CC BY 4.0). See docs/agriculture.md for the data and limits.
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { resolve } from 'node:path'
 import { decode } from 'ts-images'
+import { runSpawnSyncBuffer } from './lib/bounded-spawn'
 
 export async function weedsGalore(path: string) {
   const archive = resolve(path)
@@ -14,7 +14,7 @@ export async function weedsGalore(path: string) {
   assert.equal(digest, '5d8395c274d990cd8fbfa728445f65c398be2b5d777bd5145eb9ae5ca4d9b68c', 'Expected the pinned GFZ dataset')
 
   function entry(name: string) {
-    const out = spawnSync('unzip', ['-p', archive, 'weedsgalore-dataset/' + name], { maxBuffer: 2 ** 20 })
+    const out = runSpawnSyncBuffer('unzip', ['-p', archive, 'weedsgalore-dataset/' + name], { maxBuffer: 2 ** 20, timeout: 60000 })
     if (out.error) throw out.error
     assert.equal(out.status, 0, name)
     return out.stdout

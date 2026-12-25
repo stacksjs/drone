@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Supplemental BOM corruption at a genuine result boundary, not natural serializer output.
 import assert from 'node:assert/strict'
 import { publicSafetyRecordingData, validatePublicSafetyRun } from '../../../resources/functions/drone/public-safety/evidence'

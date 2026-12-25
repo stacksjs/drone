@@ -16,8 +16,14 @@ const pages = derived(() => Math.max(1, Math.ceil((volumeReport()?.integrationPi
 const pieces = derived(() => volumeReport()?.integrationPieces.slice(page() * 12, page() * 12 + 12) ?? [])
 const extent = derived(() => {
   const points = source()?.boundary.outer ?? [[0, 0], [1, 1]]
-  const east = points.map(point => point[0]), north = points.map(point => point[1])
-  return { east: (Math.max(...east) + Math.min(...east)) / 2, north: (Math.max(...north) + Math.min(...north)) / 2, span: Math.max(1, Math.max(...east) - Math.min(...east), Math.max(...north) - Math.min(...north)) * 1.22 }
+  let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity
+  for (const point of points) {
+    if (point[0] < minE) minE = point[0]
+    if (point[0] > maxE) maxE = point[0]
+    if (point[1] < minN) minN = point[1]
+    if (point[1] > maxN) maxN = point[1]
+  }
+  return { east: (maxE + minE) / 2, north: (maxN + minN) / 2, span: Math.max(1, maxE - minE, maxN - minN) * 1.22 }
 })
 function plotPoint(point: number[]) {
   const bounds = extent()
@@ -57,7 +63,14 @@ const facets = derived(() => {
   }
   return polygons
 })
-const colorScale = derived(() => Math.max(0.001, ...facets().map(facet => Math.abs(facet.deltaM))))
+const colorScale = derived(() => {
+  let max = 0.001
+  for (const facet of facets()) {
+    const abs = Math.abs(facet.deltaM)
+    if (abs > max) max = abs
+  }
+  return max
+})
 function facetColor(delta: number) {
   const strength = Math.min(1, Math.abs(delta) / colorScale())
   return delta < -0.000001 ? `rgb(${Math.round(80 + strength * 150)} ${Math.round(65 + strength * 90)} 50)` : `rgb(35 ${Math.round(65 + strength * 125)} ${Math.round(55 + strength * 85)})`
@@ -90,7 +103,7 @@ function execute() { clear(); busy.set(true); computation.start() }
     <div class="flex flex-wrap gap-4 items-end mt-8">
       <div class="min-w-0"><label for="volume-scenario" class="block mb-2 text-sm">Analysis example</label><select id="volume-scenario" x-model="scenario" class="px-3 py-3 max-w-full text-neutral-100 bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option :for="name in volumeScenarios" :key="name" :value="name">{{ name }}</option></select></div>
       <button type="button" @click="execute()" :disabled="busy()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-60">{{ busy() ? 'Processing…' : 'Process known surface' }}</button>
-      <button type="button" @click="clear()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Clear analysis</button>
+      <button type="button" @click="clear()" :disabled="!result() && !busy() && !error()" class="px-4 py-3 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear analysis</button>
     </div>
     <p :if="busy()" role="status" class="mt-5 text-emerald-200 text-sm">Clipping the known surface and integrating above and below the declared base.</p>
     <p :if="error()" role="alert" class="mt-5 p-4 break-words text-red-200 border border-red-400 rounded">{{ error() }}</p>

@@ -1,5 +1,15 @@
 # Validation evidence
 
+## Current toolchain baseline
+
+Current development and CI run on Bun 1.4.4 and Stacks 0.76.8 (`package.json` `engines.bun: "1.4.4"`).
+Standard verification runs `./buddy lint`, `./buddy lint --stx`, `./buddy typecheck`,
+`bun run typecheck:runtime`, `bun run typecheck:views`, `./buddy build:docs`,
+`bun run roadmap:check`, `bun run parity:check`, `bun scripts/qualify-public-safety-managed-budget.ts`,
+Python camera bridge tests, native C++ runtime tests (with ASan/UBSan and Pico 2 cross-compilation),
+and the full `./buddy test` suite. Historical slice counts recorded below are retained as dated
+snapshots of earlier milestones rather than overwritten.
+
 ## Browser qualification diagnostics
 
 Browser fixtures keep their failed private directory after owned process-group

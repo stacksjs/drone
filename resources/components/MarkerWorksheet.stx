@@ -10,6 +10,7 @@ const crop = state<ReturnType<typeof markerDetail> | null>(null)
 const centre = state<{ x: number, y: number } | null>(null)
 const busy = state(false)
 const ready = state(false)
+const confirmingDiscard = state(false)
 const message = state('')
 const download = state('')
 const enlarged = state(false)
@@ -121,12 +122,19 @@ function locate(event: MouseEvent) {
   catch { message.set('Tap inside the detail after it loads.') }
 }
 
+const cursorX = state(0.5)
+const cursorY = state(0.5)
 function imageCenterKey(event: KeyboardEvent, handler: (mouse: MouseEvent) => void) {
+  const step = event.shiftKey ? 0.05 : 0.01
+  if (event.key === 'ArrowLeft') { event.preventDefault(); cursorX.set(Math.max(0, Number((cursorX() - step).toFixed(4)))); return }
+  if (event.key === 'ArrowRight') { event.preventDefault(); cursorX.set(Math.min(1, Number((cursorX() + step).toFixed(4)))); return }
+  if (event.key === 'ArrowUp') { event.preventDefault(); cursorY.set(Math.max(0, Number((cursorY() - step).toFixed(4)))); return }
+  if (event.key === 'ArrowDown') { event.preventDefault(); cursorY.set(Math.min(1, Number((cursorY() + step).toFixed(4)))); return }
   if (event.key !== 'Enter' && event.key !== ' ') return
   event.preventDefault()
   const target = event.currentTarget as HTMLImageElement
   const rect = target.getBoundingClientRect()
-  handler({ target, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 } as unknown as MouseEvent)
+  handler({ target, clientX: rect.left + rect.width * cursorX(), clientY: rect.top + rect.height * cursorY() } as unknown as MouseEvent)
 }
 
 function shift(dx: number, dy: number) {
@@ -167,11 +175,16 @@ function loadFailed() {
 
 function leave() {
   ready.set(false)
+  confirmingDiscard.set(false)
   releaseHerdFile(photo()?.url ?? '')
   enlarged.set(false)
   photo.set(null)
   marks.set([])
   resetDetail()
+}
+function requestDiscard() {
+  if (!marks().length) { leave(); return }
+  confirmingDiscard.set(true)
 }
 
 function finish(unknown: boolean) {
@@ -215,7 +228,7 @@ function finish(unknown: boolean) {
   <div :if="photo()" class="grid gap-5 lg:grid-cols-[1fr_340px] mt-4">
     <div class="min-w-0">
       <p class="mb-3">Tap a marker to inspect it. Use the detail view to set its centre.</p>
-      <button type="button" @click="enlarged.set(!enlarged())" class="py-2 underline">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
+      <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
         <img id="full" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or press Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
@@ -252,9 +265,13 @@ function finish(unknown: boolean) {
         <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
         <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
         <button :for="p in marks()" :key="p.code" type="button" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
-        <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
-        <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
-        <button type="button" @click="leave()" class="py-3 underline">Discard edits</button>
+        <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
+        <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
+        <button :if="!confirmingDiscard()" type="button" @click="requestDiscard()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Discard edits</button>
+        <div :if="confirmingDiscard()" class="flex flex-wrap gap-3 items-center py-2">
+          <button type="button" @click="leave()" class="px-4 py-2 font-semibold text-neutral-950 bg-amber-200 rounded focus-visible:outline-2 focus-visible:outline-amber-200 focus-visible:outline-offset-2">Confirm discard edits</button>
+          <button type="button" @click="confirmingDiscard.set(false)" class="py-2 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Keep editing</button>
+        </div>
       </div>
     </div>
   </div>

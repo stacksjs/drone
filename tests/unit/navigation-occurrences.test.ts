@@ -85,7 +85,6 @@ test('two fresh approvals execute two real missions with retained pose, raw and 
   tail.occurrences[0]!.result!.finalTruthPositionM[0] = 99
   expect(session.snapshot().occurrences[0]!.binding).toBe(binding)
   expect(session.snapshot().occurrences[0]!.result).toEqual(firstResult)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_TWO_OCCURRENCES ${JSON.stringify({ runtime: Bun.version, starts: tail.occurrences.map(item => item.startedAtMs), terminals: tail.occurrences.map(item => item.terminalAtMs), rows: tail.occurrences.map(item => item.result!.trace.rows.length), retainedSecondPositionM: second.trace.rows[0]!.observation.positionM, beforeSecondUsedWh: before.energy.usedWh, finalUsedWh: tail.energy.usedWh, rawSequence: tail.sensors.sensors.find(s => s.kind === 'imu')!.observation!.sequence, boardSequence: tail.board.sequence, boot: String(tail.board.bootId), horizonMs: tail.horizonMs, evidence: 'one-retained-virtual-plant' })}`)
 })
 
@@ -283,7 +282,6 @@ test('host silence in the second real flight preserves both cached occurrences w
   expect(tail.lifecycle).toBe('recovery-required')
   expect(session.requestOccurrence({ id: 'second', issuedAtMs: tail.nowMs, decision: 'approve' }).reason).toBe('occurrence-consumed')
   expect(session.requestOccurrence({ id: 'third', issuedAtMs: tail.nowMs, decision: 'approve' }).reason).toBe('occurrence-capacity')
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_SECOND_HOST_SILENCE ${JSON.stringify({ runtime: Bun.version, secondStartAtMs: flying.occurrences[1]!.startedAtMs, lastHostAtMs: flying.lastHostAtMs, expiryAtMs: deadline, tailAtMs: tail.nowMs, frameSequence: tail.board.sequence, staleEstimateAtMs: tail.estimate.nowMs, cachedStates: tail.occurrences.map(item => item.state), hostUpdateDelta: tail.counts.hostUpdates - flying.counts.hostUpdates, controllerUpdateDelta: tail.counts.controllerUpdates - flying.counts.controllerUpdates, revokeDelta: tail.counts.boardRevokes - flying.counts.boardRevokes, tailMotorsN: tail.plant.motorsN, boot: String(tail.board.bootId), evidence: 'one-retained-virtual-plant' })}`)
 })
 
@@ -326,7 +324,6 @@ test('accessor approval input is refused without reading its changing decision o
   // Observe the actual arm/frame before neutral cleanup, even on the old-source RED.
   session.stopHost()
   session.advanceTo(2600)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_ACCESSOR_APPROVAL ${JSON.stringify({ getterReads, returned, errorName: error instanceof Error ? error.name : null, storedDecision: after.occurrences[0]?.decision, attemptedAtMs: after.occurrences[0]?.attemptedAtMs, armAccepted: after.counts.armAccepted, engageAccepted: after.counts.engageAccepted, output: after.board.motorsN, hostAvailable: after.hostAvailable })}`)
   expect(error).toBeInstanceOf(TypeError)
   expect(returned).toBeUndefined()

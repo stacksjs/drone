@@ -620,3 +620,45 @@ test('Chunk 4 X500 hardening: dual-CDC-ACM grouping, env comments/symlinks, read
   expect(rcReview.concerns).toContain('review-firmware-version')
   expect(() => reviewPx4ParamsText('a'.repeat(1024 * 1024 + 1))).toThrow(RangeError)
 })
+
+test('Wave 2 Chunk 7 X500 physics, AUW reachability, env dedup, receipt clamps, and region validation', () => {
+  // 3S draws MORE hover current for the same mechanical hover power than 4S.
+  const b4s = estimateX500Budget({ batteryCells: 4 })
+  const b3s = estimateX500Budget({ batteryCells: 3 })
+  expect(b3s.power.estimatedHoverWatts).toBeCloseTo(b4s.power.estimatedHoverWatts, 0)
+  expect(b3s.propulsion.estimatedHoverCurrentAmps).toBeGreaterThan(b4s.propulsion.estimatedHoverCurrentAmps)
+
+  // Heavy build above 2500 g triggers BOTH low-thrust-margin and above-x500-recommended-auw.
+  const heavy = estimateX500Budget({ extraPayloadGrams: 1000 })
+  expect(heavy.warnings.some(w => w.code === 'low-thrust-margin')).toBe(true)
+  expect(heavy.warnings.some(w => w.code === 'above-x500-recommended-auw')).toBe(true)
+
+  // Invalid piPower throws RangeError.
+  expect(() => estimateX500Budget({ piPower: 'invalid-supply' as 'pololu-gpio' })).toThrow(RangeError)
+
+  // Invalid region throws RangeError.
+  expect(() => formatX500RegionGuide('mars' as 'us')).toThrow(RangeError)
+
+  // Receipt size cap and freshness percent clamping.
+  expect(() => reviewSerialReceipt('x'.repeat(2 * 1024 * 1024 + 1))).toThrow(RangeError)
+  const overFresh = reviewSerialReceipt({
+    kind: 'serial-receipt-v1', driver: 'px4', baud: 115200, durationMs: 1000, reason: 'stopped', settingsRestored: true,
+    input: { bytes: 1000, decodedFrames: 10 }, heartbeat: { count: 2 }, sysStatus: { count: 2 }, knownBattery: { count: 2 }, localPositionNed: { count: 10 },
+    unknownBatteryCount: 0, jointFreshness: { firstFreshMs: 100, freshMs: 5000, recoveredGaps: 0, longestRecoveredGapMs: 0 }, positionTiming: { maxLagGrowthMs: 0 },
+  })
+  expect(overFresh.freshness.overallPercent).toBe(100)
+  expect(overFresh.freshness.afterStartupPercent).toBe(100)
+
+  // Duplicate keys in .env are deduplicated when rotating camera token so parseEnvEntries sees the new key.
+  const dir = mkdtempSync(join(tmpdir(), 'drone-x500-env-dedup-'))
+  try {
+    writeFileSync(join(dir, '.env'), 'APP_KEY=base64:1234567890abcdef\nDRONE_CAMERA_TOKEN=first\nDRONE_CAMERA_TOKEN=second\n')
+    const rotated = bootstrapDroneEnv({ rootDir: dir, rotateCameraToken: true })
+    expect(rotated.inspection.cameraTokenValid).toBe(true)
+    const content = readFileSync(join(dir, '.env'), 'utf8')
+    expect(content.match(/^DRONE_CAMERA_TOKEN=/gm)?.length).toBe(1)
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

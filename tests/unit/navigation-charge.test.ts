@@ -15,7 +15,6 @@ test('a charge option is captured once so its adapter methods agree with the con
     }
     const session = createNavigationOccurrenceSession(options)
     const enabled = initial === 'nominal'
-    // eslint-disable-next-line no-console
     console.log(`NAVIGATION_CHARGE_OPTION_CAPTURE ${JSON.stringify({ initial: initial ?? 'disabled', reads, runtimeEnabled: Object.hasOwn(session.snapshot(), 'charge'), requestMethod: Object.hasOwn(session, 'requestCharge'), stopMethod: Object.hasOwn(session, 'stopCharge') })}`)
     expect(reads).toBe(1)
     expect(Object.hasOwn(session.snapshot(), 'charge')).toBe(enabled)
@@ -67,7 +66,6 @@ test('actual charge startup establishes fresh independent isolation before a fir
   const session = createNavigationOccurrenceSession({ contact: 'nominal', charge: 'nominal' })
   const boot = session.advanceTo(0)
   const ready = session.advanceTo(2000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_STARTUP ${JSON.stringify({ runtime: Bun.version, boot: boot.charge, ready: ready.charge, energy: ready.energy }, (_, value) => typeof value === 'bigint' ? String(value) : value)}`)
   expect(ready.charge!.phase).toBe('idle')
   expect(ready.charge!.host.isolatedAtMs).toBeLessThan(1000)
@@ -101,7 +99,6 @@ test('actual approved eight-second partial charge conserves stored energy, isola
   const verified = session.advanceTo(49000)
   const atMaximum = session.advanceTo(55020)
   const isolated = session.advanceTo(56020)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_FIRST_NOMINAL ${safeJson({ launch, approval, contact: { phase: contact.contact!.phase, charge: contact.charge }, started: started.charge, beforeClose: beforeClose.charge!.plant, closed: closed.charge!.plant, verified: verified.charge, maximum: atMaximum.charge, isolated: isolated.charge, energy: isolated.energy })}`)
   expect(launch.state).toBe('queued')
   expect(contact.contact!.currentEligibility).toBe(true)
@@ -165,7 +162,6 @@ test('genuine charge host silence leaves output unchanged then native expiry and
   const before = session.advanceTo(deadline - 4)
   const expired = session.advanceTo(deadline)
   const tail = session.advanceTo(deadline + 1000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_HOST_SILENCE ${safeJson({ lastHostAtMs: active.lastHostAtMs, deadline, before: before.charge!.output, expired: expired.charge!.output, immediateUnchanged: JSON.stringify(absent.charge!.host) === JSON.stringify(active.charge!.host), beforeHost: active.charge!.host, afterHost: tail.charge!.host, beforeGainWh: active.charge!.plant.grossGainWh, afterGainWh: tail.charge!.plant.grossGainWh, plant: tail.charge!.plant })}`)
   expect(active.charge!.phase).toBe('verified')
   expect(active.charge!.plant.currentA).toBeGreaterThan(1.5)
@@ -225,7 +221,6 @@ test('explicit stop is idempotent and requested off cannot establish isolation b
   expect(pending.charge!.host.electricalIsolation).toBe(false)
   session.stopCharge!()
   const isolated = session.advanceTo(50000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_EXPLICIT_STOP ${safeJson({ requested: stop.charge!.host.offRequestedAtMs, observed: pending.charge!.host.offObservedAtMs, deadline: isolated.charge!.host.isolationDeadlineMs, isolatedAtMs: isolated.charge!.host.isolatedAtMs, latest: isolated.charge!.host.latest, trueGainWh: isolated.charge!.plant.grossGainWh, creditWh: isolated.charge!.host.verifiedCreditWh })}`)
   expect(isolated.charge!.phase).toBe('idle')
   expect(isolated.charge!.host.isolatedAtMs).toBe(49380)
@@ -251,7 +246,6 @@ test('accepted charge output without actual current cannot verify or credit ener
   expect(pending.charge!.plant.grossGainWh).toBe(0)
   const failed = session.advanceTo(50020)
   const tail = session.advanceTo(53020)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_NO_CURRENT ${safeJson({ phase: failed.charge!.phase, latch: tail.charge!.latch, isolated: tail.charge!.host.electricalIsolation, trueGainWh: tail.charge!.plant.grossGainWh, creditWh: tail.charge!.host.verifiedCreditWh, episode: tail.charge!.episodes[0] })}`)
   expect(failed.charge!.phase).toBe('isolating')
   expect(tail.charge!.latch).toBe('charge-verification-timeout')
@@ -271,7 +265,6 @@ test('falsely positive current with a flat independent pack instrument cannot ve
   const before = session.advanceTo(48140)
   const failed = session.advanceTo(48160)
   const tail = session.advanceTo(51160)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_CURRENT_STUCK ${safeJson({ currentReportedA: before.charge!.host.latest!.currentA, actualCurrentA: before.charge!.plant.currentA, trueGainWh: tail.charge!.plant.grossGainWh, baseline: failed.charge!.host.baseline, last: failed.charge!.host.lastQualified, candidateLowerWh: failed.charge!.host.lowerWh, candidateUpperWh: failed.charge!.host.upperWh, latch: failed.charge!.latch })}`)
   expect(before.charge!.host.latest!.currentA).toBe(2)
   expect(before.charge!.plant.currentA).toBe(0)
@@ -291,7 +284,6 @@ test('a genuinely stuck closed relay keeps adding unverified energy after reques
   session.stopCharge!()
   const deadline = session.advanceTo(50000)
   const tail = session.advanceTo(52000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_STUCK_RELAY ${safeJson({ offRequestedAtMs: tail.charge!.host.offRequestedAtMs, offObservedAtMs: tail.charge!.independent.offObservedAtMs, latch: tail.charge!.latch, output: tail.charge!.output, plant: tail.charge!.plant, electricalIsolation: tail.charge!.host.electricalIsolation, beforeGainWh: before.charge!.plant.grossGainWh, beforeCreditWh: before.charge!.host.verifiedCreditWh, afterCreditWh: tail.charge!.host.verifiedCreditWh })}`)
   expect(deadline.charge!.latch).toBe('charge-isolation-timeout')
   expect(tail.charge!.output.values).toEqual([0])
@@ -329,7 +321,6 @@ test('actual replayed charge feedback retains old capture metadata and is refuse
   const before = session.advanceTo(49040)
   const replayed = session.advanceTo(49060)
   const tail = session.advanceTo(52060)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_REPLAY ${safeJson({ before: before.charge!.source.latest, after: replayed.charge!.source.latest, latch: replayed.charge!.latch, output: replayed.charge!.output, isolation: tail.charge!.host.electricalIsolation })}`)
   expect(before.charge!.source.latest!.capturedAtMs).toBe(49000)
   expect(replayed.charge!.source.latest!.capturedAtMs).toBe(48980)
@@ -402,7 +393,6 @@ test('canceling a distinct queued second charge changes only its own record and 
   const approval = session.requestCharge!({ id: 'second-charge', occurrenceId: 'first', issuedAtMs: 50000, decision: 'approve' })
   const stopped = session.stopCharge!()
   const tail = session.advanceTo(50300)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_QUEUED_CANCEL ${safeJson({ approval, before: first.charge!.episodes, stopped: stopped.charge!.episodes, after: tail.charge!.episodes, sequenceBefore: first.charge!.output.sequence, sequenceAfter: tail.charge!.output.sequence })}`)
   expect(approval.state).toBe('queued')
   expect(tail.charge!.episodes[0]).toEqual(first.charge!.episodes[0])
@@ -423,7 +413,6 @@ test('an approval after genuine host absence is consumed without queuing charge 
   const approval = session.requestCharge!({ id: 'absent', occurrenceId: 'first', issuedAtMs: 47000, decision: 'approve' })
   const immediate = session.snapshot()
   const tail = session.advanceTo(48000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_ABSENT_APPROVAL ${safeJson({ approval, immediate: immediate.charge!.episodes, output: tail.charge!.output, updates: [stopped.charge!.host.updates, tail.charge!.host.updates] })}`)
   expect(approval).toEqual({ state: 'refused', reason: 'charge-host-unavailable' })
   expect(immediate.charge!.episodes).toHaveLength(1)
@@ -458,7 +447,6 @@ test('two distinct approved charge episodes retain one plant, credit ledger, nat
   const result = session.requestCharge!({ id: 'charge-second', occurrenceId: 'first', issuedAtMs: 50000, decision: 'approve' })
   const second = session.advanceTo(58020)
   const isolated = session.advanceTo(59020)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_TWO_EPISODES ${safeJson({ result, first: first.charge!.episodes, episodes: isolated.charge!.episodes, gain: isolated.charge!.plant.grossGainWh, credit: isolated.charge!.host.verifiedCreditWh, sequence: isolated.charge!.output.sequence, rows: isolated.charge!.host.rows.length, transitions: isolated.charge!.host.transitions.length })}`)
   expect(result.state).toBe('queued')
   expect(second.charge!.output.values).toEqual([0])
@@ -666,7 +654,6 @@ test('a successful input inspection cannot capture host availability before the 
   const result = session.requestCharge!(input)
   const immediate = session.snapshot()
   const tail = session.advanceTo(48000)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_INSPECTION_RACE ${safeJson({ traps, result, hostAvailable: immediate.hostAvailable, episodes: immediate.charge!.episodes, output: tail.charge!.output, updates: [before.charge!.host.updates, tail.charge!.host.updates] })}`)
   expect(traps).toBe(1)
   expect(immediate.hostAvailable).toBe(false)
@@ -688,7 +675,6 @@ test('a genuine flight queued first at the same epoch prevents charge from also 
   const charge = session.requestCharge!({ id: 'after-flight', occurrenceId: 'first', issuedAtMs: 47000, decision: 'approve' })
   const immediate = session.snapshot()
   const actual = session.advanceTo(47020)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CHARGE_FLIGHT_FIRST ${safeJson({ flight, charge, episodes: immediate.charge!.episodes, flightAttempt: actual.occurrences[1], output: actual.charge!.output, counts: actual.counts })}`)
   session.stopHost()
   session.advanceTo(48000)

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -21,4 +22,34 @@ test('every app/Commands/*.ts command is registered in bin/drone.ts or explicitl
   for (const name of buddyOnlyCommands) {
     expect(commands).toContain(name)
   }
+})
+
+test('app/Commands never imports from scripts/', () => {
+  const root = resolve(import.meta.dir, '../..')
+  const offenders: string[] = []
+  for (const name of readdirSync(join(root, 'app/Commands')).filter(entry => entry.endsWith('.ts'))) {
+    const content = readFileSync(join(root, 'app/Commands', name), 'utf8')
+    if (/from\s+['"][^'"]*scripts\//.test(content)) offenders.push(name)
+  }
+  expect(offenders).toEqual([])
+})
+
+test('lazy bin/drone.ts resolves commands, aliases, version, and help cleanly', () => {
+  const run = (...args: string[]) => spawnSync(
+    process.execPath,
+    ['--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args],
+    { encoding: 'utf8', timeout: 30000, killSignal: 'SIGKILL' },
+  )
+  const ver = run('--version')
+  expect(ver.status).toBe(0)
+  expect(ver.stdout.trim().length).toBeGreaterThan(0)
+
+  const help = run('--help')
+  expect(help.status).toBe(0)
+  expect(help.stdout).toContain('x500:check')
+  expect(help.stdout).toContain('antenna:bench')
+
+  const alias = run('antenna:simulate', '--help')
+  expect(alias.status).toBe(0)
+  expect(alias.stdout).toContain('antenna:bench')
 })

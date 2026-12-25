@@ -48,30 +48,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
     runs-on: ubuntu-latest
-    # A passing run takes about 105 minutes.
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-drone
-      - name: Qualify startup observations with actual exited and live native processes
-        env:
-          BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
-          BROWSER_LAUNCH_LIVE_EVIDENCE: ${{ runner.temp }}/browser-launch-live
-        run: bun test tests/unit/public-safety-browser-launch.test.ts tests/unit/public-safety-browser-launch-evidence.test.ts tests/unit/public-safety-browser-startup-process.test.ts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: browser-launch-native-evidence
-          if-no-files-found: ignore
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/browser-launch-exited/browser-launch.json
-            ${{ runner.temp }}/browser-launch-exited/chrome-startup-stderr.log
-            ${{ runner.temp }}/browser-launch-live/browser-launch.json
-            ${{ runner.temp }}/browser-launch-live/chrome-startup-stderr.log
       - name: Qualify cold build setup across the former hook deadline
         run: bun scripts/qualify-runtime-cold-build.ts "$RUNNER_TEMP/runtime-cold-build"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -100,35 +83,25 @@ jobs:
             ${{ runner.temp }}/runtime-cold-report-failure/tool-events.ndjson
             ${{ runner.temp }}/runtime-cold-report-failure/stdout.log
             ${{ runner.temp }}/runtime-cold-report-failure/stderr.log
-      - name: Verify a kernel-confirmed full input pipe on Linux
-        run: bun test tests/unit/runtime.test.ts --test-name-pattern 'kernel-confirmed full input FIFO'
-      - name: Verify an actual partial host image write and fresh-process recovery
+      - name: Run full unit test suite with evidence capture
+        run: ./buddy test
         env:
-          RUNTIME_HOST_FILE_LIMIT_EVIDENCE: ${{ runner.temp }}/runtime-host-file-limit-evidence
-        run: bun test tests/unit/updates-host-writes.test.ts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: runtime-host-file-limit-evidence
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/runtime-host-file-limit-evidence
-      - name: Verify explicit maintenance handoff interruption and fresh-process recovery
-        env:
-          RUNTIME_MAINTENANCE_EVIDENCE: ${{ runner.temp }}/runtime-maintenance-evidence
-        run: bun test tests/unit/updates-maintenance-cuts.test.ts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: runtime-maintenance-evidence
-          if-no-files-found: ignore
-          retention-days: 7
-          path: ${{ runner.temp }}/runtime-maintenance-evidence
-      - run: ./buddy test
-        env:
+          BROWSER_LAUNCH_EVIDENCE: ${{ runner.temp }}/browser-launch-exited
+          BROWSER_LAUNCH_LIVE_EVIDENCE: ${{ runner.temp }}/browser-launch-live
           EXECUTION_LIFETIME_EVIDENCE: ${{ runner.temp }}/execution-lifetime-full-evidence
           RUNTIME_HOST_FILE_LIMIT_EVIDENCE: ${{ runner.temp }}/runtime-host-file-limit-full-evidence
           RUNTIME_MAINTENANCE_EVIDENCE: ${{ runner.temp }}/runtime-maintenance-full-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: browser-launch-native-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/browser-launch-exited/browser-launch.json
+            ${{ runner.temp }}/browser-launch-exited/chrome-startup-stderr.log
+            ${{ runner.temp }}/browser-launch-live/browser-launch.json
+            ${{ runner.temp }}/browser-launch-live/chrome-startup-stderr.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -156,6 +129,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           path: ${{ runner.temp }}/runtime-maintenance-full-evidence
+  cli-qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-drone
       - run: bun run runtime:cli
       - name: Verify signed test-image staging through the portable CLI outside the checkout
         run: bun tests/fixtures/updates/qualify.ts "$RUNNER_TEMP/runtime-update-qualification" "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
@@ -285,21 +267,23 @@ jobs:
       - name: Exercise portable mission-process recovery outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:checkpoint "$RUNNER_TEMP/mission-recording/mission.json" --at-ms 4980 --output "$RUNNER_TEMP/mission-checkpoint"
-          bun -e 'const root = process.env.RUNNER_TEMP; const trace = await Bun.file(`${root}/mission-recording/mission.json`).json(); const observation = trace.rows.find(row => row.observation.nowMs === 6000).observation; await Bun.write(`${root}/mission-observation.json`, JSON.stringify(observation))'
+          bun "$verify" mission-extract "$RUNNER_TEMP/mission-recording/mission.json" 6000 "$RUNNER_TEMP/mission-observation.json"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:recover "$RUNNER_TEMP/mission-checkpoint/mission.json" "$RUNNER_TEMP/mission-observation.json" --output "$RUNNER_TEMP/mission-recovered"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:replay "$RUNNER_TEMP/mission-recovered/mission.json"
-          bun -e 'const root = process.env.RUNNER_TEMP; const trace = await Bun.file(`${root}/mission-recording/mission.json`).json(); const observation = trace.rows.find(row => row.observation.nowMs === 6020).observation; await Bun.write(`${root}/mission-resume-observation.json`, JSON.stringify(observation))'
+          bun "$verify" mission-extract "$RUNNER_TEMP/mission-recording/mission.json" 6020 "$RUNNER_TEMP/mission-resume-observation.json"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:resume "$RUNNER_TEMP/mission-recovered/mission.json" "$RUNNER_TEMP/mission-resume-observation.json" --output "$RUNNER_TEMP/mission-resumed"
           "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" missions:replay "$RUNNER_TEMP/mission-resumed/mission.json"
       - name: Exercise portable v2 missions outside the checkout
         working-directory: ${{ runner.temp }}
         run: |
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for profile in fixed-wing ground surface subsea; do
             root="$RUNNER_TEMP/mission-$profile"
             binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
             "$binary" missions:simulate --profile "$profile" --seconds 180 --output "$root-source"
-            bun -e 'const root = process.argv[1]; const trace = await Bun.file(`${root}-source/mission.json`).json(); await Bun.write(`${root}-epoch.txt`, String(trace.rows[10].observation.nowMs)); await Bun.write(`${root}-recover.json`, JSON.stringify(trace.rows[20].observation)); await Bun.write(`${root}-resume.json`, JSON.stringify(trace.rows[21].observation))' "$root"
+            bun "$verify" v2-mission-extract "$root"
             "$binary" missions:checkpoint "$root-source/mission.json" --at-ms "$(cat "$root-epoch.txt")" --output "$root-checkpoint"
             "$binary" missions:recover "$root-checkpoint/mission.json" "$root-recover.json" --output "$root-recovered"
             "$binary" missions:resume "$root-recovered/mission.json" "$root-resume.json" --output "$root-resumed"
@@ -315,23 +299,25 @@ jobs:
         run: |
           set -euo pipefail
           binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
-          "$binary" patrol:simulate --output "$RUNNER_TEMP/patrol-neutral" | bun -e 'const text = await Bun.stdin.text(); const summary = JSON.parse(text); if (text !== await Bun.file(`${process.env.RUNNER_TEMP}/patrol-neutral/summary.json`).text() || summary.status !== "neutral-preview" || summary.physicalFlightEnabled !== false) throw new Error("Invalid neutral patrol recording")'
-          "$binary" patrol:replay "$RUNNER_TEMP/patrol-neutral" | bun -e 'const result = await Bun.stdin.json(); if (result.verified !== true || result.comparison !== "exact-compact-summary-json" || result.authentication !== "unsigned-consistency" || result.runtimeStateRestored !== false || result.fullTraceVerified !== false || result.physicalFlightEnabled !== false || result.summary.status !== "neutral-preview") throw new Error("Invalid neutral patrol replay")'
-          "$binary" patrol:simulate --decisions "$GITHUB_WORKSPACE/examples/patrol-decisions.json" --unsigned-local-review --enable-charge --output "$RUNNER_TEMP/patrol-approved" | bun -e 'const text = await Bun.stdin.text(); const summary = JSON.parse(text); if (text !== await Bun.file(`${process.env.RUNNER_TEMP}/patrol-approved/summary.json`).text() || summary.status !== "completed" || summary.flights.length !== 2 || summary.physicalFlightEnabled !== false) throw new Error("Invalid approved patrol recording")'
-          "$binary" patrol:replay "$RUNNER_TEMP/patrol-approved" --unsigned-local-review --enable-charge | bun -e 'const result = await Bun.stdin.json(); if (result.verified !== true || result.comparison !== "exact-compact-summary-json" || result.authentication !== "unsigned-consistency" || result.runtimeStateRestored !== false || result.fullTraceVerified !== false || result.physicalFlightEnabled !== false || result.summary.status !== "completed" || result.summary.flights.length !== 2) throw new Error("Invalid approved patrol replay")'
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
+          "$binary" patrol:simulate --output "$RUNNER_TEMP/patrol-neutral" | bun "$verify" patrol-simulate "$RUNNER_TEMP/patrol-neutral/summary.json" neutral-preview
+          "$binary" patrol:replay "$RUNNER_TEMP/patrol-neutral" | bun "$verify" patrol-replay neutral-preview
+          "$binary" patrol:simulate --decisions "$GITHUB_WORKSPACE/examples/patrol-decisions.json" --unsigned-local-review --enable-charge --output "$RUNNER_TEMP/patrol-approved" | bun "$verify" patrol-simulate "$RUNNER_TEMP/patrol-approved/summary.json" completed 2
+          "$binary" patrol:replay "$RUNNER_TEMP/patrol-approved" --unsigned-local-review --enable-charge | bun "$verify" patrol-replay completed 2
       - name: Qualify compiled cargo characterization outside the checkout
         working-directory: ${{ runner.temp }}
         shell: bash
         run: |
           set -euo pipefail
           binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for scenario in centered-carried forward-carried forward-separated link-loss; do
             expected=0
             if [ "$scenario" = link-loss ]; then expected=1; fi
             actual=0
             "$binary" cargo:load-bench --scenario "$scenario" > "$RUNNER_TEMP/cargo-$scenario.json" || actual=$?
             test "$actual" -eq "$expected"
-            bun -e 'const [file, scenario] = process.argv.slice(1); const raw = await Bun.file(file).text(); const s = JSON.parse(raw); if (Buffer.byteLength(raw) > 16384 || s.scenario !== scenario || s.status !== (scenario === "link-loss" ? "unqualified" : "characterized") || s.physicalFlightEnabled !== false || s.boardOutputsInhibited !== true || Object.values(s.capabilities).some(Boolean) || s.final.landingPerformed !== false) throw new Error("Invalid compiled cargo characterization")' "$RUNNER_TEMP/cargo-$scenario.json" "$scenario"
+            bun "$verify" cargo-load "$RUNNER_TEMP/cargo-$scenario.json" "$scenario"
           done
       - name: Qualify copied cargo delivery, custody and phase failures
         run: bun scripts/qualify-cargo-cli.ts "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$RUNNER_TEMP/cargo-delivery-cli"
@@ -365,10 +351,11 @@ jobs:
         run: |
           set -euo pipefail
           binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for profile in nominal sensor-loss site-closure; do
             directory="$RUNNER_TEMP/environment-$profile"
             "$binary" environment:simulate --profile "$profile" --output "$directory" > "$RUNNER_TEMP/environment-$profile.json"
-            bun -e 'const [file, directory, profile] = process.argv.slice(1); const raw = await Bun.file(file).text(); const s = JSON.parse(raw); const mraw = await Bun.file(`${directory}/manifest.json`).text(); const m = JSON.parse(mraw); const digest = value => new Bun.CryptoHasher("sha256").update(value).digest("hex"); if (Buffer.byteLength(raw) > 16384 || s.profile !== profile || s.qualified !== true || s.physicalFlightEnabled !== false || s.nativeMissionState !== (profile === "nominal" ? "completed" : "aborted") || s.dataset.files !== 5 || s.dataset.manifestSha256 !== digest(mraw) || m.summary.dataset !== null || m.contentAuthentication !== "unsigned-content-hashes") throw new Error("Invalid compiled environment dataset"); let bytes = Buffer.byteLength(mraw); for (const f of m.files) { const data = await Bun.file(`${directory}/${f.path}`).arrayBuffer(); if (data.byteLength !== f.byteLength || digest(data) !== f.sha256) throw new Error("Changed compiled environment content"); bytes += data.byteLength; } if (bytes !== s.dataset.bytes || bytes > 16777216) throw new Error("Invalid compiled environment byte accounting")' "$RUNNER_TEMP/environment-$profile.json" "$directory" "$profile"
+            bun "$verify" environment "$RUNNER_TEMP/environment-$profile.json" "$directory" "$profile"
             "$binary" missions:replay "$directory/mission.json"
           done
       - name: Qualify compiled cinema outcomes outside the checkout
@@ -377,13 +364,14 @@ jobs:
         run: |
           set -euo pipefail
           binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for scenario in nominal body-disturbance target-loss mechanical-limit camera-loss wrong-ack rc-override; do
             expected=1
             case "$scenario" in nominal|body-disturbance) expected=0 ;; esac
             actual=0
             "$binary" cinema:simulate --scenario "$scenario" > "$RUNNER_TEMP/cinema-$scenario.json" || actual=$?
             test "$actual" -eq "$expected"
-            bun -e 'const [file, scenario, expected] = process.argv.slice(1); const raw = await Bun.file(file).text(); const s = JSON.parse(raw); if (Buffer.byteLength(raw) > 16384 || s.scenario !== scenario || s.status !== (expected === "0" ? "completed" : "halted") || s.physicalFlightEnabled !== false || s.physicalGimbalActuationEnabled !== false || s.identityAuthenticated !== false || s.mission.boardNeutral !== true || expected === "0" && (s.captures.length !== 3 || s.captures.some(c => c.state !== "confirmed" || c.postStepAdmission !== "valid" || c.quality.qualified !== true))) throw new Error("Invalid compiled cinema outcome")' "$RUNNER_TEMP/cinema-$scenario.json" "$scenario" "$expected"
+            bun "$verify" cinema "$RUNNER_TEMP/cinema-$scenario.json" "$scenario" "$expected"
           done
       - name: Qualify compiled counted Cinema summaries outside the checkout
         working-directory: ${{ runner.temp }}
@@ -391,6 +379,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$GITHUB_WORKSPACE/storage/runtime-build/cli/drone"
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           for scenario in nominal source-expiry-with-foreign; do
             expected=0
             if [ "$scenario" = source-expiry-with-foreign ]; then expected=1; fi
@@ -398,7 +387,7 @@ jobs:
             "$binary" cinema:translate --scenario "$scenario" > "$RUNNER_TEMP/cinema-counted-$scenario.json" 2> "$RUNNER_TEMP/cinema-counted-$scenario.stderr" || actual=$?
             test "$actual" -eq "$expected"
             test ! -s "$RUNNER_TEMP/cinema-counted-$scenario.stderr"
-            bun -e 'const [file, scenario] = process.argv.slice(1); const raw = await Bun.file(file).text(); const s = JSON.parse(raw); if (Buffer.byteLength(raw) > 16384 || !raw.endsWith("\n") || raw.split("\n").length !== 2 || s.version !== 1 || s.evidence !== "owned-counted-cinema-cli-summary" || s.run.version !== 4 || s.run.scenario !== scenario || s.translation.version !== 3 || s.mission.version !== 4 || s.encoderMethod.method !== "count-difference-v1" || s.run.physicalFlightEnabled !== false || s.run.physicalGimbalActuationEnabled !== false || s.run.identityAuthenticated !== false || s.mission.boardNeutral !== true || s.translation.smoothnessQualified !== false) throw new Error("Invalid compiled counted Cinema summary"); if (scenario === "nominal") { if (s.run.status !== "completed" || s.run.reason !== "qualified" || s.mission.state !== "completed" || s.mission.reason !== "landed" || s.evaluation.qualified !== true || s.translation.metrics.nominalWitness !== "satisfied" || s.translation.metrics.captureForwardDisplacementM < 0.5 || s.translation.metrics.captureForwardSpeedMps.some(v => v <= 0) || s.captures.length !== 3 || s.captures.some(c => c.state !== "confirmed" || c.postStepAdmission !== "valid" || c.quality.qualified !== true)) throw new Error("Invalid compiled counted Cinema nominal"); } else if (s.run.status !== "halted" || s.run.reason !== "gimbal-source-expired" || s.mission.state !== "aborted" || s.mission.reason !== "operator-abort" || s.evaluation.qualified !== false || s.translation.metrics.sourceMotionWitness !== "satisfied" || s.translation.metrics.firstExposureForwardDisplacementM <= 0 || s.translation.metrics.firstExposureForwardSpeedMps <= 0 || s.captures.length !== 1 || s.captures[0].state !== "uncertain" || s.captures[0].reason !== "gimbal-source-expired" || s.captures[0].acknowledgedAtMs !== null || s.captures[0].receivedAtMs !== null) throw new Error("Invalid compiled counted Cinema source expiry")' "$RUNNER_TEMP/cinema-counted-$scenario.json" "$scenario"
+            bun "$verify" cinema-counted "$RUNNER_TEMP/cinema-counted-$scenario.json" "$scenario"
           done
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone antenna:bench --scenario nominal --seconds 10
         working-directory: ${{ runner.temp }}
@@ -480,6 +469,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           attempt="$(mktemp -d "$RUNNER_TEMP/farming-plan.XXXXXX")"
           cp "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$attempt/drone"
           cmp "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$attempt/drone"
@@ -488,7 +478,7 @@ jobs:
           printf '%s\n' '3089a663542e7472ff22cc115e606344f431c2e2d7de39f27edabb3a7f5fa5f0  request.json' | sha256sum -c -
           ./drone farming:plan request.json > result.json 2> result.stderr
           test ! -s result.stderr
-          bun -e 'const raw = await Bun.file("result.json").text(); if (Buffer.byteLength(raw) > 524288 || raw.split("\n").length !== 2 || !raw.endsWith("\n")) throw new Error("Invalid farming wire"); const p = JSON.parse(raw); const area = p.plan.survey.areaM2; if (p.version !== 1 || p.kind !== "farming-observation-planning-preview" || p.status !== "planned" || p.source.sha256 !== "3089a663542e7472ff22cc115e606344f431c2e2d7de39f27edabb3a7f5fa5f0" || p.source.byteLength !== 4745 || p.plan.survey.lanes.length !== 5 || typeof area !== "number" || !Number.isFinite(area) || Math.abs(area - 2.56) > 64 * Number.EPSILON * 2.56 || [p.ownershipVerified,p.geometryVerified,p.physicalFlightEnabled,p.observationPerformed,p.dispatchPerformed].some(v => v !== false)) throw new Error("Invalid farming preview")'
+          bun "$verify" farming-plan result.json 3089a663542e7472ff22cc115e606344f431c2e2d7de39f27edabb3a7f5fa5f0
           printf '%s\n' '{"version":1}' > invalid.json
           if ./drone farming:plan invalid.json > invalid.stdout 2> invalid.stderr; then exit 1; fi
           test ! -s invalid.stdout
@@ -501,6 +491,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          verify="$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts"
           attempt="$(mktemp -d "$RUNNER_TEMP/farming-collect.XXXXXX")"
           cp "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$attempt/drone"
           cmp "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" "$attempt/drone"
@@ -509,46 +500,26 @@ jobs:
           printf '%s\n' '3d11fc38f584b19604039c26618285798bff01e7df241f3f91a70a1e19ec5667  request.json' | sha256sum -c -
           ./drone farming:collect request.json nominal > result.json 2> result.stderr
           test ! -s result.stderr
-          bun -e '
-            import { createHash } from "node:crypto";
-            import { readFileSync } from "node:fs";
-            const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-            const read = path => readFileSync(path);
-            const raw = read("result.json");
-            if (raw.length > 16777216 || raw.toString().split("\n").length !== 2) throw new Error("Invalid collection wire");
-            const p = JSON.parse(raw), r = p.record, input = read("request.json");
-            if (p.version !== 1 || p.kind !== "farming-synthetic-collection-delivery" || r.outcome.status !== "completed" || r.outcome.boardNeutral !== true || r.outcome.lastMissionResult.state !== "completed" || r.outcome.lastMissionResult.targetM !== null || r.outcome.captures < 1 || r.layer.cells.length !== 256 || r.layer.parcels.length !== 2 || r.layer.observedAreaM2 <= 0 || r.source.sha256 !== hash(input) || r.source.byteLength !== input.length) throw new Error("Invalid collection result");
-            if (r.synthetic !== true || [r.ownershipVerified,r.geometryVerified,r.physicalFlightEnabled,r.physicalCalibrationVerified,r.physicalAgronomyVerified,r.dispatchPerformed,r.operationalMissionCompleted,r.fullSensorReplayPerformed].some(v => v !== false)) throw new Error("Invalid simulation evidence");
-            const producerBytes = read("nominal/attempt/producer.json"), producer = JSON.parse(producerBytes);
-            if (producer.implementation.method !== "observed-standalone-process-executable" || producer.process.standalone !== true || producer.process.executable.sha256 !== hash(read("drone")) || producer.process.executable.byteLength !== read("drone").length || producer.authenticatedExecution !== false || producer.loadedGraphAttested !== false || producer.observationsUnchanged !== true || producer.observationInterval !== "before-collection-and-after-dataset-readback" || r.producer.sha256 !== hash(producerBytes) || r.producer.byteLength !== producerBytes.length) throw new Error("Invalid producer observation");
-            const markerBytes = read("nominal/attempt/manifest.json"), marker = JSON.parse(markerBytes);
-            if (p.attempt.manifestPath !== "attempt/manifest.json" || p.attempt.manifestByteLength !== markerBytes.length || p.attempt.manifestSha256 !== hash(markerBytes) || marker.files.map(f => f.path).join(",") !== "request.json,producer.json,result.json,dataset-manifest.json") throw new Error("Invalid attempt marker");
-            for (const f of marker.files) { const b = read(`nominal/attempt/${f.path}`); if (b.length !== f.byteLength || hash(b) !== f.sha256) throw new Error("Changed attempt file"); }
-            const datasetBytes = read("nominal/dataset/manifest.json"), dataset = JSON.parse(datasetBytes), recording = read("nominal/dataset/recording.json");
-            if (!read("nominal/attempt/dataset-manifest.json").equals(datasetBytes) || r.dataset.manifestSha256 !== hash(datasetBytes) || r.dataset.manifestByteLength !== datasetBytes.length || r.dataset.recordingSha256 !== hash(recording) || r.dataset.recordingByteLength !== recording.length || JSON.stringify(JSON.parse(read("nominal/attempt/result.json"))) !== JSON.stringify(r) || JSON.stringify(JSON.parse(read("nominal/dataset/layer.json"))) !== JSON.stringify(r.layer)) throw new Error("Changed dataset identity");
-            for (const f of dataset.files) { const b = read(`nominal/dataset/${f.path}`); if (b.length !== f.bytes || hash(b) !== f.sha256) throw new Error("Changed raw dataset file"); }
-            const short = JSON.parse(input); short.simulation.seconds = 8;
-            await Bun.write("short-request.json", JSON.stringify(short));
-          '
+          bun "$verify" farming-collect
           set +e
           ./drone farming:collect short-request.json incomplete > incomplete.json 2> incomplete.stderr
           status=$?
           set -e
           test "$status" -eq 2
           test ! -s incomplete.stderr
-          bun -e 'const p = await Bun.file("incomplete.json").json(), r = p.record; if (r.outcome.status !== "incomplete" || r.outcome.boardNeutral !== true || r.outcome.captures !== 0 || r.outcome.lastMissionResult.state !== "running" || r.outcome.lastMissionResult.targetM === null || r.layer.cells.length !== 256 || r.layer.observedAreaM2 !== 0 || r.layer.meanNdvi !== null || r.operationalMissionCompleted !== false || r.layer.cells.some(c => c.source !== null || c.ndvi !== null || c.reason !== "uncovered")) throw new Error("Invalid noncompleted evidence"); if (!(await Bun.file("incomplete/attempt/manifest.json").exists())) throw new Error("Missing noncompleted attempt")'
-          nominal_digest="$(bun -e 'console.log((await Bun.file("result.json").json()).attempt.manifestSha256)')"
+          bun "$verify" farming-incomplete
+          nominal_digest="$(bun "$verify" farming-digest result.json)"
           ./drone farming:verify nominal "$nominal_digest" > verified.json 2> verified.stderr
           test ! -s verified.stderr
-          bun -e 'const expected = await Bun.file("result.json").json(), actual = await Bun.file("verified.json").json(); if (actual.kind !== "farming-synthetic-collection-verification" || actual.attempt.manifestSha256 !== expected.attempt.manifestSha256 || JSON.stringify(actual.record) !== JSON.stringify(expected.record) || actual.producerAuthenticated !== false || actual.verifiedDatasetFiles < actual.record.outcome.captures) throw new Error("Invalid retained evidence verification")'
-          incomplete_digest="$(bun -e 'console.log((await Bun.file("incomplete.json").json()).attempt.manifestSha256)')"
+          bun "$verify" farming-verify
+          incomplete_digest="$(bun "$verify" farming-digest incomplete.json)"
           set +e
           ./drone farming:verify incomplete "$incomplete_digest" > verified-incomplete.json 2> verified-incomplete.stderr
           status=$?
           set -e
           test "$status" -eq 2
           test ! -s verified-incomplete.stderr
-          bun -e 'const p = await Bun.file("verified-incomplete.json").json(); if (p.record.outcome.status !== "incomplete" || p.record.layer.observedAreaM2 !== 0 || p.record.layer.cells.some(cell => cell.ndvi !== null)) throw new Error("Invalid verified incomplete evidence")'
+          bun "$verify" farming-verify-incomplete
           printf '%s\n' '{"version":1}' > invalid.json
           set +e
           ./drone farming:collect invalid.json rejected > invalid.stdout 2> invalid.stderr
@@ -566,7 +537,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" agriculture:process "$RUNNER_TEMP/agriculture-collected/recording.json" --output "$RUNNER_TEMP/agriculture-processed" | bun -e 'const result = await Bun.stdin.json(); if (result.layer.cells.length !== 256 || result.layer.parcels.length !== 2 || result.layer.physicalAgronomyVerified !== false) throw new Error("Invalid calibrated field layer"); console.log("Verified full field layer through stdout pipe")'
+          "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" agriculture:process "$RUNNER_TEMP/agriculture-collected/recording.json" --output "$RUNNER_TEMP/agriculture-processed" | bun "$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts" agriculture-process
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone agriculture:observe "$RUNNER_TEMP/agriculture-collected/recording.json" --id ci-selection --animal selected-light-animal --capture photo-0016 --x 60 --y 33 --observer ci-operator --observed-at 2026-10-18T12:00:00.000Z --note "Explicit synthetic source-pixel declaration, identity unverified" --output "$RUNNER_TEMP/agriculture-observed"
         working-directory: ${{ runner.temp }}
       - name: Preserve source-bound declarations through standalone reprocessing
@@ -574,7 +545,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" agriculture:process "$RUNNER_TEMP/agriculture-observed/recording.json" --observations "$RUNNER_TEMP/agriculture-observed/livestock-observations.json" --output "$RUNNER_TEMP/agriculture-retained" | bun -e 'const result = await Bun.stdin.json(); if (result.observations !== 1) throw new Error("Lost explicit animal declaration"); const records = await Bun.file(`${result.dataset.directory}/livestock-observations.json`).json(); if (records[0].captureId !== "photo-0016" || records[0].identityAuthenticated !== false || records[0].physicalAnimalVerified !== false) throw new Error("Changed source-bound declaration"); console.log("Verified explicit declaration retention")'
+          "$GITHUB_WORKSPACE/storage/runtime-build/cli/drone" agriculture:process "$RUNNER_TEMP/agriculture-observed/recording.json" --observations "$RUNNER_TEMP/agriculture-observed/livestock-observations.json" --output "$RUNNER_TEMP/agriculture-retained" | bun "$GITHUB_WORKSPACE/scripts/ci/verify-cli-outputs.ts" agriculture-observe
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone agriculture:simulate --scenario band-skew
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone agriculture:simulate --scenario irradiance-loss
@@ -646,17 +617,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.4
+      - uses: ./.github/actions/setup-drone
       - name: Check the native companion architecture and runtime
         run: |
           test "$(uname -m)" = aarch64
           test "$(id -u)" != 0
-          bun -e 'if (process.platform !== "linux" || process.arch !== "arm64" || Bun.version !== "1.4.4") process.exit(1)'
-      - run: bun install --frozen-lockfile
-      - run: cp .env.example .env
-      - run: ./buddy key:generate
+          bun scripts/ci/verify-cli-outputs.ts arm64-runtime 1.4.4
       - run: bun run simulate
       - run: bun run runtime:cli --farm-ui
       - name: Cross-check synthetic field collections and scouting results

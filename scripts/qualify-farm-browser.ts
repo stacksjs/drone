@@ -1,4 +1,3 @@
-import { saveDownload as downloadFile } from './browser-download'
 import { harvestRevisit } from './harvest-revisit-fixture'
 import { groundWalk, serializeGround } from '../resources/functions/drone/agriculture/ground-client'
 import { readMissionFile } from '../resources/functions/drone/missions/files'
@@ -8,9 +7,10 @@ import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixtu
 import { samplingReview } from './seed-scouting-review'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
 import { exportFarmDemo, exportObserverPage } from './export-farm-demo'
+import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
+import { checkViewportFit, dispatchClickAt, saveDownload as downloadFile, setDownloadDirectory, setField as setPageField, setOffline, visibleText as readVisibleText, waitForText as waitForPageText } from './lib/cdp-browser'
 import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../resources/functions/artifacts/completed-directory'
-import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -67,48 +67,24 @@ try {
   }
 
   async function restoreNetwork() {
-    if (!portable) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
+    if (!portable) await setOffline(cdp, false)
   }
 
-  const visibleText = (selector: string) => cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
+  const visibleText = (selector: string) => readVisibleText(cdp, selector)
 
   const saveDownload = (path: string, text: string) => downloadFile(cdp, path, { selector: 'a', text })
 
-  async function waitForText(selector: string, expected: string) {
-    await waitFor(async () => (await visibleText(selector))?.includes(expected), 15000, { label: `${selector}: ${expected}` })
-  }
+  const waitForText = (selector: string, expected: string) => waitForPageText(cdp, selector, expected)
 
-  async function setField(selector: string, value: string) {
-    await cdp.evaluate(`(() => {
-    const field = document.querySelector(${JSON.stringify(selector)})
-    field.value = ${JSON.stringify(value)}
-    field.dispatchEvent(new Event('input', { bubbles: true }))
-    field.dispatchEvent(new Event('change', { bubbles: true }))
-    if (field.value !== ${JSON.stringify(value)}) throw new Error('Field did not accept the test value')
-  })()`)
-  }
+  const setField = (selector: string, value: string) => setPageField(cdp, selector, value)
 
-  async function checkPage() {
-    assert.deepEqual(cdp.errors, [])
-    // Measured once, in one evaluation. A failure names the page, the sizes and what reaches past the edge.
-    const fit = await cdp.evaluate<{ fits: boolean }>(`(() => {
-      const root = document.documentElement, width = root.clientWidth
-      return {
-        fits: root.scrollWidth <= width, page: location.pathname, scrollWidth: root.scrollWidth, clientWidth: width, innerWidth,
-        readyState: document.readyState, stylesheets: document.styleSheets.length, fonts: document.fonts.status,
-        past: Array.from(document.querySelectorAll('body *')).filter(node => node.getBoundingClientRect().right > width + 0.5).slice(0, 5)
-          .map(node => node.tagName + '.' + String(node.getAttribute('class')).slice(0, 80) + ' ' + node.getBoundingClientRect().right.toFixed(1)),
-      }
-    })()`)
-    assert(fit.fits, 'Page must fit a 375 px viewport: ' + JSON.stringify(fit))
-  }
+  const checkPage = () => checkViewportFit(cdp, 'Page must fit a 375 px viewport')
   let observerUrl = new URL('/trial', base).href
   if (portable) {
     const observerPage = visit ? join(visit, 'observer/index.html') : join(practiceRoot, 'Observer.html')
     if (!visit) writeFileSync(observerPage, exportObserverPage(), { flag: 'wx' })
     observerUrl = pathToFileURL(observerPage).href
-    await cdp.send('Network.enable')
-    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await setOffline(cdp, true)
   }
   else if (process.env.DRONE_TEST_PACKAGED_UI === '1') {
     observerUrl = process.env.DRONE_TEST_OBSERVER_URL ?? ''
@@ -134,8 +110,8 @@ try {
   const moistureRoot = join(practiceRoot, 'moisture')
   mkdirSync(moistureRoot)
   try {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: moistureRoot })
-    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await setDownloadDirectory(cdp, moistureRoot)
+    await setOffline(cdp, true)
     const cutoff = '2026-09-02T11:00:00Z'
     const kit = join(practiceRoot, 'sampler')
     const issued = spawnSync('./buddy', ['farming:practice', 'examples', kit, '--moisture'], { encoding: 'utf8', timeout: 30000 })
@@ -186,6 +162,7 @@ try {
         const saved = readFileSync(file, 'utf8')
         renameSync(file, join(moistureRoot, 'first.csv'))
         await press('Clear moisture walk')
+        await press('Confirm clear moisture walk')
         await openWalk(saved)
         await waitForText('[data-moisture-progress]', '1 recorded')
       }
@@ -199,6 +176,7 @@ try {
     const secondTeam = readFileSync(file, 'utf8')
     renameSync(file, join(moistureRoot, 'second.csv'))
     await press('Clear moisture walk')
+    await press('Confirm clear moisture walk')
     await openWalk('', cutoff, [firstTeam, firstTeam])
     await waitForText('[data-moisture-error]', 'Could not combine walks')
     assert.equal(await visibleText('[data-moisture-download]'), null)
@@ -217,17 +195,20 @@ try {
     assert.deepEqual(report.validation.zones.map((z: { check: string }) => z.check), ['absent', 'present', 'present', 'unchecked'])
     console.log('PASS offline team moisture downloads reject duplicates and combine through Buddy harvest review')
     await press('Clear moisture walk')
+    await press('Confirm clear moisture walk')
     await openWalk(readFileSync(file, 'utf8'))
     await waitForText('[data-moisture-progress]', '6 recorded')
     await press('Remove i6')
     await waitForText('[data-moisture-progress]', '5 recorded · 2 of 4 zones')
     await press('Clear moisture walk')
+    await press('Confirm clear moisture walk')
     assert.equal(await visibleText('[data-moisture-download]'), null)
     const saved = readFileSync(file, 'utf8')
     await openWalk(saved, '2026-09-02T15:30:00Z')
     await waitForText('[data-moisture-progress]', '6 recorded · 3 of 4 zones')
     assert.equal(await visibleText('[data-moisture-older]'), null)
     await press('Clear moisture walk')
+    await press('Confirm clear moisture walk')
     await openWalk(saved, '2026-09-02T15:30:01Z')
     await waitForText('[data-moisture-progress]', '6 recorded · 2 of 4 zones')
     await waitForText('[data-moisture-older]', 'Outside the time window · 1')
@@ -239,12 +220,13 @@ try {
     await saveDownload(file, 'Download independent samples')
     assert.equal(readFileSync(file, 'utf8'), saved)
     await press('Clear moisture walk')
+    await press('Confirm clear moisture walk')
     console.log('PASS resumed moisture walk checks the exact cutoff, names short zones and retains older samples')
     console.log('PASS offline independent harvest samples through Buddy, edge rejection, resume, removal and uncovered zone')
   }
   finally {
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
   const returns = join(practiceRoot, 'returns')
   const observer = join(practiceRoot, 'observer.json')
@@ -449,7 +431,7 @@ try {
   finally {
     rmSync(trialRoot, { recursive: true, force: true })
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
   assert(await navigate(cdp, participantUrl('herd')), 'Herd count must load')
   const herdRoot = mkdtempSync(join(tmpdir(), 'blind-herd-'))
@@ -496,8 +478,7 @@ try {
         const r = photo.getBoundingClientRect()
         return {x:r.left+r.width*${x}/640, y:r.top+r.height*${y}/400}
       })()`)
-      for (const type of ['mousePressed', 'mouseReleased'])
-        await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
+      await dispatchClickAt(cdp, pos.x, pos.y)
     }
     for (const [x, y] of [[60, 40], [528, 120], [312, 220], [388, 240], [80, 320]] as const)
       await tapRegistered(x, y)
@@ -595,7 +576,7 @@ try {
   finally {
     rmSync(herdRoot, { recursive: true, force: true })
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
 
   assert(await navigate(cdp, participantUrl('mapping')), 'Mapping page must load')
@@ -849,7 +830,7 @@ try {
   finally {
     rmSync(fieldRoot, { recursive: true, force: true })
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
   if (process.env.DRONE_TEST_PACKAGED_UI !== '1') assert(await navigate(cdp, participantUrl('mapping')))
   await click(cdp, { selector: 'button', text: 'Run survey scenario' })
@@ -1183,6 +1164,7 @@ try {
     assert.equal(result.sites[0].reading.errorPpm, 10000)
     assert.equal(result.comparison.unchecked, 6)
     await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+    await click(cdp, { selector: 'button', text: 'Confirm clear soil walk' })
     await openRoster(saved.replace(JSON.parse(saved).visitSha256, '0'.repeat(64)))
     await waitForText('[data-soil-error]', 'matching saved')
     await openRoster(saved)
@@ -1200,6 +1182,7 @@ try {
     assert.equal(planned.status, 0, planned.stderr)
     for (const depth of ['200', '450']) {
       await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+      await click(cdp, { selector: 'button', text: 'Confirm clear soil walk' })
       const sheet = readFileSync(join(practice, 'soil', depth, 'soil-walk.json'), 'utf8')
       assert.doesNotMatch(sheet, /wilting|depletion|fieldCapacity|grower/)
       await openRoster(undefined, sheet)
@@ -1225,6 +1208,7 @@ try {
     mkdirSync(teamChecks)
     for (const depth of ['200', '450']) {
       await click(cdp, { selector: 'button', text: 'Clear soil walk' })
+      await click(cdp, { selector: 'button', text: 'Confirm clear soil walk' })
       const sheet = readFileSync(join(practice, 'soil', depth, 'soil-walk.json'), 'utf8')
       const source = JSON.parse(readFileSync(join('examples/roots/checks', depth + '.json'), 'utf8'))
       const a = JSON.stringify({ ...source, readings: source.readings.slice(0, 1) })
@@ -1251,7 +1235,7 @@ try {
   finally {
     rmSync(soilRoot, { recursive: true, force: true })
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
 
   assert(await navigate(cdp, participantUrl('irrigation')), 'Irrigation review must load')
@@ -2096,7 +2080,7 @@ try {
   finally {
     rmSync(groundRoot, { recursive: true, force: true })
     await restoreNetwork()
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
   }
 
   assert(await navigate(cdp, participantUrl('application')), 'Application page must load')

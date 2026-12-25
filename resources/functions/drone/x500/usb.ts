@@ -243,7 +243,7 @@ function listSymlinkTargets(dir: string): { linkPath: string, targetPath: string
 function checkModemManager(): boolean | null {
   if (process.platform !== 'linux') return null
   try {
-    const res = spawnSync('systemctl', ['is-active', 'ModemManager'], { encoding: 'utf8', timeout: 1500 })
+    const res = spawnSync('systemctl', ['is-active', 'ModemManager'], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
     if (res.error) return existsSync('/run/ModemManager') ? true : null
     return res.stdout.trim() === 'active'
   }
@@ -255,7 +255,7 @@ function checkModemManager(): boolean | null {
 function checkDialoutMember(): boolean | null {
   if (process.platform !== 'linux') return null
   try {
-    const res = spawnSync('id', ['-Gn'], { encoding: 'utf8', timeout: 1500 })
+    const res = spawnSync('id', ['-Gn'], { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' })
     if (res.error || res.status !== 0) return null
     const groups = res.stdout.trim().split(/\s+/)
     return groups.includes('dialout')

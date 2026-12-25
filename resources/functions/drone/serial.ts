@@ -111,7 +111,8 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
   try {
     verifyDevice(settingsFd)
     const saved = terminalSettings(settingsFd, ['-g'])
-    if (!/^[0-9a-f]+(?::[0-9a-f]+)+$/i.test(saved)) throw new Error('Serial port settings are invalid')
+    const savedParts = saved.split(':')
+    if (savedParts.length < 2 || !savedParts.every(part => /^[0-9a-f]+$/i.test(part))) throw new Error('Serial port settings are invalid')
     originalSettings = saved
     terminalSettings(settingsFd, ['raw', '-echo', 'clocal', '-hupcl', '-crtscts', '-ixon', '-ixoff', 'cs8', '-parenb', '-cstopb', String(baud), 'min', '1', 'time', '0'])
     if (terminalSettings(settingsFd, ['speed']) !== String(baud)) throw new Error('Serial port did not apply requested baud rate')

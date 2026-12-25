@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { runSpawnSync } from './lib/bounded-spawn'
 
 // Exact eo-learn TestEOPatch release only. No generic NPY decoder or pickle support.
 const directory = resolve(process.argv[2]!)
@@ -48,7 +48,7 @@ const visits = times.map((time, frame) => {
 let maximumError = 0, checked = 0, refused = 0, matchedPixels = 0
 for (let i = 1; i < visits.length; i++) {
   const target = join(output, 'pair-' + i)
-  const run = spawnSync(command, ['agriculture:index', visits[i]!, target, '--blocks', '10', '--baseline', visits[i - 1]!], { encoding: 'utf8' })
+  const run = runSpawnSync(command, ['agriculture:index', visits[i]!, target, '--blocks', '10', '--baseline', visits[i - 1]!], { timeout: 120_000 })
   let a = 0, b = 0, sumA = 0, sumB = 0, paired = 0, sum = 0
   const expected = []
   for (let j = i * size; j < (i + 1) * size; j++) {

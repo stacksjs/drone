@@ -33,7 +33,6 @@ async function main() {
     }
     const after = await fetch(`http://127.0.0.1:${server.port}${path}`, { headers })
     assert.deepEqual(await after.json(), expected.schedule)
-    // eslint-disable-next-line no-console
     console.log('PASS fresh native process reads durable five-audit ledger and all immutable receipts without writes')
   }
   finally {
@@ -42,7 +41,6 @@ async function main() {
   }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

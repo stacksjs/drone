@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { AutopilotDriverId } from '../drivers/profiles'
 import { openSerialTelemetry, telemetrySerialRates } from '../serial'
@@ -113,9 +113,6 @@ function buildBenchMarkdown(result: X500BenchSnapshotResult, fullDoctor: X500Doc
 /** Collect a private, secret-free, coordinate-free X500 + Pi 5 bench bundle in one new directory. */
 export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): Promise<X500BenchSnapshotResult> {
   const outDir = resolve(options.outputDir)
-  if (existsSync(outDir)) throw new Error('Output directory already exists; supply a new unused directory path')
-  const parent = dirname(outDir)
-  if (!existsSync(parent)) throw new Error('Parent directory does not exist')
 
   const telemetrySeconds = options.telemetrySeconds ?? 0
   if (!Number.isInteger(telemetrySeconds) || telemetrySeconds < 0 || telemetrySeconds > 120) {
@@ -126,83 +123,99 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
     throw new RangeError(`Unsupported serial baud rate (expected one of ${telemetrySerialRates.join(', ')})`)
   }
 
-  const fullDoctor = runX500Doctor({ rootDir: options.rootDir })
-  const pubDoctor = publicX500Readiness(fullDoctor)
-  const simulationSmoke = runSimulationSmoke()
-
-  let captured = false
-  let receiptFile: string | null = null
-  let review: SerialReceiptReview | null = null
-  let note = 'Skipped (pass --telemetry-seconds 10 on Pi 5 with Pixhawk plugged in to record a receive-only receipt).'
-
-  mkdirSync(outDir, { mode: 0o700 })
-  const files: string[] = []
-
-  const writePrivate = (name: string, content: string) => {
-    writeFileSync(join(outDir, name), content, { encoding: 'utf8', mode: 0o600 })
-    files.push(name)
+  try {
+    mkdirSync(outDir, { mode: 0o700 })
+  }
+  catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EEXIST') throw new Error('Output directory already exists; supply a new unused directory path')
+    if (code === 'ENOENT') throw new Error('Parent directory does not exist')
+    throw error
   }
 
-  writePrivate('doctor.json', JSON.stringify(pubDoctor, null, 2) + '\n')
-  writePrivate('simulation-smoke.json', JSON.stringify(simulationSmoke, null, 2) + '\n')
+  try {
+    const fullDoctor = runX500Doctor({ rootDir: options.rootDir })
+    const pubDoctor = publicX500Readiness(fullDoctor)
+    const simulationSmoke = runSimulationSmoke()
 
-  if (telemetrySeconds > 0) {
-    const controller = fullDoctor.usb.uniqueController
-    const device = options.serialDevice ?? (controller?.readable ? controller.preferredPath : undefined)
-    const driver: AutopilotDriverId = options.driver ?? controller?.recognized?.suggestedDriver ?? 'px4'
-    if (process.platform !== 'linux') {
-      note = 'Skipped serial capture (direct serial telemetry requires Linux on Raspberry Pi 5).'
+    let captured = false
+    let receiptFile: string | null = null
+    let review: SerialReceiptReview | null = null
+    let note = 'Skipped (pass --telemetry-seconds 10 on Pi 5 with Pixhawk plugged in to record a receive-only receipt).'
+
+    const files: string[] = []
+
+    const writePrivate = (name: string, content: string) => {
+      writeFileSync(join(outDir, name), content, { encoding: 'utf8', mode: 0o600 })
+      files.push(name)
     }
-    else if (!device) {
-      note = fullDoctor.usb.ambiguous
-        ? 'Skipped serial capture (multiple controllers connected; pass --serial explicitly).'
-        : controller && !controller.readable
-          ? `Skipped serial capture (${controller.devPath} is not readable; check dialout group permissions).`
-          : 'Skipped serial capture (no Pixhawk USB controller detected).'
-    }
-    else {
-      const reader = openSerialTelemetry({ device, driver, baud })
-      try {
-        const deadline = Date.now() + telemetrySeconds * 1000
-        while (Date.now() < deadline && !options.signal?.aborted) {
-          if (reader.report().reason === 'transport-ended') break
-          try { await delay(Math.min(200, Math.max(1, deadline - Date.now())), undefined, { signal: options.signal }) }
-          catch { break }
+
+    writePrivate('doctor.json', JSON.stringify(pubDoctor, null, 2) + '\n')
+    writePrivate('simulation-smoke.json', JSON.stringify(simulationSmoke, null, 2) + '\n')
+
+    if (telemetrySeconds > 0) {
+      const controller = fullDoctor.usb.uniqueController
+      const device = options.serialDevice ?? (controller?.readable ? controller.preferredPath : undefined)
+      const driver: AutopilotDriverId = options.driver ?? controller?.recognized?.suggestedDriver ?? 'px4'
+      if (process.platform !== 'linux') {
+        note = 'Skipped serial capture (direct serial telemetry requires Linux on Raspberry Pi 5).'
+      }
+      else if (!device) {
+        note = fullDoctor.usb.ambiguous
+          ? 'Skipped serial capture (multiple controllers connected; pass --serial explicitly).'
+          : controller && !controller.readable
+            ? `Skipped serial capture (${controller.devPath} is not readable; check dialout group permissions).`
+            : 'Skipped serial capture (no Pixhawk USB controller detected).'
+      }
+      else {
+        const reader = openSerialTelemetry({ device, driver, baud })
+        try {
+          const deadline = performance.now() + telemetrySeconds * 1000
+          while (performance.now() < deadline && !options.signal?.aborted) {
+            if (reader.report().reason === 'transport-ended') break
+            try { await delay(Math.min(200, Math.max(1, deadline - performance.now())), undefined, { signal: options.signal }) }
+            catch { break }
+          }
         }
+        finally {
+          reader.close()
+        }
+        const receipt = reader.report()
+        writePrivate('serial-receipt.json', JSON.stringify(receipt, null, 2) + '\n')
+        receiptFile = 'serial-receipt.json'
+        review = reviewSerialReceipt(receipt)
+        captured = true
+        note = options.signal?.aborted
+          ? `Recorded receive-only ${driver.toUpperCase()} session (stopped early by signal).`
+          : receipt.reason === 'transport-ended'
+            ? `Recorded receive-only ${driver.toUpperCase()} session (serial transport ended early).`
+            : `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`
       }
-      finally {
-        reader.close()
-      }
-      const receipt = reader.report()
-      writePrivate('serial-receipt.json', JSON.stringify(receipt, null, 2) + '\n')
-      receiptFile = 'serial-receipt.json'
-      review = reviewSerialReceipt(receipt)
-      captured = true
-      note = options.signal?.aborted
-        ? `Recorded receive-only ${driver.toUpperCase()} session (stopped early by signal).`
-        : receipt.reason === 'transport-ended'
-          ? `Recorded receive-only ${driver.toUpperCase()} session (serial transport ended early).`
-          : `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`
     }
+
+    const hasFail = !simulationSmoke.passed || pubDoctor.overall === 'action-required' || review?.verdict === 'failed'
+    const hasReview = pubDoctor.overall === 'review' || review?.verdict === 'degraded' || review?.verdict === 'no-telemetry'
+    const overall: X500BenchSnapshotResult['overall'] = hasFail ? 'action-required' : hasReview ? 'review' : 'ready'
+
+    const result: X500BenchSnapshotResult = {
+      kind: 'x500-bench-snapshot-v1',
+      outputDir: outDir,
+      createdAtIso: new Date().toISOString(),
+      doctor: pubDoctor,
+      simulationSmoke,
+      telemetry: { captured, secondsRequested: telemetrySeconds, receiptFile, review, note },
+      files: [...files, 'BENCH-REPORT.md', 'summary.json'],
+      overall,
+      physicalFlightEnabled: false,
+    }
+
+    writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result, fullDoctor))
+    writePrivate('summary.json', JSON.stringify(result, null, 2) + '\n')
+    return result
   }
-
-  const hasFail = !simulationSmoke.passed || pubDoctor.overall === 'action-required' || review?.verdict === 'failed'
-  const hasReview = pubDoctor.overall === 'review' || review?.verdict === 'degraded' || review?.verdict === 'no-telemetry'
-  const overall: X500BenchSnapshotResult['overall'] = hasFail ? 'action-required' : hasReview ? 'review' : 'ready'
-
-  const result: X500BenchSnapshotResult = {
-    kind: 'x500-bench-snapshot-v1',
-    outputDir: outDir,
-    createdAtIso: new Date().toISOString(),
-    doctor: pubDoctor,
-    simulationSmoke,
-    telemetry: { captured, secondsRequested: telemetrySeconds, receiptFile, review, note },
-    files: [...files, 'BENCH-REPORT.md', 'summary.json'],
-    overall,
-    physicalFlightEnabled: false,
+  catch (error) {
+    try { rmSync(outDir, { recursive: true, force: true }) }
+    catch { /* preserve original error */ }
+    throw error
   }
-
-  writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result, fullDoctor))
-  writePrivate('summary.json', JSON.stringify(result, null, 2) + '\n')
-  return result
 }

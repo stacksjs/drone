@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Controlled FIFO forwards genuine Worker bytes only; native canonical validation remains unchanged.
 import assert from 'node:assert/strict'
 import { setupIncarnationExecution } from './execution-incarnation-setup'

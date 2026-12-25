@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual heartbeat/replay plus a separately measured parent stall, not natural CPU cost.
 import type { ExecutionWorkerMessage } from '../../../resources/functions/drone/public-safety/execution/protocol'
 import assert from 'node:assert/strict'

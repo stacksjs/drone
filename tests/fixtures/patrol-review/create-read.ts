@@ -92,7 +92,6 @@ async function main() {
         assert.equal(callbackAttempts, 1)
         // Native error identity only, no SQL, credentials, arbitrary messages or dynamic exception details.
         const fields = (value: object) => Object.fromEntries(['name', 'code', 'errno'].map(k => [k, Reflect.get(value, k)]))
-        // eslint-disable-next-line no-console
         console.log(JSON.stringify({ label: 'actual-native-sqlite-busy', callbackAttempts, ...fields(observed), cause: 'cause' in observed && observed.cause && typeof observed.cause === 'object' ? fields(observed.cause) : null }))
         const approval = { expectedVersion: 1, requestId: '22222222-2222-4222-8222-222222222222', scopeDigest: schedule.occurrences[0].scopeDigest, decision: 'approve' }
         assert.equal((await request('POST', `${path}/occurrences/1767225600000/decision`, token.plainTextToken, approval, { 'x-fixture-unread': 'busy-transaction' })).status, 503)
@@ -105,7 +104,6 @@ async function main() {
       }
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, schedule)
       // Same-process independent native SQLite connection, NOT final multiprocess race/quota proof.
-      // eslint-disable-next-line no-console
       console.log('PASS observed native SQLite writer busy maps to generic503 without protected change; native probe callback once with retries0')
     }
     if (process.env.PATROL_REVIEW_CASE === 'restart') {
@@ -143,7 +141,6 @@ async function main() {
       }
       finally { clearTimeout(guard) }
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, complete)
-      // eslint-disable-next-line no-console
       console.log('PASS fresh native process reconstructs both consumed tuples and historical receipts from retained SQLite')
     }
     if (process.env.PATROL_REVIEW_CASE === 'token-deadline') {
@@ -163,7 +160,6 @@ async function main() {
       assert.equal((await request('POST', `${a}/decision`, reviewer.plainTextToken, approval)).status, 401)
       assert.equal((await request('POST', `${a}/consume`, reviewer.plainTextToken, { expectedVersion: 2, requestId: '33333333-3333-4333-8333-333333333333', scopeDigest: approval.scopeDigest })).status, 401)
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, current)
-      // eslint-disable-next-line no-console
       console.log('PASS actual native short-lived original token caps approval expiry and blocks expired receipt or consume without mutation')
     }
     if (process.env.PATROL_REVIEW_CASE === 'fold-corruption') {
@@ -197,7 +193,6 @@ async function main() {
         await database.db.primary.updateTable(table).set({ [field]: row[field] }).where('id', '=', row.id).execute()
         assert.deepEqual((await request('GET', path, token.plainTextToken)).data, baseline)
       }
-      // eslint-disable-next-line no-console
       console.log('PASS complete historical fold rejects corrupt state digest dates versions and canonical audit joins on GET and exact replay')
     }
     if (process.env.PATROL_REVIEW_CASE === 'future-history') {
@@ -215,7 +210,6 @@ async function main() {
       assert.equal((await request('POST', `${path}/occurrences/1767225600000/decision`, token.plainTextToken, { expectedVersion: 1, requestId: '22222222-2222-4222-8222-222222222222', scopeDigest: schedule.occurrences[0].scopeDigest, decision: 'approve' })).status, 409)
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, historical.data)
       // Synthetic matching stored-history fixture, NOT a real trusted wall-clock rewind experiment.
-      // eslint-disable-next-line no-console
       console.log('PASS SYNTHETIC consistent future history permits GET exact receipt but refuses new transition without writes')
     }
     if (process.env.PATROL_REVIEW_CASE === 'expired-history' || process.env.PATROL_REVIEW_CASE === 'expired-consumed-history') {
@@ -259,7 +253,6 @@ async function main() {
       else assert.equal((await request('POST', `${a}/consume`, token.plainTextToken, consume)).status, 409)
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, before.data)
       // Synthetic backdated coherent ledger, NOT a wait through a genuine 120 second lease.
-      // eslint-disable-next-line no-console
       console.log('PASS SYNTHETIC coherent expired approval stays historical and exact receipt readable with no fresh consumption')
     }
     if (process.env.PATROL_REVIEW_CASE === 'transition-rollback') {
@@ -279,7 +272,6 @@ async function main() {
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, approved)
       await database.db.unsafe('DROP TRIGGER fixture_reject_patrol_transition')
       assert.equal((await request('POST', `${a}/consume`, token.plainTextToken, consume)).status, 200)
-      // eslint-disable-next-line no-console
       console.log('PASS real audit insertion failure after each transition CAS rolls back version state and audit atomically')
     }
     if (process.env.PATROL_REVIEW_CASE === 'decision-access') {
@@ -324,7 +316,6 @@ async function main() {
       assert.equal(consumed.data.consumedNow, true)
       assert.equal((await request('POST', `${a}/consume`, replacement.plainTextToken, consume)).status, 403)
       assert.equal((await request('POST', `${b}/decision`, replacement.plainTextToken, { ...approval, requestId: '44444444-4444-4444-8444-444444444444', expectedVersion: 3, scopeDigest: schedule.occurrences[1].scopeDigest, decision: 'deny' })).status, 200)
-      // eslint-disable-next-line no-console
       console.log('PASS current review consume grants and original token enforce request namespace without adoption or private projection')
     }
     if (process.env.PATROL_REVIEW_CASE === 'consume') {
@@ -360,7 +351,6 @@ async function main() {
       assert.deepEqual(current.audit.map((a: { action: string }) => a.action), ['created', 'approved', 'consumed', 'denied'])
       assert.equal((await request('POST', consumePath, token.plainTextToken, { ...consume, expectedVersion: 4, requestId: '55555555-5555-4555-8555-555555555555' })).status, 409)
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, current)
-      // eslint-disable-next-line no-console
       console.log('PASS native approval consumption and later denial preserve all exact historical receipts without execution')
     }
     if (process.env.PATROL_REVIEW_CASE === 'denial') {
@@ -384,7 +374,6 @@ async function main() {
       assert.equal((await request('POST', decisionPath, reviewer.plainTextToken, { ...decision, requestId: '33333333-3333-4333-8333-333333333333', expectedVersion: 2, decision: 'approve' })).status, 403)
       assert.equal((await request('POST', decisionPath, token.plainTextToken, { ...decision, requestId: '33333333-3333-4333-8333-333333333333', expectedVersion: 2, decision: 'approve' })).status, 409)
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, current.data)
-      // eslint-disable-next-line no-console
       console.log('PASS native deny-only reviewer commits terminal denial and exact receipt without consume privileges')
     }
     if (process.env.PATROL_REVIEW_CASE === 'access') {
@@ -428,7 +417,6 @@ async function main() {
         const response = await fetch(`http://127.0.0.1:${server.port}${generic}`, { headers })
         assert.equal(response.status, 404)
       }
-      // eslint-disable-next-line no-console
       console.log('PASS native patrol current access, private projections, canonical intent and original-token create receipts')
     }
     if (process.env.PATROL_REVIEW_CASE === 'invalid-primitives') {
@@ -446,12 +434,10 @@ async function main() {
         ['alternate-origin', { binding: { ...body.binding, origin: '{"longitudeDeg":0,"latitudeDeg":0,"ellipsoidHeightM":100}' } }],
       ] as const) {
         const current = await request('POST', '/api/patrol/reviews', token.plainTextToken, { ...body, scheduleKey: `invalid-${label}`, ...changed })
-        // eslint-disable-next-line no-console
         console.log(JSON.stringify({ label, status: current.status }))
         assert.equal(current.status, 422)
       }
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, schedule)
-      // eslint-disable-next-line no-console
       console.log('PASS native patrol exact primitive boundaries reject trailing newline and nonselected frames')
     }
     if (process.env.PATROL_REVIEW_CASE === 'corruption') {
@@ -474,7 +460,6 @@ async function main() {
         await database.db.primary.updateTable(table).set({ [field]: row[field] }).where('id', '=', row.id).execute()
         assert.deepEqual((await request('GET', path, token.plainTextToken)).data, schedule)
       }
-      // eslint-disable-next-line no-console
       console.log('PASS native patrol corrupt stored dates, due tuples and raw JSON bounds refuse without read repair')
     }
     if (process.env.PATROL_REVIEW_CASE === 'quota') {
@@ -496,7 +481,6 @@ async function main() {
       const { asRows } = await import('@stacksjs/database/runtime')
       const rows = asRows(await database.db.primary.selectFrom('patrol_review_schedules').select('id').where('owner_user_id', '=', user.id).execute())
       assert.equal(rows.length, 16)
-      // eslint-disable-next-line no-console
       console.log('PASS native single-process sixteen-schedule capacity and exact creation receipt at capacity')
     }
     if (process.env.PATROL_REVIEW_CASE === 'rollback') {
@@ -508,10 +492,8 @@ async function main() {
       assert.deepEqual((await request('GET', path, token.plainTextToken)).data, schedule)
       const { asRows } = await import('@stacksjs/database/runtime')
       for (const [table, count] of [['patrol_review_schedules', 1], ['patrol_review_occurrences', 2], ['patrol_review_audits', 1]] as const) assert.equal(asRows(await database.db.primary.selectFrom(table).selectAll().execute()).length, count)
-      // eslint-disable-next-line no-console
       console.log('PASS actual audit INSERT failure rolls back patrol schedule and both occurrence rows')
     }
-    // eslint-disable-next-line no-console
     console.log('PASS native patrol create and owner read without execution')
   }
   finally {
@@ -521,7 +503,6 @@ async function main() {
 }
 
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

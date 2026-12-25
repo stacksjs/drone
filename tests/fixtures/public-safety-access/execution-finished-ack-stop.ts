@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual accepted finished ACK and concurrent native owner close, never a fabricated ACK/phase.
 import assert from 'node:assert/strict'
 import { setupExecutionLifetime } from './execution-lifetime-setup'

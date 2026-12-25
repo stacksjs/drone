@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 import assert from 'node:assert/strict'
 import { setupTokenRowExecution } from './execution-token-row-setup'
 

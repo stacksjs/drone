@@ -6,6 +6,7 @@ import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { calculateFarmCosts } from '../resources/functions/drone/agriculture/cost-ledger'
 import { chapters, farmForecasts } from '../resources/functions/drone/agriculture/demo'
 import { summarizePartnerFolder } from '../resources/functions/drone/agriculture/partner-summary'
+import { setDownloadDirectory, setOffline } from './lib/cdp-browser'
 import { partnerBrowserBudget } from './partner-browser-budget'
 
 const budget = partnerBrowserBudget()
@@ -350,7 +351,7 @@ async function checkSharing() {
     }
   }
   finally {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
     rmSync(scratch, { recursive: true, force: true })
   }
   await press('#planned-costs')
@@ -435,10 +436,11 @@ async function checkDiscussion() {
     assert.equal(summary.topics[6]!.unsure, 1)
   }
   finally {
-    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    await setDownloadDirectory(cdp, null)
     rmSync(scratch, { recursive: true, force: true })
   }
   await press('#reset-discussion')
+  await press('#confirm-reset-discussion')
   await see('#topic', 'Mapping · 1 of 8')
   assert(await cdp.evaluate('!document.querySelector("#save-discussion")'))
   await press('#back-discussion')
@@ -708,8 +710,7 @@ async function checkAlignment() {
   await see('#toggle', before)
 }
 async function goOffline() {
-  await cdp.send('Network.enable', {})
-  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  await setOffline(cdp, true)
 }
 try {
   if (site.protocol === 'file:') await goOffline()

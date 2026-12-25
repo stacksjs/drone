@@ -8,78 +8,47 @@ import { env } from '@stacksjs/env'
  * Powered by Amazon Connect for enterprise-grade telephony.
  */
 export default {
-  enabled: true, // Set to true to enable phone features
+  enabled: false,
 
-  provider: 'connect', // Amazon Connect
+  provider: 'connect',
 
   instance: {
-    alias: env.CONNECT_INSTANCE_ALIAS || `${env.APP_NAME?.toLowerCase() || 'stacks'}-phone`,
-    inboundCallsEnabled: true,
-    outboundCallsEnabled: true,
+    alias: env.CONNECT_INSTANCE_ALIAS || `${env.APP_NAME?.toLowerCase() || 'drone'}-phone`,
+    inboundCallsEnabled: false,
+    outboundCallsEnabled: false,
   },
 
-  phoneNumbers: [
-    {
-      type: 'TOLL_FREE',
-      countryCode: 'US',
-      description: 'Main business line',
-      notifyOnCall: [env.PHONE_NOTIFY_EMAIL || 'admin@example.com'],
-    },
-  ],
+  phoneNumbers: [],
 
   notifications: {
     incomingCall: {
-      enabled: true,
-      channels: ['email', 'sms'], // 'email', 'sms', 'slack', 'webhook'
+      enabled: false,
+      channels: ['email'],
     },
     missedCall: {
-      enabled: true,
-      channels: ['email', 'sms'],
+      enabled: false,
+      channels: ['email'],
     },
     voicemail: {
-      enabled: true,
+      enabled: false,
       channels: ['email'],
     },
   },
 
   voicemail: {
-    enabled: true,
-    transcription: true, // Use Amazon Transcribe
+    enabled: false,
+    transcription: false,
     maxDurationSeconds: 120,
-    greeting: `Thank you for calling ${env.APP_NAME || 'us'}. Please leave a message after the tone and we will get back to you as soon as possible.`,
+    greeting: '',
   },
 
-  // Call forwarding configuration
   forwarding: {
-    enabled: true,
-    rules: [
-      {
-        name: 'Forward to Chris (Business Hours)',
-        condition: 'always', // Forward all calls during business hours
-        forwardTo: env.PHONE_FORWARD_NUMBER || '',
-        ringTimeout: 20, // seconds before going to voicemail
-        priority: 1,
-      },
-      {
-        name: 'Forward (After Hours)',
-        condition: 'after_hours', // Forward outside business hours
-        forwardTo: env.PHONE_FORWARD_NUMBER || '',
-        ringTimeout: 15,
-        priority: 2,
-      },
-    ],
+    enabled: false,
+    rules: [],
   },
 
   businessHours: {
-    timezone: 'America/Los_Angeles',
-    schedule: [
-      { day: 'MONDAY', start: '11:30', end: '20:00' },
-      { day: 'TUESDAY', start: '11:30', end: '20:00' },
-      { day: 'WEDNESDAY', start: '11:30', end: '20:00' },
-      { day: 'THURSDAY', start: '11:30', end: '20:00' },
-      { day: 'FRIDAY', start: '11:30', end: '20:00' },
-      { day: 'SATURDAY', start: '11:30', end: '20:00' },
-      { day: 'SUNDAY', start: '11:30', end: '20:00' },
-    ],
+    timezone: 'UTC',
+    schedule: [],
   },
 } satisfies PhoneConfig

@@ -1,7 +1,7 @@
-import { existsSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { formatX500BenchCheck, installedMassTemplateCsv, runX500BenchCheck } from '../../resources/functions/drone/x500/bench-check'
 import type { X500ControllerModel } from '../../resources/functions/drone/x500/px4-profile'
 import { formatX500ParamsReference, generatePx4FixParams } from '../../resources/functions/drone/x500/px4-profile'
@@ -22,8 +22,15 @@ export default defineCommand({
     try {
       if (options.initMassSheet) {
         const dest = resolve(options.initMassSheet)
-        if (existsSync(dest)) throw new Error('Mass worksheet already exists; choose a new file path')
-        writeFileSync(dest, installedMassTemplateCsv, { encoding: 'utf8', mode: 0o600 })
+        try {
+          await writePrivateFile(dest, installedMassTemplateCsv, { exclusive: true, syncDir: true })
+        }
+        catch (error) {
+          if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === 'EEXIST') {
+            throw new Error('Mass worksheet already exists; choose a new file path')
+          }
+          throw error
+        }
         await printAsync(`Created bench weighing worksheet at ${dest}\nEdit the milligram readings (grams x 1000) for before, module and installed, then run: ./buddy payloads:inspect-mass ${dest}`)
         return
       }

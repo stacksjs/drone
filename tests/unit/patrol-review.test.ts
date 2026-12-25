@@ -21,7 +21,6 @@ async function runFixture(variant: string, nativeRoutes = false) {
       const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
       // Only fixture-selected PASS and bounded scalar diagnostic lines are released, never credentials.
       for (const line of stdout.split('\n')) {
-        // eslint-disable-next-line no-console
         if (line.startsWith('PASS ') || line.startsWith('{\"label\"')) console.log(line)
       }
       expect(timedOut).toBe(false)

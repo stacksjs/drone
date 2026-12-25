@@ -55,8 +55,11 @@ function splitForSimulator() {
   const current = fieldPlan()
   if (!source || !current?.canSplit || progress()) return
   const previous = source
-  clearField()
-  try { showSource({ ...previous, ...previous.split(current.headingDeg) }) }
+  try {
+    const next = { ...previous, ...previous.split(current.headingDeg) }
+    clearField()
+    showSource(next)
+  }
   catch { fieldError.set('Could not check the simulator split. Select the original files again.') }
 }
 async function openField(event: Event) {

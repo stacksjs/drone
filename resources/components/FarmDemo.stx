@@ -12,6 +12,7 @@ const player = state(startDemo())
 const discussing = state(false)
 const pendingChoice = state(-1)
 const answers = state<number[]>([])
+const confirmingResetDiscussion = state(false)
 const promptItem = derived(() => prompts[answers().length])
 const report = derived(() => partnerReview(answers()))
 const topicIndex = state(-1)
@@ -53,6 +54,11 @@ function openDiscussion() {
 function resetDiscussion() {
   answers.set([])
   pendingChoice.set(-1)
+  confirmingResetDiscussion.set(false)
+}
+function requestResetDiscussion() {
+  if (!answers().length) { resetDiscussion(); return }
+  confirmingResetDiscussion.set(true)
 }
 function recordAnswer() {
   const choice = pendingChoice()
@@ -275,6 +281,9 @@ function selectWorkload(hectares: number) {
   player.set(startDemo(chapters.length - 1, false))
   workload.set(hectares)
 }
+function pauseCostTour() {
+  if (player().playing) player.set({ ...player(), playing: false })
+}
 function restartTour() {
   topicIndex.set(-1)
   pausedTour.set(null)
@@ -296,9 +305,9 @@ function toggle() {
   const p = player()
   player.set(p.tick === duration ? startDemo(p.tour ? 0 : p.index, p.tour, true) : { ...p, playing: !p.playing })
 }
-useInterval(() => {
+const tourTimer = useInterval(() => {
   if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) player.set(advanceDemo(player(), speed(), loop()))
-}, 100, { whileVisible: true })
+}, 100, { whileVisible: true, immediate: false })
 const maizeOpen = state(false)
 const maizeDay = state(maizeDates[0]!)
 const revealed = state(false)
@@ -347,11 +356,11 @@ function seek(event: Event) {
   playing.set(false)
   step.set(Number((event.target as HTMLInputElement).value))
 }
-useInterval(() => {
+const flightTimer = useInterval(() => {
   if (!reviewing() || !playing()) return
   step.set(step() + 1)
   if (step() === 500) playing.set(false)
-}, 50, { whileVisible: true })
+}, 50, { whileVisible: true, immediate: false })
 const comparing = state(false)
 const runningWater = state(false)
 const waterStep = state(lastWaterStep)
@@ -374,11 +383,23 @@ function seekWater(event: Event) {
   runningWater.set(false)
   waterStep.set(Number((event.target as HTMLInputElement).value))
 }
-useInterval(() => {
+const waterTimer = useInterval(() => {
   if (!comparing() || !runningWater()) return
   waterStep.set(Math.min(waterStep() + 5, lastWaterStep))
   if (waterStep() === lastWaterStep) runningWater.set(false)
-}, 50, { whileVisible: true })
+}, 50, { whileVisible: true, immediate: false })
+effect(() => {
+  if (player().playing && !maizeOpen() && !checking() && !reviewing() && !comparing() && !discussing()) tourTimer.resume()
+  else tourTimer.pause()
+})
+effect(() => {
+  if (reviewing() && playing()) flightTimer.resume()
+  else flightTimer.pause()
+})
+effect(() => {
+  if (comparing() && runningWater()) waterTimer.resume()
+  else waterTimer.pause()
+})
 </script>
 
 <template>
@@ -396,9 +417,9 @@ useInterval(() => {
       <p class="mt-1 text-sm">First answer · {{ topic()?.answer }}</p>
       <p class="mt-1">{{ topic()?.explanation }}</p>
       <div class="flex flex-wrap gap-3 mt-2 font-semibold text-sm">
-        <a :if="topicIndex() > 0" href="#farm-start" id="previous-topic" @click="revisitTopic(topicIndex() - 1)" class="py-3 underline">Previous topic</a>
-        <a :if="report()?.revisit[topicIndex() + 1]" href="#farm-start" id="next-topic" @click="revisitTopic(topicIndex() + 1)" class="px-4 py-3 text-white bg-emerald-900 rounded-lg">Next topic</a>
-        <a href="#farm-start" id="return-discussion" @click="openDiscussion()" class="py-3 underline">Back to answers</a>
+        <button :if="topicIndex() > 0" type="button" id="previous-topic" @click="revisitTopic(topicIndex() - 1)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Previous topic</button>
+        <button :if="report()?.revisit[topicIndex() + 1]" type="button" id="next-topic" @click="revisitTopic(topicIndex() + 1)" class="px-4 py-3 text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Next topic</button>
+        <button type="button" id="return-discussion" @click="openDiscussion()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to answers</button>
       </div>
     </aside>
     <div class="flex flex-wrap gap-2 items-center mb-5 font-semibold text-sm">
@@ -415,10 +436,10 @@ useInterval(() => {
         <div :if="showingMap()" class="my-4">
           <div class="grid gap-3 grid-cols-2 text-center text-sm">
             <div>Simulated photos
-              <img id="map-image" :src="mapFrame().image" alt="Combined camera views on a six by two metre plot" class="block mt-2 mx-auto h-64 bg-stone-200" :style="'width:' + mapFrame().aspect * 16 + 'rem;image-rendering:pixelated'">
+              <img id="map-image" :src="mapFrame().image" alt="Combined camera views on a six by two metre plot" class="block mt-2 mx-auto h-64 bg-stone-200 [image-rendering:pixelated]" :style="'width:' + mapFrame().aspect * 16 + 'rem'">
             </div>
             <div>Photo overlap
-              <img id="map-overlap" :src="mapFrame().overlap" :alt="mapFrame().metric" class="block mt-2 mx-auto h-64" :style="'width:' + mapFrame().aspect * 16 + 'rem;image-rendering:pixelated'">
+              <img id="map-overlap" :src="mapFrame().overlap" :alt="mapFrame().metric" class="block mt-2 mx-auto h-64 [image-rendering:pixelated]" :style="'width:' + mapFrame().aspect * 16 + 'rem'">
             </div>
           </div>
           <p id="map-count" class="mt-3 font-semibold text-center">{{ mapFrame().captures }} of {{ seed.rehearsal.planned }} photos collected</p>
@@ -677,27 +698,27 @@ useInterval(() => {
           </div>
           <fieldset class="grid gap-2 mt-2 min-w-0 text-sm">
             <legend class="mb-2 font-semibold">Compare prices in USD</legend>
-            <label class="flex gap-2 items-center justify-between">Per equipped drone<input id="equipment" x-model="equipment" @focus="selectWorkload(workload())" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
-            <label class="flex gap-2 items-center justify-between">Shared gear once<input id="common" x-model="common" @focus="selectWorkload(workload())" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
-            <label class="flex gap-2 items-center justify-between">Service per 10 ha<input id="contractor" x-model="contractor" @focus="selectWorkload(workload())" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Per equipped drone<input id="equipment" x-model="equipment" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Shared gear once<input id="common" x-model="common" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
+            <label class="flex gap-2 items-center justify-between">Service per 10 ha<input id="contractor" x-model="contractor" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
             <p>Service also needs $8 of staff time per visit.</p>
             <button id="reset-prices" type="button" @click="resetPrices()" class="justify-self-start py-1 text-emerald-800 underline">Reset prices</button>
           </fieldset>
         </div>
-        <a href="#farm-start" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay separate PX4 flights</a>
-        <a href="#farm-start" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Check real survey errors</a>
-        <a href="#farm-start" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg">Compare green cover with real maize labels</a>
-        <a href="#farm-start" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg">Compare three simulated shutoffs</a>
+        <button type="button" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay separate PX4 flights</button>
+        <button type="button" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Check real survey errors</button>
+        <button type="button" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare green cover with real maize labels</button>
+        <button type="button" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare three simulated shutoffs</button>
         <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
         <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
         <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
       </article>
     </section>
-    <a id="debrief" href="#farm-start" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 font-semibold text-white bg-emerald-900 rounded-lg">Partner debrief · {{ answers().length }} of 8 answered</a>
+    <button type="button" id="debrief" @click="openDiscussion()" class="inline-block mt-5 px-4 py-3 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Partner debrief · {{ answers().length }} of 8 answered</button>
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
   <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
-    <a href="#farm-start" id="back-discussion" @click="discussing.set(false)" class="inline-block py-4 underline">Back to tour</a>
+    <button type="button" id="back-discussion" @click="discussing.set(false)" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
     <div :if="promptItem()" class="p-5 bg-white rounded-xl">
       <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
       <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
@@ -711,7 +732,7 @@ useInterval(() => {
     <div :if="report()">
       <h2 id="topics-left" aria-live="polite" class="font-bold text-2xl">{{ report()?.summary }}</h2>
       <p class="my-3">Partner discussion only. These answers cannot validate field performance.</p>
-      <a :if="report()?.revisit.length" id="revisit" href="#farm-start" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 font-semibold bg-lime-300 rounded-lg">Replay topics to revisit</a>
+      <button :if="report()?.revisit.length" type="button" id="revisit" @click="revisitTopic(0)" class="inline-block mb-2 mr-2 px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay topics to revisit</button>
       <a id="save-discussion" :href="report()?.download" download="partner-debrief.json" class="inline-block px-4 py-3 text-white bg-emerald-900 rounded-lg">Save answers and explanations</a>
       <article :for="row in report()?.rows ?? []" :key="row.scene" class="mt-4 p-5 bg-white rounded-xl">
         <h3 class="font-bold text-lg">{{ row.scene }} · {{ row.result }}</h3>
@@ -721,10 +742,14 @@ useInterval(() => {
       </article>
     </div>
     <p class="mt-4 text-sm">Confirm each choice to continue. Review answers after all eight. Answers stay in this tab until reset or reload. Save only with permission.</p>
-    <a href="#farm-start" id="reset-discussion" @click="resetDiscussion()" class="inline-block py-4 font-semibold underline">Clear answers and start over</a>
+    <button :if="!confirmingResetDiscussion()" type="button" id="reset-discussion" :disabled="!answers().length" @click="requestResetDiscussion()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2 disabled:opacity-50">Clear answers and start over</button>
+    <div :if="confirmingResetDiscussion()" class="flex flex-wrap gap-3 items-center py-4">
+      <button type="button" id="confirm-reset-discussion" @click="resetDiscussion()" class="px-4 py-2 font-semibold text-white bg-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Confirm clear answers</button>
+      <button type="button" @click="confirmingResetDiscussion.set(false)" class="py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Cancel</button>
+    </div>
   </section>
   <section :if="maizeOpen()" aria-label="Maize image review">
-    <a id="back-maize" href="#farm-start" @click="maizeOpen.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>
+    <button type="button" id="back-maize" @click="maizeOpen.set(false)" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <p class="font-semibold text-emerald-800 text-sm">Real drone images · Maize · 2023</p>
     <h2 class="mt-2 font-bold text-3xl">How much of the green is maize?</h2>
     <div id="maize-dates" class="flex flex-wrap gap-2 my-5">
@@ -751,7 +776,7 @@ useInterval(() => {
     <p class="mt-3 text-sm">Derived counts from WeedsGalore · Celikkan et al. (2025) · CC BY 4.0 · GFZ test split</p>
   </section>
   <section :if="checking()" aria-label="Photo alignment review">
-    <a id="back-alignment" href="#farm-start" @click="checking.set(false)" class="inline-block py-4 font-semibold underline">Back to farm tour</a>
+    <button type="button" id="back-alignment" @click="checking.set(false)" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <p class="font-bold text-emerald-800 text-xs tracking-widest uppercase">Helenenschacht · Real photo benchmark</p>
     <h2 class="mt-2 font-semibold text-3xl tracking-tight sm:text-5xl">Can we trust every point?</h2>
     <p class="mt-3 leading-relaxed">We processed the same 35 forest road photos twice. Three surveyed targets aligned each model. We kept two more aside to test it.</p>
@@ -787,7 +812,7 @@ useInterval(() => {
     <p class="mt-4 text-sm text-stone-600">Source · OpenDroneMap Helenenschacht survey. These two runs share the same photos. Neither tests our drone or a finished farm map.</p>
   </section>
   <section :if="reviewing()" aria-label="PX4 flight replay">
-    <a href="#farm-start" id="back-tour" @click="showFlights(false)" class="inline-block mt-4 py-2 font-semibold underline">Back to farm tour</a>
+    <button type="button" id="back-tour" @click="showFlights(false)" class="inline-block mt-4 py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <h2 class="mt-6 font-semibold text-3xl tracking-tight sm:text-5xl">One field, two flights</h2>
     <p class="mt-3 text-stone-600">One simulated flight fell to 29% charge on the way home. Splitting the same route kept both flights above the 30% reserve.</p>
     <div class="grid gap-6 lg:grid-cols-2 mt-7">
@@ -828,7 +853,7 @@ useInterval(() => {
     </div>
   </section>
   <section :if="comparing()" aria-label="Water shutoff replay">
-    <a href="#farm-start" id="back-water" @click="showWater(false)" class="inline-block mt-4 py-2 font-semibold underline">Back to farm tour</a>
+    <button type="button" id="back-water" @click="showWater(false)" class="inline-block mt-4 py-2 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <h2 class="mt-4 font-semibold text-3xl tracking-tight sm:text-5xl">Did the water stop?</h2>
     <p class="mt-3 leading-relaxed">The aircraft landed in all three simulations. Replay the sensor readings to see which run ended with water still flowing.</p>
     <div class="mt-5 p-5 text-white bg-emerald-950 rounded-xl">

@@ -43,7 +43,8 @@ export async function runRuntimeBench(options: { project?: string, freshBuild?: 
     }
     if (fault === 'none') {
       status = await exchange(`frame ${Buffer.from(session.stop(time / 1000)).toString('hex')}`)
-      session.accept(encodeRuntimeFrame(status), time / 1000)
+      try { session.accept(encodeRuntimeFrame(status), time / 1000) }
+      catch (error) { throw new Error(`Runtime stop reply rejected: ${error instanceof Error ? error.message : String(error)}`, { cause: error }) }
     }
     else if (fault === 'deadline') status = await exchange(`tick ${time += 2000}`)
     else if (fault === 'stale') {

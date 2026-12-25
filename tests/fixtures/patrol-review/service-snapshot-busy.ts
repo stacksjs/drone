@@ -47,7 +47,6 @@ async function main() {
       hookEnabled = false
       const marker = () => (writer.query('SELECT value FROM patrol_snapshot_probe WHERE id = 1').get() as { value: number }).value
       // Closed native facts precede the response oracle, so the first failure retains the actual extended error.
-      // eslint-disable-next-line no-console
       console.log(JSON.stringify({ label: 'actual-native-patrol-snapshot-writer', status: result.status, insideWrites, writerCommits, marker: marker(), writeErrors, rollbacks, identities }))
       assert.equal(insideWrites, 1)
       assert.equal(writerCommits, 0)
@@ -67,7 +66,6 @@ async function main() {
       unhook()
       context.database.db.primary.setTransactionDefaults({ onRollback: undefined })
     }
-    // eslint-disable-next-line no-console
     console.log('PASS actual native WAL writer cannot invalidate the patrol snapshot and commits after the transaction')
   }
   finally {
@@ -76,7 +74,6 @@ async function main() {
   }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

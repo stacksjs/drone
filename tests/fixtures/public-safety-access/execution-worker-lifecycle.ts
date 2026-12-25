@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual native close is a marked-termination event, never an OS-thread join.
 import assert from 'node:assert/strict'
 import { setupExecutionLifetime } from './execution-lifetime-setup'

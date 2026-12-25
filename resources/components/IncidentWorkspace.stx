@@ -41,12 +41,27 @@ const current = derived(() => workspace().snapshot)
 const available = derived(() => workspace().status === 'current' && !!current())
 const ready = derived(() => available() && !workspace().busy && !workspace().confirmationRequired)
 const executionReady = derived(() => available() && !!current()?.actions.canRegisterSource && !execution().busy)
+let cachedSource: ReturnType<typeof workspace>['source'] | undefined
+let cachedCaptureData: { entries: ReturnType<typeof workspaceCaptures>, error: string } = { entries: [], error: '' }
 const captureData = derived(() => {
-  try { return { entries: workspace().source ? workspaceCaptures(workspace().source!) : [], error: '' } }
-  catch { return { entries: [], error: 'The source image planes are unavailable. No previous image is shown.' } }
+  const source = workspace().source
+  if (source === cachedSource) return cachedCaptureData
+  cachedSource = source
+  try { cachedCaptureData = { entries: source ? workspaceCaptures(source) : [], error: '' } }
+  catch { cachedCaptureData = { entries: [], error: 'The source image planes are unavailable. No previous image is shown.' } }
+  return cachedCaptureData
 })
 const capture = derived(() => captureData().entries.find(value => value.id === captureId()) ?? null)
-const image = derived(() => workspaceCapturePreview(capture(), modality()))
+let cachedPreviewCapture: ReturnType<typeof capture> | undefined
+let cachedPreviewModality: 'visible' | 'thermal' | undefined
+let cachedPreviewImage: string | null = null
+const image = derived(() => {
+  const selected = capture(), mode = modality()
+  if (selected === cachedPreviewCapture && mode === cachedPreviewModality) return cachedPreviewImage
+  cachedPreviewCapture = selected; cachedPreviewModality = mode
+  cachedPreviewImage = workspaceCapturePreview(selected, mode)
+  return cachedPreviewImage
+})
 const pixelDescription = derived(() => workspacePixel(capture(), Number(pixelX()), Number(pixelY())))
 const supportedPixel = derived(() => {
   const selected = capture(), x = Number(pixelX()), y = Number(pixelY())

@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename } from 'node:path'
+import { click, type launch, waitFor } from '@stacksjs/testing/browser'
+
+export type CdpPage = Awaited<ReturnType<typeof launch>>['cdp']
+
+export async function setOffline(cdp: CdpPage, offline = true): Promise<void> {
+  if (offline) {
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: true,
+      latency: 0,
+      downloadThroughput: 0,
+      uploadThroughput: 0,
+    })
+    return
+  }
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  })
+}
+
+export async function setDownloadDirectory(cdp: CdpPage, downloadPath: string | null): Promise<void> {
+  if (downloadPath === null) {
+    await cdp.send('Browser.setDownloadBehavior', { behavior: 'default' })
+    return
+  }
+  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath })
+}
+
+export function visibleText(cdp: CdpPage, selector: string): Promise<string | null> {
+  return cdp.evaluate<string | null>(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`)
+}
+
+export async function waitForText(
+  cdp: CdpPage,
+  selector: string,
+  expected: string,
+  timeoutMs = 15000,
+): Promise<void> {
+  await waitFor(
+    async () => (await visibleText(cdp, selector))?.includes(expected),
+    timeoutMs,
+    { label: `${selector}: ${expected}` },
+  )
+}
+
+export async function setField(cdp: CdpPage, selector: string, value: string): Promise<void> {
+  await cdp.evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)})
+    field.value = ${JSON.stringify(value)}
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+    if (field.value !== ${JSON.stringify(value)}) throw new Error('Field did not accept the test value')
+  })()`)
+}
+
+export async function setFileInputFiles(cdp: CdpPage, selector: string, files: string[]): Promise<void> {
+  const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
+  await cdp.send('DOM.setFileInputFiles', { nodeId, files })
+}
+
+export async function dispatchClickAt(cdp: CdpPage, x: number, y: number): Promise<void> {
+  for (const type of ['mousePressed', 'mouseReleased'] as const)
+    await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+}
+
+export async function checkViewportFit(cdp: CdpPage, label = 'Page must fit viewport'): Promise<void> {
+  assert.deepEqual(cdp.errors, [])
+  const fit = await cdp.evaluate<{ fits: boolean }>(`(() => {
+    const root = document.documentElement, width = root.clientWidth
+    return {
+      fits: root.scrollWidth <= width, page: location.pathname, scrollWidth: root.scrollWidth, clientWidth: width, innerWidth,
+      readyState: document.readyState, stylesheets: document.styleSheets.length, fonts: document.fonts.status,
+      past: Array.from(document.querySelectorAll('body *')).filter(node => node.getBoundingClientRect().right > width + 0.5).slice(0, 5)
+        .map(node => node.tagName + '.' + String(node.getAttribute('class')).slice(0, 80) + ' ' + node.getBoundingClientRect().right.toFixed(1)),
+    }
+  })()`)
+  assert(fit.fits, `${label}: ${JSON.stringify(fit)}`)
+}
+
+/**
+ * Click a local export and wait until the file holds exactly what the page offered.
+ * Chrome creates a download's file before it writes the content, so a name alone proves nothing.
+ */
+export async function saveDownload(
+  cdp: CdpPage,
+  path: string,
+  target: { selector: string, text?: string },
+  timeoutMs = 5000,
+): Promise<void> {
+  assert(!existsSync(path), 'Download target already exists')
+  const name = basename(path)
+  const expected = await cdp.evaluate<number[]>(`(async () => {
+    const link = Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(name)})
+    if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
+    const response = await fetch(link.href)
+    return Array.from(new Uint8Array(await response.arrayBuffer()))
+  })()`)
+  assert(expected.length > 0)
+  const bytes = Buffer.from(expected)
+  await click(cdp, target)
+  await waitFor(() => existsSync(path) && readFileSync(path).equals(bytes), timeoutMs, { label: 'Completed ' + name })
+}

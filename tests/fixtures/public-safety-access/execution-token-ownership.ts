@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Public non-adoption through distinct genuine credentials for the same account.
 // No request-header/ALS replacement, token mutation or private protocol scheduling.
 import assert from 'node:assert/strict'

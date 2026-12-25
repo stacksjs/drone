@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Native source work plus separate parent stall, not exact canonical CPU or HTTP transport.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

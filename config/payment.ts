@@ -71,6 +71,4 @@ export default {
     platformFeePercent: env.STRIPE_CONNECT_FEE_PERCENT ?? 10,
     webhookSecret: env.STRIPE_CONNECT_WEBHOOK_SECRET || '',
   },
-
-  // wip
 } satisfies PaymentConfig

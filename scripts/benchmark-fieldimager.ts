@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { runSpawnSync, runSpawnSyncBuffer } from './lib/bounded-spawn'
 
 // Pinned FIELDimageR multispectral tutorial. libtiff expands the original
 // strips. Both extracted plane hashes must match before invoking Drone.
@@ -13,7 +13,7 @@ const sourceSha256 = hash(readFileSync(original))
 assert.equal(sourceSha256, 'fcba4510d099438ccd76a339a7942d20845479bc1844fc59276640303e0ae89d')
 mkdirSync(work, { mode: 0o700 })
 const planes = join(work, 'planes.tif')
-const decode = spawnSync('tiffcp', ['-c', 'none', '-p', 'separate', '-r', '1', '-L', original, planes], { stdio: 'inherit' })
+const decode = runSpawnSyncBuffer('tiffcp', ['-c', 'none', '-p', 'separate', '-r', '1', '-L', original, planes], { stdio: 'inherit', timeout: 120_000 })
 if (decode.error) throw decode.error
 assert.equal(decode.status, 0)
 const bytes = readFileSync(planes)
@@ -32,7 +32,7 @@ writeFileSync(metadata, JSON.stringify({
   crs: 'EPSG:32616', noData: -3.4e38, redSha256, nirSha256,
 }) + '\n')
 const out = join(work, 'map')
-const run = spawnSync('./buddy', ['agriculture:index', metadata, out, '--blocks', '100'], { encoding: 'utf8' })
+const run = runSpawnSync('./buddy', ['agriculture:index', metadata, out, '--blocks', '100'], { timeout: 180_000 })
 assert.equal(run.status, 2, run.stderr)
 const report = JSON.parse(run.stdout)
 const map = readFileSync(join(out, 'index.tif'))

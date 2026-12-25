@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Native persisted expiry adversary, not elapsed original retention or a clock mock.
 import assert from 'node:assert/strict'
 import { Database } from 'bun:sqlite'

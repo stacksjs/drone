@@ -67,13 +67,17 @@ function setEnvValue(content: string, key: string, value: string): string {
   const lines = content.split(/\r?\n/)
   const pattern = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=`)
   let replaced = false
-  const updated = lines.map((line) => {
-    if (!replaced && pattern.test(line)) {
-      replaced = true
-      return `${key}=${value}`
+  const updated: string[] = []
+  for (const line of lines) {
+    if (pattern.test(line)) {
+      if (!replaced) {
+        replaced = true
+        updated.push(`${key}=${value}`)
+      }
+      continue
     }
-    return line
-  })
+    updated.push(line)
+  }
   if (!replaced) {
     if (updated.length > 0 && updated[updated.length - 1] !== '') updated.push('')
     updated.push(`${key}=${value}`)

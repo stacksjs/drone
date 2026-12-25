@@ -15,7 +15,6 @@ export async function setupProtocolExecution(mode: string) {
   const originalError = worker.onerror
   worker.onerror = event => {
     // Retain the actual Worker error payload and delegate the unchanged event.
-    // eslint-disable-next-line no-console
     console.error('EXECUTION_PROTOCOL_WORKER_ERROR', JSON.stringify({ message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno, error: String(event.error), stack: event.error instanceof Error ? event.error.stack : null, ownProperties: Object.getOwnPropertyNames(event) }))
     return originalError?.call(worker, event)
   }

@@ -3,7 +3,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { writePrivateFile } from '@stacksjs/storage/private-file'
 import { cargoFleetScenarios, createCargoFleetSession } from '../../resources/functions/drone/cargo/fleet'
-import { saveCargoFleet } from '../../resources/functions/drone/cargo/fleet-checkpoint'
+import { cargoFleetCheckpointLimits, saveCargoFleet } from '../../resources/functions/drone/cargo/fleet-checkpoint'
 
 export default defineCommand({
   name: 'cargo:fleet-checkpoint',
@@ -15,8 +15,10 @@ export default defineCommand({
   },
   async handle(options) {
     try {
-      const atMs = Number(options.atMs)
-      if (options.atMs === undefined || !options.output || !Number.isSafeInteger(atMs) || atMs < 0 || atMs % 4 !== 0) throw new TypeError('cargo-fleet-checkpoint-arguments')
+      const rawAtMs = typeof options.atMs === 'number' ? String(options.atMs) : typeof options.atMs === 'string' ? options.atMs.trim() : ''
+      if (!/^\d+$/.test(rawAtMs)) throw new TypeError('cargo-fleet-checkpoint-arguments')
+      const atMs = Number(rawAtMs)
+      if (!options.output || !Number.isSafeInteger(atMs) || atMs < 0 || atMs > cargoFleetCheckpointLimits.lastMs || atMs % 4 !== 0) throw new TypeError('cargo-fleet-checkpoint-arguments')
       const world = createCargoFleetSession({ scenario: options.scenario }), path = resolve(options.output)
       try {
         for (let nowMs = 0; nowMs <= atMs; nowMs += 4) world.step(nowMs)

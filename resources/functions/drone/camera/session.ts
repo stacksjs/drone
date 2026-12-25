@@ -4,6 +4,13 @@ import type { CameraSource, CameraSourceCallbacks } from './imx500'
 import { startImx500 } from './imx500'
 import { createVisualTracker } from './tracker'
 
+export class CameraCommandError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CameraCommandError'
+  }
+}
+
 export function createCameraSession(options: { now?: () => number, liveSource?: (callbacks: CameraSourceCallbacks) => CameraSource } = {}) {
   const now = options.now ?? (() => performance.now())
   const liveSource = options.liveSource ?? startImx500
@@ -16,9 +23,11 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   let sessionId: string | null = null
   let handle: CameraSource | undefined
   let lastClosed: Promise<void> = Promise.resolve()
+  let liveClosed = true
   let timer: ReturnType<typeof setInterval> | undefined
   let replayFault: 'none' | 'loss' | 'ambiguity' = 'none'
   let replaySequence = 0
+  let lastAcceptedSequence = 0
 
   function snapshot(): CameraSnapshot {
     const tracking = tracker.snapshot(now())
@@ -27,27 +36,39 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   function stop() {
     sessionId = null
     if (handle) {
-      lastClosed = handle.closed ?? Promise.resolve()
+      if (handle.closed) {
+        liveClosed = false
+        lastClosed = handle.closed.finally(() => { liveClosed = true })
+      }
+      else {
+        liveClosed = true
+        lastClosed = Promise.resolve()
+      }
       handle.close()
       handle = undefined
     }
     if (timer) clearInterval(timer)
     timer = undefined
     tracker = createVisualTracker()
-    source = 'stopped'; status = 'stopped'; image = null; error = null
+    source = 'stopped'; status = 'stopped'; image = null; imageAt = -Infinity; lastAcceptedSequence = 0; error = null
     return snapshot()
   }
   function start(next: 'replay' | 'imx500') {
-    if (source !== 'stopped') throw new RangeError('Stop the current camera session first')
+    if (source !== 'stopped') throw new CameraCommandError('Stop the current camera session first')
     tracker = createVisualTracker()
-    source = next; status = 'starting'; error = null
+    source = next; status = 'starting'; error = null; image = null; imageAt = -Infinity; lastAcceptedSequence = 0
     const epoch = crypto.randomUUID()
     sessionId = epoch
     const callbacks: CameraSourceCallbacks = {
       onFrame(frame: CameraFrame, jpeg) {
         if (sessionId !== epoch || status === 'error') return
         const updated = tracker.update(frame, now())
-        if (updated.sequence !== frame.sequence) return
+        if (frame.sequence <= lastAcceptedSequence || updated.sequence !== frame.sequence) {
+          image = null
+          imageAt = -Infinity
+          return
+        }
+        lastAcceptedSequence = frame.sequence
         image = jpeg
         imageAt = frame.capturedAtMs
         status = 'running'
@@ -55,11 +76,23 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
       onError(message) {
         if (sessionId !== epoch) return
         tracker.fail('Camera source failed; select again after restart')
-        status = 'error'; error = message; image = null
+        status = 'error'; error = message; image = null; imageAt = -Infinity
       },
     }
+    const launchLive = () => {
+      if (sessionId !== epoch || status !== 'starting') return
+      try {
+        handle = liveSource(callbacks)
+      }
+      catch {
+        callbacks.onError('Unable to start camera worker; verify Picamera2, firmware and camera connection')
+      }
+    }
     try {
-      if (next === 'imx500') handle = liveSource(callbacks)
+      if (next === 'imx500') {
+        if (liveClosed) launchLive()
+        else void lastClosed.then(launchLive)
+      }
       else {
         replaySequence = 0; replayFault = 'none'
         const emit = () => {
@@ -83,13 +116,18 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
     snapshot, start, stop,
     whenClosed: () => lastClosed,
     select(id: string, sequence: number, epoch: string) {
-      if (status !== 'running' || epoch !== sessionId) throw new RangeError('Camera session changed or is unavailable')
-      tracker.select(id, sequence, now())
+      if (status !== 'running' || epoch !== sessionId) throw new CameraCommandError('Camera session changed or is unavailable')
+      try {
+        tracker.select(id, sequence, now())
+      }
+      catch (err) {
+        throw new CameraCommandError(err instanceof Error ? err.message : 'Unable to select visual target')
+      }
       return snapshot()
     },
     clear() { tracker.clear(); return snapshot() },
     inject(fault: typeof replayFault) {
-      if (source !== 'replay' || status !== 'running') throw new RangeError('Failure injection is available only during replay')
+      if (source !== 'replay' || status !== 'running') throw new CameraCommandError('Failure injection is available only during replay')
       replayFault = fault
       return snapshot()
     },

@@ -17,7 +17,6 @@ const config: PickierOptions = {
   pluginRules: {
     // Disable regexp rules that cause false positives on route definitions
     'regexp/no-unused-capturing-group': 'off',
-    'regexp/no-super-linear-backtracking': 'off',
     'regexp/optimal-quantifier-concatenation': 'off',
     // Disable style rules that conflict with common patterns or generated code
     'style/brace-style': 'off',
@@ -29,13 +28,11 @@ const config: PickierOptions = {
     'ts/no-top-level-await': 'off',
     // Console is intentional in this codebase
     'no-console': 'off',
-    // Markdown rules — docs are authored prose, not code
+    // Markdown formatting rules relaxed for authored prose; link correctness rules stay active.
     'markdown/heading-increment': 'off',
-    'markdown/no-empty-links': 'off',
     'markdown/link-image-style': 'off',
     'markdown/single-title': 'off',
     'markdown/no-multiple-blanks': 'off',
-    'markdown/no-reversed-links': 'off',
     'markdown/no-emphasis-as-heading': 'off',
     'markdown/fenced-code-language': 'off',
     'markdown/descriptive-link-text': 'off',
@@ -54,23 +51,9 @@ const config: PickierOptions = {
     'markdown/ul-indent': 'off',
     'markdown/ol-prefix': 'off',
     'markdown/list-indent': 'off',
-    // publint rules — workspace packages build dist/ on demand, so these
-    // checks generate noise on a fresh checkout. Re-enable when shipping.
-    'publint/file-does-not-exist': 'off',
-    'publint/exports-types-should-be-first': 'off',
-    'publint/use-type': 'off',
-    'publint/has-module-but-no-exports': 'off',
-    'publint/exports-missing-root-entrypoint': 'off',
-    'publint/file-invalid-format': 'off',
-    'publint/bin-file-not-executable': 'off',
-    'publint/module-should-be-esm': 'off',
     // We use string concat readably in some places — preserve dev intent.
     'general/prefer-template': 'off',
     'pickier/prefer-template': 'off',
-    // The buddy plugin shell deliberately uses `eval "$cmd"` to pass arbitrary
-    // user-typed sub-commands through to bun. Block it project-wide rather
-    // than scattering per-file disables.
-    'shell/no-eval': 'off',
     // Align with Stacks 0.76 defaults: keep stx correctness/a11y rules active,
     // silence compact-template formatting noise on existing single-line views.
     'stx/require-for-key': 'error',

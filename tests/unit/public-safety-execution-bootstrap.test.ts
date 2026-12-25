@@ -27,7 +27,6 @@ for (const mode of ['source', 'bundles']) test(`native production execution boot
     const timeout = setTimeout(() => { if (running.exitCode === null) running.kill('SIGKILL') }, 45000)
     try {
       const [code, stdout, stderr] = await Promise.all([running.exited, new Response(running.stdout).text(), new Response(running.stderr).text()])
-      // eslint-disable-next-line no-console
       for (const line of stdout.split('\n')) if (line.startsWith('{"oracle":')) console.log(line)
       expect(code, `${stdout}\n${stderr}`).toBe(0)
       expect(stdout).toContain(mode === 'source' ? 'PASS native production Worker with positive parent bootstrap' : 'PASS native independently bundled production owner and scope')

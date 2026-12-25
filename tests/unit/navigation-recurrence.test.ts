@@ -217,7 +217,6 @@ test('actual native recurrence reviews compose two retained flights with separat
   const busy = (s: Snapshot) => s.occurrences.some(o => o.state === 'queued' || o.state === 'running') || ['pending', 'verified', 'isolating'].includes(s.charge!.phase)
   const actualBinding = (s: Snapshot) => ({ ...binding(), planId: exampleMission().id as 'local-survey-demo', sessionId: String(s.authority.sessionId), bootId: String(s.estimate.bootId), reference: `${s.estimate.bootId}:${Object.values(s.estimate.resets).join(',')}`, origin: JSON.stringify(s.estimate.localPosition!.origin) })
   const emit = (event: string, value: unknown) => {
-    // eslint-disable-next-line no-console
     console.log(`PATROL_RECURRENCE_${event} ${JSON.stringify(value, (_, v) => typeof v === 'bigint' ? String(v) : v)}`)
   }
   const initial = session.advanceTo(0)

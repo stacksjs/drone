@@ -18,8 +18,8 @@ Usage: ./scripts/setup-pi5.sh [options]
 Prepares a Raspberry Pi 5 (64-bit Raspberry Pi OS) for Holybro X500 v2 + Pi AI Camera:
   1. Installs OS camera and USB packages (imx500-all, python3-picamera2, python3-opencv, usbutils)
   2. Adds your user to dialout (Pixhawk USB) and video (vcgencmd + camera) groups
-  3. Installs /etc/udev/rules.d/99-drone-pixhawk.rules (blocks ModemManager from probing Pixhawk)
-  4. Ensures Bun 1.4.4+ is installed, exports PATH in ~/.profile, and installs project dependencies
+  3. Ensures pinned Bun 1.4.4+ is installed via SHA-256 verified release archive and installs dependencies
+  4. Installs /etc/udev/rules.d/99-drone-pixhawk.rules from ./buddy x500:setup --print-udev
   5. Initializes .env (APP_KEY + DRONE_CAMERA_TOKEN) and runs ./buddy x500:doctor
 
 Options:
@@ -108,40 +108,8 @@ for grp in dialout video; do
   fi
 done
 
-# 3. Pixhawk udev rule to stop ModemManager from grabbing /dev/ttyACM*
-if [ "$INSTALL_UDEV" -eq 1 ]; then
-  printf '[3/5] Installing Holybro Pixhawk udev rule (/etc/udev/rules.d/99-drone-pixhawk.rules)...\n'
-  UDEV_CONTENT='# Prevent ModemManager from probing Pixhawk USB CDC-ACM ports and allow dialout access.
-SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0038", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0035", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", ATTRS{idProduct}=="0036", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="3185", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="2dae", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="26ac", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", GROUP="dialout", MODE="0660", ENV{ID_MM_DEVICE_IGNORE}="1"
-'
-  if [ "$DRY_RUN" -eq 1 ]; then
-    printf '[dry-run] write /etc/udev/rules.d/99-drone-pixhawk.rules and reload udev\n'
-  else
-    printf '%s' "$UDEV_CONTENT" | sudo tee /etc/udev/rules.d/99-drone-pixhawk.rules >/dev/null
-    sudo udevadm control --reload-rules
-    sudo udevadm trigger --subsystem-match=tty || true
-  fi
-else
-  printf '[3/5] Skipping Pixhawk udev rule (--no-udev).\n'
-fi
-
-if [ "$DISABLE_MM" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
-  if systemctl is-active --quiet ModemManager 2>/dev/null || systemctl is-enabled --quiet ModemManager 2>/dev/null; then
-    printf '  Disabling ModemManager service (--disable-modemmanager)...\n'
-    run sudo systemctl disable --now ModemManager
-  fi
-fi
-
-# 4. Bun runtime (pinned to BUN_VERSION=1.4.4 if missing or outdated) + repo dependencies
-printf '[4/5] Checking Bun runtime and installing dependencies...\n'
+# 3. Bun runtime (pinned to BUN_VERSION=1.4.4, verified with SHASUMS256.txt) + repo dependencies
+printf '[3/5] Checking Bun runtime and installing dependencies...\n'
 export PATH="$HOME/.bun/bin:$PATH"
 INSTALL_BUN=0
 if ! command -v bun >/dev/null 2>&1; then
@@ -154,11 +122,29 @@ else
   fi
 fi
 if [ "$INSTALL_BUN" -eq 1 ]; then
-  printf '  Installing Bun v%s...\n' "$BUN_VERSION"
+  case "$ARCH" in
+    aarch64|arm64) BUN_ASSET="bun-linux-aarch64.zip"; BUN_DIR="bun-linux-aarch64" ;;
+    x86_64|amd64) BUN_ASSET="bun-linux-x64.zip"; BUN_DIR="bun-linux-x64" ;;
+    *) fail "Unsupported Linux architecture for pinned Bun archive install: $ARCH" ;;
+  esac
+  BUN_BASE_URL="https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}"
+  printf '  Installing verified Bun v%s (%s)...\n' "$BUN_VERSION" "$BUN_ASSET"
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '[dry-run] curl -fsSL https://bun.sh/install | bash -s "bun-v%s"\n' "$BUN_VERSION"
+    printf '[dry-run] download %s/%s and verify against %s/SHASUMS256.txt\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_BASE_URL"
   else
-    curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
+    BUN_TMP="$(mktemp -d)"
+    trap 'rm -rf "$BUN_TMP"' EXIT
+    curl -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
+    curl -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
+    EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '$2 == asset { print $1 }' "${BUN_TMP}/SHASUMS256.txt")"
+    [ -n "$EXPECTED_SHA" ] || fail "Checksum entry for ${BUN_ASSET} not found in SHASUMS256.txt"
+    (cd "$BUN_TMP" && printf '%s  %s\n' "$EXPECTED_SHA" "$BUN_ASSET" | sha256sum -c -)
+    unzip -q -o "${BUN_TMP}/${BUN_ASSET}" -d "$BUN_TMP"
+    mkdir -p "$HOME/.bun/bin"
+    install -m 0755 "${BUN_TMP}/${BUN_DIR}/bun" "$HOME/.bun/bin/bun"
+    ln -sf "$HOME/.bun/bin/bun" "$HOME/.bun/bin/bunx"
+    rm -rf "$BUN_TMP"
+    trap - EXIT
     export PATH="$HOME/.bun/bin:$PATH"
   fi
 fi
@@ -172,6 +158,34 @@ fi
 
 cd "$REPO_ROOT"
 run bun install --frozen-lockfile
+
+# 4. Pixhawk udev rule generated from single source of truth (x500/px4-profile.ts)
+if [ "$INSTALL_UDEV" -eq 1 ]; then
+  printf '[4/5] Installing Holybro Pixhawk udev rule (/etc/udev/rules.d/99-drone-pixhawk.rules)...\n'
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '[dry-run] ./buddy x500:setup --print-udev | sudo tee /etc/udev/rules.d/99-drone-pixhawk.rules && sudo udevadm control --reload-rules\n'
+  else
+    UDEV_TMP="$(mktemp)"
+    if ./buddy x500:setup --print-udev > "$UDEV_TMP" && [ -s "$UDEV_TMP" ]; then
+      sudo install -m 0644 "$UDEV_TMP" /etc/udev/rules.d/99-drone-pixhawk.rules
+      rm -f "$UDEV_TMP"
+      sudo udevadm control --reload-rules
+      sudo udevadm trigger --subsystem-match=tty || true
+    else
+      rm -f "$UDEV_TMP"
+      fail "Failed to generate Pixhawk udev rules via ./buddy x500:setup --print-udev"
+    fi
+  fi
+else
+  printf '[4/5] Skipping Pixhawk udev rule (--no-udev).\n'
+fi
+
+if [ "$DISABLE_MM" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
+  if systemctl is-active --quiet ModemManager 2>/dev/null || systemctl is-enabled --quiet ModemManager 2>/dev/null; then
+    printf '  Disabling ModemManager service (--disable-modemmanager)...\n'
+    run sudo systemctl disable --now ModemManager
+  fi
+fi
 
 # 5. Initialize .env (APP_KEY + DRONE_CAMERA_TOKEN) and run readiness doctor
 printf '[5/5] Initializing .env and running X500 + Pi 5 readiness doctor...\n'

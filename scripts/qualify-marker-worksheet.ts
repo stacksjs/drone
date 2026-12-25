@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { pestHash } from '../resources/functions/drone/agriculture/pests'
 import { prepareStillCorrection } from '../resources/functions/drone/payloads/rectify'
-import { saveDownload } from './browser-download'
+import { runSpawnSync } from './lib/bounded-spawn'
+import { dispatchClickAt, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline } from './lib/cdp-browser'
 import { exportMarkerReview } from './export-marker-review'
 import { markerSheet } from './field-marker-sheet'
 import { fullStillFixture } from './qualify-full-still'
@@ -54,9 +54,7 @@ const { cdp, close } = await launch({ shared: false, viewport: { width: 375, hei
 const wait = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 7000, { label: expression })
 async function open(selector: string, files: string[]) {
   await wait('!!document.querySelector("' + selector + '")')
-  const { root: node } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: node.nodeId, selector }) as { nodeId: number }
-  await cdp.send('DOM.setFileInputFiles', { nodeId, files })
+  await setFileInputFiles(cdp, selector, files)
 }
 const press = (selector: string) => click(cdp, { selector })
 const visit = async () => {
@@ -64,8 +62,8 @@ const visit = async () => {
   await wait('!!document.querySelector("#pair")')
 }
 try {
-  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: root })
+  await setOffline(cdp, true)
+  await setDownloadDirectory(cdp, root)
   await visit()
   await open('#pair', [pair[0]!])
   await wait('!!document.querySelector("[role=alert]")')
@@ -96,8 +94,7 @@ try {
     return { x: Math.round(box.left + box.width * (left + right) / 768),
       y: Math.round(box.top + box.height * (top + bottom) / 768) }
   })()`)
-  for (const type of ['mousePressed', 'mouseReleased'])
-    await cdp.send('Input.dispatchMouseEvent', { type, ...position, button: 'left', clickCount: 1 })
+  await dispatchClickAt(cdp, position.x, position.y)
   await wait('document.querySelector("#add")?.disabled === false')
   const before = await cdp.evaluate('document.querySelector("#position").textContent')
   await press('#west')
@@ -117,8 +114,8 @@ try {
   const saved = join(root, 'annotations.json')
   await saveDownload(cdp, saved, { selector: '#save' }, 7000)
   const plan = join(root, 'plan.json')
-  const run = spawnSync(cli, ['mapping:marker-visit', plan, pestHash(readFileSync(plan)), join(root, 'score'), '--annotations', saved],
-    { encoding: 'utf8', timeout: 120000 })
+  const run = runSpawnSync(cli, ['mapping:marker-visit', plan, pestHash(readFileSync(plan)), join(root, 'score'), '--annotations', saved],
+    { timeout: 120000 })
   assert.equal(run.status, 0, run.stderr + run.stdout)
   assert.equal(JSON.parse(run.stdout).comparison.matches, 1)
   await visit()

@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Ordered standalone native boot and scalar qualification output are intentional.
 import assert from 'node:assert/strict'
 import { setupMemberExecution } from './execution-member-setup'

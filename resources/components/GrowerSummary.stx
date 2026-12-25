@@ -51,7 +51,7 @@ async function loadGroup(event: Event) {
     <p class="mt-2 max-w-2xl text-neutral-300">Select 2 to 100 original JSON reports together. Use one mode, task set and revision. Keep small groups private. Share only agreed totals.</p>
     <label class="block mt-4" for="trial-group">Walkthrough files</label>
     <input class="block py-3 max-w-full" type="file" multiple accept=".json" id="trial-group" :disabled="busy()" @change="loadGroup($event)">
-    <p :role="groupError() ? 'alert' : 'status'" data-group-message>{{ groupMessage() }}</p>
+    <p :if="groupMessage()" :role="groupError() ? 'alert' : 'status'" data-group-message :class="groupError() ? 'mt-3 text-red-200 text-sm' : 'mt-3 text-emerald-200 text-sm'">{{ groupMessage() }}</p>
     <div :if="group()" data-group-summary class="mt-4">
       <h3 class="text-emerald-200 text-lg">{{ group()?.mode }} · {{ group()?.sessions }} sessions · {{ group()?.partial }} partial</h3>
       <p class="break-all text-sm">{{ group()?.profile }} / {{ group()?.revision }}</p>

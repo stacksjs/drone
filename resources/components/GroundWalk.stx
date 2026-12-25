@@ -311,7 +311,7 @@ onDestroy(() => { generation++; release() })
         <button type="button" @click="next()" class="mt-3 py-3 text-emerald-200 underline">Next unchecked site</button>
       </div>
     </div>
-    <p :if="message()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
+    <p :if="message() && !showMap()" role="alert" data-ground-error class="mt-4 text-amber-200">{{ message() }}</p>
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
       <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>

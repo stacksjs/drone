@@ -41,7 +41,6 @@ async function main() {
     assert(Array.isArray(rows))
     assert(rows.some((row: { model: string }) => row.model === 'QualificationPublicModel'))
     // Diagnostic only. Independent flag filtering is not the accepted privacy contract.
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'actual-reserved-native-catalog-before-app-boundary', status: response.status, rows }))
     await server.stop(true)
     await route.register(join(source, 'routes/api.ts'), { prefix: '/api' })
@@ -62,9 +61,7 @@ async function main() {
     assert.equal((await read.json()).scheduleVersion, 1)
     const generic = route.routes.filter(r => /(?:dashboard|models)/i.test(r.path)).map(r => r.path)
     assert(generic.every(path => ['/api/dashboard', '/models', '/dashboard'].some(prefix => path === prefix || path.startsWith(`${prefix}/`))))
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'actual-native-generic-registry-after-app-boundary', registered: registered(), unreservedGenericAliases: [] }))
-    // eslint-disable-next-line no-console
     console.log('PASS registered native discovery read write are blocked by unchanged application boundary while owner patrol create and GET succeed')
   }
   finally {
@@ -73,7 +70,6 @@ async function main() {
   }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })
