@@ -79,7 +79,7 @@ export async function readManagedArtifactFileHttp(request: IncidentRequest): Pro
     if (!allowedMime.includes(download.mimeType) || download.filename.match(/^[a-z0-9._-]{1,128}$/i)?.[0] !== download.filename || download.filename === '.' || download.filename === '..' || download.bytes.byteLength > 32 * 1024 * 1024) throw new PublicSafetyAccessError(409, 'Managed dataset file is unavailable')
     // Native negotiation can encode these already verified bytes and remove the source length.
     const headers = { ...privateHeaders, 'Content-Type': download.mimeType, 'Content-Length': String(download.bytes.byteLength), 'Content-Disposition': `attachment; filename="${download.filename}"` }
-    const body = request.method === 'HEAD' ? null : new Uint8Array(download.bytes)
+    const body = request.method === 'HEAD' ? null : download.bytes.buffer instanceof ArrayBuffer ? download.bytes as Uint8Array<ArrayBuffer> : new Uint8Array(download.bytes)
     const deadline = Date.parse(download.retainUntil)
     // No await or supplied callback after the final service result and this release-time check.
     if (!Number.isFinite(deadline) || Date.now() >= deadline) throw new PublicSafetyAccessError(404, 'Incident is unavailable')

@@ -133,7 +133,7 @@ export async function previewPublicSafetyRetention(key: string): Promise<Retenti
     const access = await requirePublicSafetyRetentionAccess(key, 'read', tx)
     const enrolled = asRow<ScopeRow>(await tx.selectFrom('public_safety_retention_scopes').selectAll().where('incident_id', '=', access.incident.id).executeTakeFirst())
     if (enrolled && enrolled.freeze_state !== 'retained') return completedCustody(tx, enrolled, access)
-    return { key, incidentVersion: access.incident.version, retainUntil: access.incident.retain_until, expired: Date.parse(access.incident.retain_until) <= Date.now(), originalHold: access.originalHold, ...await inventory(tx, access), ...flags }
+    return associateIncidentDeadline({ key, incidentVersion: access.incident.version, retainUntil: access.incident.retain_until, expired: Date.parse(access.incident.retain_until) <= Date.now(), originalHold: access.originalHold, ...await inventory(tx, access), ...flags }, access.principal.tokenDeadline)
   }, { retries: 0 }))
 }
 export async function enrollPublicSafetyRetention(key: string, input: unknown): Promise<RetentionReceipt> {
@@ -159,7 +159,7 @@ export async function readPublicSafetyRetention(key: string): Promise<RetentionS
     const access = await requirePublicSafetyRetentionAccess(key, 'read', tx)
     const scope = await scopeRow(tx, access.incident.id)
     if (scope.freeze_state !== 'retained') return completedCustody(tx, scope, access)
-    return scopeProjection(scope, access)
+    return associateIncidentDeadline(scopeProjection(scope, access), access.principal.tokenDeadline)
   }, { retries: 0 }))
 }
 export async function reviewPublicSafetyRetentionHold(key: string, input: unknown): Promise<RetentionReceipt> {
@@ -191,7 +191,7 @@ export async function listPublicSafetyRetentionEvents(key: string, options: Rete
     if (scope.freeze_state !== 'retained') { const custody = await completedCustody(tx, scope, access); return associateIncidentDeadline({ entries: [], cursor: scope.version, hasMore: false, historyRetired: true as const }, incidentDeadline(custody)) }
     const rows = asRows<EventRow>(await tx.selectFrom('public_safety_retention_events').selectAll().where('scope_id', '=', scope.id).where('sequence', '>', after).orderBy('sequence', 'asc').limit(limit + 1).execute())
     const entries = rows.slice(0, limit).map(eventProjection)
-    return { entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }
+    return associateIncidentDeadline({ entries, cursor: entries.at(-1)?.sequence ?? after, hasMore: rows.length > limit }, access.principal.tokenDeadline)
   }, { retries: 0 }))
 }
 export async function revokePublicSafetyCustodyMember(key: string, input: unknown): Promise<RetentionReceipt | PurgeReceipt> {

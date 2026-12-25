@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { readJsonBody, RequestBodyError } from '@stacksjs/router'
 import { cameraSession } from './session'
 
-const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }
+const headers = { 'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' }
 interface CameraRequest { headers: Headers, body?: ReadableStream<Uint8Array> | null }
 
 /** Stateless bearer authorization. No cookies, ambient development bypass or query-string tokens. */
@@ -42,6 +42,8 @@ export async function cameraCommand(request: CameraRequest): Promise<Response> {
     return Response.json(applyCameraCommand(body), { headers })
   }
   catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : 'Camera command failed' }, { status: error instanceof RequestBodyError ? error.status : 422, headers })
+    if (error instanceof RequestBodyError) return Response.json({ error: error.message }, { status: error.status, headers })
+    if (error instanceof TypeError || error instanceof RangeError) return Response.json({ error: error.message }, { status: 422, headers })
+    return Response.json({ error: 'Camera command failed' }, { status: 500, headers })
   }
 }

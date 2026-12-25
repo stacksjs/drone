@@ -38,7 +38,7 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
     return snapshot()
   }
   function start(next: 'replay' | 'imx500') {
-    if (source !== 'stopped') throw new Error('Stop the current camera session first')
+    if (source !== 'stopped') throw new RangeError('Stop the current camera session first')
     tracker = createVisualTracker()
     source = next; status = 'starting'; error = null
     const epoch = crypto.randomUUID()

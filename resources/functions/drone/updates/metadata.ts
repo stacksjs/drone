@@ -1,4 +1,5 @@
 import { createPublicKey } from 'node:crypto'
+import { parseJsonText } from '@stacksjs/router/json'
 import { canonicalize } from '@tufjs/canonical-json'
 import { sha256 } from './files'
 
@@ -7,7 +8,7 @@ export function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 export function validateMetadata(bytes: Buffer) {
-  const signed = object(object(JSON.parse(bytes.toString('utf8'))).signed)
+  const signed = object(object(parseJsonText(bytes.toString('utf8'), { rejectDuplicateKeys: true })).signed)
   if (!Number.isSafeInteger(signed.version) || (signed.version as number) < 1) throw new Error('TUF metadata requires a positive safe integer version')
   // Date accepts invalid calendar dates and produces NaN for malformed input. Validate the
   // specified UTC calendar representation before the SDK performs its expiry comparison.
@@ -49,7 +50,7 @@ function publicKeyIdentity(value: unknown): string {
 }
 /** Every readable key that verified root or targets metadata gives authority to. */
 export function declaredKeys(bytes: Buffer): Set<string> {
-  const signed = object(object(JSON.parse(bytes.toString('utf8'))).signed)
+  const signed = object(object(parseJsonText(bytes.toString('utf8'), { rejectDuplicateKeys: true })).signed)
   const keys = signed._type === 'root' ? signed.keys : signed._type === 'targets' && signed.delegations !== undefined ? object(signed.delegations).keys : {}
   return new Set(Object.values(object(keys)).map(publicKeyIdentity))
 }

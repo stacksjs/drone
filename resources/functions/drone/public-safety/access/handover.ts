@@ -59,7 +59,7 @@ async function latestOffer(tx: HandoverReader, access: HandoverAccess, assignmen
 async function receipt(tx: HandoverReader, access: HandoverAccess, facts: OfferFacts, row: HandoverAuditRow, replayed: boolean): Promise<HandoverReceipt> {
   const offer = await offerProjection(tx, access, facts)
   if (offer.state === 'expired') handoverUnavailable()
-  const deadline = !replayed || !offer.terminalEvent ? Math.min(Date.parse(facts.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until)
+  const deadline = Math.min(access.principal.tokenDeadline, !replayed || !offer.terminalEvent ? Math.min(Date.parse(facts.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until))
   return release({ incident: projection(access.incident, access.member), offer, event: eventProjection(row, facts), replayed }, deadline)
 }
 async function replay(tx: HandoverReader, access: HandoverAccess, requestId: string, fingerprint: string): Promise<HandoverReceipt | undefined> {
@@ -138,7 +138,7 @@ export async function projectIncidentHandoverDesk(tx: HandoverReader, access: Ha
     const currentPending = current ? (await offerProjection(tx, access, parseOffer(current))).state === 'pending' : false
     const coordinate = access.principal.canCoordinate && access.incident.status === 'active'
     const desk: HandoverDesk = { assignment, incident: projection(access.incident, access.member), offer, briefing, actionability: { canOffer: coordinate && isCoordinator(access) && !currentPending, canAccept: coordinate && !!pending && access.principal.userId === facts?.recipientUserId, canDecline: coordinate && !!pending && access.principal.userId === facts?.recipientUserId, canCancel: coordinate && !!pending && isCoordinator(access) && access.principal.userId === facts?.coordinatorId } }
-    return release(desk, offer && !offer.terminalEvent ? Math.min(Date.parse(facts!.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until))
+    return release(desk, Math.min(access.principal.tokenDeadline, offer && !offer.terminalEvent ? Math.min(Date.parse(facts!.expiresAt), Date.parse(access.incident.retain_until)) : Date.parse(access.incident.retain_until)))
 }
 
 export async function offerIncidentCoordination(key: string, input: unknown): Promise<HandoverReceipt> {

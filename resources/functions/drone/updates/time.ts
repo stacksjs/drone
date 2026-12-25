@@ -1,6 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from 'node:crypto'
 import { existsSync, linkSync, lstatSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
+import { parseJsonText } from '@stacksjs/router/json'
 import { directory, regularFile, sha256, syncDirectory, writeExclusive } from './files'
 import { object } from './metadata'
 
@@ -31,7 +32,7 @@ export function timeAuthorityKey(value: unknown): string {
 }
 function exact(bytes: Uint8Array | string, schema: string, keys: string[]) {
   if (bytes.length < 1 || bytes.length > messageLimit) throw new Error('Invalid time message size')
-  const item = object(JSON.parse(typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('utf8')))
+  const item = object(parseJsonText(typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('utf8'), { rejectDuplicateKeys: true }))
   if (item.schema !== schema || Object.keys(item).length !== keys.length + 1 || !keys.every(key => Object.hasOwn(item, key))) throw new Error('Unsupported time message')
   return item
 }
@@ -109,13 +110,10 @@ export function createTimeAuthority(output: string): Readonly<{ schema: 'drone-t
 export function signRuntimeTimeFile(options: { request: string, key: string, uncertaintyMs: number, output: string }) {
   const output = resolve(options.output), dir = dirname(output), keyPath = resolve(options.key)
   directory(dir)
-  const keyStat = lstatSync(keyPath)
-  if (!keyStat.isFile() || keyStat.isSymbolicLink() || typeof process.getuid !== 'function' || keyStat.uid !== process.getuid() || (keyStat.mode & 0o077) !== 0) {
-    throw new Error('Time authority private key must be an owner-only regular file')
-  }
   if (existsSync(output)) throw new Error('Time statement output already exists')
   const partial = join(dir, `.${basename(output)}.${randomBytes(8).toString('hex')}.partial`)
-  const statement = signRuntimeTime({ request: regularFile(resolve(options.request), messageLimit), privateKey: regularFile(keyPath, messageLimit), uncertaintyMs: options.uncertaintyMs })
+  const privateKey = regularFile(keyPath, messageLimit, { ownerOnly: true, ownerError: 'Time authority private key must be an owner-only regular file' })
+  const statement = signRuntimeTime({ request: regularFile(resolve(options.request), messageLimit), privateKey, uncertaintyMs: options.uncertaintyMs })
   writeExclusive(partial, Buffer.from(statement))
   try {
     try { linkSync(partial, output) }
