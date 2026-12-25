@@ -259,6 +259,52 @@ class PayloadSdkBoundary(unittest.TestCase):
         self.assertFalse(request.released)
         self.assertEqual(packets, [])
 
+    def test_encode_main_jpeg_handles_padded_and_flat_mapped_arrays(self):
+        seen = []
+        cv2 = SimpleNamespace(
+            IMWRITE_JPEG_QUALITY=1,
+            imencode=lambda ext, arr, params: (seen.append(arr) or True, b"jpg"),
+        )
+
+        class FakeArray:
+            def __init__(self, shape):
+                self.shape = shape
+                self.sliced = None
+            def __getitem__(self, key):
+                self.sliced = key
+                return ("sliced", key)
+
+        class FakeRequest:
+            def __init__(self):
+                self.fallback_called = False
+            def make_array(self, name):
+                self.fallback_called = True
+                return "fallback-rgb"
+
+        # Padded 3D MappedArray slices to requested (height, width, 3)
+        padded = FakeArray((3040, 4096, 3))
+        class PaddedMapped:
+            def __init__(self, req, stream): self.array = padded
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        req1 = FakeRequest()
+        ok, data = bridge._encode_main_jpeg(cv2, req1, 85, (4056, 3040), PaddedMapped)
+        self.assertTrue(ok and data == b"jpg")
+        self.assertFalse(req1.fallback_called)
+        self.assertEqual(seen[-1], ("sliced", (slice(None, 3040, None), slice(None, 4056, None), slice(None, None, None))))
+
+        # 1D DMA-stride-padded MappedArray falls back to request.make_array("main")
+        flat = FakeArray((3040 * 12224,))
+        class FlatMapped:
+            def __init__(self, req, stream): self.array = flat
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        req2 = FakeRequest()
+        ok, data = bridge._encode_main_jpeg(cv2, req2, 85, (4056, 3040), FlatMapped)
+        self.assertTrue(ok and data == b"jpg")
+        self.assertTrue(req2.fallback_called)
+        self.assertEqual(seen[-1], "fallback-rgb")
+
 
 if __name__ == "__main__":
     unittest.main()

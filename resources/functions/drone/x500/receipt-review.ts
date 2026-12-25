@@ -47,7 +47,8 @@ function nullableNum(value: unknown): number | null {
 /** Extract the final serial-receipt-v1 JSON object from raw JSON or JSONL output (e.g. telemetry:receive --summary). */
 export function parseSerialReceiptText(text: string): Record<string, unknown> {
   if (typeof text !== 'string' || text.length > 2 * 1024 * 1024) throw new RangeError('Serial receipt exceeds 2 MiB')
-  const lines = text.trim().split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const normalized = text.startsWith('\uFEFF') ? text.slice(1) : text
+  const lines = normalized.trim().split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   for (let i = lines.length - 1; i >= 0; i--) {
     try {
       const parsed = JSON.parse(lines[i]!) as unknown
@@ -57,7 +58,7 @@ export function parseSerialReceiptText(text: string): Record<string, unknown> {
     }
     catch { /* continue scanning lines */ }
   }
-  const whole = asRecord(JSON.parse(text))
+  const whole = asRecord(JSON.parse(normalized))
   if (whole.kind !== 'serial-receipt-v1') throw new TypeError('Expected kind "serial-receipt-v1"')
   return whole
 }

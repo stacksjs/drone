@@ -43,7 +43,7 @@ function decodeCameraFrame(items: unknown[], jpeg: unknown, sequence: number, re
   })
   let image: string | null = null
   if (jpeg !== undefined) {
-    if (typeof jpeg !== 'string' || jpeg.length > 500000 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) throw new TypeError('Invalid camera preview')
+    if (typeof jpeg !== 'string' || jpeg.length > 500000 || jpeg.length % 4 !== 0 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) throw new TypeError('Invalid camera preview')
     image = `data:image/jpeg;base64,${jpeg}`
   }
   return { frame: { sequence, capturedAtMs: receivedAtMs - ageMs, receivedAtMs, detections }, image }

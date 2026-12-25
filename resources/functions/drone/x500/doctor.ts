@@ -556,7 +556,14 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     }
     if (usb.modemManagerActive !== null) {
       const udevRule = probes.readText('/etc/udev/rules.d/99-drone-pixhawk.rules')
-      const udevIgnoresPixhawk = Boolean(udevRule && /ID_MM_DEVICE_IGNORE/.test(udevRule) && /3185/.test(udevRule))
+      const targetVid = usb.uniqueController?.vendorId?.toLowerCase() ?? '3185'
+      const activeUdevLines = udevRule
+        ? udevRule.split(/\r?\n/).map(line => line.trim()).filter(line => line.length > 0 && !line.startsWith('#'))
+        : []
+      const udevIgnoresPixhawk = activeUdevLines.some(line =>
+        /ID_MM_DEVICE_IGNORE/.test(line)
+        && (new RegExp(`idVendor\\}==["']${targetVid}["']`, 'i').test(line) || !/idVendor/.test(line)),
+      )
       checks.push({
         id: 'usb-modemmanager',
         category: 'x500-usb',
@@ -631,7 +638,8 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     nextSteps.push('Review QGroundControl X500 parameters: ./buddy x500:check --params-reference --pm02')
   }
   if (isPi5 && probes.hostname) {
-    nextSteps.push(`Open /setup and /camera from your laptop over SSH: ssh -L 3000:127.0.0.1:3000 -L 3008:127.0.0.1:3008 ${probes.hostname}.local`)
+    const mDnsHost = probes.hostname.replace(/\.local\.?$/i, '')
+    nextSteps.push(`Open /setup and /camera from your laptop over SSH: ssh -L 3000:127.0.0.1:3000 -L 3008:127.0.0.1:3008 ${mDnsHost}.local`)
   }
   else {
     nextSteps.push('Open the local web workspace (including /setup and /camera): ./buddy dev')
@@ -698,8 +706,8 @@ export function formatX500DoctorReport(report: Pick<X500DoctorReport, 'overall' 
 
 function sanitizePublicText(text: string): string {
   return text
-    .replace(/\/dev\/serial\/by-id\/[^\s)]+/g, '<usb-serial-device>')
-    .replace(/\/dev\/(?:ttyACM|ttyUSB)\d+/g, '<usb-serial-device>')
+    .replace(/\/dev\/serial\/by-(?:id|path)\/[^\s)]+/g, '<usb-serial-device>')
+    .replace(/\/dev\/(?:ttyACM|ttyUSB|ttyAMA|ttyS)\d+/g, '<usb-serial-device>')
     .replace(/\/(?:usr|home|Users|etc|var|opt|boot|root|tmp|srv|mnt|run|nix|private|Volumes|proc|sys)\/[^\s:,)'"]+/g, '<path>')
     .replace(/\(\d+ chars\)/g, '(configured)')
     .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+local\b/g, '<pi-host>.local')

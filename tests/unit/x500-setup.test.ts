@@ -14,7 +14,7 @@ import { expectedImx500ModelPath, formatX500DoctorReport, publicX500Readiness, r
 import { bootstrapDroneEnv, inspectDroneEnv } from '../../resources/functions/drone/x500/env'
 import { x500ReadinessResponse } from '../../resources/functions/drone/x500/http'
 import { explainPx4Concerns, formatPiSystemdUnit, formatX500ParamsReference, formatX500UdevRules, generatePx4FixParams, reviewPx4ParamsText } from '../../resources/functions/drone/x500/px4-profile'
-import { reviewSerialReceipt } from '../../resources/functions/drone/x500/receipt-review'
+import { parseSerialReceiptText, reviewSerialReceipt } from '../../resources/functions/drone/x500/receipt-review'
 import { formatX500RegionGuide } from '../../resources/functions/drone/x500/regions'
 import type { UsbScanAdapters } from '../../resources/functions/drone/x500/usb'
 import { discoverSerialControllers, identifyFlightControllerUsb } from '../../resources/functions/drone/x500/usb'
@@ -700,8 +700,26 @@ test('Wave 3 Chunk 3 X500 hardening: receipt defects, budget physics, systemd es
   try {
     writeFileSync(join(wsDir, '.env'), `APP_KEY=base64:1234567890abcdef\nDRONE_CAMERA_TOKEN="${' '.repeat(40)}"\n`)
     expect(inspectDroneEnv(wsDir).cameraTokenValid).toBe(false)
+    // Quoted 30-char token followed by trailing comment must NOT count surrounding quotes toward 32-char minimum
+    writeFileSync(join(wsDir, '.env'), `APP_KEY=base64:1234567890abcdef\nDRONE_CAMERA_TOKEN="${'a'.repeat(30)}" # inline comment\n`)
+    expect(inspectDroneEnv(wsDir).cameraTokenValid).toBe(false)
+    expect(inspectDroneEnv(wsDir).cameraTokenLength).toBe(30)
   }
   finally {
     rmSync(wsDir, { recursive: true, force: true })
   }
+
+  // Systemd WorkingDirectory= must remain unquoted even with spaces, and reject relative paths
+  const spacedUnit = formatPiSystemdUnit({ workdir: '/home/pi/my drone', bunPath: '/opt/my bun/bun' })
+  expect(spacedUnit).toContain('WorkingDirectory=/home/pi/my drone')
+  expect(spacedUnit).not.toContain('WorkingDirectory="/home/pi/my drone"')
+  expect(spacedUnit).toContain('ExecStart="/opt/my bun/bun" run dev')
+  expect(() => formatPiSystemdUnit({ workdir: 'relative/path' })).toThrow(RangeError)
+
+  // CubePilot bootloader classification
+  expect(identifyFlightControllerUsb('2dae', '1011', 'CubeOrange Bootloader')?.kind).toBe('bootloader')
+
+  // BOM-prefixed serial receipt parsing
+  const bomReceipt = `\uFEFF${JSON.stringify({ kind: 'serial-receipt-v1', driver: 'px4', reason: 'closed' })}`
+  expect(parseSerialReceiptText(bomReceipt).kind).toBe('serial-receipt-v1')
 })

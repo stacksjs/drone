@@ -104,11 +104,16 @@ def _stdin_selectable():
         return None
 
 
-def _encode_main_jpeg(cv2, request, quality, mapped_array_cls=None):
-    """Prefer zero-copy MappedArray when Picamera2 provides it, avoiding ~37 MiB still copies."""
+def _encode_main_jpeg(cv2, request, quality, size, mapped_array_cls=None):
+    """Prefer zero-copy MappedArray when Picamera2 provides an unpadded or sliceable 3-channel RGB view."""
+    width, height = size
     if mapped_array_cls is not None:
         with mapped_array_cls(request, "main") as mapped:
-            return cv2.imencode(".jpg", mapped.array, [cv2.IMWRITE_JPEG_QUALITY, quality])
+            arr = mapped.array
+            shape = getattr(arr, "shape", None)
+            if isinstance(shape, tuple) and len(shape) == 3 and shape[0] >= height and shape[1] >= width and shape[2] == 3:
+                view = arr[:height, :width, :] if (shape[0] != height or shape[1] != width) else arr
+                return cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, quality])
 
 
@@ -229,7 +234,7 @@ def payload_main(session, full_still=False):
                     if timing is None:
                         continue
                     with contextlib.redirect_stdout(sys.stderr):
-                        ok, jpeg = _encode_main_jpeg(cv2, request, 85, mapped_array_cls)
+                        ok, jpeg = _encode_main_jpeg(cv2, request, 85, size, mapped_array_cls)
                     if not ok or len(jpeg) > (8388608 if full_still else 524288):
                         raise ValueError("Capture encoding failed or exceeded image budget")
                     acknowledged_ms = time.monotonic_ns() / 1000000
@@ -391,9 +396,9 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, ma
                 if outputs is None:
                     continue
                 detections = person_detections(outputs, camera, imx500, metadata, intrinsics)
-                ok, jpeg = _encode_main_jpeg(cv2, request, 65, mapped_array_cls)
+                ok, jpeg = _encode_main_jpeg(cv2, request, 65, (WIDTH, HEIGHT), mapped_array_cls)
                 if ok and len(jpeg) > 375000:
-                    ok, jpeg = _encode_main_jpeg(cv2, request, 40, mapped_array_cls)
+                    ok, jpeg = _encode_main_jpeg(cv2, request, 40, (WIDTH, HEIGHT), mapped_array_cls)
             if not ok:
                 raise ValueError("Preview encoding failed")
             sequence += 1

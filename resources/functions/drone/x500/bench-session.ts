@@ -166,8 +166,12 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
             ? `Skipped serial capture (${controller.devPath} is not readable; check dialout group permissions).`
             : 'Skipped serial capture (no Pixhawk USB controller detected).'
       }
+      else if (options.signal?.aborted) {
+        note = 'Skipped serial capture (cancelled before opening serial port).'
+      }
       else {
         const reader = openSerialTelemetry({ device, driver, baud })
+        let closeErrorNote = ''
         try {
           const deadline = performance.now() + telemetrySeconds * 1000
           while (performance.now() < deadline && !options.signal?.aborted) {
@@ -177,18 +181,21 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
           }
         }
         finally {
-          reader.close()
+          try { reader.close() }
+          catch (closeError) {
+            closeErrorNote = ` (tty close warning: ${closeError instanceof Error ? closeError.message : 'failed to restore serial port'})`
+          }
         }
         const receipt = reader.report()
         writePrivate('serial-receipt.json', JSON.stringify(receipt, null, 2) + '\n')
         receiptFile = 'serial-receipt.json'
         review = reviewSerialReceipt(receipt)
         captured = true
-        note = options.signal?.aborted
+        note = (options.signal?.aborted
           ? `Recorded receive-only ${driver.toUpperCase()} session (stopped early by signal).`
           : receipt.reason === 'transport-ended'
             ? `Recorded receive-only ${driver.toUpperCase()} session (serial transport ended early).`
-            : `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`
+            : `Recorded ${telemetrySeconds} s receive-only ${driver.toUpperCase()} session.`) + closeErrorNote
       }
     }
 

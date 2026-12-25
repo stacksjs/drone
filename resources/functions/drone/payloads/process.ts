@@ -28,16 +28,21 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     catch (error) { host?.close(); throw error }
   }
   const child = launch()
-  let closed = false, exited = false, descriptor: CameraPayloadDescriptor | null = null, sequence = 0
+  let closed = false, exited = false, hostClosed = false, descriptor: CameraPayloadDescriptor | null = null, sequence = 0
   let pending: PendingCapture | null = null
   let startupResolve: (value: CameraPayloadDescriptor) => void = () => {}, startupReject: (error: unknown) => void = () => {}
   const ready = new Promise<CameraPayloadDescriptor>((resolve, reject) => { startupResolve = resolve; startupReject = reject })
   let killTimer: ReturnType<typeof setTimeout> | undefined
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   const startupTimer = setTimeout(() => fail(new PayloadCaptureError('timeout', 'Camera startup timed out')), payloadLimits.startupTimeoutMs)
+  function closeHostOnce() {
+    if (hostClosed) return
+    hostClosed = true
+    host?.close()
+  }
   function close() {
     if (closed) return
-    closed = true; clearTimeout(startupTimer); host?.close()
+    closed = true; clearTimeout(startupTimer)
     const error = new PayloadCaptureError('closed', 'Camera process closed; capture outcome may be unknown')
     startupReject(error)
     if (pending) { const p = pending; pending = null; p.cleanup(); p.reject(error) }
@@ -128,7 +133,7 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     active.cleanup()
     active.resolve(ack)
   }
-  void (async () => {
+  const stdoutDone = (async () => {
     const reader = child.stdout.getReader(), decoder = new TextDecoder('utf-8', { fatal: true })
     activeReader = reader
     let text = ''
@@ -149,12 +154,17 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
           packet(parsed)
         }
       }
-      if (!closed) fail(new PayloadCaptureError('device', 'Camera process stream ended'))
+      if (!closed) {
+        text += decoder.decode()
+        if (text.length > 0) throw new PayloadCaptureError('invalid', 'Truncated camera process packet')
+        fail(new PayloadCaptureError('device', 'Camera process stream ended'))
+      }
     }
     catch (error) { fail(error) }
-    finally { activeReader = null; reader.releaseLock() }
+    finally { activeReader = null; reader.releaseLock(); closeHostOnce() }
   })()
-  const closedPromise = child.exited.then(code => { exited = true; if (killTimer) clearTimeout(killTimer); if (!closed) fail(new PayloadCaptureError('device', `Camera process exited (${code})`)) }).catch(() => { exited = true; if (killTimer) clearTimeout(killTimer) })
+  const exitedDone = child.exited.then(code => { exited = true; if (killTimer) clearTimeout(killTimer); if (!closed) fail(new PayloadCaptureError('device', `Camera process exited (${code})`)) }).catch(() => { exited = true; if (killTimer) clearTimeout(killTimer) })
+  const closedPromise = Promise.allSettled([exitedDone, stdoutDone]).then(() => { closeHostOnce() })
   await ready
   return {
     describe() { return { ...descriptor! } }, close, closed: closedPromise,

@@ -210,6 +210,9 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
         finally {
           if (session) session.close()
           else adapter?.close()
+          if (adapter?.closed) {
+            await Promise.race([adapter.closed.catch(() => {}), Bun.sleep(2000)])
+          }
         }
       }
     }
