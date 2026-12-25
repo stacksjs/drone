@@ -90,7 +90,17 @@ try {
 
   async function checkPage() {
     assert.deepEqual(cdp.errors, [])
-    assert.equal(await cdp.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'Page must fit a 375 px viewport')
+    // Measured once, in one evaluation. A failure names the page, the sizes and what reaches past the edge.
+    const fit = await cdp.evaluate<{ fits: boolean }>(`(() => {
+      const root = document.documentElement, width = root.clientWidth
+      return {
+        fits: root.scrollWidth <= width, page: location.pathname, scrollWidth: root.scrollWidth, clientWidth: width, innerWidth,
+        readyState: document.readyState, stylesheets: document.styleSheets.length, fonts: document.fonts.status,
+        past: Array.from(document.querySelectorAll('body *')).filter(node => node.getBoundingClientRect().right > width + 0.5).slice(0, 5)
+          .map(node => node.tagName + '.' + String(node.getAttribute('class')).slice(0, 80) + ' ' + node.getBoundingClientRect().right.toFixed(1)),
+      }
+    })()`)
+    assert(fit.fits, 'Page must fit a 375 px viewport: ' + JSON.stringify(fit))
   }
   let observerUrl = new URL('/trial', base).href
   if (portable) {
