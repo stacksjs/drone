@@ -53,7 +53,21 @@ export default defineCommand({
     catch (error) {
       if (stop.signal.aborted && error instanceof Error && error.name === 'AbortError') return
       process.exitCode = 1
-      await printErrorAsyncSafe(!options.summary && error instanceof Error ? error.message : 'Telemetry receiver unavailable')
+      if (options.summary) {
+        await printErrorAsyncSafe('Telemetry receiver unavailable')
+      }
+      else {
+        const code = (error as NodeJS.ErrnoException | undefined)?.code
+        const base = error instanceof Error ? error.message : 'Telemetry receiver unavailable'
+        const hint = code === 'EACCES'
+          ? ' (add your user to the dialout group and re-login)'
+          : code === 'ENOENT'
+            ? ' (check USB cable or run ./buddy x500:doctor)'
+            : code === 'EBUSY'
+              ? ' (close other apps using the port or disable ModemManager)'
+              : ''
+        await printErrorAsyncSafe(`${base}${hint}`)
+      }
     }
     finally {
       try { adapter?.close() }

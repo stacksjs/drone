@@ -20,6 +20,13 @@ import TelemetryInspectCompass from '../app/Commands/TelemetryInspectCompass'
 import TelemetryInspectImu from '../app/Commands/TelemetryInspectImu'
 import TelemetryInspectPosition from '../app/Commands/TelemetryInspectPosition'
 import TelemetryInspectPx4 from '../app/Commands/TelemetryInspectPx4'
+import X500Setup from '../app/Commands/X500Setup'
+import X500Doctor from '../app/Commands/X500Doctor'
+import X500Watch from '../app/Commands/X500Watch'
+import X500Check from '../app/Commands/X500Check'
+import X500Budget from '../app/Commands/X500Budget'
+import X500Bench from '../app/Commands/X500Bench'
+import X500CameraTest from '../app/Commands/X500CameraTest'
 import AuthoritySimulate from '../app/Commands/AuthoritySimulate'
 import ControlsSimulate from '../app/Commands/ControlsSimulate'
 import ControlsSweep from '../app/Commands/ControlsSweep'
@@ -179,6 +186,13 @@ TelemetryInspectCompass(app)
 TelemetryInspectImu(app)
 TelemetryInspectPosition(app)
 TelemetryInspectPx4(app)
+X500Setup(app)
+X500Doctor(app)
+X500Watch(app)
+X500Check(app)
+X500Budget(app)
+X500Bench(app)
+X500CameraTest(app)
 PayloadsInspectMass(app)
 PayloadsBench(app)
 PayloadsCapture(app)

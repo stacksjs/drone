@@ -1,0 +1,71 @@
+import { defineCommand } from '@stacksjs/cli'
+import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
+import { formatX500DoctorReport, runX500Doctor } from '../../resources/functions/drone/x500/doctor'
+import { bootstrapDroneEnv } from '../../resources/functions/drone/x500/env'
+import { formatPiSystemdUnit, formatX500UdevRules } from '../../resources/functions/drone/x500/px4-profile'
+
+export default defineCommand({
+  name: 'x500:setup',
+  description: 'Initialize local .env secrets and run the X500 + Raspberry Pi 5 readiness check',
+  options: {
+    '--rotate-camera-token': 'Generate a new 64-character DRONE_CAMERA_TOKEN in .env',
+    '--show-camera-token': 'Print a newly generated DRONE_CAMERA_TOKEN once for /camera login',
+    '--print-udev': 'Print the Linux udev rule that grants dialout access and disables ModemManager on Pixhawk USB ports',
+    '--print-service': 'Print an opt-in systemd user service unit for running Drone on Raspberry Pi 5',
+    '--json': 'Emit structured JSON output without exposing secret values',
+  },
+  async handle(options) {
+    try {
+      if (options.printUdev) {
+        await printAsync(formatX500UdevRules().trimEnd())
+        return
+      }
+      if (options.printService) {
+        await printAsync(formatPiSystemdUnit({ workdir: process.cwd() }).trimEnd())
+        return
+      }
+
+      const envResult = bootstrapDroneEnv({ rotateCameraToken: Boolean(options.rotateCameraToken) })
+      const doctor = runX500Doctor()
+
+      if (options.json) {
+        await printAsync(JSON.stringify({
+          kind: 'x500-setup-v1',
+          env: {
+            created: envResult.created,
+            generatedAppKey: envResult.generatedAppKey,
+            generatedCameraToken: envResult.generatedCameraToken,
+            updatedPermissions: envResult.updatedPermissions,
+            hasAppKey: envResult.inspection.hasAppKey,
+            cameraTokenValid: envResult.inspection.cameraTokenValid,
+            modeOctal: envResult.inspection.modeOctal,
+          },
+          doctor,
+          physicalFlightEnabled: false,
+        }, null, 2))
+        if (doctor.overall === 'action-required') process.exitCode = 2
+        return
+      }
+
+      const lines = [
+        'X500 + Raspberry Pi 5 Setup',
+        `  .env file:    ${envResult.created ? 'created from template' : 'existing kept'} (${envResult.inspection.modeOctal ?? 'private'})`,
+        `  APP_KEY:      ${envResult.generatedAppKey ? 'generated' : 'already set'}`,
+        `  Camera token: ${envResult.generatedCameraToken ? 'generated (64 hex chars in .env)' : 'already set'}`,
+      ]
+      if (options.showCameraToken && envResult.newlyGeneratedCameraToken) {
+        lines.push(`  New token:    ${envResult.newlyGeneratedCameraToken}`)
+      }
+      else if (envResult.generatedCameraToken) {
+        lines.push('  Tip:          Read DRONE_CAMERA_TOKEN from .env when connecting at /camera (never commit .env).')
+      }
+      lines.push('', formatX500DoctorReport(doctor))
+      await printAsync(lines.join('\n'))
+      if (doctor.overall === 'action-required') process.exitCode = 2
+    }
+    catch (error) {
+      process.exitCode = 1
+      await printErrorAsyncSafe(error instanceof Error ? error.message : String(error))
+    }
+  },
+})
