@@ -1,0 +1,173 @@
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+export interface DroneEnvInspection {
+  readonly envPath: string
+  readonly exists: boolean
+  readonly hasAppKey: boolean
+  readonly hasCameraToken: boolean
+  readonly cameraTokenLength: number
+  readonly cameraTokenValid: boolean
+  readonly port: string | null
+  readonly apiPort: string | null
+  readonly permissionsOk: boolean | null
+  readonly modeOctal: string | null
+}
+
+export interface DroneEnvBootstrapResult {
+  readonly envPath: string
+  readonly created: boolean
+  readonly generatedAppKey: boolean
+  readonly generatedCameraToken: boolean
+  readonly updatedPermissions: boolean
+  readonly inspection: DroneEnvInspection
+  /** Returned in memory only so interactive setup can optionally show it once. Never persisted to logs. */
+  readonly newlyGeneratedCameraToken?: string
+}
+
+const defaultEnvTemplate = [
+  'APP_NAME=Drone',
+  'APP_ENV=local',
+  'APP_URL=drone.localhost',
+  'APP_KEY=',
+  'PORT=3000',
+  'PORT_API=3008',
+  'DB_CONNECTION=sqlite',
+  'DB_DATABASE_PATH=database/stacks.sqlite',
+  'STACKS_DEFAULT_ROUTES=none',
+  '',
+  '# Explicit stateless camera-operator token, at least 32 characters. Generate locally.',
+  'DRONE_CAMERA_TOKEN=',
+  '',
+].join('\n')
+
+function parseEnvEntries(content: string): Map<string, string> {
+  const entries = new Map<string, string>()
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    const key = line.slice(0, eq).trim()
+    let value = line.slice(eq + 1).trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith('\'') && value.endsWith('\''))) {
+      value = value.slice(1, -1)
+    }
+    entries.set(key, value)
+  }
+  return entries
+}
+
+function setEnvValue(content: string, key: string, value: string): string {
+  const lines = content.split(/\r?\n/)
+  const pattern = new RegExp(`^\\s*${key}\\s*=`)
+  let replaced = false
+  const updated = lines.map((line) => {
+    if (!replaced && pattern.test(line)) {
+      replaced = true
+      return `${key}=${value}`
+    }
+    return line
+  })
+  if (!replaced) {
+    if (updated.length > 0 && updated[updated.length - 1] !== '') updated.push('')
+    updated.push(`${key}=${value}`)
+  }
+  return updated.join('\n').replace(/\n*$/, '\n')
+}
+
+export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
+  const root = resolve(rootDir)
+  const envPath = join(root, '.env')
+  if (!existsSync(envPath)) {
+    return {
+      envPath,
+      exists: false,
+      hasAppKey: false,
+      hasCameraToken: false,
+      cameraTokenLength: 0,
+      cameraTokenValid: false,
+      port: null,
+      apiPort: null,
+      permissionsOk: null,
+      modeOctal: null,
+    }
+  }
+  const content = readFileSync(envPath, 'utf8')
+  const entries = parseEnvEntries(content)
+  const appKey = entries.get('APP_KEY') ?? ''
+  const cameraToken = entries.get('DRONE_CAMERA_TOKEN') ?? ''
+  let permissionsOk: boolean | null = null
+  let modeOctal: string | null = null
+  if (process.platform !== 'win32') {
+    const mode = statSync(envPath).mode & 0o777
+    modeOctal = mode.toString(8).padStart(4, '0')
+    permissionsOk = (mode & 0o077) === 0
+  }
+  return {
+    envPath,
+    exists: true,
+    hasAppKey: appKey.length >= 16,
+    hasCameraToken: cameraToken.length > 0,
+    cameraTokenLength: cameraToken.length,
+    cameraTokenValid: cameraToken.length >= 32,
+    port: entries.get('PORT') ?? null,
+    apiPort: entries.get('PORT_API') ?? null,
+    permissionsOk,
+    modeOctal,
+  }
+}
+
+export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken?: boolean } = {}): DroneEnvBootstrapResult {
+  const root = resolve(options.rootDir ?? process.cwd())
+  const envPath = join(root, '.env')
+  const examplePath = join(root, '.env.example')
+  const existed = existsSync(envPath)
+  let content = existed
+    ? readFileSync(envPath, 'utf8')
+    : existsSync(examplePath) ? readFileSync(examplePath, 'utf8') : defaultEnvTemplate
+
+  const entries = parseEnvEntries(content)
+  let generatedAppKey = false
+  let generatedCameraToken = false
+  let newlyGeneratedCameraToken: string | undefined
+
+  const existingAppKey = entries.get('APP_KEY') ?? ''
+  if (existingAppKey.length < 16) {
+    const appKey = `base64:${randomBytes(32).toString('base64')}`
+    content = setEnvValue(content, 'APP_KEY', appKey)
+    generatedAppKey = true
+  }
+
+  const existingToken = entries.get('DRONE_CAMERA_TOKEN') ?? ''
+  if (options.rotateCameraToken || existingToken.length < 32) {
+    const token = randomBytes(32).toString('hex')
+    content = setEnvValue(content, 'DRONE_CAMERA_TOKEN', token)
+    generatedCameraToken = true
+    newlyGeneratedCameraToken = token
+  }
+
+  let updatedPermissions = false
+  if (!existed || generatedAppKey || generatedCameraToken) {
+    writeFileSync(envPath, content, { encoding: 'utf8', mode: 0o600 })
+  }
+
+  if (process.platform !== 'win32') {
+    const currentMode = statSync(envPath).mode & 0o777
+    if ((currentMode & 0o077) !== 0) {
+      chmodSync(envPath, 0o600)
+      updatedPermissions = true
+    }
+  }
+
+  return {
+    envPath,
+    created: !existed,
+    generatedAppKey,
+    generatedCameraToken,
+    updatedPermissions,
+    inspection: inspectDroneEnv(root),
+    ...(newlyGeneratedCameraToken ? { newlyGeneratedCameraToken } : {}),
+  }
+}
