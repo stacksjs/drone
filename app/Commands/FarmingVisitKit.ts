@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { defineCommand } from '@stacksjs/cli'
 import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { verifyVisitFolder, writeVisitKit } from '../../resources/functions/drone/agriculture/visit-kit'
-import { exportObserverPage, participantEntries } from '../../scripts/export-farm-demo'
+import { exportObserverPage, participantEntries } from '../../resources/functions/drone/agriculture/workspace-build'
 
 function sourceRevision() {
   const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8', timeout: 15000 }).trim()

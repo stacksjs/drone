@@ -2,7 +2,7 @@ import { defineCommand } from '@stacksjs/cli'
 import { holdFarmWorkspace } from '../../resources/functions/drone/agriculture/hold-workspace'
 import { printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { serveFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace'
-import { buildFarmWorkspace } from '../../scripts/build-farm-workspace'
+import { buildFarmWorkspace } from '../../resources/functions/drone/agriculture/workspace-build'
 
 declare const DRONE_EMBEDDED_FARM: string | null
 
