@@ -94,18 +94,38 @@ function canonical(event: Omit<CustodyEvent, 'sha256' | 'signature'>): string {
   return JSON.stringify({ version: event.version, sampleId: event.sampleId, containerId: event.containerId, sequence: event.sequence, atMs: event.atMs, signerKeyId: event.signerKeyId, details, previousSha256: event.previousSha256 })
 }
 
+function plainRecord(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return false
+  if (Object.getOwnPropertySymbols(value).length !== 0) return false
+  const own = Object.keys(value)
+  if (own.length !== keys.length) return false
+  for (const key of keys) {
+    const desc = Object.getOwnPropertyDescriptor(value, key)
+    if (!desc || !('value' in desc)) return false
+  }
+  return true
+}
+
+function isCanonicalBase64(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0) return false
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false
+  return Buffer.from(value, 'base64').toString('base64') === value
+}
+
 function validDetails(d: unknown): d is CustodyDetails {
-  if (!d || typeof d !== 'object') return false
+  if (!d || typeof d !== 'object' || Array.isArray(d) || Object.getPrototypeOf(d) !== Object.prototype) return false
   const v = d as Record<string, unknown>
   if (v.kind === 'collected') {
-    const c = v.collection as Record<string, unknown> | undefined
-    return !!c && hex64(c.observationSha256) && hex64(c.observationCustodySha256) && hex64(c.calibrationSha256)
+    if (!plainRecord(v, ['kind', 'collection'])) return false
+    const c = v.collection
+    if (!plainRecord(c, ['observationSha256', 'observationCustodySha256', 'calibrationSha256', 'positionM', 'positionSigmaM'])) return false
+    return hex64(c.observationSha256) && hex64(c.observationCustodySha256) && hex64(c.calibrationSha256)
       && Array.isArray(c.positionM) && c.positionM.length === 3 && c.positionM.every(Number.isFinite)
       && typeof c.positionSigmaM === 'number' && Number.isFinite(c.positionSigmaM) && c.positionSigmaM >= 0
   }
-  if (v.kind === 'sealed') return id(v.sealId)
-  if (v.kind === 'transferred') return id(v.toKeyId)
-  if (v.kind === 'received' || v.kind === 'opened') return v.observedSealId === null || id(v.observedSealId)
+  if (v.kind === 'sealed') return plainRecord(v, ['kind', 'sealId']) && id(v.sealId)
+  if (v.kind === 'transferred') return plainRecord(v, ['kind', 'toKeyId']) && id(v.toKeyId)
+  if (v.kind === 'received' || v.kind === 'opened') return plainRecord(v, ['kind', 'observedSealId']) && (v.observedSealId === null || id(v.observedSealId))
   return false
 }
 
@@ -145,7 +165,7 @@ export function createCustodyLog(sampleId: string, containerId: string) {
   const events: CustodyEvent[] = []
   return {
     append(details: CustodyDetails, atMs: number, signer: { keyId: string, privateKey: KeyObject }): CustodyEvent {
-      if (!validDetails(details) || !Number.isSafeInteger(atMs) || !id(signer.keyId)) throw new TypeError('Invalid custody event')
+      if (!validDetails(details) || !Number.isSafeInteger(atMs) || atMs < 0 || !id(signer.keyId)) throw new TypeError('Invalid custody event')
       const unsigned = { version: 1 as const, sampleId, containerId, sequence: events.length + 1, atMs, signerKeyId: signer.keyId, details, previousSha256: events.at(-1)?.sha256 ?? ZERO }
       const text = canonical(unsigned), sha256 = createHash('sha256').update(text).digest('hex')
       const event = { ...unsigned, sha256, signature: sign(null, Buffer.from(sha256, 'hex'), signer.privateKey).toString('base64') }
@@ -168,6 +188,7 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
   if (!Array.isArray(input) || input.length === 0 || input.length > 256) return fail(0, 'malformed')
   if (!Array.isArray(registry) || registry.length > 1024 || !policy || typeof policy !== 'object' || !Number.isSafeInteger(policy.maxHoldMs) || policy.maxHoldMs <= 0) return fail(0, 'malformed')
   const keys = new Map<string, CustodyKey>()
+  const parsedKeys = new Map<string, KeyObject | null>()
   for (const k of registry) {
     if (!k || typeof k !== 'object' || !id(k.keyId) || keys.has(k.keyId) || !Number.isSafeInteger(k.validFromMs) || !Number.isSafeInteger(k.validToMs) || k.validFromMs < 0 || k.validFromMs > k.validToMs || typeof k.publicKeyDer !== 'string') return fail(0, 'malformed')
     keys.set(k.keyId, k)
@@ -176,9 +197,10 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
   let collection: CustodyCollection | null = null, collectedAtMs = 0, state: 'collected' | 'sealed' | 'in-transit' | 'held' | 'opened' = 'collected'
   const flags = new Set<CustodyFlag>(), custodians: string[] = []
   const first = input[0] as Partial<CustodyEvent> | undefined
+  const eventKeys = ['version', 'sampleId', 'containerId', 'sequence', 'atMs', 'signerKeyId', 'details', 'previousSha256', 'sha256', 'signature'] as const
   for (let i = 0; i < input.length; i++) {
     const e = input[i] as CustodyEvent
-    if (!e || typeof e !== 'object' || Array.isArray(e) || Object.keys(e).length !== 10 || e.version !== 1 || !id(e.sampleId) || !id(e.containerId) || !Number.isSafeInteger(e.sequence) || !Number.isSafeInteger(e.atMs) || e.atMs < 0 || !id(e.signerKeyId) || !validDetails(e.details) || !hex64(e.previousSha256) || !hex64(e.sha256) || typeof e.signature !== 'string') return fail(i, 'malformed')
+    if (!plainRecord(e, eventKeys) || e.version !== 1 || !id(e.sampleId) || !id(e.containerId) || !Number.isSafeInteger(e.sequence) || !Number.isSafeInteger(e.atMs) || e.atMs < 0 || !id(e.signerKeyId) || !validDetails(e.details) || !hex64(e.previousSha256) || !hex64(e.sha256) || !isCanonicalBase64(e.signature)) return fail(i, 'malformed')
     if (e.sampleId !== first?.sampleId || e.containerId !== first?.containerId) return fail(i, 'identity-mismatch')
     if (e.sequence !== i + 1) return fail(i, 'sequence')
     if (e.previousSha256 !== previous) return fail(i, 'chain-broken')
@@ -186,19 +208,41 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
     const key = keys.get(e.signerKeyId)
     if (!key) return fail(i, 'unknown-key')
     if (e.atMs < key.validFromMs || e.atMs > key.validToMs) return fail(i, 'key-not-valid-at-time')
-    let signatureOk = false
-    try {
-      const publicKey = createPublicKey({ key: Buffer.from(key.publicKeyDer, 'base64'), format: 'der', type: 'spki' })
-      signatureOk = publicKey.asymmetricKeyType === 'ed25519' && verify(null, Buffer.from(e.sha256, 'hex'), publicKey, Buffer.from(e.signature, 'base64'))
+    let publicKey = parsedKeys.get(key.keyId)
+    if (publicKey === undefined) {
+      if (!isCanonicalBase64(key.publicKeyDer)) {
+        publicKey = null
+      }
+      else {
+        try {
+          const parsed = createPublicKey({ key: Buffer.from(key.publicKeyDer, 'base64'), format: 'der', type: 'spki' })
+          publicKey = parsed.asymmetricKeyType === 'ed25519' ? parsed : null
+        }
+        catch { publicKey = null }
+      }
+      parsedKeys.set(key.keyId, publicKey)
     }
-    catch { signatureOk = false }
+    let signatureOk = false
+    if (publicKey) {
+      try {
+        signatureOk = verify(null, Buffer.from(e.sha256, 'hex'), publicKey, Buffer.from(e.signature, 'base64'))
+      }
+      catch { signatureOk = false }
+    }
     if (!signatureOk) return fail(i, 'bad-signature')
     if (!custodyPermissions[e.details.kind].includes(key.role)) return fail(i, 'role-not-permitted')
     if (e.atMs < lastAtMs) return fail(i, 'time-backwards')
     const d = e.details
     if (i === 0) {
       if (d.kind !== 'collected') return fail(i, 'out-of-order')
-      collection = d.collection; collectedAtMs = e.atMs; holder = e.signerKeyId; custodians.push(holder)
+      collection = {
+        observationSha256: d.collection.observationSha256,
+        observationCustodySha256: d.collection.observationCustodySha256,
+        calibrationSha256: d.collection.calibrationSha256,
+        positionM: [d.collection.positionM[0], d.collection.positionM[1], d.collection.positionM[2]],
+        positionSigmaM: d.collection.positionSigmaM,
+      }
+      collectedAtMs = e.atMs; holder = e.signerKeyId; custodians.push(holder)
     }
     else if (d.kind === 'collected') return fail(i, 'out-of-order')
     else if (state === 'in-transit') {

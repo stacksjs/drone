@@ -207,8 +207,10 @@ const yawOf = ([w, x, y, z]: readonly [number, number, number, number]) => Math.
 /** Quality from the estimated pose, the declared line in still air and the recorded pixels. */
 export function powerLineCaptureQuality(config: PowerLineFlightConfig, plan: PowerLinePlan, capture: Omit<PowerLineCapture, 'quality'>): PowerLineCapture['quality'] {
   const { line } = config, geometry = createPowerLineGeometry(line), station = plan.stations.find(s => s.id === capture.stationId) ?? failPowerLineFlight('unknown station')
-  const outer = geometry.conductors.reduce((o, k) => geometry.sideSign * k.lateralM > geometry.sideSign * o.lateralM ? k : o)
-  const gsdM = lineDistance(capture.positionM, geometry.conductorPoint(outer, station.alongM)) / line.camera.focalPx
+  const gsdRangeM = line.camera.gsdScope === 'all'
+    ? Math.max(...geometry.conductors.map(k => lineDistance(capture.positionM, geometry.conductorPoint(k, station.alongM))))
+    : Math.min(...geometry.conductors.map(k => lineDistance(capture.positionM, geometry.conductorPoint(k, station.alongM))))
+  const gsdM = gsdRangeM / line.camera.focalPx
   let covered = 0
   for (let x = 0; x < capture.width; x++) for (let y = 0; y < capture.height; y++) if (capture.thermalCentiKelvin[y * capture.width + x] !== 0) { covered++; break }
   const blurPx = gsdM > 0 ? capture.velocityMps * config.exposureTimeUs / 1e6 / gsdM : Infinity
@@ -280,7 +282,7 @@ export function simulatePowerLineFlight(input: unknown, options: { scenario?: Po
       if (pending && atMs >= pending.exposeAtMs) { const { command } = pending; pending = null; expose(state, atMs, command) }
       if (atMs % 20 !== 0 || state.onSurface) return
       const swing = swingAt(atMs), body = line.clearance.bodyRadiusM
-      const conductorM = Math.min(...geometry.conductors.map((k) => { const angle = swing(k); return geometry.conductorDistance(state.positionM, k, [angle, angle]) - k.diameterM / 2 })) - body
+      const conductorM = Math.min(...geometry.conductors.map((k) => { const angle = swing(k); return geometry.conductorDistance(state.positionM, k, [angle, angle]) })) - body
       minimumConductorM = Math.min(minimumConductorM, conductorM)
       minimumTowerM = Math.min(minimumTowerM, ...line.towers.map(t => geometry.towerDistance(state.positionM, t) - body))
       maximumRouteErrorM = Math.max(maximumRouteErrorM, Math.min(...legs.map(([a, b]) => segmentDistance(state.positionM, a, b))))

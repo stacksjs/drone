@@ -63,8 +63,9 @@ export function createAgriculturePlan(input: unknown, model: SurveyModel = 'scal
       if (piecesArea(intersectPieces(areaPieces(parcel.polygonM), field)) <= 1e-9) fail('parcel outside field')
       continue
     }
-    if (!Array.isArray(parcel.boundsM) || parcel.boundsM.length !== 4 || parcel.boundsM.some(n => !Number.isFinite(n) || Math.abs(n) > 100) || parcel.boundsM[0] >= parcel.boundsM[2] || parcel.boundsM[1] >= parcel.boundsM[3]) fail('parcel bounds')
-    if (parcel.boundsM[2] <= Math.min(...ns) || parcel.boundsM[0] >= Math.max(...ns) || parcel.boundsM[3] <= Math.min(...es) || parcel.boundsM[1] >= Math.max(...es)) fail('parcel outside field bounds')
+    if (!Array.isArray(parcel.boundsM) || parcel.boundsM.length !== 4 || parcel.boundsM.some(n => !Number.isFinite(n) || Math.abs(n) > 500) || parcel.boundsM[0] >= parcel.boundsM[2] || parcel.boundsM[1] >= parcel.boundsM[3]) fail('parcel bounds')
+    if (parcel.boundsM[2] <= Math.min(...ns) || parcel.boundsM[0] >= Math.max(...ns) || parcel.boundsM[3] <= Math.min(...es) || parcel.boundsM[1] >= Math.max(...es)
+      || piecesArea(intersectPieces(areaPieces(parcelRing(parcel)), field)) <= 1e-9) fail('parcel outside field bounds')
   }
   for (let i = 0; i < config.parcels.length; i++) for (let j = i + 1; j < config.parcels.length; j++) {
     const first = config.parcels[i]!, second = config.parcels[j]!

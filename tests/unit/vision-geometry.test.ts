@@ -42,6 +42,7 @@ describe('calibrated selected-point localization', () => {
     const packet = input(), pixel: [number, number] = [158.4, 118.8]
     const box = { x: pixel[0] / 640 - 0.025, y: pixel[1] / 480 - 0.05, width: 0.05, height: 0.1 }
     packet.tracking.selected!.box = box; packet.tracking.candidates[0]!.box = { ...box }
+    packet.tracking.observation = { horizontalError: 2 * (box.x + box.width / 2 - 0.5), verticalError: 2 * (box.y + box.height / 2 - 0.5) }
     packet.depth!.pixel = pixel; packet.depth!.opticalDepthM = 2
     packet.pose!.quaternionWxyz = [Math.SQRT1_2, 0, 0, Math.SQRT1_2]
     const actual = createVisionLocalizer(exampleVisionCalibration(), exampleVisionValidation()).localize(packet)
@@ -59,7 +60,9 @@ describe('calibrated selected-point localization', () => {
     const pixels: [number, number][] = [[59, 44.25], [261, 44.25], [59, 195.75], [261, 195.75], [109.9, 145.05], [210.1, 94.95]]
     validation.forEach((sample, index) => { sample.pixel = pixels[index]! })
     const packet = input(), box = { x: 59 / 320 - 0.025, y: 44.25 / 240 - 0.05, width: 0.05, height: 0.1 }
-    packet.tracking.selected!.box = box; packet.tracking.candidates[0]!.box = { ...box }; packet.depth!.pixel = [59, 44.25]; packet.depth!.opticalDepthM = 2
+    packet.tracking.selected!.box = box; packet.tracking.candidates[0]!.box = { ...box }
+    packet.tracking.observation = { horizontalError: 2 * (box.x + box.width / 2 - 0.5), verticalError: 2 * (box.y + box.height / 2 - 0.5) }
+    packet.depth!.pixel = [59, 44.25]; packet.depth!.opticalDepthM = 2
     const actual = createVisionLocalizer(calibration, validation).localize(packet)
     expect(actual.positionM[0]).toBeCloseTo(12.08, 9)
     expect(actual.positionM[1]).toBeCloseTo(19.2, 9)
@@ -115,7 +118,9 @@ describe('calibrated selected-point localization', () => {
     const pixels: [number, number][] = [[240, 180], [400, 180], [240, 300], [400, 300], [280, 260], [360, 220]]
     validation.forEach((sample, index) => { sample.pixel = pixels[index]! })
     const localizer = createVisionLocalizer(calibration, validation), packet = input(), box = { x: 0.5 / 640, y: 0.5 / 480, width: 1 / 640, height: 1 / 480 }
-    packet.tracking.selected!.box = box; packet.tracking.candidates[0]!.box = { ...box }; packet.depth!.pixel = [1, 1]
+    packet.tracking.selected!.box = box; packet.tracking.candidates[0]!.box = { ...box }
+    packet.tracking.observation = { horizontalError: 2 * (box.x + box.width / 2 - 0.5), verticalError: 2 * (box.y + box.height / 2 - 0.5) }
+    packet.depth!.pixel = [1, 1]
     expect(() => localizer.localize(packet)).toThrow(/uncertainty leaves/)
   })
 
