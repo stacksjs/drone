@@ -11,6 +11,7 @@ import { validatePlainData } from '../shared/plain-data'
 import { volumeInsideRing } from '../volumes/geometry'
 import { createAgriculturePlan } from './planner'
 import { calibrateAgricultureImage } from './radiometry'
+import { utf8ByteLength } from '../shared/utf8'
 
 export const agricultureEvidenceLimits = Object.freeze({ captures: 64, pixels: 65536, rawBytes: 64 * 1024 * 1024, recordingBytes: 16 * 1024 * 1024, metadataBytes: 8 * 1024 * 1024, traceRows: 6001, observations: 64 })
 function fail(message: string): never { throw new TypeError(`Invalid agriculture evidence: ${message}`) }
@@ -106,7 +107,7 @@ function encodeRun(run: AgricultureRun): string {
   return JSON.stringify(run, (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
 }
 export function parseAgricultureRecording(text: string): AgricultureRun {
-  if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes || Buffer.byteLength(text, 'utf8') > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
+  if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes || utf8ByteLength(text) > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid agriculture recording JSON') }

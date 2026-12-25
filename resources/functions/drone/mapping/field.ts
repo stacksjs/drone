@@ -2,6 +2,7 @@ import type { GeodeticOrigin } from '../estimation/frames'
 import type { SurveyPlan, SurveyPoint } from './types'
 import { campaignDirection, type createSurveyCampaign } from './planner'
 import { localProjection, nedToGeodetic } from '../estimation/frames'
+import { utf8ByteLength } from '../shared/utf8'
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Expected a field object')
@@ -16,7 +17,7 @@ function geometry(value: unknown) {
 
 /** Convert a single field into planner input. The planner still validates topology and all operational limits. */
 export function importSurveyField(config: unknown, text: string, projection: 'campaign' | 'recording' = 'campaign') {
-  if (typeof text !== 'string' || text.length > 256 * 1024 || Buffer.byteLength(text, 'utf8') > 256 * 1024)
+  if (typeof text !== 'string' || text.length > 256 * 1024 || utf8ByteLength(text) > 256 * 1024)
     throw new RangeError('Field GeoJSON exceeds 256 KiB limit')
   const settings = object(config)
   if ('boundary' in settings || 'holes' in settings)

@@ -5,6 +5,7 @@ import type { GeodeticOrigin } from '../estimation/frames'
 import { authorityPolicy } from '../authority/supervisor'
 import { validVector } from '../controls/model'
 import { missionGraphBudget } from './graph'
+import { utf8ByteLength } from '../shared/utf8'
 
 // v1 recordings predate an explicit arithmetic tag. Bun's native hypot differed
 // across macOS and Linux. New bounded mission vectors use scaled arithmetic.
@@ -108,7 +109,7 @@ export function exampleMission(): MissionPlan {
 }
 
 export function parseMissionPlan(text: string): ReturnType<typeof validateMission> {
-  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > 1024 * 1024) throw new RangeError('Mission plan exceeds 1 MiB')
+  if (typeof text !== 'string' || utf8ByteLength(text) > 1024 * 1024) throw new RangeError('Mission plan exceeds 1 MiB')
   let input: unknown
   try { input = JSON.parse(text) }
   catch { throw new TypeError('Invalid mission plan JSON') }

@@ -7,6 +7,7 @@ import type { GeodeticOrigin } from '../estimation/frames'
 import { validVector } from '../controls/model'
 import type { DistanceModel, MissionPlan, MissionTask, ReadinessMissionPlan, ReadinessMissionTask, TaskMotionMissionPlan } from './plan'
 import { distanceModels, missionDistance, validateMission, validateReadinessMission, validateTaskMotionMission } from './plan'
+import { utf8ByteLength } from '../shared/utf8'
 
 /** `return` skips the remaining route and enters the plan's only return task. */
 export type MissionAction = 'start' | 'pause' | 'resume' | 'abort' | 'recover' | 'return'
@@ -193,7 +194,7 @@ export function replayMission(trace: MissionTrace, models: readonly DistanceMode
   return engines[0]!
 }
 export function parseMissionTrace(text: string): MissionTrace {
-  if (Buffer.byteLength(text) > missionLimits.bytes) throw new RangeError('Mission trace exceeds 8 MiB')
+  if (utf8ByteLength(text) > missionLimits.bytes) throw new RangeError('Mission trace exceeds 8 MiB')
   let trace: MissionTrace
   try { trace = JSON.parse(text) }
   catch { throw new TypeError('Invalid mission trace JSON') }
@@ -277,7 +278,7 @@ function captureReadiness(value: unknown, canonical = false): ReadinessMissionWi
   }
   catch { if (canonical) return readinessInvalid(); return 'invalid' }
 }
-const readinessBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
+const readinessBytes = (value: unknown) => utf8ByteLength(JSON.stringify(value))
 interface VersionedMissionConfig<V extends 3 | 4, E extends string, P extends ReadinessMissionPlan | TaskMotionMissionPlan> {
   version: V
   evidence: E
@@ -398,7 +399,7 @@ function createVersionedMissionHelpers<V extends 3 | 4, E extends string, P exte
   }
   function parse(text: string): VersionedMissionTrace<V, E, P> {
     if (typeof text !== 'string') return failInvalid()
-    if (Buffer.byteLength(text) > missionLimits.bytes) throw new RangeError(`${cfg.label} mission trace exceeds 8 MiB`)
+    if (utf8ByteLength(text) > missionLimits.bytes) throw new RangeError(`${cfg.label} mission trace exceeds 8 MiB`)
     let value: unknown
     try { value = JSON.parse(text) }
     catch { return failInvalid() }

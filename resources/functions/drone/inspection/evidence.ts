@@ -6,6 +6,7 @@ import { inspectCaptureQuality } from './camera'
 import { projectInspectionPixel } from './geometry'
 import { createInspectionPlan } from './planner'
 import { inspectionCapturePolicy } from './policy'
+import { utf8ByteLength } from '../shared/utf8'
 
 export const inspectionEvidenceLimits = Object.freeze({ captures: 64, pixels: 65536, rawBytes: 64 * 1024 * 1024, recordingBytes: 8 * 1024 * 1024, manifestBytes: 16 * 1024 * 1024, reviews: 1024, acknowledgementMs: 80, clockUncertaintyMs: 5 })
 function fail(message: string): never { throw new TypeError(`Invalid inspection evidence: ${message}`) }
@@ -213,7 +214,7 @@ export async function prepareInspectionExport(input: InspectionRun, declarations
   const run = validateInspectionRun(input)
   const reviews = await validateReviewsForRun(run, declarations)
   const recordingJson = JSON.stringify({ ...run, captures: run.captures.map(capture => ({ ...capture, image: { width: capture.image.width, height: capture.image.height, rgba: Array.from(capture.image.rgba), thermalCentiKelvin: Array.from(capture.image.thermalCentiKelvin) } })) })
-  if (Buffer.byteLength(recordingJson, 'utf8') > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB')
+  if (utf8ByteLength(recordingJson) > inspectionEvidenceLimits.recordingBytes) fail('recording exceeds 8 MiB')
   return { run, reviews, recordingJson }
 }
 
