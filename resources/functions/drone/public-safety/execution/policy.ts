@@ -48,7 +48,7 @@ export async function executionAccess(tx: TransactionHandle, key: string, scope:
   requireExecutionScope(scope)
   const read = await workspaceAccess(tx, key, scope, original)
   const access = await requireIncidentAccess(key, 'source-register', tx, read.incident)
-  if (!await Gate.allows('public-safety:source-register', access.principal.user, key)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
+  if (!await Gate.allows('public-safety:source-register', access.principal.user, key, access)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
   if (access.principal.userId !== read.principal.userId || access.principal.tokenId !== read.principal.tokenId) throw new PublicSafetyAccessError(403, 'Execution authority is unavailable')
   if (sector) await requireSectorResponsibility(tx, access, sector)
   const row = asRow<{ created_at: string }>(await tx.selectFrom('public_safety_incidents').select('created_at').where('id', '=', access.incident.id).executeTakeFirst())

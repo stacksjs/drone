@@ -1,19 +1,18 @@
 import type { ExecutionContext } from './policy'
 import type { ExecutionAttachment, ExecutionLocator, ExecutionView } from './types'
-import { createBroadcastHub, getReplayBuffer } from '@stacksjs/realtime'
+import { createBroadcastHub } from '@stacksjs/realtime'
 import { emit } from '@stacksjs/realtime/emit'
 import { createBroadcastResponse } from '@stacksjs/realtime/stream'
 import limits from '../../../../../config/execution'
 import { PublicSafetyAccessError } from '../access/errors'
 import { associateIncidentDeadline, assertIncidentDeadline } from '../access/deadline'
 import { privateHeaders } from '../access/http'
+import { isChannelBuffered } from '../workspace/updates'
 import { attachIncidentExecution } from './service'
 
 const headers = { ...privateHeaders, 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' }
 function requireUnbuffered(channel: string): void {
-  const bare = channel.replace(/^(?:private|presence)-/, '')
-  const matches = (pattern: string, name: string) => pattern === '*' || pattern === name || pattern.endsWith('.*') && name.startsWith(pattern.slice(0, -1))
-  if (getReplayBuffer()?.channels.some(pattern => matches(pattern, channel) || matches(pattern, bare))) throw new PublicSafetyAccessError(409, 'Execution replay is unavailable')
+  if (isChannelBuffered(channel)) throw new PublicSafetyAccessError(409, 'Execution replay is unavailable')
 }
 
 /** Native frames remain opaque; the core owns original owner and subscriber policy. */

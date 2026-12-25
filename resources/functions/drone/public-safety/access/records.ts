@@ -87,9 +87,21 @@ async function recordReadAccess(key: string, tx: TransactionHandle) {
   projection(access.incident, access.member)
   return access
 }
+function sameSourceRow(a: SourceRow, b: SourceRow): boolean {
+  return a.id === b.id
+    && a.incident_id === b.incident_id
+    && a.digest === b.digest
+    && a.byte_length === b.byte_length
+    && a.replay_profile === b.replay_profile
+    && a.evidence === b.evidence
+    && a.uploader_id === b.uploader_id
+    && a.uploaded_at_iso === b.uploaded_at_iso
+    && a.created_sequence === b.created_sequence
+    && a.canonical_json === b.canonical_json
+}
 async function unchangedSource(tx: TransactionHandle, key: string, staged: SourceRow, run: PublicSafetyRun, incident: IncidentRow): Promise<void> {
   const current = await scopedSource(tx, key, staged.digest)
-  if (JSON.stringify(current) !== JSON.stringify(staged)) inconsistent()
+  if (!sameSourceRow(current, staged)) inconsistent()
   matchConfig(run, incident)
 }
 

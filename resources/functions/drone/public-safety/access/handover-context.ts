@@ -18,7 +18,17 @@ export async function stageHandoverSource(tx: HandoverReader, incident: Incident
 }
 export async function unchangedHandoverSource(tx: HandoverReader, incident: IncidentRow, staged: Awaited<ReturnType<typeof stageHandoverSource>>): Promise<SourceRow> {
   const current = asRow<SourceRow>(await tx.selectFrom('public_safety_sources').select(handoverSourceFields).where('incident_id', '=', incident.id).where('id', '=', staged.row.id).executeTakeFirst())
-  if (!current || JSON.stringify(current) !== JSON.stringify(staged.row)) handoverConflict()
+  if (!current
+    || current.id !== staged.row.id
+    || current.incident_id !== staged.row.incident_id
+    || current.digest !== staged.row.digest
+    || current.byte_length !== staged.row.byte_length
+    || current.replay_profile !== staged.row.replay_profile
+    || current.evidence !== staged.row.evidence
+    || current.uploader_id !== staged.row.uploader_id
+    || current.uploaded_at_iso !== staged.row.uploaded_at_iso
+    || current.created_sequence !== staged.row.created_sequence
+    || current.canonical_json !== staged.row.canonical_json) handoverConflict()
   matchConfig(staged.run, incident)
   return current
 }

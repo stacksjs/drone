@@ -22,6 +22,6 @@ export interface ManagedArtifactPage { entries: ManagedArtifactProjection[], cur
 export interface ManagedEventOptions { afterSequence?: number, limit?: number }
 export interface ManagedEventPage { entries: ManagedEventProjection[], cursor: number, hasMore: boolean }
 /** HTTP must check retainUntil synchronously immediately before Response construction, with no intervening await. */
-export interface ManagedDownload { bytes: Uint8Array, mimeType: string, filename: string, retainUntil: string }
+export interface ManagedDownload { bytes: Uint8Array, byteLength?: number, mimeType: string, filename: string, retainUntil: string }
 export interface ManagedCreateInput { expectedVersion: number, expectedRetentionVersion: number, sourceDigest: string, datasetProfile: 'owned-public-safety-dataset-v1', requestId: string }
 export interface ManagedReconcileInput { expectedVersion: number, expectedArtifactVersion: number, requestId: string }

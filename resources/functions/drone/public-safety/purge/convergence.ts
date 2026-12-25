@@ -17,7 +17,9 @@ export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'select
   const planned = JSON.parse(row.frozen_counts_json) as PurgeCounts, progress = JSON.parse(row.progress_counts_json) as PurgeProgress
   if (row.build_digest !== row.frozen_inventory_digest || row.materialized_counts_json !== row.frozen_counts_json) purgeConflict()
   const derived = zeroPurgeProgress()
-  let artifacts = 0, expectedFiles = 0, expectedDirectories = 0, expectedBytes = 0, aliases = 0, after = 0
+  let artifacts = 0, expectedFiles = 0, expectedDirectories = 0, expectedBytes = 0, aliases = 0, ownedCatalogFiles = 0, after = 0
+  const checkedRoots = new Set<string>()
+  const targetsToVerifyAbsent: string[] = []
   for (;;) {
     const items = asRows<PurgeItemRow>(await tx.selectFrom('public_safety_purge_items').selectAll().where('purge_id', '=', row.id).where('id', '>', after).orderBy('id', 'asc').limit(100).execute())
     for (const item of items) {
@@ -32,10 +34,13 @@ export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'select
         artifacts++
         const snapshot = JSON.parse(item.planned_json) as { receipt_json: string | null, planned_root_json: string, target_path: string, file_count: number, total_planned_bytes: number }
         expectedFiles += snapshot.file_count; expectedBytes += snapshot.total_planned_bytes; aliases += 2
-        sameRoot(JSON.parse(snapshot.planned_root_json) as CompletedArtifactIdentity)
-        strictAbsent(snapshot.target_path)
+        if (!checkedRoots.has(snapshot.planned_root_json)) {
+          sameRoot(JSON.parse(snapshot.planned_root_json) as CompletedArtifactIdentity)
+          checkedRoots.add(snapshot.planned_root_json)
+        }
+        targetsToVerifyAbsent.push(snapshot.target_path)
         if (snapshot.receipt_json === null) { if (item.result_code !== 'no-preparation-observed') purgeConflict(); derived.noPreparationObserved++ }
-        else { const receipt = JSON.parse(snapshot.receipt_json) as PreparedCompletedArtifactReceipt; expectedDirectories += receipt.directories.length + 1 }
+        else { const receipt = JSON.parse(snapshot.receipt_json) as PreparedCompletedArtifactReceipt; expectedDirectories += receipt.directories.length + 1; ownedCatalogFiles += snapshot.file_count }
       }
       else {
         if (item.state !== 'verified-absent' || !item.arm_json) purgeConflict()
@@ -51,6 +56,7 @@ export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'select
     if (items.length < 100) break
     after = items.at(-1)!.id
   }
+  for (const targetPath of targetsToVerifyAbsent) strictAbsent(targetPath)
   if (derived.sourceRowsRemoved !== planned.sources || derived.observationRowsRemoved !== planned.observations || derived.reviewRowsRemoved !== planned.reviews || derived.auditRowsRemoved !== planned.audits || derived.nonCustodyMembershipRowsRemoved !== planned.nonCustodyMemberships || derived.incidentPayloadRowsCleared !== planned.incidentPayloads || artifacts !== planned.managedArtifacts || expectedFiles !== planned.managedFiles || expectedDirectories !== planned.managedDirectories || expectedBytes !== planned.totalPlannedFileBytes || aliases !== planned.manifestAliases) purgeConflict()
   const eventTotals = zeroPurgeProgress()
   let sequence = 0
@@ -67,12 +73,5 @@ export async function verifyPurgeConvergence(tx: Pick<TransactionHandle, 'select
   for (const field of Object.keys(derived) as (keyof PurgeProgress)[]) if (field !== 'namesUnlinked' && field !== 'namesAbsenceReconciled' && derived[field] !== progress[field]) purgeConflict()
   if (progress.namesVerifiedAbsent !== progress.namesUnlinked + progress.namesInitiallyAbsent + progress.namesAbsenceReconciled) purgeConflict()
   // Every owned artifact has one file item per registered inode. Intent-only catalogs deliberately have no inode items.
-  let ownedCatalogFiles = 0
-  for (let cursor = 0;;) {
-    const items = asRows<PurgeItemRow>(await tx.selectFrom('public_safety_purge_items').selectAll().where('purge_id', '=', row.id).where('kind', '=', 'artifact').where('id', '>', cursor).orderBy('id', 'asc').limit(100).execute())
-    for (const item of items) { const snapshot = JSON.parse(item.planned_json) as { receipt_json: string | null, file_count: number }; if (snapshot.receipt_json !== null) ownedCatalogFiles += snapshot.file_count }
-    if (items.length < 100) break
-    cursor = items.at(-1)!.id
-  }
   if (derived.fileInodesVerifiedAbsent !== ownedCatalogFiles) purgeConflict()
 }

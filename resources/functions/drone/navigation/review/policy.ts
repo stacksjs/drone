@@ -7,6 +7,11 @@ import { DEFAULT_TOKENABLE_TYPE, findToken } from '@stacksjs/auth/tokens'
 import { getCurrentRequest } from '@stacksjs/router'
 import { databaseId, PatrolReviewError } from './contract'
 
+let cachedRbacStore: ReturnType<typeof createBqbRbacStore> | null = null
+function rbacStore() {
+  return cachedRbacStore ??= createBqbRbacStore()
+}
+
 type Operation = 'create' | 'read' | 'review' | 'approve' | 'consume'
 type Captured = { credential: string, userId: number, tokenId: number }
 /** Private application policy. A caller-supplied DTO never provides the captured principal. */
@@ -24,7 +29,7 @@ export async function requirePatrolPrincipal(operation: Operation, captured?: Ca
   if (token.grantId != null || token.workspaceId != null || token.resources?.length || token.audiences?.length) throw new PatrolReviewError(403)
   const required = operation === 'approve' ? ['review', 'consume'] : [operation]
   if (!token.scopes.includes('*') && required.some(name => !token.scopes.includes(`patrol:${name}`))) throw new PatrolReviewError(403)
-  const store = createBqbRbacStore()
+  const store = rbacStore()
   if (!store.getUserPermissions) throw new PatrolReviewError(500)
   const permissions = await store.getUserPermissions(userId)
   for (const name of ['patrol:access', ...required.map(name => `patrol:${name}`)]) if (!permissions.some(p => p.name === name && p.guard_name === 'web')) throw new PatrolReviewError(403)

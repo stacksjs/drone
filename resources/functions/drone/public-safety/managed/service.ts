@@ -171,7 +171,10 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
     managedDeadline(access.incident)
     await tx.insertInto(table).values({ artifact_key: artifactKey, incident_id: access.incident.id, retention_scope_id: scope.id, source_id: current.id, source_digest: current.digest, source_byte_length: current.byte_length, source_created_sequence: current.created_sequence, config_digest: sha256(access.incident.config_json), source_profile: current.replay_profile, dataset_profile: 'owned-public-safety-dataset-v1', request_id: requestId, request_digest: fingerprint, requester_user_id: access.principal.userId, requested_at_iso: at, version: 1, generation: 1, operation_nonce: randomUUID(), state: 'intent', created_incident_version: access.incident.version, latest_incident_version: access.incident.version, requested_retention_version: scope.version, planned_root_json: JSON.stringify(root), target_path: join(root.path, artifactKey), receipt_json: null, plan_digest: sha256(JSON.stringify(plan)), file_count: plan.length, total_planned_bytes: total, manifest_sha256: plan.at(-1)!.sha256, prepared_at_iso: null, completed_at_iso: null, interrupted_at_iso: null, completed_by_user_id: null, outcome_code: null, created_at: at, updated_at: at }).execute()
     const artifact = await findArtifact(tx, access, artifactKey)
-    for (const file of plan) await tx.insertInto(fileTable).values({ artifact_id: artifact.id, ...file, identity_json: null, observed_bytes: null, observed_sha256: null, created_at: at, updated_at: at }).execute()
+    for (let i = 0; i < plan.length; i += 100) {
+      const batch = plan.slice(i, i + 100).map(file => ({ artifact_id: artifact.id, ...file, identity_json: null, observed_bytes: null, observed_sha256: null, created_at: at, updated_at: at }))
+      await tx.insertInto(fileTable).values(batch).execute()
+    }
     return { artifact, result: await event(tx, access, artifact, 'intent-recorded', requestId, fingerprint, 'intent') }
   }, { retries: 0 })
   if (intent.existing) return intent.existing
@@ -192,8 +195,9 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       const encoded = JSON.stringify(prepared.receipt)
       if (encoded.length > 4194304) managedUnavailable()
       const files = await filesFor(tx, current)
+      const receiptFilesByPath = new Map(prepared.receipt.files.map(item => [item.path, item]))
       for (const file of files) {
-        const identity = file.role === 'manifest' ? prepared.receipt.pendingManifest : prepared.receipt.files.find(item => item.path === join(prepared!.receipt.directory, file.relative_path))
+        const identity = file.role === 'manifest' ? prepared.receipt.pendingManifest : receiptFilesByPath.get(join(prepared!.receipt.directory, file.relative_path))
         if (!identity || identity.bytes !== file.planned_bytes || identity.sha256 !== file.sha256) conflict()
         await tx.updateTable(fileTable).set({ identity_json: JSON.stringify(identity), observed_bytes: 0 }).where('id', '=', file.id).execute()
       }
@@ -261,7 +265,7 @@ export async function readPublicSafetyManagedArtifact(key: string, artifactKey: 
     return associateIncidentDeadline({ artifact: artifactProjection(row, access), files }, managedReleaseDeadline(access))
   }, { retries: 0 }))
 }
-export async function readPublicSafetyManagedArtifactFile(key: string, artifactKey: string, fileId: number): Promise<ManagedDownload> {
+export async function readPublicSafetyManagedArtifactFile(key: string, artifactKey: string, fileId: number, options?: { headOnly?: boolean }): Promise<ManagedDownload> {
   uuid(artifactKey)
   if (!Number.isSafeInteger(fileId) || fileId < 1) throw new PublicSafetyAccessError(422, 'Invalid managed file identifier')
   await authorizePublicSafetyManaged(key, 'read')
@@ -272,8 +276,12 @@ export async function readPublicSafetyManagedArtifactFile(key: string, artifactK
     const files = await filesFor(tx, row), selected = files.find(file => file.id === fileId) ?? unavailable()
     return { row, files, selected, receipt: receipt(row) }
   }, { retries: 0 })
-  let bytes: Uint8Array, continuityHash: string
-  try { bytes = readManagedBytes(staged.receipt, staged.files, staged.selected); continuityHash = managedFingerprint(staged.receipt) }
+  let bytes: Uint8Array, byteLength: number, continuityHash: string
+  try {
+    const read = readManagedBytes(staged.receipt, staged.files, staged.selected, !options?.headOnly)
+    bytes = read.bytes; byteLength = read.size
+    continuityHash = managedFingerprint(staged.receipt)
+  }
   catch { return managedUnavailable() }
   return checkedIncidentResult(transaction(async tx => {
     const access = await requirePublicSafetyManagedAccess(key, 'read', tx), row = await findArtifact(tx, access, artifactKey)
@@ -282,7 +290,7 @@ export async function readPublicSafetyManagedArtifactFile(key: string, artifactK
     managedDeadline(access.incident)
     const releaseDeadline = managedReleaseDeadline(access)
     const effectiveRetainUntil = Number.isFinite(releaseDeadline) ? new Date(releaseDeadline).toISOString() : access.incident.retain_until
-    return associateIncidentDeadline({ bytes, mimeType: staged.selected.mime_type, filename: basename(staged.selected.relative_path), retainUntil: effectiveRetainUntil }, releaseDeadline)
+    return associateIncidentDeadline({ bytes, byteLength, mimeType: staged.selected.mime_type, filename: basename(staged.selected.relative_path), retainUntil: effectiveRetainUntil }, releaseDeadline)
   }, { retries: 0 }))
 }
 export async function listPublicSafetyManagedArtifactEvents(key: string, artifactKey: string, options: ManagedEventOptions = {}): Promise<ManagedEventPage> {

@@ -25,7 +25,7 @@ export async function workspaceAccess(tx: TransactionHandle, key: string, expect
   const row = asRow<IncidentRow & { created_at: string }>(await lockRow(tx, 'public_safety_incidents', { incident_key: key }))
   if (!row) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
   const access = await requireIncidentAccess(key, 'view', tx, row)
-  if (!await Gate.allows('public-safety:view', access.principal.user, key)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
+  if (!await Gate.allows('public-safety:view', access.principal.user, key, access)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
   if (typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))) throw new PublicSafetyAccessError(409, 'Incident scope is unavailable')
   const scope = createHash('sha256').update(JSON.stringify([incarnationProcess, row.id, row.created_at, row.incident_key, row.revision, row.purpose, row.config_json, row.retain_until])).digest('hex')
   if (!executionBinding || validatedPlanScopes.get(executionBinding) !== scope) {

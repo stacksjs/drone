@@ -142,10 +142,24 @@ function stop(slot: ExecutionSlot, reason: Exclude<ExecutionReason, null>, targe
     }
   }, limits.stopGraceMs)
 }
+function releaseFinishedWorker(slot: ExecutionSlot): void {
+  const worker = slot.worker
+  if (!worker) return
+  // Allow the worker's natural close event (code 0) to fire, then drop the reference
+  // immediately instead of retaining the worker heap for the 60 s result retention window.
+  worker.addEventListener('close', () => {
+    if (slot.worker === worker) {
+      worker.onmessage = null
+      worker.onerror = null
+      slot.worker = null
+    }
+  }, { once: true })
+}
 function finishStopped(slot: ExecutionSlot): void {
   clearTimeout(slot.stopTimer); clearTimeout(slot.wallTimer); clearTimeout(slot.consumerTimer); clearInterval(slot.heartbeatTimer)
   slot.producer = 'finished'; slot.owner = null
   slot.phase = slot.stopTarget
+  releaseFinishedWorker(slot)
   retain(slot)
 }
 function sameSubscriber(slot: ExecutionSlot, subscriber: Subscriber): boolean {
@@ -217,6 +231,7 @@ async function complete(slot: ExecutionSlot): Promise<void> {
     clearTimers(slot)
     slot.recording = slot.candidate.recording; slot.completion = slot.candidate.completion; slot.candidate = null
     slot.phase = 'completed'; slot.producer = 'finished'; slot.owner = null; slot.reason = null
+    releaseFinishedWorker(slot)
     retain(slot); notifyTerminal(slot)
   }
   catch {

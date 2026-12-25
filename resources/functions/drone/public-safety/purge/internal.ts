@@ -49,13 +49,24 @@ export function purgeEventProjection(row: PurgeEventRow): PurgeEvent {
   if (row.actor_kind === 'human' ? row.actor_user_id === null || row.system_actor !== null : row.actor_user_id !== null || row.system_actor !== systemPurgeActor.name) purgeConflict()
   return { sequence: row.sequence, incidentVersion: row.incident_version, retentionVersion: row.retention_version, actor: row.actor_kind === 'human' ? { kind: 'human', userId: row.actor_user_id! } : systemPurgeActor, action: row.step, at: row.at_iso, outcome: row.outcome_code, delta: JSON.parse(row.counts_json) }
 }
-export function purgeDeadline(row: PurgeRow): number | undefined { return row.state === 'complete' || row.completed_at_iso !== null ? Date.parse(row.receipt_retain_until_iso ?? '') : undefined }
-export function tagPurgeReceipt(receipt: PurgeReceipt): PurgeReceipt { const deadline = incidentDeadline(receipt.purge); associateIncidentDeadline(receipt.event, deadline); return associateIncidentDeadline(receipt, deadline) }
+export function purgeDeadline(row: PurgeRow, tokenDeadline?: number): number | undefined {
+  const receiptDeadline = row.state === 'complete' || row.completed_at_iso !== null ? Date.parse(row.receipt_retain_until_iso ?? '') : undefined
+  if (receiptDeadline === undefined) return tokenDeadline
+  if (tokenDeadline === undefined) return receiptDeadline
+  return Math.min(receiptDeadline, tokenDeadline)
+}
+export function tagPurgeReceipt(receipt: PurgeReceipt, tokenDeadline?: number): PurgeReceipt {
+  const existing = incidentDeadline(receipt.purge)
+  const deadline = existing === undefined ? tokenDeadline : tokenDeadline === undefined ? existing : Math.min(existing, tokenDeadline)
+  associateIncidentDeadline(receipt.purge, deadline)
+  associateIncidentDeadline(receipt.event, deadline)
+  return associateIncidentDeadline(receipt, deadline)
+}
 export function purgeReceiptDeadline(row: PurgeRow): void { if ((row.state === 'complete' || row.completed_at_iso !== null) && (!row.receipt_retain_until_iso || Date.parse(row.receipt_retain_until_iso) <= Date.now())) purgeUnavailable() }
-export function purgeStatus(row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow): PurgeStatus {
+export function purgeStatus(row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow, tokenDeadline?: number): PurgeStatus {
   purgeReceiptDeadline(row)
   const completed = JSON.parse(row.progress_counts_json) as PurgeProgress
-  return associateIncidentDeadline({ key: incident.incident_key, purgeKey: row.purge_key, policyVersion: purgePolicy, coverage: purgeCoverage, version: row.version, incidentVersion: incident.version, retentionVersion: scope.version, state: row.state, fsState: row.fs_state, dbState: row.db_state, acceptedAt: row.accepted_at_iso, acceptedByUserId: row.accepted_by_user_id, completedAt: row.completed_at_iso, receiptRetentionDays: row.receipt_retention_days, receiptRetainUntil: row.receipt_retain_until_iso, blockedReviewDueAt: row.review_due_at_iso, reviewOverdue: row.state === 'blocked' && row.review_due_at_iso !== null && Date.parse(row.review_due_at_iso) <= Date.now(), inventoryDigest: row.frozen_inventory_digest, planned: JSON.parse(row.frozen_counts_json) as PurgeCounts, completed, outcomeCode: row.outcome_code, contentDeletionPerformed: completed.namesUnlinked > 0 || completed.sourceRowsRemoved + completed.observationRowsRemoved + completed.reviewRowsRemoved + completed.auditRowsRemoved + completed.nonCustodyMembershipRowsRemoved + completed.incidentPayloadRowsCleared > 0, diagnosticsErased: false, allCopiesErased: false, mediaErasure: false }, purgeDeadline(row))
+  return associateIncidentDeadline({ key: incident.incident_key, purgeKey: row.purge_key, policyVersion: purgePolicy, coverage: purgeCoverage, version: row.version, incidentVersion: incident.version, retentionVersion: scope.version, state: row.state, fsState: row.fs_state, dbState: row.db_state, acceptedAt: row.accepted_at_iso, acceptedByUserId: row.accepted_by_user_id, completedAt: row.completed_at_iso, receiptRetentionDays: row.receipt_retention_days, receiptRetainUntil: row.receipt_retain_until_iso, blockedReviewDueAt: row.review_due_at_iso, reviewOverdue: row.state === 'blocked' && row.review_due_at_iso !== null && Date.parse(row.review_due_at_iso) <= Date.now(), inventoryDigest: row.frozen_inventory_digest, planned: JSON.parse(row.frozen_counts_json) as PurgeCounts, completed, outcomeCode: row.outcome_code, contentDeletionPerformed: completed.namesUnlinked > 0 || completed.sourceRowsRemoved + completed.observationRowsRemoved + completed.reviewRowsRemoved + completed.auditRowsRemoved + completed.nonCustodyMembershipRowsRemoved + completed.incidentPayloadRowsCleared > 0, diagnosticsErased: false, allCopiesErased: false, mediaErasure: false }, purgeDeadline(row, tokenDeadline))
 }
 export async function appendPurgeEvent(tx: TransactionHandle, row: PurgeRow, incident: IncidentRow, scope: PurgeScopeRow, actor: PurgeActor, step: PurgeAction, delta = zeroPurgeProgress(), operationId: string = randomUUID(), requestDigest: string | null = null): Promise<PurgeEvent> {
   const at = new Date().toISOString()
