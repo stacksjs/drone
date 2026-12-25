@@ -2,8 +2,11 @@
 #include "wire.hpp"
 #include "pico/stdlib.h"
 #include "pico/rand.h"
+#include "hardware/irq.h"
+#include "hardware/sync.h"
 #include "hardware/uart.h"
 #include "hardware/watchdog.h"
+#include <new>
 #if DRONE_SENSOR_BENCH
 #include "pico_sensors.hpp"
 #endif
@@ -19,12 +22,63 @@ constexpr uint baud = 460800;
 #else
 constexpr uint baud = 115200;
 #endif
+// Allocation-free IRQ-fed UART0 RX ring buffer prevents 32-byte PL011 FIFO overrun at 460800 baud (46 B/ms).
+constexpr uint16_t rx_ring_size = 256, rx_ring_mask = rx_ring_size - 1;
+uint8_t rx_ring[rx_ring_size]{};
+volatile uint16_t rx_head = 0, rx_tail = 0;
+volatile bool rx_fault = false;
+
+void on_uart0_rx() {
+    auto* hw = uart_get_hw(uart0);
+    while (uart_is_readable(uart0)) {
+        const uint32_t dr = hw->dr;
+        if (dr & 0xf00u) {
+            rx_fault = true;
+            hw->rsr = 0;
+            continue;
+        }
+        const uint16_t head = rx_head;
+        const uint16_t next = uint16_t((head + 1u) & rx_ring_mask);
+        if (next == rx_tail) {
+            rx_fault = true;
+            continue;
+        }
+        rx_ring[head] = uint8_t(dr & 0xffu);
+        __dmb();
+        rx_head = next;
+    }
+}
+
 struct UartIO {
-    bool readable() const { return uart_is_readable(uart0); }
-    uint8_t read() { return uint8_t(uart_getc(uart0)); }
+    bool readable() const { return rx_head != rx_tail; }
+    uint8_t read() {
+        const uint16_t tail = rx_tail;
+        const uint8_t byte = rx_ring[tail];
+        __dmb();
+        rx_tail = uint16_t((tail + 1u) & rx_ring_mask);
+        return byte;
+    }
+    bool take_fault() {
+        if (!rx_fault) return false;
+        const uint32_t saved = save_and_disable_interrupts();
+        const bool had = rx_fault;
+        rx_fault = false;
+        restore_interrupts(saved);
+        return had;
+    }
     bool writable() const { return uart_is_writable(uart0); }
     void write(uint8_t byte) { uart_putc_raw(uart0, char(byte)); }
 };
+
+// Keep kernel state in static BSS so memory-budget.ld accounts for it and main() stays well within the 4 KiB stack.
+alignas(drone::Runtime) uint8_t runtime_storage[sizeof(drone::Runtime)]{};
+drone::Wire wire_state{};
+#if DRONE_SENSOR_BENCH
+alignas(drone::PicoSensors) uint8_t sensors_storage[sizeof(drone::PicoSensors)]{};
+#endif
+#if DRONE_DELTA_BENCH
+alignas(drone::DeltaBench) uint8_t deltas_storage[sizeof(drone::DeltaBench)]{};
+#endif
 }
 int main() {
     // External 10k pulldown is required for neutral during reset/BOOTSEL.
@@ -34,17 +88,20 @@ int main() {
     gpio_set_function(0, GPIO_FUNC_UART); gpio_set_function(1, GPIO_FUNC_UART);
     uart_set_hw_flow(uart0, false, false); uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(uart0, true);
+    irq_set_exclusive_handler(UART0_IRQ, on_uart0_rx);
+    irq_set_enabled(UART0_IRQ, true);
+    uart_set_irq_enables(uart0, true, false);
     auto boot = get_rand_64();
     if (!boot) boot = 1;
 #if DRONE_SENSOR_BENCH
-    drone::PicoSensors sensors(boot);
+    auto& sensors = *new (sensors_storage) drone::PicoSensors(boot);
 #endif
     const auto origin = time_us_64();
-    drone::Runtime runtime(boot, watchdog_caused_reboot(), origin);
+    auto& runtime = *new (runtime_storage) drone::Runtime(boot, watchdog_caused_reboot(), origin);
 #if DRONE_DELTA_BENCH
-    drone::DeltaBench deltas(origin);
+    auto& deltas = *new (deltas_storage) drone::DeltaBench(origin);
 #endif
-    drone::Wire wire;
+    auto& wire = wire_state;
     UartIO io;
     watchdog_enable(100, false);
     uint64_t next = origin + drone::period_us;
@@ -59,6 +116,7 @@ int main() {
         // The recorded maximum execution time and trace pulse now include this work.
         healthy = deltas.poll(start) && healthy;
 #endif
+        if (io.take_fault()) runtime.invalidate();
         wire.poll(runtime, start, io);
 #if DRONE_SENSOR_BENCH
         sensors.poll(start);

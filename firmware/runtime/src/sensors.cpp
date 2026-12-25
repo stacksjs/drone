@@ -68,9 +68,10 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     used = 0;
     if (now < first_us || now - first_us > 48000) return false;
     uint32_t tow = uint32_t(get(bytes + 6, 4));
-    if (tow >= 604800000 || (seen && tow == last_tow)) return false;
-    const uint32_t forward = seen ? (tow + 604800000u - last_tow) % 604800000u : 0;
-    const bool reversed = seen && tow < last_tow && forward > 60000u;
+    constexpr uint32_t week_ms = 604800000u, half_week_ms = week_ms / 2u;
+    if (tow >= week_ms || (seen && tow == last_tow)) return false;
+    const uint32_t forward = seen ? (tow + week_ms - last_tow) % week_ms : 0;
+    const bool reversed = seen && forward > half_week_ms;
     if (!reversed) { seen = true; last_tow = tow; }
     f.kind = SensorKind::gnss; f.device = 3; f.length = 80;
     f.captured_us = first_us; f.flags = sensor_valid | sensor_estimated_time | (reversed ? sensor_source_time_error : 0);

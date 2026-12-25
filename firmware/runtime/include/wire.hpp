@@ -20,6 +20,7 @@ struct Wire {
                 const unsigned remain = received - pos;
                 std::memmove(rx, rx + pos, remain);
                 received = remain;
+                rx_start_us = now;
                 return;
             }
         }
