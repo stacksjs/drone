@@ -177,7 +177,9 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
   if (intent.existing) return intent.existing
   let prepared: PreparedCompletedArtifactDirectory | undefined
   try {
-    const owned = await writeTransaction(async tx => {
+    // This transaction and the next check access before their first write. Taking SQLite's only writer lock first
+    // would hold back a revocation or an accepted purge until after the write that it has to stop.
+    const owned = await transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (current.state !== 'intent' || current.version !== 1) conflict()
       await boundSource(tx, access, current)
@@ -200,8 +202,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       next.receipt_json = encoded
       return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
     }, { retries: 0 })
-    // The actual identity COMMIT has resolved before any call to the payload closure. Access is checked before the
-    // first write, so a writer stopped there must not hold SQLite's only writer lock and block an accepted purge.
+    // The actual identity COMMIT has resolved before any call to the payload closure.
     await transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (!prepared || current.state !== 'prepared' || current.version !== owned.artifact.version || current.receipt_json !== JSON.stringify(prepared.receipt)) conflict()
