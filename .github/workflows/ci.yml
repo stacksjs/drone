@@ -633,7 +633,7 @@ jobs:
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-spreader.json"
         working-directory: ${{ runner.temp }}
-      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-aerial-water.json"
+      - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:plan "$GITHUB_WORKSPACE/examples/application-aerial-water.json" --vehicle quadcopter
         working-directory: ${{ runner.temp }}
       - run: $GITHUB_WORKSPACE/storage/runtime-build/cli/drone application:simulate
         working-directory: ${{ runner.temp }}
