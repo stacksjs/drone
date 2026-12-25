@@ -9,7 +9,7 @@ import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-p
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
-import { fenceResponses, flyFencedMission } from './fence-flight'
+import { fenceFlights, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
@@ -29,7 +29,7 @@ const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(p
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
-const fenced = process.argv.length === 3 ? fenceResponses.find(response => process.argv[2] === `--fence=${response}`) : undefined
+const fenced = process.argv.length === 3 ? fenceFlights.find(flight => process.argv[2] === `--fence=${flight}`) : undefined
 assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || fenced || recovery)
 const root = mkdtempSync(join(tmpdir(), 'copter-'))
 function stage(name: string, digest: string) {

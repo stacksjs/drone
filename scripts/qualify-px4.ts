@@ -10,7 +10,7 @@ import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functi
 import { decide, defaultLimits } from '../resources/functions/drone/safety'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
-import { fenceResponses, flyFencedMission } from './fence-flight'
+import { fenceFlights, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { reapProcessGroup } from './reap-process'
 
@@ -22,7 +22,7 @@ assert.equal(process.platform, 'linux')
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
-const fenced = process.argv.length === 3 ? fenceResponses.find(response => process.argv[2] === `--fence=${response}`) : undefined
+const fenced = process.argv.length === 3 ? fenceFlights.find(flight => process.argv[2] === `--fence=${flight}`) : undefined
 assert(process.argv.length === 2 || services || missionFlight || fenced || recovery)
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
