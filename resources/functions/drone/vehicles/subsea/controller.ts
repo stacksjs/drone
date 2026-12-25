@@ -15,15 +15,21 @@ export function createSubseaController(): VehicleController {
   return { step(c) {
     const neutral = Array(8).fill(0)
     if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'subsea-control-clock-gap'
-    let observation: ReturnType<typeof qualifySubseaMeasurement> = null
-    try {
-      const resets = c.estimate?.resets
-      if (!resets || typeof resets !== 'object') throw new Error('subsea-estimate-unavailable')
-      observation = qualifySubseaMeasurement(c.measurement, c.nowMs, `${c.estimate.bootId}:${Object.values(resets).join(',')}`)
-      if (observation && (observation.values.leak || Number(observation.values.tetherTensionN) >= 40 || !observation.values.linkConnected || observation.values.emergency)) latched ||= 'subsea-leak-tether-or-emergency'
+    if (!c.enabled) {
+      // Valid hardware leak/tether/emergency observations still latch during inhibition,
+      // while missing or warming-up sensors do not latch operational faults while disabled.
+      try {
+        const resets = c.estimate?.resets
+        if (resets && typeof resets === 'object' && c.measurement) {
+          const observation = qualifySubseaMeasurement(c.measurement, c.nowMs, `${c.estimate.bootId}:${Object.values(resets).join(',')}`)
+          if (observation && (observation.values.leak || Number(observation.values.tetherTensionN) >= 40 || !observation.values.linkConnected || observation.values.emergency)) {
+            latched ||= 'subsea-leak-tether-or-emergency'
+          }
+        }
+      }
+      catch { /* ignore non-qualified measurement noise while authority is inhibited */ }
+      return result(c, neutral, latched || 'subsea-authority-inhibited', true)
     }
-    catch (error) { latched ||= error instanceof Error ? error.message : 'subsea-control-fault' }
-    if (!c.enabled) return result(c, neutral, latched || 'subsea-authority-inhibited', true)
     if (latched) return result(c, neutral, latched, true)
     if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, neutral, 'subsea-no-active-target', true)
     try {
@@ -32,7 +38,7 @@ export function createSubseaController(): VehicleController {
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (!e.health.tilt || !e.health.localPosition || !p || !a || a.reference !== 'GRAVITY_ALIGNED_RELATIVE_YAW' || e.evidence !== 'fixture' || e.nowMs !== c.nowMs || p.frame !== 'LOCAL_NED' || p.altitudeDatum !== 'LOCAL_WATER_SURFACE' || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 120) || p.predictedToMs !== c.nowMs || !vector(p.positionM) || !vector(p.velocityMps) || !vector(a.eulerRad) || !Array.isArray(a.quaternionWxyz) || a.quaternionWxyz.length !== 4 || !a.quaternionWxyz.every(Number.isFinite) || Math.abs(Math.hypot(...a.quaternionWxyz) - 1) > 0.001) throw new Error('subsea-estimate-unavailable')
       const estimateReference = `${e.bootId}:${Object.values(e.resets).join(',')}`
-      const m = observation
+      const m = qualifySubseaMeasurement(c.measurement, c.nowMs, estimateReference)
       if (!m) throw new Error('subsea-sensor-invalid')
       const encoded = JSON.stringify(m)
       if (reference !== null && reference !== estimateReference) throw new Error('subsea-reference-changed')

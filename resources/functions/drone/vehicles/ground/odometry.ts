@@ -61,6 +61,7 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
         const right = (counts[1]! - before[1]!) * 2 * Math.PI * chassis.radiusM / chassis.encoderCountsPerRev
         if (dt <= 0 || dt > 0.14 || Math.abs(left) > 0.7 || Math.abs(right) > 0.7) return invalid('ground-encoder-jump')
         wheelSpeed = (left + right) / (2 * dt); wheelYawRate = (left - right) / (dt * chassis.trackM)
+        if (!Number.isFinite(wheelSpeed) || Math.abs(wheelSpeed) > 5 || !Number.isFinite(wheelYawRate)) return invalid('ground-speed-envelope')
         position = [position[0] + (left + right) / 2 * Math.cos(yaw), position[1] + (left + right) / 2 * Math.sin(yaw), 0]
         // GNSS bounds drift; encoder increments are not treated as slip-free truth.
         position = position.map((n, i) => 0.8 * n + 0.2 * p.positionM[i]!) as [number, number, number]
@@ -73,7 +74,9 @@ export function createGroundOdometry(chassis: GroundOdometryChassis = differenti
       const uncertainty = Math.sqrt(Math.max(...p.covarianceBlocks.slice(0, 2).map(c => c.positionM2))) * 3 + 0.03
       if (!Number.isFinite(uncertainty) || uncertainty > 1) return invalid('ground-localization-uncertainty')
       if (slipSince !== null && nowMs - slipSince >= 200) return invalid('ground-traction-loss', false)
-      return { healthy: true, reason: 'ground-encoder-gnss-fused', positionM: [...position], speedMps: 0.8 * speed + 0.2 * wheelSpeed, wheelSpeedMps: wheelSpeed, yawRad: yaw, yawRateRadS: wheelYawRate, obstacleM: Number(v.obstacleMm) / 1000, personM: Number(v.personMm) / 1000, onSurface: v.onSurface as boolean, stopped: v.stopped as boolean, guardClosed: v.guardClosed as boolean, emergency: !!v.emergency || !!v.bumper, uncertaintyM: uncertainty }
+      const blendedSpeed = 0.8 * speed + 0.2 * wheelSpeed
+      if (!Number.isFinite(blendedSpeed) || Math.abs(blendedSpeed) > 5) return invalid('ground-speed-envelope')
+      return { healthy: true, reason: 'ground-encoder-gnss-fused', positionM: [...position], speedMps: blendedSpeed, wheelSpeedMps: wheelSpeed, yawRad: yaw, yawRateRadS: wheelYawRate, obstacleM: Number(v.obstacleMm) / 1000, personM: Number(v.personMm) / 1000, onSurface: v.onSurface as boolean, stopped: v.stopped as boolean, guardClosed: v.guardClosed as boolean, emergency: !!v.emergency || !!v.bumper, uncertaintyM: uncertainty }
     },
   }
 }

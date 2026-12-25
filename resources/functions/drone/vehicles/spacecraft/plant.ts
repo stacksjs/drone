@@ -82,11 +82,19 @@ export function createSpacecraftPlant(options: SpacecraftPlantOptions = {}): Veh
       const failed = atS >= failsAtS, available = supply && gasKg > 0 ? m.thrustN * Math.min(1, spacecraftTankPressurePa(gasKg) / m.regulatorPa) : 0
       const blend = 1 - Math.exp(-dtS / m.thrustTimeConstantS), massKg = m.dryMassKg + gasKg
       let forward = 0, right = 0, moment = 0, total = 0
-      spacecraftThrusters.forEach((thruster, i) => {
+      spacecraftThrusters.forEach((_, i) => {
         const open = failed && i === stuckOpen ? 1 : failed && i === stuckClosed ? 0 : valves[i]!
-        thrust[i] = thrust[i]! + (open * available - thrust[i]!) * blend
-        forward += thruster.forward * thrust[i]!; right += thruster.right * thrust[i]!; moment += thruster.yaw * m.armM * thrust[i]!
+        thrust[i] = gasKg <= 0 ? 0 : thrust[i]! + (open * available - thrust[i]!) * blend
         total += thrust[i]!
+      })
+      const maxImpulseN = gasKg * m.specificImpulseS * m.gravityMps2 / dtS
+      const impulseScale = total > maxImpulseN && total > 0 ? maxImpulseN / total : 1
+      if (impulseScale < 1) {
+        for (let i = 0; i < thrust.length; i++) thrust[i] = thrust[i]! * impulseScale
+        total *= impulseScale
+      }
+      spacecraftThrusters.forEach((thruster, i) => {
+        forward += thruster.forward * thrust[i]!; right += thruster.right * thrust[i]!; moment += thruster.yaw * m.armM * thrust[i]!
       })
       gasKg = Math.max(0, gasKg - total * dtS / (m.specificImpulseS * m.gravityMps2))
       const accelerationN = (forward * Math.cos(yaw) - right * Math.sin(yaw)) / massKg + slope[0], accelerationE = (forward * Math.sin(yaw) + right * Math.cos(yaw)) / massKg + slope[1]

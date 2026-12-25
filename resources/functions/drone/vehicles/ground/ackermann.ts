@@ -115,7 +115,7 @@ export function planAckermannCoverage(options: { lengthM: number, lanes: number,
     turningRadiusM: radius,
     modeledStripAreaM2: lengthM * lanes * swathM,
     headlandM: lanes > 1 ? loopCenter + radius : 0,
-    footprintM: { minNorth: lanes > 1 ? -(loopCenter + radius) : 0, maxNorth: lengthM + (lanes > 1 ? loopCenter + radius : 0), minEast: -swathM / 2 - (lanes > 1 ? radius - d / 2 : 0), maxEast: (lanes - 0.5) * swathM + (lanes > 1 ? radius - d / 2 : 0) },
+    footprintM: { minNorth: lanes > 2 ? -(loopCenter + radius) : 0, maxNorth: lengthM + (lanes > 1 ? loopCenter + radius : 0), minEast: -swathM / 2 - (lanes > 1 ? radius - d / 2 : 0), maxEast: (lanes - 0.5) * swathM + (lanes > 1 ? radius - d / 2 : 0) },
     limitations: ['rectangular-flat-ground-only', 'no-obstacle-replanning', 'headland-must-be-clear', 'actual-coverage-requires-measured-cut-width'],
   }
 }

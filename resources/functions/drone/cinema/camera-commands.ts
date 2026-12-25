@@ -95,7 +95,17 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     const spanMs = Math.max(...points.map(p => p.vehicleMs)) - Math.min(...points.map(p => p.vehicleMs))
     const fitted = spanMs >= policy.minimumDriftSpanMs && sxx > 0 ? points.reduce((t, p) => t + (p.vehicleMs - mx) * (p.cameraMs - my), 0) / sxx : 1
     if (!Number.isFinite(fitted) || fitted <= 0) return null
-    return { offsetMs: my - fitted * mx, rate: fitted, uncertaintyMs: Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2)), samples: fast.length }
+    const minHalfRttMs = Math.min(...fast.map(s => (s.receivedAtMs - s.sentAtMs) / 2))
+    if (fitted === 1) {
+      const lo = Math.max(...fast.map(s => s.cameraClockUs / 1000 - s.receivedAtMs))
+      const hi = Math.min(...fast.map(s => s.cameraClockUs / 1000 - s.sentAtMs))
+      if (lo <= hi) {
+        return { offsetMs: (lo + hi) / 2, rate: 1, uncertaintyMs: Math.max((hi - lo) / 2, 0), samples: fast.length }
+      }
+    }
+    const offsetMs = my - fitted * mx
+    const maxResidualMs = Math.max(...points.map(p => Math.abs(p.cameraMs - (offsetMs + fitted * p.vehicleMs))))
+    return { offsetMs, rate: fitted, uncertaintyMs: Math.max(minHalfRttMs, maxResidualMs), samples: fast.length }
   }
 
   return {
@@ -125,7 +135,15 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     acknowledge(ack: CameraAcknowledgement, nowMs: number): 'accepted' | 'duplicate' | 'late' | 'unknown' {
       advance(nowMs)
       const record = records.get(ack?.sequence)
-      const validTimecode = ack?.captureTimecode === undefined || (typeof ack.captureTimecode === 'string' && /^\d{2}:\d{2}:\d{2}[:;]\d{2}$/.test(ack.captureTimecode))
+      const validTimecode = ack?.captureTimecode === undefined || (
+        typeof ack.captureTimecode === 'string'
+        && (() => {
+          const match = /^(\d{2}):(\d{2}):(\d{2})[:;](\d{2})$/.exec(ack.captureTimecode)
+          if (!match) return false
+          const [h, m, s, f] = [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])]
+          return h < 24 && m < 60 && s < 60 && f < 60
+        })()
+      )
       if (!record || !Number.isFinite(ack.cameraClockUs) || ack.cameraClockUs < 0 || !validTimecode) { rejected.unknown++; return 'unknown' }
       if (record.state === 'acknowledged') { rejected.duplicate++; return 'duplicate' }
       if (record.state === 'unconfirmed') { rejected.late++; return 'late' }
@@ -143,6 +161,7 @@ export function createCameraCommandLink(policy: CameraCommandPolicy = cameraComm
     },
     /** Vehicle monotonic time of a camera clock reading, with its uncertainty. */
     vehicleTimeOf(cameraClockUs: number): { vehicleMs: number, uncertaintyMs: number } | null {
+      if (!Number.isFinite(cameraClockUs) || cameraClockUs < 0) return null
       const map = clockMap()
       return map ? { vehicleMs: (cameraClockUs / 1000 - map.offsetMs) / map.rate, uncertaintyMs: map.uncertaintyMs } : null
     },

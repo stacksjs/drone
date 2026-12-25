@@ -149,7 +149,7 @@ export function createAirController(options: { energyControl?: AirEnergyControl,
       const targetSpeed = thermal ? soaring!.speedMps : landing ? 10.5 : airModel.cruiseMps
       let desiredDown = goal[2]!
       if (landing) desiredDown = reentryDownM ?? 0.25 - Math.min(20, approachRemaining * 0.055)
-      const climbTarget = clamp((position[2]! - desiredDown) * (landing ? 0.35 : 0.12) - (landing ? targetSpeed * 0.055 : 0), -1.5, 1.8)
+      const climbTarget = clamp((position[2]! - desiredDown) * (landing ? 0.35 : 0.12) - (landing && reentryDownM === null ? targetSpeed * 0.055 : 0), -1.5, 1.8)
       const targetLiftCoefficient = airModel.massKg * airModel.gravityMps2 / Math.max(10, 0.5 * airModel.densityKgM3 * speed ** 2 * airModel.areaM2 * Math.cos(bankTarget))
       const trimAlpha = clamp((targetLiftCoefficient - 0.25) / 4.8, -0.04, 0.12)
       let pitchTarget = clamp(climbTarget / Math.max(8, speed) + trimAlpha, -0.14, 0.22)

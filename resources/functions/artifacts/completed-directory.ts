@@ -168,8 +168,11 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   if (originals.length) {
     const chunk = Buffer.alloc(128 * 1024)
     for (const photo of originals) {
-      const parentStat = await lstat(dirname(photo.source))
+      const parentDir = dirname(photo.source)
+      const parentStat = await lstat(parentDir)
       if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error('Archive photo parent must be a directory')
+      const parentHandle = await open(parentDir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0))
+      await parentHandle.close()
       const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       try {
         const stat = await input.stat()
@@ -183,7 +186,11 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
             if (!bytesRead) throw new Error('Incomplete archive photo')
             const part = chunk.subarray(0, bytesRead)
             hash.update(part)
-            await output.writeFile(part)
+            for (let offset = 0; offset < part.length;) {
+              const { bytesWritten } = await output.write(part, offset, part.length - offset)
+              if (bytesWritten <= 0) throw new Error('Short archive photo write')
+              offset += bytesWritten
+            }
             remaining -= bytesRead
           }
           if ((await input.read(chunk, 0, 1, null)).bytesRead || hash.digest('hex') !== photo.sha256)

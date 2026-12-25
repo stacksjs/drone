@@ -163,7 +163,9 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
     if (!tick.ok) latched ||= 'helicopter-control-clock-gap'
     const dt = tick.dtS
     if (!c.enabled) {
-      spoolTarget = 0; governor = 0; throttle = 0; integral[0] = 0; integral[1] = 0; integral[2] = 0; lowTorqueSinceMs = null
+      spoolTarget = 0; governor = 0; throttle = 0; integral[0] = 0; integral[1] = 0; integral[2] = 0
+      lowTorqueSinceMs = null; autorotating = false; flaring = false; autoCollective = k.flatPitchRad
+      airborne = false; heading = null; approach.key = ''; approach.downM = 0
       return result(c, neutral, latched || 'helicopter-authority-inhibited', true)
     }
     if (latched) return result(c, neutral, latched, true)
@@ -174,7 +176,8 @@ export function createHelicopterController(options: { powerLossResponse?: 'autor
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('helicopter-estimate-epoch')
       const estimateReference = vehicleReference(e)
-      if (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== estimateReference || !fresh(rate.capturedAtMs, 40) || !rate.angularRateRadS.every(Number.isFinite)) throw new Error('helicopter-rate-unavailable')
+      if (!rate || rate.evidence !== 'modeled-qualified-imu' || rate.reference !== estimateReference || !fresh(rate.capturedAtMs, 40) || !Array.isArray(rate.angularRateRadS) || rate.angularRateRadS.length !== 3 || !rate.angularRateRadS.every(Number.isFinite)) throw new Error('helicopter-rate-unavailable')
+      if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('helicopter-target-invalid')
       const measurement = qualifyHelicopterMeasurement(c.measurement, c.nowMs, estimateReference)
       if (reference !== null && reference !== estimateReference) throw new Error('helicopter-estimate-reference-changed')
       if (reference !== null) {

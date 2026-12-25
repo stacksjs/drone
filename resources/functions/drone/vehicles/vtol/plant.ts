@@ -34,7 +34,8 @@ export function createVtolPlant(initial: { positionM?: SensorVector, velocityMps
   function electricalDetails(): VehiclePlantState['details'] {
     if (capacityWh === undefined) return {}
     const remainingWh = capacityWh - energyUsedWh
-    const loadW = remainingWh === 0 ? 0 : batteryCutoff ? vtolElectricalModel.auxiliaryW : vtolElectricalLoad(rotorsN, pusherThrustN, surfacesRad)
+    const coastingThrust = rotorsN.some(n => n > 0) || pusherThrustN > 0
+    const loadW = remainingWh === 0 ? 0 : batteryCutoff && !coastingThrust ? vtolElectricalModel.auxiliaryW : vtolElectricalLoad(rotorsN, pusherThrustN, surfacesRad)
     const supply = vtolElectricalSupply(loadW, remainingWh / capacityWh)
     return { batteryCapacityWh: capacityWh, batteryEnergyUsedWh: energyUsedWh, batteryRemainingWh: remainingWh, batteryLoadPowerW: loadW, batterySourcePowerW: supply.sourceW, batteryCurrentA: supply.currentA, batteryTerminalV: supply.terminalV, batteryCutoff }
   }
@@ -108,7 +109,8 @@ export function createVtolPlant(initial: { positionM?: SensorVector, velocityMps
       let nextEnergyUsedWh = energyUsedWh
       if (capacityWh !== undefined) {
         const remainingWh = capacityWh - energyUsedWh
-        const loadW = remainingWh === 0 ? 0 : nextBatteryCutoff ? vtolElectricalModel.auxiliaryW : vtolElectricalLoad(nextRotorsN, nextPusherThrustN, actuators.slice(5))
+        const coastingThrust = nextRotorsN.some(n => n > 0) || nextPusherThrustN > 0
+        const loadW = remainingWh === 0 ? 0 : nextBatteryCutoff && !coastingThrust ? vtolElectricalModel.auxiliaryW : vtolElectricalLoad(nextRotorsN, nextPusherThrustN, actuators.slice(5))
         const sourceW = vtolElectricalSupply(loadW, remainingWh / capacityWh).sourceW
         nextEnergyUsedWh += Math.min(remainingWh, sourceW * dtS / 3600)
       }

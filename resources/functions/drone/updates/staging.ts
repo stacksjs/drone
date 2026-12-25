@@ -107,9 +107,16 @@ export async function stageRuntimeFirmware(options: RuntimeFirmwarePolicy & { re
     const { result, fetched, info } = await verifyRepository(repository, root, join(work, 'verification'), policy, stagedImage, options.referenceTime)
     const image = regularFile(stagedImage, imageLimit)
     mkdirSync(output, { mode: 0o700 })
-    writeExclusive(join(output, 'trust-root.json'), root)
-    writeExclusive(join(output, 'image.bin'), image)
-    await finishRuntimeCandidate(output, info, result, fetched)
+    try {
+      writeExclusive(join(output, 'trust-root.json'), root)
+      writeExclusive(join(output, 'image.bin'), image)
+      await finishRuntimeCandidate(output, info, result, fetched)
+    }
+    catch (error) {
+      try { rmSync(output, { recursive: true, force: true }) }
+      catch { /* preserve original error */ }
+      throw error
+    }
     return result
   }
   finally { rmSync(work, { recursive: true, force: true }) }
