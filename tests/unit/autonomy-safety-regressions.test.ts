@@ -33,7 +33,7 @@ describe('Chunk 2 autonomy safety and math regressions', () => {
 
   test('createVehicleControllerClock rejects reversed/NaN timestamps without corrupting clock, returns dtS=0 on duplicates, and ignores disabled gaps', () => {
     const clock = createVehicleControllerClock(60)
-    expect(clock.step(1000, false)).toEqual({ ok: true, dtS: 0.02 })
+    expect(clock.step(1000, false)).toEqual({ ok: true, dtS: 0 })
     // Large disabled gap must not trip schedule-gap fault.
     expect(clock.step(5000, false).ok).toBe(true)
     // Duplicate timestamp returns dtS = 0 (no fabricated 1 ms integration).
@@ -43,6 +43,9 @@ describe('Chunk 2 autonomy safety and math regressions', () => {
     expect(clock.step(Number.NaN, true).ok).toBe(false)
     // Next normal tick after 5000 still succeeds with exact 20 ms dt.
     expect(clock.step(5020, true)).toEqual({ ok: true, dtS: 0.02 })
+    // The first enabled step after a pause integrates one normal tick, not the time spent disabled.
+    expect(clock.step(5040, false)).toEqual({ ok: true, dtS: 0 })
+    expect(clock.step(9000, true)).toEqual({ ok: true, dtS: 0.02 })
   })
 
   test('createOutputWatchdogKernel enforces consistent half-open expiry at nowMs === expiresAtMs', () => {
