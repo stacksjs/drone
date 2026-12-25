@@ -20,7 +20,10 @@ export default defineCommand({
       if (!model || model.length > 80) throw new Error('Say what kind of drone it is with --model')
       const payload = payloads.find(name => name === (options.payload ?? 'rgb'))
       if (!payload) throw new Error(`Select a payload: ${payloads.join(', ')}`)
-      const batteryPercent = Number(options.battery ?? Number.NaN)
+      const rawBattery = options.battery
+      const batteryPercent = typeof rawBattery === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(rawBattery.trim())
+        ? Number(rawBattery.trim())
+        : Number.NaN
       if (!(batteryPercent >= 0 && batteryPercent <= 100)) throw new Error('Give the charge of the battery with --battery, from 0 to 100')
       const client = createOpenFarmingClient({ url: options.url ?? 'https://openfarm.ing', key: droneKey(keyFile) })
       const setupCode = options.code ?? createSetupCode()

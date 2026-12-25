@@ -55,9 +55,9 @@ export async function requireIncidentAccess(key: string, ability: IncidentAbilit
   const incident = locked ?? asRow<IncidentRow>(await handle.selectFrom('public_safety_incidents').selectAll().where('incident_key', '=', key).executeTakeFirst())
   if (!incident || !Number.isFinite(Date.parse(incident.retain_until)) || Date.parse(incident.retain_until) <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
   assertIncidentPayload(incident)
-  await requireIncidentUnfrozen(handle, incident.id)
   const member = asRow<IncidentMemberRow>(await handle.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('user_id', '=', principal.userId).executeTakeFirst())
   if (!member || !incidentPermission(member, incident, ability)) throw new PublicSafetyAccessError(403, 'This incident action is not permitted')
+  await requireIncidentUnfrozen(handle, incident.id)
   if ((ability !== 'view' && ability !== 'audit') && incident.status !== 'active') throw new PublicSafetyAccessError(409, 'The incident is closed')
   const result = { principal, incident, member }
   verifiedIncidentAccess.set(result, { userId: principal.userId, key, ability })

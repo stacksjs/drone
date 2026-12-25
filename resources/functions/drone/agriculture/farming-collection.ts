@@ -15,7 +15,7 @@ import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
 import { agricultureEvidenceLimits, agricultureRecordingJson, parseAgricultureRecording } from './evidence'
 import { buildAgricultureDataset, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
-import { processAgriculture } from './layer'
+import { processValidatedAgriculture } from './layer'
 import { createAgriculturePlan } from './planner'
 import { agricultureScenarios, simulateAgriculture } from './runtime'
 
@@ -220,7 +220,7 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     // The serializer validates the generated run before encoding it.
     const recording = agricultureRecordingJson(simulateAgriculture({ config: request.config, ...request.simulation }))
     const run = parseAgricultureRecording(recording)
-    const layer = processAgriculture(run)
+    const layer = processValidatedAgriculture(run)
     const layerJson = json(layer, 16777216, true)
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
     const preflightResultJson = json(record, 16776192)

@@ -62,6 +62,7 @@ export async function openIncidentExecutionStream(context: ExecutionContext, loc
     if (ended || signal.aborted) { attachment.release(); throw new PublicSafetyAccessError(404, 'Execution is unavailable') }
     deadline = Math.min(deadline, Date.parse(attachment.initial.availableUntil))
     timer = setTimeout(finish, Math.max(1, deadline - Date.now()))
+    timer.unref()
     createBroadcastHub()
     requireUnbuffered(channel)
     // The framework rechecks access on a heartbeat only once a minute by default. Here every frame needs current access.

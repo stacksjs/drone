@@ -18,7 +18,22 @@ function match(expected: CompletedArtifactIdentity, links?: string): BigIntStats
   catch (error) { if (error instanceof PurgeFileBlocked) throw error; return blocked('identity-changed') }
 }
 interface AliasArm { path: string, present: boolean }
-export interface PurgeFileArm { profile: 'local-purge-arm-v1', plan: PurgeFilePlan, aliases: AliasArm[], observedBytes: number, observedSha256: string | null, fingerprint: string }
+export interface PurgeObservedStat { dev: string, ino: string, size: string, nlink: string, mode: string, uid: string, ctimeNs: string, mtimeNs: string, birthtimeNs: string }
+export interface PurgeFileArm { profile: 'local-purge-arm-v1', plan: PurgeFilePlan, aliases: AliasArm[], observedBytes: number, observedSha256: string | null, observedStat?: PurgeObservedStat, fingerprint: string }
+function snapshotStat(stat: BigIntStats): PurgeObservedStat {
+  return { dev: String(stat.dev), ino: String(stat.ino), size: String(stat.size), nlink: String(stat.nlink), mode: String(stat.mode), uid: String(stat.uid), ctimeNs: String(stat.ctimeNs), mtimeNs: String(stat.mtimeNs), birthtimeNs: String(stat.birthtimeNs) }
+}
+function statMatches(actual: BigIntStats, expected: PurgeObservedStat, expectedLinks?: string): boolean {
+  return String(actual.dev) === expected.dev
+    && String(actual.ino) === expected.ino
+    && String(actual.size) === expected.size
+    && String(actual.nlink) === (expectedLinks ?? expected.nlink)
+    && String(actual.mode) === expected.mode
+    && String(actual.uid) === expected.uid
+    && String(actual.ctimeNs) === expected.ctimeNs
+    && String(actual.mtimeNs) === expected.mtimeNs
+    && String(actual.birthtimeNs) === expected.birthtimeNs
+}
 function checkAncestors(plan: PurgeFilePlan): void {
   try { sameRoot(plan.root) } catch { blocked('identity-changed') }
   for (const directory of plan.ancestors) match(directory)
@@ -39,7 +54,7 @@ function namespace(plan: PurgeFilePlan, registeredNames?: Record<string, string[
     if (readdirSync(directory).some(name => !names.includes(name))) blocked('unexpected-entry')
   }
 }
-function readHash(expected: CompletedArtifactIdentity, maximum: number, links: string): { bytes: number, hash: string } {
+function readHash(expected: CompletedArtifactIdentity, maximum: number, links: string): { bytes: number, hash: string, stat: PurgeObservedStat } {
   const before = match(expected, links)
   if (before.size < 0n || before.size > BigInt(maximum) || maximum > 33554432) blocked('identity-changed')
   const fd = openSync(expected.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -52,7 +67,7 @@ function readHash(expected: CompletedArtifactIdentity, maximum: number, links: s
     identityMatches(expected, fstatSync(fd, { bigint: true }), links)
     const after = match(expected, links)
     if (after.size !== before.size || after.ctimeNs !== before.ctimeNs || after.mtimeNs !== before.mtimeNs) blocked('identity-changed')
-    return { bytes: size, hash: hash.digest('hex') }
+    return { bytes: size, hash: hash.digest('hex'), stat: snapshotStat(after) }
   }
   finally { closeSync(fd) }
 }
@@ -64,21 +79,43 @@ function observe(item: PurgeItemRow, inspect: boolean, registeredNames?: Record<
   namespace(plan, registeredNames)
   const aliases = plan.names.map(path => ({ path, present: !absent(path) })), present = aliases.filter(alias => alias.present)
   if (!present.length) blocked('missing-unarmed')
-  let observedBytes = 0, observedSha256: string | null = null
+  let observedBytes = 0, observedSha256: string | null = null, observedStat: PurgeObservedStat | undefined
   if (item.kind === 'directory') { match(plan.expected); if (readdirSync(plan.expected.path).length) blocked('unexpected-entry') }
   else {
     for (const alias of present) match({ ...plan.expected, path: alias.path }, String(present.length))
     const observed = readHash({ ...plan.expected, path: present[0]!.path }, item.planned_bytes!, String(present.length))
-    observedBytes = observed.bytes; observedSha256 = observed.hash
+    observedBytes = observed.bytes; observedSha256 = observed.hash; observedStat = observed.stat
   }
   if (inspect) supportingInspection(plan)
-  const arm = { profile: 'local-purge-arm-v1' as const, plan, aliases, observedBytes, observedSha256 }
+  const arm = { profile: 'local-purge-arm-v1' as const, plan, aliases, observedBytes, observedSha256, ...(observedStat ? { observedStat } : {}) }
   return { ...arm, fingerprint: armFingerprint(arm) }
 }
 export function observePurgeFile(item: PurgeItemRow, registeredNames?: Record<string, string[]>): PurgeFileArm { return observe(item, true, registeredNames) }
-/** Recheck the exact bounded observation under the arm CAS; effect execution independently repeats actual native inspection. */
+/** Recheck immutable inode/stat continuity under the arm CAS without synchronously re-hashing up to 32 MiB inside SQLite's write lock. */
 export function revalidatePurgeArmObservation(item: PurgeItemRow, expected: PurgeFileArm, registeredNames?: Record<string, string[]>): void {
-  if (JSON.stringify(observe(item, false, registeredNames)) !== JSON.stringify(expected)) blocked('identity-changed')
+  const plan = JSON.parse(item.planned_json) as PurgeFilePlan
+  if (JSON.stringify(plan) !== JSON.stringify(expected.plan)) blocked('identity-changed')
+  checkAncestors(plan)
+  namespace(plan, registeredNames)
+  const aliases = plan.names.map(path => ({ path, present: !absent(path) })), present = aliases.filter(alias => alias.present)
+  if (!present.length) blocked('missing-unarmed')
+  if (JSON.stringify(aliases) !== JSON.stringify(expected.aliases)) blocked('identity-changed')
+  if (item.kind === 'directory') {
+    match(plan.expected)
+    if (readdirSync(plan.expected.path).length) blocked('unexpected-entry')
+    return
+  }
+  const links = String(present.length)
+  for (const alias of present) {
+    const stat = match({ ...plan.expected, path: alias.path }, links)
+    if (expected.observedStat) {
+      if (!statMatches(stat, expected.observedStat, links)) blocked('identity-changed')
+    }
+  }
+  if (!expected.observedStat) {
+    const observed = readHash({ ...plan.expected, path: present[0]!.path }, item.planned_bytes!, links)
+    if (observed.bytes !== expected.observedBytes || observed.hash !== expected.observedSha256) blocked('identity-changed')
+  }
 }
 function syncParent(path: string, identity: CompletedArtifactIdentity): void {
   const parent = dirname(path)
@@ -108,9 +145,22 @@ export function executePurgeFile(item: PurgeItemRow, registeredNames?: Record<st
     delta.directoriesVerifiedAbsent = 1
     return delta
   }
-  for (const alias of present) match({ ...plan.expected, path: alias.path }, String(present.length))
-  if (present.length) {
-    const observed = readHash({ ...plan.expected, path: present[0]!.path }, item.planned_bytes!, String(present.length))
+  const presentLinks = String(present.length)
+  for (const alias of present) {
+    const stat = match({ ...plan.expected, path: alias.path }, presentLinks)
+    // Partial alias crash recovery may reduce nlink (updating ctimeNs); verify full stat when all armed aliases remain.
+    if (arm.observedStat) {
+      const sameLinkCount = present.length === arm.aliases.filter(a => a.present).length
+      if (sameLinkCount) {
+        if (!statMatches(stat, arm.observedStat, presentLinks)) blocked('identity-changed')
+      }
+      else if (String(stat.dev) !== arm.observedStat.dev || String(stat.ino) !== arm.observedStat.ino || String(stat.size) !== arm.observedStat.size || String(stat.mode) !== arm.observedStat.mode || String(stat.uid) !== arm.observedStat.uid || String(stat.mtimeNs) !== arm.observedStat.mtimeNs || String(stat.birthtimeNs) !== arm.observedStat.birthtimeNs) {
+        blocked('identity-changed')
+      }
+    }
+  }
+  if (present.length && !arm.observedStat) {
+    const observed = readHash({ ...plan.expected, path: present[0]!.path }, item.planned_bytes!, presentLinks)
     if (observed.bytes !== arm.observedBytes || observed.hash !== arm.observedSha256) blocked('identity-changed')
   }
   let remaining = present.length

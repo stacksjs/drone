@@ -33,15 +33,25 @@ export async function requirePatrolPrincipal(operation: Operation, captured?: Ca
   if (!store.getUserPermissions) throw new PatrolReviewError(500)
   const permissions = await store.getUserPermissions(userId)
   for (const name of ['patrol:access', ...required.map(name => `patrol:${name}`)]) if (!permissions.some(p => p.name === name && p.guard_name === 'web')) throw new PatrolReviewError(403)
+  if (token.expiresAt !== null && (!Number.isFinite(token.expiresAt.getTime()) || token.expiresAt.getTime() <= Date.now())) throw new PatrolReviewError(401)
   const gateUser = withRbac(user)
-  return { credential, userId, tokenId, tokenDeadline: token.expiresAt?.getTime() ?? null, user: gateUser as typeof gateUser & Record<string, unknown> }
+  const principal = { credential, userId, tokenId, tokenDeadline: token.expiresAt?.getTime() ?? null, user: gateUser as typeof gateUser & Record<string, unknown> }
+  verifiedPatrolPrincipal.set(principal, { userId, operation })
+  return principal
 }
-export async function patrolReviewGate(user: unknown, operation: Operation): Promise<boolean> {
+const verifiedPatrolPrincipal = new WeakMap<object, { userId: number, operation: Operation }>()
+export async function patrolReviewGate(user: unknown, operation: Operation, preVerified?: object): Promise<boolean> {
+  if (preVerified && typeof preVerified === 'object') {
+    const tagged = verifiedPatrolPrincipal.get(preVerified)
+    if (tagged && tagged.operation === operation) {
+      return !!user && typeof user === 'object' && 'id' in user && user.id === tagged.userId
+    }
+  }
   const current = await requirePatrolPrincipal(operation)
   return !!user && typeof user === 'object' && 'id' in user && user.id === current.userId
 }
 export async function authorizePatrol(operation: Operation, captured?: Captured) {
   const principal = await requirePatrolPrincipal(operation, captured)
-  if (!await Gate.allows(`patrol:${operation}`, principal.user)) throw new PatrolReviewError(403)
+  if (!await Gate.allows(`patrol:${operation}`, principal.user, principal)) throw new PatrolReviewError(403)
   return principal
 }

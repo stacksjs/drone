@@ -256,9 +256,11 @@ function checkedRun(input: unknown, origin: 'caller' | 'json'): RecordedApplicat
   if (run.faultDemonstrated && (run.options.scenario === 'nominal' || run.final.emittedAmount <= 0 || !['blocked', 'host-lost'].includes(run.status))) fail('premature or unexercised fault claim')
   return { ...run, config, plan } as RecordedApplicationRun
 }
-export function applicationRecordingJson(input: RecordedApplicationRun): string {
-  const run = validateApplicationRun(input)
+export function encodeValidatedApplicationRecording(run: RecordedApplicationRun): string {
   return JSON.stringify(run, (_key, value) => typeof value === 'bigint' ? { $applicationUint64: value.toString() } : value)
+}
+export function applicationRecordingJson(input: RecordedApplicationRun): string {
+  return encodeValidatedApplicationRecording(validateApplicationRun(input))
 }
 export function parseApplicationRecording(text: string): RecordedApplicationRun {
   if (typeof text !== 'string' || text.length > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')

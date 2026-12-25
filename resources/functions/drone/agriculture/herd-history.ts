@@ -1,4 +1,5 @@
-import { analyzeHerd, herdByteLimit, herdDigest } from './herd'
+import { analyzeHerdPatrol, herdByteLimit, herdDigest, parseHerdBlock } from './herd'
+import type { analyzeHerd } from './herd'
 import { int, record } from './patrol-input'
 
 type Report = ReturnType<typeof analyzeHerd>['report']
@@ -84,13 +85,14 @@ export function herdHistory(block: string, current: Report, text: string) {
   if (input.profile !== 'thermal-sequence-v1' || input.currentSha256 !== current.visitSha256
     || !Array.isArray(input.previous) || !input.previous.length || input.previous.length > 31) invalid()
   const maxGapMs = int(input.maxGapMs, 1, current.maxAgeMs)
+  const parsedBlock = parseHerdBlock(block)
   const visits = new Set<string>(), captures = new Set<string>(), pixels = new Set<string>()
   const transitions = []
   let previous: Report | undefined, comparisons = 0
   let ids: (string | null)[] = []
   let initial
   for (let i = 0; i <= input.previous.length; i++) {
-    const report = i === input.previous.length ? current : analyzeHerd(block, JSON.stringify(input.previous[i]), current.asOfMs).report
+    const report = i === input.previous.length ? current : analyzeHerdPatrol(parsedBlock, input.previous[i], current.asOfMs, { includeGrid: false }).report
     if (visits.has(report.visitId)) invalid()
     visits.add(report.visitId)
     for (const frame of report.captures) {

@@ -1,6 +1,7 @@
 import type { AgricultureConfig, AgriculturePlan } from './types'
 import type { SurveyModel } from '../mapping/planner'
 import { createSurveyPlan } from '../mapping/planner'
+import { validatePlainData } from '../shared/plain-data'
 import { areaPieces, intersectPieces, parcelRing, parcelRingProblem, piecesArea } from './parcels'
 import { validateAgricultureRadiometry } from './radiometry'
 
@@ -9,29 +10,15 @@ function fields(value: unknown, keys: string[]) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key))) fail('fields')
 }
 function bounded(input: unknown) {
-  let nodes = 0, bytes = 0
-  const ancestors = new Set<object>()
-  function visit(value: unknown, depth: number) {
-    if (++nodes > 20000 || depth > 20) fail('config resource bound')
-    if (typeof value === 'number') { if (!Number.isFinite(value)) fail('non-finite config'); bytes += 24 }
-    else if (typeof value === 'string') { if (value.length > 2000) fail('text bound'); bytes += value.length * 3 + 2 }
-    else if (typeof value === 'boolean' || value === null) bytes += 5
-    else if (Array.isArray(value) || (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)) {
-      if (ancestors.has(value) || Object.getOwnPropertySymbols(value).length) fail('cyclic or symbolic config')
-      if (Array.isArray(value) && value.length > 4096) fail('array bound')
-      ancestors.add(value)
-      for (const key of Object.keys(value)) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key)!
-        if (!('value' in descriptor)) fail('accessor config')
-        bytes += key.length * 3 + 4
-        visit(descriptor.value, depth + 1)
-      }
-      ancestors.delete(value)
-    }
-    else fail('unsupported config value')
-    if (bytes > 8 * 1024 * 1024) fail('config byte bound')
-  }
-  visit(input, 0)
+  validatePlainData(input, {
+    maxNodes: 20000,
+    maxDepth: 20,
+    maxWireBytes: 8 * 1024 * 1024,
+    maxStringLength: 2000,
+    maxArrayLength: 4096,
+    allowTypedArrays: 'none',
+    onError: fail,
+  })
 }
 const id = (value: unknown) => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value)
 

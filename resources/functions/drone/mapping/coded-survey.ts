@@ -171,8 +171,8 @@ function drain(dark: Uint8Array, width: number, root: number) {
     const x = p % width
     if (x && dark[p - 1] === 1) dark[--p] = 2
     else if (x + 1 < width && dark[p + 1] === 1) dark[++p] = 3
-    else if (dark[p - width] === 1) dark[p -= width] = 4
-    else if (dark[p + width] === 1) dark[p += width] = 5
+    else if (p >= width && dark[p - width] === 1) dark[p -= width] = 4
+    else if (p + width < dark.length && dark[p + width] === 1) dark[p += width] = 5
     else {
       const parent = dark[p]
       if (!parent) return
@@ -237,11 +237,11 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
         dark[p + 1] = 0
         queue[count++] = p + 1
       }
-      if (dark[p - width]) {
+      if (p >= width && dark[p - width]) {
         dark[p - width] = 0
         queue[count++] = p - width
       }
-      if (dark[p + width]) {
+      if (p + width < size && dark[p + width]) {
         dark[p + width] = 0
         queue[count++] = p + width
       }

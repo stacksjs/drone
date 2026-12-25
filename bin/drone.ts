@@ -170,14 +170,21 @@ const app = cli('drone')
 app.help()
 app.version(pkg.version)
 
-const requested = process.argv.slice(2).find(arg => !arg.startsWith('-'))
+const args = process.argv.slice(2)
+const requested = args.find(arg => !arg.startsWith('-'))
 const canonical = requested ? (commandAliases[requested] ?? requested) : undefined
+const wantsVersion = args.some(arg => arg === '-v' || arg === '--version')
+const wantsHelp = args.length === 0 || (!requested && args.some(arg => arg === '-h' || arg === '--help'))
 
 if (canonical && Object.hasOwn(commandLoaders, canonical)) {
   const mod = await commandLoaders[canonical]!()
   mod.default(app)
 }
-else if (!process.argv.slice(2).some(arg => arg === '-v' || arg === '--version')) {
+else if (requested && !wantsVersion) {
+  await printErrorAsyncSafe(`Unknown command: ${requested}. Run \`drone --help\` to list available commands.`)
+  process.exit(1)
+}
+else if (wantsHelp && !wantsVersion) {
   const modules = await Promise.all(Object.values(commandLoaders).map(load => load()))
   for (const mod of modules) mod.default(app)
 }

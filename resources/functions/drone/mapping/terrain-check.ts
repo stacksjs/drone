@@ -90,7 +90,7 @@ function flattenGrid(grid: Grid): Float64Array {
 }
 
 /** Highest (or lowest) value in the square of `radius` cells around each cell. Missing cells and edges give NaN. */
-function windowed(exact: Float64Array, width: number, height: number, radius: number, highest: boolean): Float64Array {
+function windowed(exact: Float64Array, width: number, height: number, radius: number, highest: boolean, scratch: Float64Array): Float64Array {
   const size = 2 * radius + 1, sign = highest ? 1 : -1
   // Missing cells rank above everything, so one inside the window always surfaces.
   const values = new Float64Array(exact.length)
@@ -98,23 +98,37 @@ function windowed(exact: Float64Array, width: number, height: number, radius: nu
     const z = exact[i]!
     values[i] = Number.isNaN(z) ? Infinity : sign * z
   }
-  function pass(count: number, length: number, at: (line: number, i: number) => number) {
-    const out = new Float64Array(values.length).fill(Infinity), queue = new Int32Array(length)
-    for (let line = 0; line < count; line++) {
-      let head = 0, tail = 0
-      for (let i = 0; i < length; i++) {
-        const value = values[at(line, i)]!
-        while (tail > head && values[at(line, queue[tail - 1]!)]! <= value) tail--
-        queue[tail++] = i
-        if (queue[head]! <= i - size) head++
-        if (i >= size - 1) out[at(line, i - radius)] = values[at(line, queue[head]!)]!
-      }
+  const queue = new Int32Array(Math.max(width, height))
+  // Horizontal pass: values -> scratch
+  scratch.fill(Infinity)
+  for (let row = 0; row < height; row++) {
+    const base = row * width
+    let head = 0, tail = 0
+    for (let i = 0; i < width; i++) {
+      const value = values[base + i]!
+      while (tail > head && values[base + queue[tail - 1]!]! <= value) tail--
+      queue[tail++] = i
+      if (queue[head]! <= i - size) head++
+      if (i >= size - 1) scratch[base + i - radius] = values[base + queue[head]!]!
     }
-    values.set(out)
   }
-  pass(height, width, (row, i) => row * width + i)
-  pass(width, height, (column, i) => i * width + column)
-  return values.map(z => Number.isFinite(z) ? sign * z : Number.NaN)
+  // Vertical pass: scratch -> values
+  values.fill(Infinity)
+  for (let column = 0; column < width; column++) {
+    let head = 0, tail = 0
+    for (let i = 0; i < height; i++) {
+      const value = scratch[i * width + column]!
+      while (tail > head && scratch[queue[tail - 1]! * width + column]! <= value) tail--
+      queue[tail++] = i
+      if (queue[head]! <= i - size) head++
+      if (i >= size - 1) values[(i - radius) * width + column] = scratch[queue[head]! * width + column]!
+    }
+  }
+  for (let i = 0; i < values.length; i++) {
+    const z = values[i]!
+    values[i] = Number.isFinite(z) ? sign * z : Number.NaN
+  }
+  return values
 }
 
 function flightLegs({ plan, flights: campaign }: TerrainSurvey): { id: string, fromM: SensorVector, toM: SensorVector, lane: SurveyLane | null }[] {
@@ -180,10 +194,11 @@ export function checkSurveyTerrain(survey: TerrainSurvey, surface: { metadata: S
   }
   const camera = createCalibratedCamera(config.calibration, config.heldOut), lensM = camera.originBodyM[2], plannedDepthM = config.altitudeAglM - lensM
   const exact = flattenGrid(grid)
-  const nearby = windowed(exact, grid.width, grid.height, cells(request.horizontalM), true)
+  const scratch = new Float64Array(exact.length)
+  const nearby = windowed(exact, grid.width, grid.height, cells(request.horizontalM), true, scratch)
   const imaged = cells(plan.footprintM.across * Math.SQRT1_2 + Math.hypot(camera.originBodyM[0], camera.originBodyM[1]))
-  const highest = windowed(exact, grid.width, grid.height, imaged, true)
-  const lowest = windowed(exact, grid.width, grid.height, imaged, false)
+  const highest = windowed(exact, grid.width, grid.height, imaged, true, scratch)
+  const lowest = windowed(exact, grid.width, grid.height, imaged, false, scratch)
 
   const home = place([0, 0, homeDownM]), homeZ = look(exact, home.eastM, home.northM), besideHome = look(nearby, home.eastM, home.northM), reliefM = besideHome - homeZ
   const requiredClearanceM = request.clearanceM + request.verticalM, legs: TerrainLeg[] = []

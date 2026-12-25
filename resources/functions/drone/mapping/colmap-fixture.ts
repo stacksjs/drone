@@ -44,6 +44,8 @@ export function bearingErrorDeg(reference: [Pose, Pose], estimated: [Pose, Pose]
 
 /** Independent flat-scene check. Count only images with a real point track. */
 export function scoreFlatSurvey(text: string, imageIds: ReadonlySet<number>) {
+  if (typeof text !== 'string' || text.length > 16 * 1024 * 1024 || Buffer.byteLength(text, 'utf8') > 16 * 1024 * 1024)
+    throw new RangeError('Sparse survey input exceeds 16 MiB limit')
   const used = new Set<number>(), points = new Set<number>()
   const observations = new Set<string>()
   const errors: number[] = []

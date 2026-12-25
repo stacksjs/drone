@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto'
 import type { MissionPlan } from '../missions/plan'
 import { validateMission } from '../missions/plan'
+import { sha256Hex } from '../shared/digest'
 
 export const environmentProfiles = Object.freeze(['nominal', 'sensor-loss', 'site-closure', 'wildlife-sighting'] as const)
 export type EnvironmentProfile = typeof environmentProfiles[number]
@@ -26,7 +26,7 @@ export function denseArray(value: unknown, max: number, exact?: number): unknown
   return value
 }
 export function finite(value: unknown, min = -1e6, max = 1e6): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || JSON.stringify(value).length > 32) return unavailable()
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) return unavailable()
   return value
 }
 export function integer(value: unknown, min = 0, max = 100000): number {
@@ -37,7 +37,7 @@ export function integer(value: unknown, min = 0, max = 100000): number {
 export function vector(value: unknown, min = -1e6, max = 1e6): V3 {
   return denseArray(value, 3, 3).map(n => finite(n, min, max)) as V3
 }
-export function sha256(value: string | Uint8Array): string { return createHash('sha256').update(value).digest('hex') }
+export const sha256 = sha256Hex
 export function compact(value: unknown): string { return JSON.stringify(value) }
 export function normalizeEnvironmentInput(input: unknown = {}): { profile: EnvironmentProfile } {
   try {

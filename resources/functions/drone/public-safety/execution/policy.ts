@@ -6,7 +6,7 @@ import { transaction } from '@stacksjs/orm'
 import { getCurrentRequest, runWithRequest } from '@stacksjs/router'
 import limits from '../../../../../config/execution'
 import { PublicSafetyAccessError } from '../access/errors'
-import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
+import { associateIncidentDeadline, checkedIncidentResult, minDeadline } from '../access/deadline'
 import { requireIncidentAccess, validateIncidentKey } from '../access/policy'
 import { requireSectorResponsibility } from '../access/sectors'
 import { workspaceAccess } from '../workspace/policy'
@@ -53,7 +53,7 @@ export async function executionAccess(tx: TransactionHandle, key: string, scope:
   if (sector) await requireSectorResponsibility(tx, access, sector)
   const row = asRow<{ created_at: string }>(await tx.selectFrom('public_safety_incidents').select('created_at').where('id', '=', access.incident.id).executeTakeFirst())
   if (!row || typeof row.created_at !== 'string' || !Number.isFinite(Date.parse(row.created_at))) throw new PublicSafetyAccessError(409, 'Incident scope is unavailable')
-  const deadline = Math.min(read.deadline, access.principal.tokenDeadline, original?.authorityUntil ?? Number.POSITIVE_INFINITY)
+  const deadline = minDeadline(read.deadline, access.principal.tokenDeadline, original?.authorityUntil)!
   const binding: ExecutionBinding = {
     key, scope, accountId: access.principal.userId, tokenId: access.principal.tokenId,
     memberId: access.member.id, memberVersion: access.member.version, role: access.member.role,
@@ -74,6 +74,7 @@ export async function runExecutionCheck<T>(captured: ExecutionContext, work: () 
   owner.pendingChecks++
   const began = performance.now()
   const pending = Promise.resolve().then(() => captured.run(work)).finally(() => { owner.pendingChecks-- })
+  void pending.catch(() => {})
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const result = await Promise.race([pending, new Promise<never>((resolve, reject) => {

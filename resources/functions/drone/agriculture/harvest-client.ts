@@ -1,6 +1,6 @@
 import type { compareHarvestVisits } from './harvest'
 import { readBoundedUtf8File } from '../shared/browser-files'
-import { harvestAgeLimit, harvestAssessment, harvestByteLimit, harvestInterval, harvestMoisture, olderThanHarvestWindow } from './harvest'
+import { harvestAgeLimit, harvestAssessment, harvestByteLimit, harvestInterval, harvestMoisture, olderThanHarvestWindow, squareMm } from './harvest'
 
 export function harvestArea(value?: number) {
   if (value === undefined) return ''
@@ -119,7 +119,7 @@ export function harvestMap(report: HarvestVisit | null, selection: string, zoom:
   }))
   return {
     plots, visible: plots.filter(p => !zoom || p.selected), focus: plots[index]!,
-    area: harvestArea((selected.eastMm - selected.westMm) * (selected.northMm - selected.southMm) / 1e10),
+    area: harvestArea(Number(squareMm(selected)) / 1e10),
     bounds: selected.westMm / 1000 + ' to ' + selected.eastMm / 1000 + ' E · ' + selected.southMm / 1000 + ' to ' + selected.northMm / 1000 + ' N',
     widthM: (east - west) / 1000, heightM: (north - south) / 1000,
     original: locations(selected.samples), independent: locations(reference?.samples ?? []),

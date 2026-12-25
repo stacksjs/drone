@@ -10,7 +10,7 @@ import { asRow, asRows, lockRow, mutationCount, writeTransaction } from '@stacks
 import { transaction } from '@stacksjs/orm'
 import { PublicSafetyAccessError } from '../access/errors'
 import { exactRecord, expectedVersion, advance, maximumVersion, pagination } from '../access/mutations'
-import { associateIncidentDeadline, checkedIncidentResult, incidentDeadline } from '../access/deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, incidentDeadline } from '../access/deadline'
 import { assertIncidentPayload } from '../access/policy'
 import { publicSafetyRecordingData } from '../evidence'
 import { authorizePublicSafetyRetention, requirePublicSafetyRetentionAccess } from './policy'
@@ -65,13 +65,17 @@ async function replay(tx: Reader, scope: ScopeRow, access: Access, id: string, f
   const event = asRow<EventRow>(await tx.selectFrom('public_safety_retention_events').selectAll().where('scope_id', '=', scope.id).where('request_id', '=', id).executeTakeFirst())
   if (!event) return
   if (event.request_digest !== fingerprint) conflict()
-  return associateIncidentDeadline({ scope: scopeProjection(scope, access), event: eventProjection(event), replayed: true }, access.principal.tokenDeadline)
+  const result = associateIncidentDeadline({ scope: scopeProjection(scope, access), event: eventProjection(event), replayed: true }, access.principal.tokenDeadline)
+  assertIncidentDeadline(result)
+  return result
 }
 async function appendEvent(tx: TransactionHandle, scope: ScopeRow, access: Access, body: { action: RetentionAction, requestId: string, fingerprint: string, decision?: 'retain' | 'release', caseReference?: string, reviewDueAt?: string | null, targetUserId?: number }): Promise<RetentionReceipt> {
   const at = new Date().toISOString()
   await tx.insertInto('public_safety_retention_events').values({ scope_id: scope.id, sequence: scope.version, incident_version: access.incident.version, action: body.action, request_id: body.requestId, request_digest: body.fingerprint, actor_user_id: access.principal.userId, at_iso: at, decision: body.decision ?? null, case_reference: body.caseReference ?? null, review_due_at: body.reviewDueAt ?? null, target_user_id: body.targetUserId ?? null, created_at: at, updated_at: at }).execute()
   const event = asRow<EventRow>(await tx.selectFrom('public_safety_retention_events').selectAll().where('scope_id', '=', scope.id).where('sequence', '=', scope.version).executeTakeFirst())!
-  return associateIncidentDeadline({ scope: scopeProjection(scope, access), event: eventProjection(event), replayed: false }, access.principal.tokenDeadline)
+  const result = associateIncidentDeadline({ scope: scopeProjection(scope, access), event: eventProjection(event), replayed: false }, access.principal.tokenDeadline)
+  assertIncidentDeadline(result)
+  return result
 }
 async function nextScope(tx: TransactionHandle, scope: ScopeRow, changes: Partial<ScopeRow> = {}): Promise<ScopeRow> {
   if (scope.version >= maximumVersion) conflict()
@@ -145,7 +149,10 @@ export async function enrollPublicSafetyRetention(key: string, input: unknown): 
     const access = await lockedAccess(tx, key, 'manage')
     const fingerprint = hash(JSON.stringify(['enroll', key, body]))
     const existing = asRow<ScopeRow>(await lockRow(tx, 'public_safety_retention_scopes', { incident_id: access.incident.id }))
-    if (existing) return await replay(tx, existing, access, body.requestId as string, fingerprint) ?? conflict()
+    if (existing) {
+      if (existing.freeze_state !== 'retained') conflict()
+      return await replay(tx, existing, access, body.requestId as string, fingerprint) ?? conflict()
+    }
     if (access.incident.version !== expected || (await inventory(tx, access)).inventoryDigest !== body.inventoryDigest) conflict()
     access.incident = await advance(tx, access.incident)
     const at = new Date().toISOString()
@@ -229,7 +236,7 @@ async function revokeFrozen(tx: TransactionHandle, scope: ScopeRow, access: Acce
   const fingerprint = hash(JSON.stringify(['revoke-frozen', access.incident.incident_key, access.principal.userId, expected, userId, body.requestId]))
   const event = asRow<PurgeEventRow>(await tx.selectFrom('public_safety_purge_events').selectAll().where('purge_id', '=', row.id).where('operation_id', '=', body.requestId).where('step', '=', 'member-revoked').executeTakeFirst())
   if (event) {
-    if (event.request_digest !== fingerprint || event.actor_user_id !== access.principal.userId) conflict()
+    if (event.request_digest !== fingerprint) conflict()
     return tagPurgeReceipt({ purge: purgeStatus(row, access.incident, scope as PurgeScopeRow, access.principal.tokenDeadline), event: purgeEventProjection(event), replayed: true }, access.principal.tokenDeadline)
   }
   if (scope.version !== expected || userId === access.incident.coordinator_id || userId === access.principal.userId) conflict()
@@ -237,5 +244,7 @@ async function revokeFrozen(tx: TransactionHandle, scope: ScopeRow, access: Acce
   if (!member || member.active !== true && member.active !== 1 || member.role === 'coordinator' || member.version >= maximumVersion) conflict()
   await tx.updateTable('public_safety_incident_members').set({ active: false, version: member.version + 1, revoked_by: access.principal.userId, updated_at: new Date().toISOString() }).where('id', '=', member.id).execute()
   const nextScopeRow = await nextScope(tx, scope), next = await transitionPurge(tx, row, access.incident)
-  return tagPurgeReceipt({ purge: purgeStatus(next.row, next.incident, nextScopeRow as PurgeScopeRow, access.principal.tokenDeadline), event: await appendPurgeEvent(tx, next.row, next.incident, nextScopeRow as PurgeScopeRow, { kind: 'human', userId: access.principal.userId }, 'member-revoked', zeroPurgeProgress(), body.requestId as string, fingerprint), replayed: false }, access.principal.tokenDeadline)
+  const result = tagPurgeReceipt({ purge: purgeStatus(next.row, next.incident, nextScopeRow as PurgeScopeRow, access.principal.tokenDeadline), event: await appendPurgeEvent(tx, next.row, next.incident, nextScopeRow as PurgeScopeRow, { kind: 'human', userId: access.principal.userId }, 'member-revoked', zeroPurgeProgress(), body.requestId as string, fingerprint), replayed: false }, access.principal.tokenDeadline)
+  assertIncidentDeadline(result)
+  return result
 }

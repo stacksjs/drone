@@ -1,20 +1,18 @@
 import type { InspectionReview, InspectionRun } from './types'
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
-import { inspectionEvidenceLimits, inspectionRecordingJson, validateInspectionReviews, validateInspectionRun } from './evidence'
+import { sha256Hex } from '../shared/digest'
+import { inspectionEvidenceLimits, prepareInspectionExport } from './evidence'
 
-function sha256(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
+const sha256 = sha256Hex
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
 
 /** Private, exclusive local dataset. The shared writer publishes manifest.json after all content and filesystem barriers. */
 export async function writeInspectionDataset(directory: string, input: InspectionRun, declarations: readonly InspectionReview[] = []): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid inspection export directory')
-  const run = validateInspectionRun(input)
-  // The batch API snapshots all declarations before its first asynchronous digest.
-  const reviews = await validateInspectionReviews(run, declarations)
-  const recordingJson = inspectionRecordingJson(run)
+  // Single-pass validation and snapshot before the first asynchronous digest.
+  const { run, reviews, recordingJson } = await prepareInspectionExport(input, declarations)
   const entries: { path: string, contents: string | Uint8Array }[] = [{ path: 'recording.json', contents: recordingJson }, { path: 'reviews.json', contents: json(reviews) }]
   const images: Record<string, unknown>[] = []
   let imageBytes = 0

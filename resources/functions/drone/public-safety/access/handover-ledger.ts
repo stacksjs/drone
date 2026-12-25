@@ -4,7 +4,7 @@ import type { HandoverAcknowledgement, HandoverEvent, HandoverNewerContext, Hand
 import type { HandoverReader } from './handover-policy'
 import { createHash } from 'node:crypto'
 import { types } from 'node:util'
-import { asRow, asRows, sql } from '@stacksjs/database/runtime'
+import { asRow, asRows, resolvedDatabaseDriver, sql } from '@stacksjs/database/runtime'
 import { exactRecord, maximumVersion } from './mutations'
 import { PublicSafetyAccessError } from './errors'
 
@@ -162,21 +162,36 @@ export async function terminalFor(tx: HandoverReader, incidentId: number, key: s
   // This native existence check constrains the incident and offered sequence tail,
   // returns one identifier and never replays audit payloads.
   // CASE protects JSON extraction from malformed persisted JSON on either side.
-  const orphan = await tx.selectFrom(handoverTable).select('id').where('incident_id', '=', incidentId).where('sequence', '>', offer.sequence).where('action', 'in', ['handover-accepted', 'handover-declined', 'handover-canceled']).whereRaw(sql`
-    (handover_key IS NULL OR handover_step IS NULL OR handover_step <> 'terminal'
-    OR handover_assignment_version IS NULL OR request_id IS NULL OR request_digest IS NULL
-    OR NOT EXISTS (
-      SELECT 1 FROM public_safety_audits AS protocol_offer
-      WHERE protocol_offer.incident_id = public_safety_audits.incident_id
-        AND protocol_offer.handover_key = public_safety_audits.handover_key
-        AND protocol_offer.handover_step = 'offer' AND protocol_offer.action = 'handover-offered'
-        AND protocol_offer.handover_assignment_version = public_safety_audits.handover_assignment_version
-        AND CASE WHEN json_valid(protocol_offer.details_json) AND json_valid(public_safety_audits.details_json)
-          THEN json_extract(protocol_offer.details_json, '$.offerDigest') = json_extract(public_safety_audits.details_json, '$.offerDigest')
-          ELSE 0 END
-    ))
-  `).limit(1).executeTakeFirst()
-  if (orphan) handoverConflict()
+  if (resolvedDatabaseDriver() === 'sqlite') {
+    const orphan = await tx.selectFrom(handoverTable).select('id').where('incident_id', '=', incidentId).where('sequence', '>', offer.sequence).where('action', 'in', ['handover-accepted', 'handover-declined', 'handover-canceled']).whereRaw(sql`
+      (handover_key IS NULL OR handover_step IS NULL OR handover_step <> 'terminal'
+      OR handover_assignment_version IS NULL OR request_id IS NULL OR request_digest IS NULL
+      OR NOT EXISTS (
+        SELECT 1 FROM public_safety_audits AS protocol_offer
+        WHERE protocol_offer.incident_id = public_safety_audits.incident_id
+          AND protocol_offer.handover_key = public_safety_audits.handover_key
+          AND protocol_offer.handover_step = 'offer' AND protocol_offer.action = 'handover-offered'
+          AND protocol_offer.handover_assignment_version = public_safety_audits.handover_assignment_version
+          AND CASE WHEN json_valid(protocol_offer.details_json) AND json_valid(public_safety_audits.details_json)
+            THEN json_extract(protocol_offer.details_json, '$.offerDigest') = json_extract(public_safety_audits.details_json, '$.offerDigest')
+            ELSE 0 END
+      ))
+    `).limit(1).executeTakeFirst()
+    if (orphan) handoverConflict()
+    return undefined
+  }
+  const trailing = asRows<Partial<HandoverAuditRow>>(await tx.selectFrom(handoverTable).select(['handover_key', 'handover_step', 'handover_assignment_version', 'request_id', 'request_digest', 'details_json']).where('incident_id', '=', incidentId).where('sequence', '>', offer.sequence).where('action', 'in', ['handover-accepted', 'handover-declined', 'handover-canceled']).execute())
+  for (const item of trailing) {
+    if (!item.handover_key || item.handover_step !== 'terminal' || item.handover_assignment_version == null || !item.request_id || !item.request_digest || typeof item.details_json !== 'string') handoverConflict()
+    const matchedOffer = asRow<{ details_json: string }>(await tx.selectFrom(handoverTable).select('details_json').where('incident_id', '=', incidentId).where('handover_key', '=', item.handover_key).where('handover_step', '=', 'offer').where('action', '=', 'handover-offered').where('handover_assignment_version', '=', item.handover_assignment_version).limit(1).executeTakeFirst())
+    if (!matchedOffer) handoverConflict()
+    try {
+      const offerDetails = JSON.parse(matchedOffer.details_json) as { offerDigest?: unknown }
+      const termDetails = JSON.parse(item.details_json) as { offerDigest?: unknown }
+      if (typeof offerDetails?.offerDigest !== 'string' || offerDetails.offerDigest !== termDetails?.offerDigest) handoverConflict()
+    }
+    catch { handoverConflict() }
+  }
   return undefined
 }
 export async function appendHandoverAudit(tx: TransactionHandle, input: Omit<HandoverAuditRow, 'id' | 'details_json'>, details: OfferFacts & { offerDigest: string } | TerminalFacts) {

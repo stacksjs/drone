@@ -5,7 +5,7 @@ import { asRow, lockRow, mutationCount, writeTransaction } from '@stacksjs/datab
 import { planPublicSafetyMission } from '../planner'
 import { PublicSafetyAccessError } from './errors'
 import { requireIncidentAccess, assertIncidentPayload } from './policy'
-import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult } from './deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 import { queueIncidentWorkspaceRefresh } from '../workspace/updates'
 
 export const maximumVersion = 2147483647
@@ -40,7 +40,7 @@ export async function mutation<T extends object>(key: string, ability: Exclude<I
     if (!row) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
     const access = await requireIncidentAccess(key, ability, tx, row)
     if (access.incident.version !== expected) throw new PublicSafetyAccessError(409, 'Incident version has changed')
-    const result = associateIncidentDeadline(await work(tx, access), Math.min(Date.parse(access.incident.retain_until), access.principal.tokenDeadline))
+    const result = associateIncidentDeadline(await work(tx, access), minDeadline(Date.parse(access.incident.retain_until), access.principal.tokenDeadline))
     assertIncidentDeadline(result)
     return result
   }))

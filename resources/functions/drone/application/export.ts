@@ -1,18 +1,18 @@
 import type { RecordedApplicationRun } from './runtime-types'
-import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { nedToGeodetic } from '../estimation/frames'
-import { applicationEvidenceLimits, applicationRecordingJson, validateApplicationRun } from './evidence'
-import { processApplication } from './coverage'
+import { sha256Hex } from '../shared/digest'
+import { applicationEvidenceLimits, encodeValidatedApplicationRecording, validateApplicationRun } from './evidence'
+import { processApplicationReleases } from './coverage'
 
-function hash(bytes: string) { return createHash('sha256').update(bytes, 'utf8').digest('hex') }
+const hash = sha256Hex
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
 /** Exclusive, private local artifacts. manifest.json is published after content and directory durability barriers. */
 export async function writeApplicationDataset(directory: string, input: RecordedApplicationRun): Promise<string> {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid application dataset directory')
   // Every source value and derived artifact is detached/validated before the first filesystem await.
-  const run = validateApplicationRun(input), report = processApplication(run)
-  const recording = applicationRecordingJson(run)
+  const run = validateApplicationRun(input), report = processApplicationReleases(run.config, run.releases, run.shutdown.finalAtMs)
+  const recording = encodeValidatedApplicationRecording(run)
   const points = report.cells.map(cell => {
     const [n0, e0, n1, e1] = cell.boundsM
     const positionM: [number, number, number] = [(n0 + n1) / 2, (e0 + e1) / 2, 0]

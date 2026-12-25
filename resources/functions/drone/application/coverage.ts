@@ -87,8 +87,8 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     if (storedPieces > applicationCoverageLimits.pieces) throw new RangeError('Exact application geometry fragment budget exhausted')
     union.push(...pending)
   }
-  const field = volumeTriangulateRing(config.boundary).map(points => polygon(points)!)
-  const exclusions = config.exclusions.flatMap(ring => volumeTriangulateRing(ring).map(points => polygon(points)!))
+  const field = volumeTriangulateRing(config.boundary).map(points => polygon(points)).filter((p): p is Polygon => p !== null)
+  const exclusions = config.exclusions.flatMap(ring => volumeTriangulateRing(ring).map(points => polygon(points)).filter((p): p is Polygon => p !== null))
   function support(value: Polygon) {
     let fieldArea = 0, excludedArea = 0
     for (const triangle of field) {
@@ -99,7 +99,7 @@ export function processApplicationReleases(input: ApplicationConfig, source: rea
     }
     return { fieldArea, excludedArea, treatableArea: Math.max(0, fieldArea - excludedArea) }
   }
-  const zones = config.prescription.map(zone => ({ zone, polygons: volumeTriangulateRing(zone.polygon).map(points => polygon(points)!) }))
+  const zones = config.prescription.map(zone => ({ zone, polygons: volumeTriangulateRing(zone.polygon).map(points => polygon(points)).filter((p): p is Polygon => p !== null) }))
   const [nMin, eMin, nMax, eMax] = volumeBounds(config.boundary), resolution = config.gridResolutionM
   const rows = Math.ceil((nMax - nMin) / resolution), columns = Math.ceil((eMax - eMin) / resolution)
   if (rows * columns > applicationCoverageLimits.cells) throw new RangeError('Application coverage exceeds 512 cells')

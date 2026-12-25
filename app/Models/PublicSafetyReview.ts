@@ -8,6 +8,7 @@ export default defineModel({
   dashboard: { enabled: false },
   indexes: [
     { name: 'public_safety_review_sequence_unique', columns: ['observation_id', 'created_sequence'], unique: true },
+    { name: 'public_safety_reviews_previous_review_id_idx', columns: ['previous_review_id'], unique: false },
   ],
   attributes: {
     observationId: { required: true, fillable: true, foreignKey: { table: 'public_safety_observations', column: 'id', onDelete: 'restrict' }, validation: { rule: schema.number().integer().min(1).max(Number.MAX_SAFE_INTEGER) } },

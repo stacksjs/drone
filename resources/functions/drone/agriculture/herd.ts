@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto'
+import { sha256Hex } from '../shared/digest'
 import { id, int, isCanonicalBase64, record } from './patrol-input'
 
 export const herdByteLimit = 8 * 1024 * 1024
-export function herdDigest(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
+export const herdDigest = sha256Hex
 function invalid(): never { throw new TypeError('Invalid herd patrol') }
 function parse(text: string) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > herdByteLimit) invalid()
@@ -40,8 +40,13 @@ function block(text: string) {
 }
 type Block = ReturnType<typeof block>
 
-function frames(text: string, plan: Block, asOfMs: number) {
-  const v = record(parse(text), 'visitId blockSha256 captures')
+export function parseHerdBlock(text: string) {
+  return block(text)
+}
+export type HerdBlock = Block
+
+function framesFromValue(raw: unknown, visitSha256: string, plan: Block, asOfMs: number) {
+  const v = record(raw, 'visitId blockSha256 captures')
   if (v.blockSha256 !== plan.blockSha256 || !Array.isArray(v.captures) || v.captures.length > plan.tiles.size) invalid()
   const visitId = id(v.visitId), taken = new Set<string>(), used = new Set<string>()
   const captures = v.captures.map(item => {
@@ -81,7 +86,11 @@ function frames(text: string, plan: Block, asOfMs: number) {
   const motion = skewMs * plan.maxSpeedMmPerS + 1000 * Math.max(0, ...usable.map(c => c.positionBoundMm))
   const rejection = skewMs > plan.maxSkewMs ? 'skew' : 2 * motion >= plan.cellMm * 1000 ? 'motion' : null
   const missing = [...plan.tiles.keys()].filter(key => !taken.has(key))
-  return { captures, visitId, visitSha256: herdDigest(text), skewMs, rejection, missing }
+  return { captures, visitId, visitSha256, skewMs, rejection, missing }
+}
+
+function frames(text: string, plan: Block, asOfMs: number) {
+  return framesFromValue(parse(text), herdDigest(text), plan, asOfMs)
 }
 
 const absent = 0, cool = 1, warm = 2, uncertain = 4
@@ -170,8 +179,13 @@ function regions(plan: Block, grid: Uint8Array, visit: ReturnType<typeof frames>
   })
 }
 
-export function analyzeHerd(blockText: string, patrolText: string, asOfMs: number) {
-  const plan = block(blockText), visit = frames(patrolText, plan, time(asOfMs))
+export function analyzeHerdPatrol(plan: HerdBlock, patrol: unknown, asOfMs: number, options: { includeGrid?: boolean, visitSha256?: string } = {}) {
+  const visitSha256 = options.visitSha256 ?? herdDigest(JSON.stringify(patrol))
+  const visit = framesFromValue(patrol, visitSha256, plan, time(asOfMs))
+  return summarizeHerdVisit(plan, visit, asOfMs, options.includeGrid !== false)
+}
+
+function summarizeHerdVisit(plan: Block, visit: ReturnType<typeof frames>, asOfMs: number, includeGrid: boolean) {
   const { grid, overlapCells } = fuse(plan, visit)
   const groups = regions(plan, grid, visit)
   const candidateCount = groups.filter(g => !g.reason).length
@@ -191,7 +205,12 @@ export function analyzeHerd(blockText: string, patrolText: string, asOfMs: numbe
   }
   const report = {
     ...settings, ...patrol, ...summary, currentHerd, asOfMs, groups,
-    captures: captures.map(({ bytes: _, ...frame }) => frame), grid: Array.from(grid),
+    captures: captures.map(({ bytes: _, ...frame }) => frame), grid: includeGrid ? Array.from(grid) : [],
   }
   return { report, summary }
+}
+
+export function analyzeHerd(blockText: string, patrolText: string, asOfMs: number) {
+  const plan = block(blockText), visit = frames(patrolText, plan, time(asOfMs))
+  return summarizeHerdVisit(plan, visit, asOfMs, true)
 }

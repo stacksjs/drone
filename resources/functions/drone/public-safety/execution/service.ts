@@ -335,18 +335,28 @@ export async function startIncidentExecution(context: ExecutionContext, input: E
     stopTarget: 'canceled', generation: 1, ownerCheckBusy: false, subscriber: null, processing: false, pumpToken: 0, resultSeen: false, candidate: null, finishedAck: false, finalizing: false,
   }
   executionOwner().slot = slot
+  let posted = false
   try {
     const worker = slot.worker = new Worker(new URL(workerUrl.href).href, { env: {}, preload: [] })
     worker.onmessage = event => observe(slot, event.data)
     worker.onerror = () => stop(slot, 'producer-failed', 'failed')
     maintain(slot)
     worker.postMessage({ version: 1, config, scenario: slot.scenario, seconds: slot.seconds, control: slot.control.buffer, creditWaitMs: limits.creditWaitMs })
+    posted = true
     const release = await checkExecutionAuthority(context, slot.binding.scope, slot.binding)
     return view(slot, release.deadline)
   }
   catch (error) {
-    if (slot.worker) stop(slot, 'producer-failed', 'failed')
-    else { slot.producer = 'finished'; dispose(slot) }
+    if (posted && slot.worker) stop(slot, 'producer-failed', 'failed')
+    else {
+      if (slot.worker) {
+        slot.worker.onmessage = null
+        slot.worker.onerror = null
+        slot.worker.terminate()
+      }
+      slot.producer = 'finished'
+      dispose(slot)
+    }
     throw error
   }
 }

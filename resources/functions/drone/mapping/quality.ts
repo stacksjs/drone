@@ -142,6 +142,10 @@ function insideFootprint(point: SurveyPoint, polygon: SurveyPoint[]) {
 /** Estimated footprint sampling on the declared plane, never reconstructed or measured coverage. */
 export function surveyQuality(input: SurveyRun) {
   validateSurveyDataset(input)
+  return surveyQualityValidated(input)
+}
+/** Estimated footprint sampling on an already-validated survey run. */
+export function surveyQualityValidated(input: SurveyRun) {
   const { plan, captures } = input
   const coverage = footprintCoverage(plan.config, captures)
   const { coveredFraction } = coverage

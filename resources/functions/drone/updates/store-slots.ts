@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { parseJsonText } from '@stacksjs/router/json'
 import { encodeRuntimeFrame } from '../runtime/protocol'
 import { imageLimit, regularFile, sha256, syncDirectory } from './files'
 import { verifyRuntimeHostTranscript } from './host-evidence'
@@ -114,7 +115,7 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
       const reachable = reachableRoles(active)
       for (const metadata of active) {
         if (!reachable.has(metadata.role)) continue
-        const expires = object(object(JSON.parse(checkedMetadataBytes(metadata).toString('utf8'))).signed).expires
+        const expires = object(object(parseJsonText(checkedMetadataBytes(metadata).toString('utf8'), { rejectDuplicateKeys: true })).signed).expires
         if (typeof expires !== 'string' || !Number.isFinite(Date.parse(expires)) || completed.time.getTime() + Math.ceil(elapsed) >= Date.parse(expires)) throw new Error('Host trial metadata expired before confirmation')
       }
       const transcript = hostTranscript(db, id)

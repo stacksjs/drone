@@ -7,7 +7,7 @@ import { parseMissionTrace } from '../missions/engine'
 import { missionContains } from '../missions/plan'
 import { createPayloadPoseTimeline } from '../payloads/pose'
 import { nedToGeodetic } from '../estimation/frames'
-import { quotedJsonBytes } from '../shared/plain-data'
+import { validatePlainData } from '../shared/plain-data'
 import { compact, dataRecord, denseArray, environmentLimits, environmentMission, environmentModel, environmentPolicy, finite, integer, normalizeEnvironmentInput, sha256, unavailable, vector } from './plan'
 import { createEnvironmentDetector, fitEnvironmentCalibration, reduceEnvironmentCount, validateRawEnvironmentPacket } from './sensor'
 import { createWildlifeGuard } from './wildlife'
@@ -179,8 +179,8 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
     pendingCapturesRetired = detector.close(); captureContextsCleared = contexts.size
     for (const key of contexts.keys()) remove(key)
   }
-  const trace = native.trace, canonicalTrace = compact(trace)
-  if (compact(parseMissionTrace(canonicalTrace)) !== canonicalTrace || compact(trace.plan) !== compact(plan) || trace.rows.length === 0 || trace.rows.some((row, i) => row.observation.nowMs !== 600 + i * 20 || ![null, 'start', 'abort'].includes(row.action) || row.result.payload !== null)) return unavailable()
+  const trace = native.trace
+  if (compact(trace.plan) !== compact(plan) || trace.rows.length === 0 || trace.rows.some((row, i) => row.observation.nowMs !== 600 + i * 20 || ![null, 'start', 'abort'].includes(row.action) || row.result.payload !== null)) return unavailable()
   const atMs = trace.rows.at(-1)!.observation.nowMs, ds = detector.snapshot()
   if (native.mission.payload !== null || atMs > 100000 || atMs !== ds.lastRenderAttemptAtMs) return unavailable()
   const mission = { evidence: native.evidence, physicalFlightEnabled: false as const, boardOutputsInhibited: true as const, scenario: 'nominal' as const, recovered: native.recovered, budget: native.budget, result: native.mission, authorityState: native.authority.state, boardCommandMotorsN: [...native.board.motorsN] as Diagnostic['plantMotorsN'] }
@@ -201,7 +201,7 @@ export function simulateEnvironment(input: unknown = {}): EnvironmentRun {
   const qualified = profile === 'nominal' ? reason === null : fault.demonstrated
   const summary = { version: 1 as const, profile, evidence: 'owned-environment-physics-simulation' as const, physicalFlightEnabled: false as const, status: (['completed', 'aborted', 'blocked'].includes(native.mission.state) ? native.mission.state : 'incomplete') as 'completed' | 'aborted' | 'blocked' | 'incomplete', reason, qualified, nativeMissionState: native.mission.state, nativeMissionReason: native.mission.reason, observations: observations.length, lowObservations: counts.lowObservations, highObservations: counts.highObservations, deliveredPackets: counts.deliveredPackets, discardedPackets: counts.discardedPackets, lastObservationAtMs: observations.at(-1)?.capturedAtMs ?? null, faultDemonstrated: fault.demonstrated, boardCommandNeutral, acquisitionRetired: true as const, plantPropagationAfterRetirement: false as const, reviewStatus: 'required' as const, dataset: null as DatasetReceipt | null }
   const run: EnvironmentRun = { version: 1 as const, profile, evidence: 'owned-environment-physics-simulation' as const, physicalFlightEnabled: false as const, model, calibration, policy, mission, trace, diagnostics: detector.diagnostics, packets: detector.packets, observations, custody, counts, fault, retirement, summary }
-  if (Buffer.byteLength(compact(run), 'utf8') + 1 > 16 * 1024 * 1024 || contextsCreated !== contextsRemoved || counts.renderAttempts - counts.renderedRows < 0 || counts.renderAttempts - counts.renderedRows > 1 || counts.renderAttempts - counts.observeAttempts < 0 || counts.renderAttempts - counts.observeAttempts > 1) return unavailable()
+  if (contextsCreated !== contextsRemoved || counts.renderAttempts - counts.renderedRows < 0 || counts.renderAttempts - counts.renderedRows > 1 || counts.renderAttempts - counts.observeAttempts < 0 || counts.renderAttempts - counts.observeAttempts > 1) return unavailable()
   validateEnvironmentRun(run)
   return run
 }
@@ -222,38 +222,19 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   wireKeys(value, 'version,profile,evidence,physicalFlightEnabled,model,calibration,policy,mission,trace,diagnostics,packets,observations,custody,counts,fault,retirement,summary')
   const run = value as EnvironmentRun
   // Bounds and own-data checks precede JSON traversal, cloning and native replay.
-  const seen = new Set<object>()
-  let nodes = 0, encodedTextBytes = 0
-  // Encoded JSON string-token subtotal only, not complete JSON, peak RSS, CPU or preallocation accounting.
-  function chargeString(text: string, maxLength: number): void {
-    if (text.length > maxLength) return unavailable()
-    const bytes = quotedJsonBytes(text)
-    if (bytes > environmentLimits.totalBytes - encodedTextBytes) return unavailable()
-    encodedTextBytes += bytes
-  }
   // Conservative node worksheet: native row64, detector row32, all three capture-linked records128, fixed metadata4096.
   const nodeLimit = environmentLimits.traceRows * 64 + environmentLimits.renders * 32 + environmentLimits.captures * 128 + 4096
-  function plain(item: unknown, depth = 0): void {
-    if (++nodes > nodeLimit || depth > 12) return unavailable()
-    if (typeof item === 'number') { finite(item); return }
-    if (item === null || typeof item === 'boolean') return
-    if (typeof item === 'string') { chargeString(item, 4096); return }
-    if (!item || typeof item !== 'object' || seen.has(item)) return unavailable()
-    seen.add(item)
-    if (Array.isArray(item)) { for (const entry of denseArray(item, 6001)) plain(entry, depth + 1) }
-    else {
-      if (Object.getPrototypeOf(item) !== Object.prototype) return unavailable()
-      const d = Object.getOwnPropertyDescriptors(item), keys = Reflect.ownKeys(d)
-      if (keys.length > 64) return unavailable()
-      for (const key of keys) {
-        if (typeof key !== 'string' || !d[key]!.enumerable || !('value' in d[key]!)) return unavailable()
-        chargeString(key, 64)
-        plain(d[key]!.value, depth + 1)
-      }
-    }
-    seen.delete(item)
-  }
-  plain(value)
+  validatePlainData(value, {
+    maxNodes: nodeLimit,
+    maxDepth: 12,
+    maxWireBytes: environmentLimits.totalBytes,
+    maxStringLength: 4096,
+    maxKeyLength: 64,
+    maxArrayLength: 6001,
+    maxObjectKeys: 64,
+    allowTypedArrays: 'none',
+    onError: unavailable,
+  })
   normalizeEnvironmentInput({ profile: run.profile })
   if (run.version !== 1 || run.evidence !== 'owned-environment-physics-simulation' || run.physicalFlightEnabled !== false || compact(run.model) !== compact(environmentModel()) || compact(run.calibration) !== compact(fitEnvironmentCalibration())) return unavailable()
   wireKeys(run.policy, `version,kind,declaredRevisions,appliedRevisions,guard,nativeFenceChanged,declaredWildlifeDetected,antiPoachingAuthorityEstablished${run.profile === 'wildlife-sighting' ? ',wildlife' : ''}`)

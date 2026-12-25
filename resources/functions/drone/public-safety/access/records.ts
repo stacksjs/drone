@@ -11,7 +11,7 @@ import { authorizePublicSafetyIncident } from './service'
 import { requireIncidentAccess } from './policy'
 import { exactRecord, expectedVersion, projection, mutation, advance, audit, pagination } from './mutations'
 import { reviewDispositions } from './record-types'
-import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult } from './deadline'
+import { associateIncidentDeadline, assertIncidentDeadline, checkedIncidentResult, minDeadline } from './deadline'
 
 export interface SourceRow {
   id: number, incident_id: number, digest: string, byte_length: number, canonical_json: string,
@@ -130,7 +130,7 @@ async function registerSource(key: string, input: unknown, check?: RegistrationC
     if (check) {
       const checkedDeadline = await check(tx, access)
       if (!Number.isFinite(checkedDeadline) || checkedDeadline <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
-      deadline = Math.min(checkedDeadline, access.principal.tokenDeadline, Date.parse(access.incident.retain_until))
+      deadline = minDeadline(checkedDeadline, access.principal.tokenDeadline, Date.parse(access.incident.retain_until))!
       if (deadline <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
     }
     if (await tx.selectFrom('public_safety_sources').select('id').where('incident_id', '=', access.incident.id).where('digest', '=', hash).executeTakeFirst()) throw new PublicSafetyAccessError(409, 'Incident source already exists')
@@ -156,7 +156,7 @@ export async function readPublicSafetySource(key: string, hash: string): Promise
   await authorizePublicSafetyIncident(key, 'view')
   const { row, incident, releaseDeadline } = await checkedIncidentResult(transaction(async tx => {
     const { incident, principal } = await recordReadAccess(key, tx)
-    const releaseDeadline = Math.min(Date.parse(incident.retain_until), principal.tokenDeadline)
+    const releaseDeadline = minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline)!
     return associateIncidentDeadline({ row: await scopedSource(tx, key, hash), incident, releaseDeadline }, releaseDeadline)
   }))
   const { run, recording } = verifyStoredSourceWithRecording(row)
@@ -164,7 +164,7 @@ export async function readPublicSafetySource(key: string, hash: string): Promise
   // Recheck live authority/retention after replay before returning the 16 MiB recording.
   const finalDeadline = await checkedIncidentResult(transaction(async tx => {
     const { incident: current, principal } = await recordReadAccess(key, tx)
-    const deadline = Math.min(releaseDeadline, Date.parse(current.retain_until), principal.tokenDeadline)
+    const deadline = minDeadline(releaseDeadline, Date.parse(current.retain_until), principal.tokenDeadline)!
     return associateIncidentDeadline({ deadline }, deadline)
   }))
   const result = associateIncidentDeadline({ source: sourceProjection(row), recording }, finalDeadline.deadline)
@@ -176,7 +176,7 @@ export async function listPublicSafetySources(key: string, options: RecordPageOp
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
     const { incident, principal } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline(await projectIncidentSourceCatalog(tx, incident, after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline(await projectIncidentSourceCatalog(tx, incident, after, limit), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 /** Internal handle-taking read seam. Metadata only; source planes are never catalog fields. */
@@ -216,7 +216,7 @@ export async function readPublicSafetyObservation(key: string, id: number): Prom
   await authorizePublicSafetyIncident(key, 'view')
   return checkedIncidentResult(transaction(async tx => {
     const { incident, principal } = await recordReadAccess(key, tx)
-    return associateIncidentDeadline(observationProjection(await scopedObservation(tx, key, id)), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline(observationProjection(await scopedObservation(tx, key, id)), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 export async function listPublicSafetyObservations(key: string, options: RecordPageOptions = {}): Promise<RecordPage<ObservationProjection>> {
@@ -225,7 +225,7 @@ export async function listPublicSafetyObservations(key: string, options: RecordP
   return checkedIncidentResult(transaction(async tx => {
     const { incident, principal } = await recordReadAccess(key, tx)
     const rows = asRows<ObservationRow>(await tx.selectFrom('public_safety_observations').innerJoin('public_safety_sources', 'public_safety_sources.id', '=', 'public_safety_observations.source_id').select([...observationFields.map(field => `public_safety_observations.${field}`), 'public_safety_sources.digest as source_digest']).where('public_safety_sources.incident_id', '=', incident.id).where('public_safety_observations.created_sequence', '>', after).orderBy('public_safety_observations.created_sequence', 'asc').limit(limit + 1).execute())
-    return associateIncidentDeadline(page(rows.map(observationProjection), after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline(page(rows.map(observationProjection), after, limit), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }
 export async function appendPublicSafetyReview(key: string, observationId: number, input: unknown): Promise<ReviewAppend> {
@@ -263,6 +263,6 @@ export async function listPublicSafetyReviews(key: string, observationId: number
     const { incident, principal } = await recordReadAccess(key, tx)
     const observation = await scopedObservation(tx, key, observationId)
     const rows = asRows<ReviewRow>(await tx.selectFrom('public_safety_reviews').selectAll().where('observation_id', '=', observation.id).where('created_sequence', '>', after).orderBy('created_sequence', 'asc').limit(limit + 1).execute())
-    return associateIncidentDeadline(page(rows.map(row => reviewProjection(row, observation)), after, limit), Math.min(Date.parse(incident.retain_until), principal.tokenDeadline))
+    return associateIncidentDeadline(page(rows.map(row => reviewProjection(row, observation)), after, limit), minDeadline(Date.parse(incident.retain_until), principal.tokenDeadline))
   }))
 }

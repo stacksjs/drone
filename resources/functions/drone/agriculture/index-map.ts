@@ -36,7 +36,8 @@ async function readIndex(metadata: string) {
     return bytes
   }
   const red = await band('red.f32', data.redSha256), nir = await band('nir.f32', data.nirSha256)
-  const values = Buffer.alloc(size * 4)
+  // Compute NDVI in-place into the red buffer to avoid a third 32 MiB allocation on Pi 5.
+  const values = red
   let observed = 0, redOnlyMissing = 0, nirOnlyMissing = 0, bothMissing = 0, dark = 0
   let min = Infinity, max = -Infinity, sum = 0
   for (let i = 0; i < values.length; i += 4) {
@@ -127,15 +128,16 @@ export async function writeIndexMap(metadata: string, destination: string, block
   const pngBytes = await encode(preview, 'png')
   preview = undefined
   if (values.length > 4 * 1024 * 1024 && typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
+  // Partition blocks before allocating the GeoTIFF copy so they do not overlap at peak RAM.
+  const partition = blocks === undefined ? undefined : indexBlocks(blocks, values, {
+    ...grid, inputSha256: pestHash(input),
+    change: delta?.stats,
+  })
   const entries = [
     { path: 'input.json', contents: input }, { path: delta ? 'change.tif' : 'index.tif', contents: raster(current, values) },
     { path: 'preview.png', contents: pngBytes },
   ]
   if (baselineInput) entries.push({ path: 'baseline.json', contents: baselineInput })
-  const partition = blocks === undefined ? undefined : indexBlocks(blocks, values, {
-    ...grid, inputSha256: pestHash(input),
-    change: delta?.stats,
-  })
   if (partition) entries.push({ path: 'blocks.svg', contents: partition.preview }, { path: 'blocks.geojson', contents: partition.contents })
   const report = {
     profile: delta ? 'external-ndvi-change-v1' : 'external-ndvi-v1', ...grid, ...(delta?.stats ?? current.stats),

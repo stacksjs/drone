@@ -1,9 +1,10 @@
 import { visitArchiveLimits } from './visit-limits'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, mkdir, open, statfs, unlink } from 'node:fs/promises'
+import { link, lstat, mkdir, open, statfs, unlink } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { Buffer } from 'node:buffer'
+import { parseJsonText } from '@stacksjs/router/json'
 
 export async function writeSynced(path: string, data: Uint8Array | string) {
   const file = await open(path, 'wx', 0o600)
@@ -79,7 +80,7 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   const manifestSize = Buffer.byteLength(manifestJson, 'utf8')
   if (manifestSize > completedArtifactLimits.manifestBytes) throw new RangeError('Completion manifest byte limit')
   let manifest: unknown
-  try { manifest = JSON.parse(manifestJson) }
+  try { manifest = parseJsonText(manifestJson, { rejectDuplicateKeys: true }) }
   catch { throw new TypeError('Invalid completion manifest JSON') }
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new TypeError('Completion manifest must be a JSON object')
   let total = manifestSize
@@ -155,8 +156,9 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   // Each file can waste part of a block, and the manifest exists twice for a moment.
   // Visit copies are large and run on the flight computer, so they also keep a reserve.
   const fs = await statfs(dirname(target))
-  const available = fs.bavail * fs.bsize
-  const needed = total + manifestSize + photoBytes + (visit ? visitArchiveLimits.reserve : 0) + fs.bsize * (directories.length + files.length + originals.length + 3)
+  const blockSize = fs.frsize || fs.bsize
+  const available = fs.bavail * blockSize
+  const needed = total + manifestSize + photoBytes + (visit ? visitArchiveLimits.reserve : 0) + blockSize * (directories.length + files.length + originals.length + 3)
   if (!Number.isFinite(available) || available < needed) throw new ArtifactSpaceError()
   // A failure after this point leaves the directory behind without its manifest. That marks it as
   // unusable and keeps it for diagnosis, so nothing the caller named is ever deleted.
@@ -166,6 +168,8 @@ async function publishDirectory(directory: string, entries: readonly CompletedAr
   if (originals.length) {
     const chunk = Buffer.alloc(128 * 1024)
     for (const photo of originals) {
+      const parentStat = await lstat(dirname(photo.source))
+      if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error('Archive photo parent must be a directory')
       const input = await open(photo.source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
       try {
         const stat = await input.stat()

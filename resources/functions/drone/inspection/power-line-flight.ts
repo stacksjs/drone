@@ -150,8 +150,9 @@ export function lineCamera(positionM: SensorVector, yawRad: number, pitchRad: nu
 type LineGeometry = ReturnType<typeof createPowerLineGeometry>
 /** Along-span distance where a conductor crosses one image column. Image x is monotonic along the span here. */
 export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conductors'][number], swingRad: number, camera: ReturnType<typeof lineCamera>, column: number, aroundM: number, focalPx: number) {
-  const center = camera.project(geometry.conductorPoint(k, Math.max(0, Math.min(geometry.spanM, aroundM)), swingRad))
-  const reach = 2 * powerLineRaster.width / focalPx * (Math.max(Math.abs(center.depth), Math.abs(geometry.toSpan(geometry.conductorPoint(k, aroundM)).lateral)) + 40)
+  const clampedAlongM = Math.max(0, Math.min(geometry.spanM, aroundM))
+  const center = camera.project(geometry.conductorPoint(k, clampedAlongM, swingRad))
+  const reach = 2 * powerLineRaster.width / focalPx * (Math.max(Math.abs(center.depth), Math.abs(geometry.toSpan(geometry.conductorPoint(k, clampedAlongM)).lateral)) + 40)
   let lo = Math.max(0, aroundM - reach), hi = Math.min(geometry.spanM, aroundM + reach)
   const at = (x: number) => camera.project(geometry.conductorPoint(k, x, swingRad))
   let first = at(lo), last = at(hi)
@@ -181,7 +182,12 @@ export function columnCrossing(geometry: LineGeometry, k: LineGeometry['conducto
 function renderLine(geometry: LineGeometry, config: PowerLineFlightConfig, swing: (k: LineGeometry['conductors'][number]) => number, positionM: SensorVector, yawRad: number, pitchRad: number) {
   const { width, height } = powerLineRaster, focalPx = config.line.camera.focalPx, camera = lineCamera(positionM, yawRad, pitchRad, focalPx)
   const rgba = new Uint8Array(width * height * 4), thermalCentiKelvin = new Uint16Array(width * height), depths = new Float64Array(width * height).fill(Infinity)
-  for (let i = 0; i < width * height; i++) rgba.set([150, 178, 205, 255], i * 4)
+  for (let o = 0; o < rgba.length; o += 4) {
+    rgba[o] = 150
+    rgba[o + 1] = 178
+    rgba[o + 2] = 205
+    rgba[o + 3] = 255
+  }
   const aroundM = geometry.toSpan(positionM).x
   for (const k of geometry.conductors) {
     const swingRad = swing(k)
@@ -195,7 +201,18 @@ function renderLine(geometry: LineGeometry, config: PowerLineFlightConfig, swing
         if (hit.depth >= depths[index]!) continue
         depths[index] = hit.depth
         const shade = Math.round(35 * (1 - Math.abs(y + .5 - hit.y) / (half + .5)))
-        rgba.set(joint ? [104 + shade, 88 + shade, 70 + shade, 255] : [58 + shade, 62 + shade, 66 + shade, 255], index * 4)
+        const o = index * 4
+        if (joint) {
+          rgba[o] = 104 + shade
+          rgba[o + 1] = 88 + shade
+          rgba[o + 2] = 70 + shade
+        }
+        else {
+          rgba[o] = 58 + shade
+          rgba[o + 1] = 62 + shade
+          rgba[o + 2] = 66 + shade
+        }
+        rgba[o + 3] = 255
         thermalCentiKelvin[index] = joint?.centiKelvin ?? ambientCentiKelvin + 200
       }
     }
@@ -207,13 +224,13 @@ const yawOf = ([w, x, y, z]: readonly [number, number, number, number]) => Math.
 /** Quality from the estimated pose, the declared line in still air and the recorded pixels. */
 export function powerLineCaptureQuality(config: PowerLineFlightConfig, plan: PowerLinePlan, capture: Omit<PowerLineCapture, 'quality'>): PowerLineCapture['quality'] {
   const { line } = config, geometry = createPowerLineGeometry(line), station = plan.stations.find(s => s.id === capture.stationId) ?? failPowerLineFlight('unknown station')
-  const gsdRangeM = line.camera.gsdScope === 'all'
-    ? Math.max(...geometry.conductors.map(k => lineDistance(capture.positionM, geometry.conductorPoint(k, station.alongM))))
-    : Math.min(...geometry.conductors.map(k => lineDistance(capture.positionM, geometry.conductorPoint(k, station.alongM))))
+  const conductorRanges = geometry.conductors.map(k => lineDistance(capture.positionM, geometry.conductorPoint(k, station.alongM)))
+  const gsdRangeM = line.camera.gsdScope === 'all' ? Math.max(...conductorRanges) : Math.min(...conductorRanges)
   const gsdM = gsdRangeM / line.camera.focalPx
+  const minGsdM = Math.min(...conductorRanges) / line.camera.focalPx
   let covered = 0
   for (let x = 0; x < capture.width; x++) for (let y = 0; y < capture.height; y++) if (capture.thermalCentiKelvin[y * capture.width + x] !== 0) { covered++; break }
-  const blurPx = gsdM > 0 ? capture.velocityMps * config.exposureTimeUs / 1e6 / gsdM : Infinity
+  const blurPx = minGsdM > 0 ? capture.velocityMps * config.exposureTimeUs / 1e6 / minGsdM : Infinity
   const stationOffsetM = lineDistance(capture.positionM, station.positionM)
   const spanFraction = capture.width > 0 ? covered / capture.width : 0
   const reasons: string[] = []

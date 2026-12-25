@@ -9,6 +9,7 @@ export default defineModel({
     { name: 'public_safety_managed_key_unique', columns: ['artifact_key'], unique: true },
     { name: 'public_safety_managed_request_unique', columns: ['incident_id', 'request_id'], unique: true },
     { name: 'public_safety_managed_incident', columns: ['incident_id', 'id'], unique: false },
+    { name: 'public_safety_managed_artifacts_source_id_idx', columns: ['source_id'], unique: false },
   ],
   attributes: {
     artifactKey: { required: true, fillable: true, validation: { rule: schema.string().max(36) } },

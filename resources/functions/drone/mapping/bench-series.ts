@@ -67,7 +67,7 @@ export async function verifyBenchSeries(directory: string, digest: string, repro
       && manifest.captureSha256 === pestHash(raw) && manifest.jpegSha256 === pestHash(jpeg)
       && manifest.imageSha256 === pestHash(png) && manifest.calibrationSha256 === pestHash(calibration))
     requireMatch(png.readUInt32BE(16) === 640 && png.readUInt32BE(20) === 480)
-    checkPng(png)
+    if (!reproduceImages) checkPng(png)
     frameTotal += bytes
     const capture: PayloadCaptureResult = JSON.parse(raw)
     const { command, camera, capturedAtMs, clockUncertaintyMs, receivedAtMs, acknowledgedAtMs, exposureTimeUs } = capture

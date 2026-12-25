@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Readable } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
+import { parseJsonText } from '@stacksjs/router/json'
 import { DownloadHTTPError, Updater } from 'tuf-js'
 import { directory, imageLimit, metadataLimit, regularFile, repositoryFile, safePath, sha256, writeExclusive } from './files'
 import { object, validateMetadata } from './metadata'
@@ -83,7 +84,7 @@ async function verifyRepository(repository: string, root: Buffer, work: string, 
     if (!info) throw new Error('Selected firmware target is absent')
     const runtime = admitSignedRuntime(info, policy)
     if (download) await updater.downloadTarget(info, download)
-    const latest = object(JSON.parse(regularFile(join(work, 'root.json'), metadataLimit).toString('utf8')))
+    const latest = object(parseJsonText(regularFile(join(work, 'root.json'), metadataLimit).toString('utf8'), { rejectDuplicateKeys: true }))
     const rootVersion = object(latest.signed).version
     if (!Number.isSafeInteger(rootVersion)) throw new Error('Invalid verified root version')
     const result: RuntimeFirmwareStage = { schema: 'drone-runtime-stage-v1', target: policy.target, platform: policy.platform, trustedRootSha256: policy.trustedRootSha256, rootVersion: rootVersion as number, ...runtime, protocolVersion: 1, signerDeclaredProfile: 'neutral-bench', length: info.length, sha256: info.hashes.sha256!, physicalDeploymentAllowed: false, trustStatePersisted: false }
@@ -97,20 +98,28 @@ export async function stageRuntimeFirmware(options: RuntimeFirmwarePolicy & { re
   const policy = admitPolicy(options)
   const repository = realpathSync(options.repository), output = runtimeCandidateOutput(options.output, [repository])
   directory(repository)
+  if (existsSync(output)) throw new Error('Candidate output directory already exists')
   const root = regularFile(options.trustedRoot, metadataLimit)
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
-  mkdirSync(output, { mode: 0o700 })
-  writeExclusive(join(output, 'trust-root.json'), root)
-  const { result, fetched, info } = await verifyRepository(repository, root, join(output, '.verification'), policy, join(output, 'image.bin'), options.referenceTime)
-  await finishRuntimeCandidate(output, info, result, fetched)
-  return result
+  const work = mkdtempSync(join(tmpdir(), 'drone-update-stage-'))
+  try {
+    const stagedImage = join(work, 'image.bin')
+    const { result, fetched, info } = await verifyRepository(repository, root, join(work, 'verification'), policy, stagedImage, options.referenceTime)
+    const image = regularFile(stagedImage, imageLimit)
+    mkdirSync(output, { mode: 0o700 })
+    writeExclusive(join(output, 'trust-root.json'), root)
+    writeExclusive(join(output, 'image.bin'), image)
+    await finishRuntimeCandidate(output, info, result, fetched)
+    return result
+  }
+  finally { rmSync(work, { recursive: true, force: true }) }
 }
 
 /** Re-authenticate staged metadata and image using caller-supplied trust/policy, never a self-asserted receipt. */
 export async function inspectStagedRuntimeFirmware(options: RuntimeFirmwarePolicy & { directory: string, referenceTime?: Date }): Promise<RuntimeFirmwareStage> {
   const policy = admitPolicy(options), candidate = resolve(options.directory)
   directory(candidate)
-  const receipt: unknown = JSON.parse(regularFile(join(candidate, 'stage.json'), 16384).toString('utf8'))
+  const receipt: unknown = parseJsonText(regularFile(join(candidate, 'stage.json'), 16384).toString('utf8'), { rejectDuplicateKeys: true })
   const root = regularFile(join(candidate, 'trust-root.json'), metadataLimit)
   if (sha256(root) !== policy.trustedRootSha256) throw new Error('Trusted root SHA-256 does not match the independent pin')
   const work = mkdtempSync(join(tmpdir(), 'drone-update-inspect-'))

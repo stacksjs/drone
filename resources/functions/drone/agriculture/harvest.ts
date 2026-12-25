@@ -49,7 +49,7 @@ interface Zone {
 }
 
 // Disjoint plan rectangles. Sum in square millimetres before converting to hectares.
-function squareMm(zone: Zone) {
+export function squareMm(zone: Pick<Zone, 'westMm' | 'eastMm' | 'southMm' | 'northMm'>) {
   return BigInt(zone.eastMm - zone.westMm) * BigInt(zone.northMm - zone.southMm)
 }
 

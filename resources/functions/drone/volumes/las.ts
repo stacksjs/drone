@@ -1,4 +1,5 @@
 import type { SurfaceMetadata, SurfaceGeometry } from './types'
+import { sha256HexWeb } from '../shared/digest-web'
 import { captureSurfaceBytes, SurfaceByteRejection } from './bytes'
 import { validateKnownSurface, validateSurfaceMetadata, volumeLimits } from './validation'
 
@@ -49,10 +50,7 @@ function declaration(text: string): LasGridDeclaration {
     || !finite(grid.westM + grid.width * grid.cellSizeM, -1e8, 1e8) || !finite(grid.southM + grid.height * grid.cellSizeM, -1e8, 1e8)) return reject()
   return { version: 1, profile: 'las12-utm-mean-grid-v1', verticalReference: 'declared-sidecar', metadata, selection: selection as unknown as LasGridDeclaration['selection'], grid: grid as unknown as LasGridDeclaration['grid'] }
 }
-async function digest(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
-  const result = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return Array.from(result, n => n.toString(16).padStart(2, '0')).join('')
-}
+const digest = sha256HexWeb
 function projection(view: DataView, d: LasGridDeclaration): { end: number, verticalCrs: number | null } {
   // This explicit profile permits one inline GeoKey directory and no hidden
   // transform, custom CRS, waveform, extra-byte or compressed-payload metadata.
@@ -96,6 +94,8 @@ export async function importLasSurface(input: Uint8Array, declarationJson: strin
     const excluded = { withheld: 0, synthetic: 0, classification: 0, returns: 0, outsideGrid: 0 }
     const hasGps = format === 1 || format === 3, gpsType = hasGps ? v.getUint16(6, true) ? 'adjusted-standard-seconds' : 'week-seconds' : 'absent'
     let selected = 0, gpsMin = Infinity, gpsMax = -Infinity
+    let classMask = 0
+    for (const c of d.selection.classes) classMask |= 1 << c
     const sx = scales[0]!, sy = scales[1]!, sz = scales[2]!
     const ox = offsets[0]!, oy = offsets[1]!, oz = offsets[2]!
     for (let i = 0; i < count; i++) {
@@ -117,7 +117,7 @@ export async function importLasSurface(input: Uint8Array, declarationJson: strin
       }
       if (classification & 128) { excluded.withheld++; continue }
       if (classification & 32 && d.selection.synthetic === 'exclude') { excluded.synthetic++; continue }
-      if (!d.selection.classes.includes(classId)) { excluded.classification++; continue }
+      if ((classMask & (1 << classId)) === 0) { excluded.classification++; continue }
       if (d.selection.returns === 'first' && returned !== 1 || d.selection.returns === 'last' && returned !== totalReturns) { excluded.returns++; continue }
       const column = Math.floor((x - grid.westM) / grid.cellSizeM), southRow = Math.floor((y - grid.southM) / grid.cellSizeM)
       if (column < 0 || southRow < 0 || column >= grid.width || southRow >= grid.height) { excluded.outsideGrid++; continue }

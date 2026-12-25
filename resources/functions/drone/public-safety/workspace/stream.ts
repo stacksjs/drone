@@ -36,6 +36,7 @@ export function captureWorkspaceCheck(key: string) {
     if (streamCounters.pendingChecks >= limits.pendingChecks) throw new PublicSafetyAccessError(409, 'Workspace checks are busy')
     streamCounters.pendingChecks++
     const pending = current().finally(() => { streamCounters.pendingChecks-- })
+    void pending.catch(() => {})
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([pending, new Promise<never>((resolve, reject) => {
@@ -69,6 +70,7 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
   }
   signal.addEventListener('abort', finish, { once: true })
   timer = setTimeout(finish, Math.max(1, deadline - Date.now()))
+  timer.unref()
   if (signal.aborted) finish()
   try {
     createBroadcastHub()
@@ -77,7 +79,7 @@ export async function openIncidentWorkspaceStream(check: ReturnType<typeof captu
       if (ended) return false
       try { const current = await check(); return !ended && Date.now() < Math.min(deadline, current.deadline) }
       catch { finish(); return false }
-    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending })
+    }, signal: abort.signal, heartbeatMs: limits.heartbeatMs, reauthorizeIntervalMs: 0, maxPending: limits.nativePending, onClose: finish })
     if (!native.ok || !native.body || ended) {
       void native.body?.cancel().catch(() => {})
       finish()

@@ -3,9 +3,12 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import type { PiPowerOption } from '../../resources/functions/drone/x500/budget'
 import { estimateX500Budget, formatX500BudgetEstimate } from '../../resources/functions/drone/x500/budget'
 
-function optNum(value: string | undefined): number | undefined {
+function optNum(value: unknown): number | undefined {
   if (value === undefined) return undefined
-  const n = Number(value)
+  if (typeof value !== 'string') throw new TypeError(`Expected numeric value, received "${String(value)}"`)
+  const trimmed = value.trim()
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) throw new TypeError(`Expected numeric value, received "${value}"`)
+  const n = Number(trimmed)
   if (!Number.isFinite(n)) throw new TypeError(`Expected numeric value, received "${value}"`)
   return n
 }

@@ -10,6 +10,7 @@ export default defineModel({
     { name: 'public_safety_purge_key_unique', columns: ['purge_key'], unique: true },
     { name: 'public_safety_purge_request_unique', columns: ['incident_id', 'request_id'], unique: true },
     { name: 'public_safety_purge_due', columns: ['state', 'next_eligible_at_iso', 'id'], unique: false },
+    { name: 'public_safety_purges_next_eligible_id_idx', columns: ['next_eligible_at_iso', 'id'], unique: false },
     { name: 'public_safety_purge_receipt_due', columns: ['receipt_retain_until_iso', 'id'], unique: false },
   ],
   attributes: {

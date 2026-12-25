@@ -16,6 +16,8 @@ function geometry(value: unknown) {
 
 /** Convert a single field into planner input. The planner still validates topology and all operational limits. */
 export function importSurveyField(config: unknown, text: string, projection: 'campaign' | 'recording' = 'campaign') {
+  if (typeof text !== 'string' || text.length > 256 * 1024 || Buffer.byteLength(text, 'utf8') > 256 * 1024)
+    throw new RangeError('Field GeoJSON exceeds 256 KiB limit')
   const settings = object(config)
   if ('boundary' in settings || 'holes' in settings)
     throw new TypeError('Omit both boundary and holes from the configuration when using --field')

@@ -122,8 +122,7 @@ export async function createPatrolReviewSchedule(value: unknown, preAuthorized?:
       }
       const owned = asRows(await tx.selectFrom('patrol_review_schedules').select('id').where('owner_user_id', '=', captured.userId).limit(17).execute())
       if (owned.length >= 16) throw new PatrolReviewError(409)
-      const current = await requirePatrolPrincipal('create', captured)
-      deadline = current.tokenDeadline
+      assertTokenDeadline(deadline)
       const at = iso(new Date(Date.now()).toISOString()), hashes = digests(body.input, body.binding)
       await tx.insertInto('patrol_review_schedules').values({ owner_user_id: captured.userId, schedule_key: body.scheduleKey, revision: 1, version: 1, profile: 'nominal', recurrence_profile: recurrenceProfile, anchor_utc_ms: anchorUtcMs, horizon_ms: 180000, input_json: json(body.input, 1024), binding_json: json(body.binding, 1024), input_digest: hashes.inputDigest, binding_digest: hashes.bindingDigest, created_at_iso: at }).execute()
       const row = asRow<ScheduleRow>(await tx.selectFrom('patrol_review_schedules').selectAll().where('owner_user_id', '=', captured.userId).where('schedule_key', '=', body.scheduleKey).executeTakeFirst())
@@ -131,6 +130,7 @@ export async function createPatrolReviewSchedule(value: unknown, preAuthorized?:
       for (const decision of body.input.decisions) await tx.insertInto('patrol_review_occurrences').values({ schedule_id: row.id, due_utc_ms: decision.dueUtcMs, scope_digest: scopeDigest(captured.userId, body.scheduleKey, decision.dueUtcMs, hashes.inputDigest, hashes.bindingDigest), state: 'awaiting-review', decision: null, reviewer_id: null, reviewer_token_id: null, reviewed_at_iso: null, expires_at_iso: null, review_request_id: null, consumed_at_iso: null, consume_request_id: null }).execute()
       await tx.insertInto('patrol_review_audits').values({ schedule_id: row.id, sequence: 1, actor_id: captured.userId, token_id: captured.tokenId, action: 'created', request_id: body.requestId, request_digest: createRequestDigest(captured.userId, body), at_iso: at, details_json: json(createdDetails(hashes.inputDigest, hashes.bindingDigest), 512) }).execute()
       const stored = await ledger(tx, row)
+      assertTokenDeadline(deadline)
       return receipt(row, stored.audits[0]!, false)
     }, { retries: 0 })
     assertTokenDeadline(deadline)
@@ -217,6 +217,7 @@ async function mutateReview(schedule: string, dueValue: number, value: unknown, 
       const details = { dueUtcMs: due, scopeDigest: o.scope_digest, inputDigest: row.input_digest, bindingDigest: row.binding_digest, previousVersion: row.version, resultVersion: row.version + 1, stateAfter: state, expiresAt }
       await tx.insertInto('patrol_review_audits').values({ schedule_id: row.id, sequence: row.version + 1, actor_id: captured.userId, token_id: captured.tokenId, action: state, request_id: body.requestId, request_digest: requestDigest, at_iso: at, details_json: json(details, 512) }).execute()
       const next = { ...row, version: row.version + 1 }, checked = await ledger(tx, next)
+      assertTokenDeadline(deadline)
       return receipt(next, checked.audits.at(-1)!, false, consuming)
     }, { retries: 0 })
     assertTokenDeadline(deadline)

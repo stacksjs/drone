@@ -12,7 +12,7 @@ import { asRow, asRows, lockRow, mutationCount, resolvedDatabaseDriver, writeTra
 import { transaction } from '@stacksjs/orm'
 import { prepareCompletedArtifactDirectorySync } from '@stacksjs/storage/prepared-completed-artifact-directory'
 import { PublicSafetyAccessError } from '../access/errors'
-import { associateIncidentDeadline, checkedIncidentResult } from '../access/deadline'
+import { associateIncidentDeadline, checkedIncidentResult, minDeadline } from '../access/deadline'
 import { exactRecord, expectedVersion, advance, maximumVersion, pagination } from '../access/mutations'
 import { verifyStoredSource, matchConfig } from '../access/records'
 import { renderPublicSafetyDataset } from '../export'
@@ -40,8 +40,14 @@ const fileTable = 'public_safety_managed_artifact_files'
 const eventTable = 'public_safety_managed_artifact_events'
 const maxArtifactsPerIncident = 256
 const maxArtifactBytesPerIncident = managedBytes * 16
+const inspectClaimLeaseMs = 60_000
+function isSqliteBusySnapshot(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : ''
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return code === 'SQLITE_BUSY_SNAPSHOT' || code === 'SQLITE_BUSY' || message.includes('SQLITE_BUSY_SNAPSHOT') || message.includes('database is locked')
+}
 function managedReleaseDeadline(access: Access): number {
-  return Math.min(Date.parse(access.incident.retain_until), access.principal.tokenDeadline)
+  return minDeadline(Date.parse(access.incident.retain_until), access.principal.tokenDeadline)!
 }
 const sourceFields = ['id', 'incident_id', 'digest', 'byte_length', 'canonical_json', 'replay_profile', 'evidence', 'uploader_id', 'uploaded_at_iso', 'created_sequence']
 const artifactListFields = ['id', 'artifact_key', 'version', 'state', 'source_id', 'source_digest', 'dataset_profile', 'requester_user_id', 'requested_at_iso', 'completed_at_iso', 'prepared_at_iso', 'file_count', 'total_planned_bytes', 'outcome_code']
@@ -146,7 +152,7 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
     const source = asRow<SourceRow>(await tx.selectFrom('public_safety_sources').select(sourceFields).where('incident_id', '=', access.incident.id).where('digest', '=', body.sourceDigest).executeTakeFirst()) ?? unavailable()
     return { source, incident: access.incident, fingerprint }
   }, { retries: 0 })
-  if (staged.existing) return staged.existing
+  if (staged.existing) return checkedIncidentResult(Promise.resolve(staged.existing))
   const run = verifyStoredSource(staged.source!), fingerprint = staged.fingerprint!
   matchConfig(run, staged.incident!)
   const rendered = await renderPublicSafetyDataset(run)
@@ -177,18 +183,30 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
     }
     return { artifact, result: await event(tx, access, artifact, 'intent-recorded', requestId, fingerprint, 'intent') }
   }, { retries: 0 })
-  if (intent.existing) return intent.existing
+  if (intent.existing) return checkedIncidentResult(Promise.resolve(intent.existing))
   let prepared: PreparedCompletedArtifactDirectory | undefined
   try {
     // This transaction and the next check access before their first write. Taking SQLite's only writer lock first
     // would hold back a revocation or an accepted purge until after the write that it has to stop.
-    const owned = await transaction(async tx => {
+    // Retry bounded SQLITE_BUSY_SNAPSHOT failures strictly before any filesystem side effect occurs.
+    const runPreFsTx = async <T>(work: (markFsTouched: () => void) => Promise<T>): Promise<T> => {
+      for (let attempt = 0; ; attempt++) {
+        let fsTouched = false
+        try { return await work(() => { fsTouched = true }) }
+        catch (error) {
+          if (fsTouched || attempt >= 2 || !isSqliteBusySnapshot(error)) throw error
+          await new Promise(resolve => setTimeout(resolve, 10 * (attempt + 1)))
+        }
+      }
+    }
+    const owned = await runPreFsTx(markFsTouched => transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (current.state !== 'intent' || current.version !== 1) conflict()
       await boundSource(tx, access, current)
       sameRoot(root)
       const next = await transition(tx, access, current, 'prepared')
       continuity(tx, access, next)
+      markFsTouched()
       prepared = prepareCompletedArtifactDirectorySync(current.target_path, rendered.files, rendered.manifestJson, { directories: rendered.directories })
       qualifiedReceipt(prepared.receipt)
       if (prepared.receipt.parent.path !== root.path || prepared.receipt.parent.dev !== root.dev || prepared.receipt.parent.ino !== root.ino || prepared.receipt.parent.birthtimeNs !== root.birthtimeNs) managedUnavailable()
@@ -205,20 +223,21 @@ export async function createPublicSafetyManagedDataset(key: string, input: unkno
       await tx.updateTable(table).set({ receipt_json: encoded, prepared_at_iso: next.prepared_at_iso }).where('id', '=', current.id).execute()
       next.receipt_json = encoded
       return event(tx, access, next, 'ownership-recorded', requestId, fingerprint, 'prepare')
-    }, { retries: 0 })
+    }, { retries: 0 }))
     // The actual identity COMMIT has resolved before any call to the payload closure.
-    await transaction(async tx => {
+    await runPreFsTx(markFsTouched => transaction(async tx => {
       const access = await locked(tx, key, 'create'), current = await findArtifact(tx, access, artifactKey)
       if (!prepared || current.state !== 'prepared' || current.version !== owned.artifact.version || current.receipt_json !== JSON.stringify(prepared.receipt)) conflict()
       await boundSource(tx, access, current)
       sameRoot(root)
       const next = await transition(tx, access, current, 'complete', { completed_by_user_id: access.principal.userId })
       continuity(tx, access, next)
+      markFsTouched()
       prepared.publishSync()
       next.completed_at_iso = new Date().toISOString()
       await tx.updateTable(table).set({ completed_at_iso: next.completed_at_iso }).where('id', '=', next.id).execute()
       return event(tx, access, next, 'published', requestId, fingerprint, 'publish')
-    }, { retries: 0 })
+    }, { retries: 0 }))
   }
   catch (error) {
     if (error instanceof PublicSafetyAccessError) throw error
@@ -321,7 +340,12 @@ export async function reconcilePublicSafetyManagedArtifact(key: string, artifact
       }
       return { existing: associateIncidentDeadline({ artifact: artifactProjection(row, access), event: eventProjection(previous.at(-1)!), replayed: true }, managedReleaseDeadline(access)) }
     }
-    if (row.state === 'inspecting' || access.incident.version !== expected || row.version !== expectedArtifact) conflict()
+    if (row.state === 'inspecting') {
+      const lastEvent = await latest(tx, row)
+      const claimAgeMs = lastEvent.step === 'claim' ? Date.now() - Date.parse(lastEvent.at_iso) : 0
+      if (lastEvent.step !== 'claim' || !Number.isFinite(claimAgeMs) || claimAgeMs < inspectClaimLeaseMs) conflict()
+    }
+    if (access.incident.version !== expected || row.version !== expectedArtifact) conflict()
     const next = await transition(tx, access, row, 'inspecting')
     const result = await event(tx, access, next, 'reconcile-claimed', body.requestId as string, fingerprint, 'claim')
     return { row: next, files: await filesFor(tx, row), fingerprint, result }

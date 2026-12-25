@@ -249,7 +249,7 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
  * cross the span; the search reports `null` when no stand-off up to 100 m clears.
  */
 export function powerLineStandOffWindow(input: PowerLineInspectionConfig) {
-  const clears = (standOffM: number) => { const p = planPowerLineInspection({ ...input, standOffM }); return !p.reasons.includes('conductor-clearance') && !p.reasons.includes('tower-clearance') }
+  const clears = (standOffM: number) => { const p = planPowerLineInspection({ ...input, standOffM }); return !p.reasons.includes('conductor-clearance') && !p.reasons.includes('tower-clearance') && !p.reasons.includes('below-ground') }
   let minimumStandOffM: number | null = null
   if (clears(100)) {
     let lo = 0, hi = 100

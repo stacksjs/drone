@@ -1,11 +1,11 @@
-import { createHash } from 'node:crypto'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { utmPoint, utmRectangle } from '../mapping/utm'
-import { harvestMoisture } from './harvest'
+import { sha256Hex } from '../shared/digest'
+import { harvestMoisture, squareMm } from './harvest'
 import type { compareHarvestVisits, harvestAssessment } from './harvest'
 import { scoutingWorksheet } from './scouting'
 
-const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+const hash = sha256Hex
 
 export async function writeHarvestField(directory: string, assessment: Awaited<ReturnType<typeof harvestAssessment>>, history?: {
   previous: { plan: string, samples: string, review: string, independent?: string, outcomes?: string }
@@ -30,7 +30,7 @@ export async function writeHarvestField(directory: string, assessment: Awaited<R
     const feature = { type: 'Feature', id: zone.zone, geometry }
     blind.push({ ...feature, properties: key })
     const actual = validation?.zones[i]
-    const areaM2 = (zone.eastMm - zone.westMm) * (zone.northMm - zone.southMm) / 1e6
+    const areaM2 = Number(squareMm(zone)) / 1e6
     layers.push({ ...feature, properties: {
       ...key, areaM2, asOfUtc: report.asOfUtc, decision: zone.decision, reasons: zone.reasons.join(','),
       moistureBand: harvestMoisture(zone), minBp: report.standard.minBp, maxBp: report.standard.maxBp,

@@ -18,9 +18,9 @@ export async function requireHandoverAccess(key: string, ability: HandoverAbilit
   const incident = locked ?? asRow<IncidentRow>(await handle.selectFrom('public_safety_incidents').selectAll().where('incident_key', '=', key).executeTakeFirst())
   if (!incident || !Number.isFinite(Date.parse(incident.retain_until)) || Date.parse(incident.retain_until) <= Date.now()) throw new PublicSafetyAccessError(404, 'Incident is unavailable')
   assertIncidentPayload(incident)
-  await requireIncidentUnfrozen(handle, incident.id)
   const member = asRow<IncidentMemberRow>(await handle.selectFrom('public_safety_incident_members').selectAll().where('incident_id', '=', incident.id).where('user_id', '=', principal.userId).executeTakeFirst())
   if (!member || !activeMember(member)) throw new PublicSafetyAccessError(403, 'This handover action is not permitted')
+  await requireIncidentUnfrozen(handle, incident.id)
   if (ability === 'write' && incident.status !== 'active') throw new PublicSafetyAccessError(409, 'The incident is closed')
   projection(incident, member)
   const result = { principal, incident, member }

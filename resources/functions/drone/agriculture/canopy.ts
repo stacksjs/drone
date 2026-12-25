@@ -150,14 +150,13 @@ function materializeCell(compact: CompactIndices, airK: number, i: number) {
   }
 }
 
-function indices(visit: Visit) {
-  const compact = indicesCompact(visit)
+function materializeCells(compact: CompactIndices, airK: number) {
   const cells = new Array<{ temperatureK: number, canopyMinusAirK: number, cwsi: number, lower: number, upper: number, label: 'warm' | 'cool' | 'between' | 'uncertain', outsideReferences: boolean } | null>(compact.label.length)
-  for (let i = 0; i < compact.label.length; i++) cells[i] = materializeCell(compact, visit.weather.airK, i)
-  return { cells, counts: compact.counts }
+  for (let i = 0; i < compact.label.length; i++) cells[i] = materializeCell(compact, airK, i)
+  return cells
 }
 
-type Cells = ReturnType<typeof indices>['cells']
+type Cells = ReturnType<typeof materializeCells>
 
 function patchesFromCompact(grid: Visit['grid'], compact: CompactIndices) {
   const { width, height, westM, southM, cellSizeM } = grid
@@ -181,38 +180,9 @@ function patchesFromCompact(grid: Visit['grid'], compact: CompactIndices) {
       if (i >= width) add(i - width)
       if (i + width < labels.length) add(i + width)
     }
-    groups.push({
-      label: code === 1 ? 'warm' as const : 'cool' as const, cells: queue.length, areaM2: queue.length * cellSizeM ** 2, peakIndex: peak,
-      eastM: westM + (peak % width + 0.5) * cellSizeM, northM: southM + (height - Math.floor(peak / width) - 0.5) * cellSizeM,
-    })
-  }
-  return groups
-}
-
-function patches(grid: Visit['grid'], cells: Cells) {
-  const { width, height, westM, southM, cellSizeM } = grid
-  const visited = new Uint8Array(cells.length)
-  const groups = []
-  for (let first = 0; first < cells.length; first++) {
-    const label = cells[first]?.label
-    if (visited[first] || (label !== 'warm' && label !== 'cool')) continue
-    const queue = [first]
-    visited[first] = 1
-    let peak = first
-    function add(i: number) {
-      if (!visited[i] && cells[i]?.label === label) { queue.push(i); visited[i] = 1 }
-    }
-    for (let j = 0; j < queue.length; j++) {
-      const i = queue[j]!, difference = cells[i]!.cwsi - cells[peak]!.cwsi
-      if (label === 'warm' ? difference > 0 : difference < 0) peak = i
-      if (i % width > 0) add(i - 1)
-      if (i % width < width - 1) add(i + 1)
-      if (i >= width) add(i - width)
-      if (i + width < cells.length) add(i + width)
-    }
     // A centroid can land in an excluded cell. Keep a measured cell as the inspection point.
     groups.push({
-      label, cells: queue.length, areaM2: queue.length * cellSizeM ** 2, peakIndex: peak,
+      label: code === 1 ? 'warm' as const : 'cool' as const, cells: queue.length, areaM2: queue.length * cellSizeM ** 2, peakIndex: peak,
       eastM: westM + (peak % width + 0.5) * cellSizeM, northM: southM + (height - Math.floor(peak / width) - 0.5) * cellSizeM,
     })
   }
@@ -305,15 +275,20 @@ function changes(current: Visit, cells: Cells, previous: Visit, maintenance?: st
 export function analyzeCanopy(text: string, prior?: string, maintenance?: string) {
   if (maintenance !== undefined && prior === undefined) invalid()
   const visit = parseVisit(text)
-  const { cells, counts } = indices(visit)
+  const compact = indicesCompact(visit)
+  const { counts, supported } = compact
+  const inspectionPoints = patchesFromCompact(visit.grid, compact)
+  const cells = materializeCells(compact, visit.weather.airK)
   const repeat = prior === undefined ? null : changes(visit, cells, parseVisit(prior), maintenance)
-  const supported = counts.warm + counts.cool + counts.between + counts.uncertain
-  const outsideReferences = cells.reduce((total, cell) => total + (cell?.outsideReferences ? 1 : 0), 0)
+  let outsideReferences = 0
+  for (let i = 0; i < compact.label.length; i++) {
+    if (compact.label[i] && (compact.cwsi[i]! < 0 || compact.cwsi[i]! > 1)) outsideReferences++
+  }
   const status = !supported ? 'unavailable'
     : repeat?.maintenance?.incomplete || outsideReferences || counts.invalidSignal || counts.missingMask || counts.uncertain || (repeat && (repeat.comparable !== supported || repeat.comparable !== repeat.previousSupported)) ? 'partial' : 'computed'
   return {
     version: 1, kind: 'canopy-water-stress-review', status, visit: identity(visit), supported, outsideReferences, counts, cells,
-    inspectionPoints: patches(visit.grid, cells), repeat, physicalRadiometryVerified: false,
+    inspectionPoints, repeat, physicalRadiometryVerified: false,
     irrigationNeedVerified: false, repairVerified: false, prescriptionCreated: false,
   }
 }

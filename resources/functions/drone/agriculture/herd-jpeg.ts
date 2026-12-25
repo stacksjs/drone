@@ -23,9 +23,11 @@ export function jpegFrame(bytes: Uint8Array) {
     }
     if (bytes[offset] !== 255) invalid()
     while (bytes[offset] === 255) offset++
+    if (offset >= bytes.length) invalid()
     const marker = bytes[offset++]!
     if (scanning && (marker === 0 || (marker >= 208 && marker <= 215))) continue
     scanning = false
+    if (marker === 1) continue
     if (marker === 217 && frame && hasScan) return frame
     if (offset + 2 > bytes.length || marker === 0 || (marker >= 208 && marker <= 217)) invalid()
     const size = view.getUint16(offset)

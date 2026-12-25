@@ -18,6 +18,13 @@ interface IndexGrid {
 export function indexBlocks(raw: string, values: Buffer, grid: IndexGrid) {
   const { width, height, pitchM, crs, source, visit, inputSha256 } = grid
   const rowPitch = grid.rowPitchM ?? pitchM
+  if (!Number.isSafeInteger(width) || width < 1 || width > 16384
+    || !Number.isSafeInteger(height) || height < 1 || height > 16384
+    || !Number.isFinite(pitchM) || pitchM <= 0
+    || !Number.isFinite(rowPitch) || rowPitch <= 0
+    || !Number.isFinite(grid.westM) || !Number.isFinite(grid.northM)
+    || !(values instanceof Uint8Array) || values.length !== width * height * 4)
+    throw new RangeError('Invalid index grid')
   if (typeof raw !== 'string' || !/^[1-9]\d{0,4}$/.test(raw) || Number(raw) > 16384)
     throw new RangeError('Invalid block size')
   const pixels = Number(raw), columns = Math.ceil(width / pixels), rows = Math.ceil(height / pixels)

@@ -34,13 +34,19 @@ export function surveyPackInputs(availableWh: number, input: unknown) {
 
 type PackInputs = ReturnType<typeof surveyPackInputs>
 
+function ceilPerHour(rateCentsPerHour: number, seconds: number, visits: number): number {
+  const total = (BigInt(rateCentsPerHour) * BigInt(seconds) * BigInt(visits) + 3599n) / 3600n
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Operating charge exceeds safe integer range')
+  return Number(total)
+}
+
 // Round each labour category once across the entire workload. Never
 // multiply a rounded per-trip rate when estimating the cost of a repeat.
 function operatingCharges(inputs: Pick<PackInputs, 'visits' | 'crewCentsPerHour' | 'visit'>, totalSeconds: number, supervisionSeconds: number) {
   const { visits, crewCentsPerHour, visit } = inputs
-  const crewCents = Math.ceil(crewCentsPerHour * totalSeconds * visits / 3600)
+  const crewCents = ceilPerHour(crewCentsPerHour, totalSeconds, visits)
   const travelCents = visit ? visit.roundTripCents * visits : 0
-  const supervisionCents = visit ? Math.ceil(visit.supervisorCentsPerHour * supervisionSeconds * visits / 3600) : 0
+  const supervisionCents = visit ? ceilPerHour(visit.supervisorCentsPerHour, supervisionSeconds, visits) : 0
   return { crewCents, travelCents, supervisionCents }
 }
 

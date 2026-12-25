@@ -152,7 +152,7 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
       const state = list.some(r => r.startsWith('wildlife-exclusion') || r === 'wildlife-sighting-from-future') ? 'withdraw' : list.length || maxApproach !== null ? 'restricted' : 'clear'
       return { state, reasons: list, nearest, withdrawNorthEast: withdraw, maxApproachMps: maxApproach }
     },
-    /** Checks a planned path, sampled every `sampleM`, against current exclusions. */
+    /** Checks a planned path analytically against current vertical exclusion cylinders. */
     checkRoute(nowMs: number, points: readonly V3[], sampleM = 1, positionUncertaintyM = 0): { clear: boolean, firstConflict: { index: number, sightingId: string } | null } {
       if (!Number.isSafeInteger(nowMs) || nowMs < 0 || !Array.isArray(points) || points.length < 2 || points.length > 2048 || !points.every(vector) || !finite(sampleM, 0.1, 100) || !finite(positionUncertaintyM, 0, 1000)) throw new TypeError('Invalid wildlife route check')
       const active: { id: string, north: number, east: number, down: number, radius: number, aboveExclusion: number }[] = []
@@ -168,19 +168,49 @@ export function createWildlifeGuard(input: WildlifeDisturbancePolicy) {
           aboveExclusion: species.aboveM + positionUncertaintyM,
         })
       }
-      let totalSteps = 0
       for (let i = 0; i + 1 < points.length; i++) {
-        const a = points[i]!, b = points[i + 1]!, steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / sampleM))
-        totalSteps += steps
-        if (totalSteps > 100_000) throw new RangeError('Wildlife route check exceeds sample budget')
+        const a = points[i]!, b = points[i + 1]!
         const dn = b[0] - a[0], de = b[1] - a[1], dd = b[2] - a[2]
-        for (let j = 0; j <= steps; j++) {
-          const frac = j / steps
-          const p0 = a[0] + dn * frac, p1 = a[1] + de * frac, p2 = a[2] + dd * frac
-          for (const s of active) {
-            if (Math.hypot(p0 - s.north, p1 - s.east) < s.radius && s.down - p2 < s.aboveExclusion) return { clear: false, firstConflict: { index: i, sightingId: s.id } }
+        const qa = dn * dn + de * de
+        let earliestT = Infinity
+        let earliestId: string | null = null
+        for (const s of active) {
+          const zMin = s.down - s.aboveExclusion
+          // Vertical inequality: a[2] + t * dd > zMin (strict open half-line).
+          let vLo = -Infinity, vHi = Infinity
+          if (dd === 0) {
+            if (!(a[2] > zMin)) continue
+          }
+          else {
+            const tv = (zMin - a[2]) / dd
+            if (dd > 0) vLo = tv
+            else vHi = tv
+          }
+          // Horizontal inequality: (ox + t * dn)^2 + (oy + t * de)^2 < radius^2.
+          const ox = a[0] - s.north, oy = a[1] - s.east
+          const qc = ox * ox + oy * oy - s.radius * s.radius
+          let hLo = -Infinity, hHi = Infinity
+          if (qa === 0) {
+            if (!(qc < 0)) continue
+          }
+          else {
+            const qb = 2 * (ox * dn + oy * de)
+            const disc = qb * qb - 4 * qa * qc
+            if (!(disc > 0)) continue
+            const root = Math.sqrt(disc)
+            hLo = (-qb - root) / (2 * qa)
+            hHi = (-qb + root) / (2 * qa)
+          }
+          const lo = Math.max(0, hLo, vLo)
+          const hi = Math.min(1, hHi, vHi)
+          if (lo < hi) {
+            if (lo < earliestT) {
+              earliestT = lo
+              earliestId = s.id
+            }
           }
         }
+        if (earliestId !== null) return { clear: false, firstConflict: { index: i, sightingId: earliestId } }
       }
       return { clear: true, firstConflict: null }
     },

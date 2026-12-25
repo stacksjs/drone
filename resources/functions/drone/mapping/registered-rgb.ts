@@ -176,6 +176,7 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
     // share of its colour, so all four totals must agree before a cell is flagged or cleared.
     const least = plan.excessGreenDn * 4 * n * n
     const fell = (before: number, after: number, scale: number) => {
+      if (!(before > 0)) return false
       const loss = (before - after - scale * margin) * 10000
       return loss >= plan.minLossBp * scale * least && loss >= plan.minLossBp * before
     }
@@ -185,7 +186,7 @@ export function colourSupport(plan: Plan, pixels: Buffer, quarters: Int16Array, 
     if ((baseline.cover[cell]! - votes) * 10000 < plan.minLossBp * n * n) {
       // Centres on bare soil fit an unchanged factor. That cannot explain colour lost
       // between them, so the darkest factor at any centre must also reach the total.
-      if (!colourFell || (fit && dense[cell]! + 4 * margin >= darkest * baseline.dense[cell]!)) continue
+      if (!colourFell || (fit && baseline.dense[cell]! > 0 && dense[cell]! + 4 * margin >= darkest * baseline.dense[cell]!)) continue
       concealed.push(cell)
       withhold(cell, start)
       continue
