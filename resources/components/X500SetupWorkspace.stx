@@ -7,6 +7,7 @@ import type { SerialReceiptReview } from '../functions/drone/x500/receipt-review
 import { reviewSerialReceipt } from '../functions/drone/x500/receipt-review'
 import type { X500RegionId } from '../functions/drone/x500/regions'
 import { x500RegionProfiles } from '../functions/drone/x500/regions'
+import { loadX500CompletedSteps, saveX500CompletedSteps } from '../functions/drone/x500/checklist-storage'
 
 interface ReadinessCheck {
   id: string
@@ -139,6 +140,7 @@ async function refreshReadiness() {
     readiness.set(data)
   }
   catch (failure) {
+    if (abort.signal.aborted || (failure instanceof Error && failure.name === 'AbortError')) return
     loadError.set(failure instanceof Error ? failure.message : 'Unable to load host readiness')
   }
   finally {
@@ -149,8 +151,16 @@ async function refreshReadiness() {
 
 function toggleStep(id: string) {
   const current = completedSteps()
-  if (current.includes(id)) completedSteps.set(current.filter(item => item !== id))
-  else completedSteps.set([...current, id])
+  const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+  completedSteps.set(next)
+  saveX500CompletedSteps(next)
+}
+
+function overallTextClass(status: string | undefined): string {
+  if (status === 'ready' || status === 'healthy') return 'text-emerald-200'
+  if (status === 'action-required' || status === 'failed') return 'text-red-200'
+  if (status === 'review' || status === 'degraded' || status === 'no-telemetry') return 'text-amber-200'
+  return 'text-neutral-300'
 }
 
 function isStepDone(id: string): boolean {
@@ -270,7 +280,10 @@ function resetBudgetDefaults() {
   piPower.set(defaultX500BudgetInput.piPower)
 }
 
-onMount(() => { void refreshReadiness() })
+onMount(() => {
+  completedSteps.set(loadX500CompletedSteps())
+  void refreshReadiness()
+})
 onDestroy(() => { activeAbort?.abort(); activeAbort = null })
 </script>
 
@@ -299,6 +312,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
       </div>
 
       <p :if="loadError()" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ loadError() }}</p>
+      <p :if="loading() && !readiness()" role="status" class="mt-6 p-4 text-neutral-300 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">Inspecting host power, camera, USB, and environment readiness...</p>
 
       <div :if="readiness()" class="mt-6 space-y-5">
         <div class="grid gap-4 sm:grid-cols-4 p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
@@ -312,7 +326,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
           </div>
           <div>
             <p class="text-neutral-400 text-xs">Overall status</p>
-            <p class="mt-1 font-mono text-emerald-200 uppercase" data-readiness-overall>{{ readiness()?.overall }}</p>
+            <p :class="`mt-1 font-mono uppercase ${overallTextClass(readiness()?.overall)}`" data-readiness-overall>{{ readiness()?.overall }}</p>
           </div>
           <div>
             <p class="text-neutral-400 text-xs">Tally</p>
@@ -351,7 +365,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
               <p class="mt-1 text-neutral-400 text-sm">{{ item.detail }}</p>
               <pre class="overflow-x-auto mt-3 px-3 py-2 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ item.command }}</code></pre>
             </div>
-            <button type="button" @click="toggleStep(item.id)" :class="`px-3 py-2 text-xs font-mono border rounded ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
+            <button type="button" @click="toggleStep(item.id)" :aria-pressed="isStepDone(item.id)" :aria-label="`${isStepDone(item.id) ? 'Mark incomplete' : 'Mark done'}: ${item.step} ${item.title}`" :class="`px-3 py-2 text-xs font-mono border rounded ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
               {{ isStepDone(item.id) ? 'Done' : 'Mark done' }}
             </button>
           </div>
@@ -363,9 +377,9 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
       <h2 id="px4-ref-title" class="font-semibold text-xl">3. QGroundControl X500 v2 parameter reference</h2>
       <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Choose your Pixhawk model to see receiver wiring, power module details, and the exact parameters needed for receive-only Pi 5 telemetry.</p>
 
-      <div class="flex flex-wrap gap-3 items-center mt-5">
-        <button type="button" @click="controller.set('pixhawk-6c')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
-        <button type="button" @click="controller.set('pixhawk-6x')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
+      <div role="group" aria-label="Pixhawk controller model" class="flex flex-wrap gap-3 items-center mt-5">
+        <button type="button" :aria-pressed="controller() === 'pixhawk-6c'" @click="controller.set('pixhawk-6c')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
+        <button type="button" :aria-pressed="controller() === 'pixhawk-6x'" @click="controller.set('pixhawk-6x')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
         <label class="flex gap-2 items-center ml-2 text-neutral-300 text-sm cursor-pointer">
           <input type="checkbox" x-model="includePm02" class="accent-emerald-200">
           Include PM02 V3 + 4S 5000 mAh battery rows
@@ -434,7 +448,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
         <div class="flex flex-wrap gap-4 items-baseline justify-between">
           <div>
             <p class="text-neutral-400 text-xs">PX4 parameter check result</p>
-            <p class="mt-1 font-mono text-emerald-200 text-lg" data-params-status>{{ (paramsReview()?.concerns.length ?? 0) === 0 ? 'MATCHES X500 V2 REFERENCE' : (paramsReview()?.concerns.length + ' ITEM(S) TO FIX IN QGC') }}</p>
+            <p :class="`mt-1 font-mono text-lg ${(paramsReview()?.concerns.length ?? 0) === 0 ? 'text-emerald-200' : 'text-amber-200'}`" data-params-status>{{ (paramsReview()?.concerns.length ?? 0) === 0 ? 'MATCHES X500 V2 REFERENCE' : (paramsReview()?.concerns.length + ' ITEM(S) TO FIX IN QGC') }}</p>
           </div>
           <p class="font-mono text-neutral-300 text-xs">PX4 {{ paramsReview()?.version }} | Airframe {{ paramsReview()?.airframe }} | Source {{ paramsReview()?.source }}</p>
         </div>
@@ -563,7 +577,7 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
         <div class="flex flex-wrap gap-4 items-baseline justify-between">
           <div>
             <p class="text-neutral-400 text-xs">Link verdict</p>
-            <p class="mt-1 font-mono text-emerald-200 text-lg uppercase">{{ receiptReview()?.verdict }}</p>
+            <p :class="`mt-1 font-mono text-lg uppercase ${overallTextClass(receiptReview()?.verdict)}`">{{ receiptReview()?.verdict }}</p>
           </div>
           <p class="font-mono text-neutral-300 text-xs">{{ receiptReview()?.driver }} | {{ receiptReview()?.durationSeconds }} s | {{ receiptReview()?.freshness.overallPercent }}% fresh | {{ receiptReview()?.counts.heartbeats }} HB / {{ receiptReview()?.counts.knownBatteries }} batt / {{ receiptReview()?.counts.positions }} pos</p>
         </div>
@@ -602,9 +616,9 @@ onDestroy(() => { activeAbort?.abort(); activeAbort = null })
     <section aria-labelledby="region-ref-title" class="pt-8 border-neutral-700 border-t">
       <h2 id="region-ref-title" class="font-semibold text-xl">8. Regional radio bands and flight rules (US vs Germany / EU)</h2>
       <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Switch regions before ordering telemetry radios, RC firmware or compliance gear.</p>
-      <div class="flex flex-wrap gap-3 mt-4">
-        <button type="button" @click="region.set('us')" :class="`px-4 py-2 text-sm border rounded ${region() === 'us' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">United States (915 MHz / FCC / FAA)</button>
-        <button type="button" @click="region.set('eu-de')" :class="`px-4 py-2 text-sm border rounded ${region() === 'eu-de' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Germany / EU (433 MHz / LBT / LBA)</button>
+      <div role="group" aria-label="Regulatory region" class="flex flex-wrap gap-3 mt-4">
+        <button type="button" :aria-pressed="region() === 'us'" @click="region.set('us')" :class="`px-4 py-2 text-sm border rounded ${region() === 'us' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">United States (915 MHz / FCC / FAA)</button>
+        <button type="button" :aria-pressed="region() === 'eu-de'" @click="region.set('eu-de')" :class="`px-4 py-2 text-sm border rounded ${region() === 'eu-de' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Germany / EU (433 MHz / LBT / LBA)</button>
       </div>
       <div class="mt-5 p-5 space-y-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
         <dl class="grid gap-4 md:grid-cols-3">

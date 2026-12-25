@@ -167,7 +167,10 @@ function reset(event: Event) {
       <p :if="summary()" data-trial-summary class="mt-4">{{ summary() }}</p>
       <a :if="download()" data-trial-download :href="download()" download="grower-walkthrough.json" class="inline-block py-3 text-emerald-200 underline">Download walkthrough</a>
       <button :if="!confirm()" type="button" @click="confirm.set(true)" class="block mt-5 py-3 underline">Clear session</button>
-      <button :if="confirm()" type="button" @click="reset($event)" class="block mt-5 py-3 text-amber-200 underline">Discard session</button>
+      <div :if="confirm()" class="flex flex-wrap gap-4 items-center mt-5">
+        <button type="button" @click="reset($event)" class="py-3 text-amber-200 underline">Discard session</button>
+        <button type="button" @click="confirm.set(false)" class="py-3 text-neutral-300 underline">Cancel</button>
+      </div>
     </div>
     <p :if="error()" role="alert" data-trial-error class="mt-4 text-red-200">{{ error() }}</p>
   </section>

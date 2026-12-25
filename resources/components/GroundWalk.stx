@@ -254,10 +254,10 @@ onDestroy(() => { generation++; release() })
         <p class="mt-4 text-sm">Check the agreed pest or fence damage. Leave uncertain and unvisited sites unchecked. Use the full map in your offline GIS.</p>
         <p :if="site()?.task === 'Pest inspection'" class="mt-2 text-sm">Record weeds and visible crop damage separately. Reset each observation to withdraw it.</p>
         <p data-ground-finding role="status" class="mt-4 font-semibold text-emerald-200">{{ site()?.task }} · Recorded as {{ site()?.finding }}</p>
-        <div class="flex flex-wrap gap-2 mt-3">
-          <button type="button" :disabled="!!query().trim()" @click="mark('present')" class="px-3 py-3 border border-neutral-600 rounded">Present</button>
-          <button type="button" :disabled="!!query().trim()" @click="mark('absent')" class="px-3 py-3 border border-neutral-600 rounded">Absent</button>
-          <button type="button" :disabled="!!query().trim()" @click="mark('unchecked')" class="px-3 py-3 border border-neutral-600 rounded">Unchecked</button>
+        <div role="group" aria-label="Site finding" class="flex flex-wrap gap-2 mt-3">
+          <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.finding === 'present'" @click="mark('present')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Present</button>
+          <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.finding === 'absent'" @click="mark('absent')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Absent</button>
+          <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.finding === 'unchecked'" @click="mark('unchecked')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Unchecked</button>
         </div>
         <div :if="site()?.lengthMm && site()?.finding === 'present'" class="mt-4">
           <h3 class="font-semibold">Measure rail gaps</h3>
@@ -275,18 +275,18 @@ onDestroy(() => { generation++; release() })
         </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-4">
           <p data-ground-weeds role="status" class="font-semibold text-emerald-200">Weeds / {{ site()?.weeds }}</p>
-          <div class="flex flex-wrap gap-2 mt-2">
-            <button type="button" :disabled="!!query().trim()" @click="mark('present', 'weeds')" class="px-3 py-3 border border-neutral-600 rounded">Weeds seen</button>
-            <button type="button" :disabled="!!query().trim()" @click="mark('absent', 'weeds')" class="px-3 py-3 border border-neutral-600 rounded">No weeds</button>
-            <button type="button" :disabled="!!query().trim()" @click="mark('unchecked', 'weeds')" class="px-3 py-3 border border-neutral-600 rounded">Reset weeds</button>
+          <div role="group" aria-label="Weeds observation" class="flex flex-wrap gap-2 mt-2">
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.weeds === 'present'" @click="mark('present', 'weeds')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Weeds seen</button>
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.weeds === 'absent'" @click="mark('absent', 'weeds')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">No weeds</button>
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.weeds === 'unchecked'" @click="mark('unchecked', 'weeds')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Reset weeds</button>
           </div>
         </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-4">
           <p data-ground-damage role="status" class="font-semibold text-emerald-200">Crop damage / {{ site()?.damage }}</p>
-          <div class="flex flex-wrap gap-2 mt-2">
-            <button type="button" :disabled="!!query().trim()" @click="mark('present', 'damage')" class="px-3 py-3 border border-neutral-600 rounded">Damage seen</button>
-            <button type="button" :disabled="!!query().trim()" @click="mark('absent', 'damage')" class="px-3 py-3 border border-neutral-600 rounded">No damage</button>
-            <button type="button" :disabled="!!query().trim()" @click="mark('unchecked', 'damage')" class="px-3 py-3 border border-neutral-600 rounded">Reset damage</button>
+          <div role="group" aria-label="Crop damage observation" class="flex flex-wrap gap-2 mt-2">
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.damage === 'present'" @click="mark('present', 'damage')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Damage seen</button>
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.damage === 'absent'" @click="mark('absent', 'damage')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">No damage</button>
+            <button type="button" :disabled="!!query().trim()" :aria-pressed="site()?.damage === 'unchecked'" @click="mark('unchecked', 'damage')" class="px-3 py-3 aria-pressed:font-semibold aria-pressed:text-neutral-950 aria-pressed:bg-emerald-200 border border-neutral-600 rounded">Reset damage</button>
           </div>
         </div>
         <div :if="site()?.task === 'Pest inspection'" class="mt-5">

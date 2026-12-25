@@ -28,5 +28,5 @@ export default {
    * layer of the generated CSS either way, which is what the key was reaching
    * for.
    */
-  minify: false,
+  minify: process.env.NODE_ENV === 'production',
 } satisfies CssOptions

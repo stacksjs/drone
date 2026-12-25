@@ -21,6 +21,9 @@
           <a href="/application" class="underline underline-offset-4 hover:text-white" data-no-router>Inert-material application</a>
           <a href="/incidents" class="underline underline-offset-4 hover:text-white" data-no-router>Authorized incident workspace</a>
           <a href="/patrols" class="underline underline-offset-4 hover:text-white" data-no-router>Patrol reviews</a>
+          <a href="/farm" class="underline underline-offset-4 hover:text-white" data-no-router>Farm field kit</a>
+          <a href="/demo" class="underline underline-offset-4 hover:text-white" data-no-router>Farm demo walkthrough</a>
+          <a href="/marking" class="underline underline-offset-4 hover:text-white" data-no-router>Survey marker worksheet</a>
         </nav>
       </div>
       <div>

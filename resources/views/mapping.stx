@@ -11,5 +11,5 @@ const farmBuild = process.env.DRONE_FARM_BUILD === '1'
 @else
 <header class="py-6 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-6 text-sm"><a href="/" data-no-router>stacks / drone</a><a href="/missions" data-no-router>Missions</a><a href="/vision" data-no-router>Target fusion</a><a href="/mapping" aria-current="page" class="text-emerald-200" data-no-router>Aerial mapping</a><a href="/docs" class="hover:text-white" data-no-router>Docs</a><a href="https://github.com/stacksjs/drone/issues/18">Roadmap</a></nav></header>
 @endif
-<main id="main" tabindex="-1" class="py-10 sm:py-14"><FieldSurvey /><MappingWorkspace /></main></div></body>
+<main id="main" tabindex="-1" class="py-10 sm:py-14"><h1 class="mb-8 font-semibold text-3xl tracking-tight">Aerial mapping</h1><FieldSurvey /><MappingWorkspace /></main></div></body>
 </html>

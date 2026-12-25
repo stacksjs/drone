@@ -156,7 +156,13 @@ function add(event: Event) {
 
 function loaded(event: Event) {
   const image = event.target as HTMLImageElement
-  ready.set(image.currentSrc === photo()?.url && image.naturalWidth === 4056 && image.naturalHeight === 3040)
+  const matched = image.currentSrc === photo()?.url && image.naturalWidth === 4056 && image.naturalHeight === 3040
+  ready.set(matched)
+  if (!matched && photo()) message.set('Photograph dimensions did not match 4056 x 3040. Reopen the corrected pair.')
+}
+function loadFailed() {
+  ready.set(false)
+  if (photo()) message.set('Unable to decode the selected photograph. Reopen image.png and manifest.json.')
 }
 
 function leave() {
@@ -181,11 +187,11 @@ function finish(unknown: boolean) {
 }
 </script>
 <template>
-<section>
-  <header class="flex flex-wrap gap-3 items-center justify-between pb-4 border-b border-neutral-700">
-    <div><p class="text-emerald-200 text-sm">Field 6 · Independent review</p><h1 class="mt-1 font-semibold text-3xl">Survey marks</h1></div>
+<section aria-labelledby="marker-title">
+  <div class="flex flex-wrap gap-3 items-center justify-between pb-4 border-b border-neutral-700">
+    <div><p class="text-emerald-200 text-sm">Field 6 · Independent review</p><h1 id="marker-title" class="mt-1 font-semibold text-3xl">Survey marks</h1></div>
     <p id="count" class="text-sm" role="status">{{ frames().length }} {{ frames().length === 1 ? 'photo' : 'photos' }} recorded · {{ frames().filter(f => f.marks === null).length }} unsure</p>
-  </header>
+  </div>
   <p :if="message()" role="alert" class="py-3 text-amber-200">{{ message() }}</p>
   <div :if="!photo()" class="grid gap-6 mt-6 max-w-2xl">
     <p>Work from the corrected photo and your independent field notes. Keep the scan and planned IDs closed. Record every photo, including empty or uncertain ones.</p>
@@ -212,7 +218,7 @@ function finish(unknown: boolean) {
       <button type="button" @click="enlarged.set(!enlarged())" class="py-2 underline">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
-        <img id="full" @load="loaded($event)" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or press Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
+        <img id="full" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or press Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full cursor-crosshair">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
           <circle :for="p in marks()" :key="p.code" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
         </svg>
