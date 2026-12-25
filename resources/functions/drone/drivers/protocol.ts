@@ -91,7 +91,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const quarantine = new Set<string>()
   // Unknown outcomes from earlier sessions. Only the caller can settle these.
   const inherited = new Set(options.uncertain)
-  if (inherited.size > 64 || [...inherited].some(key => typeof key !== 'string' || !/^(?:command:\d{1,5}|parameter:[\x21-\x7E]{1,16}|mission|fence|rally)$/.test(key))) throw new TypeError('Invalid uncertain transaction keys')
+  if (inherited.size > 64 || [...inherited].some(key => typeof key !== 'string' || !/^(?:command:\d{1,5}|parameter:[\x21-\x7E]{1,16}|mission|fence|rally|date)$/.test(key))) throw new TypeError('Invalid uncertain transaction keys')
   const uncertainKey = (key: string) => quarantine.has(key) || inherited.has(key)
   let completedDownload: { kind: PlanKind, untilMs: number, count: number, matchesFinal: (frame: MavlinkFrame) => boolean } | null = null
   function end(error: DriverProtocolError, uncertain = true) {
@@ -230,23 +230,23 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       o.phase(() => emit(44, missionCountPayload(count, systemId, componentId, type)))
     })
   }
-  function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions) {
+  function download<Item, Plan>(kind: PlanKind, parse: (frame: MavlinkFrame) => Item, build: (items: Item[]) => Plan, operationOptions: DriverOperationOptions, preservePlan = false) {
     const type = planTypes[kind]
     return run<Plan>(kind, operationOptions, o => {
-      if (kind === 'mission') plan = null
+      if (kind === 'mission' && !preservePlan) plan = null
       completedDownload = null
       let count: number | null = null, id: number | null = null
       const items: Item[] = []
       const request = () => emit(51, missionCountPayload(items.length, systemId, componentId, type))
       const finish = () => {
+        // Validate the downloaded items before acknowledging completion or updating retained plan state.
+        let built: Plan
+        try { built = build(items) }
+        catch (error) { return o.fail('invalid-response', error instanceof Error ? error.message : String(error), false) }
         const final = JSON.stringify(items.at(-1))
         completedDownload = { kind, untilMs: lastNow + limits.completionMs, count: items.length, matchesFinal: frame => JSON.stringify(parse(frame)) === final }
         emit(47, missionAckPayload(0, systemId, componentId, type))
         if (kind === 'mission') { plan = { count: items.length, id, changed: id === null ? null : false }; planSeen = false }
-        // The transfer itself is complete, so contents this driver cannot represent leave nothing uncertain.
-        let built: Plan
-        try { built = build(items) }
-        catch (error) { return o.fail('invalid-response', error instanceof Error ? error.message : String(error), false) }
         o.success(built)
       }
       o.receive(frame => {
@@ -295,7 +295,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       })
     })
   }
-  const downloadMissionItems = (operationOptions: DriverOperationOptions) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions)
+  const downloadMissionItems = (operationOptions: DriverOperationOptions, preservePlan = false) => download('mission', frame => parseMissionItem(frame, driver), items => items, operationOptions, preservePlan)
   const refusedFile = <T>(o: Operation<T>, reply: FileReply) => o.fail('rejected', `Vehicle refused the file request: ${fileRefusal(reply.refusal!)}`)
   /** Asks for one message. The answer and its acknowledgement can arrive in either order. `parse` returns null for another device. */
   function requestMessage<T>(id: number, parse: (frame: MavlinkFrame) => T | null, operationOptions: DriverOperationOptions, { streamed = false, denied }: { streamed?: boolean, denied?: T } = {}) {
@@ -755,8 +755,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           if (reply.refusal === endOfFile) return finish(true)
           if (!reply.accepted) return refusedFile(o, reply)
           if (reply.session !== session || reply.offset !== offset + received || reply.data.length < 1 || reply.data.length > length - received) return o.fail('invalid-response', 'File bytes do not match the request')
+          if (sizeBytes > 0 && offset + received + reply.data.length > sizeBytes) return o.fail('invalid-response', 'File exceeded its reported size')
           bytes.set(reply.data, received); received += reply.data.length
-          if (received === length || offset + received === sizeBytes) finish(false); else read()
+          if (received === length || (sizeBytes > 0 && offset + received === sizeBytes)) finish(false); else read()
         })
         step({ session: 0, operation: fileOperations.reset }, cleared => {
           if (!cleared.accepted) return refusedFile(o, cleared)
@@ -766,7 +767,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
             session = opened.session
             sizeBytes = new DataView(opened.data.buffer, opened.data.byteOffset, 4).getUint32(0, true)
             pending!.abandon = terminate
-            if (offset >= sizeBytes) finish(true); else read()
+            if (sizeBytes > 0 && offset >= sizeBytes) finish(true); else read()
           })
         })
       })
@@ -809,7 +810,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
      */
     async provisionSigning(target: MavlinkSigningOptions, operationOptions: DriverOperationOptions = {}) {
       if (armed) throw new DriverProtocolError('unavailable', 'Change a signing key only while the vehicle is disarmed')
-      const next = createMavlinkSigning(target).latest(), current = options.signed?.latest() ?? 0n
+      const candidate = createMavlinkSigning(target)
+      let next: bigint
+      try { next = candidate.latest() }
+      finally { candidate.close?.() }
+      const current = options.signed?.latest() ?? 0n
       // The vehicle starts here. An earlier start would repeat times that either side has already used.
       const payload = signingSetupPayload(target.key, next > current ? next : current, systemId, componentId)
       try {
@@ -882,7 +887,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       requireMission()
       const expected = planItems, before = plan, edited = before?.changed && (planSeen || before.id === null)
       if (!expected || !before) throw new DriverProtocolError('unavailable', 'Transfer a plan in this session before checking it')
-      const stored = await downloadMissionItems(operationOptions), after = plan as DriverPlan | null
+      const stored = await downloadMissionItems(operationOptions, true), after = plan as DriverPlan | null
       if (!after) throw new DriverProtocolError('unavailable', 'The plan was replaced while it was checked')
       const unchanged = samePlan(expected, stored, driver) && !edited
       if (!unchanged) planSeen = true // A proven edit stays one, whatever is reported next.

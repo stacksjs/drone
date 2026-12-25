@@ -107,7 +107,7 @@ function decodeExactFrame(bytes: Uint8Array, offset: number, signing?: MavlinkSi
   const id = messageId(bytes, offset, v2)
   const definition = definitions[id]
   const flagsSupported = incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)
-  const lengthValid = definition ? (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
+  const lengthValid = definition ? (v2 ? length >= 0 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
   if (!definition || !flagsSupported || (signing && !signed) || !lengthValid) return null
   const expected = bytes[offset + header + length]! | (bytes[offset + header + length + 1]! << 8)
   const actual = checksum(bytes.subarray(offset + 1, offset + header + length), definition.crc)
@@ -131,10 +131,10 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     if (offset + header > bytes.length) break
     const length = bytes[offset + 1]!
     const incompatibilityFlags = v2 ? bytes[offset + 2]! : 0
-    const signed = (incompatibilityFlags & 1) !== 0
+    const signed = v2 && incompatibilityFlags === 1
     const total = header + length + 2 + (signed ? 13 : 0)
     if (offset + total > bytes.length) {
-      if (signed) break
+      if (signed && !signing) break
       offset++
       continue
     }
@@ -146,7 +146,8 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     }
     const definition = definitions[messageId(bytes, offset, v2)]
     const flagsSupported = incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)
-    const lengthValid = definition ? (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
+    const lengthValid = definition ? (v2 ? length >= 0 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
+    if (signed && signing !== undefined) { offset++; continue }
     if (!signed && (definition || (!flagsSupported && (incompatibilityFlags & ~1) !== 0))) {
       if (definition && (!lengthValid || flagsSupported)) { offset++; continue }
       if (!flagsSupported && (incompatibilityFlags & ~1) !== 0) { offset++; continue }
@@ -163,7 +164,7 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
   // Only timed streams need the parallel buffer. Keep each candidate's
   // original start time through CRC recovery and leading noise removal.
   let times: Float64Array | undefined
-  let used = 0, recovering = 0
+  let used = 0, recovering = 0, unsynced = false
   function discard(count: number) {
     pending.copyWithin(0, count, used)
     times?.copyWithin(0, count, used)
@@ -172,7 +173,7 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
   }
   return {
     get retainedBytes() { return used },
-    reset() { used = 0; recovering = 0 },
+    reset() { used = 0; recovering = 0; unsynced = false },
     push(bytes: Uint8Array, readAt?: number) {
       if (!(bytes instanceof Uint8Array) || bytes.length > 65_536) throw new RangeError('MAVLink stream chunk exceeds 65536 bytes')
       const frames: (MavlinkFrame & { firstByteMs?: number })[] = []
@@ -182,25 +183,26 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
         pending[used++] = byte
         while (used > 0) {
           const v2 = pending[0] === 0xFD
-          if (!v2 && pending[0] !== 0xFE) { discard(1); continue }
+          if (!v2 && pending[0] !== 0xFE) { unsynced = true; discard(1); continue }
           if (used < (v2 ? 3 : 2)) break
           // A stray start marker (including a corrupt packet's final CRC byte)
           // cannot start a supported frame when the header flags are impossible.
-          if (v2 && (pending[2]! & ~1) !== 0) { discard(1); continue }
+          if (v2 && (pending[2]! & ~1) !== 0) { unsynced = true; discard(1); continue }
           const length = pending[1]! + (v2 ? 12 + ((pending[2]! & 1) ? 13 : 0) : 8)
           if (used < length) break
           // No CRC extra is known for an unsupported message. Its payload
           // and checksum can contain start bytes or entire nested frames; only
-          // skip the full envelope when already synchronized (recovering === 0).
-          if (!definitions[messageId(pending, 0, v2)]) { discard(recovering ? 1 : length); continue }
+          // skip the full envelope when not recovering from noise/corruption.
+          if (!definitions[messageId(pending, 0, v2)]) { discard(recovering || unsynced ? 1 : length); continue }
           const decoded = decodeExactFrame(pending.subarray(0, length), 0, signing)
           if (decoded && decoded.total === length) {
             const frame = decoded.frame
             frames.push(times && Number.isFinite(times[0]) ? { ...frame, firstByteMs: times[0]! } : frame)
+            unsynced = false
             discard(length)
           }
           // Signed envelopes must not yield nested unsigned messages when signing is inactive.
-          // When signing is required, decodeDatagram rejects unsigned frames so 1-byte resync is safe.
+          // When signing is required, decodeExactFrame rejects unsigned frames so 1-byte resync is safe.
           else if (v2 && pending[2] !== 0 && !signing) discard(length)
           else {
             recovering = Math.max(recovering, length)

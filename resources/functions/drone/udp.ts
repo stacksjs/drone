@@ -22,15 +22,24 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
   const socket = createSocket('udp4')
   const session = createAutopilotSession(options, signing, {
     available: () => !closed && peerPort !== undefined,
-    write(bytes) { socket.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session.transportLost() } }) },
+    write(bytes) {
+      try {
+        socket.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session.transportLost() } })
+      }
+      catch (error) { stopPolling(); session.transportLost(); throw error }
+    },
   })
   socket.on('error', () => { stopPolling(); session.transportLost() })
   socket.on('message', (bytes, remote) => {
     if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
     const readAt = session.beginRead()
-    for (const frame of decodeDatagram(bytes, signing)) {
+    const frames = decodeDatagram(bytes, signing)
+    if (signing?.fault) { stopPolling(); session.transportLost(signing.fault); return }
+    for (const frame of frames) {
+      if (session.protocol.faulted) { stopPolling(); return }
       if (peerPort === undefined && frame.id !== 0) continue
       if (session.receive(frame, readAt) && frame.id === 0) peerPort ??= remote.port
+      if (session.protocol.faulted) { stopPolling(); return }
     }
   })
   try {
@@ -50,6 +59,6 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
     kind: session.kind, driver: session.driver, read: session.read, protocol: session.protocol, localPort: socket.address().port,
     send: session.send, primeOffboard: session.primeOffboard,
     startTelemetryWindow: session.startTelemetryWindow, telemetryWindow: session.telemetryWindow,
-    close() { if (!closed) { closed = true; stopPolling(); session.close(); try { socket.close() } catch {} } },
+    close() { if (!closed) { closed = true; stopPolling(); session.close(); signing?.close?.(); try { socket.close() } catch {} } },
   }
 }

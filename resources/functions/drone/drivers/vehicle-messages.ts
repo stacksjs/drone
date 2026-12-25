@@ -84,9 +84,13 @@ export function createVehicleMessageLog() {
       entry.parts[chunk] = text
       entry.atMs = atMs
       // Only the last piece is shorter than the field, or fills the maximum chunk index.
-      if (end >= 0) entry.total = chunk + 1
+      // Never truncate higher-indexed chunks that already arrived out of order.
+      if (end >= 0) {
+        const candidateTotal = chunk + 1
+        if (candidateTotal >= entry.parts.length && (entry.total === null || candidateTotal > entry.total)) entry.total = candidateTotal
+      }
       else if (chunk === vehicleMessageLimits.chunks - 1) entry.total = vehicleMessageLimits.chunks
-      if (entry.total !== null && entry.parts.slice(0, entry.total).filter(part => part !== undefined).length === entry.total) finish(id, atMs)
+      if (entry.total !== null && entry.parts.length <= entry.total && entry.parts.slice(0, entry.total).filter(part => part !== undefined).length === entry.total) finish(id, atMs)
     },
     /** Messages that arrived or repeated after `sequence`, oldest first. */
     since(after = 0): VehicleMessage[] { return messages.filter(message => message.sequence > after).sort((a, b) => a.sequence - b.sequence).map(message => ({ ...message })) },

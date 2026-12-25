@@ -26,6 +26,16 @@ export interface ParameterCatalog { path: string, checksum: number, parameters: 
 
 export const parameterCatalogLimits = Object.freeze({ packedBytes: 1024 * 1024, unpackedBytes: 16 * 1024 * 1024, parameters: 8192, choices: 256 })
 const types: Record<string, ParameterType> = { Uint8: 1, Int8: 2, Uint16: 3, Int16: 4, Uint32: 5, Int32: 6, Float: 9 }
+const bitWidths: Record<ParameterType, number> = { 1: 8, 2: 8, 3: 16, 4: 16, 5: 32, 6: 32, 9: 0 }
+const typeRanges: Record<ParameterType, readonly [number, number] | null> = {
+  1: [0, 0xFF],
+  2: [-0x80, 0x7F],
+  3: [0, 0xFFFF],
+  4: [-0x8000, 0x7FFF],
+  5: [0, 0xFFFFFFFF],
+  6: [-0x80000000, 0x7FFFFFFF],
+  9: null,
+}
 const parameterFile = 1
 
 export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterDescription> {
@@ -46,7 +56,9 @@ export function parseParameterCatalog(bytes: Uint8Array): Map<string, ParameterD
     }
     const minimum = number('min'), maximum = number('max'), bits = choices('bitmask', 'index').map(bit => ({ index: bit.number, description: bit.description }))
     if (minimum !== null && maximum !== null && minimum > maximum) bad('limits')
-    if (bits.some(bit => !Number.isInteger(bit.index) || bit.index < 0 || bit.index > 31) || bits.length && type === 9) bad('bitmask')
+    const seenBits = new Set<number>()
+    const maxBit = bitWidths[type] - 1
+    if (bits.some(bit => !Number.isInteger(bit.index) || bit.index < 0 || bit.index > maxBit || seenBits.has(bit.index) || !seenBits.add(bit.index)) || (bits.length && type === 9)) bad('bitmask')
     result.set(item.name, {
       id: item.name, type, default: number('default') ?? bad('default'), minimum, maximum, units: text('units'), summary: text('shortDesc'), group: text('group'),
       rebootRequired: flag('rebootRequired'), readOnly: flag('readOnly'), volatile: flag('volatile'), values: choices('values', 'value').map(choice => ({ value: choice.number, description: choice.description })), bits,
@@ -68,11 +80,13 @@ export function parameterValueProblem(description: ParameterDescription, value: 
   const stored = type === 9 ? Math.fround(value) : value, same = (n: number) => type === 9 ? Math.fround(n) : n
   if (!Number.isFinite(stored) || type !== 9 && !Number.isInteger(value)) return `${id} needs ${type === 9 ? 'a finite number' : 'a whole number'}`
   if (description.readOnly) return `${id} is read-only`
+  const bounds = typeRanges[type]
+  if (bounds && (stored < bounds[0] || stored > bounds[1])) return `${id} is outside its ${bounds[0]}..${bounds[1]} type range`
   if (minimum !== null && stored < same(minimum)) return `${id} cannot be below ${minimum}${unit}`
   if (maximum !== null && stored > same(maximum)) return `${id} cannot be above ${maximum}${unit}`
   if (bits.length) {
-    const known = bits.reduce((sum, bit) => sum + 2 ** bit.index, 0)
-    if (stored < 0 || Number(BigInt(stored) & ~BigInt(known)) !== 0) return `${id} sets a switch the vehicle does not describe`
+    const known = bits.reduce((mask, bit) => mask | (1n << BigInt(bit.index)), 0n)
+    if (stored < 0 || (BigInt(stored) & ~known) !== 0n) return `${id} sets a switch the vehicle does not describe`
   }
   else if (values.length && minimum === null && maximum === null && !values.some(choice => same(choice.value) === stored)) return `${id} has no option ${value}`
   return null

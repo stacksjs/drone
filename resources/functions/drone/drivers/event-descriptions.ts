@@ -86,6 +86,7 @@ function show(argument: EventArgument, value: number | bigint | null, digits: nu
     const { bits, separator, entries } = argument.choices, known = (key: bigint) => entries.get(key) ?? `(unknown: ${key})`
     if (!bits) return known(value)
     const raw = BigInt.asUintN(sizes[argument.type] * 8, value)
+    if (raw === 0n) return entries.get(0n) ?? ''
     return Array.from({ length: sizes[argument.type] * 8 }, (_, i) => 1n << BigInt(i)).filter(bit => raw & bit).map(known).join(separator)
   }
   const number = typeof value === 'bigint' || !Number.isFinite(value) ? String(value) : digits === null ? String(Number(value.toPrecision(6))) : value.toFixed(digits)
@@ -93,33 +94,50 @@ function show(argument: EventArgument, value: number | bigint | null, digits: nu
   return unit ? `${number} ${unit === 'm_v' ? 'm' : unit}` : number
 }
 
+const maxExpandDepth = 8
+const argPattern = /\{(\d{1,2})(?::(?:\.(\d))?)?([^{}\d:][^{}]{0,15})?\}/y
+const tagPattern = /<([a-z]+)(?: ([a-z]+)="([^"]*)")?>/y
+const sanitizeDisplay = (text: string) => text
+  .replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '')
+  .replace(/[\t\r\n]/g, ' ')
+  .replace(/[\x00-\x1F\x7F-\x9F]/g, '')
+
 /** Fills one template in a single pass, so nothing inside a value is ever read as markup. */
-function expand(template: string, definition: EventDefinition, values: (number | bigint | null)[]): string {
-  let result = ''
-  for (let i = 0; i < template.length && result.length < eventCatalogLimits.textCharacters; i++) {
-    const rest = template.slice(i), character = template[i]!
-    if (character === '\\') { result += template[++i] ?? ''; continue }
+function expand(template: string, definition: EventDefinition, values: (number | bigint | null)[], depth = 0): string {
+  const chunks: string[] = []
+  let length = 0
+  const push = (piece: string) => {
+    if (!piece || length >= eventCatalogLimits.textCharacters) return
+    const take = piece.slice(0, eventCatalogLimits.textCharacters - length)
+    chunks.push(take)
+    length += take.length
+  }
+  for (let i = 0; i < template.length && length < eventCatalogLimits.textCharacters; i++) {
+    const character = template[i]!
+    if (character === '\\') { push(template[++i] ?? ''); continue }
     if (character === '{') {
-      const match = /^\{(\d{1,2})(?::(?:\.(\d))?)?([^{}\d:][^{}]{0,15})?\}/.exec(rest), index = match ? Number(match[1]) - 1 : -1, argument = definition.arguments[index]
-      if (match && argument) { result += show(argument, values[index]!, match[2] === undefined ? null : Number(match[2]), match[3] ?? ''); i += match[0].length - 1; continue }
+      argPattern.lastIndex = i
+      const match = argPattern.exec(template), index = match ? Number(match[1]) - 1 : -1, argument = definition.arguments[index]
+      if (match && argument) { push(show(argument, values[index]!, match[2] === undefined ? null : Number(match[2]), match[3] ?? '')); i += match[0].length - 1; continue }
     }
     if (character === '<') {
-      const open = /^<([a-z]+)(?: ([a-z]+)="([^"]*)")?>/.exec(rest), end = open ? rest.indexOf(`</${open[1]}>`, open[0].length) : -1
+      tagPattern.lastIndex = i
+      const open = tagPattern.exec(template), end = open ? template.indexOf(`</${open[1]}>`, i + open[0].length) : -1
       if (open && end >= 0) {
-        const [all, tag, key, value] = open, inside = rest.slice(all.length, end)
-        if (tag === 'param') result += inside
-        else if (tag === 'a') result += key === 'href' && value && value !== inside ? `${inside} (${value})` : inside
+        const [all, tag, key, value] = open, inside = template.slice(i + all.length, end)
+        if (tag === 'param') push(inside)
+        else if (tag === 'a') push(key === 'href' && value && value !== inside ? `${inside} (${value})` : inside)
         // Developer notes are left out. A note for everyone except developers is kept.
-        else if (tag === 'profile' && key === 'name' && value?.startsWith('!')) result += expand(inside, definition, values)
-        i += end + tag!.length + 2
+        else if (tag === 'profile' && key === 'name' && value?.startsWith('!') && depth < maxExpandDepth) push(expand(inside, definition, values, depth + 1))
+        i = end + tag!.length + 2
         continue
       }
     }
-    result += character
+    push(character)
   }
-  return result
+  return chunks.join('')
 }
-const fill = (template: string, definition: EventDefinition, values: (number | bigint | null)[]) => expand(template, definition, values).trim().slice(0, eventCatalogLimits.textCharacters)
+const fill = (template: string, definition: EventDefinition, values: (number | bigint | null)[]) => sanitizeDisplay(expand(template, definition, values)).trim().slice(0, eventCatalogLimits.textCharacters)
 
 /** Says what an event means in the vehicle's own words, or null when its file does not list it. */
 export function describeVehicleEvent(catalog: Pick<EventCatalog, 'events'>, event: Pick<VehicleEvent, 'id' | 'arguments'>): DescribedEvent | null {

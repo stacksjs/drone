@@ -69,14 +69,15 @@ export function createVehicleEventLog(request?: (payload: Uint8Array) => void, t
       }
       if (frame.id === 411) {
         const latest = view.getUint16(0, true), after = (latest + 1) & 0xFFFF
-        if (next === after) return
         if (bytes[2]! & 1) {
           // The vehicle started counting again. PX4 announces its first event just before sending it.
           for (const sequence of [...missing.keys()]) giveUp(sequence)
           next = latest
+          return
         }
+        if (next === after) return
         // Events from before this session are not lost, only unseen.
-        else if (next === null) next = after
+        if (next === null) next = after
         else if (step(next, after) < 0x8000) expect(after, atMs)
         return
       }
