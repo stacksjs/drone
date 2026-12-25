@@ -691,16 +691,20 @@ peers, pymavlink vectors and [both simulated firmwares](#driver-services-on-real
 
 ### A fence and a rally point in flight
 
-A stored fence does nothing until the autopilot's own settings say so. CI flies one plan twice on each pinned
-simulator, with `--fence=report` and `--fence=return`. A leg of the plan crosses a closed circle of 6 m radius. Only the
-fence action differs between the two flights.
+A stored fence does nothing until the autopilot's own settings say so. CI flies one plan across
+two fences on each pinned simulator, and only the fence action differs between the two flights of a pair:
+
+- **Circle** (`--fence=report`, `--fence=return`): a closed circle of 6 m radius on one leg of the plan.
+- **Notch** (`--fence=notch-report`, `--fence=notch-return`): a polygon to stay inside, with a 12 m wide notch cut into
+  it. Every place in the plan is inside the polygon, and the same leg crosses the notch.
 
 | Result | ArduCopter 4.7.3 | PX4 1.18.0 |
 | --- | --- | --- |
 | Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
-| Report only | Crossed the circle, finished the plan, landed at home | The same |
-| Return: deepest point inside the circle | 2.1 m | 2.2 and 2.3 m in two runs |
-| Return: landing | 0.02 m from the rally point | 1.0 m from the rally point |
+| Report only, both fences | Crossed it, finished the plan, landed at home | The same |
+| Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m in three runs |
+| Return: deepest past the edge of the notch | 2.1 m | 2.4 m |
+| Return: landing, both fences | 0.02 m from the rally point | 1.0 m from the rally point |
 
 What this showed:
 
@@ -717,7 +721,7 @@ What this showed:
   by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
   sources. The flights only cover a rally point that is closer than home.
 
-Only one closed circle was flown. Polygons, stay-inside regions and altitude limits were not.
+Polygons to stay outside, circles to stay inside, several regions at once and altitude limits were not flown.
 
 ## Resume
 
@@ -955,7 +959,7 @@ supply those guarantees, and a sequence wrap must not discard fresh responses. N
 | Serial transport | Receive-only on the Pi. A writable serial adapter is not offered. |
 | Signing key lifecycle and persistent replay state | Implemented with process-kill tests. Both pinned firmwares took, enforced and replaced keys in simulation. Physical provisioning, trusted time and power-loss evidence remain under #7/#9. |
 | Plan IDs and external edits | Detected on PX4 before and during resume. Reading the plan back found a second client's edit on both simulated firmwares. |
-| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. [One closed circle and a rally point](#a-fence-and-a-rally-point-in-flight) were flown on both. Other shapes are stored only. Return points are not supported. |
+| Fence and rally plans | Transfer, readback and clearing on both simulated firmwares. [A closed circle, a stay-inside polygon and a rally point](#a-fence-and-a-rally-point-in-flight) were flown on both. Other fences are stored only. Return points are not supported. |
 | Mission commands | [All listed items](#missions) read back exactly on the simulated firmwares that have them, and a jump was flown on both. Camera, pointing, turn and terrain items were stored, not flown. |
 | Exclusive mission ownership | Not offered. Neither MAVLink nor either firmware can lock a plan, so edits are detected instead. |
 | Partial mission transfers | Not offered. PX4 has no partial upload, and a partly replaced plan is unsafe if it is interrupted. |
