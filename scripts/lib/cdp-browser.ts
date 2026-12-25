@@ -97,6 +97,7 @@ export async function checkViewportFit(cdp: CdpPage, label = 'Page must fit view
 /**
  * Click a local export and wait until the file holds exactly what the page offered.
  * Chrome creates a download's file before it writes the content, so a name alone proves nothing.
+ * Some pages prepare the file only when the link is used, so its content is read after the click for those.
  */
 export async function saveDownload(
   cdp: CdpPage,
@@ -106,14 +107,19 @@ export async function saveDownload(
 ): Promise<void> {
   assert(!existsSync(path), 'Download target already exists')
   const name = basename(path)
-  const expected = await cdp.evaluate<number[]>(`(async () => {
-    const link = Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(name)})
-    if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
-    const response = await fetch(link.href)
-    return Array.from(new Uint8Array(await response.arrayBuffer()))
-  })()`)
-  assert(expected.length > 0)
-  const bytes = Buffer.from(expected)
+  const link = `Array.from(document.querySelectorAll('a[download]')).find(a => a.download === ${JSON.stringify(name)})`
+  const content = async () => {
+    const expected = await cdp.evaluate<number[]>(`(async () => {
+      const link = ${link}
+      if (!link?.href.startsWith('blob:')) throw new Error('Expected local export')
+      const response = await fetch(link.href)
+      return Array.from(new Uint8Array(await response.arrayBuffer()))
+    })()`)
+    assert(expected.length > 0)
+    return Buffer.from(expected)
+  }
+  const early = await cdp.evaluate<boolean>(`${link}?.getAttribute('href') !== '#'`) ? await content() : null
   await click(cdp, target)
+  const bytes = early ?? await content()
   await waitFor(() => existsSync(path) && readFileSync(path).equals(bytes), timeoutMs, { label: 'Completed ' + name })
 }
