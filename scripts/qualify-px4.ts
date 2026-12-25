@@ -10,6 +10,7 @@ import { syntheticSurveyItems, verifySyntheticSurvey } from '../resources/functi
 import { decide, defaultLimits } from '../resources/functions/drone/safety'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
+import { fenceResponses, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { reapProcessGroup } from './reap-process'
 
@@ -21,7 +22,8 @@ assert.equal(process.platform, 'linux')
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
-assert(process.argv.length === 2 || services || missionFlight || recovery)
+const fenced = process.argv.length === 3 ? fenceResponses.find(response => process.argv[2] === `--fence=${response}`) : undefined
+assert(process.argv.length === 2 || services || missionFlight || fenced || recovery)
 assert(process.getuid?.() !== 0)
 assert.deepEqual(readdirSync('/sys/class/net'), ['lo'])
 const image = readFileSync(binary)
@@ -96,7 +98,7 @@ async function run(cwd: string) {
       for (const [id, expected] of [['SIH_LOC_LAT0', 1], ['SIH_LOC_LON0', 1], ['SIH_LOC_H0', 10]] as const)
         assert.equal((await p.readParameter(id)).value, expected)
       const rates = [await p.setMessageRate(32, 5), await p.setMessageRate(1, 2)]
-      if (missionFlight) {
+      if (missionFlight || fenced) {
         // PX4 refuses a remote heartbeat interval, so its own shell sets one the freshness limit accepts.
         const stream = Bun.spawn(['/sitl/bin/px4-mavlink', 'stream', '-u', String(sitlPort), '-s', 'HEARTBEAT', '-r', '2'], { cwd, stdout: 2, stderr: 'inherit' })
         assert.equal(await stream.exited, 0)
@@ -109,9 +111,9 @@ async function run(cwd: string) {
           assert(await listener.exited === 0 && north && east, text)
           return { north: Number(north[1]), east: Number(east[1]) }
         }
-        const flight = await flyUploadedMission(adapter, 'px4', truth)
+        const flight = fenced ? await flyFencedMission(adapter, 'px4', fenced, truth) : await flyUploadedMission(adapter, 'px4', truth)
         assert(ownsPort(sim.pid), 'Only the isolated PX4 process may own the simulator port')
-        return { evidence: 'px4-sih-uploaded-mission', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
+        return { evidence: fenced ? 'px4-sih-fence' : 'px4-sih-uploaded-mission', revision, firmware, arch: process.arch, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
       }
       if (services) {
         await until(() => (adapter.read()?.batteryPercent ?? -1) >= 0, 15000, 'Missing simulated telemetry')

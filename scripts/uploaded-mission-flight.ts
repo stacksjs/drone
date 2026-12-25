@@ -8,7 +8,7 @@ import { px4EventId } from '../resources/functions/drone/drivers/vehicle-events'
 import { defaultLimits } from '../resources/functions/drone/safety'
 
 const metersPerDegree = 6378137 * Math.PI / 180, altitudeM = 12
-const at = (north: number, east: number) => ({ latitudeDeg: 1 + north / metersPerDegree, longitudeDeg: 1 + east / (metersPerDegree * Math.cos(Math.PI / 180)) })
+export const at = (north: number, east: number) => ({ latitudeDeg: 1 + north / metersPerDegree, longitudeDeg: 1 + east / (metersPerDegree * Math.cos(Math.PI / 180)) })
 interface FlightProfile {
   /** ArduPilot stores home as item 0. */
   home: boolean

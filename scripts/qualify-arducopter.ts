@@ -9,6 +9,7 @@ import { observeSurveyPass } from '../resources/functions/drone/drivers/survey-p
 import { defaultLimits, decide } from '../resources/functions/drone/safety'
 import { driverProtocolLimits } from '../resources/functions/drone/drivers/messages'
 import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
+import { fenceResponses, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
@@ -28,7 +29,8 @@ const pair = process.argv.length === 3 ? /^--survey-pair=([1-9]|1[0-2])$/.exec(p
 const services = process.argv.length === 3 && process.argv[2] === '--services'
 const missionFlight = process.argv.length === 3 && process.argv[2] === '--mission'
 const recovery = process.argv.length === 3 && process.argv[2] === '--recovery'
-assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || recovery)
+const fenced = process.argv.length === 3 ? fenceResponses.find(response => process.argv[2] === `--fence=${response}`) : undefined
+assert(process.argv.length === 2 || surveyPass || pair || services || missionFlight || fenced || recovery)
 const root = mkdtempSync(join(tmpdir(), 'copter-'))
 function stage(name: string, digest: string) {
   const bytes = readFileSync(name)
@@ -179,10 +181,10 @@ async function run() {
         if (checked.failures.length) process.exitCode = 1
         return { evidence: 'disarmed-arducopter-sitl-services', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...checked, flightValidated: false, hardwareValidated: false }
       }
-      if (missionFlight) {
+      if (missionFlight || fenced) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')
-        const flight = await flyUploadedMission(adapter, 'ardupilot')
-        return { evidence: 'arducopter-sitl-uploaded-mission', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
+        const flight = fenced ? await flyFencedMission(adapter, 'ardupilot', fenced) : await flyUploadedMission(adapter, 'ardupilot')
+        return { evidence: fenced ? 'arducopter-sitl-fence' : 'arducopter-sitl-uploaded-mission', revision, firmware, defaults, flightSoftwareVersion: version.flightSoftwareVersion, ...flight, photosCaptured: 0, hardwareValidated: false }
       }
       if (surveyPass || pair) {
         assert(ownsSimulatorSocket(sim.pid, adapter.localPort), 'Connected peer must be the pinned simulator')

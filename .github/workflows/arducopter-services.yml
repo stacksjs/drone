@@ -9,6 +9,7 @@ on:
       - scripts/qualify-arducopter.ts
       - scripts/driver-recovery-checks.ts
       - scripts/driver-service-checks.ts
+      - scripts/fence-flight.ts
       - scripts/uploaded-mission-flight.ts
       - resources/functions/drone/drivers/**
       - resources/functions/drone/mavlink.ts
@@ -77,6 +78,8 @@ jobs:
           campaign > "$RUNNER_TEMP/disarmed.json"
           campaign --services | tee "$RUNNER_TEMP/services.json"
           campaign --mission | tee "$RUNNER_TEMP/mission.json"
+          campaign --fence=report | tee "$RUNNER_TEMP/fence-report.json"
+          campaign --fence=return | tee "$RUNNER_TEMP/fence-return.json"
           campaign --recovery | tee "$RUNNER_TEMP/recovery.json"
         shell: bash
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -88,4 +91,6 @@ jobs:
             ${{ runner.temp }}/disarmed.json
             ${{ runner.temp }}/services.json
             ${{ runner.temp }}/mission.json
+            ${{ runner.temp }}/fence-report.json
+            ${{ runner.temp }}/fence-return.json
             ${{ runner.temp }}/recovery.json
