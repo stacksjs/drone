@@ -692,23 +692,25 @@ peers, pymavlink vectors and [both simulated firmwares](#driver-services-on-real
 ### A fence and a rally point in flight
 
 A stored fence does nothing until the autopilot's own settings say so. CI flies one plan across
-two fences on each pinned simulator, and only the fence action differs between the two flights of a pair:
+three fences on each pinned simulator, and only the fence action differs between the two flights of a pair:
 
 - **Circle** (`--fence=report`, `--fence=return`): a closed circle of 6 m radius on one leg of the plan.
 - **Notch** (`--fence=notch-report`, `--fence=notch-return`): a polygon to stay inside, with a 12 m wide notch cut into
   it. Every place in the plan is inside the polygon, and the same leg crosses the notch.
+- **Block** (`--fence=block-report`, `--fence=block-return`): a closed 12 m square over the same stretch of the leg.
 
-A fifth flight (`--fence=clear`) loads both fences at once, set to return, and reaches the same places by a detour
+A seventh flight (`--fence=clear`) loads the circle and the notch at once, set to return, and reaches the same places by a detour
 planned to stay 4 m from both. The [route check](#check-a-route-against-a-fence) has to block the straight route for
 both regions and call the detour clear with a margin of 3 m.
 
 | Result | ArduCopter 4.7.3 | PX4 1.18.0 |
 | --- | --- | --- |
 | Settings | `FENCE_ENABLE` 1, `FENCE_ACTION` 0 or 1 | `GF_ACTION` 1 or 3 |
-| Report only, both fences | Crossed it, finished the plan, landed at home | The same |
+| Report only, all three fences | Crossed it, finished the plan, landed at home | The same |
 | Return: deepest past the edge of the circle | 2.1 m | 2.2 to 2.6 m |
 | Return: deepest past the edge of the notch | 2.1 m | 2.4 to 2.5 m |
-| Return: landing, both fences | 0.02 m from the rally point | 1.0 m from the rally point |
+| Return: deepest past the edge of the block | 2.1 m | 2.7 m |
+| Return: landing, all three fences | 0.02 m from the rally point | 1.0 m from the rally point |
 | Detour: closest to either shape | 4.0 m | 3.8 m |
 | Detour: outcome | Finished the plan, landed at home | The same |
 
@@ -728,8 +730,8 @@ What this showed:
   by default. With `RALLY_INCL_HOME` at 0 it ignores that home is closer. These rules come from the pinned
   sources. The flights only cover a rally point that is closer than home.
 
-Polygons to stay outside, circles to stay inside and altitude limits were not flown. No flight crossed an edge with
-more than one region loaded.
+A straight leg between two places inside a circle cannot leave it, so this plan cannot test a circle to stay inside.
+That and altitude limits were not flown. No flight crossed an edge with more than one region loaded.
 
 ### Check a route against a fence
 
