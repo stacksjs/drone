@@ -19,17 +19,19 @@ test('a stream reconstructs independent v1 and v2 wire fixtures across every spl
   }
 })
 
-test('unhandled PX4 messages leave the next position available at every byte boundary', () => {
-  // Consecutive HIGHRES_IMU and LOCAL_POSITION_NED packets from disarmed PX4 1.18.0 SIH.
+test('handled and unhandled PX4 messages leave the next position available at every byte boundary', () => {
+  // Consecutive HIGHRES_IMU and LOCAL_POSITION_NED packets from disarmed PX4 1.18.0 SIH. The decoder skips
+  // HIGHRES_IMU and reads EXTENDED_SYS_STATE.
   const imu = Buffer.from(sih.imu, 'hex')
   const position = Buffer.from(sih.position, 'hex')
   const state = Buffer.from(sih.state, 'hex')
-  for (const prefix of [imu, state]) {
+  const cases: [Buffer, number[][]][] = [[imu, [[32, 108]]], [state, [[245, 86], [32, 108]]]]
+  for (const [prefix, read] of cases) {
     const wire = Buffer.concat([prefix, position])
     for (let split = 0; split <= wire.length; split++) {
       const decoder = createMavlinkStreamDecoder()
       const frames = [...decoder.push(wire.subarray(0, split)), ...decoder.push(wire.subarray(split))]
-      expect(frames.map(f => [f.id, f.sequence])).toEqual([[32, 108]])
+      expect(frames.map(f => [f.id, f.sequence])).toEqual(read)
       expect(decoder.retainedBytes).toBe(0)
     }
   }
