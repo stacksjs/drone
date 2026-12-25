@@ -33,9 +33,9 @@ describe('power-line span inspection', () => {
       expect(s.conductorRangeM).toBeCloseTo(9, 9)
       expect(s.gsdM).toBeCloseTo(9 / 4000, 12)
     }
-    // Under a hanging conductor the chord between stations is above it, so nothing is nearer than 9 m.
+    // Under a hanging conductor the chord between stations is above it, so nothing is nearer than 9 m minus conductor radius.
     const still = planPowerLineInspection(powerLineSpan({ wind: breeze(0) }))
-    expect(still.minimumConductorClearanceM).toBeCloseTo(9, 3)
+    expect(still.minimumConductorClearanceM).toBeCloseTo(9 - 0.028 / 2, 3)
     expect(still.requiredConductorClearanceM).toBeCloseTo(3 + 0.5 + 1 + 3 * 0.5 + 9 / 6, 12)
   })
 
@@ -59,8 +59,8 @@ describe('power-line span inspection', () => {
         }
       }
     }
-    expect(plan.minimumConductorClearanceM).toBeLessThanOrEqual(brute + 1e-9)
-    expect(brute - plan.minimumConductorClearanceM).toBeLessThan(0.03)
+    expect(plan.minimumConductorClearanceM).toBeLessThanOrEqual(brute - k.diameterM / 2 + 1e-9)
+    expect((brute - k.diameterM / 2) - plan.minimumConductorClearanceM).toBeLessThan(0.03)
     // The swing brings the conductor toward the route: less than the 8 m stand-off, by about sag sin(phi).
     expect(8 - plan.minimumConductorClearanceM).toBeGreaterThan(0.9 * plan.sagM['phase-3']! * Math.sin(phi) - 0.2)
   }, 120000)

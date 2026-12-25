@@ -2,6 +2,7 @@ import { createCalibratedCamera } from '../camera/calibrated'
 import type { Quaternion } from '../estimation/frames'
 import { rotateBodyToNed } from '../estimation/frames'
 import type { SensorVector } from '../sensors/types'
+import { validateConfirmedTrackingSnapshot } from './tracking-validation'
 import type { VisionCalibration, VisionCalibrationReport, VisionLocalizationInput, VisionMetricObservation, VisionValidationSample } from './types'
 
 function fail(message: string): never { throw new RangeError(`Unqualified vision measurement: ${message}`) }
@@ -38,19 +39,16 @@ export function createVisionLocalizer(calibration: VisionCalibration, heldOut: V
       if (!Number.isSafeInteger(camera.frameSequence) || camera.cameraId !== c.cameraId || camera.modeId !== c.modeId) fail('camera mode or sequence')
       for (const time of [camera.capturedAtMs, camera.receivedAtMs]) number(time, Math.max(0, now - c.timing.maxAgeMs), now, 'camera age')
       if (camera.receivedAtMs < camera.capturedAtMs) fail('camera receipt precedes capture')
-      const association = tracking?.association, selected = tracking?.selected
-      if (!association || tracking.state !== 'tracking' || !tracking.confirmed || !tracking.observation || !selected || tracking.sequence !== camera.frameSequence || association.frameSequence !== camera.frameSequence || association.capturedAtMs !== camera.capturedAtMs || selected.lastSeenAtMs !== camera.capturedAtMs || selected.confirmations < 3) fail('current confirmed visual association required')
-      identifier(selected.id, 'lock id'); identifier(association.candidateId, 'candidate id')
-      if (!Array.isArray(tracking.candidates) || tracking.candidates.length > 32) fail('candidates')
-      const candidates = tracking.candidates.filter(candidate => candidate.id === association.candidateId)
-      if (candidates.length !== 1) fail('ambiguous associated candidate')
-      const candidate = candidates[0]!, box = selected.box
-      number(selected.confidence, 0.65, 1, 'selected confidence'); number(candidate.confidence, 0.65, 1, 'candidate confidence'); number(selected.confirmations, 3, Number.MAX_SAFE_INTEGER, 'confirmations')
-      if (!Number.isSafeInteger(selected.confirmations) || candidate.confidence !== selected.confidence) fail('confirmed detection confidence')
-      number(tracking.observation.horizontalError, -1, 1, 'horizontal image observation'); number(tracking.observation.verticalError, -1, 1, 'vertical image observation')
-      record(box, ['x', 'y', 'width', 'height'], 'selected box')
-      for (const n of [box.x, box.y, box.width, box.height]) number(n, 0, 1, 'normalized selected box')
-      if (!box.width || !box.height || box.x + box.width > 1 || box.y + box.height > 1 || candidate.label !== 'person' || candidate.box.x !== box.x || candidate.box.y !== box.y || candidate.box.width !== box.width || candidate.box.height !== box.height) fail('selected detection does not match association')
+      const trackingError = validateConfirmedTrackingSnapshot(tracking, {
+        nowMs: now,
+        maxAgeMs: c.timing.maxAgeMs,
+        minConfirmations: 3,
+        minConfidence: 0.65,
+        frameSequence: camera.frameSequence,
+        capturedAtMs: camera.capturedAtMs,
+      })
+      if (trackingError) fail(trackingError)
+      const association = tracking.association!, selected = tracking.selected!, box = selected.box
       if (!depth || !pose) fail('registered depth and aligned capture pose required')
       record(depth, ['evidence', 'sourceId', 'sequence', 'calibrationId', 'cameraSessionId', 'frameSequence', 'candidateId', 'capturedAtMs', 'receivedAtMs', 'pixel', 'opticalDepthM', 'sigmaM', 'clockUncertaintyMs'], 'registered depth')
       evidence(depth.evidence); identifier(depth.sourceId, 'depth source'); number(depth.sequence, 0, Number.MAX_SAFE_INTEGER, 'depth sequence')

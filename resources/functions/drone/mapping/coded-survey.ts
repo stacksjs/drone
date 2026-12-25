@@ -113,7 +113,7 @@ function gridCentre(data: CheckerImage['data'], start: number, stride: number, a
   if (minPitch < maxPitch && low < high) return (low + high) / 2
 }
 
-function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: number, cells: number, codes: Map<number, number>): Reading | undefined {
+function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: number, height: number, cells: number, codes: Map<number, number>): Reading | undefined {
   const sides = points.map(([x, y], i) => Math.hypot(x - points[(i + 1) % 4]![0], y - points[(i + 1) % 4]![1]))
   const side = Math.min(...sides)
   if (side < 4 * cells - 1 || Math.max(...sides) > Math.min(80, side * 1.3)) return
@@ -121,13 +121,24 @@ function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: numbe
     const [u, v] = points[(i + 1) % 4]!, [s, t] = points[(i + 3) % 4]!
     if ((u - x) * (t - y) - (v - y) * (s - x) < .9 * sides[i]! * sides[(i + 3) % 4]!) return
   }
-  const project = fitQuadrilateral([[0, 0], [cells, 0], [cells, cells], [0, cells]], points)
+  let project: (point: VolumeXY) => VolumeXY
+  try {
+    project = fitQuadrilateral([[0, 0], [cells, 0], [cells, cells], [0, cells]], points)
+  }
+  catch {
+    return
+  }
   let word = 0, black = 0, white = 255
   for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
     let low = 255, high = 0
     for (const a of [.4, .5, .6]) for (const b of [.4, .5, .6]) {
-      const [u, v] = project([x + a, y + b])
-      const value = luminance(data, Math.floor(v) * width + Math.floor(u))
+      let projected: VolumeXY
+      try { projected = project([x + a, y + b]) }
+      catch { return }
+      const [u, v] = projected
+      const px = Math.floor(u), py = Math.floor(v)
+      if (!Number.isFinite(u) || !Number.isFinite(v) || px < 0 || py < 0 || px >= width || py >= height) return
+      const value = luminance(data, py * width + px)
       low = Math.min(low, value)
       high = Math.max(high, value)
     }
@@ -142,7 +153,11 @@ function readMarker(points: VolumeXY[], data: CheckerImage['data'], width: numbe
   }
   const code = codes.get(word)
   if (code === undefined || white - black < 50) return
-  const [x, y] = project([cells / 2, cells / 2])
+  let center: VolumeXY
+  try { center = project([cells / 2, cells / 2]) }
+  catch { return }
+  const [x, y] = center
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return
   return { code, x, y, oneCellAlternatives: codes === dictionary ? alternatives(word, code) : [] }
 }
 
@@ -249,7 +264,7 @@ function scanComponents(data: CheckerImage['data'], width: number, height: numbe
     }
     if (!valid) continue
     const points = corners(queue, count, width)
-    const reading = readMarker(points, data, width, cells, codes)
+    const reading = readMarker(points, data, width, height, cells, codes)
     if (!reading) continue
     if (cells === 8) {
       const origin = top * width + left

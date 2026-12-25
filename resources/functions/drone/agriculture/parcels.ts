@@ -18,7 +18,7 @@ export function parcelContains(parcel: AgricultureParcel, point: VolumeXY) {
 }
 /** Why a ring is not one simple polygon, or null when it is. */
 export function parcelRingProblem(ring: unknown): string | null {
-  if (!Array.isArray(ring) || ring.length < 3 || ring.length > 64 || ring.some(p => !Array.isArray(p) || p.length !== 2 || p.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100))) return 'corners'
+  if (!Array.isArray(ring) || ring.length < 3 || ring.length > 64 || ring.some(p => !Array.isArray(p) || p.length !== 2 || p.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 500))) return 'corners'
   const points = ring as VolumeXY[], next = (i: number) => points[(i + 1) % points.length]!
   if (points.some((p, i) => volumeSamePoint(p, next(i)))) return 'repeated corner'
   for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {

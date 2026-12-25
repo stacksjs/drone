@@ -71,7 +71,7 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
       const delta = pulseK ? (f.pulseCount - prior.pulseCount) / pulseK : Math.max(0, amount(prior.scaleRaw) - remaining)
       const physicalMaximum = config.calibration.maxRatePerSecond * (f.capturedAtMs - prior.capturedAtMs) / 1000 + 2 * quantum
       if (delta > physicalMaximum) {
-        if (remaining > quantum * 2) latch ??= 'application-meter-inconsistent'
+        if (remaining > quantum * 2 || previousTarget === 0) latch ??= 'application-meter-inconsistent'
       }
       else { delivered += delta; if (delta > quantum / 2) lastDeliveryAt = input.atMs }
     }

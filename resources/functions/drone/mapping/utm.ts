@@ -63,7 +63,7 @@ export function utmCoordinates(crs: string, longitude: number, latitude: number)
   }
   const easting = 500000 + 0.9996 * radius * y
   const northing = (crs.startsWith('EPSG:327') ? 10000000 : 0) + 0.9996 * radius * x
-  if (!Number.isFinite(easting) || !Number.isFinite(northing) || easting < 0 || easting > 1000000 || northing < 0 || northing > 10000000) {
+  if (!Number.isFinite(easting) || !Number.isFinite(northing) || easting < 100000 || easting > 900000 || northing < 0 || northing > 10000000) {
     throw new RangeError('Location is outside the UTM zone')
   }
   return [easting, northing]

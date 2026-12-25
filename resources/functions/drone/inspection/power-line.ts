@@ -30,7 +30,7 @@ export interface PowerLineInspectionConfig {
   speedMps: number
   clearance: { bodyRadiusM: number, positionBoundM: number, reactionMs: number, brakingAccelerationMps2: number, towerSeparationM: number }
   wind: { speedMps: number, airDensityKgM3: number, dragCoefficient: number }
-  camera: { focalPx: number, maxGsdM: number }
+  camera: { focalPx: number, maxGsdM: number, gsdScope?: 'nearest' | 'all' }
 }
 export interface PowerLineStation { id: string, alongM: number, positionM: SensorVector, conductorRangeM: number, gsdM: number, headingRad: number }
 export interface PowerLinePlan {
@@ -110,6 +110,7 @@ function validate(input: unknown): PowerLineInspectionConfig {
   bounded(c.wind.speedMps, 0, 40, 'wind speed'); bounded(c.wind.airDensityKgM3, 0.5, 1.5, 'air density'); bounded(c.wind.dragCoefficient, 0.5, 2, 'drag coefficient')
   if (!c.camera || typeof c.camera !== 'object') fail('camera')
   bounded(c.camera.focalPx, 100, 50000, 'focal length'); bounded(c.camera.maxGsdM, 0.0001, 0.1, 'GSD')
+  if (c.camera.gsdScope !== undefined && c.camera.gsdScope !== 'nearest' && c.camera.gsdScope !== 'all') fail('GSD scope')
   return structuredClone(c)
 }
 
@@ -158,7 +159,7 @@ export function createPowerLineGeometry(c: PowerLineInspectionConfig) {
     for (let i = 0; i <= steps; i++) { const x = lo + (hi - lo) * i / steps, d = at(x); if (d < bestD) { bestD = d; best = x } }
     let l = Math.max(lo, best - (hi - lo) / steps), r = Math.min(hi, best + (hi - lo) / steps)
     for (let i = 0; i < 40; i++) { const m1 = l + (r - l) / 3, m2 = r - (r - l) / 3; if (at(m1) < at(m2)) r = m2; else l = m1 }
-    return Math.min(bestD, at((l + r) / 2))
+    return Math.max(0, Math.min(bestD, at((l + r) / 2)) - k.diameterM / 2)
   }
   // Distance from a point to a tower, modelled as a vertical cylinder from its base to its top.
   function towerDistance(p: SensorVector, t: PowerLineTower) {
@@ -173,7 +174,7 @@ export function createPowerLineGeometry(c: PowerLineInspectionConfig) {
 /** Compile one span into an inspection route and prove (or refute) its clearances. */
 export function planPowerLineInspection(input: unknown): PowerLinePlan {
   const c = validate(input)
-  const { spanM, right, sideSign, conductors, toNed, conductorDistance, towerDistance } = createPowerLineGeometry(c)
+  const { spanM, right, sideSign, conductors, toNed, toSpan, conductorDistance, towerDistance } = createPowerLineGeometry(c)
   // Minimum of a point distance along a straight leg: sample every 0.25 m, then refine.
   function legMinimum(from: SensorVector, to: SensorVector, distance: (p: SensorVector) => number) {
     const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2])
@@ -189,10 +190,11 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
   // Stations sit beside the outermost conductor on the chosen side, following its sag.
   const outer = conductors.reduce((o, k) => sideSign * k.lateralM > sideSign * o.lateralM ? k : o)
   const stationLateral = outer.lateralM + sideSign * c.standOffM
+  const gsdScope = c.camera.gsdScope ?? 'nearest'
   const stations: PowerLineStation[] = c.stationFractions.map((f, i) => {
     const x = f * spanM, positionM = toNed(x, stationLateral, outer.curve.heightAt(x) + c.heightOffsetM)
     const still = conductors.map(k => { const kq = toNed(x, k.lateralM, k.curve.heightAt(x)); return Math.hypot(positionM[0] - kq[0], positionM[1] - kq[1], positionM[2] - kq[2]) })
-    const conductorRangeM = Math.min(...still)
+    const conductorRangeM = gsdScope === 'all' ? Math.max(...still) : Math.min(...still)
     return { id: `station-${i + 1}`, alongM: x, positionM, conductorRangeM, gsdM: conductorRangeM / c.camera.focalPx, headingRad: Math.atan2(-sideSign * right[1], -sideSign * right[0]) }
   })
   const first = stations[0]!.positionM, last = stations.at(-1)!.positionM
@@ -211,7 +213,12 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
   if (minimumConductorClearanceM < requiredConductorClearanceM) reasons.push('conductor-clearance')
   if (minimumTowerClearanceM < requiredTowerClearanceM) reasons.push('tower-clearance')
   if (stations.some(s => s.gsdM > c.camera.maxGsdM)) reasons.push('gsd')
-  if (routeM.some(p => p[2] > 0)) reasons.push('below-ground')
+  const groundDown = (p: SensorVector) => {
+    const frac = Math.max(0, Math.min(1, toSpan(p).x / spanM))
+    return c.towers[0].baseM[2] + (c.towers[1].baseM[2] - c.towers[0].baseM[2]) * frac
+  }
+  const groundMargin = cl.bodyRadiusM + cl.positionBoundM
+  if (routeM.slice(1, -1).some(p => p[2] + groundMargin > groundDown(p))) reasons.push('below-ground')
   return {
     version: 1,
     config: c,

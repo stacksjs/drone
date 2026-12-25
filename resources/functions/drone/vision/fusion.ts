@@ -1,6 +1,6 @@
 import type { SensorVector } from '../sensors/types'
 import type { TrackingSnapshot } from '../camera/types'
-import { validBox } from '../camera/tracker'
+import { validateConfirmedTrackingSnapshot } from './tracking-validation'
 import type { VisionFusionSnapshot, VisionMetricObservation, VisionPairing, VisionTargetFix } from './types'
 
 function bounded(value: unknown, min: number, max: number) {
@@ -23,27 +23,7 @@ function validPairing(pairing: VisionPairing) {
     && bounded(pairing.offsetSigmaM, 0, 1) && pairing.offsetSigmaM > 0
 }
 function validTracking(tracking: TrackingSnapshot, lockId: string, nowMs: number) {
-  if (!tracking || tracking.state !== 'tracking' || tracking.confirmed !== true
-    || !tracking.selected || tracking.selected.id !== lockId || !identifier(lockId)
-    || !Number.isSafeInteger(tracking.sequence) || tracking.sequence! < 0
-    || !keys(tracking.association, ['frameSequence', 'candidateId', 'capturedAtMs'])
-    || !tracking.association || tracking.association.frameSequence !== tracking.sequence
-    || !identifier(tracking.association.candidateId)
-    || !bounded(tracking.association.capturedAtMs, Math.max(0, nowMs - 200), nowMs)
-    || tracking.selected.lastSeenAtMs !== tracking.association.capturedAtMs
-    || !Number.isSafeInteger(tracking.selected.confirmations) || tracking.selected.confirmations < 2 || tracking.selected.confirmations > 20
-    || !validBox(tracking.selected.box) || !bounded(tracking.selected.confidence, 0, 1)
-    || !Array.isArray(tracking.candidates) || tracking.candidates.length < 1 || tracking.candidates.length > 32
-    || !tracking.observation || !bounded(tracking.observation.horizontalError, -1, 1) || !bounded(tracking.observation.verticalError, -1, 1)) return false
-  if (Array.from(tracking.candidates).some(candidate => !candidate || !identifier(candidate.id) || candidate.label !== 'person' || !validBox(candidate.box) || !bounded(candidate.confidence, 0, 1))) return false
-  const matches = tracking.candidates.filter(candidate => candidate && candidate.id === tracking.association!.candidateId)
-  const candidate = matches[0]
-  return matches.length === 1 && !!candidate && candidate.label === 'person'
-    && candidate.confidence === tracking.selected.confidence && validBox(candidate.box)
-    && candidate.box.x === tracking.selected.box.x && candidate.box.y === tracking.selected.box.y
-    && candidate.box.width === tracking.selected.box.width && candidate.box.height === tracking.selected.box.height
-    && Math.abs(tracking.observation.horizontalError - 2 * (candidate.box.x + candidate.box.width / 2 - 0.5)) < 1e-9
-    && Math.abs(tracking.observation.verticalError - 2 * (candidate.box.y + candidate.box.height / 2 - 0.5)) < 1e-9
+  return validateConfirmedTrackingSnapshot(tracking, { nowMs, maxAgeMs: 200, minConfirmations: 2, lockId }) === null
 }
 
 function fresh(capturedAtMs: number, receivedAtMs: number, nowMs: number) {
