@@ -15,7 +15,9 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
   const triangles = volumeTriangulateRing(config.boundary), excluded = config.exclusions.flatMap(volumeTriangulateRing)
   const zones = config.prescription.map(zone => ({ ...zone, triangles: volumeTriangulateRing(zone.polygon) }))
   const pulseK = config.calibration.pulse ? applicationPulseFactor(config.calibration.pulse) : null, scaleK = applicationScaleFactor(config.calibration.scale)
-  const quantum = pulseK ? 1 / pulseK : 1 / scaleK, countMax = config.calibration.encoderCounts
+  const density = config.material.unit === 'L' ? config.material.densityKgPerL! : 1
+  const scaleQuantum = 1 / (scaleK * density)
+  const deliveryQuantum = pulseK ? 1 / pulseK : scaleQuantum, countMax = config.calibration.encoderCounts
   let lastAt = -1, grantSequence = 0, lease: ApplicationGrant | null = null, reference: string | null = null
   let latch: string | null = null, wasApplying = false, previousTarget = 0, previousPrimary = 0, previousMaster = 0
   let prior: ApplicationMeterFeedback | null = null, signature = '', delivered = 0, lastDeliveryAt = 0, demandedSince: number | null = null, mismatchSince: number | null = null, closedSince: number | null = null
@@ -69,11 +71,11 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
     const remaining = amount(f.scaleRaw)
     if (prior && f.sequence > prior.sequence) {
       const delta = pulseK ? (f.pulseCount - prior.pulseCount) / pulseK : Math.max(0, amount(prior.scaleRaw) - remaining)
-      const physicalMaximum = config.calibration.maxRatePerSecond * (f.capturedAtMs - prior.capturedAtMs) / 1000 + 2 * quantum
+      const physicalMaximum = config.calibration.maxRatePerSecond * (f.capturedAtMs - prior.capturedAtMs) / 1000 + 2 * deliveryQuantum
       if (delta > physicalMaximum) {
-        if (remaining > quantum * 2 || previousTarget === 0) latch ??= 'application-meter-inconsistent'
+        if (remaining > scaleQuantum * 2 || previousTarget === 0) latch ??= 'application-meter-inconsistent'
       }
-      else { delivered += delta; if (delta > quantum / 2) lastDeliveryAt = input.atMs }
+      else { delivered += delta; if (delta > deliveryQuantum / 2) lastDeliveryAt = input.atMs }
     }
     prior = { ...f }; signature = encoded
     history.push({ atMs: f.capturedAtMs, delivered })
@@ -114,12 +116,12 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
     if (i.enabled && !o.healthy) latch ??= o.reason
     if (i.enabled && (!o.guardClosed || ground && (ground.emergency || !ground.onSurface || ground.personM <= 2 || ground.obstacleM <= 1))) latch ??= 'application-safety-interlock'
     if (!Number.isSafeInteger(i.weather.capturedAtMs) || i.weather.capturedAtMs < 0 || i.atMs - i.weather.capturedAtMs > config.weatherLimits.maxAgeMs || i.weather.capturedAtMs > i.atMs || !Array.isArray(i.weather.windMps) || i.weather.windMps.length !== 2 || ![...i.weather.windMps, i.weather.temperatureC, i.weather.humidityPercent].every(Number.isFinite) || Math.hypot(...i.weather.windMps) > config.weatherLimits.maxWindMps || i.weather.temperatureC < config.weatherLimits.minTemperatureC || i.weather.temperatureC > config.weatherLimits.maxTemperatureC || i.weather.humidityPercent < config.weatherLimits.minHumidityPercent || i.weather.humidityPercent > 100 || typeof i.weather.inversion !== 'boolean' || i.weather.inversion) latch ??= 'application-weather-unqualified'
-    if (previousTarget > 0 && feedback.remaining !== null && feedback.remaining <= quantum * 2) latch ??= 'application-level-empty'
+    if (previousTarget > 0 && feedback.remaining !== null && feedback.remaining <= scaleQuantum * 2) latch ??= 'application-level-empty'
     if (previousTarget > 0 && demandedSince !== null && i.atMs - demandedSince > config.calibration.noFlowTimeoutMs && i.atMs - lastDeliveryAt > config.calibration.noFlowTimeoutMs) latch ??= 'application-inadequate-delivery'
     if (prior && (flight ? aerialBarrierDisagrees(prior) : Math.abs(prior.primaryEncoder / countMax - previousPrimary) > .06 || Math.abs(prior.masterEncoder / countMax - previousMaster) > .06)) mismatchSince ??= i.atMs
     else mismatchSince = null
     if (mismatchSince !== null && i.atMs - mismatchSince > settlingMs + 140) latch ??= 'application-barrier-position-disagreement'
-    if (closedSince !== null && i.atMs - closedSince > config.calibration.closingAllowanceMs && feedback.rate !== null && feedback.rate > Math.max(quantum / .4, config.calibration.minRatePerSecond / 2)) latch ??= 'application-unexpected-flow-after-close'
+    if (closedSince !== null && i.atMs - closedSince > config.calibration.closingAllowanceMs && feedback.rate !== null && feedback.rate > Math.max(deliveryQuantum / .4, config.calibration.minRatePerSecond / 2)) latch ??= 'application-unexpected-flow-after-close'
     let state: ApplicationDecision['state'] = 'standby', reason = 'application-outside-apply-task', target = 0, zoneId: string | null = null
     if (options.testMode || !options.authorizeImplement) { state = 'dry'; reason = options.testMode ? 'application-test-mode' : 'application-no-explicit-grant' }
     else if (!latch && i.enabled && lease && i.atMs < lease.expiresAtMs && i.missionState === 'running' && i.taskId.startsWith('apply-')) {
@@ -134,7 +136,7 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
         else {
           target = zone.ratePerHa * speed * config.implement.swathM / 10000; zoneId = zone.id
           if (zone.ratePerHa === 0) reason = 'application-zero-prescription'
-          else if (feedback.remaining !== null && feedback.remaining <= quantum * 2) { latch ??= 'application-level-empty'; target = 0 }
+          else if (feedback.remaining !== null && feedback.remaining <= scaleQuantum * 2) { latch ??= 'application-level-empty'; target = 0 }
           else if (target < config.calibration.minRatePerSecond || target > config.calibration.maxRatePerSecond) { latch ??= 'application-rate-unattainable'; target = 0 }
           else { state = 'applying'; reason = 'application-qualified-rate-control'; wasApplying = true }
         }
@@ -151,6 +153,6 @@ export function createApplicationController(configInput: ApplicationConfig, inpu
       while (valveCommands.length > 1 && valveCommands[1]!.atMs <= i.atMs - margin) valveCommands.shift()
       valveCommands.push({ atMs: i.atMs, primary: channels[0], master: channels[1] })
     }
-    return { atMs: i.atMs, state, reason, taskId: i.taskId, prescriptionId: zoneId, targetPerSecond: target, measuredPerSecond: feedback.rate, measuredDeliveredAmount: delivered, measurementUncertainty: 2 * quantum, estimatedPositionM: [...lastPosition], grantExpiresAtMs: lease?.expiresAtMs ?? null, channels, stopVehicle: latch !== null && flight === null }
+    return { atMs: i.atMs, state, reason, taskId: i.taskId, prescriptionId: zoneId, targetPerSecond: target, measuredPerSecond: feedback.rate, measuredDeliveredAmount: delivered, measurementUncertainty: 2 * deliveryQuantum, estimatedPositionM: [...lastPosition], grantExpiresAtMs: lease?.expiresAtMs ?? null, channels, stopVehicle: latch !== null && flight === null }
   } }
 }

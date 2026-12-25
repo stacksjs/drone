@@ -65,7 +65,7 @@ export function inspectCaptureQuality(plan: InspectionPlan, capture: Omit<Inspec
     }
     return camera.project([Math.min(nx + .5, w), Math.min(ny + .5, h)], false)
   }
-  let gsdM = 0, visible = 0, incidence = 0, mismatches = 0
+  let gsdM = 0, minGsdM = Infinity, visible = 0, incidence = 0, mismatches = 0
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const index = y * w + x, temperature = image.thermalCentiKelvin[index]!
     const hit = projected[index]!
@@ -77,12 +77,16 @@ export function inspectCaptureQuality(plan: InspectionPlan, capture: Omit<Inspec
     const right = neighborPoint(x + 1, y)
     if (right) {
       const step = Math.min(x + 1.5, w) - (x + .5)
-      gsdM = Math.max(gsdM, Math.hypot(right.pointM[0] - hit.pointM[0], right.pointM[1] - hit.pointM[1], right.pointM[2] - hit.pointM[2]) / step)
+      const sampleGsd = Math.hypot(right.pointM[0] - hit.pointM[0], right.pointM[1] - hit.pointM[1], right.pointM[2] - hit.pointM[2]) / step
+      gsdM = Math.max(gsdM, sampleGsd)
+      if (sampleGsd > 0) minGsdM = Math.min(minGsdM, sampleGsd)
     }
     const down = neighborPoint(x, y + 1)
     if (down) {
       const step = Math.min(y + 1.5, h) - (y + .5)
-      gsdM = Math.max(gsdM, Math.hypot(down.pointM[0] - hit.pointM[0], down.pointM[1] - hit.pointM[1], down.pointM[2] - hit.pointM[2]) / step)
+      const sampleGsd = Math.hypot(down.pointM[0] - hit.pointM[0], down.pointM[1] - hit.pointM[1], down.pointM[2] - hit.pointM[2]) / step
+      gsdM = Math.max(gsdM, sampleGsd)
+      if (sampleGsd > 0) minGsdM = Math.min(minGsdM, sampleGsd)
     }
   }
   if (!visible || gsdM <= 0) reasons.push('asset not resolved')
@@ -90,7 +94,8 @@ export function inspectCaptureQuality(plan: InspectionPlan, capture: Omit<Inspec
   if (mismatches / (image.width * image.height) > .1) reasons.push('image geometry disagreement')
   // Finite zero metrics carry explicit rejection reasons when no face pixels intersect.
   const focalPx = Math.max(plan.config.calibration.intrinsics.fx * image.width / output.crop[2], plan.config.calibration.intrinsics.fy * image.height / output.crop[3])
-  const blurPx = capture.exposureTimeUs / 1e6 * (motion.velocityMps / Math.max(gsdM, 1e-12) + motion.angularRateRadS * focalPx)
+  const blurGsdM = Number.isFinite(minGsdM) && minGsdM > 0 ? minGsdM : gsdM
+  const blurPx = capture.exposureTimeUs / 1e6 * (motion.velocityMps / Math.max(blurGsdM, 1e-12) + motion.angularRateRadS * focalPx)
   const expected = [capture.assetObservation.centerM[0] - plan.config.standOffM, capture.assetObservation.centerM[1] + station.uM, capture.assetObservation.centerM[2] - station.vM]
   const stationOffsetM = Math.hypot(...capture.pose.positionM.map((n, i) => n - expected[i]!))
   const assetFraction = visible / (image.width * image.height), q = plan.config.quality

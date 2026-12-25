@@ -87,7 +87,15 @@ export function compareSurveyEnergy(
   if (sites !== 7 && sites !== 12) throw new TypeError('Invalid survey layout')
   const plan = options?.layout ?? defaultSurveyLayouts[sites]
   const { longestSeconds, hoverW, packs, photos } = plan
+  if (!Number.isSafeInteger(longestSeconds) || longestSeconds < 1 || longestSeconds > 86400
+    || !Number.isFinite(hoverW) || hoverW <= 0 || hoverW > 100000
+    || !Number.isSafeInteger(packs) || packs < 1 || packs > 10000
+    || !Number.isSafeInteger(photos) || photos < 0 || photos > 1000000)
+    throw new RangeError('Invalid survey energy layout')
   const { availableWh: nominalWh, reservePercent } = options?.pack ?? defaultSurveyPack
+  if (!Number.isFinite(nominalWh) || nominalWh <= 0 || nominalWh > 100000
+    || !Number.isFinite(reservePercent) || reservePercent < 0 || reservePercent >= 100)
+    throw new RangeError('Invalid survey energy pack model')
   // Stress the existing pack model without changing the pack mass or reserve.
   const availableWh = capacityWh === undefined ? nominalWh : capacityWh
   if (!Number.isFinite(availableWh) || availableWh <= 0 || availableWh > nominalWh)

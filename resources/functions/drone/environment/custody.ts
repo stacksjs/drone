@@ -151,6 +151,9 @@ export function decideSampleCustody(input: { containerId: string, ack: VehiclePa
   if (ack.outcome === 'rejected') return { action: 'container-unused', containerId, reason: 'rejected' }
   if (ack.outcome !== 'confirmed') return { action: 'quarantine-container', containerId, reason: 'uncertain-outcome' }
   if (ack.metadata?.containerSealed !== true) return { action: 'quarantine-container', containerId, reason: 'not-sealed' }
+  if (!Number.isSafeInteger(ack.capturedAtMs) || ack.capturedAtMs < 0 || !Array.isArray(ack.positionM) || ack.positionM.length !== 3 || !ack.positionM.every(Number.isFinite)) {
+    return { action: 'quarantine-container', containerId, reason: 'ack-mismatch' }
+  }
   return {
     action: 'open-custody',
     containerId,
@@ -190,7 +193,7 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
   const keys = new Map<string, CustodyKey>()
   const parsedKeys = new Map<string, KeyObject | null>()
   for (const k of registry) {
-    if (!k || typeof k !== 'object' || !id(k.keyId) || keys.has(k.keyId) || !Number.isSafeInteger(k.validFromMs) || !Number.isSafeInteger(k.validToMs) || k.validFromMs < 0 || k.validFromMs > k.validToMs || typeof k.publicKeyDer !== 'string') return fail(0, 'malformed')
+    if (!k || typeof k !== 'object' || !id(k.keyId) || keys.has(k.keyId) || !custodyRoles.includes(k.role) || !Number.isSafeInteger(k.validFromMs) || !Number.isSafeInteger(k.validToMs) || k.validFromMs < 0 || k.validFromMs > k.validToMs || typeof k.publicKeyDer !== 'string') return fail(0, 'malformed')
     keys.set(k.keyId, k)
   }
   let previous = ZERO, lastAtMs = -Infinity, holder: string | null = null, sealId: string | null = null, pendingTo: string | null = null
@@ -260,7 +263,8 @@ export function verifyCustody(input: unknown, registry: readonly CustodyKey[], p
         sealId = d.sealId; state = 'sealed'
       }
       else if (d.kind === 'transferred') {
-        if (!keys.has(d.toKeyId) || d.toKeyId === holder) return fail(i, 'wrong-receiver')
+        const recipient = keys.get(d.toKeyId)
+        if (!recipient || d.toKeyId === holder || !custodyPermissions.received.includes(recipient.role)) return fail(i, 'wrong-receiver')
         if (sealId === null) flags.add('not-sealed-before-transfer')
         pendingTo = d.toKeyId; state = 'in-transit'
       }

@@ -41,7 +41,10 @@ export function utmPoint(crs: string, east: number, north: number): [number, num
   }
   const latitude = phi * degrees
   if (latitude < -80 || latitude > 84) throw new RangeError('Outside UTM latitude range')
-  const longitude = meridian + Math.atan2(Math.sinh(y), Math.cos(x)) * degrees
+  const deltaLambda = Math.atan2(Math.sinh(y), Math.cos(x))
+  // Match utmCoordinates' +-6 degree central-meridian zone-width accuracy guard.
+  if (Math.abs(deltaLambda) > 6 / degrees) throw new RangeError('Location is outside the UTM zone')
+  const longitude = meridian + deltaLambda * degrees
   return [Number((((longitude + 540) % 360) - 180).toFixed(9)), Number(latitude.toFixed(9))]
 }
 

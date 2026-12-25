@@ -65,7 +65,8 @@ export function parsePowerLineRecording(text: string): PowerLineFlight {
     // Photos are taken in station order, one each, so position in the list fixes both identities.
     if (!isPlainObject(rawCapture) || !hasOnlyKeys(rawCapture, captureKeys)) failPowerLineFlight('recorded capture')
     const c = rawCapture as any
-    if (c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
+    const expectedPitchRad = Math.atan2(0 - config.line.heightOffsetM, config.line.standOffM)
+    if (c.id !== `capture-${i + 1}` || c.stationId !== plan.stations[i]!.id || !epoch(c.capturedAtMs) || c.acknowledgedAtMs !== c.capturedAtMs + 40 || i > 0 && c.capturedAtMs <= r.captures[i - 1].acknowledgedAtMs || !point(c.positionM) || ![c.yawRad, c.pitchRad, c.velocityMps].every(finite) || Math.abs(c.pitchRad - expectedPitchRad) > 1e-9 || c.velocityMps < 0 || c.width !== powerLineRaster.width || c.height !== powerLineRaster.height) failPowerLineFlight('recorded capture')
     const rgba = decoded(c.rgbaBase64, pixels * 4), counts = decoded(c.thermalUint16leBase64, pixels * 2), view = new DataView(counts.buffer)
     const capture = { id: c.id, stationId: c.stationId, capturedAtMs: c.capturedAtMs, acknowledgedAtMs: c.acknowledgedAtMs, positionM: c.positionM, yawRad: c.yawRad, pitchRad: c.pitchRad, velocityMps: c.velocityMps, ...powerLineRaster, rgba, thermalCentiKelvin: Uint16Array.from({ length: pixels }, (_, k) => view.getUint16(k * 2, true)) }
     const quality = powerLineCaptureQuality(config, plan, capture)
@@ -154,7 +155,10 @@ export function comparePowerLineVisits(before: PowerLineFlight, after: PowerLine
   const pairs = before.plan.stations.map((s) => {
     const a = before.captures.find(c => c.stationId === s.id), b = after.captures.find(c => c.stationId === s.id)
     if (!a || !b) return { stationId: s.id, comparable: false, reasons: ['missing-capture'], cameraOffsetM: null, viewAngleRad: null, gsdRatio: null }
-    const cameraOffsetM = lineDistance(a.positionM, b.positionM), turn = Math.abs(a.yawRad - b.yawRad) % (2 * Math.PI), viewAngleRad = Math.min(turn, 2 * Math.PI - turn)
+    const cameraOffsetM = lineDistance(a.positionM, b.positionM)
+    const fa: [number, number, number] = [Math.cos(a.pitchRad) * Math.cos(a.yawRad), Math.cos(a.pitchRad) * Math.sin(a.yawRad), -Math.sin(a.pitchRad)]
+    const fb: [number, number, number] = [Math.cos(b.pitchRad) * Math.cos(b.yawRad), Math.cos(b.pitchRad) * Math.sin(b.yawRad), -Math.sin(b.pitchRad)]
+    const viewAngleRad = Math.acos(Math.max(-1, Math.min(1, fa[0] * fb[0] + fa[1] * fb[1] + fa[2] * fb[2])))
     const minGsdM = Math.min(a.quality.gsdM, b.quality.gsdM)
     const gsdRatio = minGsdM > 0 ? Math.max(a.quality.gsdM, b.quality.gsdM) / minGsdM : Infinity
     const reasons: string[] = []

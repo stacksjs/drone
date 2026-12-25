@@ -43,15 +43,18 @@ export function volumeTriangulateRing(input: VolumeXY[]): VolumeXY[][] {
   const ring = input.map(p => [...p] as VolumeXY)
   if (volumeSignedArea(ring) < 0) ring.reverse()
   // Collinear boundary vertices do not create positive-area ears.
-  let changed = true
-  while (changed && ring.length > 3) {
-    changed = false
-    for (let i = 0; i < ring.length; i++) {
-      if (volumeOnSegment(ring[i]!, ring[(i + ring.length - 1) % ring.length]!, ring[(i + 1) % ring.length]!)) {
-        ring.splice(i, 1); changed = true; break
+  function pruneCollinear() {
+    let changed = true
+    while (changed && ring.length > 3) {
+      changed = false
+      for (let i = 0; i < ring.length; i++) {
+        if (volumeOnSegment(ring[i]!, ring[(i + ring.length - 1) % ring.length]!, ring[(i + 1) % ring.length]!)) {
+          ring.splice(i, 1); changed = true; break
+        }
       }
     }
   }
+  pruneCollinear()
   const triangles: VolumeXY[][] = []
   while (ring.length > 3) {
     let found = false
@@ -63,8 +66,12 @@ export function volumeTriangulateRing(input: VolumeXY[]): VolumeXY[][] {
       triangles.push([a, b, c]); ring.splice(i, 1); found = true; break
     }
     if (!found) throw new Error('Volume boundary cannot be triangulated within numerical resolution')
+    pruneCollinear()
   }
-  triangles.push(ring)
+  if (ring.length === 3 && Math.abs(volumeSignedArea(ring)) > volumeGeometryEpsilon) {
+    triangles.push(ring)
+  }
+  if (!triangles.length) throw new Error('Volume boundary cannot be triangulated within numerical resolution')
   return triangles
 }
 export function volumeClipHalfPlane(input: VolumeXY[], value: (point: VolumeXY) => number): VolumeXY[] {
