@@ -90,7 +90,7 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
   const breach = left as typeof left | null
   const result = {
     response, settings: written, items: items.length, closedRadiusM: radiusM, modes, closestToCenterM, closestToFarM, maxAltitudeM, leftMission: breach,
-    landed: down.position, trueLanding, fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally),
+    modeAfterDisarm: down.mode, landed: down.position, trueLanding, fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally),
     messages: p.messages().map(({ severity, text }) => ({ severity, text })), minimumReservePercent: 30,
   }
   const facts = JSON.stringify(result)
