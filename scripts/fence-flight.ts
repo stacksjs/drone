@@ -5,7 +5,7 @@ import { defaultLimits } from '../resources/functions/drone/safety'
 import { at, flightProfiles } from './uploaded-mission-flight'
 
 type Place = readonly [north: number, east: number]
-type Response = 'report' | 'return'
+type Reaction = 'report' | 'return'
 /** Each shape is flown twice. Between those two flights only the response differs. */
 export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return'] as const
 export type FenceFlight = typeof fenceFlights[number]
@@ -17,6 +17,8 @@ const altitudeM = 12, radiusM = 6
  * PX4 only uses a rally point more than 10 m from home and at least 2 m closer than home.
  */
 const home: Place = [0, 0], closed: Place = [20, 0], far: Place = [30, 0], rally: Place = [14, -12]
+/** A stay-inside area with a notch cut in from the east. Every place in the plan and the rally point are inside it. */
+const corners: Place[] = [[-8, -18], [38, -18], [38, 20], [26, 20], [26, -6], [14, -6], [14, 20], [-8, 20]]
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
@@ -28,15 +30,14 @@ const shapes: Record<'circle' | 'notch', { region: GeofenceRegion, insideM: (pos
     region: { kind: 'circle', rule: 'stay-outside', center: at(...closed), radiusM },
     insideM: position => radiusM - distance(position, closed),
   },
-  // A stay-inside area with a notch cut in from the east. Every place in the plan and the rally point are inside it.
   notch: {
-    region: { kind: 'polygon', rule: 'stay-inside', vertices: ([[-8, -18], [38, -18], [38, 20], [26, 20], [26, -6], [14, -6], [14, 20], [-8, 20]] as const).map(place => at(...place)) },
+    region: { kind: 'polygon', rule: 'stay-inside', vertices: corners.map(place => at(...place)) },
     insideM: ({ north, east }) => Math.min(north - 14, 26 - north, east + 6),
   },
 }
 
 /** `action` is the only setting that differs between the two flights. */
-const settings: Record<AutopilotDriverId, { shared: Record<string, number>, action: string, values: Record<Response, number> }> = {
+const settings: Record<AutopilotDriverId, { shared: Record<string, number>, action: string, values: Record<Reaction, number> }> = {
   ardupilot: { shared: { FENCE_ENABLE: 1 }, action: 'FENCE_ACTION', values: { report: 0, return: 1 } },
   // PX4 returns at 60 m and waits at 30 m by default, which is far above this small area.
   px4: { shared: { RTL_RETURN_ALT: 15, RTL_DESCEND_ALT: 10 }, action: 'GF_ACTION', values: { report: 1, return: 3 } },
@@ -48,7 +49,7 @@ const settings: Record<AutopilotDriverId, { shared: Record<string, number>, acti
  */
 export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, driver: AutopilotDriverId, flight: FenceFlight, truth?: () => Promise<{ north: number, east: number }>) {
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
-  const response: Response = flight.endsWith('report') ? 'report' : 'return', shape = flight.startsWith('notch') ? 'notch' : 'circle'
+  const response: Reaction = flight.endsWith('report') ? 'report' : 'return', shape = flight.startsWith('notch') ? 'notch' : 'circle'
   const { region, insideM } = shapes[shape]
   const write = async (id: string, value: number) => {
     const current = await p.readParameter(id), written = await p.writeParameter(id, value, current.type)
