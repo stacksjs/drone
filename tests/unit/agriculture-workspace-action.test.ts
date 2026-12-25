@@ -19,7 +19,7 @@ interface Workspace {
   run: Signal<AgricultureRun | null>
   captureId: Signal<string>
   binding: Signal<boolean>
-  error: Signal<string>
+  formError: Signal<string>
   animalId: Signal<string>
   observerId: Signal<string>
   pixelX: Signal<number>
@@ -68,7 +68,7 @@ function workspace() {
     agricultureScenarios, simulateAgriculture, processAgriculture, calibrateAgricultureImage,
     createLivestockObservation: controlledObservation, agricultureImagePreview, agricultureLayerPreview,
   }
-  const actions = new Function(...Object.keys(dependencies), `${compiled}\nreturn { run, captureId, binding, error, animalId, observerId, pixelX, pixelY, note, observations, observeAnimal, clear, execute }`)(...Object.values(dependencies)) as Workspace
+  const actions = new Function(...Object.keys(dependencies), `${compiled}\nreturn { run, captureId, binding, formError, animalId, observerId, pixelX, pixelY, note, observations, observeAnimal, clear, execute }`)(...Object.values(dependencies)) as Workspace
   actions.run.set(baseline); actions.captureId.set('photo-0009')
   draft(actions, 'animal-a', 'Submitted animal A note.')
   return { actions, requests }
@@ -146,12 +146,12 @@ test('rejection preserves changed notes and a cleared epoch suppresses stale err
   requests[0]!.reject(new Error('Controlled observation rejection')); await pending
   expect(actions.note()).toBe('Keep this changed note.')
   expect(actions.observations()).toEqual([])
-  expect(actions.error()).toBe('Controlled observation rejection')
+  expect(actions.formError()).toBe('Controlled observation rejection')
   expect(actions.binding()).toBe(false)
   const stale = actions.observeAnimal()
   actions.clear(); actions.note.set('New epoch note.')
   requests[1]!.reject(new Error('Stale rejection')); await stale
-  expect(actions.error()).toBe('')
+  expect(actions.formError()).toBe('')
   expect(actions.note()).toBe('New epoch note.')
   expect(actions.observations()).toEqual([])
 })

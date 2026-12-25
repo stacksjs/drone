@@ -3,9 +3,9 @@ import { command } from '@stacksjs/testing'
 
 test('CI runs every standalone VTOL qualification outside the checkout', async () => {
   const workflow = Bun.YAML.parse(await Bun.file(new URL('../../.github/workflows/ci.yml', import.meta.url)).text()) as {
-    jobs: { 'cli-qualification': { steps: { run?: string, 'working-directory'?: string }[] } }
+    jobs: { 'cli-qualification-vehicles': { steps: { run?: string, 'working-directory'?: string }[] } }
   }
-  const steps = workflow.jobs['cli-qualification'].steps.filter(step => step.run?.startsWith('$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:hover'))
+  const steps = workflow.jobs['cli-qualification-vehicles'].steps.filter(step => step.run?.startsWith('$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:hover'))
   expect(steps.map(step => ({ command: step.run, directory: step['working-directory'] }))).toEqual([
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:hover', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:hover --scenario host-loss', directory: '${{ runner.temp }}' },

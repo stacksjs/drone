@@ -3,9 +3,9 @@ import { command } from '@stacksjs/testing'
 
 test('CI qualifies nominal and failure full-route commands outside the checkout', async () => {
   const workflow = Bun.YAML.parse(await Bun.file(new URL('../../.github/workflows/ci.yml', import.meta.url)).text()) as {
-    jobs: { 'cli-qualification': { steps: { run?: string, 'working-directory'?: string }[] } }
+    jobs: { 'cli-qualification-vehicles': { steps: { run?: string, 'working-directory'?: string }[] } }
   }
-  expect(workflow.jobs['cli-qualification'].steps.filter(step => step.run?.startsWith('$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate')).map(step => ({ command: step.run, directory: step['working-directory'] }))).toEqual([
+  expect(workflow.jobs['cli-qualification-vehicles'].steps.filter(step => step.run?.startsWith('$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate')).map(step => ({ command: step.run, directory: step['working-directory'] }))).toEqual([
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --electrical', directory: '${{ runner.temp }}' },
     { command: '$GITHUB_WORKSPACE/storage/runtime-build/cli/drone vtol:simulate --scenario host-loss --phase back --electrical', directory: '${{ runner.temp }}' },
