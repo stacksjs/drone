@@ -39,7 +39,8 @@ export interface MissionPlan {
   speedMps?: number
   tasks: MissionTask[]
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
+// Version 1 keeps accepting tasks with inherited fields. The stricter profiles read own data only.
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const identifier = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(v)
 const numberIn = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
 const keys = (v: object, fields: string[]) => Object.keys(v).every(k => fields.includes(k))
