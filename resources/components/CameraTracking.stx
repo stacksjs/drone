@@ -74,7 +74,7 @@ useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() 
       <label for="camera-token" class="block text-sm">Camera operator token</label>
       <input id="camera-token" x-model="token" type="password" autocomplete="off" minlength="32" maxlength="128" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200">
       <button type="submit" :disabled="busy() || refreshing()" class="px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded disabled:opacity-40">Connect</button>
-      <p class="text-neutral-400 text-sm">Use the token configured on your Pi. It stays in this tab's memory.</p>
+      <p class="text-neutral-400 text-sm">Use the token configured in your Pi .env file (run <code class="font-mono text-emerald-200">./buddy x500:setup</code> to generate one automatically). It stays in this tab's memory. Need hardware checks? Open <a href="/setup" class="text-emerald-200 underline underline-offset-4" data-no-router>X500 + Pi 5 Setup</a>.</p>
     </form>
     <p :if="error()" class="mt-5 p-3 text-sm border border-neutral-600 rounded" role="alert">{{ error() }}</p>
     <div :if="connected() && current()" class="grid gap-8 lg:grid-cols-[1.6fr_1fr] mt-8">

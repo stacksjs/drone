@@ -1,0 +1,600 @@
+<script client>
+import type { PiPowerOption } from '../functions/drone/x500/budget'
+import { defaultX500BudgetInput, estimateX500Budget } from '../functions/drone/x500/budget'
+import type { Px4BrowserReviewResult, X500ControllerModel } from '../functions/drone/x500/px4-profile'
+import { generatePx4FixParams, reviewPx4ParamsText, x500CoreParams, x500Pm02Params, x500ReceiverNotes, x500WiringReference } from '../functions/drone/x500/px4-profile'
+import type { SerialReceiptReview } from '../functions/drone/x500/receipt-review'
+import { reviewSerialReceipt } from '../functions/drone/x500/receipt-review'
+
+interface ReadinessCheck {
+  id: string
+  category: string
+  title: string
+  status: 'pass' | 'warn' | 'fail' | 'skip'
+  summary: string
+  fix?: string
+}
+
+interface ReadinessPayload {
+  kind: string
+  overall: 'ready' | 'review' | 'action-required'
+  host: { platform: string, arch: string, kernel: string, bunVersion: string, isPi5: boolean, boardModel: string | null }
+  counts: { pass: number, warn: number, fail: number, skip: number }
+  checks: ReadinessCheck[]
+  nextSteps: string[]
+  physicalFlightEnabled: false
+}
+
+const readiness = state<ReadinessPayload | null>(null)
+const loading = state(false)
+const loadError = state('')
+const controller = state<X500ControllerModel>('pixhawk-6c')
+const includePm02 = state(true)
+const paramsText = state('')
+const paramsReview = state<Px4BrowserReviewResult | null>(null)
+const paramsError = state('')
+const paramsFile = useRef<HTMLInputElement>('paramsFile')
+const completedSteps = state<string[]>([])
+
+// Interactive X500 weight, thrust and endurance estimator signals
+const airframeGrams = state(defaultX500BudgetInput.airframeGrams)
+const batteryGrams = state(defaultX500BudgetInput.batteryGrams)
+const batteryCells = state(defaultX500BudgetInput.batteryCells)
+const batteryMah = state(defaultX500BudgetInput.batteryMah)
+const companionGrams = state(defaultX500BudgetInput.companionGrams)
+const extraPayloadGrams = state(defaultX500BudgetInput.extraPayloadGrams)
+const reservePercent = state(defaultX500BudgetInput.reservePercent)
+const piPower = state<PiPowerOption>(defaultX500BudgetInput.piPower)
+
+// Local serial-receipt-v1 analyzer signals
+const receiptText = state('')
+const receiptReview = state<SerialReceiptReview | null>(null)
+const receiptError = state('')
+const receiptFile = useRef<HTMLInputElement>('receiptFile')
+
+const activeReceiverNote = derived(() => x500ReceiverNotes[controller()])
+const activeParams = derived(() => includePm02() ? [...x500CoreParams, ...x500Pm02Params] : [...x500CoreParams])
+const completedCount = derived(() => completedSteps().length)
+const fixPatch = derived(() => {
+  const rev = paramsReview()
+  if (!rev || rev.concerns.length === 0) return null
+  return generatePx4FixParams(rev.concerns, { includeBattery: includePm02() })
+})
+const budgetResult = derived(() => {
+  try {
+    return {
+      error: '',
+      estimate: estimateX500Budget({
+        airframeGrams: Number(airframeGrams()),
+        batteryGrams: Number(batteryGrams()),
+        batteryCells: Number(batteryCells()),
+        batteryMah: Number(batteryMah()),
+        companionGrams: Number(companionGrams()),
+        extraPayloadGrams: Number(extraPayloadGrams()),
+        reservePercent: Number(reservePercent()),
+        piPower: piPower(),
+      }),
+    }
+  }
+  catch (failure) {
+    return { error: failure instanceof Error ? failure.message : 'Invalid budget inputs', estimate: null }
+  }
+})
+
+const bringUpSteps = [
+  {
+    id: 'pi-os',
+    step: 'Step 1',
+    title: 'Bootstrap Raspberry Pi 5 OS, packages and permissions',
+    command: './scripts/setup-pi5.sh',
+    detail: 'Installs imx500-all, picamera2, opencv, adds dialout and video groups, blocks ModemManager from probing Pixhawk USB, and populates .env secrets.',
+  },
+  {
+    id: 'doctor',
+    step: 'Step 2',
+    title: 'Verify power, cooling, camera and Pixhawk USB',
+    command: './buddy x500:doctor && ./buddy x500:camera-test',
+    detail: 'Confirms 5 V supply, temperature, throttling flags, IMX500 model SHA-256, capture pipeline, and whether your Pixhawk 6C or 6X is uniquely detected.',
+  },
+  {
+    id: 'qgc',
+    step: 'Step 3',
+    title: 'Apply X500 v2 parameters in QGroundControl (props removed)',
+    command: './buddy x500:check --params-reference --pm02',
+    detail: 'Sets airframe 4019, SYS_USB_AUTO=2, USB_MAV_MODE=2, MAV_TYPE=2 and COM_RC_IN_MODE=0, then reboot Pixhawk and export vehicle.params.',
+  },
+  {
+    id: 'watch',
+    step: 'Step 4',
+    title: 'Confirm live receive-only Pixhawk telemetry on Pi 5',
+    command: './buddy x500:watch',
+    detail: 'Auto-detects a single connected Pixhawk USB port and streams live heartbeats, mode, battery and vehicle messages without transmitting any commands.',
+  },
+  {
+    id: 'camera',
+    step: 'Step 5',
+    title: 'Record a bench snapshot and test /camera person tracking',
+    command: './buddy x500:bench --output /tmp/x500-bench-1',
+    detail: 'Saves a private, secret-free BENCH-REPORT.md snapshot, then open /camera with DRONE_CAMERA_TOKEN from .env to test person selection and loss latching.',
+  },
+]
+
+let activeAbort: AbortController | null = null
+
+async function refreshReadiness() {
+  if (loading()) return
+  loading.set(true)
+  loadError.set('')
+  activeAbort?.abort()
+  const abort = new AbortController()
+  activeAbort = abort
+  try {
+    const response = await fetch('/api/x500/readiness', { cache: 'no-store', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) })
+    if (!response.ok) throw new Error(`Readiness check failed (${response.status})`)
+    const data = await response.json() as ReadinessPayload
+    readiness.set(data)
+  }
+  catch (failure) {
+    loadError.set(failure instanceof Error ? failure.message : 'Unable to load host readiness')
+  }
+  finally {
+    if (activeAbort === abort) activeAbort = null
+    loading.set(false)
+  }
+}
+
+function toggleStep(id: string) {
+  const current = completedSteps()
+  if (current.includes(id)) completedSteps.set(current.filter(item => item !== id))
+  else completedSteps.set([...current, id])
+}
+
+function isStepDone(id: string): boolean {
+  return completedSteps().includes(id)
+}
+
+function statusBadgeClass(status: string): string {
+  if (status === 'pass' || status === 'ok' || status === 'healthy') return 'text-emerald-200 border-emerald-400/50'
+  if (status === 'fail' || status === 'over-limit' || status === 'failed') return 'text-red-200 border-red-400/60'
+  if (status === 'warn' || status === 'review' || status === 'degraded' || status === 'no-telemetry') return 'text-amber-200 border-amber-400/60'
+  return 'text-neutral-400 border-neutral-600'
+}
+
+function statusLabel(status: string): string {
+  if (status === 'pass') return 'OK'
+  if (status === 'fail') return 'FIX'
+  if (status === 'warn') return 'REVIEW'
+  return 'SKIP'
+}
+
+function runParamsCheck() {
+  const raw = paramsText().trim()
+  if (!raw) {
+    paramsReview.set(null)
+    paramsError.set('Paste a QGroundControl .params export or choose a local file first.')
+    return
+  }
+  try {
+    paramsReview.set(reviewPx4ParamsText(raw, { pm02: includePm02() }))
+    paramsError.set('')
+  }
+  catch (failure) {
+    paramsReview.set(null)
+    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
+  }
+}
+
+async function openParamsFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (file.size > 1024 * 1024) {
+    paramsError.set('Parameter export exceeds 1 MiB limit.')
+    paramsReview.set(null)
+    return
+  }
+  try {
+    const text = await file.text()
+    paramsText.set(text)
+    runParamsCheck()
+  }
+  catch {
+    paramsError.set('Unable to read the selected file.')
+  }
+  finally {
+    if (paramsFile.current) paramsFile.current.value = ''
+  }
+}
+
+function clearParams() {
+  paramsText.set('')
+  paramsReview.set(null)
+  paramsError.set('')
+}
+
+function runReceiptCheck() {
+  const raw = receiptText().trim()
+  if (!raw) {
+    receiptReview.set(null)
+    receiptError.set('Paste a serial-receipt-v1 JSON/JSONL output or choose a local file first.')
+    return
+  }
+  try {
+    receiptReview.set(reviewSerialReceipt(raw))
+    receiptError.set('')
+  }
+  catch (failure) {
+    receiptReview.set(null)
+    receiptError.set(failure instanceof Error ? failure.message : 'Unable to parse serial-receipt-v1 JSON')
+  }
+}
+
+async function openReceiptFile(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (file.size > 2 * 1024 * 1024) {
+    receiptError.set('Receipt file exceeds 2 MiB limit.')
+    receiptReview.set(null)
+    return
+  }
+  try {
+    const text = await file.text()
+    receiptText.set(text)
+    runReceiptCheck()
+  }
+  catch {
+    receiptError.set('Unable to read the selected receipt file.')
+  }
+  finally {
+    if (receiptFile.current) receiptFile.current.value = ''
+  }
+}
+
+function clearReceipt() {
+  receiptText.set('')
+  receiptReview.set(null)
+  receiptError.set('')
+}
+
+function resetBudgetDefaults() {
+  airframeGrams.set(defaultX500BudgetInput.airframeGrams)
+  batteryGrams.set(defaultX500BudgetInput.batteryGrams)
+  batteryCells.set(defaultX500BudgetInput.batteryCells)
+  batteryMah.set(defaultX500BudgetInput.batteryMah)
+  companionGrams.set(defaultX500BudgetInput.companionGrams)
+  extraPayloadGrams.set(defaultX500BudgetInput.extraPayloadGrams)
+  reservePercent.set(defaultX500BudgetInput.reservePercent)
+  piPower.set(defaultX500BudgetInput.piPower)
+}
+
+onMount(() => { void refreshReadiness() })
+onDestroy(() => { activeAbort?.abort(); activeAbort = null })
+</script>
+
+<template>
+  <section aria-labelledby="setup-title" class="space-y-12">
+    <div class="max-w-3xl">
+      <p class="font-mono text-emerald-200 text-xs">HOLYBRO X500 V2 + RASPBERRY PI 5</p>
+      <h1 id="setup-title" class="mt-3 font-semibold text-3xl tracking-tight sm:text-4xl">Get your X500 and Pi 5 running cleanly.</h1>
+      <p class="mt-3 leading-relaxed text-neutral-400">One setup hub for Pi 5 power and camera checks, Pixhawk 6C or 6X QGroundControl parameters, weight and battery planning, serial receipt diagnostics, and receive-only USB telemetry. Keep propellers removed for every bench step.</p>
+      <div class="flex flex-wrap gap-4 mt-5 text-sm">
+        <a href="/docs/x500-quickstart" class="text-emerald-200 underline underline-offset-4 hover:text-white" data-no-router>Read the X500 + Pi 5 Quick Start</a>
+        <a href="/camera" class="text-neutral-300 underline underline-offset-4 hover:text-white" data-no-router>Open Camera Tracking</a>
+        <a href="/diagnostics" class="text-neutral-300 underline underline-offset-4 hover:text-white" data-no-router>Open Diagnostics</a>
+      </div>
+    </div>
+
+    <section aria-labelledby="live-readiness-title" class="pt-8 border-neutral-700 border-t">
+      <div class="flex flex-wrap gap-4 items-center justify-between">
+        <div>
+          <h2 id="live-readiness-title" class="font-semibold text-xl">1. Live host readiness</h2>
+          <p class="mt-1 text-neutral-400 text-sm">Read-only check from this machine. Run on your Raspberry Pi 5 to inspect 5 V power, temperature, storage, IMX500 packages and Pixhawk USB.</p>
+        </div>
+        <button type="button" @click="refreshReadiness()" :disabled="loading()" class="px-4 py-2 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded focus-visible:outline-white disabled:opacity-40">
+          {{ loading() ? 'Checking...' : 'Re-run checks' }}
+        </button>
+      </div>
+
+      <p :if="loadError()" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ loadError() }}</p>
+
+      <div :if="readiness()" class="mt-6 space-y-5">
+        <div class="grid gap-4 sm:grid-cols-4 p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+          <div>
+            <p class="text-neutral-400 text-xs">Host</p>
+            <p class="mt-1 font-mono">{{ readiness()?.host.boardModel ?? (readiness()?.host.platform + '/' + readiness()?.host.arch) }}</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Bun runtime</p>
+            <p class="mt-1 font-mono">{{ readiness()?.host.bunVersion }}</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Overall status</p>
+            <p class="mt-1 font-mono text-emerald-200 uppercase" data-readiness-overall>{{ readiness()?.overall }}</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Tally</p>
+            <p class="mt-1 font-mono">{{ readiness()?.counts.pass }} ok / {{ readiness()?.counts.warn }} review / {{ readiness()?.counts.fail }} fix</p>
+          </div>
+        </div>
+
+        <ul class="border border-neutral-700 divide-neutral-800 divide-y rounded-lg">
+          <li :for="check in readiness()?.checks || []" :key="check.id" class="p-4">
+            <div class="flex flex-wrap gap-3 items-baseline justify-between">
+              <span class="font-medium text-sm">{{ check.title }}</span>
+              <span :class="`px-2 py-0.5 font-mono text-xs border rounded ${statusBadgeClass(check.status)}`">{{ statusLabel(check.status) }}</span>
+            </div>
+            <p class="mt-1 text-neutral-400 text-sm">{{ check.summary }}</p>
+            <p :if="check.fix" class="mt-2 font-mono text-emerald-200 text-xs">Fix: {{ check.fix }}</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="checklist-title" class="pt-8 border-neutral-700 border-t">
+      <div class="flex flex-wrap gap-3 items-baseline justify-between">
+        <div>
+          <h2 id="checklist-title" class="font-semibold text-xl">2. Five-step bring-up checklist</h2>
+          <p class="mt-1 text-neutral-400 text-sm">Follow in order with propellers removed. Track your progress in this tab.</p>
+        </div>
+        <span class="font-mono text-emerald-200 text-xs">{{ completedCount() }} / 5 done</span>
+      </div>
+
+      <ol class="grid gap-4 mt-6">
+        <li :for="item in bringUpSteps" :key="item.id" class="p-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+          <div class="flex flex-wrap gap-3 items-start justify-between">
+            <div class="flex-1 min-w-0">
+              <p class="font-mono text-emerald-200 text-xs">{{ item.step }}</p>
+              <h3 class="mt-1 font-medium text-base">{{ item.title }}</h3>
+              <p class="mt-1 text-neutral-400 text-sm">{{ item.detail }}</p>
+              <pre class="overflow-x-auto mt-3 px-3 py-2 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ item.command }}</code></pre>
+            </div>
+            <button type="button" @click="toggleStep(item.id)" :class="`px-3 py-2 text-xs font-mono border rounded ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
+              {{ isStepDone(item.id) ? 'Done' : 'Mark done' }}
+            </button>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="px4-ref-title" class="pt-8 border-neutral-700 border-t">
+      <h2 id="px4-ref-title" class="font-semibold text-xl">3. QGroundControl X500 v2 parameter reference</h2>
+      <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Choose your Pixhawk model to see receiver wiring, power module details, and the exact parameters needed for receive-only Pi 5 telemetry.</p>
+
+      <div class="flex flex-wrap gap-3 items-center mt-5">
+        <button type="button" @click="controller.set('pixhawk-6c')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6c' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6C (FMUv6C)</button>
+        <button type="button" @click="controller.set('pixhawk-6x')" :class="`px-4 py-2 text-sm border rounded ${controller() === 'pixhawk-6x' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Pixhawk 6X (FMUv6X)</button>
+        <label class="flex gap-2 items-center ml-2 text-neutral-300 text-sm cursor-pointer">
+          <input type="checkbox" x-model="includePm02" class="accent-emerald-200">
+          Include PM02 V3 + 4S 5000 mAh battery rows
+        </label>
+      </div>
+
+      <dl class="grid gap-4 md:grid-cols-3 mt-5 p-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div>
+          <dt class="text-neutral-400 text-xs">USB VID:PID</dt>
+          <dd class="mt-1 font-mono text-emerald-200">{{ activeReceiverNote().usbVidPid }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-400 text-xs">Power module</dt>
+          <dd class="mt-1">{{ activeReceiverNote().powerModule }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-400 text-xs">RC receiver link</dt>
+          <dd class="mt-1">{{ activeReceiverNote().rcProtocol }}</dd>
+        </div>
+      </dl>
+      <p class="mt-3 text-neutral-400 text-xs">{{ activeReceiverNote().details }}</p>
+
+      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
+              <th scope="col" class="px-4 py-3">Parameter</th>
+              <th scope="col" class="px-4 py-3">Value</th>
+              <th scope="col" class="px-4 py-3">Why it matters</th>
+            </tr>
+          </thead>
+          <tbody class="divide-neutral-800 divide-y">
+            <tr :for="param in activeParams()" :key="param.name">
+              <td class="px-4 py-3 font-mono text-emerald-200">{{ param.name }}</td>
+              <td class="px-4 py-3 font-mono">{{ param.expected }}</td>
+              <td class="px-4 py-3 text-neutral-300">{{ param.why }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="params-checker-title" class="pt-8 border-neutral-700 border-t">
+      <h2 id="params-checker-title" class="font-semibold text-xl">4. Check your saved QGroundControl .params file</h2>
+      <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Analyze your exported vehicle.params locally in this browser tab. Nothing is uploaded, and no settings are ever written to an aircraft.</p>
+
+      <div class="flex flex-wrap gap-4 items-center mt-5">
+        <div>
+          <label for="qgc-params-file" class="block mb-2 text-sm">Open vehicle.params (up to 1 MiB)</label>
+          <input id="qgc-params-file" ref="paramsFile" type="file" accept=".params,.txt" @change="openParamsFile($event)" class="block max-w-full text-neutral-300 text-sm">
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <label for="qgc-params-text" class="block mb-2 text-neutral-400 text-xs">Or paste parameter export lines directly</label>
+        <textarea id="qgc-params-text" x-model="paramsText" rows="5" placeholder="# Onboard parameters for Vehicle 1&#10;# Stack: PX4 Pro&#10;# Version: 1.18.0 Stable" class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-emerald-200"></textarea>
+        <div class="flex flex-wrap gap-3 mt-3">
+          <button type="button" @click="runParamsCheck()" class="px-4 py-2 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded">Check parameters</button>
+          <button :if="paramsText() || paramsReview()" type="button" @click="clearParams()" class="px-4 py-2 text-neutral-400 text-sm underline underline-offset-4">Clear</button>
+        </div>
+      </div>
+
+      <p :if="paramsError()" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ paramsError() }}</p>
+
+      <div :if="paramsReview()" class="mt-6 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div class="flex flex-wrap gap-4 items-baseline justify-between">
+          <div>
+            <p class="text-neutral-400 text-xs">PX4 parameter check result</p>
+            <p class="mt-1 font-mono text-emerald-200 text-lg" data-params-status>{{ (paramsReview()?.concerns.length ?? 0) === 0 ? 'MATCHES X500 V2 REFERENCE' : (paramsReview()?.concerns.length + ' ITEM(S) TO FIX IN QGC') }}</p>
+          </div>
+          <p class="font-mono text-neutral-300 text-xs">PX4 {{ paramsReview()?.version }} | Airframe {{ paramsReview()?.airframe }} | Source {{ paramsReview()?.source }}</p>
+        </div>
+
+        <ul :if="(paramsReview()?.guidance.length ?? 0) > 0" class="space-y-3">
+          <li :for="item in paramsReview()?.guidance || []" :key="item.code" class="p-3 bg-neutral-950 border border-amber-400/50 rounded">
+            <p class="font-medium text-amber-200 text-sm">{{ item.title }}</p>
+            <p :if="item.parameter && item.recommendedValue" class="mt-1 font-mono text-emerald-200 text-xs">Set {{ item.parameter }} = {{ item.recommendedValue }}</p>
+            <p class="mt-1 text-neutral-300 text-xs">{{ item.action }}</p>
+          </li>
+        </ul>
+
+        <details :if="fixPatch() && (fixPatch()?.count ?? 0) > 0" class="pt-3 border-neutral-700 border-t">
+          <summary class="text-emerald-200 text-sm cursor-pointer">Show minimal QGroundControl review patch ({{ fixPatch()?.count }} row(s))</summary>
+          <pre class="overflow-x-auto mt-3 p-3 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ fixPatch()?.text }}</code></pre>
+        </details>
+
+        <p :if="(paramsReview()?.guidance.length ?? 0) === 0" class="text-emerald-200 text-sm">All checked USB, airframe and RC authority fields match the X500 v2 reference. Verify live telemetry and RC failsafe with propellers removed.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="budget-title" class="pt-8 border-neutral-700 border-t">
+      <div class="flex flex-wrap gap-3 items-baseline justify-between">
+        <div>
+          <h2 id="budget-title" class="font-semibold text-xl">5. X500 v2 weight, thrust, current and hover estimator</h2>
+          <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Enter your weighed parts to check thrust-to-weight margin, PM02 V3 30 A lead current, and conservative hover time. Modeled planning tool only.</p>
+        </div>
+        <button type="button" @click="resetBudgetDefaults()" class="text-neutral-400 text-xs underline underline-offset-4 hover:text-white">Reset X500 + Pi 5 defaults</button>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-5 text-sm">
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Airframe + Pixhawk (g)</span>
+          <input type="number" min="200" max="5000" step="10" x-model.number="airframeGrams" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Battery weight (g)</span>
+          <input type="number" min="50" max="3000" step="10" x-model.number="batteryGrams" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Battery capacity (mAh)</span>
+          <input type="number" min="500" max="30000" step="100" x-model.number="batteryMah" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">LiPo cells (4S for stock ESCs)</span>
+          <input type="number" min="2" max="12" step="1" x-model.number="batteryCells" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Pi 5 + cooler + AI camera + mount (g)</span>
+          <input type="number" min="0" max="2000" step="5" x-model.number="companionGrams" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Extra payload (g)</span>
+          <input type="number" min="0" max="5000" step="10" x-model.number="extraPayloadGrams" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Battery reserve (%)</span>
+          <input type="number" min="10" max="60" step="5" x-model.number="reservePercent" class="mt-1 px-3 py-2 w-full font-mono bg-neutral-900 border border-neutral-700 rounded">
+        </label>
+        <label class="block">
+          <span class="text-neutral-400 text-xs">Pi 5 power rail</span>
+          <select x-model="piPower" class="mt-1 px-3 py-2 w-full bg-neutral-900 border border-neutral-700 rounded">
+            <option value="pololu-gpio">Pololu D24V50F5 (5 V GPIO)</option>
+            <option value="usb-pd-5v5a">5 V / 5 A USB-C PD converter</option>
+            <option value="bench-27w">Official 27 W AC bench supply</option>
+          </select>
+        </label>
+      </div>
+
+      <p :if="budgetResult().error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ budgetResult().error }}</p>
+
+      <div :if="budgetResult().estimate" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+          <div>
+            <p class="text-neutral-400 text-xs">All-up weight (AUW)</p>
+            <p class="mt-1 font-mono text-emerald-200 text-lg">{{ budgetResult().estimate?.mass.totalGrams }} g</p>
+            <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.mass.perMotorHoverGrams }} g / motor</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Thrust-to-weight</p>
+            <p class="mt-1 font-mono text-lg">{{ budgetResult().estimate?.propulsion.thrustToWeight }}:1</p>
+            <p class="text-neutral-400 text-xs">Est. {{ budgetResult().estimate?.propulsion.estimatedHoverThrottlePercent }}% hover throttle</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Est. hover draw</p>
+            <p class="mt-1 font-mono text-lg">{{ budgetResult().estimate?.propulsion.estimatedHoverCurrentAmps }} A</p>
+            <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.power.estimatedHoverWatts }} W (PM02 leads: 30 A cont)</p>
+          </div>
+          <div>
+            <p class="text-neutral-400 text-xs">Est. hover time (modeled)</p>
+            <p class="mt-1 font-mono text-emerald-200 text-lg">~{{ budgetResult().estimate?.power.estimatedHoverMinutes }} min</p>
+            <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.power.usableWh }} Wh usable</p>
+          </div>
+        </div>
+
+        <p class="text-neutral-300 text-xs">{{ budgetResult().estimate?.power.piSupplyNote }}</p>
+
+        <ul :if="(budgetResult().estimate?.warnings.length ?? 0) > 0" class="space-y-2">
+          <li :for="w in budgetResult().estimate?.warnings || []" :key="w.code" :class="`p-3 text-xs border rounded ${w.severity === 'fail' ? 'text-red-200 border-red-400/60 bg-neutral-950' : 'text-amber-200 border-amber-400/50 bg-neutral-950'}`">
+            {{ w.message }}
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="receipt-checker-title" class="pt-8 border-neutral-700 border-t">
+      <h2 id="receipt-checker-title" class="font-semibold text-xl">6. Analyze a Pi 5 serial telemetry receipt</h2>
+      <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Open or paste a JSON/JSONL receipt from <code class="font-mono text-emerald-200">./buddy telemetry:receive px4 --serial ... --summary</code> or <code class="font-mono text-emerald-200">./buddy x500:bench</code> to diagnose missing heartbeats, gaps and baud bottlenecks locally.</p>
+
+      <div class="mt-4 space-y-3">
+        <div>
+          <label for="serial-receipt-file" class="block mb-2 text-sm">Open serial-receipt.json / .jsonl</label>
+          <input id="serial-receipt-file" ref="receiptFile" type="file" accept=".json,.jsonl,.txt" @change="openReceiptFile($event)" class="block max-w-full text-neutral-300 text-sm">
+        </div>
+        <label for="serial-receipt-text" class="block text-neutral-400 text-xs">Or paste receipt JSON</label>
+        <textarea id="serial-receipt-text" x-model="receiptText" rows="4" placeholder='{"kind":"serial-receipt-v1","driver":"px4",...}' class="p-3 w-full font-mono text-xs bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-emerald-200"></textarea>
+        <div class="flex flex-wrap gap-3">
+          <button type="button" @click="runReceiptCheck()" class="px-4 py-2 font-semibold text-neutral-950 text-sm bg-emerald-200 rounded">Analyze receipt</button>
+          <button :if="receiptText() || receiptReview()" type="button" @click="clearReceipt()" class="px-4 py-2 text-neutral-400 text-sm underline underline-offset-4">Clear</button>
+        </div>
+      </div>
+
+      <p :if="receiptError()" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ receiptError() }}</p>
+
+      <div :if="receiptReview()" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div class="flex flex-wrap gap-4 items-baseline justify-between">
+          <div>
+            <p class="text-neutral-400 text-xs">Link verdict</p>
+            <p class="mt-1 font-mono text-emerald-200 text-lg uppercase">{{ receiptReview()?.verdict }}</p>
+          </div>
+          <p class="font-mono text-neutral-300 text-xs">{{ receiptReview()?.driver }} | {{ receiptReview()?.durationSeconds }} s | {{ receiptReview()?.freshness.overallPercent }}% fresh | {{ receiptReview()?.counts.heartbeats }} HB / {{ receiptReview()?.counts.knownBatteries }} batt / {{ receiptReview()?.counts.positions }} pos</p>
+        </div>
+        <ul class="space-y-2">
+          <li :for="finding in receiptReview()?.findings || []" :key="finding.message" :class="`p-3 text-xs border rounded bg-neutral-950 ${statusBadgeClass(finding.severity)}`">
+            <p>{{ finding.message }}</p>
+            <p :if="finding.action" class="mt-1 font-mono text-neutral-300">Action: {{ finding.action }}</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section aria-labelledby="wiring-ref-title" class="pt-8 border-neutral-700 border-t">
+      <h2 id="wiring-ref-title" class="font-semibold text-xl">7. X500 v2 + Raspberry Pi 5 wiring safety summary</h2>
+      <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Check every power and data boundary before powering the aircraft.</p>
+      <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg">
+        <table class="w-full text-left text-sm">
+          <thead>
+            <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
+              <th scope="col" class="px-4 py-3">Subsystem</th>
+              <th scope="col" class="px-4 py-3">Connection</th>
+              <th scope="col" class="px-4 py-3">Critical rule</th>
+            </tr>
+          </thead>
+          <tbody class="divide-neutral-800 divide-y">
+            <tr :for="row in x500WiringReference" :key="row.subsystem">
+              <td class="px-4 py-3 font-medium text-emerald-200">{{ row.subsystem }}</td>
+              <td class="px-4 py-3 font-mono text-xs">{{ row.connection }}</td>
+              <td class="px-4 py-3 text-neutral-300">{{ row.rule }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="pt-5 leading-relaxed text-neutral-400 text-xs border-neutral-700 border-t">Physical telemetry is strictly receive-only. No page or CLI command in Drone arms motors, switches flight modes, flashes firmware or sends flight commands to a physical aircraft.</p>
+  </section>
+</template>

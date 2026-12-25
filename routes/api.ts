@@ -7,6 +7,7 @@ import { createTypedRouter, route } from '@stacksjs/router'
 import DroneStatus from '../app/Actions/DroneStatus'
 import CameraState from '../app/Actions/CameraState'
 import CameraCommand from '../app/Actions/CameraCommand'
+import X500Readiness from '../app/Actions/X500Readiness'
 
 import PublicSafetyIncidentCreate from '../app/Actions/PublicSafetyIncidentCreate'
 import PublicSafetyIncidentRead from '../app/Actions/PublicSafetyIncidentRead'
@@ -59,6 +60,7 @@ route.use(incidentHttpBoundary)
 route.use(patrolHttpBoundary)
 
 export const api = createTypedRouter().get('/drone/capabilities', DroneStatus)
+  .get('/x500/readiness', X500Readiness)
   .get('/camera/state', CameraState)
 // Authenticate before reading the bounded wire body. The typed builder has no parseBody option.
 route.post('/camera/command', CameraCommand).parseBody(false)
