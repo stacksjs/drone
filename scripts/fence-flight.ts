@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict'
 import type { createPx4Driver, GeofenceRegion, MissionItem, RallyPoint } from '../resources/functions/drone/drivers'
 import type { AutopilotDriverId } from '../resources/functions/drone/drivers/profiles'
+import { DriverProtocolError } from '../resources/functions/drone/drivers/protocol'
 import { checkRouteAgainstFence } from '../resources/functions/drone/drivers/route-fence'
 import { defaultLimits } from '../resources/functions/drone/safety'
 import { at, flightProfiles } from './uploaded-mission-flight'
 
 type Place = readonly [north: number, east: number]
 type Reaction = 'report' | 'return'
+type Position = { north: number, east: number, down: number }
+type Adapter = Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>
+type Truth = () => Promise<{ north: number, east: number }>
 /**
  * Each shape is flown twice across its forbidden ground, and only the response differs between those two flights.
  * `clear` loads the circle and the notch, set to return, and reaches the same places by a detour around them.
+ * The `height` flights load no shape. They set a height limit that the same plan climbs through.
  */
-export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear'] as const
+export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear', 'height-report', 'height-return'] as const
 export type FenceFlight = typeof fenceFlights[number]
 
 const altitudeM = 12, radiusM = 6
@@ -29,6 +34,8 @@ const blockCorners: Place[] = [[14, -6], [26, -6], [26, 6], [14, 6]]
 const detour: Place[] = [[2, -12], [30, -12]]
 /** The detour is planned to keep 4 m from every edge. The check has to accept it with a margin of 3 m. */
 const plannedGapM = 4, marginM = 3
+/** The far place is 3 m above the limit and every other place is 3 m below it. */
+const limitM = 15, tallM = 18, raisedLimitM = 25
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
@@ -57,62 +64,36 @@ const settings: Record<AutopilotDriverId, { shared: Record<string, number>, acti
   px4: { shared: { RTL_RETURN_ALT: 15, RTL_DESCEND_ALT: 10 }, action: 'GF_ACTION', values: { report: 1, return: 3 } },
 }
 
-/**
- * Flies one plan across a fence in the isolated simulator. With `report` the vehicle has to finish the
- * plan, with `return` it has to leave and land on the rally point. Nothing else differs between the two.
- */
-export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, driver: AutopilotDriverId, flight: FenceFlight, truth?: () => Promise<{ north: number, east: number }>) {
-  const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
-  const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
-  const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : flight.startsWith('block') ? 'block' : 'circle']
-  const regions = loaded.map(shape => shapes[shape].region)
-  const insideM = (position: { north: number, east: number }) => Math.max(...loaded.map(shape => shapes[shape].insideM(position)))
-  const write = async (id: string, value: number) => {
-    const current = await p.readParameter(id), written = await p.writeParameter(id, value, current.type)
-    assert.equal(written.value, value)
-    return { id, before: current.value, value }
-  }
-  const points: RallyPoint[] = [{ ...at(...rally), frame: 6, altitudeM: 0 }]
-  assert.equal((await p.uploadFence(regions)).accepted, true)
-  assert.equal((await p.uploadRally(points)).accepted, true)
-  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
-  assert.equal((await p.downloadRally()).length, 1)
-  const written = []
-  for (const [id, value] of [...Object.entries(shared), [action, values[response]] as const]) written.push(await write(id, value))
+async function write(p: Adapter['protocol'], id: string, value: number) {
+  const current = await p.readParameter(id), written = await p.writeParameter(id, value, current.type)
+  assert.equal(written.value, value)
+  return { id, before: current.value, value }
+}
+const waypoint = (driver: AutopilotDriverId, place: Place, heightM = altitudeM) => ({ command: 16, frame: 6, ...at(...place), altitudeM: heightM, ...driver === 'px4' ? { acceptanceRadiusM: 1 } : {} } as const)
+/** Takes off, visits the places and lands at home. */
+const planOf = (driver: AutopilotDriverId, places: MissionItem[]): MissionItem[] => [
+  ...flightProfiles[driver].home ? [{ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 } as const] : [],
+  { command: 22, frame: 6, ...at(...home), altitudeM }, { command: 178, speedMps: 2 },
+  ...places, { command: 21, frame: 6, ...at(...home), altitudeM: 0 },
+]
 
-  const waypoint = (place: Place) => ({ command: 16, frame: 6, ...at(...place), altitudeM, ...driver === 'px4' ? { acceptanceRadiusM: 1 } : {} } as const)
-  const plan = (way: readonly Place[]): MissionItem[] => [
-    ...profile.home ? [{ command: 16, frame: 5, latitudeDeg: 1, longitudeDeg: 1, altitudeM: 10 } as const] : [],
-    { command: 22, frame: 6, ...at(...home), altitudeM }, { command: 178, speedMps: 2 },
-    waypoint(home), ...way.map(waypoint), waypoint(far), ...way.toReversed().map(waypoint), waypoint(home),
-    { command: 21, frame: 6, ...at(...home), altitudeM: 0 },
-  ]
-  const straight = plan([]), items = clear ? plan(detour) : straight
-  const check = (checked: readonly MissionItem[]) => checkRouteAgainstFence(checked, regions, { driver, start: at(...home), marginM })
-  // The driver's own check has to name both straight crossings, for every region, before the vehicle flies anything.
-  const crossing = check(straight), farIndex = straight.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
-  assert.deepEqual(crossing.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.region, leg.clearanceM]),
-    [farIndex - 1, farIndex].flatMap(from => regions.map((_, region) => [from, from + 1, region, 0])))
-  assert.deepEqual(crossing.unchecked, [])
-  const route = clear ? check(items) : crossing
-  assert.equal(route.clear, clear, JSON.stringify(route))
-  assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
-  if (profile.requestProgress) await p.setMessageRate(42, 5)
-
+/** Starts the stored plan and records the flight until the vehicle has landed and disarmed itself. */
+async function followMission(adapter: Adapter, driver: AutopilotDriverId, pastLimitM: (position: Position) => number, ceilingM: number, truth?: Truth) {
+  const p = adapter.protocol, profile = flightProfiles[driver]
   const modes: string[] = []
-  let deepestInsideM = -Infinity, closestToFarM = Infinity, maxAltitudeM = 0
-  let left: { mode: string, north: number, east: number, insideM: number } | null = null, flying = false
+  let deepestM = -Infinity, closestToFarM = Infinity, maxAltitudeM = 0
+  let left: { mode: string, north: number, east: number, pastLimitM: number } | null = null, flying = false
   const observe = () => {
     const t = adapter.read()
     assert(t && t.positionHealthy && !p.faulted && t.batteryPercent >= 30, 'Lost simulated telemetry or battery reserve')
     const ageMs = performance.now() - t.receivedAtMs, { north, east, down } = t.position
     assert(ageMs >= 0 && ageMs <= defaultLimits.maxTelemetryAgeMs, `Stale telemetry at ${ageMs} ms`)
-    assert(Math.hypot(north, east) < 36 && -down < 20, 'Outside the planned area')
+    assert(Math.hypot(north, east) < 36 && -down < ceilingM, 'Outside the planned area')
     if (modes.at(-1) !== t.mode) { modes.push(t.mode); console.error('SITL mode', t.mode, north.toFixed(1), east.toFixed(1)) }
     if (t.armed) {
       flying ||= t.mode === 'mission'
-      if (flying && t.mode !== 'mission') left ??= { mode: t.mode, north, east, insideM: insideM(t.position) }
-      deepestInsideM = Math.max(deepestInsideM, insideM(t.position))
+      if (flying && t.mode !== 'mission') left ??= { mode: t.mode, north, east, pastLimitM: pastLimitM(t.position) }
+      deepestM = Math.max(deepestM, pastLimitM(t.position))
       closestToFarM = Math.min(closestToFarM, distance(t.position, far))
       maxAltitudeM = Math.max(maxAltitudeM, -down)
     }
@@ -133,12 +114,46 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
   await until(s => s.armed && s.mode === 'mission', 3000, 'Mission did not start')
   const down = await until(s => !s.armed, 200_000, 'The vehicle did not land and disarm')
   const trueLanding = await truth?.() ?? null, landing = trueLanding ?? down.position
-  const breach = left as typeof left | null
-  const result = {
-    shape: loaded.join('+'), response, settings: written, items: items.length, route, modes, deepestInsideM, closestToFarM, maxAltitudeM, leftMission: breach,
-    modeAfterDisarm: down.mode, landed: down.position, trueLanding, fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally),
-    messages: p.messages().map(({ severity, text }) => ({ severity, text })), minimumReservePercent: 30,
+  return {
+    modes, deepestM, closestToFarM, maxAltitudeM, leftMission: left as typeof left | null, modeAfterDisarm: down.mode, landed: down.position, trueLanding,
+    fromHomeM: distance(landing, home), fromRallyM: distance(landing, rally), messages: p.messages().map(({ severity, text }) => ({ severity, text })), minimumReservePercent: 30,
   }
+}
+
+/**
+ * Flies one plan across a fence in the isolated simulator. With `report` the vehicle has to finish the
+ * plan, with `return` it has to leave and land on the rally point. Nothing else differs between the two.
+ */
+export async function flyFencedMission(adapter: Adapter, driver: AutopilotDriverId, flight: FenceFlight, truth?: Truth) {
+  if (flight === 'height-report' || flight === 'height-return') return flyHeightLimit(adapter, driver, flight === 'height-report' ? 'report' : 'return', truth)
+  const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
+  const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
+  const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : flight.startsWith('block') ? 'block' : 'circle']
+  const regions = loaded.map(shape => shapes[shape].region)
+  const insideM = (position: { north: number, east: number }) => Math.max(...loaded.map(shape => shapes[shape].insideM(position)))
+  const points: RallyPoint[] = [{ ...at(...rally), frame: 6, altitudeM: 0 }]
+  assert.equal((await p.uploadFence(regions)).accepted, true)
+  assert.equal((await p.uploadRally(points)).accepted, true)
+  assert.deepEqual((await p.downloadFence()).map(({ kind, rule }) => [kind, rule]), regions.map(({ kind, rule }) => [kind, rule]))
+  assert.equal((await p.downloadRally()).length, 1)
+  const written = []
+  for (const [id, value] of [...Object.entries(shared), [action, values[response]] as const]) written.push(await write(p, id, value))
+
+  const plan = (way: readonly Place[]) => planOf(driver, [home, ...way, far, ...way.toReversed(), home].map(place => waypoint(driver, place)))
+  const straight = plan([]), items = clear ? plan(detour) : straight
+  const check = (checked: readonly MissionItem[]) => checkRouteAgainstFence(checked, regions, { driver, start: at(...home), marginM })
+  // The driver's own check has to name both straight crossings, for every region, before the vehicle flies anything.
+  const crossing = check(straight), farIndex = straight.findIndex(item => item.command === 16 && item.latitudeDeg === at(...far).latitudeDeg)
+  assert.deepEqual(crossing.blocked.map(leg => [leg.fromIndex, leg.toIndex, leg.region, leg.clearanceM]),
+    [farIndex - 1, farIndex].flatMap(from => regions.map((_, region) => [from, from + 1, region, 0])))
+  assert.deepEqual(crossing.unchecked, [])
+  const route = clear ? check(items) : crossing
+  assert.equal(route.clear, clear, JSON.stringify(route))
+  assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
+  if (profile.requestProgress) await p.setMessageRate(42, 5)
+
+  const { deepestM: deepestInsideM, ...flown } = await followMission(adapter, driver, insideM, 20, truth), { modes, closestToFarM } = flown
+  const result = { shape: loaded.join('+'), response, settings: written, items: items.length, route, deepestInsideM, ...flown }
   const facts = JSON.stringify(result)
   if (clear) {
     // Negative depth is the distance kept. The fence was set to return, so any crossing would have ended the plan.
@@ -153,11 +168,66 @@ export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof c
     assert(result.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
   }
   else {
-    assert(modes.includes('rtl') && breach, `The fence did not send the vehicle back: ${facts}`)
+    assert(modes.includes('rtl') && result.leftMission, `The fence did not send the vehicle back: ${facts}`)
     // It has to act because it crossed the edge, and stop well short of where the same plan flies without it.
     assert(deepestInsideM > 0 && deepestInsideM < 4.5, `Unexpected depth past the edge: ${facts}`)
     assert(closestToFarM > 10, `The vehicle kept flying the plan: ${facts}`)
     assert(result.fromRallyM < profile.toleranceM, `The vehicle did not land on the rally point: ${facts}`)
+  }
+  return result
+}
+
+/**
+ * Flies a plan that climbs through a height limit. ArduCopter takes the plan and reacts in the air.
+ * PX4 takes the transfer, then finds the place above the limit and must not start. It flies the plan once the limit is raised.
+ */
+async function flyHeightLimit(adapter: Adapter, driver: AutopilotDriverId, response: Reaction, truth?: Truth) {
+  const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
+  const limit = driver === 'px4' ? 'GF_MAX_VER_DIST' : 'FENCE_ALT_MAX'
+  assert.equal((await p.uploadFence([])).accepted, true)
+  assert.equal((await p.uploadRally([{ ...at(...rally), frame: 6, altitudeM: 0 }])).accepted, true)
+  const written = []
+  // Only the height limit is left on, so nothing else can explain what the vehicle does.
+  for (const [id, value] of [...Object.entries(shared), ...driver === 'ardupilot' ? [['FENCE_TYPE', 1] as const] : [], [limit, limitM] as const, [action, values[response]] as const]) written.push(await write(p, id, value))
+  const items = planOf(driver, [waypoint(driver, home), waypoint(driver, far, tallM), waypoint(driver, home)])
+  assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
+
+  let refused: { message: string, error: string } | null = null
+  if (driver === 'px4') {
+    const place = `Geofence violation for waypoint ${items.findIndex(item => 'altitudeM' in item && item.altitudeM === tallM) + 1}`
+    const deadline = performance.now() + 5000
+    let message: string | undefined
+    while (!(message = p.messages().find(({ text }) => text.includes(place))?.text)) {
+      assert(performance.now() < deadline, `PX4 did not name the place above the limit: ${JSON.stringify(p.messages().map(({ text }) => text))}`)
+      await Bun.sleep(50)
+    }
+    await p.arm()
+    const error = await p.setMode('mission').then(() => null, (reason: unknown) => reason)
+    assert(error instanceof DriverProtocolError && error.code === 'rejected', `PX4 did not refuse to start: ${String(error)}`)
+    const still = adapter.read()
+    assert(still && still.mode !== 'mission' && -still.position.down < 1, `The vehicle left the ground: ${JSON.stringify(still)}`)
+    await p.disarm()
+    refused = { message, error: error.message }
+    // PX4 does not check a stored plan again when a setting changes, so the plan is removed and sent again.
+    written.push(await write(p, limit, raisedLimitM))
+    assert.equal((await p.uploadMission([])).accepted, true)
+    assert.deepEqual(await p.uploadMission(items), { count: items.length, accepted: true })
+  }
+  if (profile.requestProgress) await p.setMessageRate(42, 5)
+
+  const { deepestM: highestPastLimitM, ...flown } = await followMission(adapter, driver, ({ down }) => -down - limitM, 24, truth)
+  const result = { shape: 'height', response, settings: written, items: items.length, limitM, refused, highestPastLimitM, ...flown }
+  const facts = JSON.stringify(result), returned = flown.modes.includes('rtl')
+  if (driver === 'px4' || response === 'report') {
+    assert(!returned, `The vehicle was sent back: ${facts}`)
+    assert(highestPastLimitM > 2 && flown.closestToFarM < 2.5, `The plan did not climb past the limit: ${facts}`)
+    assert(flown.fromHomeM < profile.toleranceM, `The plan did not end at home: ${facts}`)
+  }
+  else {
+    assert(returned && flown.leftMission, `The limit did not send the vehicle back: ${facts}`)
+    assert(highestPastLimitM > 0 && highestPastLimitM < 2, `Unexpected height past the limit: ${facts}`)
+    assert(flown.closestToFarM > 10, `The vehicle kept flying the plan: ${facts}`)
+    assert(flown.fromRallyM < profile.toleranceM, `The vehicle did not land on the rally point: ${facts}`)
   }
   return result
 }
