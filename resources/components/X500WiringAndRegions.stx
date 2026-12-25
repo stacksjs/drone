@@ -1,0 +1,63 @@
+<script client>
+import { x500WiringReference } from '../functions/drone/x500/px4-profile'
+import type { X500RegionId } from '../functions/drone/x500/regions'
+import { x500RegionProfiles } from '../functions/drone/x500/regions'
+
+const region = state<X500RegionId>('us')
+const activeRegionProfile = derived(() => x500RegionProfiles[region()])
+</script>
+
+<template>
+  <section aria-labelledby="wiring-ref-title" class="pt-8 border-neutral-700 border-t">
+    <h2 id="wiring-ref-title" class="font-semibold text-xl">7. X500 v2 + Raspberry Pi 5 wiring safety summary</h2>
+    <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Check every power and data boundary before powering the aircraft.</p>
+    <div class="overflow-x-auto mt-5 border border-neutral-700 rounded-lg" tabindex="0" role="region" aria-label="X500 v2 and Raspberry Pi 5 wiring safety summary">
+      <table class="w-full text-left text-sm">
+        <caption class="sr-only">X500 v2 and Raspberry Pi 5 subsystem connections and wiring safety rules</caption>
+        <thead>
+          <tr class="text-neutral-400 text-xs bg-neutral-900 border-b border-neutral-700">
+            <th scope="col" class="px-4 py-3">Subsystem</th>
+            <th scope="col" class="px-4 py-3">Connection</th>
+            <th scope="col" class="px-4 py-3">Critical rule</th>
+          </tr>
+        </thead>
+        <tbody class="divide-neutral-800 divide-y">
+          <tr :for="row in x500WiringReference" :key="row.subsystem">
+            <td class="px-4 py-3 font-medium text-emerald-200">{{ row.subsystem }}</td>
+            <td class="px-4 py-3 font-mono text-xs">{{ row.connection }}</td>
+            <td class="px-4 py-3 text-neutral-300">{{ row.rule }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="region-ref-title" class="pt-8 border-neutral-700 border-t">
+    <h2 id="region-ref-title" class="font-semibold text-xl">8. Regional radio bands and flight rules (US vs Germany / EU)</h2>
+    <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Switch regions before ordering telemetry radios, RC firmware or compliance gear.</p>
+    <div role="group" aria-label="Regulatory region" class="flex flex-wrap gap-3 mt-4">
+      <button type="button" :aria-pressed="region() === 'us'" @click="region.set('us')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${region() === 'us' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">United States (915 MHz / FCC / FAA)</button>
+      <button type="button" :aria-pressed="region() === 'eu-de'" @click="region.set('eu-de')" :class="`min-h-11 px-4 py-2.5 text-sm border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${region() === 'eu-de' ? 'font-semibold text-neutral-950 bg-emerald-200 border-emerald-200' : 'border-neutral-600 text-neutral-300'}`">Germany / EU (433 MHz / LBT / LBA)</button>
+    </div>
+    <div aria-live="polite" class="mt-5 p-5 space-y-4 text-sm bg-neutral-900 border border-neutral-700 rounded-lg">
+      <dl class="grid gap-4 md:grid-cols-3">
+        <div>
+          <dt class="text-neutral-400 text-xs">Telemetry radio</dt>
+          <dd class="mt-1">{{ activeRegionProfile().sikRadioBand }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-400 text-xs">RC link firmware</dt>
+          <dd class="mt-1">{{ activeRegionProfile().elrsDomain }}</dd>
+        </div>
+        <div>
+          <dt class="text-neutral-400 text-xs">Bench AC mains</dt>
+          <dd class="mt-1">{{ activeRegionProfile().powerMains }}</dd>
+        </div>
+      </dl>
+      <ul class="pl-5 space-y-1 list-disc text-neutral-300 text-xs">
+        <li :for="rule in activeRegionProfile().complianceItems" :key="rule">{{ rule }}</li>
+      </ul>
+      <p class="p-3 text-amber-200 text-xs bg-neutral-950 border border-amber-400/50 rounded">{{ activeRegionProfile().keyWarning }}</p>
+    </div>
+  </section>
+</template>

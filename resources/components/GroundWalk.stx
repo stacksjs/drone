@@ -21,7 +21,8 @@ const index = state(0)
 const query = state('')
 const walkNumber = state('')
 const drawSize = state('')
-const draw = derived(() => blindDraw(walk()?.sites ?? [], walkNumber(), drawSize()))
+const drawRoster = state<{ sample: string }[]>([])
+const draw = derived(() => blindDraw(drawRoster(), walkNumber(), drawSize()))
 const remaining = derived(() => draw()?.filter(i => walk()?.sites[i]?.finding === 'unchecked') ?? [])
 const rank = derived(() => (draw()?.indexOf(index()) ?? -1) + 1)
 function nextDraw() {
@@ -41,6 +42,7 @@ const plot = state<ReturnType<typeof fieldPlot>>([])
 const outlines = derived(() => plot().map(shape => shape.path).join(' '))
 const endpoints = derived(() => plot().map(shape => shape.endpoints).join(' ').trim())
 const answered = derived(() => {
+  if (!showMap()) return ''
   const current = walk()
   return current ? plot().filter((_, i) => current.sites[i]?.finding !== 'unchecked').map(shape => shape.path).join(' ') : ''
 })
@@ -90,6 +92,7 @@ function clear() {
   choice.set('plants')
   pests.set('')
   teams.set([])
+  drawRoster.set([])
   walk.set(null)
   index.set(0)
   query.set('')
@@ -98,12 +101,17 @@ function clear() {
   busy.set(false)
 }
 function show(current: GroundWalk) {
-  const url = groundDownload(current)
   release()
-  fileUrl.set(url)
   walk.set(current)
   confirmClear.set(false)
   message.set('')
+}
+function prepareDownload(event: Event) {
+  const current = walk()
+  if (!current) { event.preventDefault(); return }
+  const url = fileUrl() || groundDownload(current)
+  if (!fileUrl()) fileUrl.set(url)
+  ;(event.currentTarget as HTMLAnchorElement).href = url
 }
 function mark(finding: Finding, key: 'finding' | 'weeds' | 'damage' = 'finding') {
   const current = walk()
@@ -164,6 +172,7 @@ async function loadFiles(event: Event) {
       : { walk: await openGroundWalk(files), teams: [] }
     if (token === generation) {
       if (!sources.length) plot.set(fieldPlot(result.sites))
+      drawRoster.set(result.sites.map(s => ({ sample: s.sample })))
       teams.set(sources)
       show(result)
     }
@@ -244,7 +253,7 @@ onDestroy(() => { generation++; release() })
           <path :d="endpoints()" stroke="#171717" fill="none" stroke-linecap="round" stroke-width="6" />
         </svg>
         <figcaption class="mt-2 text-neutral-300 text-sm">Grey unchecked · Green answered · Gold selected. Tap a sample, then verify its ID and coordinates. This overview does not track your position.</figcaption>
-        <p :if="message()" data-map-error class="mt-2 text-amber-200">{{ message() }}</p>
+        <p :if="message()" role="alert" data-map-error class="mt-2 text-amber-200">{{ message() }}</p>
       </figure>
       <div class="mt-6 py-5 border-neutral-700 border-y">
         <h2 data-ground-site class="break-all font-semibold text-2xl">{{ site()?.sample }}</h2>
@@ -315,7 +324,7 @@ onDestroy(() => { generation++; release() })
     <div :if="walk()" class="mt-5">
       <p class="text-neutral-300 text-sm">Download after each stop. Closing this tab loses unsaved changes.</p>
       <p :if="draft()" class="mt-2 text-amber-200">Record or discard the entry to download.</p>
-      <a :if="!draft()" :href="fileUrl()" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Download checks</a>
+      <a :if="!draft()" :href="fileUrl() || '#'" @click="prepareDownload($event)" download="ground-checks.csv" data-ground-save class="inline-block mt-3 px-4 py-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Download checks</a>
       <button :if="!confirmClear()" type="button" @click="confirmClear.set(true)" class="ml-3 py-3 text-sm underline">Clear walk</button>
       <div :if="confirmClear()" class="mt-3">
         <button type="button" @click="clear()" class="py-3 text-amber-200 underline">Discard this walk</button>

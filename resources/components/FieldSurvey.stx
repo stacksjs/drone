@@ -126,7 +126,7 @@ onDestroy(() => clearField())
         </svg>
         <figcaption class="mt-2 text-neutral-300 text-sm">North up. Gold lines show planned passes. Pink dots mark missed samples. Blue dots mark a single view.</figcaption>
       </figure>
-      <div class="min-w-0">
+      <div class="min-w-0" aria-live="polite">
         <p data-field-summary class="font-semibold text-emerald-200 text-xl">{{ fieldPlan()?.area }} m² · {{ fieldPlan()?.lanes }} lanes · {{ fieldPlan()?.photos }} planned photos</p>
         <p data-field-flights class="mt-2">{{ fieldPlan()?.flights }} planned {{ fieldPlan()?.flights === 1 ? 'flight' : 'flights' }} · {{ fieldPlan()?.minutes }} min · {{ fieldPlan()?.energy }} Wh total</p>
         <p :if="fieldPlan()?.landingDwellMs" data-field-dwell class="mt-2 text-sm">Each flight includes {{ fieldPlan()?.landingDwellMs }} ms for the simulator to confirm ground contact after touchdown.</p>

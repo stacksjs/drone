@@ -1,0 +1,87 @@
+<script client>
+import { loadX500CompletedSteps, saveX500CompletedSteps } from '../functions/drone/x500/checklist-storage'
+
+const completedSteps = state<string[]>([])
+const completedCount = derived(() => completedSteps().length)
+
+const bringUpSteps = [
+  {
+    id: 'pi-os',
+    step: 'Step 1',
+    title: 'Bootstrap Raspberry Pi 5 OS, packages and permissions',
+    command: './scripts/setup-pi5.sh',
+    detail: 'Installs imx500-all, picamera2, opencv, adds dialout and video groups, blocks ModemManager from probing Pixhawk USB, and populates .env secrets.',
+  },
+  {
+    id: 'doctor',
+    step: 'Step 2',
+    title: 'Verify power, cooling, camera and Pixhawk USB',
+    command: './buddy x500:doctor && ./buddy x500:camera-test',
+    detail: 'Confirms 5 V supply, temperature, throttling flags, IMX500 model SHA-256, capture pipeline, and whether your Pixhawk 6C or 6X is uniquely detected.',
+  },
+  {
+    id: 'qgc',
+    step: 'Step 3',
+    title: 'Apply X500 v2 parameters in QGroundControl (props removed)',
+    command: './buddy x500:check --params-reference --pm02',
+    detail: 'Sets airframe 4019, SYS_USB_AUTO=2, USB_MAV_MODE=2, MAV_TYPE=2 and COM_RC_IN_MODE=0, then reboot Pixhawk and export vehicle.params.',
+  },
+  {
+    id: 'watch',
+    step: 'Step 4',
+    title: 'Confirm live receive-only Pixhawk telemetry on Pi 5',
+    command: './buddy x500:watch',
+    detail: 'Auto-detects a single connected Pixhawk USB port and streams live heartbeats, mode, battery and vehicle messages without transmitting any commands.',
+  },
+  {
+    id: 'camera',
+    step: 'Step 5',
+    title: 'Record a bench snapshot and test /camera person tracking',
+    command: './buddy x500:bench --output /tmp/x500-bench-1',
+    detail: 'Saves a private, secret-free BENCH-REPORT.md snapshot, then open /camera with DRONE_CAMERA_TOKEN from .env to test person selection and loss latching.',
+  },
+]
+
+function toggleStep(id: string) {
+  const current = completedSteps()
+  const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id]
+  completedSteps.set(next)
+  saveX500CompletedSteps(next)
+}
+
+function isStepDone(id: string): boolean {
+  return completedSteps().includes(id)
+}
+
+onMount(() => {
+  completedSteps.set(loadX500CompletedSteps())
+})
+</script>
+
+<template>
+  <section aria-labelledby="checklist-title" class="pt-8 border-neutral-700 border-t">
+    <div class="flex flex-wrap gap-3 items-baseline justify-between">
+      <div>
+        <h2 id="checklist-title" class="font-semibold text-xl">2. Five-step bring-up checklist</h2>
+        <p class="mt-1 text-neutral-400 text-sm">Follow in order with propellers removed. Progress is saved locally in this browser.</p>
+      </div>
+      <span aria-live="polite" class="font-mono text-emerald-200 text-xs">{{ completedCount() }} / 5 done</span>
+    </div>
+
+    <ol class="grid gap-4 mt-6">
+      <li :for="item in bringUpSteps" :key="item.id" class="p-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+        <div class="flex flex-wrap gap-3 items-start justify-between">
+          <div class="flex-1 min-w-0">
+            <p class="font-mono text-emerald-200 text-xs">{{ item.step }}</p>
+            <h3 class="mt-1 font-medium text-base">{{ item.title }}</h3>
+            <p class="mt-1 text-neutral-400 text-sm">{{ item.detail }}</p>
+            <pre class="overflow-x-auto mt-3 px-3 py-2 font-mono text-emerald-200 text-xs bg-neutral-950 border border-neutral-800 rounded"><code>{{ item.command }}</code></pre>
+          </div>
+          <button type="button" @click="toggleStep(item.id)" :aria-pressed="isStepDone(item.id)" :aria-label="`${isStepDone(item.id) ? 'Mark incomplete' : 'Mark done'}: ${item.step} ${item.title}`" :class="`min-h-11 px-4 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 ${isStepDone(item.id) ? 'text-neutral-950 bg-emerald-200 border-emerald-200' : 'text-neutral-300 border-neutral-600'}`">
+            {{ isStepDone(item.id) ? 'Done' : 'Mark done' }}
+          </button>
+        </div>
+      </li>
+    </ol>
+  </section>
+</template>

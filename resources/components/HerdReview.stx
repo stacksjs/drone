@@ -151,7 +151,7 @@ function prepare(event: Event) {
       <p class="text-neutral-300 text-sm">{{ registered() ? 'Source / ' + registered()?.source + ' · North up' : 'Photo only · Field coverage and orientation unknown' }} · {{ sheet()?.width }} × {{ sheet()?.height }} pixels</p>
       <p class="mt-2">Tap the centre of each animal once. Enlarge the image to separate close animals. Leave uncertain areas unmarked and select partial visibility.</p>
       <div class="flex flex-wrap gap-4 items-center my-3">
-        <strong data-herd-total class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
+        <strong data-herd-total aria-live="polite" class="text-emerald-200 text-xl">{{ marks().length }} marked</strong>
         <button :if="!editing()" type="button" @click="edit(true)" :disabled="!marks().length" class="py-3 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Edit mark</button>
         <button :if="editing()" type="button" @click="edit(false)" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel edit</button>
         <button :if="!editing()" type="button" @click="undo()" :disabled="!marks().length" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Undo last</button>
@@ -176,6 +176,7 @@ function prepare(event: Event) {
           </svg>
         </div>
       </div>
+      <p :if="cursorActive() && sheet()" aria-live="polite" class="mt-2 font-mono text-neutral-300 text-xs">Keyboard cursor: {{ Math.min((sheet()?.width ?? 1) - 1, Math.floor(cursorX() * (sheet()?.width ?? 1))) }}, {{ Math.min((sheet()?.height ?? 1) - 1, Math.floor(cursorY() * (sheet()?.height ?? 1))) }} px</p>
       <form @submit.prevent="prepare($event)" @input="invalidate()" class="grid gap-4 mt-5" autocomplete="off">
         <label>Observer ID<input name="observer" id="herd-observer" required placeholder="observer-b" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>
         <label>Follow-up time in seconds<input name="seconds" id="herd-seconds" required inputmode="numeric" class="block mt-1 p-3 w-full bg-neutral-900 border border-neutral-600 rounded"></label>

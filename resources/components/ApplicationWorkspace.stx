@@ -24,10 +24,23 @@ const config = derived(() => {
 })
 const unit = derived(() => config().material.unit)
 const maximumEpoch = derived(() => run()?.final.atMs ?? 600)
-const validEpoch = derived(() => !run() || Number.isSafeInteger(Number(epoch())) && (run()!.inputs.some(row => row.atMs === Number(epoch())) || run()!.probes.some(row => row.atMs === Number(epoch()))))
-const input = derived(() => validEpoch() ? run()?.inputs.find(row => row.atMs === Number(epoch())) ?? null : null)
-const decision = derived(() => validEpoch() ? run()?.decisions.find(row => row.atMs === Number(epoch())) ?? null : null)
-const probe = derived(() => validEpoch() ? run()?.probes.find(row => row.atMs === Number(epoch())) ?? null : null)
+const indexedRun = derived(() => {
+  const current = run()
+  if (!current) return null
+  const inputs = new Map(current.inputs.map(row => [row.atMs, row]))
+  const decisions = new Map(current.decisions.map(row => [row.atMs, row]))
+  const probes = new Map(current.probes.map(row => [row.atMs, row]))
+  return { inputs, decisions, probes }
+})
+const validEpoch = derived(() => {
+  const idx = indexedRun()
+  if (!idx) return true
+  const t = Number(epoch())
+  return Number.isSafeInteger(t) && (idx.inputs.has(t) || idx.probes.has(t))
+})
+const input = derived(() => validEpoch() ? indexedRun()?.inputs.get(Number(epoch())) ?? null : null)
+const decision = derived(() => validEpoch() ? indexedRun()?.decisions.get(Number(epoch())) ?? null : null)
+const probe = derived(() => validEpoch() ? indexedRun()?.probes.get(Number(epoch())) ?? null : null)
 const selectedSpeed = derived(() => {
   const record = input()
   if (!record) return null

@@ -14,6 +14,8 @@ const message = state('')
 const download = state('')
 const enlarged = state(false)
 const uncertain = state(false)
+const fullImage = useRef<HTMLImageElement>('fullImage')
+const lastRemovedMark = state<MarkerPoint | null>(null)
 // The selected centre in detail pixels, or null while either half is missing.
 const dot = derived(() => {
   const point = centre(), box = crop()
@@ -108,7 +110,7 @@ const detailCursorX = state(0.5)
 const detailCursorY = state(0.5)
 const detailCursorActive = state(false)
 
-function resetDetail() {
+function resetDetail(restoreFocus = false) {
   centre.set(null)
   crop.set(null)
   uncertain.set(false)
@@ -116,6 +118,7 @@ function resetDetail() {
   detailCursorY.set(0.5)
   detailCursorActive.set(false)
   message.set('')
+  if (restoreFocus && photo()) void nextTick(() => fullImage.current?.focus())
 }
 
 function zoom(event: MouseEvent) {
@@ -173,8 +176,9 @@ function add(event: Event) {
     const next = [...marks(), { code: Number(code), ...centre()! }]
     frameLabels(photo()!, next)
     marks.set(next)
+    lastRemovedMark.set(null)
     form.reset()
-    resetDetail()
+    resetDetail(true)
   }
   catch { message.set('Use distinct IDs from 0 to 607, at most 132 per photo. Separate centres by more than two pixels.') }
 }
@@ -190,9 +194,29 @@ function loadFailed() {
   if (photo()) message.set('Unable to decode the selected photograph. Reopen image.png and manifest.json.')
 }
 
+function removeMark(mark: MarkerPoint) {
+  lastRemovedMark.set(mark)
+  marks.set(marks().filter(m => m.code !== mark.code))
+}
+function undoRemoveMark() {
+  const removed = lastRemovedMark()
+  if (!removed || !photo()) return
+  try {
+    const next = [...marks(), removed]
+    frameLabels(photo()!, next)
+    marks.set(next)
+    lastRemovedMark.set(null)
+  }
+  catch {
+    lastRemovedMark.set(null)
+    message.set('Could not restore the removed mark.')
+  }
+}
+
 function leave() {
   ready.set(false)
   confirmingDiscard.set(false)
+  lastRemovedMark.set(null)
   releaseMarkerUrl(photo()?.url ?? '')
   enlarged.set(false)
   fullCursorX.set(0.5)
@@ -251,7 +275,7 @@ function finish(unknown: boolean) {
       <button type="button" :aria-pressed="enlarged()" @click="enlarged.set(!enlarged())" class="py-2 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">{{ enlarged() ? 'Fit photo' : 'Enlarge and pan' }}</button>
       <div class="overflow-auto max-h-[60vh]">
       <div :class="enlarged() ? 'relative min-w-[2028px]' : 'relative w-full'">
-        <img id="full" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
+        <img id="full" ref="fullImage" @load="loaded($event)" @error="loadFailed()" :src="photo()?.url" @click="zoom($event)" @keydown="imageCenterKey($event, 'full', zoom)" tabindex="0" role="button" aria-label="Corrected survey photograph, click or use arrow keys and Enter to open detail view" alt="Corrected survey photograph" draggable="false" class="block w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair">
         <svg aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 4056 3040">
           <circle :for="p in marks()" :key="p.code" :cx="p.x" :cy="p.y" r="32" fill="none" stroke="#14b8a6" stroke-width="3" vector-effect="non-scaling-stroke" />
           <circle :if="fullCursorActive()" :cx="fullCursorX() * 4056" :cy="fullCursorY() * 3040" r="40" fill="none" stroke="#fcd34d" stroke-width="2" vector-effect="non-scaling-stroke" />
@@ -283,12 +307,16 @@ function finish(unknown: boolean) {
           <input id="code" name="code" inputmode="numeric" required placeholder="0 to 607" class="p-3 min-w-0 w-full bg-neutral-900 border border-neutral-600 rounded">
           <button id="add" :disabled="!centre()" type="submit" class="px-5 text-neutral-950 bg-emerald-200 rounded disabled:opacity-50">Add</button>
         </div>
-        <button type="button" @click="resetDetail()" class="py-2 underline">Cancel detail</button>
+        <button type="button" @click="resetDetail(true)" class="py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Cancel detail</button>
       </form>
       <div :if="!crop()" class="grid gap-3">
         <p :if="prior()" class="text-amber-200">{{ prior()?.marks === null ? 'Previously unsure' : 'Editing a recorded photo' }}</p>
+        <div :if="lastRemovedMark()" role="status" class="flex flex-wrap gap-3 items-center p-3 text-sm bg-neutral-900 border border-amber-300/60 rounded">
+          <span>Removed mark ID {{ lastRemovedMark()?.code }}.</span>
+          <button type="button" @click="undoRemoveMark()" class="py-2 min-h-11 text-emerald-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Undo remove</button>
+        </div>
         <h2 id="marks" class="font-semibold">{{ marks().length }} {{ marks().length === 1 ? 'mark' : 'marks' }} on this photo</h2>
-        <button :for="p in marks()" :key="p.code" type="button" @click="marks.set(marks().filter(m => m.code !== p.code))" class="py-2 text-left underline">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
+        <button :for="p in marks()" :key="p.code" type="button" @click="removeMark(p)" class="py-3 min-h-11 text-left underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove ID {{ p.code }} · {{ p.x }}, {{ p.y }}</button>
         <button id="record" type="button" :disabled="!ready()" @click="finish(false)" class="p-3 font-semibold text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ marks().length ? 'Record these marks' : 'Confirm no markers' }}</button>
         <button id="unknown" type="button" :disabled="!ready()" @click="finish(true)" class="p-3 border border-neutral-500 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ uncertain() ? 'Confirm unsure and omit all marks' : 'Unsure about this photo' }}</button>
         <button :if="!confirmingDiscard()" type="button" @click="requestDiscard()" class="py-3 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Discard edits</button>

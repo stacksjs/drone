@@ -71,10 +71,19 @@ const colorScale = derived(() => {
   }
   return max
 })
-function facetColor(delta: number) {
-  const strength = Math.min(1, Math.abs(delta) / colorScale())
+function facetColor(delta: number, scale: number) {
+  const strength = Math.min(1, Math.abs(delta) / scale)
   return delta < -0.000001 ? `rgb(${Math.round(80 + strength * 150)} ${Math.round(65 + strength * 90)} 50)` : `rgb(35 ${Math.round(65 + strength * 125)} ${Math.round(55 + strength * 85)})`
 }
+const renderedFacets = derived(() => {
+  const scale = colorScale()
+  return facets().map(facet => ({
+    id: facet.id,
+    deltaM: facet.deltaM,
+    pointsAttr: polygon(facet.points),
+    fill: facetColor(facet.deltaM, scale),
+  }))
+})
 function quantity(value: number | null | undefined, unit = 'm³') { return value === null || value === undefined ? 'unavailable' : `${value.toFixed(3)} ${unit}` }
 function vector(value: number[] | undefined) { return value ? value.map(component => component.toFixed(3)).join(', ') : 'unavailable' }
 const computation = useTimeout(() => {
@@ -141,7 +150,7 @@ function execute() { clear(); busy.set(true); computation.start() }
             <defs><clipPath id="volume-boundary-clip"><path :d="boundaryPath()" clip-rule="evenodd" /></clipPath></defs>
             <text x="180" y="18" text-anchor="middle" fill="#a3a3a3" font-size="11">North</text><text x="340" y="184" text-anchor="middle" fill="#a3a3a3" font-size="11">East</text>
             <path :d="boundaryPath()" fill="#404040" fill-rule="evenodd" />
-            <g clip-path="url(#volume-boundary-clip)"><polygon :for="facet in facets()" :key="facet.id" :points="polygon(facet.points)" :fill="facetColor(facet.deltaM)" stroke="#737373" stroke-width="0.7"><title>{{ facet.id }} / centroid top minus base {{ facet.deltaM.toFixed(3) }} m</title></polygon></g>
+            <g clip-path="url(#volume-boundary-clip)"><polygon :for="facet in renderedFacets()" :key="facet.id" :points="facet.pointsAttr" :fill="facet.fill" stroke="#737373" stroke-width="0.7"><title>{{ facet.id }} / centroid top minus base {{ facet.deltaM.toFixed(3) }} m</title></polygon></g>
             <path :d="boundaryPath()" fill="none" stroke="#e5e5e5" stroke-width="1.6" />
           </svg>
           <p class="mt-2 leading-relaxed text-neutral-400 text-xs">{{ extent().span.toFixed(2) }} m square extent, north up. Geometry uses metres in E/N coordinates. Facet colour shows centroid top minus base, not a reconstructed orthophoto.</p>

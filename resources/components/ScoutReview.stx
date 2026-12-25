@@ -1,6 +1,7 @@
 <script client>
 import type { GroundReview } from '../functions/drone/agriculture/ground-review'
 import { cropShortcuts, pestCountRows, reviewDraw, reviewGround, surveyFollowUp } from '../functions/drone/agriculture/ground-review'
+import { tappedSite } from '../functions/drone/agriculture/field-plot'
 
 const digest = state('')
 const result = state<GroundReview | null>(null)
@@ -16,6 +17,24 @@ const countRows = derived(() => pestCountRows(result()))
 const shortcuts = derived(() => cropShortcuts(result(), selected()))
 const followUp = derived(() => surveyFollowUp(result(), selected()))
 const focus = derived(() => result()?.sites.find(site => site.sample === selected()))
+const siteShapes = derived(() => (result()?.sites ?? []).map(site => site.shape))
+const renderedSitePaths = derived(() => {
+  const sites = result()?.sites ?? []
+  if (sites.length <= 256) return sites.map(site => ({ key: 'site-' + site.sample, color: site.color, d: site.path }))
+  const byColor = new Map<string, string[]>()
+  for (const site of sites) {
+    let list = byColor.get(site.color)
+    if (!list) { list = []; byColor.set(site.color, list) }
+    list.push(site.path)
+  }
+  return Array.from(byColor, ([color, paths]) => ({ key: 'bucket-' + color, color, d: paths.join(' ') }))
+})
+function pickSite(event: MouseEvent) {
+  const sites = result()?.sites
+  if (!sites?.length) return
+  const index = tappedSite(siteShapes(), event)
+  if (index !== null && sites[index]) selected.set(sites[index]!.sample)
+}
 const grower = derived(() => result()?.coverage?.gapReview.grower)
 const longestStable = derived(() => result()?.coverage?.gapReview.longestStable)
 const gapGroups = derived(() => {
@@ -196,9 +215,8 @@ async function openFiles(event: Event) {
           <select id="scout-site" x-model="selected" class="mt-2 p-3 w-full bg-neutral-900 border border-neutral-600 rounded">
             <option :for="site in result()?.sites ?? []" :key="site.sample" :value="site.sample">{{ site.sample }} / {{ site.status }} / {{ site.finding }}</option>
           </select>
-          <svg data-scout-map viewBox="0 0 320 320" role="img" aria-label="North-up overview of survey samples with the selected sample outlined in white" class="block mt-4 w-full bg-neutral-900 rounded">
-            <path :for="site in result()?.sites ?? []" :key="'hit-' + site.sample" :d="site.path" stroke="transparent" fill="none" stroke-linecap="round" stroke-width="24" class="cursor-pointer" @click="selected.set(site.sample)" />
-            <path :for="site in result()?.sites ?? []" :key="'site-' + site.sample" data-scout-site :d="site.path" :stroke="site.color" fill="none" stroke-linecap="round" stroke-width="8" class="cursor-pointer" @click="selected.set(site.sample)" />
+          <svg data-scout-map viewBox="0 0 320 320" role="img" aria-label="North-up overview of survey samples with the selected sample outlined in white" @click="pickSite($event)" class="block mt-4 w-full bg-neutral-900 rounded cursor-pointer">
+            <path :for="item in renderedSitePaths()" :key="item.key" data-scout-site :d="item.d" :stroke="item.color" fill="none" stroke-linecap="round" stroke-width="8" />
             <path :d="focus()?.path" fill="none" stroke="white" stroke-width="14" stroke-linecap="round" class="pointer-events-none" />
             <path :d="focus()?.path" fill="none" :stroke="focus()?.color" stroke-width="8" stroke-linecap="round" class="pointer-events-none" />
           </svg>

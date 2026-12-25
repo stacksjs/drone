@@ -138,7 +138,7 @@ function remove(sample: string) {
           <p>{{ row.zone }} / {{ row.sample }} · {{ row.reading }}</p>
           <p>{{ row.site }} · {{ row.utc }}</p>
           <p :if="row.stale" class="text-amber-200">Older than the agreed window at cutoff.</p>
-          <button :if="!walk()?.teams.length" type="button" @click="remove(row.sample)" :disabled="busy()" class="py-2 text-amber-200 underline">Remove {{ row.sample }}</button>
+          <button :if="!walk()?.teams.length" type="button" @click="remove(row.sample)" :disabled="busy()" class="py-3 min-h-11 text-amber-200 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Remove {{ row.sample }}</button>
         </li>
       </ol>
       <button :if="!confirmingClear()" type="button" @click="confirmingClear.set(true)" :disabled="busy()" class="mt-3 py-3 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">Clear moisture walk</button>

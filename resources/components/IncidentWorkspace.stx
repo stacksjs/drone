@@ -84,7 +84,33 @@ effect(() => {
     const roster = JSON.stringify(snapshot.recipients)
     if (roster !== lastRoster) { lastRoster = roster; recipientId.set(''); sectorRecipient.set('') }
   }
+  const selectedCapture = capture()
+  if (selectedCapture) {
+    const clampedX = Math.min(selectedCapture.width - 1, Math.max(0, Math.trunc(Number(pixelX()) || 0)))
+    const clampedY = Math.min(selectedCapture.height - 1, Math.max(0, Math.trunc(Number(pixelY()) || 0)))
+    if (clampedX !== Number(pixelX())) pixelX.set(clampedX)
+    if (clampedY !== Number(pixelY())) pixelY.set(clampedY)
+  }
 })
+function pickPixel(event: MouseEvent) {
+  const selected = capture()
+  if (!selected) return
+  const target = event.currentTarget as HTMLImageElement
+  const rect = target.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const x = Math.min(selected.width - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * selected.width)))
+  const y = Math.min(selected.height - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * selected.height)))
+  pixelX.set(x); pixelY.set(y)
+}
+function pickPixelKey(event: KeyboardEvent) {
+  const selected = capture()
+  if (!selected) return
+  const step = event.shiftKey ? 5 : 1
+  if (event.key === 'ArrowLeft') { event.preventDefault(); pixelX.set(Math.max(0, Number(pixelX()) - step)) }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); pixelX.set(Math.min(selected.width - 1, Number(pixelX()) + step)) }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); pixelY.set(Math.max(0, Number(pixelY()) - step)) }
+  else if (event.key === 'ArrowDown') { event.preventDefault(); pixelY.set(Math.min(selected.height - 1, Number(pixelY()) + step)) }
+}
 onDestroy(() => { unsubscribe(); unsubscribeExecution(); model.close(); token.set('') })
 function connect() { const credential = token(); token.set(''); model.connect(incidentKey().trim(), credential) }
 function disconnect() { token.set(''); model.disconnect() }
@@ -149,8 +175,8 @@ function short(value: string) { return value.slice(0, 12) }
       <button type="submit" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4">Connect incident</button>
     </form>
     <div :if="workspace().status !== 'disconnected' && workspace().status !== 'refused'" class="flex flex-wrap gap-4 items-center mt-6">
-      <button type="button" @click="disconnect()" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200">Disconnect and clear</button>
-      <button type="button" @click="model.refresh()" :disabled="!available() || workspace().busy" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">Refresh current records</button>
+      <button type="button" @click="disconnect()" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Disconnect and clear</button>
+      <button type="button" @click="model.refresh()" :disabled="!available() || workspace().busy" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">Refresh current records</button>
       <span :if="current()" class="text-neutral-400 text-sm">Account {{ current()?.viewer.accountId }} / {{ current()?.incident.membership.role }} / sequence {{ current()?.throughSequence }}</span>
     </div>
     <p :if="workspace().error" role="alert" class="mt-5 p-4 leading-relaxed text-red-200 border border-red-400 rounded">{{ workspace().error }}</p>
@@ -202,7 +228,7 @@ function short(value: string) { return value.slice(0, 12) }
                 <div><dt class="text-neutral-400">Reported coverage</dt><dd class="mt-1">{{ sector.coverage.toFixed(2) }}</dd></div>
                 <div><dt class="text-neutral-400">Chance the subject is here</dt><dd class="mt-1">{{ sectorPercent(sector.remainingChance) }}</dd></div>
               </dl>
-              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || action === 'offer' && !sectorRecipient()" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2 text-sm border border-neutral-600 rounded focus-visible:outline-emerald-200 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
+              <div class="flex flex-wrap gap-3 mt-4"><button :for="action in sector.actions" :key="action" type="button" @click="sectorAction(sector.id, action)" :disabled="!ready() || action === 'offer' && !sectorRecipient()" :aria-label="`${sectorActionText(action)} for ${sector.id}`" :data-sector-action="action" class="px-4 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40">{{ sectorActionText(action) }}</button></div>
               <p :if="sector.actions.includes('offer') && !sectorRecipient()" class="mt-2 text-neutral-400 text-xs">Choose a member in Offer to above before offering this sector.</p>
             </li>
           </ul>
@@ -264,7 +290,7 @@ function short(value: string) { return value.slice(0, 12) }
             <p :if="workspace().source && !captureData().entries.length" class="mt-3 text-neutral-400 text-sm">This admitted source has no confirmed captures. Unknown coverage is preserved.</p>
             <div :if="captureData().entries.length" class="mt-5">
               <div class="grid gap-4 sm:grid-cols-2"><div><label for="incident-capture" class="block mb-2 text-sm">Confirmed capture</label><select id="incident-capture" x-model="captureId" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="">Choose a capture</option><option :for="frame in captureData().entries" :key="frame.id" :value="frame.id">{{ frame.id }}</option></select></div><div><label for="incident-modality" class="block mb-2 text-sm">Modality</label><select id="incident-modality" x-model="modality" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"><option value="visible">Visible</option><option value="thermal">Synthetic thermal</option></select></div></div>
-              <figure :if="capture()" class="mt-4"><img :src="image()" :width="capture()?.width" :height="capture()?.height" alt="Actual selected pixels from an admitted unsigned synthetic source" class="block h-auto w-full bg-neutral-900 border border-neutral-700 rounded [image-rendering:pixelated]"><figcaption class="mt-3 leading-relaxed text-neutral-400 text-xs">Support 0: unknown or unobserved. Support 1: observed synthetic ground. Support 2: privacy masked. No image or capture count establishes searched-area coverage.</figcaption></figure>
+              <figure :if="capture()" class="mt-4"><div class="overflow-hidden relative bg-neutral-900 border border-neutral-700 rounded"><img :src="image()" :width="capture()?.width" :height="capture()?.height" @click="pickPixel($event)" @keydown="pickPixelKey($event)" tabindex="0" role="button" aria-label="Selected capture, click or use arrow keys to choose an observation pixel" alt="Actual selected pixels from an admitted unsigned synthetic source" class="block h-auto w-full focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 cursor-crosshair [image-rendering:pixelated]"><svg :viewBox="'0 0 ' + capture()?.width + ' ' + capture()?.height" aria-hidden="true" class="absolute inset-0 h-full w-full pointer-events-none"><circle :cx="Number(pixelX()) + 0.5" :cy="Number(pixelY()) + 0.5" r="1.6" fill="none" stroke="#ffffff" stroke-width="0.4" /></svg></div><figcaption class="mt-3 leading-relaxed text-neutral-400 text-xs">Click or use arrow keys to pick a pixel. Support 0: unknown or unobserved. Support 1: observed synthetic ground. Support 2: privacy masked. No image or capture count establishes searched-area coverage.</figcaption></figure>
             </div>
           </div>
         </section>
@@ -287,7 +313,7 @@ function short(value: string) { return value.slice(0, 12) }
         <form @submit.prevent="recordObservation()" class="grid gap-5 sm:grid-cols-2 mt-5">
           <div><label for="incident-x" class="block mb-2 text-sm">Pixel x</label><input id="incident-x" x-model.number="pixelX" type="number" min="0" :max="(capture()?.width ?? 1) - 1" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
           <div><label for="incident-y" class="block mb-2 text-sm">Pixel y</label><input id="incident-y" x-model.number="pixelY" type="number" min="0" :max="(capture()?.height ?? 1) - 1" step="1" required class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-          <p class="sm:col-span-2 text-neutral-400 text-sm" data-workspace-support>{{ pixelDescription() }}</p>
+          <p aria-live="polite" class="sm:col-span-2 text-neutral-400 text-sm" data-workspace-support>{{ pixelDescription() }}</p>
           <div><label for="incident-note" class="block mb-2 text-sm">Observation declaration</label><textarea id="incident-note" x-model="observationNote" rows="3" required maxlength="2048" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
           <div><label for="incident-uncertainty" class="block mb-2 text-sm">Uncertainty declaration</label><textarea id="incident-uncertainty" x-model="uncertaintyNote" rows="3" required maxlength="1024" class="px-3 py-3 w-full bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></textarea></div>
           <button type="submit" :disabled="!ready() || !current()?.actions.canObserve || !supportedPixel()" class="justify-self-start px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-emerald-200 focus-visible:outline-offset-4 disabled:opacity-40">Record observation</button>

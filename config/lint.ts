@@ -14,6 +14,7 @@ import type { LintConfig } from '@stacksjs/types'
  */
 const config: LintConfig = {
   stx: {
+    doctypeExempt: ['resources/views/layouts/'],
     baselines: {
       'comment-landmine': 0,
       'dist-component-error': 0,

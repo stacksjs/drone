@@ -1,0 +1,131 @@
+<script client>
+import type { PiPowerOption } from '../functions/drone/x500/budget'
+import { defaultX500BudgetInput, estimateX500Budget } from '../functions/drone/x500/budget'
+
+const airframeGrams = state(defaultX500BudgetInput.airframeGrams)
+const batteryGrams = state(defaultX500BudgetInput.batteryGrams)
+const batteryCells = state(defaultX500BudgetInput.batteryCells)
+const batteryMah = state(defaultX500BudgetInput.batteryMah)
+const companionGrams = state(defaultX500BudgetInput.companionGrams)
+const extraPayloadGrams = state(defaultX500BudgetInput.extraPayloadGrams)
+const reservePercent = state(defaultX500BudgetInput.reservePercent)
+const piPower = state<PiPowerOption>(defaultX500BudgetInput.piPower)
+
+const budgetResult = derived(() => {
+  try {
+    return {
+      error: '',
+      estimate: estimateX500Budget({
+        airframeGrams: Number(airframeGrams()),
+        batteryGrams: Number(batteryGrams()),
+        batteryCells: Number(batteryCells()),
+        batteryMah: Number(batteryMah()),
+        companionGrams: Number(companionGrams()),
+        extraPayloadGrams: Number(extraPayloadGrams()),
+        reservePercent: Number(reservePercent()),
+        piPower: piPower(),
+      }),
+    }
+  }
+  catch (failure) {
+    return { error: failure instanceof Error ? failure.message : 'Invalid budget inputs', estimate: null }
+  }
+})
+
+function resetBudgetDefaults() {
+  airframeGrams.set(defaultX500BudgetInput.airframeGrams)
+  batteryGrams.set(defaultX500BudgetInput.batteryGrams)
+  batteryCells.set(defaultX500BudgetInput.batteryCells)
+  batteryMah.set(defaultX500BudgetInput.batteryMah)
+  companionGrams.set(defaultX500BudgetInput.companionGrams)
+  extraPayloadGrams.set(defaultX500BudgetInput.extraPayloadGrams)
+  reservePercent.set(defaultX500BudgetInput.reservePercent)
+  piPower.set(defaultX500BudgetInput.piPower)
+}
+</script>
+
+<template>
+  <section aria-labelledby="budget-title" class="pt-8 border-neutral-700 border-t">
+    <div class="flex flex-wrap gap-3 items-baseline justify-between">
+      <div>
+        <h2 id="budget-title" class="font-semibold text-xl">5. X500 v2 weight, thrust, current and hover estimator</h2>
+        <p class="mt-1 max-w-2xl text-neutral-400 text-sm">Enter your weighed parts to check thrust-to-weight margin, PM02 V3 30 A lead current, and conservative hover time. Modeled planning tool only.</p>
+      </div>
+      <button type="button" @click="resetBudgetDefaults()" class="py-2 min-h-11 text-neutral-400 text-xs underline underline-offset-4 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Reset X500 + Pi 5 defaults</button>
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mt-5 text-sm">
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Airframe + Pixhawk (g)</span>
+        <input type="number" min="200" max="5000" step="10" x-model.number="airframeGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Battery weight (g)</span>
+        <input type="number" min="50" max="3000" step="10" x-model.number="batteryGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Battery capacity (mAh)</span>
+        <input type="number" min="500" max="30000" step="100" x-model.number="batteryMah" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">LiPo cells (4S for stock ESCs)</span>
+        <input type="number" min="2" max="12" step="1" x-model.number="batteryCells" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Pi 5 + cooler + AI camera + mount (g)</span>
+        <input type="number" min="0" max="2000" step="5" x-model.number="companionGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Extra payload (g)</span>
+        <input type="number" min="0" max="5000" step="10" x-model.number="extraPayloadGrams" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Battery reserve (%)</span>
+        <input type="number" min="10" max="60" step="5" x-model.number="reservePercent" class="mt-1 px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+      </label>
+      <label class="block">
+        <span class="text-neutral-400 text-xs">Pi 5 power rail</span>
+        <select x-model="piPower" class="mt-1 px-3 py-2.5 w-full bg-neutral-900 border border-neutral-700 rounded focus-visible:outline-2 focus-visible:outline-emerald-200">
+          <option value="pololu-gpio">Pololu D24V50F5 (5 V GPIO)</option>
+          <option value="usb-pd-5v5a">5 V / 5 A USB-C PD converter</option>
+          <option value="bench-27w">Official 27 W AC bench supply</option>
+        </select>
+      </label>
+    </div>
+
+    <p :if="budgetResult().error" role="alert" class="mt-4 p-3 text-red-200 text-sm border border-red-400 rounded">{{ budgetResult().error }}</p>
+
+    <div :if="budgetResult().estimate" aria-live="polite" class="mt-5 p-5 space-y-4 bg-neutral-900 border border-neutral-700 rounded-lg">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+        <div>
+          <p class="text-neutral-400 text-xs">All-up weight (AUW)</p>
+          <p class="mt-1 font-mono text-emerald-200 text-lg">{{ budgetResult().estimate?.mass.totalGrams }} g</p>
+          <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.mass.perMotorHoverGrams }} g / motor</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Thrust-to-weight</p>
+          <p class="mt-1 font-mono text-lg">{{ budgetResult().estimate?.propulsion.thrustToWeight }}:1</p>
+          <p class="text-neutral-400 text-xs">Est. {{ budgetResult().estimate?.propulsion.estimatedHoverThrottlePercent }}% hover throttle</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Est. hover draw</p>
+          <p class="mt-1 font-mono text-lg">{{ budgetResult().estimate?.propulsion.estimatedHoverCurrentAmps }} A</p>
+          <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.power.estimatedHoverWatts }} W (PM02 leads: 30 A cont)</p>
+        </div>
+        <div>
+          <p class="text-neutral-400 text-xs">Est. hover time (modeled)</p>
+          <p class="mt-1 font-mono text-emerald-200 text-lg">~{{ budgetResult().estimate?.power.estimatedHoverMinutes }} min</p>
+          <p class="text-neutral-400 text-xs">{{ budgetResult().estimate?.power.usableWh }} Wh usable</p>
+        </div>
+      </div>
+
+      <p class="text-neutral-300 text-xs">{{ budgetResult().estimate?.power.piSupplyNote }}</p>
+
+      <ul :if="(budgetResult().estimate?.warnings.length ?? 0) > 0" class="space-y-2">
+        <li :for="w in budgetResult().estimate?.warnings || []" :key="w.code" :class="`p-3 text-xs border rounded ${w.severity === 'fail' ? 'text-red-200 border-red-400/60 bg-neutral-950' : 'text-amber-200 border-amber-400/50 bg-neutral-950'}`">
+          {{ w.message }}
+        </li>
+      </ul>
+    </div>
+  </section>
+</template>

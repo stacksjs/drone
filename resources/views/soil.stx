@@ -1,15 +1,16 @@
-@nolayout
+@extends('default')
 <script server>
 const farmBuild = process.env.DRONE_FARM_BUILD === '1'
+const pageTitle = 'Soil walk / Stacks Drone'
+const pageDescription = 'Record blind soil probe readings for a field visit.'
 </script>
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Record blind soil probe readings for a field visit."><title>Soil walk / Stacks Drone</title></head>
-<body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950"><a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-950 focus:bg-emerald-200 focus:rounded sr-only focus:not-sr-only">Skip to content</a><div class="mx-auto px-5 sm:px-8 max-w-6xl">
+@section('header')
 @if(farmBuild)
-  <FarmNavigation />
+  <FarmNavigation current="/soil" />
 @else
-<header class="py-6 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-6 text-sm"><a href="/" data-no-router>stacks / drone</a><a href="/missions" data-no-router>Missions</a><a href="/inspection" data-no-router>Asset inspection</a><a href="/agriculture" data-no-router>Field observations</a><a href="/harvest" data-no-router>Harvest review</a><a href="/soil" aria-current="page" class="text-emerald-200" data-no-router>Soil walk</a><a href="/irrigation" data-no-router>Irrigation review</a><a href="/ground" data-no-router>Ground checks</a><a href="/application" data-no-router>Application</a><a href="/docs" class="hover:text-white" data-no-router>Docs</a><a href="https://github.com/stacksjs/drone/issues/21">Roadmap</a></nav></header>
+<header class="py-4 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm"><a href="/" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/missions" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Missions</a><a href="/inspection" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Asset inspection</a><a href="/agriculture" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Field observations</a><a href="/harvest" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Harvest review</a><a href="/soil" aria-current="page" class="inline-block py-2 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Soil walk</a><a href="/irrigation" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Irrigation review</a><a href="/ground" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Ground checks</a><a href="/application" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Application</a><a href="/docs" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Docs</a><a href="https://github.com/stacksjs/drone/issues/21" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Roadmap</a></nav></header>
 @endif
-<main id="main" tabindex="-1" class="py-10 sm:py-14"><SoilWalk /></main></div></body>
-</html>
+@endsection
+@section('content')
+<SoilWalk />
+@endsection

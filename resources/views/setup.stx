@@ -1,6 +1,11 @@
-@nolayout
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Guided setup, live host readiness and QGroundControl parameter checks for Holybro X500 v2 and Raspberry Pi 5."><title>X500 + Pi 5 Setup / Stacks Drone</title></head>
-<body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950"><a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-950 focus:bg-emerald-200 focus:rounded sr-only focus:not-sr-only">Skip to content</a><div class="mx-auto px-5 sm:px-8 max-w-6xl"><header class="py-6 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-3 text-sm"><a href="/" data-no-router>stacks / drone</a><a href="/setup" aria-current="page" class="text-emerald-200" data-no-router>X500 + Pi 5 Setup</a><a href="/camera" class="hover:text-white" data-no-router>Camera tracking</a><a href="/missions" class="hover:text-white" data-no-router>Missions</a><a href="/diagnostics" class="hover:text-white" data-no-router>Diagnostics</a><a href="/docs/x500-quickstart" class="hover:text-white" data-no-router>Quick Start</a></nav></header><main id="main" tabindex="-1" class="py-10 sm:py-14"><X500SetupWorkspace /></main></div></body>
-</html>
+@extends('default')
+<script server>
+const pageTitle = 'X500 + Pi 5 Setup / Stacks Drone'
+const pageDescription = 'Guided setup, live host readiness and QGroundControl parameter checks for Holybro X500 v2 and Raspberry Pi 5.'
+</script>
+@section('header')
+<header class="py-4 border-b border-neutral-700"><nav aria-label="Main navigation" class="flex flex-wrap gap-x-6 gap-y-1 text-sm"><a href="/" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>stacks / drone</a><a href="/setup" aria-current="page" class="inline-block py-2 text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>X500 + Pi 5 Setup</a><a href="/camera" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Camera tracking</a><a href="/missions" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Missions</a><a href="/diagnostics" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Diagnostics</a><a href="/docs/x500-quickstart" class="inline-block py-2 hover:text-white rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Quick Start</a></nav></header>
+@endsection
+@section('content')
+<X500SetupWorkspace />
+@endsection
