@@ -48,12 +48,27 @@ export const followCampaignModel = Object.freeze({
  * jumps further than `maxSpeedMps` allows since its last accepted report plus `noiseM`. Ambiguity
  * latches until an explicit operator reselection, so an identity swap is never followed silently.
  */
-export const selectedTargetGuardPolicy = Object.freeze({ ambiguityM: 1, maxSpeedMps: 2, noiseM: 0.3 })
+export interface SelectedTargetGuardPolicy {
+  readonly ambiguityM: number
+  readonly maxSpeedMps: number
+  readonly noiseM: number
+}
 
-export function createSelectedTargetGuard(policy = selectedTargetGuardPolicy) {
+export const selectedTargetGuardPolicy: SelectedTargetGuardPolicy = Object.freeze({ ambiguityM: 1, maxSpeedMps: 2, noiseM: 0.3 })
+
+export function createSelectedTargetGuard(policy: SelectedTargetGuardPolicy = selectedTargetGuardPolicy) {
+  if (!policy || typeof policy !== 'object'
+    || !Number.isFinite(policy.ambiguityM) || !(policy.ambiguityM > 0)
+    || !Number.isFinite(policy.maxSpeedMps) || !(policy.maxSpeedMps > 0)
+    || !Number.isFinite(policy.noiseM) || policy.noiseM < 0) {
+    throw new RangeError('Invalid selected target guard policy')
+  }
   let selectedId: string | null = null, last: { positionM: SensorVector, atMs: number } | null = null, latched: string | null = null
   return {
-    select(id: string) { selectedId = id; last = null; latched = null },
+    select(id: string) {
+      if (typeof id !== 'string' || !id.trim()) throw new TypeError('Selected target ID must be a non-empty string')
+      selectedId = id; last = null; latched = null
+    },
     get selectedId() { return selectedId },
     get latched() { return latched },
     /** Returns the selected track, or the reason it is withheld. */
@@ -79,8 +94,11 @@ export function createSelectedTargetGuard(policy = selectedTargetGuardPolicy) {
           if (track.capturedAtMs === last.atMs && track.positionM[0] === last.positionM[0] && track.positionM[1] === last.positionM[1] && track.positionM[2] === last.positionM[2]) return { track, reason: 'admitted' }
           return { track: null, reason: 'selected-track-stale' }
         }
-        const jump = Math.hypot(track.positionM[0] - last.positionM[0], track.positionM[1] - last.positionM[1])
-        if (!(jump <= policy.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + policy.noiseM)) return { track: null, reason: 'selected-track-jump' }
+        const jump = Math.hypot(track.positionM[0] - last.positionM[0], track.positionM[1] - last.positionM[1], track.positionM[2] - last.positionM[2])
+        if (!(jump <= policy.maxSpeedMps * (track.capturedAtMs - last.atMs) / 1000 + policy.noiseM)) {
+          latched = 'selected-track-jump'
+          return { track: null, reason: latched }
+        }
       }
       last = { positionM: [...track.positionM] as SensorVector, atMs: track.capturedAtMs }
       return { track, reason: 'admitted' }

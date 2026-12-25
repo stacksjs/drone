@@ -630,6 +630,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   function gnssUpdate(sample: InertialGnssSample, apply: boolean, count: boolean): InertialUpdateResult {
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 6 }
     if (!sample || !vec3(sample.positionM) || !vec3(sample.velocityMps, 1e3) || !positive3(sample.positionVariance) || !positive3(sample.velocityVariance)
       || (sample.antennaBodyM !== undefined && !vec3(sample.antennaBodyM, 10))) {
       if (apply && count) updates.rejected++
@@ -663,6 +664,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Absolute yaw from a declared calibrated source. Without it yaw stays as observable as motion allows. */
   function correctHeading(sample: InertialHeadingSample, options?: { replay?: boolean }): InertialUpdateResult {
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 1 }
     const count = !options?.replay
     if (!sample || !finite(sample.yawRad, 10) || !finite(sample.variance, 1e4) || sample.variance <= 0) {
       if (count) updates.rejected++
@@ -688,6 +690,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Tilt-compensated magnetic heading. Only yaw is corrected, so a disturbed field cannot tilt the estimate. */
   function correctMagnetometer(sample: InertialMagnetometerSample): InertialUpdateResult {
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 1 }
     if (!sample || !vec3(sample.fieldBodyGauss, 100) || !vec3(sample.referenceNedGauss, 100) || !finite(sample.sigmaGauss, 100) || sample.sigmaGauss <= 0) {
       updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }
@@ -756,6 +759,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
 
   /** Barometric height = datum height + offset. Down is positive, so height falls as down grows. */
   function correctBarometer(sample: InertialBarometerSample): InertialUpdateResult {
+    if (fault) return { accepted: false, reason: 'filter-invalid', nis: null, dof: 1 }
     if (!baro || !sample || !finite(sample.heightM, 100000) || !finite(sample.variance, 1e4) || sample.variance <= 0) {
       updates.rejected++
       return { accepted: false, reason: 'invalid-input', nis: null, dof: 1 }

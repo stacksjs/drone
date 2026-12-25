@@ -1,4 +1,5 @@
 import type { Quaternion } from '../../estimation/frames'
+import { rotateNedToBody } from '../../estimation/frames'
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleMeasurement, VehiclePlantState } from '../types'
 
@@ -10,8 +11,7 @@ function quantize(n: number, resolution = 0.0001) {
 }
 const vector = (value: unknown, max: number): value is SensorVector => Array.isArray(value) && value.length === 3 && value.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max)
 function bodyVelocity(v: SensorVector, q: Quaternion): SensorVector {
-  const [w, x, y, z] = q
-  return [(1 - 2 * (y * y + z * z)) * v[0] + 2 * (x * y + w * z) * v[1] + 2 * (x * z - w * y) * v[2], 2 * (x * y - w * z) * v[0] + (1 - 2 * (x * x + z * z)) * v[1] + 2 * (y * z + w * x) * v[2], 2 * (x * z + w * y) * v[0] + 2 * (y * z - w * x) * v[1] + (1 - 2 * (x * x + y * y)) * v[2]].map(n => quantize(n)) as SensorVector
+  return rotateNedToBody(q, v).map(n => quantize(n)) as SensorVector
 }
 /** Synthetic pressure, seabed-referenced DVL, gyro, range and 4x4 luma fixture. No hardware data. */
 export function renderSubseaMeasurement(state: VehiclePlantState, atMs: number, reference: string, sequence: number, scenario = 'nominal'): VehicleMeasurement {
