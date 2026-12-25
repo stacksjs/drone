@@ -86,12 +86,16 @@ function receiverDetour(outM: SensorVector[], backM: SensorVector[], grounded: b
     ...plan.tasks.filter(task => ['home', 'land', 'alternate-approach', 'alternate-land'].includes(task.id)),
   ] }
 }
-/** What the source's own operator tells it after the handover: go to a place, wait there, and only then fly home. */
-function sourceWaitingMission(plan: VehicleMissionPlan, id: 'standby' | 'block'): VehicleMissionPlan {
+/**
+ * What the source's own operator tells it after the handover: go to a place, wait there, and only then fly home. A plan
+ * can take up the task it interrupts, but not one the source left earlier, so the second plan names its own way home.
+ */
+function sourceWaitingMission(plan: VehicleMissionPlan, id: 'standby' | 'block', homeId: 'home' | 'home-after-block'): VehicleMissionPlan {
   return { ...plan, start: `${id}-start`, tasks: [
     { id: `${id}-start`, kind: 'start', next: id },
-    { id, kind: 'waypoint', positionM: [...(id === 'block' ? blockingM : standbyM)], ...spatial, timeoutMs: 60000, next: 'home' },
-    ...plan.tasks.filter(task => ['home', 'land'].includes(task.id)),
+    { id, kind: 'waypoint', positionM: [...(id === 'block' ? blockingM : standbyM)], ...spatial, timeoutMs: 60000, next: homeId },
+    { id: homeId, kind: 'return', ...spatial, next: 'land' },
+    ...plan.tasks.filter(task => task.id === 'land'),
   ] }
 }
 function hasAuthority(p: Progress | null, command: VehiclePayloadCommand, nowMs: number, bootId: bigint, sessionId: bigint) {
@@ -235,13 +239,13 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
         const standingAt = (placeM: SensorVector, withinM: number) => !!own && Math.hypot(own.positionM[0] - placeM[0], own.positionM[1] - placeM[1]) <= withinM && Math.hypot(...own.velocityMps) <= .15
         const { taskId, state } = c.mission, waitingSinceMs = faultInjection!.triggeredAtMs
         if (taskId === 'home' && state === 'running' && faultInjection!.anchoredAtMs === null) { faultInjection!.anchoredAtMs = c.nowMs; return 'pause' }
-        if (taskId === 'home' && state === 'paused') return { replan: sourceWaitingMission(profileA.mission, scenario === 'source-blocks-route-in-flight' ? 'standby' : 'block') }
+        if (taskId === 'home' && state === 'paused') return { replan: sourceWaitingMission(profileA.mission, scenario === 'source-blocks-route-in-flight' ? 'standby' : 'block', 'home') }
         if ((taskId === 'standby-start' || taskId === 'block-start') && state === 'paused') return 'resume'
         // It waits clear of the route, and is called into it once the receiver flies its delivery leg.
         sourceCalled ||= progressB?.mission.taskId === 'site' && progressB.mission.state === 'running'
         if (taskId === 'standby' && state === 'running') return standingAt(standbyM, spatial.acceptanceM) ? 'pause' : undefined
         // A new plan starts its leg at once. Resuming the old one would first settle at the waiting place again.
-        if (taskId === 'standby' && state === 'paused') return sourceCalled ? { replan: sourceWaitingMission(profileA.mission, 'block') } : undefined
+        if (taskId === 'standby' && state === 'paused') return sourceCalled ? { replan: sourceWaitingMission(profileA.mission, 'block', 'home-after-block') } : undefined
         if (taskId === 'block' && state === 'running' && waitingSinceMs === null && standingAt(blockingM, .15)) { faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
         return taskId === 'block' && state === 'paused' && c.nowMs - waitingSinceMs! >= cargoFleetSeparation.sourceBlockMs ? 'resume' : undefined
       }
