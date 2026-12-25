@@ -16,7 +16,7 @@ const links = [
 ]
 </script>
 <template>
-  <header class="py-4 border-b border-neutral-700">
+  <header data-farm-menu class="py-4 border-b border-neutral-700">
     <nav aria-label="Farm workspace" class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
       @foreach(links as link)
         @if(link.href === activePath)

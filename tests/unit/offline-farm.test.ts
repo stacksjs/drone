@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { participantPages } from '../../resources/functions/drone/agriculture/workspace'
 import { verifyVisitFolder, writeVisitKit } from '../../resources/functions/drone/agriculture/visit-kit'
-import { exportObserverPage, exportParticipantWorkspace, participantEntries } from '../../scripts/export-farm-demo'
+import { exportFarmDemo, exportObserverPage, exportParticipantWorkspace, participantEntries } from '../../scripts/export-farm-demo'
 
 test('offline grower folder links only the participant pages and preserves the completed copy', async () => {
   const root = mkdtempSync(join(tmpdir(), 'farm kit '))
@@ -34,6 +34,16 @@ test('offline grower folder links only the participant pages and preserves the c
     expect(JSON.parse(readFileSync(manifest, 'utf8')).files).toEqual(files)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
+}, 30000)
+
+test('a single offline page drops the site menu and keeps its own title and notices', () => {
+  const tour = exportFarmDemo('demo'), cards = exportObserverPage()
+  expect(tour).toContain('id="farm-start"')
+  expect(cards).toContain('Keep this screen private.')
+  for (const page of [tour, cards, exportFarmDemo('mapping')]) {
+    expect(page).not.toMatch(/aria-label="(?:Farm workspace|Main navigation)"/)
+    expect(page).not.toMatch(/<a[^>]*href="\/[^"]*"/)
+  }
 }, 30000)
 
 test('pair private task cards with the correct participant build and verify each copy independently', async () => {
