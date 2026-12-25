@@ -149,7 +149,6 @@ test('native output value arrays empty values and missing values refuse with an 
       ['missing-output-value', ['--output']],
     ] as const) {
       const run = await command(['patrol:simulate', '--decisions', path, '--unsigned-local-review', ...flags]).withTimeout(60000)
-      // eslint-disable-next-line no-console
       console.log(JSON.stringify({ label, exitCode: run.exitCode, timedOut: run.timedOut, stdoutBytes: Buffer.byteLength(run.stdout) }))
       if (label === 'missing-output-value') expect(run.exitCode).not.toBe(0)
       else expect(run.exitCode).toBe(1)
@@ -194,7 +193,6 @@ test('native final Boolean normalization is explicit with an existing file while
       ['false-string-then-bare-review', ['--unsigned-local-review=false', '--unsigned-local-review']],
     ] as const) {
       const run = await command(['patrol:simulate', '--decisions', path, ...flags]).withTimeout(60000)
-      // eslint-disable-next-line no-console
       console.log(JSON.stringify({ label, exitCode: run.exitCode, timedOut: run.timedOut, stdoutBytes: Buffer.byteLength(run.stdout) }))
       expect(run.exitCode).toBe(0)
       const result = JSON.parse(run.stdout)
@@ -212,7 +210,6 @@ test('native final Boolean normalization is explicit with an existing file while
       ['repeated-decision-value', ['--decisions', path, '--decisions', path, '--unsigned-local-review']],
     ] as const) {
       const run = await command(['patrol:simulate', ...flags]).withTimeout(60000)
-      // eslint-disable-next-line no-console
       console.log(JSON.stringify({ label, exitCode: run.exitCode, timedOut: run.timedOut, stdoutBytes: Buffer.byteLength(run.stdout) }))
       expect(run.exitCode).toBe(1)
       expect(run.stdout).toBe('')
@@ -221,14 +218,12 @@ test('native final Boolean normalization is explicit with an existing file while
     }
     await writeFile(path, fileText([{ kind: 'charge', id: 'charge-denied', occurrenceId: 'patrol-slot-zero', atMs: 0, decision: 'deny' }]))
     const stringFalseCharge = await command(['patrol:simulate', '--decisions', path, '--unsigned-local-review', '--enable-charge=false']).withTimeout(60000)
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'final-string-false-charge', exitCode: stringFalseCharge.exitCode, timedOut: stringFalseCharge.timedOut, stdoutBytes: Buffer.byteLength(stringFalseCharge.stdout) }))
     expect(stringFalseCharge.exitCode).toBe(1)
     expect(stringFalseCharge.stdout).toBe('')
     expect(stringFalseCharge.stderr).not.toContain(path)
     expect(stringFalseCharge.timedOut).toBe(false)
     const denied = await command(['patrol:simulate', '--decisions', path, '--unsigned-local-review', '--enable-charge', '--enable-charge']).withTimeout(60000)
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'repeated-bare-charge', exitCode: denied.exitCode, timedOut: denied.timedOut, stdoutBytes: Buffer.byteLength(denied.stdout) }))
     expect(denied.exitCode).toBe(0)
     const result = JSON.parse(denied.stdout)

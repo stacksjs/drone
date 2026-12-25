@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Controlled FIFO forwards only genuine result/ACK messages; production validation is unchanged.
 import assert from 'node:assert/strict'
 import { setupFreezeExecution } from './execution-freeze-setup'

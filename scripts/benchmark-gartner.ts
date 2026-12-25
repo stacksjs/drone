@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { runSpawnSync } from './lib/bounded-spawn'
 
 // Historical combine data, never a pre-harvest visit or grower approval.
 // Source, assumptions and CC BY-SA attribution in docs/open-farming.md.
@@ -66,8 +66,8 @@ const save = (name: string, text: string) => {
   writeFileSync(path, text, { mode: 0o600, flag: 'wx' })
   return path
 }
-const run = spawnSync(executable, ['farming:harvest', save('plan.csv', plan), save('samples.csv', samples),
-  date(latest), '--field', field], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+const run = runSpawnSync(executable, ['farming:harvest', save('plan.csv', plan), save('samples.csv', samples),
+  date(latest), '--field', field], { maxBuffer: 8 * 1024 * 1024, timeout: 120_000 })
 assert.equal(run.status, 2, run.stderr || 'Expected incomplete grower review')
 const read = (name: string) => JSON.parse(readFileSync(join(field, name), 'utf8'))
 const report = read('report.json')

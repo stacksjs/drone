@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual native admission with one controlled hold after a genuine outside-TX Gate allow.
 import assert from 'node:assert/strict'
 import { setupAdmissionLifetime } from './execution-admission-lifetime-setup'

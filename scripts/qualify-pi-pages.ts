@@ -1,7 +1,7 @@
 import { checkSurvey, generateSurvey, height, surveyFiles, width } from './farm-memory-survey'
 import { replayFiles } from './check-index-replay'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

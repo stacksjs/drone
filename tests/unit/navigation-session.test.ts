@@ -62,7 +62,6 @@ test('one delayed explicit start flies the owned route and preserves its termina
   expect(tail.board.motorsN).toEqual([0, 0, 0, 0])
   expect(tail.energy.usedWh).toBeGreaterThan(0)
   expect(tail.energy.usedWh).toBeGreaterThanOrEqual(current.energy.usedWh)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_SESSION_TAIL ${JSON.stringify({ runtime: Bun.version, startAtMs: current.start.attemptedAtMs, terminalAtMs: current.terminalAtMs, tailAtMs: tail.nowMs, traceRows: tail.trace.rows.length, terminalMotorsN: current.terminalPlant!.motorsN, tailMotorsN: tail.plant.motorsN, estimateAtMs: tail.estimate.nowMs, rawImuSequence: tail.sensors.sensors.find(s => s.kind === 'imu')!.observation!.sequence, precisionM: tail.terminal!.metrics.precisionLandingErrorM, usedWh: tail.energy.usedWh, evidence: 'virtual-physics-only' })}`)
 })
 
@@ -106,7 +105,6 @@ test('actual host silence preserves stale host state while independent output ex
   expect(tail.plant.positionM).not.toEqual(flying.plant.positionM)
   expect(session.requestStart().state).toBe('refused')
   expect(session.advanceTo(deadline + 1000).lifecycle).toBe('recovery-required')
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_SESSION_HOST_SILENCE ${JSON.stringify({ runtime: Bun.version, lastHostAtMs: flying.lastHostAtMs, frameAtMs: flying.nowMs, deadlineMs: deadline, tailAtMs: tail.nowMs, hostUpdatesDelta: tail.counts.hostUpdates - flying.counts.hostUpdates, controllerUpdatesDelta: tail.counts.controllerUpdates - flying.counts.controllerUpdates, revokeDelta: tail.counts.boardRevokes - flying.counts.boardRevokes, boardFault: tail.board.fault, cachedAuthority: tail.authority.state, cachedMission: tail.mission.state, estimateAtMs: tail.estimate.nowMs, tailMotorsN: tail.plant.motorsN, evidence: 'virtual-physics-only' })}`)
 })
 

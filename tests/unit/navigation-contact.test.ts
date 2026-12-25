@@ -137,7 +137,6 @@ test('one retained selected-site flight opens contact only after actual completi
   for (at = terminal.nowMs + 20; !terminal.terminal && at <= 110000; at += 20) terminal = session.advanceTo(at)
   const settled = session.advanceTo(terminal.nowMs + 2000)
   const geometry = contactGeometry(settled.plant)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CONTACT_NOMINAL ${JSON.stringify({ runtime: Bun.version, completedAtMs: terminal.terminalAtMs, initialContact: terminal.contact, contact: settled.contact, geometry, quaternion: settled.plant.quaternionWxyz, motorsN: settled.plant.motorsN, truthGround: settled.plant.groundContact, estimateCovariance: settled.estimate.localPosition?.covarianceBlocks })}`)
   expect(terminal.mission.state).toBe('completed')
   expect(terminal.contact!.phase).toBe('pending')
@@ -299,7 +298,6 @@ test('actual held stale feedback stays eligible across the old deadline then ref
   const request = session.requestOccurrence({ id: 'second', issuedAtMs: 50060, decision: 'approve' })
   const queued = session.snapshot()
   const attempted = session.advanceTo(50080)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CONTACT_STALE_ARM ${JSON.stringify({ packet, oldDeadline, verifiedAtMs: verified.contact!.verification!.verifiedAtMs, callAtMs: call.nowMs, callAgeUpperMs: call.nowMs - packet.capturedAtMs + packet.clockUncertaintyMs, callEligible: call.contact!.currentEligibility, request, attemptAtMs: attempted.nowMs, attemptAgeUpperMs: attempted.nowMs - packet.capturedAtMs + packet.clockUncertaintyMs, reason: attempted.occurrences[1]?.reason, verificationReason: attempted.contact!.verification!.reason, armAccepted: attempted.counts.armAccepted })}`)
   expect(packet.capturedAtMs).toBe(49980)
   expect(packet.deliveredAtMs).toBe(50040)
@@ -323,7 +321,6 @@ test('actual replay profile retains original metadata and latches a genuine sequ
   const { session } = completedContact('replayed')
   const before = session.advanceTo(50040)
   const replayed = session.advanceTo(50060)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CONTACT_REPLAY ${JSON.stringify({ before: before.contact!.source.latest, after: replayed.contact!.source.latest, beforeEligible: before.contact!.currentEligibility, phase: replayed.contact!.phase, reason: replayed.contact!.verification!.reason, history: replayed.contact!.outcomes })}`)
   expect(before.contact!.currentEligibility).toBe(true)
   expect(before.contact!.source.latest!.capturedAtMs).toBe(49980)
@@ -442,7 +439,6 @@ test('two independently approved contact cycles retain one source and plant and 
   const preWindow = session.advanceTo(89140)
   expect(preWindow.contact!.verification!.candidateCapturedAtMs).toBeNull()
   const tail = session.advanceTo(91120)
-  // eslint-disable-next-line no-console
   console.log(`NAVIGATION_CONTACT_TWO_CYCLES ${JSON.stringify({ completions: tail.occurrences.map(item => item.terminalAtMs), history: tail.contact!.outcomes, totalRows: tail.contact!.verification!.totalRows, totalTransitions: tail.contact!.verification!.totalTransitions, sourceSequence: tail.contact!.source.sequence, sourcePacketSequence: tail.contact!.source.latest!.sequence, rawSequence: tail.sensors.sensors.find(s => s.kind === 'imu')!.observation!.sequence, outputSequence: tail.board.sequence, bootId: String(tail.board.bootId), usedWh: tail.energy.usedWh, geometry: contactGeometry(tail.plant) })}`)
   expect(tail.contact!.phase).toBe('verified')
   expect(tail.contact!.currentEligibility).toBe(true)

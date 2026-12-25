@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Genuine direct-core ownership regression, not an asserted HTTP subscriber leak.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

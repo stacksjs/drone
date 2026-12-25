@@ -39,15 +39,12 @@ async function main() {
     assert(maxReceiptBytes <= 2048)
     assert(Buffer.byteLength(read.text) <= 16384)
     for (const item of schedule.audit) assert.equal(Object.hasOwn(item, 'tokenId'), false)
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'actual-maximal-patrol-projections', receiptBytes: maxReceiptBytes, getBytes: Buffer.byteLength(read.text), ownerId: userId, audits: 5, occurrences: 2 }))
-    // eslint-disable-next-line no-console
     console.log('PASS bounded native maximal patrol receipt and five-audit private projection')
   }
   finally { await context.close() }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

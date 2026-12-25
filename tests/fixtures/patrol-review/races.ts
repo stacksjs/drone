@@ -10,7 +10,6 @@ async function main() {
     const { token, userId } = await context.owner(), variant = process.env.PATROL_QUALIFICATION!
     const phase = (value: 'owner-ready' | 'seeds-complete' | 'children-launched' | 'preflights-ready') => {
       // Closed setup facts only, no credentials or request bodies.
-      // eslint-disable-next-line no-console
       if (variant === 'race-quota') console.log(JSON.stringify({ label: 'native-patrol-quota-phase', phase: value }))
     }
     phase('owner-ready')
@@ -87,7 +86,6 @@ async function main() {
       if (variant === 'race-consume' || variant === 'race-review') {
         const actual = await context.call('GET', path, token.plainTextToken)
         // Bounded original public receipts/errors and current scalar/state facts before any outcome oracle.
-        // eslint-disable-next-line no-console
         console.log(JSON.stringify({ label: 'actual-preassert-native-race-outcomes', variant, outcomes, getStatus: actual.status, scheduleVersion: actual.data.scheduleVersion ?? null, occurrenceStates: actual.data.occurrences?.map((o: { state: string }) => o.state) ?? null, auditActions: actual.data.audit?.map((a: { action: string }) => a.action) ?? null }))
       }
       const winnerStatus = variant === 'race-quota' || variant === 'race-key' ? 201 : 200
@@ -118,9 +116,7 @@ async function main() {
         }
         else assert(['approved', 'denied'].includes(read.data.occurrences[0].state))
       }
-      // eslint-disable-next-line no-console
       console.log(JSON.stringify({ label: 'actual-two-process-native-patrol-race', variant, pids, finalCount: variant === 'race-quota' ? 16 : 1, outcomes: outcomes.map(item => ({ pid: item.pid, status: item.status, consumedNow: item.data.consumedNow ?? false, gates: item.gates })) }))
-      // eslint-disable-next-line no-console
       console.log('PASS two independent native processes synchronize after actual allowed Gates and commit exactly one bounded transition')
     }
     finally {
@@ -132,7 +128,6 @@ async function main() {
   finally { await context.close() }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

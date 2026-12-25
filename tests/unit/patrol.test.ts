@@ -75,7 +75,6 @@ test('zero-time charge denial is independent of recurrence binding and fulfills 
 
 test('explicit local reviews compose two real flights, historical contacts and separately verified partial charge on one world', () => {
   const result = simulatePatrol({ unsignedLocalReview: true, enableCharge: true, decisions: [flight(), charge(), flight('approve', 60000, 'review-second', anchor + 60000)] })
-  // eslint-disable-next-line no-console
   console.log(`PATROL_FIRST_APPROVED ${JSON.stringify(result)}`)
   expect(result.status).toBe('completed')
   expect(result.reasons).toEqual([])

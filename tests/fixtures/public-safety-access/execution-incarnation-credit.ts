@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual native incarnation replacement at the first genuine observer callback.
 import assert from 'node:assert/strict'
 import { setupIncarnationExecution } from './execution-incarnation-setup'

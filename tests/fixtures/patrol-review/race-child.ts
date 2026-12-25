@@ -61,7 +61,6 @@ async function main() {
     assert.equal(response.headers.get('cache-control'), 'private, no-store')
     assert(!text.includes(input.credential))
     // Only the bounded public receipt/error plus scalar synchronization facts.
-    // eslint-disable-next-line no-console
     console.log(`RACE_RESULT ${JSON.stringify({ pid: process.pid, status: response.status, data: JSON.parse(text), gates, synchronized, nativeErrors })}`)
   }
   finally {
@@ -73,7 +72,6 @@ async function main() {
   }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
   process.disconnect?.()

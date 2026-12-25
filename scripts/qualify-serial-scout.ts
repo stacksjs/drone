@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { encodeFrameV2 } from '../resources/functions/drone/mavlink'
 import { defaultLimits } from '../resources/functions/drone/safety'
+import { runSpawnSync } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 // The PTY and camera API are synthetic. Both processes use the installed
 // executable. Only the host fixture can write to the master end of this tty.
 export async function qualifySerialScout(installed: string, root: string) {
   const executable = join(installed, 'drone'), helper = join(root, 'peer'), series = join(root, 'concurrent')
-  const build = spawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { encoding: 'utf8' })
+  const build = runSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { timeout: 60000 })
   assert.equal(build.status, 0, build.stderr)
   const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'], detached: true })
   const finished = once(peer, 'close')
@@ -109,9 +110,9 @@ export async function qualifySerialScout(installed: string, root: string) {
       const startupMs = Object.values<number>(startup).reduce((total, ms) => total + ms, 0)
       assert(Math.abs(startupMs - telemetry.jointFreshness.firstFreshMs) < 1e-6)
       assert(Math.abs(startupMs + telemetry.jointFreshness.freshMs - telemetry.durationMs) < 1e-6)
-      const review = spawnSync(executable, ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
+      const review = runSpawnSync(executable, ['mapping:plan', '--sorties', '--config', 'examples/survey-74wh.json',
         '--series', 'examples/survey-series.json', '--sitl-timing', 'docs/arducopter-sitl-crosshatch.json',
-        '--bench', series, '--bench-sha256', capture.manifestSha256], { cwd: installed, encoding: 'utf8', timeout: 60000 })
+        '--bench', series, '--bench-sha256', capture.manifestSha256], { cwd: installed, timeout: 60000 })
       assert.equal(review.status, 2, review.stderr)
       const { bench } = JSON.parse(review.stdout)
       assert.equal(bench.count, bench.requiredFrames)

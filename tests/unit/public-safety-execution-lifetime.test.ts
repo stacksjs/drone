@@ -29,7 +29,6 @@ for (const mode of ['completed', 'canceled', 'quarantine']) test(`native executi
     try {
       console.log(JSON.stringify({ oracle: 'lifetime-fixture-start', mode, pid: running.pid, timeoutMs: 90000, parentBunVersion: Bun.version, childExecutable: process.execPath }))
       const [code, stdout, stderr] = await Promise.all([exited, new Response(running.stdout).text(), new Response(running.stderr).text()])
-      // eslint-disable-next-line no-console
       for (const line of stdout.split('\n')) if (line.startsWith('{"oracle":')) console.log(line)
       stdoutWritten = await retain('fixture.stdout', stdout)
       stderrWritten = await retain('fixture.stderr', stderr)

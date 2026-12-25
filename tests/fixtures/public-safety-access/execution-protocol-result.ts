@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // These are explicit supplemental delivery faults at a genuine full-result boundary.
 // The Worker, native authority, event credits and controller validator remain real.
 import assert from 'node:assert/strict'

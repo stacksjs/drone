@@ -316,7 +316,6 @@ test('real two-flight contact and partial-charge recording requires independent 
   const bundle = createPatrolRecording({ unsignedLocalReview: true, enableCharge: true, decisions: [flight(), { kind: 'charge', id: 'partial', atMs: 47000, occurrenceId: 'patrol-slot-zero', decision: 'approve' }, flight('approve', 60000, 'second', 1767225660000)] })
   const original = JSON.stringify(bundle)
   const summary = JSON.parse(bundle.summaryJson)
-  // eslint-disable-next-line no-console
   console.log(JSON.stringify({ evidence: 'recording-first-nominal', engine: bundle.recording.engine, flights: summary.flights, charge: summary.charge.episodes, energy: summary.energy, counts: summary.counts }))
   expect(summary.status).toBe('completed')
   expect(summary.flights.map((f: { terminalAtMs: number }) => f.terminalAtMs)).toEqual([44120, 102120])

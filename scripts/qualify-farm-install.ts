@@ -7,7 +7,7 @@ import { reserveCamera, reserveCases, reserveField } from './field-reserve-fixtu
 import { checkIndexReplay, indexReplayArgs } from './check-index-replay'
 import assert from 'node:assert/strict'
 import { boundedSurvey, shiftedSurvey } from './scouting-alignment-fixture'
-import { spawnSync } from 'node:child_process'
+import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

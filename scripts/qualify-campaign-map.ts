@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { collectSurveyCampaign } from '../resources/functions/drone/mapping/campaign-collection'
+import { setOffline } from './lib/cdp-browser'
 import strip from '../examples/survey-strip.json'
 import fixture from '../examples/survey-two-packs.json'
 
@@ -17,8 +18,7 @@ try {
   await collectSurveyCampaign(fixture, 100, undefined, join(root, 'complete'))
   await collectSurveyCampaign(short, 12, undefined, join(root, 'interrupted'))
   await collectSurveyCampaign(strip, 120, undefined, join(root, 'strip'))
-  await cdp.send('Network.enable')
-  await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+  await setOffline(cdp, true)
   for (const mobile of [false, true]) {
     if (mobile) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 844, mobile: true, deviceScaleFactor: 1 })
     for (const name of ['complete', 'interrupted', 'strip', 'rim']) {

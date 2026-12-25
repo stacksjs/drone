@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Standalone native child with intentional scalar stdout and controlled real-message FIFO.
 import assert from 'node:assert/strict'
 import { setupMemberExecution } from './execution-member-setup'

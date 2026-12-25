@@ -39,7 +39,6 @@ for (const nativeRoutes of [false, true]) for (const scenario of ['limits', 'pre
     try {
       report(JSON.stringify({ oracle: 'execution-http-fixture-start', scenario, nativeRoutes, pid: running.pid, parentBunVersion: Bun.version, childExecutable: process.execPath, timeoutMs: 35000 }))
       const [code, stdout, stderr] = await Promise.all([exited, new Response(running.stdout).text(), new Response(running.stderr).text()])
-      // eslint-disable-next-line no-console
       for (const line of stdout.split('\n')) if (line.startsWith('{"oracle":')) report(line)
       stdoutWritten = await retain('fixture.stdout', stdout)
       stderrWritten = await retain('fixture.stderr', stderr)

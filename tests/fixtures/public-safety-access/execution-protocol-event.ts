@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Artificial boundary corruption, not a naturally malformed production Worker message.
 import assert from 'node:assert/strict'
 import { setupProtocolExecution } from './execution-protocol-setup'

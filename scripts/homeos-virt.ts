@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { runSpawnSyncBuffer as spawnSync } from './lib/bounded-spawn'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 

@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual sole writer: native existing config comparison can refuse before its checked guard.
 import assert from 'node:assert/strict'
 import { setupConfigExecution } from './execution-config-setup'

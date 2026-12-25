@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Native token revoke API after real canonical validation; genuine ACK FIFO is controlled scheduling.
 import assert from 'node:assert/strict'
 import { setupMemberExecution } from './execution-member-setup'

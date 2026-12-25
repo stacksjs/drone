@@ -270,17 +270,25 @@ describe('session lifecycle and operator API', () => {
     expect(authorizeCamera({ headers: new Headers({ Authorization: `Bearer ${'é'.repeat(64)}` }) }, secret)?.status).toBe(401)
   })
   test('replay loss and recovery require explicit reselection', async () => {
+    const until = async (predicate: () => boolean, budgetMs = 1500) => {
+      const deadline = performance.now() + budgetMs
+      while (!predicate()) {
+        if (performance.now() > deadline) throw new Error('Camera replay condition timed out')
+        await Bun.sleep(10)
+      }
+    }
     const session = createCameraSession()
     const initial = session.start('replay')
     try {
       session.select('1:0', 1, initial.sessionId!)
-      await Bun.sleep(220)
+      await until(() => session.snapshot().tracking.confirmed)
       expect(session.snapshot().tracking.confirmed).toBe(true)
       session.inject('loss')
-      await Bun.sleep(120)
+      await until(() => session.snapshot().tracking.state === 'lost')
       expect(session.snapshot().tracking.state).toBe('lost')
+      const lostSequence = session.snapshot().tracking.sequence ?? 0
       session.inject('none')
-      await Bun.sleep(120)
+      await until(() => (session.snapshot().tracking.sequence ?? 0) > lostSequence)
       expect(session.snapshot().tracking.state).toBe('lost')
     }
     finally { session.stop() }

@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual sole-writer race; raw SQLite is only the independent owned fixture adversary/oracle.
 import assert from 'node:assert/strict'
 import { Database } from 'bun:sqlite'

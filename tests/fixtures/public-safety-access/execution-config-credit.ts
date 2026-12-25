@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual native full-config change during the first genuine observer callback.
 import assert from 'node:assert/strict'
 import { setupConfigExecution } from './execution-config-setup'

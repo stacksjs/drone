@@ -11,7 +11,6 @@ export async function setupPatrolDatabase(options: { prepare?: (root: string) =>
   const phase = (value: 'tree-prepared' | 'config-ready' | 'database-import-ready' | 'database-config-ready' | 'migrations-ready' | 'orm-ready' | 'user-model-ready') => {
     currentPhase = value
     // Literal fixture stages only, never credentials, model contents or arbitrary errors.
-    // eslint-disable-next-line no-console
     if (process.env.PATROL_QUALIFICATION === 'race-quota') console.log(JSON.stringify({ label: 'native-patrol-setup-phase', phase: value }))
   }
   try {
@@ -60,7 +59,6 @@ export async function setupPatrolDatabase(options: { prepare?: (root: string) =>
   }
   catch (error) {
     // Retain the original error and exit. This record only locates the last completed setup boundary.
-    // eslint-disable-next-line no-console
     console.error(JSON.stringify({ label: 'native-patrol-setup-failure-phase', phase: currentPhase }))
     throw error
   }

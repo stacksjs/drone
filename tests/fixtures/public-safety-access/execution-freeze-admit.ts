@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual native sole mutation must reread enrolled freeze before source writes.
 import assert from 'node:assert/strict'
 import { setupFreezeExecution } from './execution-freeze-setup'

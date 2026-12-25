@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Real GET check and genuine replay plus separate parent stall, not SSE delivery or CPU cost.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'

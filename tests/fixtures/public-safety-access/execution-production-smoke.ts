@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Standalone native child: ordered awaited boot and scalar stdout are intentional.
 import type { PublicSafetyRun, PublicSafetyScenario } from '../../../resources/functions/drone/public-safety/runtime-types'
 import { publicSafetyScenarios } from '../../../resources/functions/drone/public-safety/runtime-types'

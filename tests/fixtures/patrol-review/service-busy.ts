@@ -66,9 +66,7 @@ async function main() {
     // A separate explicit HTTP request after unlocking, never an automatic service retry.
     assert.equal((await context.call('POST', `${path}/occurrences/1767225600000/decision`, token.plainTextToken, approval)).status, 200)
     assert.equal((await context.call('GET', path, token.plainTextToken)).data.scheduleVersion, 2)
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'actual-native-patrol-cas-busy', allowedGates, writeErrors, rollbacks, identities, refusalStatus: 503 }))
-    // eslint-disable-next-line no-console
     console.log('PASS actual patrol CAS writer contention refuses once with native busy503 and rolls back unchanged')
   }
   finally {
@@ -77,7 +75,6 @@ async function main() {
   }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

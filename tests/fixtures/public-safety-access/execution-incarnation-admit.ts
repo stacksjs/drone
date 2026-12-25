@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Real sole writer; independent SQLite is only the existing fixture adversary/oracle.
 import assert from 'node:assert/strict'
 import { setupIncarnationExecution } from './execution-incarnation-setup'

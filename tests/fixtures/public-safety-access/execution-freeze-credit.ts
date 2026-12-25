@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Actual current freeze policy after a genuine first content callback.
 import assert from 'node:assert/strict'
 import { setupFreezeExecution } from './execution-freeze-setup'

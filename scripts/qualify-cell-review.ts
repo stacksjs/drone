@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { registerRgbCampaign } from '../resources/functions/drone/mapping/registered-rgb'
 import { writeCellTrace } from '../resources/functions/drone/mapping/cell-trace'
+import { setOffline } from './lib/cdp-browser'
 import { rowPhaseInputs } from './seed-row-phase'
 import { samplingInputs } from './seed-scouting-review'
 
@@ -36,8 +37,7 @@ async function review() {
   const staggered = await register(small.plan, small.input, 'small')
   const { cdp, close } = await launch({ shared: false, viewport: { width: 880, height: 816 } })
   try {
-    await cdp.send('Network.enable')
-    await cdp.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
+    await setOffline(cdp, true)
     for (const [source, name, cell, label] of [
       [staggered, 'staggered', 'cell-19', 'Loss lacks color support'],
       [rows, 'row-shift', 'cell-19', 'Loss lacks color support'],

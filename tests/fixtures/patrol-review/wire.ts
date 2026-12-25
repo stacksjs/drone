@@ -69,13 +69,11 @@ async function main() {
     for (const [table, count] of [['patrol_review_schedules', 3], ['patrol_review_occurrences', 6], ['patrol_review_audits', 3]] as const) {
       assert.equal(asRows(await context.database.db.primary.selectFrom(table).selectAll().execute()).length, count)
     }
-    // eslint-disable-next-line no-console
     console.log('PASS native exact wire byte media UTF8 refusals and second occurrence rollback preserve the ledger')
   }
   finally { await context.close() }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

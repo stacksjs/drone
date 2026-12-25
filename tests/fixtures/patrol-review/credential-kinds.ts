@@ -47,13 +47,11 @@ async function main() {
     assert.equal((await context.call('GET', path, exchanged.value.accessToken)).status, 401)
     assert.equal((await context.call('POST', endpoint, exchanged.value.accessToken, '{')).status, 401)
     assert.deepEqual((await context.call('GET', path, token.plainTextToken)).data, baseline)
-    // eslint-disable-next-line no-console
     console.log('PASS genuine native session and delegated OAuth credentials cannot adopt personal-token patrol authority')
   }
   finally { await context.close() }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

@@ -1,4 +1,3 @@
-/* eslint-disable ts/no-top-level-await, no-console */
 // Standalone native child: ordered awaited boot and scalar stdout are intentional.
 import assert from 'node:assert/strict'
 import { setupHandoverFixture } from './handover-setup'

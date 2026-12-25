@@ -66,15 +66,12 @@ async function main() {
     // Password changes invalidate every preexisting token. Mint a fresh real read token; do not revive old credentials.
     const observer = kind === 'after-password' ? await context.tokens.createToken(userId, 'fresh post-change reader', ['patrol:read'], { withRefreshToken: false }) : token
     assert.deepEqual((await context.call('GET', path, observer.plainTextToken)).data, baseline)
-    // eslint-disable-next-line no-console
     console.log(JSON.stringify({ label: 'actual-after-Gate-authority-refusal', kind, allowedGates: afterCalls, changeCommittedBeforeTransaction: committed, observedQBScheduleReads: transactionReads, rawLockCoveredByQBHook: false, actualTransactionRollbacks: rollbacks, rollbackStatus, rollbackFrames, status: failed.status, protectedVersion: 1, auditCount: 1 }))
-    // eslint-disable-next-line no-console
     console.log('PASS committed authority change after successful native Gate refuses in actual patrol transaction without protected writes')
   }
   finally { await context.close() }
 }
 void main().catch((error) => {
-  // eslint-disable-next-line no-console
   console.error(error)
   process.exitCode = 1
 })

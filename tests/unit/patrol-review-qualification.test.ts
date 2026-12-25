@@ -17,7 +17,6 @@ async function run(variant: string) {
     try {
       const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
       for (const line of stdout.split('\n')) {
-        // eslint-disable-next-line no-console
         if (line.startsWith('PASS ') || line.startsWith('{"label"')) console.log(line)
       }
       expect(timedOut).toBe(false)
