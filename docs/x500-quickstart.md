@@ -160,4 +160,4 @@ If you want Drone to start as an opt-in user service on the Pi 5, generate and r
 | No IMX500 camera detected | Missing `imx500-all`, no reboot, or unseated 15-to-22-pin CSI cable | Power off Pi 5, reseat camera ribbon, run `sudo apt install -y imx500-all && sudo reboot` |
 | Two Pixhawks plugged in at once | Both 6C/6X boards report USB serial `0` | Unplug the extra controller or pass an explicit verified `--serial` path |
 
-For deeper bench qualification, power-path limits and hardware shopping notes, see [hardware.md](hardware.md), [raspberry-pi.md](raspberry-pi.md) and [camera-tracking.md](camera-tracking.md).
+For deeper bench qualification, power-path limits and hardware shopping notes, see [x500-buying-guide.md](x500-buying-guide.md) (US & Germany/EU shop links + Holybro partner inquiry), [hardware.md](hardware.md), [raspberry-pi.md](raspberry-pi.md) and [camera-tracking.md](camera-tracking.md).

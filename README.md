@@ -620,7 +620,7 @@ run untrusted code outside the flight process.
 
 ## Build the aircraft
 
-Buy the [parts list](docs/hardware.md) around the Pi you already own, then follow
+Buy the [US & Germany/EU X500 buying guide](docs/x500-buying-guide.md) or detailed [parts list](docs/hardware.md) around the Pi you already own, then follow
 [the Pi bring-up guide](docs/raspberry-pi.md). Budget approximately **$1,100-1,350 before tax and shipping**
 for a complete starter bench and airframe, with local Remote ID requirements budgeted separately.
 Prices are estimates except where explicitly marked as observed listings.
