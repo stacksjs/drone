@@ -2,7 +2,7 @@ import { reviewTrialFolder } from '../../resources/functions/drone/agriculture/t
 import { checkFarmExit, farmCommandResult } from '../../scripts/farm-command-result'
 import { summarizeTrials } from '../../resources/functions/drone/agriculture/trial-summary'
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

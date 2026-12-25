@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { observeBrowserOperation } from './browser-operation'
@@ -6,6 +8,18 @@ import { browserFileErrorCode, retainBrowserLaunchEvidence } from './browser-lau
 import type { BrowserLaunchObservation } from './browser-launch-evidence'
 import { createBrowserStartupObserver } from './browser-startup-process'
 import { createLinuxStartupObservation } from './browser-startup-linux'
+import { reapPidGroup } from './spawn-isolated'
+
+function resolveBrowserExecutable(): string {
+  if (process.env.BROWSE_BROWSER) return process.env.BROWSE_BROWSER
+  for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome']) {
+    const resolved = Bun.which(name)
+    if (resolved) return resolved
+  }
+  const macChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  if (existsSync(macChrome)) return macChrome
+  return macChrome
+}
 
 /** Dependency-free CDP, with a fresh profile. Credentials never enter command arguments. */
 async function openSocket(url: string): Promise<WebSocket> {
@@ -25,28 +39,36 @@ const incidentMarkers: WorkspaceReadyMarkers = { field: '#incident-key', status:
 export async function startWorkspaceBrowser(root: string, markers = incidentMarkers) {
   const profile = join(root, 'browser-profile')
   await mkdir(profile)
-  const child = Bun.spawn([process.env.BROWSE_BROWSER ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-dev-shm-usage', '--disable-extensions', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdout: 'ignore', stderr: Bun.file(join(root, 'chrome.log')) })
+  const logFd = openSync(join(root, 'chrome.log'), 'w')
+  const child = spawn(resolveBrowserExecutable(), ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-dev-shm-usage', '--disable-extensions', '--disable-component-update', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { detached: true, stdio: ['ignore', 'ignore', logFd] })
+  closeSync(logFd)
+  const childPid = child.pid ?? 0
+  const exited = new Promise<number | null>(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode)
+    else {
+      child.once('close', code => resolve(code))
+      child.once('error', () => resolve(child.exitCode ?? 1))
+    }
+  })
   const started = Date.now()
   const began = performance.now()
-  const startup = createBrowserStartupObserver(child.pid, began, process.platform === 'linux' ? createLinuxStartupObservation(child.pid, profile, began) : null)
+  const startup = createBrowserStartupObserver(childPid, began, process.platform === 'linux' ? createLinuxStartupObservation(childPid, profile, began) : null)
   let closing = false
-  const launch: BrowserLaunchObservation['launch'] = { pid: child.pid, exitObserved: false, settledExitCode: null, signalCode: null, exitObservedBeforeCleanup: false, cleanupRequested: false, exitElapsedMs: null }
+  const launch: BrowserLaunchObservation['launch'] = { pid: childPid, exitObserved: false, settledExitCode: null, signalCode: null, exitObservedBeforeCleanup: false, cleanupRequested: false, exitElapsedMs: null }
   const portProbe: BrowserLaunchObservation['portProbe'] = { attempts: 0, successfulReads: 0, failedReads: 0, lastReadError: null, discovered: false }
   let pageVisited = false
   const retain = (phase: BrowserLaunchObservation['phase']) => retainBrowserLaunchEvidence(root, { phase, elapsedMs: performance.now() - began, launch: { ...launch }, portProbe: { ...portProbe }, startup: startup.evidence() }, { startupStderr: !pageVisited, exportDirectory: process.env.WORKSPACE_BROWSER_EVIDENCE ?? process.env.EXECUTION_BROWSER_EVIDENCE })
   const cleanup = async () => {
     closing = true; launch.cleanupRequested = true
-    if (child.exitCode === null) {
-      child.kill('SIGTERM')
-      await Promise.race([child.exited, Bun.sleep(2000)])
-      if (child.exitCode === null) {
-        child.kill('SIGKILL')
-        await Promise.race([child.exited, Bun.sleep(1000)])
-      }
+    if (child.exitCode === null && child.signalCode === null) {
+      reapPidGroup(childPid, 'SIGTERM')
+      await Promise.race([exited, Bun.sleep(2000)])
     }
+    reapPidGroup(childPid, 'SIGKILL')
+    await Promise.race([exited, Bun.sleep(1000)])
     if (!pageVisited) await startup.cleanupEnded()
   }
-  void child.exited.then(code => {
+  void exited.then(code => {
     launch.exitObserved = true; launch.settledExitCode = code; launch.signalCode = child.signalCode; launch.exitObservedBeforeCleanup = !closing; launch.exitElapsedMs = performance.now() - began
     if (!closing) console.log(`QA isolated Chrome exited unexpectedly: ${code}, elapsedMs:${Date.now() - started}`)
   })

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'

@@ -21,11 +21,11 @@ test('an expired observation remains owned through actual settlement and prevent
     async settleExecutables(hash) { expect(active).toBe(0); settlements.push(hash) },
     evidence: () => ({ executables: [], identityErrors: [], executableLimitReached: false }),
   }
-  const observer = createBrowserStartupObserver(process.pid, performance.now() - 1001, adapter)
+  const observer = createBrowserStartupObserver(process.pid, performance.now() - 1001, adapter, { observationTimeoutMs: 40 })
   let finishing: Promise<void> | undefined
   try {
     observer.tick()
-    await Bun.sleep(600)
+    await Bun.sleep(80)
     observer.tick()
     expect(calls).toBe(1)
     finishing = observer.finishDiscovery().then(() => { finalized = true })
@@ -40,7 +40,7 @@ test('an expired observation remains owned through actual settlement and prevent
     observer.tick(); await Bun.sleep(10)
     expect(observer.evidence()).toEqual(final)
     expect(final.snapshots[0]!.linux.status).toBe('timeout')
-    expect(final.snapshots[0]!.completedAtMs).toBeGreaterThan(final.snapshots[0]!.elapsedMs + 500)
+    expect(final.snapshots[0]!.completedAtMs).toBeGreaterThan(final.snapshots[0]!.elapsedMs + 35)
   }
   finally { release(); await finishing; await Bun.sleep(0) }
 })
@@ -63,12 +63,12 @@ test.skipIf(process.platform !== 'linux')('cancellation closes actual pinned exe
       ready(); await held; return result
     },
     settleExecutables: hash => native.settleExecutables(hash), evidence: native.evidence,
-  })
+  }, { observationTimeoutMs: 40 })
   let finishing: Promise<void> | undefined
   try {
     observer.tick(); await captured
     expect(await descriptors()).toBeGreaterThan(before)
-    await Bun.sleep(600)
+    await Bun.sleep(80)
     finishing = observer.finishDiscovery()
     release(); await finishing
     const report = observer.evidence()

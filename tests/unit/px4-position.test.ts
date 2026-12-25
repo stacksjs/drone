@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { inspectPx4Position } from '../../resources/functions/drone/drivers/px4-position'

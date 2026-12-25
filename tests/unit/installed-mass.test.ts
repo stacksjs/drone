@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { inspectInstalledMass, massSheetLimit } from '../../resources/functions/drone/payloads/installed-mass'
 
 const file = 'tests/fixtures/installed-mass.csv'

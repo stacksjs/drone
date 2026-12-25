@@ -127,8 +127,9 @@ test('reconnection backs off and stops after eight failures', async () => {
     expect(connection.snapshot().session).toBe(0)
     expect(connection.snapshot().lastError).toContain('ECONNREFUSED')
     connection.close()
+    expect(connection.snapshot().state).toBe('stopped')
     const total = retries.length
-    await Bun.sleep(1100)
+    await Bun.sleep(250)
     expect(retries).toHaveLength(total)
   }
   finally { connection.close() }

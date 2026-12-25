@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { join } from 'node:path'
 import { digest, platform, repository, target } from '../fixtures/updates/repository'
 import type { RuntimeFirmwarePolicy } from '../../resources/functions/drone/updates/staging'

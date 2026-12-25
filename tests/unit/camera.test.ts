@@ -193,16 +193,28 @@ describe('session lifecycle and operator API', () => {
     finally { session.stop() }
   })
   test('camera initialization preserves default signal termination', async () => {
-    const child = Bun.spawn([process.execPath, '-e', `import { cameraSession } from './resources/functions/drone/camera/session'; cameraSession(); Bun.serve({ port: 0, fetch: () => new Response('ok') }); console.log('ready')`], { cwd: process.cwd(), stdout: 'pipe', stderr: 'pipe' })
+    const { spawn } = await import('node:child_process')
+    const { reapPidGroup } = await import('../helpers/spawn-isolated')
+    const child = spawn(process.execPath, ['-e', `import { cameraSession } from './resources/functions/drone/camera/session'; cameraSession(); Bun.serve({ port: 0, fetch: () => new Response('ok') }); console.log('ready')`], { cwd: process.cwd(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const exited = new Promise<number | null>(resolve => {
+      if (child.exitCode !== null || child.signalCode !== null) resolve(child.exitCode)
+      else child.once('close', code => resolve(code))
+    })
+    child.stderr.resume()
     try {
-      const reader = child.stdout.getReader()
-      await reader.read()
-      reader.releaseLock()
-      child.kill('SIGTERM')
-      const exit = await Promise.race([child.exited.then(() => 'exited'), Bun.sleep(1000).then(() => 'alive')])
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Camera init fixture timed out')), 10_000)
+        child.stdout.once('data', () => { clearTimeout(timeout); resolve() })
+        child.once('close', () => { clearTimeout(timeout); reject(new Error('Camera init fixture exited early')) })
+      })
+      reapPidGroup(child.pid, 'SIGTERM')
+      const exit = await Promise.race([exited.then(() => 'exited'), Bun.sleep(1000).then(() => 'alive')])
       expect(exit).toBe('exited')
     }
-    finally { if (child.exitCode === null) child.kill('SIGKILL') }
+    finally {
+      reapPidGroup(child.pid, 'SIGKILL')
+      await exited
+    }
   })
   test('command authorization precedes bounded wire parsing', async () => {
     const previous = process.env.DRONE_CAMERA_TOKEN

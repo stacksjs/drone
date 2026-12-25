@@ -1,15 +1,19 @@
 import type { SensorVector } from '../../resources/functions/drone/sensors/types'
 import type { Motion } from '../fixtures/estimation/imu-motion'
-import { expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { multiplyQuaternion, normalizeQuaternion } from '../../resources/functions/drone/estimation/frames'
 import { createImuDeltaAccumulator } from '../../resources/functions/drone/estimation/imu-delta'
 import { attitudeError, quaternionMatrix, rotationQuaternion } from '../../resources/functions/drone/estimation/inertial-ekf'
 import { buildRuntime } from '../../resources/functions/drone/runtime/build'
 import { coningMotion, increments, scullingMotion, trueDeltaVelocity } from '../fixtures/estimation/imu-motion'
+import { runBoundedBinary } from '../helpers/spawn-isolated'
 
-const { directory } = await buildRuntime()
-const executable = join(directory, 'drone_imu_delta_tests')
+let executable = ''
+beforeAll(async () => {
+  const { directory } = await buildRuntime()
+  executable = join(directory, 'drone_imu_delta_tests')
+})
 const distance = (a: SensorVector, b: SensorVector) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 function encode(samples: { atUs: number, deltaAngleRad: SensorVector, deltaVelocityMps: SensorVector }[]) {
@@ -22,8 +26,11 @@ function encode(samples: { atUs: number, deltaAngleRad: SensorVector, deltaVeloc
 }
 
 async function native(input: Uint8Array<ArrayBuffer>, every: number) {
-  const child = Bun.spawn([executable, '--replay', String(every)], { stdin: input, stdout: 'pipe', stderr: 'pipe' })
-  const output = await new Response(child.stdout).arrayBuffer(), exitCode = await child.exited, view = new DataView(output)
+  const result = await runBoundedBinary(executable, ['--replay', String(every)], { stdin: input, timeoutMs: 30_000 })
+  expect(result.timedOut).toBe(false)
+  const output = result.stdout
+  const exitCode = result.code
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength)
   const vector = (at: number): SensorVector => [view.getFloat32(at, true), view.getFloat32(at + 4, true), view.getFloat32(at + 8, true)]
   return { exitCode, deltas: Array.from({ length: output.byteLength / 60 }, (_, i) => ({
     fromUs: Number(view.getBigUint64(i * 60, true)), atUs: Number(view.getBigUint64(i * 60 + 8, true)),

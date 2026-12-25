@@ -113,14 +113,15 @@ describe('actual native kernel process', () => {
     finally { await first.close(); await second.close() }
   })
   test('native host startup refuses missing, zero, malformed or extra boot identity arguments', async () => {
+    const { runBoundedProcess } = await import('../helpers/spawn-isolated')
     const invalid = [
       ['--stdio'], ['--stdio', '--boot-id', '0'.repeat(16)],
       ['--stdio', '--boot-id', 'f'.repeat(15)], ['--stdio', '--boot-id', 'F'.repeat(16)],
       ['--stdio', '--boot-id', 'z'.repeat(16)], ['--stdio', '--boot-id', '1'.repeat(16), 'extra'],
     ]
     for (const args of invalid) {
-      const child = Bun.spawn([artifact, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-      const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+      const { code: exit, stdout, stderr, timedOut } = await runBoundedProcess(artifact, args, { timeoutMs: 15_000 })
+      expect(timedOut).toBe(false)
       expect(exit).toBe(2)
       expect(stdout).toBe('')
       expect(stderr).toBe('')
@@ -243,7 +244,7 @@ describe('actual native kernel process', () => {
   })
   test('the source CLI starts like the shipped one, without the application preloader', () => {
     const count = (...flags: string[]) => {
-      const child = Bun.spawnSync([process.execPath, '--no-install', ...flags, '--print', 'Object.keys(require.cache).length'], { cwd: import.meta.dir + '/../..' })
+      const child = Bun.spawnSync([process.execPath, '--no-install', ...flags, '--print', 'Object.keys(require.cache).length'], { cwd: import.meta.dir + '/../..', timeout: 30_000 })
       expect(child.exitCode).toBe(0)
       return Number(child.stdout.toString())
     }

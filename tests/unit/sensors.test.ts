@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 import { command } from '@stacksjs/testing'
 import { join } from 'node:path'
 import fixture from '../fixtures/sensors/bench-v1.json'
@@ -199,15 +199,20 @@ describe('sensor clocks and independent health', () => {
   })
 })
 
-// A cold native build must settle before the sensor test's own timing begins.
-const { directory: nativeDirectory } = await buildRuntime()
+import { runBoundedBinary } from '../helpers/spawn-isolated'
+
+let nativeDirectory = ''
 describe('native capture and simulator replay', () => {
+  beforeAll(async () => {
+    const built = await buildRuntime()
+    nativeDirectory = built.directory
+  })
   test('the native C++ codec preserves independently encoded records byte-for-byte', async () => {
     const wire = Buffer.concat(['imu', 'barometer', 'gnss'].map(kind => Buffer.from(bytes(kind as SensorKind))))
-    const child = Bun.spawn([join(nativeDirectory, 'drone_sensor_tests'), '--roundtrip'], { stdin: wire, stdout: 'pipe', stderr: 'pipe' })
-    const output = new Uint8Array(await new Response(child.stdout).arrayBuffer())
-    expect(await child.exited).toBe(0)
-    expect(output).toEqual(new Uint8Array(wire))
+    const result = await runBoundedBinary(join(nativeDirectory, 'drone_sensor_tests'), ['--roundtrip'], { stdin: wire, timeoutMs: 30_000 })
+    expect(result.timedOut).toBe(false)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toEqual(new Uint8Array(wire))
   })
   test('replay supplies the same typed stream to the existing simulation clock', () => {
     const replay = createSensorReplay(fixture), sim = createSimulator({ sensorReplay: createSensorReplay(fixture) })

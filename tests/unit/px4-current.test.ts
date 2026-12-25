@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { inspectPx4Current } from '../../resources/functions/drone/drivers/px4-current'
 import { sharedHomeSurvey } from '../../scripts/qualify-farm-optics'
