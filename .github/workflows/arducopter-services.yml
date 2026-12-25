@@ -82,6 +82,8 @@ jobs:
           campaign --fence=return | tee "$RUNNER_TEMP/fence-return.json"
           campaign --fence=notch-report | tee "$RUNNER_TEMP/fence-notch-report.json"
           campaign --fence=notch-return | tee "$RUNNER_TEMP/fence-notch-return.json"
+          campaign --fence=block-report | tee "$RUNNER_TEMP/fence-block-report.json"
+          campaign --fence=block-return | tee "$RUNNER_TEMP/fence-block-return.json"
           campaign --fence=clear | tee "$RUNNER_TEMP/fence-clear.json"
           campaign --recovery | tee "$RUNNER_TEMP/recovery.json"
         shell: bash
@@ -98,5 +100,7 @@ jobs:
             ${{ runner.temp }}/fence-return.json
             ${{ runner.temp }}/fence-notch-report.json
             ${{ runner.temp }}/fence-notch-return.json
+            ${{ runner.temp }}/fence-block-report.json
+            ${{ runner.temp }}/fence-block-return.json
             ${{ runner.temp }}/fence-clear.json
             ${{ runner.temp }}/recovery.json

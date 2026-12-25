@@ -9,9 +9,9 @@ type Place = readonly [north: number, east: number]
 type Reaction = 'report' | 'return'
 /**
  * Each shape is flown twice across its forbidden ground, and only the response differs between those two flights.
- * `clear` loads both shapes, set to return, and reaches the same places by a detour around them.
+ * `clear` loads the circle and the notch, set to return, and reaches the same places by a detour around them.
  */
-export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'clear'] as const
+export const fenceFlights = ['report', 'return', 'notch-report', 'notch-return', 'block-report', 'block-return', 'clear'] as const
 export type FenceFlight = typeof fenceFlights[number]
 
 const altitudeM = 12, radiusM = 6
@@ -23,17 +23,19 @@ const altitudeM = 12, radiusM = 6
 const home: Place = [0, 0], closed: Place = [20, 0], far: Place = [30, 0], rally: Place = [14, -12]
 /** A stay-inside area with a notch cut in from the east. Every place in the plan and the rally point are inside it. */
 const corners: Place[] = [[-8, -18], [38, -18], [38, 20], [26, 20], [26, -6], [14, -6], [14, 20], [-8, 20]]
-/** The way around both shapes, through the 12 m between the notch and the edge of the area. */
+/** A closed area with corners, over the same stretch as the notch and the circle. */
+const blockCorners: Place[] = [[14, -6], [26, -6], [26, 6], [14, 6]]
+/** The way around the circle and the notch, through the 12 m between the notch and the edge of the area. */
 const detour: Place[] = [[2, -12], [30, -12]]
 /** The detour is planned to keep 4 m from every edge. The check has to accept it with a margin of 3 m. */
 const plannedGapM = 4, marginM = 3
 const distance = (from: { north: number, east: number }, to: Place) => Math.hypot(from.north - to[0], from.east - to[1])
 
 /**
- * Two fences that forbid the same stretch of the leg. `insideM` is how far a position is past the nearest edge,
- * and at most 6 m on the planned line for both.
+ * Three fences that forbid the same stretch of the leg. `insideM` is how far a position is past the nearest edge,
+ * and at most 6 m on the planned line for each.
  */
-const shapes: Record<'circle' | 'notch', { region: GeofenceRegion, insideM: (position: { north: number, east: number }) => number }> = {
+const shapes: Record<'circle' | 'notch' | 'block', { region: GeofenceRegion, insideM: (position: { north: number, east: number }) => number }> = {
   circle: {
     region: { kind: 'circle', rule: 'stay-outside', center: at(...closed), radiusM },
     insideM: position => radiusM - distance(position, closed),
@@ -41,6 +43,10 @@ const shapes: Record<'circle' | 'notch', { region: GeofenceRegion, insideM: (pos
   notch: {
     region: { kind: 'polygon', rule: 'stay-inside', vertices: corners.map(place => at(...place)) },
     insideM: ({ north, east }) => Math.min(north - 14, 26 - north, east + 6),
+  },
+  block: {
+    region: { kind: 'polygon', rule: 'stay-outside', vertices: blockCorners.map(place => at(...place)) },
+    insideM: ({ north, east }) => Math.min(north - 14, 26 - north, 6 - Math.abs(east)),
   },
 }
 
@@ -58,7 +64,7 @@ const settings: Record<AutopilotDriverId, { shared: Record<string, number>, acti
 export async function flyFencedMission(adapter: Pick<Awaited<ReturnType<typeof createPx4Driver>>, 'protocol' | 'read'>, driver: AutopilotDriverId, flight: FenceFlight, truth?: () => Promise<{ north: number, east: number }>) {
   const p = adapter.protocol, profile = flightProfiles[driver], { shared, action, values } = settings[driver]
   const clear = flight === 'clear', response: Reaction = flight.endsWith('report') ? 'report' : 'return'
-  const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : 'circle']
+  const loaded: (keyof typeof shapes)[] = clear ? ['circle', 'notch'] : [flight.startsWith('notch') ? 'notch' : flight.startsWith('block') ? 'block' : 'circle']
   const regions = loaded.map(shape => shapes[shape].region)
   const insideM = (position: { north: number, east: number }) => Math.max(...loaded.map(shape => shapes[shape].insideM(position)))
   const write = async (id: string, value: number) => {
