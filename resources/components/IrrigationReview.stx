@@ -35,7 +35,7 @@ async function openFiles(event: Event) {
   const token = generation
   busy.set(true)
   try {
-    const result = await irrigationReview(files, cutoff())
+    const result = await irrigationReview(files, cutoff().trim())
     if (token === generation) {
       selected.set(result.sites[0] ? String(result.sites[0].index) : '')
       report.set(result)

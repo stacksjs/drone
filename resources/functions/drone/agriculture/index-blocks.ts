@@ -1,4 +1,5 @@
 import { utmRectangle } from '../mapping/utm'
+import { escapeXml } from '../shared/browser-files'
 
 interface IndexGrid {
   source: string
@@ -98,7 +99,7 @@ function blockPreview(grid: IndexGrid, blocks: Block[], summary: { pixels: numbe
   const palette = ['#813b1e', '#b56830', '#da9e50', '#efce82', '#f3e8b0', '#bcd69c', '#79b983', '#38896a', '#135949']
   const colour = (value: number) => palette[high === low ? 4 : Math.round(8 * (value - low) / (high - low))]
   const text = (x: number, y: number, size: number, value: string, weight = 400) =>
-    `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}">${value}</text>`
+    `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}">${escapeXml(value)}</text>`
   const visitLabel = (y: number, label: string) => text(32, y, Math.min(14, 630 / label.length), label)
   const context = change
     ? visitLabel(71, 'Earlier / ' + change.baselineVisit) + visitLabel(91, 'Later / ' + grid.visit)
@@ -110,7 +111,7 @@ function blockPreview(grid: IndexGrid, blocks: Block[], summary: { pixels: numbe
     const fill = p.mean === null ? p.observed ? 'url(#hatch)' : '#394654' : colour(p.mean)
     const value = p.mean === null ? 'No mean' : (change ? 'Change ' : 'NDVI ') + p.mean.toFixed(4)
     const label = block.id + ' / ' + p.status
-    return `<g class="site" tabindex="0" aria-label="${label}, ${value}, ${p.unknown} missing pixels">
+    return `<g class="site" tabindex="0" aria-label="${escapeXml(label)}, ${escapeXml(value)}, ${p.unknown} missing pixels">
 <rect x="${left + x * scale}" y="${top + y * scale * ratio}" width="${w * scale}" height="${h * scale * ratio}" fill="${fill}"/>
 <g class="card"><rect x="590" y="462" width="352" height="214" rx="12" fill="#fff"/>
 ${text(612, 497, 18, label, 600)}${text(612, 535, 27, value, 700)}
@@ -123,7 +124,7 @@ ${text(612, 638, 15, 'Northing ' + p.southM.toFixed(3) + ' to ' + p.northM.toFix
       + text(602, 351, 15, low.toFixed(4)) + text(865, 351, 15, high.toFixed(4))
     : text(602, 331, 17, meanCount ? 'All complete blocks ' + low.toFixed(4) : 'No complete blocks')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 810" font-family="system-ui,sans-serif" fill="#132e2a">
-<title>${change ? 'NDVI change, ' + grid.visit + ' minus ' + change.baselineVisit : 'NDVI scouting blocks'}, north up</title>
+<title>${escapeXml(change ? 'NDVI change, ' + grid.visit + ' minus ' + change.baselineVisit : 'NDVI scouting blocks')}, north up</title>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#edf3fa"/><path d="M0 6L6 0" stroke="#435777" stroke-width="2"/></pattern></defs>
 <style>.site>rect{stroke:#fff;stroke-width:.45}.card{display:none;pointer-events:none}.site:hover .card,.site:focus .card{display:block}.site:hover>rect,.site:focus>rect{stroke:#182335;stroke-width:2}.site:focus{outline:none}.sites:has(.site:hover) .site:not(:hover) .card{display:none}</style>
 <rect width="960" height="810" fill="#f3f5ee"/>

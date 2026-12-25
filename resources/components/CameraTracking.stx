@@ -77,6 +77,7 @@ async function refresh() {
 async function command(body: Record<string, unknown>) {
   if (busy()) return
   busy.set(true)
+  refreshing.set(false)
   const requestedRevision = ++revision
   abortActive()
   const controller = new AbortController()
@@ -88,6 +89,10 @@ async function command(body: Record<string, unknown>) {
   }
   catch (failure) {
     if (requestedRevision !== revision) return
+    const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
+    if (authLost) {
+      current.set(null); connected.set(false)
+    }
     error.set(failure instanceof Error ? failure.message : 'Camera command failed')
   }
   finally {

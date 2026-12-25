@@ -718,7 +718,7 @@ effect(() => {
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
   <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
-    <button type="button" id="back-discussion" @click="discussing.set(false)" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
+    <button type="button" id="back-discussion" @click="confirmingResetDiscussion.set(false); discussing.set(false)" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
     <div :if="promptItem()" class="p-5 bg-white rounded-xl">
       <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
       <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>

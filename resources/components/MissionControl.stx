@@ -23,7 +23,12 @@ function applySettings() {
     error.set(failure instanceof Error ? failure.message : 'Unable to apply settings')
   }
 }
-useInterval(() => { if (snapshot().running) snapshot.set(simulation.step(200)) }, 200, { whileVisible: true })
+const simulationTimer = useInterval(() => { if (snapshot().running) snapshot.set(simulation.step(200)) }, 200, { whileVisible: true, immediate: false })
+simulationTimer.pause()
+effect(() => {
+  if (snapshot().running) simulationTimer.resume()
+  else simulationTimer.pause()
+})
 </script>
 
 <template>
@@ -57,8 +62,8 @@ useInterval(() => { if (snapshot().running) snapshot.set(simulation.step(200)) }
     <div class="lg:pl-8 min-w-0 lg:border-l lg:border-neutral-700">
       <h2 class="font-semibold text-xl">Follow behavior</h2><p class="mb-6 mt-2 text-neutral-400 text-sm">A selected target, a fixed launch origin, and your own logic.</p>
       <form @submit.prevent="applySettings()" class="space-y-5">
-        <div><label for="distance" class="block mb-2 text-sm">Following distance <span class="text-neutral-400">/ metres</span></label><input id="distance" x-model.number="distance" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
-        <div><label for="altitude" class="block mb-2 text-sm">Flight altitude <span class="text-neutral-400">/ metres above origin</span></label><input id="altitude" x-model.number="altitude" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="distance" class="block mb-2 text-sm">Following distance <span class="text-neutral-400">/ metres</span></label><input id="distance" x-model.number="distance" @input="savedNotice.set('')" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
+        <div><label for="altitude" class="block mb-2 text-sm">Flight altitude <span class="text-neutral-400">/ metres above origin</span></label><input id="altitude" x-model.number="altitude" @input="savedNotice.set('')" type="number" min="8" max="25" required class="px-3 py-2.5 w-full font-mono bg-neutral-900 border border-neutral-600 rounded focus-visible:outline-emerald-200"></div>
         <button type="submit" class="px-4 py-2.5 w-full font-medium text-sm hover:bg-neutral-800 border border-neutral-600 rounded focus-visible:outline-emerald-200">Apply simulation settings</button>
         <p :if="savedNotice()" role="status" class="text-emerald-200 text-xs">{{ savedNotice() }}</p>
         <p :if="error()" role="alert" class="p-3 text-red-200 text-sm border border-red-400 rounded">{{ error() }}</p>

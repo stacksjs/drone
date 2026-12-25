@@ -1,3 +1,4 @@
+import { createObjectUrl, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { sha256HexWeb } from '../shared/digest-web'
 import { photoPixel } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
@@ -14,7 +15,7 @@ export async function openHerdJpeg(files: File[]) {
   if (!photo || files.length > 2 || (saved && (!/\.json$/i.test(saved.name) || saved.size > 131072)))
     throw new Error('Invalid photo selection')
   checkHerdJpegSize(photo.size)
-  const bytes = await photo.arrayBuffer()
+  const bytes = await readBoundedBytes(photo, 16 * 1024 * 1024, () => { throw new Error('Invalid photo selection') })
   const raw = jpegFrame(new Uint8Array(bytes))
   const blob = new Blob([bytes], { type: 'image/jpeg' })
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' })
@@ -23,8 +24,8 @@ export async function openHerdJpeg(files: File[]) {
   if (!(width === raw.width && height === raw.height || width === raw.height && height === raw.width))
     throw new Error('Unexpected decoded dimensions')
   const sheet = { width, height, photoSha256: await digestPhoto(bytes) }
-  const marks = saved ? photoMarks(sheet, JSON.parse(await saved.text())).marks : []
-  return { sheet, marks, image: URL.createObjectURL(blob) }
+  const marks = saved ? photoMarks(sheet, JSON.parse(await readBoundedUtf8File(saved, 131072, () => { throw new Error('Invalid photo selection') }))).marks : []
+  return { sheet, marks, image: createObjectUrl(blob) }
 }
 
 export async function openHerdView(files: File[]) {
@@ -33,9 +34,9 @@ export async function openHerdView(files: File[]) {
   const saved = files.find(f => f !== sheetFile && f !== photo)
   if (!sheetFile || !photo || files.length > 3 || sheetFile.size > 4096 || photo.size > 16777216 || (saved && saved.size > 131072))
     throw new Error('Invalid selection')
-  const sheet = herdSheet(JSON.parse(await sheetFile.text()))
-  const marks = saved ? herdMarks(sheet, JSON.parse(await saved.text())).marks : []
-  const bytes = await photo.arrayBuffer()
+  const sheet = herdSheet(JSON.parse(await readBoundedUtf8File(sheetFile, 4096, () => { throw new Error('Invalid selection') })))
+  const marks = saved ? herdMarks(sheet, JSON.parse(await readBoundedUtf8File(saved, 131072, () => { throw new Error('Invalid selection') }))).marks : []
+  const bytes = await readBoundedBytes(photo, 16777216, () => { throw new Error('Wrong view') })
   if (bytes.byteLength < 24) throw new Error('Wrong view')
   const header = new DataView(bytes)
   if (await digestPhoto(bytes) !== sheet.photoSha256
@@ -50,7 +51,7 @@ export async function openHerdView(files: File[]) {
       throw new Error('Wrong view')
   }
   finally { bitmap.close() }
-  return { sheet, marks, image: URL.createObjectURL(blob) }
+  return { sheet, marks, image: createObjectUrl(blob) }
 }
 
 // Use the displayed pixel centres, including any pan and zoom. A nearby
@@ -89,9 +90,9 @@ export function herdDownload(sheet: HerdSheet | HerdPhoto, marks: HerdMark[], fo
     : herdMarks(sheet, { profile: 'herd-marks-v1', photoSha256: sheet.photoSha256, viewSha256: sheet.viewSha256,
     observerId: data.get('observer'), followUpSeconds: Number(seconds), independent: data.get('independent') === 'yes',
     fullBlock: data.get('visibility') === 'full', marks })
-  return URL.createObjectURL(new Blob([JSON.stringify(result) + '\n'], { type: 'application/json' }))
+  return createObjectUrl(new Blob([JSON.stringify(result) + '\n'], { type: 'application/json' }))
 }
 
 export function releaseHerdFile(url: string) {
-  if (url) URL.revokeObjectURL(url)
+  releaseObjectUrl(url)
 }

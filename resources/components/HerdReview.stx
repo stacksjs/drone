@@ -58,6 +58,9 @@ function reset() {
   marks.set([])
   busy.set(false)
   enlarged.set(false)
+  cursorX.set(0.5)
+  cursorY.set(0.5)
+  cursorActive.set(false)
 }
 onDestroy(() => { generation++; releaseHerdFile(image()); releaseHerdFile(download()) })
 async function load(event: Event, jpeg = false) {
@@ -112,7 +115,9 @@ function markKey(event: KeyboardEvent) {
   event.preventDefault()
   const target = event.currentTarget as HTMLImageElement
   const rect = target.getBoundingClientRect()
-  mark({ target, clientX: rect.left + rect.width * cursorX(), clientY: rect.top + rect.height * cursorY() } as unknown as MouseEvent)
+  const offsetX = Math.min(Math.max(0, rect.width * cursorX()), Math.max(0, rect.width - 0.5))
+  const offsetY = Math.min(Math.max(0, rect.height * cursorY()), Math.max(0, rect.height - 0.5))
+  mark({ target, clientX: rect.left + offsetX, clientY: rect.top + offsetY } as unknown as MouseEvent)
 }
 function undo() {
   if (editing()) return

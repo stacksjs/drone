@@ -25,11 +25,17 @@ function clearField() {
 }
 function showHeading(angle: string) {
   if (!source || !angle) return
-  const plan = source.original && angle === String(source.original.headingDeg) ? source.original : source.preview(Number(angle))
-  const next = fieldDownloads(plan)
-  releaseField(downloads())
-  downloads.set(next)
-  fieldPlan.set(plan)
+  try {
+    const plan = source.original && angle === String(source.original.headingDeg) ? source.original : source.preview(Number(angle))
+    const next = fieldDownloads(plan)
+    releaseField(downloads())
+    downloads.set(next)
+    fieldPlan.set(plan)
+    fieldError.set('')
+  }
+  catch (failure) {
+    fieldError.set(failure instanceof Error ? failure.message : 'Unable to preview the selected survey direction.')
+  }
 }
 async function compareDirections() {
   if (!source || progress()) return

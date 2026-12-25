@@ -8,6 +8,7 @@ import { reviewSerialReceipt } from '../functions/drone/x500/receipt-review'
 import type { X500RegionId } from '../functions/drone/x500/regions'
 import { x500RegionProfiles } from '../functions/drone/x500/regions'
 import { loadX500CompletedSteps, saveX500CompletedSteps } from '../functions/drone/x500/checklist-storage'
+import { readBoundedUtf8File } from '../functions/drone/shared/browser-files'
 
 interface ReadinessCheck {
   id: string
@@ -34,6 +35,7 @@ const loadError = state('')
 const controller = state<X500ControllerModel>('pixhawk-6c')
 const includePm02 = state(true)
 const paramsText = state('')
+const checkedParamsText = state('')
 const paramsReview = state<Px4BrowserReviewResult | null>(null)
 const paramsError = state('')
 const paramsFile = useRef<HTMLInputElement>('paramsFile')
@@ -140,7 +142,11 @@ async function refreshReadiness() {
     readiness.set(data)
   }
   catch (failure) {
-    if (abort.signal.aborted || (failure instanceof Error && failure.name === 'AbortError')) return
+    if (abort.signal.aborted) return
+    if (failure instanceof Error && (failure.name === 'TimeoutError' || failure.name === 'AbortError')) {
+      loadError.set('Readiness check timed out. Try re-running checks.')
+      return
+    }
     loadError.set(failure instanceof Error ? failure.message : 'Unable to load host readiness')
   }
   finally {
@@ -184,38 +190,55 @@ function statusLabel(status: string): string {
 function runParamsCheck() {
   const raw = paramsText().trim()
   if (!raw) {
+    checkedParamsText.set('')
     paramsReview.set(null)
     paramsError.set('Paste a QGroundControl .params export or choose a local file first.')
     return
   }
   try {
     paramsReview.set(reviewPx4ParamsText(raw, { pm02: includePm02() }))
+    checkedParamsText.set(raw)
+    paramsError.set('')
+  }
+  catch (failure) {
+    checkedParamsText.set('')
+    paramsReview.set(null)
+    paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
+  }
+}
+
+effect(() => {
+  const pm02 = includePm02()
+  const checked = checkedParamsText()
+  if (!checked) return
+  try {
+    paramsReview.set(reviewPx4ParamsText(checked, { pm02 }))
     paramsError.set('')
   }
   catch (failure) {
     paramsReview.set(null)
     paramsError.set(failure instanceof Error ? failure.message : 'Unable to parse QGroundControl parameter export')
   }
-}
+})
 
 let paramsReadEpoch = 0
 async function openParamsFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
   const epoch = ++paramsReadEpoch
-  if (file.size > 1024 * 1024) {
-    paramsError.set('Parameter export exceeds 1 MiB limit.')
-    paramsReview.set(null)
-    return
-  }
   try {
-    const text = await file.text()
+    const text = await readBoundedUtf8File(file, 1024 * 1024, 'Parameter export')
     if (epoch !== paramsReadEpoch) return
     paramsText.set(text)
     runParamsCheck()
   }
-  catch {
-    if (epoch === paramsReadEpoch) paramsError.set('Unable to read the selected file.')
+  catch (failure) {
+    if (epoch === paramsReadEpoch) {
+      paramsText.set('')
+      checkedParamsText.set('')
+      paramsReview.set(null)
+      paramsError.set(failure instanceof Error ? failure.message : 'Unable to read the selected file.')
+    }
   }
   finally {
     if (paramsFile.current) paramsFile.current.value = ''
@@ -225,6 +248,7 @@ async function openParamsFile(event: Event) {
 function clearParams() {
   paramsReadEpoch++
   paramsText.set('')
+  checkedParamsText.set('')
   paramsReview.set(null)
   paramsError.set('')
 }
@@ -251,19 +275,18 @@ async function openReceiptFile(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
   const epoch = ++receiptReadEpoch
-  if (file.size > 2 * 1024 * 1024) {
-    receiptError.set('Receipt file exceeds 2 MiB limit.')
-    receiptReview.set(null)
-    return
-  }
   try {
-    const text = await file.text()
+    const text = await readBoundedUtf8File(file, 2 * 1024 * 1024, 'Receipt file')
     if (epoch !== receiptReadEpoch) return
     receiptText.set(text)
     runReceiptCheck()
   }
-  catch {
-    if (epoch === receiptReadEpoch) receiptError.set('Unable to read the selected receipt file.')
+  catch (failure) {
+    if (epoch === receiptReadEpoch) {
+      receiptText.set('')
+      receiptReview.set(null)
+      receiptError.set(failure instanceof Error ? failure.message : 'Unable to read the selected receipt file.')
+    }
   }
   finally {
     if (receiptFile.current) receiptFile.current.value = ''

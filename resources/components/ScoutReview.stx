@@ -50,7 +50,7 @@ async function openFiles(event: Event) {
   const token = generation
   busy.set(true)
   try {
-    const report = await reviewGround(files, digest())
+    const report = await reviewGround(files, digest().trim())
     if (token === generation) {
       selected.set(report.sites[0]?.sample ?? '')
       result.set(report)

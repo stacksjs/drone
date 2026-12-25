@@ -31,7 +31,7 @@ const recipientId = state('')
 const outgoingRole = state<AssignableIncidentRole>('observer')
 const ttl = state(300)
 const acknowledged = state(false)
-const chances = state<Record<string, number>>({})
+const chances = state<Record<string, string>>({})
 const contactMinutes = state(15)
 const offerMinutes = state(5)
 const sectorsPerMember = state(1)
@@ -113,15 +113,15 @@ function sectorActionText(action: SectorRow['actions'][number]) { return sectorL
 const sectorPercent = (value: number) => `${(value * 100).toFixed(1)}%`
 function sectorPerson(person: SectorRow['owner']) { return !person ? 'None' : person.mine ? 'You' : person.userId === null ? 'Another member' : `Account ${person.userId}` }
 function setChance(id: string, event: { target: unknown }) {
-  const raw = (event.target as { value: string }).value.trim()
+  const raw = (event.target as { value: string }).value
   const next = { ...chances() }
-  if (!raw) delete next[id]
-  else next[id] = Number(raw)
+  if (!raw.trim()) delete next[id]
+  else next[id] = raw
   chances.set(next)
 }
 function openSectors() {
   const sectors = current()?.incident.config.sectors ?? []
-  void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: (chances()[sector.id] ?? 0) / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
+  void model.openSectors({ chances: sectors.map(sector => ({ sectorId: sector.id, chance: Number(chances()[sector.id] ?? '0') / 100 })), contactTimeoutSeconds: Number(contactMinutes()) * 60, offerSeconds: Number(offerMinutes()) * 60, maxSectorsPerMember: Number(sectorsPerMember()) })
 }
 function sectorAction(sectorId: string, kind: SectorRow['actions'][number]) {
   if (kind === 'report') { void model.changeSector({ kind, sectorId, coverage: Number(sectorCoverage()) }); return }

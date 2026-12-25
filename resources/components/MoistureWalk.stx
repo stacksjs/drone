@@ -55,7 +55,7 @@ function loadWalk(event: Event) {
   const files = Array.from(input.files ?? [])
   input.value = ''
   if (walk() || busy() || !files.length) return
-  update(openMoistureWalk(files, cutoff()), files.length > 2
+  update(openMoistureWalk(files, cutoff().trim()), files.length > 2
     ? 'Could not combine walks. Check the plan, cutoff, team filenames and sample IDs. Sites must be distinct even with position error.'
     : 'Choose plan.csv alone, with independent.csv to resume, or with at least two named team files. Check the UTC cutoff.')
 }
