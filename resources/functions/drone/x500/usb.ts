@@ -198,12 +198,13 @@ export function identifyFlightControllerUsb(vendorId: string | null, productId: 
     }
   }
   if (vid === '2dae') {
+    const isBoot = Boolean(product && /bootloader/i.test(product))
     return {
       label: product ? `CubePilot ${product}` : 'CubePilot / ArduPilot Controller',
-      kind: 'flight-controller',
-      suggestedDriver: 'ardupilot',
+      kind: isBoot ? 'bootloader' : 'flight-controller',
+      suggestedDriver: isBoot ? null : 'ardupilot',
       defaultBaud: 115200,
-      notes: 'CubePilot USB flight controller.',
+      notes: isBoot ? 'CubePilot bootloader detected.' : 'CubePilot USB flight controller.',
     }
   }
   return null

@@ -43,17 +43,23 @@ export async function createTcpAdapter(options: TcpOptions): Promise<TcpAdapter>
       output.accepted(bytes.length)
       // Bound outstanding write callbacks as well as the runtime's writableLength.
       // false means accepted by the stream. Never resend these bytes on drain.
+      let settled = false
+      const settleOnce = (progress: boolean) => {
+        if (settled) return
+        settled = true
+        output.settled(bytes.length, progress)
+      }
       try {
         const ok = socket.write(bytes, error => {
           const expired = expireIo()
-          output.settled(bytes.length, !expired && !error)
+          settleOnce(!expired && !error)
           if (expired) return
           if (error) fail('TCP write failed; remote outcome is uncertain')
         })
-        if (!ok && !failed && !closed) output.blocked()
+        if (!ok && !settled && !failed && !closed) output.blocked()
       }
       catch (error) {
-        output.settled(bytes.length, false)
+        settleOnce(false)
         fail('TCP write failed; remote outcome is uncertain')
         throw error
       }

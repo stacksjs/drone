@@ -149,22 +149,28 @@ struct PicoSensors {
             frame = SensorFrame{};
             const int pressure = baro.sample(i2c, now, frame);
             if (pressure > 0) publish(1, frame, now);
-            else if (pressure < 0 && (baro.initialized || cycles % 100 == 10)) { frame.length = 30; publish(1, frame, now, true); }
+            else if (pressure < 0 && baro.initialized) { frame.length = 30; publish(1, frame, now, true); }
         }
-        bool gnss_uart_error = false, gnss_uart_overrun = false;
+        bool gnss_uart_error = false, gnss_uart_overrun = false, gnss_published_this_tick = false;
         for (unsigned i = 0; i < 32 && uart_is_readable(uart1); ++i) {
             const uint32_t dr = uart_get_hw(uart1)->dr;
             if (dr & 0xf00u) {
                 if (dr & 0x800u) gnss_uart_overrun = true;
                 gnss_uart_error = true;
                 gnss.used = 0;
+                gnss.resynced = false;
                 uart_get_hw(uart1)->rsr = 0;
                 continue;
             }
             frame = SensorFrame{};
-            if (gnss.feed(uint8_t(dr & 0xffu), now, frame)) publish(2, frame, now);
+            if (gnss.feed(uint8_t(dr & 0xffu), now, frame)) {
+                publish(2, frame, now);
+                gnss_published_this_tick = true;
+                gnss_uart_error = false;
+                gnss_uart_overrun = false;
+            }
         }
-        if (gnss_uart_error) {
+        if (gnss_uart_error && !gnss_published_this_tick) {
             frame = SensorFrame{}; frame.length = 80;
             publish(2, frame, now, true, gnss_uart_overrun);
         }

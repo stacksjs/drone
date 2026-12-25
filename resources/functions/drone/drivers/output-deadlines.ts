@@ -27,7 +27,7 @@ export function createOutputDeadlines(now: () => number) {
     },
     /** Callbacks after a failure release their bytes without crediting progress. */
     settled(bytes: number, progress: boolean) {
-      pendingBytes -= bytes
+      pendingBytes = Math.max(0, pendingBytes - bytes)
       if (progress) lastProgress = now()
     },
     blocked() { blockedSince = now() },

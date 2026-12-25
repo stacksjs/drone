@@ -35,7 +35,7 @@ export interface BenchCheckItem {
 export interface X500BenchCheckReport {
   readonly kind: 'x500-bench-check-v1'
   readonly target: string
-  readonly mode: 'params-file' | 'folder'
+  readonly mode: 'params-file' | 'single-file' | 'folder'
   readonly overall: 'pass' | 'review' | 'incomplete' | 'error'
   readonly items: readonly BenchCheckItem[]
   readonly physicalFlightEnabled: false
@@ -46,6 +46,7 @@ export interface X500BenchCheckOptions {
   readonly pm02?: boolean
   readonly compassSku?: '12040' | '12093'
   readonly positionLimitUs?: number
+  readonly gpsLimitUs?: number
   readonly currentGapLimitUs?: number
 }
 
@@ -82,7 +83,7 @@ async function checkParamsFile(filePath: string, pm02: boolean): Promise<BenchCh
 
 async function checkImuFile(filePath: string): Promise<BenchCheckItem> {
   try {
-    const report = inspectPx4Imu(await readMissionFile(filePath, { preserveBom: true, maxBytes: imuCsvLimit }))
+    const report = inspectPx4Imu(await readMissionFile(filePath, { maxBytes: imuCsvLimit }))
     const concerns = report.concerns.map(c => `${c.reason} (${c.rows} rows, first row ${c.firstRow})`)
     return {
       id: 'px4-imu',
@@ -110,7 +111,7 @@ async function checkImuFile(filePath: string): Promise<BenchCheckItem> {
 
 async function checkCompassFile(filePath: string, sku: '12040' | '12093'): Promise<BenchCheckItem> {
   try {
-    const report = inspectPx4Compass(await readMissionFile(filePath, { preserveBom: true, maxBytes: px4CsvLimit }), sku)
+    const report = inspectPx4Compass(await readMissionFile(filePath, { maxBytes: px4CsvLimit }), sku)
     const concerns = report.concerns.map(c => `${c.reason} (${c.count} rows, first row ${c.firstRow})`)
     return {
       id: 'px4-compass',
@@ -138,7 +139,7 @@ async function checkCompassFile(filePath: string, sku: '12040' | '12093'): Promi
 
 async function checkCurrentFile(filePath: string, gapLimitUs: number): Promise<BenchCheckItem> {
   try {
-    const report = inspectPx4Current(await readMissionFile(filePath, { preserveBom: true, maxBytes: px4CsvLimit }), gapLimitUs)
+    const report = inspectPx4Current(await readMissionFile(filePath, { maxBytes: px4CsvLimit }), gapLimitUs)
     const concerns = report.concerns.map(c => `${c.reason} (${c.count} rows, first row ${c.firstRow})`)
     const peakText = report.peak ? `${report.peak.currentA} A` : 'n/a'
     return {
@@ -165,19 +166,25 @@ async function checkCurrentFile(filePath: string, gapLimitUs: number): Promise<B
   }
 }
 
-async function checkPositionFile(filePath: string, limitUs: number): Promise<BenchCheckItem> {
+async function checkPositionFile(filePath: string, limitUs: number, gpsFilePath?: string, gpsLimitUs = 105000): Promise<BenchCheckItem> {
   try {
-    const report = inspectPx4Position(await readMissionFile(filePath, { preserveBom: true, maxBytes: 16 * 1024 * 1024 }), limitUs)
+    const gps = gpsFilePath
+      ? { csv: await readMissionFile(gpsFilePath, { maxBytes: px4CsvLimit }), limitUs: gpsLimitUs }
+      : undefined
+    const report = inspectPx4Position(await readMissionFile(filePath, { maxBytes: 16 * 1024 * 1024 }), limitUs, gps)
     const concerns = report.concerns.map(c => `${c.reason} (${c.rows} rows, first row ${c.firstRow})`)
-    const flagged = report.flaggedRows > 0
+    if (report.gps?.needsReview) {
+      concerns.push(`gps-timing-review (${report.gps.flaggedRows} flagged, ${report.gps.updates.overLimit} over ${gpsLimitUs} us)`)
+    }
+    const flagged = report.flaggedRows > 0 || Boolean(report.gps?.needsReview)
     return {
       id: 'px4-position',
-      title: 'Local position timing and validity',
-      file: basename(filePath),
+      title: gpsFilePath ? 'Local position + GPS timing and validity' : 'Local position timing and validity',
+      file: gpsFilePath ? `${basename(filePath)} + ${basename(gpsFilePath)}` : basename(filePath),
       status: flagged ? 'review' : 'pass',
       summary: flagged
-        ? `${report.flaggedRows}/${report.rows} rows flagged (max lag ${report.sampleToPublication.maxObservedUs} us).`
-        : `${report.rows} rows within ${limitUs} us lag limit with valid flags.`,
+        ? `${report.flaggedRows}/${report.rows} rows flagged (max lag ${report.sampleToPublication.maxObservedUs} us${report.gps?.needsReview ? '; GPS timing needs review' : ''}).`
+        : `${report.rows} rows within ${limitUs} us lag limit with valid flags${report.gps ? ` and ${report.gps.rows} GPS rows verified` : ''}.`,
       concerns,
       report,
     }
@@ -196,7 +203,7 @@ async function checkPositionFile(filePath: string, limitUs: number): Promise<Ben
 
 async function checkMassFile(filePath: string): Promise<BenchCheckItem> {
   try {
-    const report = inspectInstalledMass(await readMissionFile(filePath, { preserveBom: true, maxBytes: massSheetLimit }))
+    const report = inspectInstalledMass(await readMissionFile(filePath, { maxBytes: massSheetLimit }))
     const span = report.increase ? `${report.increase.minMg / 1000} to ${report.increase.maxMg / 1000} g` : 'unconfirmed'
     return {
       id: 'installed-mass',
@@ -224,7 +231,7 @@ async function checkMassFile(filePath: string): Promise<BenchCheckItem> {
 
 async function checkSerialReceiptFile(filePath: string): Promise<BenchCheckItem> {
   try {
-    const content = await readMissionFile(filePath, { preserveBom: true, maxBytes: 2 * 1024 * 1024 })
+    const content = await readMissionFile(filePath, { maxBytes: 2 * 1024 * 1024 })
     const review = reviewSerialReceipt(content)
     const status: BenchCheckItem['status'] = review.verdict === 'healthy' ? 'pass' : review.verdict === 'failed' ? 'error' : 'review'
     const concerns = review.findings
@@ -261,23 +268,28 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const pm02 = Boolean(options.pm02)
   const compassSku = options.compassSku ?? '12040'
   const positionLimitUs = options.positionLimitUs ?? 2500
+  const gpsLimitUs = options.gpsLimitUs ?? 105000
   const currentGapLimitUs = options.currentGapLimitUs ?? 200000
 
   if (stat.isFile()) {
     const fileName = basename(resolved)
     let item: BenchCheckItem
+    let mode: 'params-file' | 'single-file' = 'single-file'
     if (/sensors_status_imu.*\.csv$/i.test(fileName) || /px4-imu.*\.csv$/i.test(fileName)) item = await checkImuFile(resolved)
     else if (/sensor_mag.*\.csv$/i.test(fileName) || /px4-compass.*\.csv$/i.test(fileName)) item = await checkCompassFile(resolved, compassSku)
     else if (/battery_status.*\.csv$/i.test(fileName) || /px4-current.*\.csv$/i.test(fileName)) item = await checkCurrentFile(resolved, currentGapLimitUs)
     else if (/vehicle_local_position.*\.csv$/i.test(fileName) || /px4-position.*\.csv$/i.test(fileName)) item = await checkPositionFile(resolved, positionLimitUs)
     else if (/installed[-_]mass.*\.csv$/i.test(fileName)) item = await checkMassFile(resolved)
     else if (/\.(json|jsonl)$/i.test(fileName)) item = await checkSerialReceiptFile(resolved)
-    else item = await checkParamsFile(resolved, pm02)
+    else {
+      mode = 'params-file'
+      item = await checkParamsFile(resolved, pm02)
+    }
     const overall = item.status === 'pass' ? 'pass' : item.status === 'error' ? 'error' : 'review'
     return {
       kind: 'x500-bench-check-v1',
       target: fileName,
-      mode: 'params-file',
+      mode,
       overall,
       items: [item],
       physicalFlightEnabled: false,
@@ -294,43 +306,51 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     })
     .sort()
 
-  const pick = (pattern: RegExp) => {
-    const name = entries.find(entry => pattern.test(entry))
-    return name ? join(resolved, name) : null
-  }
   const pickAll = (pattern: RegExp) => entries.filter(entry => pattern.test(entry)).map(entry => join(resolved, entry))
 
-  const paramsFile = pick(/\.params$/i)
-  const imuFile = pick(/sensors_status_imu.*\.csv$/i) ?? pick(/px4-imu.*\.csv$/i)
+  const paramsFiles = pickAll(/\.params$/i)
+  const imuFiles = pickAll(/sensors_status_imu.*\.csv$/i)
+  if (!imuFiles.length) imuFiles.push(...pickAll(/px4-imu.*\.csv$/i))
   const magFiles = pickAll(/sensor_mag.*\.csv$/i)
   if (!magFiles.length) magFiles.push(...pickAll(/px4-compass.*\.csv$/i))
-  const currentFile = pick(/battery_status.*\.csv$/i) ?? pick(/px4-current.*\.csv$/i)
-  const posFile = pick(/vehicle_local_position.*\.csv$/i) ?? pick(/px4-position.*\.csv$/i)
-  const massFile = pick(/installed[-_]mass.*\.csv$/i)
-  const receiptFile = pick(/(serial[-_]?receipt|telemetry[-_]?receipt|connected).*\.(json|jsonl)$/i)
+  const currentFiles = pickAll(/battery_status.*\.csv$/i)
+  if (!currentFiles.length) currentFiles.push(...pickAll(/px4-current.*\.csv$/i))
+  const posFiles = pickAll(/vehicle_local_position.*\.csv$/i)
+  if (!posFiles.length) posFiles.push(...pickAll(/px4-position.*\.csv$/i))
+  const gpsFiles = pickAll(/vehicle_gps_position.*\.csv$/i)
+  const massFiles = pickAll(/installed[-_]mass.*\.csv$/i)
+  const receiptFiles = pickAll(/(serial[-_]?receipt|telemetry[-_]?receipt|connected).*\.(json|jsonl)$/i)
 
+  const paramsItems: BenchCheckItem[] = paramsFiles.length > 0
+    ? await Promise.all(paramsFiles.map(file => checkParamsFile(file, pm02)))
+    : [{ id: 'px4-params', title: 'PX4 X500 v2 parameters', file: null, status: 'missing', summary: 'No .params export found in folder (export from QGroundControl).', concerns: [] }]
+  const imuItems: BenchCheckItem[] = imuFiles.length > 0
+    ? await Promise.all(imuFiles.map(file => checkImuFile(file)))
+    : [{ id: 'px4-imu', title: 'Pixhawk 6C dual IMUs (ICM-42688-P + BMI088)', file: null, status: 'missing', summary: 'No sensors_status_imu CSV found (optional: ulog2csv -m sensors_status_imu).', concerns: [] }]
   const compassItems: BenchCheckItem[] = magFiles.length > 0
     ? await Promise.all(magFiles.map(file => checkCompassFile(file, compassSku)))
     : [{ id: 'px4-compass', title: `M10 external compass (SKU ${compassSku})`, file: null, status: 'missing', summary: 'No sensor_mag CSV found (optional: ulog2csv -m sensor_mag).', concerns: [] }]
+  const currentItems: BenchCheckItem[] = currentFiles.length > 0
+    ? await Promise.all(currentFiles.map(file => checkCurrentFile(file, currentGapLimitUs)))
+    : [{ id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] }]
+  const posItems: BenchCheckItem[] = posFiles.length > 0
+    ? await Promise.all(posFiles.map((file, index) => checkPositionFile(file, positionLimitUs, gpsFiles.length === 1 ? gpsFiles[0] : gpsFiles[index], gpsLimitUs)))
+    : [{ id: 'px4-position', title: 'Local position timing and validity', file: null, status: 'missing', summary: 'No vehicle_local_position CSV found (optional: ulog2csv -m vehicle_local_position).', concerns: [] }]
+  const massItems: BenchCheckItem[] = massFiles.length > 0
+    ? await Promise.all(massFiles.map(file => checkMassFile(file)))
+    : [{ id: 'installed-mass', title: 'Pi 5 + camera installed mass cross-check', file: null, status: 'missing', summary: 'No installed-mass CSV found (optional bench weighing worksheet).', concerns: [] }]
+  const receiptItems: BenchCheckItem[] = receiptFiles.length > 0
+    ? await Promise.all(receiptFiles.map(file => checkSerialReceiptFile(file)))
+    : []
 
   const items: BenchCheckItem[] = [
-    paramsFile
-      ? await checkParamsFile(paramsFile, pm02)
-      : { id: 'px4-params', title: 'PX4 X500 v2 parameters', file: null, status: 'missing', summary: 'No .params export found in folder (export from QGroundControl).', concerns: [] },
-    imuFile
-      ? await checkImuFile(imuFile)
-      : { id: 'px4-imu', title: 'Pixhawk 6C dual IMUs (ICM-42688-P + BMI088)', file: null, status: 'missing', summary: 'No sensors_status_imu CSV found (optional: ulog2csv -m sensors_status_imu).', concerns: [] },
+    ...paramsItems,
+    ...imuItems,
     ...compassItems,
-    currentFile
-      ? await checkCurrentFile(currentFile, currentGapLimitUs)
-      : { id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] },
-    posFile
-      ? await checkPositionFile(posFile, positionLimitUs)
-      : { id: 'px4-position', title: 'Local position timing and validity', file: null, status: 'missing', summary: 'No vehicle_local_position CSV found (optional: ulog2csv -m vehicle_local_position).', concerns: [] },
-    massFile
-      ? await checkMassFile(massFile)
-      : { id: 'installed-mass', title: 'Pi 5 + camera installed mass cross-check', file: null, status: 'missing', summary: 'No installed-mass CSV found (optional bench weighing worksheet).', concerns: [] },
-    ...(receiptFile ? [await checkSerialReceiptFile(receiptFile)] : []),
+    ...currentItems,
+    ...posItems,
+    ...massItems,
+    ...receiptItems,
   ]
 
   const hasError = items.some(i => i.status === 'error')

@@ -131,11 +131,15 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
     if (offset + header > bytes.length) break
     const length = bytes[offset + 1]!
     const incompatibilityFlags = v2 ? bytes[offset + 2]! : 0
-    const signed = v2 && incompatibilityFlags === 1
+    const signed = v2 && (incompatibilityFlags & 1) !== 0
     const total = header + length + 2 + (signed ? 13 : 0)
     if (offset + total > bytes.length) {
       if (signed && !signing) break
       offset++
+      continue
+    }
+    if (signed && !signing) {
+      offset += total
       continue
     }
     const decoded = decodeExactFrame(bytes, offset, signing)
@@ -219,6 +223,7 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning, options?: {
           if (decoded && decoded.total === length) {
             const frame = decoded.frame
             frames.push(times && Number.isFinite(times[0]) ? { ...frame, firstByteMs: times[0]! } : frame)
+            recovering = 0
             unsynced = false
             discard(length)
           }

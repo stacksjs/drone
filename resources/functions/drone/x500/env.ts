@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { chmodSync, closeSync, constants, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
 const validCameraTokenPattern = /^[\x21-\x7E]{32,}$/
 
@@ -44,6 +44,30 @@ const defaultEnvTemplate = [
   '',
 ].join('\n')
 
+function parseEnvValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const quote = trimmed[0]
+  if (quote === '"' || quote === '\'') {
+    let out = ''
+    for (let i = 1; i < trimmed.length; i++) {
+      const ch = trimmed[i]!
+      if (quote === '"' && ch === '\\' && i + 1 < trimmed.length) {
+        out += trimmed[++i]!
+        continue
+      }
+      if (ch === quote) {
+        const rest = trimmed.slice(i + 1).trim()
+        if (!rest || rest.startsWith('#')) return out
+        break
+      }
+      out += ch
+    }
+  }
+  const hash = trimmed.search(/\s+#/)
+  return hash >= 0 ? trimmed.slice(0, hash).trim() : trimmed
+}
+
 function parseEnvEntries(content: string): Map<string, string> {
   const entries = new Map<string, string>()
   for (const rawLine of content.split(/\r?\n/)) {
@@ -52,15 +76,7 @@ function parseEnvEntries(content: string): Map<string, string> {
     const eq = line.indexOf('=')
     if (eq <= 0) continue
     const key = line.slice(0, eq).trim()
-    let value = line.slice(eq + 1).trim()
-    if ((value.startsWith('"') && value.endsWith('"') && value.length >= 2) || (value.startsWith('\'') && value.endsWith('\'') && value.length >= 2)) {
-      value = value.slice(1, -1)
-    }
-    else {
-      const hash = value.search(/\s+#/)
-      if (hash >= 0) value = value.slice(0, hash).trim()
-    }
-    entries.set(key, value)
+    entries.set(key, parseEnvValue(line.slice(eq + 1)))
   }
   return entries
 }
@@ -123,6 +139,12 @@ function writeEnvAtomically(envPath: string, content: string) {
     try { unlinkSync(tmpPath) } catch {}
     throw error
   }
+  try {
+    const dirFd = openSync(dirname(envPath), constants.O_RDONLY)
+    try { fsyncSync(dirFd) }
+    finally { closeSync(dirFd) }
+  }
+  catch { /* ignore on filesystems that disallow directory fsync */ }
 }
 
 export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
@@ -174,10 +196,12 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
   const examplePath = join(root, '.env.example')
   const existed = pathExistsOrSymlink(envPath)
   if (existed) assertNotSymlink(envPath)
+  const exampleExists = !existed && pathExistsOrSymlink(examplePath)
+  if (exampleExists) assertNotSymlink(examplePath)
   const priorMode = existed && process.platform !== 'win32' ? statSync(envPath).mode & 0o777 : 0o600
   let content = existed
     ? readFileSync(envPath, 'utf8')
-    : existsSync(examplePath) ? readFileSync(examplePath, 'utf8') : defaultEnvTemplate
+    : exampleExists ? readFileSync(examplePath, 'utf8') : defaultEnvTemplate
 
   const entries = parseEnvEntries(content)
   let generatedAppKey = false

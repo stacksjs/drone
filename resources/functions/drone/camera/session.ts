@@ -30,8 +30,17 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   let lastAcceptedSequence = 0
 
   function snapshot(): CameraSnapshot {
-    const tracking = tracker.snapshot(now())
-    return { source, status, error, image: status === 'running' && now() - imageAt <= 500 ? image : null, sessionId, tracking, physicalFlightEnabled: false }
+    const timestamp = now()
+    const tracking = tracker.snapshot(timestamp)
+    return {
+      source,
+      status,
+      error,
+      image: status === 'running' && imageAt <= timestamp && timestamp - imageAt <= 500 ? image : null,
+      sessionId,
+      tracking,
+      physicalFlightEnabled: false,
+    }
   }
   function stop() {
     sessionId = null
@@ -75,6 +84,19 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
       },
       onError(message) {
         if (sessionId !== epoch) return
+        if (handle) {
+          const activeHandle = handle
+          handle = undefined
+          if (activeHandle.closed) {
+            liveClosed = false
+            lastClosed = activeHandle.closed.catch(() => {}).finally(() => { liveClosed = true })
+          }
+          else {
+            liveClosed = true
+            lastClosed = Promise.resolve()
+          }
+          activeHandle.close()
+        }
         tracker.fail('Camera source failed; select again after restart')
         status = 'error'; error = message; image = null; imageAt = -Infinity
       },

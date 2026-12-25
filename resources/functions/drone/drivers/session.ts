@@ -94,6 +94,10 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
           bootMs = nextBootMs
         }
       }
+      if (frame.id === 1) {
+        const batteryPercent = view.getInt8(30)
+        if (batteryPercent < -1 || batteryPercent > 100) return false
+      }
       // A delayed frame can itself expire the session before the poll timer fires.
       protocol.receive(frame, readAt)
       if (protocol.faulted) return false
@@ -105,10 +109,8 @@ export function createAutopilotSession(options: AutopilotSessionOptions, signing
         if (driver === 'px4' && telemetry.mode !== 'manual' && telemetry.mode !== 'guided') primeStarted = -Infinity
       }
       else if (frame.id === 1) {
-        const batteryPercent = view.getInt8(30)
-        if (batteryPercent < -1 || batteryPercent > 100) return false
         batteryAt = receivedAt
-        telemetry.batteryPercent = batteryPercent
+        telemetry.batteryPercent = view.getInt8(30)
       }
       else if (frame.id === 32 && positionAdvance) {
         positionAt = receivedAt

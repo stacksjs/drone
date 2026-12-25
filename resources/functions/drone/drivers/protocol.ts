@@ -576,16 +576,22 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
       if (aheadMs > 0) throw new DriverProtocolError('rejected', 'The vehicle is already past this date, and this message cannot move its clock back')
       if (armed !== false) throw new DriverProtocolError('unavailable', 'The date can be set only while disarmed')
       return run<DriverDate & { changed: boolean }>('date', operationOptions, o => {
-        let different = 0
+        let different = 0, phaseCounted = false
         o.receive(frame => {
           const refused = acknowledged(frame, 512)
           if (frame.id !== 2 && (refused === null || refused === 0 || refused === 5)) return
           const seen = frame.id === 2 ? parseDate(frame) : { unixMs: null }
           if (seen.unixMs !== null && Math.abs(seen.unixMs - due()) <= services.dateConfirmMs) return o.success({ ...seen, changed: true })
-          // An older report may already be on its way, so ask again before giving up.
+          // An older report may already be on its way, so count at most one mismatch per retry phase.
+          if (phaseCounted) return
+          phaseCounted = true
           if (++different > limits.retries) o.fail('rejected', 'The vehicle kept its own date. Another source or its settings can decide it', false)
         })
-        o.phase(() => { emit(2, datePayload(due())); emit(76, commandPayload(512, [2], systemId, componentId)) })
+        o.phase(confirmation => {
+          phaseCounted = false
+          emit(2, datePayload(due()))
+          emit(76, commandPayload(512, [2], systemId, componentId, confirmation))
+        })
       })
     },
     /** Who may aim PX4's gimbal, by its last report. A change made milliseconds ago can still be missing. */
@@ -646,9 +652,9 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
           for (const index of asked) emit(20, readParameterIndexPayload(index, systemId, componentId))
         }
         o.receive(frame => {
-          // PX4 opens its list with a table hash that has no index.
+          // PX4 opens its list with a table hash (or unindexed parameter notice) that has no index.
           if (frame.id !== 22 || parameterResponseId(frame) === '_HASH_CHECK') return
-          const value = parseParameter(frame, capabilities!.parameterEncoding, driver)
+          const value = parseParameter(frame, capabilities!.parameterEncoding, driver, true)
           if (mistyped(value)) return
           if (value.index === null) return
           if (value.count > limits.parameters) return o.fail('invalid-response', 'Parameter table exceeds its bound')

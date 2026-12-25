@@ -27,13 +27,14 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
       available: () => !closed && peerPort !== undefined,
       write(bytes) {
         try {
-          socket!.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session!.transportLost() } })
+          socket!.send(bytes, peerPort!, '127.0.0.1', error => { if (!closed && error) { stopPolling(); session!.transportLost() } })
         }
         catch (error) { stopPolling(); session!.transportLost(); throw error }
       },
     })
-    socket.on('error', () => { stopPolling(); session!.transportLost() })
+    socket.on('error', () => { if (closed) return; stopPolling(); session!.transportLost() })
     socket.on('message', (bytes, remote) => {
+      if (closed || session!.protocol.faulted) return
       if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
       const readAt = session!.beginRead()
       const frames = decodeDatagram(bytes, signing)

@@ -349,15 +349,23 @@ export function formatX500UdevRules(): string {
   ].join('\n')
 }
 
-function escapeSystemdPath(raw: string, label: string, isDefault: boolean): string {
+function escapeSystemdWorkingDirectory(raw: string, isDefault: boolean): string {
+  if (/[\x00-\x1f\x7f]/.test(raw) || raw.length === 0) throw new RangeError('Invalid systemd workdir: must be a single non-empty line without control characters')
+  if (!isDefault && !raw.startsWith('/') && !raw.startsWith('~') && !raw.startsWith('%')) {
+    throw new RangeError('Invalid systemd workdir: must be an absolute path or systemd specifier')
+  }
+  return isDefault ? raw : raw.replace(/%/g, '%%')
+}
+
+function escapeSystemdExecPath(raw: string, label: string, isDefault: boolean): string {
   if (/[\r\n\0]/.test(raw) || raw.length === 0) throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without NUL or newline characters`)
   const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%')
   return /[\s"']/.test(escaped) ? `"${escaped.replace(/"/g, '\\"')}"` : escaped
 }
 
 export function formatPiSystemdUnit(options: { workdir?: string, bunPath?: string } = {}): string {
-  const workdir = escapeSystemdPath(options.workdir ?? '%h/drone', 'workdir', options.workdir === undefined)
-  const bunPath = escapeSystemdPath(options.bunPath ?? '%h/.bun/bin/bun', 'bunPath', options.bunPath === undefined)
+  const workdir = escapeSystemdWorkingDirectory(options.workdir ?? '%h/drone', options.workdir === undefined)
+  const bunPath = escapeSystemdExecPath(options.bunPath ?? '%h/.bun/bin/bun', 'bunPath', options.bunPath === undefined)
   return [
     '# ~/.config/systemd/user/drone-companion.service',
     '# Opt-in user service for the Stacks Drone web workspace on Raspberry Pi 5.',

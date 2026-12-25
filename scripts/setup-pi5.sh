@@ -58,6 +58,39 @@ fail() {
   exit 1
 }
 
+CLEANUP_PATHS=()
+cleanup_temp() {
+  local p
+  for p in "${CLEANUP_PATHS[@]}"; do
+    [ -n "$p" ] && rm -rf -- "$p" 2>/dev/null || true
+  done
+}
+trap cleanup_temp EXIT
+
+[[ "$BUN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid BUN_VERSION (expected X.Y.Z): $BUN_VERSION"
+
+semver_lt() {
+  # Returns 0 if installed version ($1) is strictly less than required release ($2).
+  # Prereleases of the same X.Y.Z (e.g. 1.4.4-canary) are strictly less than 1.4.4.
+  local inst="$1" req="$2"
+  local inst_core="${inst%%-*}"
+  local inst_pre=""
+  [ "$inst_core" != "$inst" ] && inst_pre="${inst#*-}"
+  local req_core="${req%%-*}"
+  local i1 i2 i3 r1 r2 r3
+  IFS=. read -r i1 i2 i3 <<< "$inst_core"
+  IFS=. read -r r1 r2 r3 <<< "$req_core"
+  i1="${i1:-0}"; i2="${i2:-0}"; i3="${i3:-0}"
+  r1="${r1:-0}"; r2="${r2:-0}"; r3="${r3:-0}"
+  if ! [[ "$i1" =~ ^[0-9]+$ && "$i2" =~ ^[0-9]+$ && "$i3" =~ ^[0-9]+$ ]]; then
+    return 0
+  fi
+  if [ "$i1" -ne "$r1" ]; then [ "$i1" -lt "$r1" ]; return; fi
+  if [ "$i2" -ne "$r2" ]; then [ "$i2" -lt "$r2" ]; return; fi
+  if [ "$i3" -ne "$r3" ]; then [ "$i3" -lt "$r3" ]; return; fi
+  [ -n "$inst_pre" ]
+}
+
 [ "$(uname -s)" = "Linux" ] || fail "This bootstrap script is for Raspberry Pi 5 running Linux (detected $(uname -s)). On macOS/dev hosts run: ./buddy x500:setup"
 [ "$(id -u)" -gt 0 ] || fail "Run this script as your regular Pi user account (not root)."
 
@@ -83,7 +116,7 @@ if [ "$SKIP_APT" -eq 0 ]; then
     printf '[1/5] Installing Raspberry Pi OS camera and serial packages...\n'
     run sudo apt-get update
     run sudo apt-get install -y ca-certificates git curl unzip usbutils imx500-all python3-picamera2 python3-opencv
-    NEEDS_REBOOT=1
+    [ "$DRY_RUN" -eq 0 ] && NEEDS_REBOOT=1
   else
     printf '[1/5] apt-get not found; skipping OS package install.\n'
   fi
@@ -102,7 +135,7 @@ for grp in dialout video; do
       *)
         printf '  Adding %s to group: %s\n' "$CURRENT_USER" "$grp"
         run sudo usermod -aG "$grp" "$CURRENT_USER"
-        NEEDS_RELOGIN=1
+        [ "$DRY_RUN" -eq 0 ] && NEEDS_RELOGIN=1
         ;;
     esac
   fi
@@ -116,7 +149,7 @@ if ! command -v bun >/dev/null 2>&1; then
   INSTALL_BUN=1
 else
   INSTALLED_BUN="$(bun --version 2>/dev/null || echo '0.0.0')"
-  if [ "$(printf '%s\n%s\n' "$BUN_VERSION" "$INSTALLED_BUN" | sort -V | head -n 1)" != "$BUN_VERSION" ]; then
+  if semver_lt "$INSTALLED_BUN" "$BUN_VERSION"; then
     printf '  Existing Bun v%s is below required v%s; upgrading...\n' "$INSTALLED_BUN" "$BUN_VERSION"
     INSTALL_BUN=1
   fi
@@ -133,27 +166,27 @@ if [ "$INSTALL_BUN" -eq 1 ]; then
     printf '[dry-run] download %s/%s and verify against %s/SHASUMS256.txt\n' "$BUN_BASE_URL" "$BUN_ASSET" "$BUN_BASE_URL"
   else
     BUN_TMP="$(mktemp -d)"
-    trap 'rm -rf "$BUN_TMP"' EXIT
+    CLEANUP_PATHS+=("$BUN_TMP")
     curl -fsSL "${BUN_BASE_URL}/SHASUMS256.txt" -o "${BUN_TMP}/SHASUMS256.txt"
     curl -fsSL "${BUN_BASE_URL}/${BUN_ASSET}" -o "${BUN_TMP}/${BUN_ASSET}"
-    EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '$2 == asset { print $1 }' "${BUN_TMP}/SHASUMS256.txt")"
-    [ -n "$EXPECTED_SHA" ] || fail "Checksum entry for ${BUN_ASSET} not found in SHASUMS256.txt"
+    EXPECTED_SHA="$(awk -v asset="$BUN_ASSET" '{ gsub(/\r$/, ""); f=$2; sub(/^\*/, "", f); if (f == asset) { print $1; exit } }' "${BUN_TMP}/SHASUMS256.txt")"
+    [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || fail "Valid SHA-256 checksum entry for ${BUN_ASSET} not found in SHASUMS256.txt"
     (cd "$BUN_TMP" && printf '%s  %s\n' "$EXPECTED_SHA" "$BUN_ASSET" | sha256sum -c -)
     unzip -q -o "${BUN_TMP}/${BUN_ASSET}" -d "$BUN_TMP"
     mkdir -p "$HOME/.bun/bin"
     install -m 0755 "${BUN_TMP}/${BUN_DIR}/bun" "$HOME/.bun/bin/bun"
     ln -sf "$HOME/.bun/bin/bun" "$HOME/.bun/bin/bunx"
-    rm -rf "$BUN_TMP"
-    trap - EXIT
     export PATH="$HOME/.bun/bin:$PATH"
   fi
 fi
 
-# Ensure login shells find ~/.bun/bin
+# Ensure login and interactive bash shells find ~/.bun/bin
 if [ "$DRY_RUN" -eq 0 ] && [ -d "$HOME/.bun/bin" ]; then
-  if [ ! -f "$HOME/.profile" ] || ! grep -q '\.bun/bin' "$HOME/.profile" 2>/dev/null; then
-    printf '\nexport PATH="$HOME/.bun/bin:$PATH"\n' >> "$HOME/.profile"
-  fi
+  for rcfile in "$HOME/.profile" "$HOME/.bashrc"; do
+    if [ ! -f "$rcfile" ] || ! grep -q '\.bun/bin' "$rcfile" 2>/dev/null; then
+      printf '\nexport PATH="$HOME/.bun/bin:$PATH"\n' >> "$rcfile"
+    fi
+  done
 fi
 
 cd "$REPO_ROOT"
@@ -166,13 +199,12 @@ if [ "$INSTALL_UDEV" -eq 1 ]; then
     printf '[dry-run] ./buddy x500:setup --print-udev | sudo tee /etc/udev/rules.d/99-drone-pixhawk.rules && sudo udevadm control --reload-rules\n'
   else
     UDEV_TMP="$(mktemp)"
+    CLEANUP_PATHS+=("$UDEV_TMP")
     if ./buddy x500:setup --print-udev > "$UDEV_TMP" && [ -s "$UDEV_TMP" ]; then
       sudo install -m 0644 "$UDEV_TMP" /etc/udev/rules.d/99-drone-pixhawk.rules
-      rm -f "$UDEV_TMP"
       sudo udevadm control --reload-rules
       sudo udevadm trigger --subsystem-match=tty || true
     else
-      rm -f "$UDEV_TMP"
       fail "Failed to generate Pixhawk udev rules via ./buddy x500:setup --print-udev"
     fi
   fi
@@ -208,10 +240,10 @@ if [ "$INSTALL_SERVICE" -eq 1 ]; then
   else
     mkdir -p "$SERVICE_DIR"
     TMP_SERVICE="$(mktemp "$SERVICE_DIR/drone-companion.service.XXXXXX")"
+    CLEANUP_PATHS+=("$TMP_SERVICE")
     if ./buddy x500:setup --print-service > "$TMP_SERVICE"; then
       mv "$TMP_SERVICE" "$SERVICE_FILE"
     else
-      rm -f "$TMP_SERVICE"
       fail "Failed to generate systemd service unit"
     fi
     printf 'Service file written (not auto-started). Enable when ready with:\n'

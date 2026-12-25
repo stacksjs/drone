@@ -81,6 +81,22 @@ int main() {
         CHECK(r.status(1501).flags & drone::deadline_fault);
     }
     {
+        // Two-stage finish_tick + wire.report with monotonic finish timestamp must not trip clock_fault,
+        // and post-report TX work crossing deadline_us must still latch deadline_fault.
+        drone::Runtime r(123); drone::Wire w; TestUART u;
+        CHECK(r.tick(1000, 1000));
+        CHECK(r.finish_tick(1000, 1050));
+        w.report(r, 1050, true);
+        w.flush_tx(u);
+        CHECK(r.finish_tick(1000, 1120));
+        CHECK(!r.faulted() && r.status(1120).max_execution_us == 120);
+        CHECK(r.tick(2000, 2000));
+        CHECK(r.finish_tick(2000, 2400));
+        w.report(r, 2400, true);
+        CHECK(!r.finish_tick(2000, 2505));
+        CHECK(r.faulted() && (r.status(2505).flags & drone::deadline_fault) && !(r.status(2505).flags & drone::clock_fault));
+    }
+    {
         drone::Runtime r(123); CHECK(r.tick(1000, 1000)); hello(r);
         CHECK(!r.tick(999, 999));
         CHECK(r.status(1000).flags & drone::clock_fault);

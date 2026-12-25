@@ -36,13 +36,17 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     catch (error) { clock.close(); throw error }
   }
   const child = launch()
-  let stopped = false, exited = false
+  let stopped = false, exited = false, clockClosed = false
   let termination: ReturnType<typeof setTimeout> | undefined
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let stderrReader: ReadableStreamDefaultReader<Uint8Array> | null = null
   let stderrTail = ''
-  function terminate() {
+  function closeClockOnce() {
+    if (clockClosed) return
+    clockClosed = true
     clock.close()
+  }
+  function terminate() {
     if (activeReader) { void activeReader.cancel().catch(() => {}) }
     if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
     if (exited) return
@@ -68,11 +72,16 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         process.stderr.write(chunk)
         stderrTail = (stderrTail + chunk).slice(-2048)
       }
+      const tail = decoder.decode()
+      if (tail) {
+        process.stderr.write(tail)
+        stderrTail = (stderrTail + tail).slice(-2048)
+      }
     }
     catch { /* closed during shutdown */ }
     finally { stderrReader = null; reader.releaseLock() }
   })()
-  void (async () => {
+  const stdoutDone = (async () => {
     const reader = child.stdout.getReader()
     activeReader = reader
     const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -96,6 +105,8 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         }
       }
       if (!stopped) {
+        pending += decoder.decode()
+        if (pending.length > 0) throw new SyntaxError('Camera worker stream ended with a truncated packet')
         await Promise.race([stderrDone, Bun.sleep(100)])
         const detail = sanitizeWorkerStderr(stderrTail)
         fail(detail
@@ -109,9 +120,9 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         ? `Camera worker failed or supplied invalid/stale inference (${detail}); restart explicitly`
         : 'Camera worker failed or supplied invalid/stale inference; restart explicitly')
     }
-    finally { activeReader = null; reader.releaseLock() }
+    finally { activeReader = null; reader.releaseLock(); closeClockOnce() }
   })()
-  const closed = child.exited.then(async (code) => {
+  const exitedDone = child.exited.then(async (code) => {
     exited = true
     if (termination) clearTimeout(termination)
     if (!stopped) {
@@ -121,6 +132,7 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         ? `Camera worker exited (${code}): ${detail}`
         : `Camera worker exited (${code}); inspect Pi diagnostics`)
     }
-  }).catch(() => { exited = true; if (termination) clearTimeout(termination); clock.close() })
+  }).catch(() => { exited = true; if (termination) clearTimeout(termination) })
+  const closed = Promise.allSettled([exitedDone, stdoutDone, stderrDone]).then(() => { closeClockOnce() })
   return { close() { if (!stopped) { stopped = true; terminate() } }, closed }
 }
