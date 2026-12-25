@@ -35,9 +35,9 @@ try {
   })
   unhook = registerPersistentQueryHooks({ onQueryEnd(event) {
     const sql = event.sql.replace(/["`]/g, '').toLowerCase()
-    if (!changed && !isInTransaction() && sql.startsWith('select') && sql.includes('from public_safety_incident_members')) {
+    if (!changed && !isInTransaction() && sql.startsWith('select') && sql.includes('from public_safety_retention_scopes')) {
       changed++
-      order.push('outside-transaction-preflight-members')
+      order.push('outside-transaction-preflight-freeze-state')
       try {
         assert.equal(initialAuthorityCommits, 1, 'Actual core authority COMMIT precedes existing source preflight')
         afterActor = h.freeze()
@@ -65,7 +65,7 @@ try {
   assert(rollbackFrames.some(frame => frame.includes('requireIncidentUnfrozen') && frame.includes('/access/policy.ts:')), 'Actual current freeze policy refused')
   assert(rollbackFrames.some(frame => frame.includes('/access/mutations.ts:')), 'Actual sole mutation callback rolled back')
   assert(freezeReads > 0, 'Known native query-builder freeze-state SELECT supplements lifecycle/stack evidence')
-  assert.equal(mutationMemberReads, 0, 'Freeze policy runs before the mutation member SELECT')
+  assert.equal(mutationMemberReads, 1, 'Only a current member may learn that the incident is frozen')
   assert.equal(loneCreatedAtReads, 0)
   assert.equal(executionWrites, 0)
   assert.equal(h.slot.admission, 'unsubmitted')

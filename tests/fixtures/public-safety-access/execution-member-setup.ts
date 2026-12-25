@@ -47,8 +47,8 @@ export async function setupMemberExecution(suffix: string) {
   const locator = { execution: started.execution, scope }
   const slot = executionOwner().slot as MemberExecutionOracle
   let actorFinished = false, postActorAllows = 0
-  Gate.define('public-safety:source-register', async (user, incident) => {
-    const allowed = await publicSafetyIncidentGate(user, incident, 'source-register')
+  Gate.define('public-safety:source-register', async (user, incident, verified) => {
+    const allowed = await publicSafetyIncidentGate(user, incident, 'source-register', verified)
     if (actorFinished && allowed) postActorAllows++
     return allowed
   })

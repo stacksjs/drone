@@ -17,7 +17,7 @@ export async function setupHandoverFixture() {
   const { setAmbientRequestContext } = await import('@stacksjs/router/request-context')
   setAmbientRequestContext(true)
   Gate.define('public-safety:create', publicSafetyCreateGate)
-  for (const ability of incidentAbilities) Gate.define(`public-safety:${ability}`, (user, key) => publicSafetyIncidentGate(user, key, ability))
+  for (const ability of incidentAbilities) Gate.define(`public-safety:${ability}`, (user, key, verified) => publicSafetyIncidentGate(user, key, ability, verified))
   for (const ability of ['read', 'write'] as const) Gate.define(`public-safety:handover-${ability}`, (user, key) => policy.publicSafetyHandoverGate(user, key, ability))
   const as = <T>(token: string, work: () => Promise<T>) => runWithRequest(enhanceRequest(new Request('https://incident.invalid/api/public-safety/incidents', { headers: { authorization: `Bearer ${token}` } }) as Parameters<typeof enhanceRequest>[0]), work)
   const sender = await User.create({ name: 'Outgoing Coordinator', email: 'handover-sender@example.invalid', password: 'temporary-fixture-password' })

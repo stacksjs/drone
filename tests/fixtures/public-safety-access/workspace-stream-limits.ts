@@ -47,10 +47,13 @@ try {
   // No reader demand: native maxPending must disconnect a burst rather than queue indefinitely.
   const slow = await send()
   for (let i = 0; i < 20; i++) emit(channel, 'refresh', { refresh: true })
-  const slowReader = await connected(slow)
+  // The overflow frees the connection at once, even though this client never reads.
+  const recovered = [await connected(await send()), await connected(await send())]
+  await Promise.all(recovered.map(reader => reader.cancel()))
+  assert.equal(slow.status, 200)
+  const slowReader = slow.body!.getReader()
   assert.equal((await slowReader.read()).done, true)
   await slowReader.cancel()
-  const recovered = await connected(await send()); await recovered.cancel()
   const oversized = await connected(await send())
   emit(channel, 'refresh', { refresh: true, unexpected: 'x'.repeat(2048) })
   assert.equal((await oversized.read()).done, true, 'Oversized native frames cannot cross final release')
