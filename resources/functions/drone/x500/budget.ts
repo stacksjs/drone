@@ -104,10 +104,12 @@ function boundedNumber(value: number | undefined, fallback: number, min: number,
 export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstimate {
   const piPower = input.piPower ?? defaultX500BudgetInput.piPower
   if (!Object.hasOwn(piSupplyNotes, piPower)) throw new RangeError(`Invalid piPower: expected ${Object.keys(piSupplyNotes).join(', ')}`)
+  const batteryCells = boundedNumber(input.batteryCells, defaultX500BudgetInput.batteryCells, 2, 12, 'batteryCells')
+  if (!Number.isInteger(batteryCells)) throw new RangeError('Invalid batteryCells: expected an integer from 2 to 12')
   const resolved: Required<X500BudgetInput> = {
     airframeGrams: boundedNumber(input.airframeGrams, defaultX500BudgetInput.airframeGrams, 200, 5000, 'airframeGrams'),
     batteryGrams: boundedNumber(input.batteryGrams, defaultX500BudgetInput.batteryGrams, 50, 3000, 'batteryGrams'),
-    batteryCells: Math.round(boundedNumber(input.batteryCells, defaultX500BudgetInput.batteryCells, 2, 12, 'batteryCells')),
+    batteryCells,
     batteryMah: boundedNumber(input.batteryMah, defaultX500BudgetInput.batteryMah, 500, 30000, 'batteryMah'),
     companionGrams: boundedNumber(input.companionGrams, defaultX500BudgetInput.companionGrams, 0, 2000, 'companionGrams'),
     extraPayloadGrams: boundedNumber(input.extraPayloadGrams, defaultX500BudgetInput.extraPayloadGrams, 0, 5000, 'extraPayloadGrams'),
@@ -144,8 +146,9 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const hoverPropulsionAmps = hoverPropulsionWatts / nominalVoltage
   const companionAmps = resolved.companionWatts / nominalVoltage
   const estimatedHoverCurrentAmps = Number((hoverPropulsionAmps + companionAmps).toFixed(2))
-  const fullThrottlePropulsionWatts = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * refVoltage4s
-  const estimatedFullThrottleCurrentAmps = Number((fullThrottlePropulsionWatts / nominalVoltage + companionAmps).toFixed(2))
+  // Fixed-KV brushless motors on a fixed propeller load draw current proportional to (V / V_ref)^2 at full throttle.
+  const fullThrottleMotorAmps = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * Math.pow(nominalVoltage / refVoltage4s, 2)
+  const estimatedFullThrottleCurrentAmps = Number((fullThrottleMotorAmps + companionAmps).toFixed(2))
   const estimatedHoverWatts = Number((hoverPropulsionWatts + resolved.companionWatts).toFixed(1))
   const estimatedHoverMinutes = estimatedHoverWatts > 0 ? Number(((usableWh / estimatedHoverWatts) * 60).toFixed(1)) : 0
 

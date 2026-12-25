@@ -5,7 +5,6 @@ import type { AutopilotDriverId } from '../drivers/profiles'
 import { openSerialTelemetry, telemetrySerialRates } from '../serial'
 import { createSimulator } from '../simulator'
 import { estimateX500Budget } from './budget'
-import type { X500DoctorReport } from './doctor'
 import { formatX500DoctorReport, publicX500Readiness, runX500Doctor } from './doctor'
 import type { SerialReceiptReview } from './receipt-review'
 import { reviewSerialReceipt } from './receipt-review'
@@ -64,7 +63,7 @@ function runSimulationSmoke() {
   return { steps: 12, nominalDecision, targetLossDecision, lowBatteryDecision, passed }
 }
 
-function buildBenchMarkdown(result: X500BenchSnapshotResult, fullDoctor: X500DoctorReport): string {
+function buildBenchMarkdown(result: X500BenchSnapshotResult): string {
   const budget = estimateX500Budget()
   const lines = [
     '# X500 + Raspberry Pi 5 Bench Snapshot',
@@ -77,7 +76,7 @@ function buildBenchMarkdown(result: X500BenchSnapshotResult, fullDoctor: X500Doc
     '## 1. Host Readiness',
     '',
     '```text',
-    formatX500DoctorReport(fullDoctor),
+    formatX500DoctorReport(result.doctor),
     '```',
     '',
     '## 2. Autonomy & Safety Gate Smoke Check',
@@ -172,7 +171,7 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
         try {
           const deadline = performance.now() + telemetrySeconds * 1000
           while (performance.now() < deadline && !options.signal?.aborted) {
-            if (reader.report().reason === 'transport-ended') break
+            if (!reader.active()) break
             try { await delay(Math.min(200, Math.max(1, deadline - performance.now())), undefined, { signal: options.signal }) }
             catch { break }
           }
@@ -209,7 +208,7 @@ export async function runX500BenchSnapshot(options: X500BenchSnapshotOptions): P
       physicalFlightEnabled: false,
     }
 
-    writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result, fullDoctor))
+    writePrivate('BENCH-REPORT.md', buildBenchMarkdown(result))
     writePrivate('summary.json', JSON.stringify(result, null, 2) + '\n')
     return result
   }

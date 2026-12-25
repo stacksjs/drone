@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, constants, existsSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+
+const validCameraTokenPattern = /^[\x21-\x7E]{32,}$/
 
 export interface DroneEnvInspection {
   readonly envPath: string
@@ -85,6 +87,17 @@ function setEnvValue(content: string, key: string, value: string): string {
   return updated.join('\n').replace(/\n*$/, '\n')
 }
 
+function pathExistsOrSymlink(filePath: string): boolean {
+  try {
+    lstatSync(filePath)
+    return true
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
 function assertNotSymlink(filePath: string) {
   if (lstatSync(filePath).isSymbolicLink()) throw new Error('Refusing symlink .env file')
 }
@@ -95,6 +108,7 @@ function writeEnvAtomically(envPath: string, content: string) {
   const fd = openSync(tmpPath, flags, 0o600)
   try {
     writeSync(fd, content, undefined, 'utf8')
+    fsyncSync(fd)
   }
   catch (error) {
     try { closeSync(fd) } catch {}
@@ -114,7 +128,7 @@ function writeEnvAtomically(envPath: string, content: string) {
 export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
   const root = resolve(rootDir)
   const envPath = join(root, '.env')
-  if (!existsSync(envPath)) {
+  if (!pathExistsOrSymlink(envPath)) {
     return {
       envPath,
       exists: false,
@@ -146,7 +160,7 @@ export function inspectDroneEnv(rootDir = process.cwd()): DroneEnvInspection {
     hasAppKey: appKey.length >= 16,
     hasCameraToken: cameraToken.length > 0,
     cameraTokenLength: cameraToken.length,
-    cameraTokenValid: cameraToken.length >= 32,
+    cameraTokenValid: validCameraTokenPattern.test(cameraToken),
     port: entries.get('PORT') ?? null,
     apiPort: entries.get('PORT_API') ?? null,
     permissionsOk,
@@ -158,7 +172,7 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
   const root = resolve(options.rootDir ?? process.cwd())
   const envPath = join(root, '.env')
   const examplePath = join(root, '.env.example')
-  const existed = existsSync(envPath)
+  const existed = pathExistsOrSymlink(envPath)
   if (existed) assertNotSymlink(envPath)
   const priorMode = existed && process.platform !== 'win32' ? statSync(envPath).mode & 0o777 : 0o600
   let content = existed
@@ -178,7 +192,7 @@ export function bootstrapDroneEnv(options: { rootDir?: string, rotateCameraToken
   }
 
   const existingToken = entries.get('DRONE_CAMERA_TOKEN') ?? ''
-  if (options.rotateCameraToken || existingToken.length < 32) {
+  if (options.rotateCameraToken || !validCameraTokenPattern.test(existingToken)) {
     const token = randomBytes(32).toString('hex')
     content = setEnvValue(content, 'DRONE_CAMERA_TOKEN', token)
     generatedCameraToken = true

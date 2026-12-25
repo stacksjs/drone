@@ -51,8 +51,10 @@ export const gnssQualityPolicy = Object.freeze({
    */
   reacquisition: 'withhold' as GnssReacquisition,
   fixedHoldMs: 2000,
+  /** Maximum elapsed gap between consecutive reports before resetting RTK-fixed hold continuity. */
+  maximumEpochGapMs: 2000,
 })
-export type GnssQualityPolicy = typeof gnssQualityPolicy
+export type GnssQualityPolicy = Omit<typeof gnssQualityPolicy, 'maximumEpochGapMs'> & { readonly maximumEpochGapMs?: number }
 
 export interface GnssQuality {
   admitted: boolean
@@ -67,6 +69,23 @@ const kinds: readonly GnssFixKind[] = ['none', 'single', 'dgnss', 'rtk-float', '
 const nonNegative = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
 
 export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQualityPolicy) {
+  const maxEpochGapMs = policy?.maximumEpochGapMs ?? policy?.fixedHoldMs
+  if (!policy || typeof policy !== 'object'
+    || !Number.isSafeInteger(policy.minimumSatellites) || policy.minimumSatellites < 4
+    || !Number.isSafeInteger(policy.minimumRtkSatellites) || policy.minimumRtkSatellites < policy.minimumSatellites
+    || !Number.isFinite(policy.maximumPdop) || policy.maximumPdop <= 0
+    || !Number.isFinite(policy.maximumDgnssCorrectionAgeS) || policy.maximumDgnssCorrectionAgeS <= 0
+    || !Number.isFinite(policy.maximumRtkCorrectionAgeS) || policy.maximumRtkCorrectionAgeS <= 0
+    || !Number.isFinite(policy.maximumRtkBaselineM) || policy.maximumRtkBaselineM <= 0
+    || !policy.floorsM || !(['single', 'dgnss', 'rtk-float', 'rtk-fixed'] as const).every(k => Number.isFinite(policy.floorsM[k]) && policy.floorsM[k] > 0)
+    || !Number.isFinite(policy.rtkFixedPartsPerMillion) || policy.rtkFixedPartsPerMillion < 0
+    || !Number.isFinite(policy.verticalFactor) || policy.verticalFactor <= 0
+    || !Number.isFinite(policy.minimumSpeedSigmaMps) || policy.minimumSpeedSigmaMps <= 0
+    || !['fixed', 'float', 'withhold'].includes(policy.reacquisition)
+    || !Number.isFinite(policy.fixedHoldMs) || policy.fixedHoldMs < 0
+    || !Number.isFinite(maxEpochGapMs) || maxEpochGapMs < 0) {
+    throw new RangeError('Invalid GNSS quality policy')
+  }
   let fixedSinceMs: number | null = null, lastAtMs = -Infinity
   return {
     qualify(report: GnssQualityReport): GnssQuality {
@@ -77,7 +96,7 @@ export function createGnssQualityQualifier(policy: GnssQualityPolicy = gnssQuali
         fixedSinceMs = null
         return refuse('gnss-quality-invalid')
       }
-      if (lastAtMs !== -Infinity && report.atMs - lastAtMs > policy.fixedHoldMs) fixedSinceMs = null
+      if (lastAtMs !== -Infinity && report.atMs - lastAtMs > maxEpochGapMs) fixedSinceMs = null
       lastAtMs = report.atMs
       const reasons: string[] = []
       let kind = report.fixKind

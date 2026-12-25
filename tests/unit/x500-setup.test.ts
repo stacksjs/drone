@@ -163,6 +163,7 @@ test('runX500Doctor validates healthy Pi 5, flags power/group issues, and skips 
       return null
     },
     readBytes: (p) => {
+      if (p === expectedImx500ModelPath) return new Uint8Array([1, 2, 3, 4])
       const prefix = '/proc/device-tree/chosen/power/'
       if (p.startsWith(prefix)) {
         const hex = healthyPower[p.slice(prefix.length)]
@@ -660,5 +661,47 @@ test('Wave 2 Chunk 7 X500 physics, AUW reachability, env dedup, receipt clamps, 
   }
   finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Wave 3 Chunk 3 X500 hardening: receipt defects, budget physics, systemd escaping, broken symlink and v1.18.0', () => {
+  const deadEnd = reviewSerialReceipt({
+    kind: 'serial-receipt-v1', driver: 'px4', baud: 115200, durationMs: 10000, reason: 'stopped', settingsRestored: true,
+    input: { bytes: 5000, decodedFrames: 40 }, heartbeat: { count: 10 }, sysStatus: { count: 10 }, knownBattery: { count: 10 }, localPositionNed: { count: 10 },
+    unknownBatteryCount: 0,
+    jointFreshness: { windowMs: 1000, firstFreshMs: 500, freshMs: 2000, recoveredGaps: 0, longestRecoveredGapMs: 0, terminalGapMs: 7500 },
+    positionTiming: { maxLagGrowthMs: 0 },
+    skipped: { invalidBattery: 2, nonFinitePositionOrVelocity: 1 },
+  })
+  expect(deadEnd.verdict).toBe('degraded')
+  expect(deadEnd.findings.some(f => f.message.includes('dropped permanently'))).toBe(true)
+  expect(deadEnd.findings.some(f => f.message.includes('invalidBattery=2'))).toBe(true)
+
+  expect(() => estimateX500Budget({ batteryCells: 4.5 })).toThrow(RangeError)
+  const b4s = estimateX500Budget({ batteryCells: 4 })
+  const b6s = estimateX500Budget({ batteryCells: 6 })
+  expect(b6s.propulsion.estimatedFullThrottleCurrentAmps).toBeGreaterThan(b4s.propulsion.estimatedFullThrottleCurrentAmps * 2)
+
+  expect(() => formatPiSystemdUnit({ workdir: '/home/pi/drone\nExecStartPre=/bin/sh' })).toThrow(RangeError)
+  const unit = formatPiSystemdUnit({ workdir: '/home/pi/100%drone' })
+  expect(unit).toContain('WorkingDirectory=/home/pi/100%%drone')
+
+  const dir = mkdtempSync(join(tmpdir(), 'drone-x500-env-symlink-'))
+  try {
+    symlinkSync(join(dir, 'nonexistent-target'), join(dir, '.env'))
+    expect(() => inspectDroneEnv(dir)).toThrow(/symlink/i)
+    expect(() => bootstrapDroneEnv({ rootDir: dir })).toThrow(/symlink/i)
+  }
+  finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  const wsDir = mkdtempSync(join(tmpdir(), 'drone-x500-env-ws-'))
+  try {
+    writeFileSync(join(wsDir, '.env'), `APP_KEY=base64:1234567890abcdef\nDRONE_CAMERA_TOKEN="${' '.repeat(40)}"\n`)
+    expect(inspectDroneEnv(wsDir).cameraTokenValid).toBe(false)
+  }
+  finally {
+    rmSync(wsDir, { recursive: true, force: true })
   }
 })

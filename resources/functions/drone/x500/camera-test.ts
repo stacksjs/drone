@@ -35,7 +35,19 @@ export interface X500CameraTestReport {
 export async function runX500CameraTest(options: { live?: boolean, output?: string, rootDir?: string } = {}): Promise<X500CameraTestReport> {
   const rootDir = resolve(options.rootDir ?? process.cwd())
   const steps: CameraTestStep[] = []
-  const python = resolveCameraPython()
+  let python: string | null = null
+  try {
+    python = resolveCameraPython()
+  }
+  catch (error) {
+    steps.push({
+      id: 'camera-python-config',
+      title: 'Camera Python interpreter configuration',
+      status: 'fail',
+      summary: error instanceof Error ? error.message : 'Invalid DRONE_CAMERA_PYTHON setting.',
+      fix: 'Unset DRONE_CAMERA_PYTHON or set it to /usr/bin/python3.',
+    })
+  }
 
   // 1. Replay payload bench (runs on every platform to verify Stacks capture, ACK, clock sync, manifest)
   try {
@@ -78,17 +90,20 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
     }
   }
   else {
-    const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
-    const pyCheck = spawnSync(python, ['-c', pyProbeCode], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' })
-    const pyLastLine = (pyCheck.stdout ?? '').trim().split(/\r?\n/).at(-1)?.trim()
-    const pyOk = !pyCheck.error && pyCheck.status === 0 && pyLastLine === 'ok'
-    steps.push({
-      id: 'python-packages',
-      title: 'Raspberry Pi OS camera packages (picamera2, opencv, IMX500)',
-      status: pyOk ? 'pass' : 'fail',
-      summary: pyOk ? `Verified imports using ${python}.` : 'Missing python3-picamera2, python3-opencv or imx500-all.',
-      ...(pyOk ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv && sudo reboot' }),
-    })
+    let pyOk = false
+    if (python) {
+      const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
+      const pyCheck = spawnSync(python, ['-c', pyProbeCode], { encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL' })
+      const pyLastLine = (pyCheck.stdout ?? '').trim().split(/\r?\n/).at(-1)?.trim()
+      pyOk = !pyCheck.error && pyCheck.status === 0 && pyLastLine === 'ok'
+      steps.push({
+        id: 'python-packages',
+        title: 'Raspberry Pi OS camera packages (picamera2, opencv, IMX500)',
+        status: pyOk ? 'pass' : 'fail',
+        summary: pyOk ? `Verified imports using ${python}.` : 'Missing python3-picamera2, python3-opencv or imx500-all.',
+        ...(pyOk ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv && sudo reboot' }),
+      })
+    }
 
     if (existsSync(expectedImx500ModelPath)) {
       try {
@@ -134,7 +149,7 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
     })
 
     const sdkScript = resolve(rootDir, 'tests/hardware/check_imx500_sdk.py')
-    if (pyOk && existsSync(sdkScript)) {
+    if (python && pyOk && existsSync(sdkScript)) {
       const sdk = spawnSync(python, [sdkScript], { cwd: rootDir, encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL' })
       const sdkOk = !sdk.error && sdk.status === 0
       steps.push({
@@ -157,32 +172,31 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
         })
       }
       else {
+        let adapter: Awaited<ReturnType<typeof openPiAiCameraPayload>> | undefined
+        let session: ReturnType<typeof createPayloadCaptureSession> | undefined
         try {
-          const adapter = await openPiAiCameraPayload({ project: rootDir })
-          const session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
-          try {
-            const captured = await captureSingleStill(session, options.output, null)
-            steps.push({
-              id: 'live-still',
-              title: 'Live IMX500 still capture',
-              status: 'pass',
-              summary: `Saved ${captured.timing.jpegBytes} bytes JPEG to ${captured.files.directory} (clock +/-${captured.timing.clockUncertaintyMs.toFixed(2)} ms).`,
-            })
-            return {
-              kind: 'x500-camera-test-v1',
-              overall: steps.some(s => s.status === 'fail') ? 'fail' : steps.some(s => s.status === 'warn') ? 'review' : 'pass',
-              steps,
-              liveCapture: {
-                directory: captured.files.directory,
-                imageFile: captured.files.image,
-                manifestFile: captured.files.manifest,
-                jpegBytes: captured.timing.jpegBytes,
-                clockUncertaintyMs: captured.timing.clockUncertaintyMs,
-              },
-              physicalFlightEnabled: false,
-            }
+          adapter = await openPiAiCameraPayload({ project: rootDir })
+          session = createPayloadCaptureSession({ adapter, poses: createPayloadPoseTimeline() })
+          const captured = await captureSingleStill(session, options.output, null)
+          steps.push({
+            id: 'live-still',
+            title: 'Live IMX500 still capture',
+            status: 'pass',
+            summary: `Saved ${captured.timing.jpegBytes} bytes JPEG to ${captured.files.directory} (clock +/-${captured.timing.clockUncertaintyMs.toFixed(2)} ms).`,
+          })
+          return {
+            kind: 'x500-camera-test-v1',
+            overall: steps.some(s => s.status === 'fail') ? 'fail' : steps.some(s => s.status === 'warn') ? 'review' : 'pass',
+            steps,
+            liveCapture: {
+              directory: captured.files.directory,
+              imageFile: captured.files.image,
+              manifestFile: captured.files.manifest,
+              jpegBytes: captured.timing.jpegBytes,
+              clockUncertaintyMs: captured.timing.clockUncertaintyMs,
+            },
+            physicalFlightEnabled: false,
           }
-          finally { session.close() }
         }
         catch (error) {
           steps.push({
@@ -192,6 +206,10 @@ export async function runX500CameraTest(options: { live?: boolean, output?: stri
             summary: error instanceof Error ? error.message : 'Live IMX500 still capture failed',
             fix: 'Stop any running /camera session first, verify ribbon cable and imx500-all, then retry.',
           })
+        }
+        finally {
+          if (session) session.close()
+          else adapter?.close()
         }
       }
     }

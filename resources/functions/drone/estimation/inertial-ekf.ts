@@ -864,7 +864,7 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
   }
 
   /** Restore a state previously returned by state(), e.g. to re-fuse a delayed measurement. */
-  function restore(saved: InertialEkfState) {
+  function restore(saved: InertialEkfState, options?: { counters?: { predictions: number, updates: { gnss: number, heading: number, rejected: number } } }) {
     if (!saved || !Number.isSafeInteger(saved.atUs) || saved.atUs < 0 || !vec3(saved.positionM) || !vec3(saved.velocityMps, 1e3) || !vec3(saved.gyroBiasRadS, 1) || !vec3(saved.accelBiasMps2, 10)
       || !Array.isArray(saved.quaternionWxyz) || saved.quaternionWxyz.length !== 4 || !saved.quaternionWxyz.every(x => Number.isFinite(x))
       || !Array.isArray(saved.covariance) || saved.covariance.length !== n * n || !saved.covariance.every(x => Number.isFinite(x))
@@ -872,6 +872,11 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
       || !Number.isSafeInteger(saved.consecutiveHeadingRejections) || saved.consecutiveHeadingRejections < 0 || !Number.isSafeInteger(saved.yawResets) || saved.yawResets < 0
       || (baro ? !finite(saved.barometerOffsetM, 1e4) : saved.barometerOffsetM !== null)) {
       throw new TypeError('Invalid inertial EKF state')
+    }
+    const c = options?.counters
+    if (c !== undefined && (!c || typeof c !== 'object' || !c.updates || typeof c.updates !== 'object'
+      || ![c.predictions, c.updates.gnss, c.updates.heading, c.updates.rejected].every(x => Number.isSafeInteger(x) && x >= 0))) {
+      throw new TypeError('Invalid inertial EKF counters')
     }
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
@@ -888,6 +893,12 @@ export function createInertialEkf(noise: InertialEkfNoise, initial: InertialEkfI
     rate = [...saved.rateRadS]; headingAtUs = saved.headingAtUs
     headingRejections = saved.consecutiveHeadingRejections; yawResets = saved.yawResets
     if (baro) offset = saved.barometerOffsetM!
+    if (c) {
+      predictions = c.predictions
+      updates.gnss = c.updates.gnss
+      updates.heading = c.updates.heading
+      updates.rejected = c.updates.rejected
+    }
     fault = null
   }
 

@@ -77,7 +77,7 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
   let hasWingControl = seed?.hasWingControl ?? false, backSlow = seed?.backSlow ?? false
   let loiterCenter: SensorVector | null = seed?.loiterCenter ?? null
   let landingTask = seed?.landingTask ?? '', approachDownM: number | null = seed?.approachDownM ?? null
-  let lastNow: number | null = seed?.lastNow ?? null, identity: string | null = seed?.identity ?? null, fault = seed?.fault ?? ''
+  let lastClockMs: number | null = seed?.lastNow ?? null, lastNow: number | null = seed?.lastNow ?? null, identity: string | null = seed?.identity ?? null, fault = seed?.fault ?? ''
   let phase: VehicleVtolTransitionObservation['phase'] = seed?.phase ?? 'hover', request: VehicleVtolTransitionCommand | null = seed?.request ?? null, signature = seed?.signature ?? '', confirmedEvent = seed?.confirmedEvent ?? ''
   let stableSource: number | null = seed?.stableSource ?? null, stableDecision: number | null = seed?.stableDecision ?? null
   let lastMissionTask: string | null = seed?.lastMissionTask ?? null, recoveryBinding: { eventId: string, signature: string } | null = seed?.recoveryBinding ?? null
@@ -98,10 +98,19 @@ function createFlightController(seed?: FlightSeed, forecasting = false): FlightC
         recoveryBinding: recoveryBinding ? { ...recoveryBinding } : null, approachUntilMs, criticalLanding }, true)
     },
     step(c) {
-      if (!Number.isSafeInteger(c.nowMs) || c.nowMs < 0 || lastNow !== null && (c.nowMs <= lastNow || c.nowMs - lastNow > 40)) return neutral(c, 'vtol-flight-clock-gap')
+      if (!Number.isSafeInteger(c.nowMs) || c.nowMs < 0 || (lastClockMs !== null && c.nowMs <= lastClockMs)) return neutral(c, 'vtol-flight-clock-gap')
+      lastClockMs = c.nowMs
+      if (!c.enabled) {
+        lastNow = null
+        for (const pid of ratePid) pid.reset()
+        for (const pid of velocityPid) pid.reset()
+        hover.step(c)
+        return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault || 'authority-disabled', true)
+      }
+      if (fault) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault, true)
+      if (lastNow !== null && c.nowMs - lastNow > 40) return neutral(c, 'vtol-flight-clock-gap')
       const dtS = lastNow === null ? 0.02 : (c.nowMs - lastNow) / 1000
       lastNow = c.nowMs
-      if (!c.enabled || fault) return output(c, [0, 0, 0, 0, 0, 0, 0, 0], fault || 'authority-disabled', true)
       let measurement, position: SensorVector, velocity: SensorVector, q: Quaternion, captureQ: Quaternion, rates: SensorVector, target: SensorVector
       try {
         measurement = qualifier.qualify(c.measurement, c.nowMs, vehicleReference(c.estimate))

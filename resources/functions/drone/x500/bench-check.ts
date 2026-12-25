@@ -264,11 +264,19 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
   const currentGapLimitUs = options.currentGapLimitUs ?? 200000
 
   if (stat.isFile()) {
-    const item = await checkParamsFile(resolved, pm02)
+    const fileName = basename(resolved)
+    let item: BenchCheckItem
+    if (/sensors_status_imu.*\.csv$/i.test(fileName) || /px4-imu.*\.csv$/i.test(fileName)) item = await checkImuFile(resolved)
+    else if (/sensor_mag.*\.csv$/i.test(fileName) || /px4-compass.*\.csv$/i.test(fileName)) item = await checkCompassFile(resolved, compassSku)
+    else if (/battery_status.*\.csv$/i.test(fileName) || /px4-current.*\.csv$/i.test(fileName)) item = await checkCurrentFile(resolved, currentGapLimitUs)
+    else if (/vehicle_local_position.*\.csv$/i.test(fileName) || /px4-position.*\.csv$/i.test(fileName)) item = await checkPositionFile(resolved, positionLimitUs)
+    else if (/installed[-_]mass.*\.csv$/i.test(fileName)) item = await checkMassFile(resolved)
+    else if (/\.(json|jsonl)$/i.test(fileName)) item = await checkSerialReceiptFile(resolved)
+    else item = await checkParamsFile(resolved, pm02)
     const overall = item.status === 'pass' ? 'pass' : item.status === 'error' ? 'error' : 'review'
     return {
       kind: 'x500-bench-check-v1',
-      target: basename(resolved),
+      target: fileName,
       mode: 'params-file',
       overall,
       items: [item],
@@ -290,14 +298,20 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     const name = entries.find(entry => pattern.test(entry))
     return name ? join(resolved, name) : null
   }
+  const pickAll = (pattern: RegExp) => entries.filter(entry => pattern.test(entry)).map(entry => join(resolved, entry))
 
   const paramsFile = pick(/\.params$/i)
   const imuFile = pick(/sensors_status_imu.*\.csv$/i) ?? pick(/px4-imu.*\.csv$/i)
-  const magFile = pick(/sensor_mag.*\.csv$/i) ?? pick(/px4-compass.*\.csv$/i)
+  const magFiles = pickAll(/sensor_mag.*\.csv$/i)
+  if (!magFiles.length) magFiles.push(...pickAll(/px4-compass.*\.csv$/i))
   const currentFile = pick(/battery_status.*\.csv$/i) ?? pick(/px4-current.*\.csv$/i)
   const posFile = pick(/vehicle_local_position.*\.csv$/i) ?? pick(/px4-position.*\.csv$/i)
   const massFile = pick(/installed[-_]mass.*\.csv$/i)
   const receiptFile = pick(/(serial[-_]?receipt|telemetry[-_]?receipt|connected).*\.(json|jsonl)$/i)
+
+  const compassItems: BenchCheckItem[] = magFiles.length > 0
+    ? await Promise.all(magFiles.map(file => checkCompassFile(file, compassSku)))
+    : [{ id: 'px4-compass', title: `M10 external compass (SKU ${compassSku})`, file: null, status: 'missing', summary: 'No sensor_mag CSV found (optional: ulog2csv -m sensor_mag).', concerns: [] }]
 
   const items: BenchCheckItem[] = [
     paramsFile
@@ -306,9 +320,7 @@ export async function runX500BenchCheck(targetPath: string, options: X500BenchCh
     imuFile
       ? await checkImuFile(imuFile)
       : { id: 'px4-imu', title: 'Pixhawk 6C dual IMUs (ICM-42688-P + BMI088)', file: null, status: 'missing', summary: 'No sensors_status_imu CSV found (optional: ulog2csv -m sensors_status_imu).', concerns: [] },
-    magFile
-      ? await checkCompassFile(magFile, compassSku)
-      : { id: 'px4-compass', title: `M10 external compass (SKU ${compassSku})`, file: null, status: 'missing', summary: 'No sensor_mag CSV found (optional: ulog2csv -m sensor_mag).', concerns: [] },
+    ...compassItems,
     currentFile
       ? await checkCurrentFile(currentFile, currentGapLimitUs)
       : { id: 'px4-current', title: 'PM02 V3 power and current log', file: null, status: 'missing', summary: 'No battery_status CSV found (optional: ulog2csv -m battery_status).', concerns: [] },

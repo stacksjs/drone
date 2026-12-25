@@ -121,6 +121,6 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         ? `Camera worker exited (${code}): ${detail}`
         : `Camera worker exited (${code}); inspect Pi diagnostics`)
     }
-  }).catch(() => { exited = true; if (termination) clearTimeout(termination) })
+  }).catch(() => { exited = true; if (termination) clearTimeout(termination); clock.close() })
   return { close() { if (!stopped) { stopped = true; terminate() } }, closed }
 }

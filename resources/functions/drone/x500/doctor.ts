@@ -60,6 +60,7 @@ export interface DoctorProbes {
   readonly usbDiscovery: () => SerialDiscoveryReport
   readonly groups: () => string[] | null
   readonly cameraPython: string
+  readonly cameraPythonError?: string | null
   readonly freeDiskMiB?: () => number | null
   readonly hostname?: string
 }
@@ -107,9 +108,14 @@ function cachedFileSha256(path: string, readBytes: () => Uint8Array | null, useD
   }
 }
 
-function resolveDefaultCameraPython(): string {
-  try { return resolveCameraPython() }
-  catch { return '/usr/bin/python3' }
+function resolveDefaultCameraPython(): { path: string, error: string | null } {
+  try { return { path: resolveCameraPython(), error: null } }
+  catch (error) {
+    return {
+      path: '/usr/bin/python3',
+      error: error instanceof Error ? error.message : 'Invalid DRONE_CAMERA_PYTHON setting',
+    }
+  }
 }
 
 function createDefaultProbes(rootDir: string): DoctorProbes {
@@ -126,6 +132,7 @@ function createDefaultProbes(rootDir: string): DoctorProbes {
     }
     return cachedGroups
   }
+  const cameraPythonInfo = resolveDefaultCameraPython()
   return {
     platform: platform(),
     arch: arch(),
@@ -156,7 +163,8 @@ function createDefaultProbes(rootDir: string): DoctorProbes {
     envInspection: () => inspectDroneEnv(rootDir),
     usbDiscovery: () => discoverSerialControllers(),
     groups: getGroups,
-    cameraPython: resolveDefaultCameraPython(),
+    cameraPython: cameraPythonInfo.path,
+    cameraPythonError: cameraPythonInfo.error,
     freeDiskMiB() {
       try {
         const stats = statfsSync(rootDir)
@@ -429,34 +437,58 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
       })
     }
 
-    const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
-    const pyCheck = probes.runCommand(probes.cameraPython, ['-c', pyProbeCode])
-    const pyLastLine = pyCheck.stdout.trim().split(/\r?\n/).at(-1)?.trim()
-    const pyPassed = pyCheck.ok && pyLastLine === 'ok'
-    checks.push({
-      id: 'camera-python-packages',
-      category: 'camera',
-      title: 'Pi AI Camera OS packages (picamera2 + opencv + IMX500)',
-      status: pyPassed ? 'pass' : 'fail',
-      summary: pyPassed
-        ? `Verified with ${probes.cameraPython}`
-        : 'Required Raspberry Pi OS camera packages are missing.',
-      ...(pyPassed ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv' }),
-    })
+    if (probes.cameraPythonError) {
+      checks.push({
+        id: 'camera-python-packages',
+        category: 'camera',
+        title: 'Pi AI Camera OS packages (picamera2 + opencv + IMX500)',
+        status: 'fail',
+        summary: probes.cameraPythonError,
+        fix: 'Unset DRONE_CAMERA_PYTHON or set it to /usr/bin/python3.',
+      })
+    }
+    else {
+      const pyProbeCode = 'import contextlib, sys\nwith contextlib.redirect_stdout(sys.stderr):\n    import cv2, picamera2\n    from picamera2.devices import IMX500\nprint("ok")'
+      const pyCheck = probes.runCommand(probes.cameraPython, ['-c', pyProbeCode])
+      const pyLastLine = pyCheck.stdout.trim().split(/\r?\n/).at(-1)?.trim()
+      const pyPassed = pyCheck.ok && pyLastLine === 'ok'
+      checks.push({
+        id: 'camera-python-packages',
+        category: 'camera',
+        title: 'Pi AI Camera OS packages (picamera2 + opencv + IMX500)',
+        status: pyPassed ? 'pass' : 'fail',
+        summary: pyPassed
+          ? `Verified with ${probes.cameraPython}`
+          : 'Required Raspberry Pi OS camera packages are missing.',
+        ...(pyPassed ? {} : { fix: 'Run: sudo apt update && sudo apt install -y imx500-all python3-picamera2 python3-opencv' }),
+      })
+    }
 
     if (probes.fileExists(expectedImx500ModelPath)) {
       const sha = cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath), !options.probes)
-      const matchesPinned = sha === expectedImx500ModelSha256
-      checks.push({
-        id: 'camera-imx500-model',
-        category: 'camera',
-        title: 'IMX500 SSD MobileNet person model',
-        status: matchesPinned ? 'pass' : 'warn',
-        summary: matchesPinned
-          ? 'Installed model matches the verified SHA-256.'
-          : 'Model file is present, but SHA-256 differs from the December 2026 verified package. Run python3 tests/hardware/check_imx500_sdk.py -v to confirm.',
-        ...(matchesPinned ? {} : { fix: '/usr/bin/python3 tests/hardware/check_imx500_sdk.py -v' }),
-      })
+      if (sha === null) {
+        checks.push({
+          id: 'camera-imx500-model',
+          category: 'camera',
+          title: 'IMX500 SSD MobileNet person model',
+          status: 'fail',
+          summary: `Unable to read ${expectedImx500ModelPath} (check file permissions or package integrity).`,
+          fix: 'Verify read permissions on /usr/share/imx500-models/ or reinstall imx500-all.',
+        })
+      }
+      else {
+        const matchesPinned = sha === expectedImx500ModelSha256
+        checks.push({
+          id: 'camera-imx500-model',
+          category: 'camera',
+          title: 'IMX500 SSD MobileNet person model',
+          status: matchesPinned ? 'pass' : 'warn',
+          summary: matchesPinned
+            ? 'Installed model matches the verified SHA-256.'
+            : 'Model file is present, but SHA-256 differs from the December 2026 verified package. Run python3 tests/hardware/check_imx500_sdk.py -v to confirm.',
+          ...(matchesPinned ? {} : { fix: '/usr/bin/python3 tests/hardware/check_imx500_sdk.py -v' }),
+        })
+      }
     }
     else {
       checks.push({
@@ -639,7 +671,7 @@ const statusTag: Readonly<Record<DoctorCheckStatus, string>> = Object.freeze({
   skip: '[SKIP]  ',
 })
 
-export function formatX500DoctorReport(report: X500DoctorReport): string {
+export function formatX500DoctorReport(report: Pick<X500DoctorReport, 'overall' | 'host' | 'counts' | 'checks' | 'nextSteps'>): string {
   const lines = [
     'X500 + Raspberry Pi 5 Doctor',
     `Host: ${report.host.boardModel ?? `${report.host.platform}/${report.host.arch}`} | Bun ${report.host.bunVersion} | Status: ${report.overall.toUpperCase()}`,
@@ -668,9 +700,9 @@ function sanitizePublicText(text: string): string {
   return text
     .replace(/\/dev\/serial\/by-id\/[^\s)]+/g, '<usb-serial-device>')
     .replace(/\/dev\/(?:ttyACM|ttyUSB)\d+/g, '<usb-serial-device>')
-    .replace(/\/(?:usr|home|Users|etc|var|opt|boot)\/[^\s:,)]+/g, '<path>')
+    .replace(/\/(?:usr|home|Users|etc|var|opt|boot|root|tmp|srv|mnt|run|nix|private|Volumes|proc|sys)\/[^\s:,)'"]+/g, '<path>')
     .replace(/\(\d+ chars\)/g, '(configured)')
-    .replace(/\b[A-Za-z0-9][A-Za-z0-9-]*\.local\b/g, '<pi-host>.local')
+    .replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+local\b/g, '<pi-host>.local')
 }
 
 /** Sanitized readiness payload for the local /api/x500/readiness UI endpoint (no secrets, no serial numbers, no paths). */

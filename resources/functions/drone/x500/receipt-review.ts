@@ -80,6 +80,7 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
   const pos = raw.localPositionNed && typeof raw.localPositionNed === 'object' ? raw.localPositionNed as Record<string, unknown> : {}
   const jf = raw.jointFreshness && typeof raw.jointFreshness === 'object' ? raw.jointFreshness as Record<string, unknown> : {}
   const pt = raw.positionTiming && typeof raw.positionTiming === 'object' ? raw.positionTiming as Record<string, unknown> : {}
+  const skippedObj = raw.skipped && typeof raw.skipped === 'object' ? raw.skipped as Record<string, unknown> : {}
 
   const bytes = num(inputObj.bytes)
   const decodedFrames = num(inputObj.decodedFrames)
@@ -88,8 +89,10 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
   const unknownBatteries = num(raw.unknownBatteryCount)
   const positions = num(pos.count)
 
+  const windowMs = num(jf.windowMs, 1000)
   const freshMs = num(jf.freshMs)
   const firstFreshMs = nullableNum(jf.firstFreshMs)
+  const terminalGapMs = nullableNum(jf.terminalGapMs)
   const recoveredGaps = num(jf.recoveredGaps)
   const longestGapMs = num(jf.longestRecoveredGapMs)
   const maxLagGrowthMs = nullableNum(pt.maxLagGrowthMs)
@@ -191,6 +194,38 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
         action: baud !== null && baud <= 115200
           ? 'On a UART link (TELEM2), 115200 baud can saturate on PX4 Onboard streams; test 230400 or 460800 baud.'
           : 'Check USB hub congestion, Pi CPU load, and PX4 stream rates.',
+      })
+    }
+    if (knownBatteries > 0 && positions > 0 && firstFreshMs === null) {
+      findings.push({
+        severity: 'warn',
+        message: 'Heartbeats, battery and local position arrived, but never overlapped inside the joint freshness window (0% jointly fresh).',
+        action: 'Check PX4 stream rates (USB_MAV_MODE = 2) and serial link latency so all three messages stay within 1,000 ms of each other.',
+      })
+    }
+    if (terminalGapMs !== null && terminalGapMs > windowMs) {
+      findings.push({
+        severity: 'warn',
+        message: `Joint telemetry freshness dropped permanently for the final ${Math.round(terminalGapMs)} ms of the session.`,
+        action: 'Inspect cable stability, power module continuity and EKF local position lock before flight.',
+      })
+    }
+    else if (afterStartupPercent !== null && afterStartupPercent < 95 && recoveredGaps === 0) {
+      findings.push({
+        severity: 'warn',
+        message: `Post-startup joint freshness was ${afterStartupPercent}% (below 95%).`,
+        action: 'Verify serial throughput and PX4 telemetry rates.',
+      })
+    }
+    const skippedFaults: string[] = []
+    if (num(skippedObj.nonFinitePositionOrVelocity) > 0) skippedFaults.push(`nonFinitePositionOrVelocity=${num(skippedObj.nonFinitePositionOrVelocity)}`)
+    if (num(skippedObj.invalidBattery) > 0) skippedFaults.push(`invalidBattery=${num(skippedObj.invalidBattery)}`)
+    if (num(skippedObj.regressedOrAmbiguousBootTime) > 0) skippedFaults.push(`regressedOrAmbiguousBootTime=${num(skippedObj.regressedOrAmbiguousBootTime)}`)
+    if (skippedFaults.length > 0) {
+      findings.push({
+        severity: 'warn',
+        message: `Skipped malformed or regressed telemetry frames (${skippedFaults.join(', ')}).`,
+        action: 'Inspect autopilot firmware logs, EKF health and USB serial integrity.',
       })
     }
     if (maxLagGrowthMs !== null && maxLagGrowthMs > 250) {

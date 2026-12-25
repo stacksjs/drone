@@ -13,6 +13,7 @@ export const delayedFusionModel = {
   defaultHistorySamples: 256,
   maximumHistorySamples: 2048,
   defaultEpochToleranceUs: 5000,
+  maximumMeasurementsPerEpoch: 16,
 } as const
 
 type Measurement =
@@ -30,7 +31,7 @@ interface Entry {
 
 export type DelayedFusionResult =
   | (InertialUpdateResult & { epochUs: number, delayUs: number, replayedSamples: number, replayRejected: number })
-  | { accepted: false, reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid', nis: null, dof: number, epochUs: null, delayUs: number | null, replayedSamples: 0, replayRejected: 0 }
+  | { accepted: false, reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid' | 'epoch-capacity-exceeded', nis: null, dof: number, epochUs: null, delayUs: number | null, replayedSamples: 0, replayRejected: 0 }
 
 export function createDelayedInertialFusion(ekf: InertialEkf, options: { historySamples?: number, epochToleranceUs?: number } = {}) {
   const historySamples = options.historySamples ?? delayedFusionModel.defaultHistorySamples
@@ -68,7 +69,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
 
   function fuse(measurement: Measurement, dof: number): DelayedFusionResult {
     const newest = newestEntry()
-    const reject = (reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid', delayUs: number | null): DelayedFusionResult => ({ accepted: false, reason, nis: null, dof, epochUs: null, delayUs, replayedSamples: 0, replayRejected: 0 })
+    const reject = (reason: 'future-measurement' | 'older-than-history' | 'epoch-unaligned' | 'invalid-capture-time' | 'filter-invalid' | 'epoch-capacity-exceeded', delayUs: number | null): DelayedFusionResult => ({ accepted: false, reason, nis: null, dof, epochUs: null, delayUs, replayedSamples: 0, replayRejected: 0 })
     if (invalid) return reject('filter-invalid', null)
     if (!Number.isSafeInteger(measurement.capturedAtUs) || measurement.capturedAtUs < 0) return reject('invalid-capture-time', null)
     const delayUs = newest.atUs - measurement.capturedAtUs
@@ -84,7 +85,10 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     if (index < 0 || best > tolerance) return reject(measurement.capturedAtUs < first.atUs ? 'older-than-history' : 'epoch-unaligned', delayUs)
     if (index === head && first.imu !== null && measurement.capturedAtUs < first.atUs) return reject('older-than-history', delayUs)
     const entry = history[index]!
+    if (entry.measurements.length >= delayedFusionModel.maximumMeasurementsPerEpoch) return reject('epoch-capacity-exceeded', delayUs)
     const beforeState = ekf.state()
+    const beforeSnap = ekf.snapshot()
+    const beforeCounters = { predictions: beforeSnap.predictions, updates: { ...beforeSnap.updates } }
     // Rewind, fuse everything at this epoch in capture order, then stage replay of newer samples atomically.
     ekf.restore(entry.predicted)
     const stagedMeasurements = [...entry.measurements, measurement].sort((a, b) => a.capturedAtUs - b.capturedAtUs || a.sequence - b.sequence)
@@ -92,7 +96,7 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
     for (const earlier of stagedMeasurements) {
       const result = apply(earlier, earlier !== measurement)
       if (!ekf.snapshot().valid) {
-        ekf.restore(beforeState)
+        ekf.restore(beforeState, { counters: beforeCounters })
         return reject('filter-invalid', delayUs)
       }
       if (earlier === measurement) own = result
@@ -107,14 +111,14 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
       const later = history[i]!
       const predicted = ekf.predict(later.imu!, { replay: true })
       if (!predicted.accepted) {
-        ekf.restore(beforeState)
+        ekf.restore(beforeState, { counters: beforeCounters })
         return reject('filter-invalid', delayUs)
       }
       stagedPredicted.push(ekf.state())
       for (const replay of later.measurements) {
         const applied = apply(replay, true)
         if (!ekf.snapshot().valid) {
-          ekf.restore(beforeState)
+          ekf.restore(beforeState, { counters: beforeCounters })
           return reject('filter-invalid', delayUs)
         }
         if (!applied.accepted) replayRejected++

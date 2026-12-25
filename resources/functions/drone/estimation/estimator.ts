@@ -255,7 +255,7 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
         }
         if (previous && (previous.deviceId !== o.deviceId || previous.calibrationId !== o.calibrationId)) {
           if (kind === 'imu') resetTilt('imu-identity-changed')
-          else if (kind === 'gnss') { axes = null; gpsAtMs = null; gpsUs = null; resets.position++; event('gnss-identity-changed') }
+          else if (kind === 'gnss') { axes = null; gpsAtMs = null; gpsUs = null; gpsExpires = -Infinity; gpsFault = ''; velocityHistory.length = 0; resets.position++; event('gnss-identity-changed') }
           else { pressure0 = null; pressureDown = null }
         }
         else if (previous && (o.sequence <= previous.sequence || o.capturedUs <= previous.capturedUs)) {

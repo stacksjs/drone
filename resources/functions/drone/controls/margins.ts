@@ -239,17 +239,24 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     if (re >= 0) continue
     const margin = 1 / Math.hypot(re, im)
     const ratio = omega[i + 1]! / omega[i]!
-    if (margin > 1 && (upperGainMargin === null || margin < upperGainMargin)) { upperGainMargin = margin; phaseCrossoverRadS = omega[i]! * ratio ** t }
+    if (margin > 0 && (upperGainMargin === null || margin < upperGainMargin)) { upperGainMargin = margin; phaseCrossoverRadS = omega[i]! * ratio ** t }
   }
   const radius = (s: number) => { const m = closedLoopMatrixFromPlant(axisController(axis, { ...options, rateGainScale: s }), plant); return spectralRadius(m.matrix, m.size) }
   const own = radius(rateGainScale)
-  let low = rateGainScale, high = rateGainScale
+  let criticalRateGainScale = rateGainScale
   if (own < 1) {
+    let low = rateGainScale, high = rateGainScale
     while (radius(high) < 1 && high < 64) high *= 1.5
-    for (let i = 0; i < 40; i++) {
-      const mid = (low + high) / 2
-      if (radius(mid) < 1) low = mid
-      else high = mid
+    if (radius(high) < 1) {
+      criticalRateGainScale = Number.POSITIVE_INFINITY
+    }
+    else {
+      for (let i = 0; i < 40; i++) {
+        const mid = (low + high) / 2
+        if (radius(mid) < 1) low = mid
+        else high = mid
+      }
+      criticalRateGainScale = (low + high) / 2
     }
   }
   return {
@@ -264,7 +271,7 @@ export function axisMargins(axis: ControlAxis, options: MarginOptions): AxisMarg
     delayMarginMs,
     phaseCrossoverRadS,
     upperGainMargin,
-    criticalRateGainScale: own < 1 ? (low + high) / 2 : rateGainScale,
+    criticalRateGainScale,
   }
 }
 

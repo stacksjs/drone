@@ -38,7 +38,7 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
     if (handle) {
       if (handle.closed) {
         liveClosed = false
-        lastClosed = handle.closed.finally(() => { liveClosed = true })
+        lastClosed = handle.closed.catch(() => {}).finally(() => { liveClosed = true })
       }
       else {
         liveClosed = true

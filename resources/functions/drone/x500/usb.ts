@@ -273,7 +273,7 @@ function createLinuxAdapters(): UsbScanAdapters {
       try {
         return readdirSync('/sys/class/tty')
           .filter(name => /^(ttyACM|ttyUSB)\d+$/.test(name))
-          .sort()
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
       }
       catch {
         return []
@@ -294,9 +294,10 @@ function createLinuxAdapters(): UsbScanAdapters {
 function findUsbAttributes(ttyName: string, adapters: UsbScanAdapters) {
   const devicePath = adapters.realpath(`/sys/class/tty/${ttyName}/device`)
   if (!devicePath) return { vendorId: null, productId: null, manufacturer: null, product: null, serial: null, usbDevicePath: null, interfaceNumber: null }
-  const interfaceNumber = adapters.readSysfsText(`${devicePath}/bInterfaceNumber`)
+  let interfaceNumber: string | null = null
   let current = devicePath
   for (let depth = 0; depth < 6; depth++) {
+    interfaceNumber ??= adapters.readSysfsText(`${current}/bInterfaceNumber`)
     const vendorId = adapters.readSysfsText(`${current}/idVendor`)
     const productId = adapters.readSysfsText(`${current}/idProduct`)
     if (vendorId && productId) {
