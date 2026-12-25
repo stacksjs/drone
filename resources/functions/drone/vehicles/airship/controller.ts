@@ -73,7 +73,9 @@ export function createAirshipController(): VehicleController {
       if (pressure > airshipEnvelopeLimits.maximumPa || pressure < airshipEnvelopeLimits.minimumPa) throw new Error('airship-envelope-pressure')
       const k = airshipControl, [pn, pe, pd] = p.positionM as SensorVector, [vn, ve, vd] = p.velocityMps as SensorVector
       if (-pd > k.maximumHeightM || Math.hypot(pn, pe) > k.horizontalRangeM || Math.hypot(vn, ve) > k.maximumHorizontalSpeedMps) throw new Error('airship-operating-envelope')
-      const target = c.mission.targetM, horizontalM = Math.hypot(target[0] - pn, target[1] - pe)
+      const target = c.mission.targetM
+      if (!Array.isArray(target) || target.length !== 3 || !target.every(Number.isFinite)) throw new Error('airship-target-invalid')
+      const horizontalM = Math.hypot(target[0] - pn, target[1] - pe)
       // Vertical: commanded rate from height error, adaptive heaviness for the static force. Climbs start at
       // once, descents only over the target, so a landing never ends short and slides home.
       const downM = target[2] > pd && horizontalM > k.turnInRadiusM ? pd : target[2]

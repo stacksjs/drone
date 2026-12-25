@@ -1,4 +1,5 @@
 import type { VehicleControllerContext, VehicleControlOutput, VehicleMissionPlan, VehiclePayloadAck, VehiclePayloadPort, VehicleProfile, VehicleSession } from '../types'
+import { createVehicleControllerClock } from '../clock'
 import { createGroundPlant, groundModel } from './plant'
 import { createGroundOdometry, differentialOdometryChassis, groundStoppingEnvelope } from './odometry'
 import { ackermannModel, ackermannMowingMission, ackermannPath, ackermannOdometryChassis, createAckermannPlant, createAckermannSteering, renderAckermannSensors } from './ackermann'
@@ -72,19 +73,26 @@ export function createGroundSession(scenario: GroundScenario = 'nominal', chassi
     createPayload: payloadPort,
     createController() {
       const odometry = createGroundOdometry(odometryChassis), steering = ackermann ? createAckermannSteering() : null
-      let latch: string | null = null, previousNow: number | null = null
+      const clock = createVehicleControllerClock(40)
+      let latch: string | null = null
       function output(c: VehicleControllerContext, actuators: number[], inhibited: boolean, reason: string): VehicleControlOutput { return { kind: 'simulated-vehicle-control', vehicle: 'ground', atMs: c.nowMs, actuators, inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true } }
       return { step(c) {
+        const tick = clock.step(c.nowMs, c.enabled)
+        if (!tick.ok) latch ??= 'ground-controller-gap'
         const o = odometry.step(c.measurement, c.estimate, c.nowMs)
-        const gap = previousNow !== null && c.nowMs - previousNow > 40
-        previousNow = c.nowMs
-        if (!c.enabled) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], true, 'ground-authority-inhibited') }
+        if (!c.enabled) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], true, latch ?? 'ground-authority-inhibited') }
         if (!o.healthy) latch ??= o.reason
-        else if (gap) latch ??= 'ground-controller-gap'
         else if (o.emergency) latch ??= 'ground-emergency-stop'
         else if (!o.onSurface || !o.guardClosed) latch ??= 'ground-implement-interlock'
-        else if (o.personM <= Math.max(2, groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM))) latch ??= 'ground-person-proximity'
-        else if (o.obstacleM <= groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM)) latch ??= 'ground-obstacle-stopping-envelope'
+        else {
+          let stoppingM: number | null = null
+          try { stoppingM = groundStoppingEnvelope(o.speedMps, c.nowMs - c.measurement!.capturedAtMs + 1, o.uncertaintyM, bodyRadiusM) }
+          catch { latch ??= 'ground-speed-envelope' }
+          if (stoppingM !== null) {
+            if (o.personM <= Math.max(2, stoppingM)) latch ??= 'ground-person-proximity'
+            else if (o.obstacleM <= stoppingM) latch ??= 'ground-obstacle-stopping-envelope'
+          }
+        }
         if (latch) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], true, latch) }
         const goal = c.mission.targetM
         if (!goal || !['running', 'paused'].includes(c.mission.state)) { mowerEnabled = false; steering?.reset(); return output(c, [0, 0, 0, 1], false, 'ground-no-task') }

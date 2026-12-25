@@ -83,12 +83,18 @@ export interface ThermalCentringState { mode: 'search' | 'climb', centreM: [numb
 const maxSoaringBuffer = 4096
 
 export function createThermalCentring(config: AirSoaringConfig = airSoaringConfig) {
-  if (!config || !Number.isFinite(config.speedMps) || config.speedMps <= 0
-    || !Number.isFinite(config.orbitRadiusM) || config.orbitRadiusM <= 0
-    || !Number.isFinite(config.peakWindowS) || config.peakWindowS <= 0
-    || !Number.isFinite(config.averagingS) || config.averagingS <= 0
-    || !Number.isFinite(config.centreSlewMps) || config.centreSlewMps < 0
-    || !Number.isFinite(config.estimateLagS) || config.estimateLagS < 0) {
+  if (!config || typeof config !== 'object'
+    || ![
+      config.speedMps, config.orbitRadiusM, config.bankLimitRad, config.peakDropMps, config.peakWindowS,
+      config.entryLiftMps, config.exitLiftMps, config.averagingS, config.minimumClimbS, config.ceilingM,
+      config.reentryMarginM, config.centreSlewMps, config.floorDropM, config.floorMarginM,
+      config.settleS, config.liftTauS, config.speedRateTauS, config.estimateLagS,
+    ].every(Number.isFinite)
+    || config.speedMps <= 0 || config.orbitRadiusM <= 0 || config.bankLimitRad <= 0 || config.bankLimitRad >= Math.PI / 2
+    || config.peakDropMps < 0 || config.peakWindowS <= 0 || config.averagingS <= 0 || config.minimumClimbS < 0
+    || config.reentryMarginM < 0 || config.centreSlewMps < 0 || config.floorDropM < 0 || config.floorMarginM < 0
+    || config.settleS < 0 || config.liftTauS <= 0 || config.speedRateTauS <= 0 || config.estimateLagS < 0
+    || config.exitLiftMps > config.entryLiftMps) {
     throw new RangeError('Invalid thermal centring config')
   }
   const circleS = 2 * Math.PI * config.orbitRadiusM / config.speedMps

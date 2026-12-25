@@ -17,9 +17,11 @@ export function createSurfaceController(): VehicleController {
     if (!clock.step(c.nowMs, c.enabled).ok) latched ||= 'surface-control-clock-gap'
     if (!c.enabled) return result(c, [0, 0, 0], latched || 'surface-authority-inhibited', true)
     if (latched) return result(c, [0, 0, 0], latched, true)
-    const e = c.estimate, p = e.localPosition, a = e.attitude
-    if (!e.health.tilt || !e.health.localPosition || !p || !a || e.evidence !== 'fixture' || !c.mission.targetM) return result(c, [0, 0, 0], 'surface-estimate-or-target-unavailable', true)
+    if (!c.mission.targetM || !['running', 'paused'].includes(c.mission.state)) return result(c, [0, 0, 0], 'surface-no-active-target', true)
     try {
+      const e = c.estimate, p = e.localPosition, a = e.attitude
+      if (c.mission.vehicle !== 'surface' || e.physicalFlightEnabled !== false || !e.health.tilt || !e.health.localPosition || !p || !a || e.evidence !== 'fixture') throw new Error('surface-estimate-unavailable')
+      if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('surface-target-invalid')
       const estimateReference = `${e.bootId}:${Object.values(e.resets).join(',')}`
       const fresh = (at: number | null | undefined, max: number) => at !== null && at !== undefined && Number.isFinite(at) && at <= c.nowMs && c.nowMs - at <= max
       if (e.nowMs !== c.nowMs || !fresh(a.capturedAtMs, 60) || !fresh(p.capturedAtMs, 200) || !fresh(p.predictedToMs, 40) || p.positionM.length !== 3 || p.velocityMps.length !== 3 || [...p.positionM, ...p.velocityMps, ...a.eulerRad].some(v => !Number.isFinite(v))) throw new Error('surface-estimate-epoch')

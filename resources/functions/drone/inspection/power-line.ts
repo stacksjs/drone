@@ -61,7 +61,7 @@ function vector(v: unknown, name: string): asserts v is SensorVector {
 
 /** A catenary between heights hA (at 0) and hB (at L), both measured up, with parameter a = H / w. */
 export function powerLineCatenary(spanM: number, heightAM: number, heightBM: number, parameterM: number) {
-  bounded(spanM, 1, 2000, 'span'); bounded(parameterM, 10, 1e6, 'catenary parameter')
+  bounded(spanM, 1, 2000, 'span'); bounded(heightAM, -1e4, 1e4, 'attachment height A'); bounded(heightBM, -1e4, 1e4, 'attachment height B'); bounded(parameterM, 10, 1e6, 'catenary parameter')
   if (spanM / (2 * parameterM) > 10) fail('catenary steepness')
   const lowestAlongM = spanM / 2 - parameterM * Math.asinh((heightBM - heightAM) / (2 * parameterM * Math.sinh(spanM / (2 * parameterM))))
   const lowestHeightM = heightAM - parameterM * (Math.cosh(lowestAlongM / parameterM) - 1)
@@ -146,9 +146,11 @@ export function createPowerLineGeometry(c: PowerLineInspectionConfig) {
     const inPlane = (x: number) => {
       const chordUp = k.curve.heightAt(x) + k.curve.sagBelowChordAt(x), sag = k.curve.sagBelowChordAt(x)
       const dl = q.lateral - k.lateralM, du = q.up - chordUp
-      // Angle from straight down toward +lateral, clamped to the swing range.
-      const theta = Math.max(swing[0], Math.min(swing[1], Math.atan2(dl, -du)))
-      return Math.hypot(dl - sag * Math.sin(theta), du + sag * Math.cos(theta))
+      const distAt = (theta: number) => Math.hypot(dl - sag * Math.sin(theta), du + sag * Math.cos(theta))
+      // Angle from straight down toward +lateral; if outside [swing[0], swing[1]], check both arc endpoints.
+      const alpha = Math.atan2(dl, -du)
+      if (alpha >= swing[0] && alpha <= swing[1]) return distAt(alpha)
+      return Math.min(distAt(swing[0]), distAt(swing[1]))
     }
     const at = (x: number) => Math.hypot(q.x - x, inPlane(x))
     const x0 = Math.max(0, Math.min(spanM, q.x)), d0 = at(x0)
@@ -218,7 +220,11 @@ export function planPowerLineInspection(input: unknown): PowerLinePlan {
     return c.towers[0].baseM[2] + (c.towers[1].baseM[2] - c.towers[0].baseM[2]) * frac
   }
   const groundMargin = cl.bodyRadiusM + cl.positionBoundM
-  if (routeM.slice(1, -1).some(p => p[2] + groundMargin > groundDown(p))) reasons.push('below-ground')
+  let belowGround = routeM.slice(1, -1).some(p => p[2] + groundMargin > groundDown(p))
+  for (let i = 2; !belowGround && i < routeM.length - 1; i++) {
+    if (legMinimum(routeM[i - 1]!, routeM[i]!, p => groundDown(p) - p[2]) < groundMargin) belowGround = true
+  }
+  if (belowGround) reasons.push('below-ground')
   return {
     version: 1,
     config: c,

@@ -63,7 +63,18 @@ export interface TecsOutput {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
 export function createTecs(config = tecsConfig) {
-  if (!config || typeof config !== 'object' || !(config.speedRateTauS > 0) || !(config.underspeedMarginMps > 0) || !(config.maxClimbMps > 0) || !(config.maxSinkMps > 0) || !(config.maxAccelerationMps2 > 0) || !(config.speedGain >= 0)) {
+  if (!config || typeof config !== 'object'
+    || ![
+      config.maxClimbMps, config.maxSinkMps, config.maxAccelerationMps2, config.speedGain,
+      config.cruiseThrottle, config.throttleDamping, config.throttleIntegralGain, config.throttleIntegralLimit,
+      config.pitchDamping, config.pitchIntegralGain, config.pitchIntegralLimit,
+      config.minimumPitchRad, config.maximumPitchRad, config.underspeedMarginMps, config.speedRateTauS,
+    ].every(Number.isFinite)
+    || !(config.speedRateTauS > 0) || !(config.underspeedMarginMps > 0) || !(config.maxClimbMps > 0) || !(config.maxSinkMps > 0) || !(config.maxAccelerationMps2 > 0)
+    || config.speedGain < 0 || config.cruiseThrottle < 0 || config.cruiseThrottle > 1
+    || config.throttleDamping < 0 || config.throttleIntegralGain < 0 || config.throttleIntegralLimit < 0
+    || config.pitchDamping < 0 || config.pitchIntegralGain < 0 || config.pitchIntegralLimit < 0
+    || !(config.minimumPitchRad < config.maximumPitchRad)) {
     throw new RangeError('Invalid TECS configuration')
   }
   let throttleIntegral = 0, pitchIntegral = 0, lastAirspeed: number | null = null, speedRate = 0

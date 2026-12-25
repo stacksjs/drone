@@ -29,12 +29,12 @@ export const vtolEnvelopeReasons = Object.freeze(['vtol-envelope-contact', 'vtol
 export function vtolEnvelopeLimit(o: { unexpectedContact: boolean, airspeedMps: number, rollRad: number, pitchRad: number, alphaRad: number, betaRad: number, altitudeErrorM: number }): typeof vtolEnvelopeReasons[number] | null {
   const e = vtolEnvelope, airflow = o.airspeedMps > e.airflowMps
   if (o.unexpectedContact) return 'vtol-envelope-contact'
-  if (o.airspeedMps > e.airspeedMps) return 'vtol-envelope-airspeed'
-  if (Math.abs(o.rollRad) > e.rollRad) return 'vtol-envelope-roll'
-  if (Math.abs(o.pitchRad) > e.pitchRad) return 'vtol-envelope-pitch'
-  if (airflow && Math.abs(o.alphaRad) > e.alphaRad) return 'vtol-envelope-angle-of-attack'
-  if (airflow && Math.abs(o.betaRad) > e.betaRad) return 'vtol-envelope-sideslip'
-  if (Math.abs(o.altitudeErrorM) > e.altitudeErrorM) return 'vtol-envelope-altitude'
+  if (!(o.airspeedMps >= 0 && o.airspeedMps <= e.airspeedMps)) return 'vtol-envelope-airspeed'
+  if (!(Math.abs(o.rollRad) <= e.rollRad)) return 'vtol-envelope-roll'
+  if (!(Math.abs(o.pitchRad) <= e.pitchRad)) return 'vtol-envelope-pitch'
+  if (airflow && !(Math.abs(o.alphaRad) <= e.alphaRad)) return 'vtol-envelope-angle-of-attack'
+  if (airflow && !(Math.abs(o.betaRad) <= e.betaRad)) return 'vtol-envelope-sideslip'
+  if (!(Math.abs(o.altitudeErrorM) <= e.altitudeErrorM)) return 'vtol-envelope-altitude'
   return null
 }
 

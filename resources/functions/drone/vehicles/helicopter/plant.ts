@@ -128,8 +128,12 @@ export function bladeElementRotor(pitchRad: number, speedRadS: number, radiusM: 
 
 /** Blade pitch that produces a thrust at a rotor speed and climb rate, inverting the same BEM rotor. */
 export function collectiveForThrust(thrustN: number, speedRadS: number, axialMps: number, inPlaneMps: number, radiusM: number = helicopterModel.rotorRadiusM, solidity: number = helicopterModel.rotorSolidity) {
-  const m = helicopterModel, tip = speedRadS * radiusM
-  if (!Number.isFinite(thrustN) || !Number.isFinite(tip) || tip < 1) return 0
+  const m = helicopterModel
+  if (![thrustN, speedRadS, axialMps, inPlaneMps, radiusM, solidity].every(Number.isFinite) || speedRadS < 0 || radiusM <= 0 || solidity <= 0) {
+    throw new RangeError('Invalid rotor operating point')
+  }
+  const tip = speedRadS * radiusM
+  if (tip < 1) return 0
   const ct = thrustN / (m.airDensityKgM3 * Math.PI * radiusM * radiusM * tip * tip), mu = Math.min(0.5, Math.abs(inPlaneMps) / tip)
   const lambda = solveInflow(() => ct, axialMps / tip, mu)
   return (2 * ct / (solidity * m.liftSlopePerRad) + lambda / 2) / (1 / 3 + mu * mu / 2)

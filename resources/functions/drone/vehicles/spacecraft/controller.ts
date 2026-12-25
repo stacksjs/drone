@@ -35,6 +35,7 @@ export function spacecraftStoppingKg(speedMps: number, yawRateRadS: number) {
 
 /** Average opening of each opposing pair, from -1 to 1, for a body force and yaw moment. Turning is served first. */
 export function allocateSpacecraft(forwardN: number, rightN: number, yawNm: number): number[] {
+  if (![forwardN, rightN, yawNm].every(Number.isFinite)) throw new RangeError('Invalid spacecraft wrench demand')
   const m = spacecraftModel, turn = clamp(yawNm / (4 * m.armM * m.thrustN), spacecraftControl.yawShare), room = 1 - Math.abs(turn)
   const forward = clamp(forwardN / (2 * m.thrustN), room), right = clamp(rightN / (2 * m.thrustN), room)
   return [forward + turn, forward - turn, right + turn, right - turn]
@@ -74,6 +75,8 @@ export function createSpacecraftController(): VehicleController {
       const gasKg = spacecraftPropellantKg(Number(m.values.tankPressurePa))
       braking ||= gasKg < spacecraftStoppingKg(speed, yawRate)
       if (braking && (speed <= k.restMps && Math.abs(yawRate) <= k.restRadS || gasKg <= 0)) throw new Error('spacecraft-propellant-reserve')
+      if (!Array.isArray(c.mission.targetM) || c.mission.targetM.length !== 3 || !c.mission.targetM.every(Number.isFinite)) throw new Error('spacecraft-target-invalid')
+      if (c.targetYawRad !== undefined && !Number.isFinite(c.targetYawRad)) throw new Error('spacecraft-target-yaw-invalid')
       const errorN = c.mission.targetM[0] - north, errorE = c.mission.targetM[1] - east, distance = Math.hypot(errorN, errorE)
       const scale = braking || distance < 1e-9 ? 0 : Math.min(k.cruiseMps, k.positionGain * distance) / distance
       const massKg = spacecraftModel.dryMassKg + gasKg, forceN = massKg * k.velocityGain * (errorN * scale - velocityN), forceE = massKg * k.velocityGain * (errorE * scale - velocityE)

@@ -23,11 +23,16 @@ interface SiteWaypoint { pointM: SitePoint, legM: number, kind: 'lane' | 'transi
 
 const distance = (a: SitePoint, b: SitePoint) => Math.hypot(b[0] - a[0], b[1] - a[1])
 
-/** Every waypoint the coverage visits in order, with long legs split, starting at the first lane start. */
+/** Every waypoint the coverage visits in order, with long legs (including the origin approach) split. */
 function siteWaypoints(coverage: SiteCoverage, maxLegM: number): SiteWaypoint[] {
   const first = coverage.legs[0]?.pointsM[0]
   if (!first) throw new RangeError('Site coverage has no legs')
-  const waypoints: SiteWaypoint[] = [{ pointM: [...first] as SitePoint, legM: Math.hypot(...first), kind: 'transit' }]
+  const waypoints: SiteWaypoint[] = []
+  const approachLength = Math.hypot(...first)
+  const approachParts = Math.max(1, Math.ceil(approachLength / maxLegM - 1e-9))
+  for (let k = 1; k <= approachParts; k++) {
+    waypoints.push({ pointM: [first[0] * k / approachParts, first[1] * k / approachParts], legM: approachLength / approachParts, kind: 'transit' })
+  }
   let at = first
   for (const leg of coverage.legs) {
     for (const point of leg.pointsM.slice(1)) {
@@ -53,6 +58,7 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   if (typeof options.idPrefix !== 'string' || !/^[a-z][a-z0-9-]{0,34}$/.test(options.idPrefix) || !Number.isFinite(maxLegM) || maxLegM < 0.5 || maxLegM > 20 || !Number.isFinite(speed) || speed < 0.05 || speed > 2)
     throw new RangeError('Invalid site missions: lowercase id prefix, 0.5..20 m legs and 0.05..2 m/s planning speed')
   const timeout = (legM: number) => Math.ceil(legM / speed * 1000) + siteMissionDefaults.turnAllowanceMs
+  if (timeout(maxLegM) > 60000) throw new RangeError('Invalid site missions: maxLegM at planningSpeedMps exceeds the 60000 ms per-task timeout limit')
   const waypoints = siteWaypoints(coverage, maxLegM)
   const reach = Math.max(...waypoints.map(w => Math.hypot(...w.pointM)))
   const fence = { radiusM: Math.ceil(reach + 2), minDownM: -0.3, maxDownM: 0.3 }
@@ -65,9 +71,13 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   if (!clear([0, 0], waypoints[0]!.pointM)) throw new RangeError('The straight approach from the origin crosses a keep-out')
   if (!clear(waypoints.at(-1)!.pointM, [0, 0])) throw new RangeError('The straight return to the origin crosses a keep-out')
   const move = { acceptanceM: 0.22, maxArrivalSpeedMps: 0.08, settleMs: 300 }
-  const fixedMs = 20 + 1000 + 1000 + 3000, homeMs = timeout(Math.hypot(...waypoints.at(-1)!.pointM))
+  const fixedMs = 20 + 1000 + 1000 + 3000
+  const returnDistM = Math.hypot(...waypoints.at(-1)!.pointM)
+  const returnParts = timeout(returnDistM) <= 60000 ? 1 : Math.max(1, Math.ceil(returnDistM / maxLegM - 1e-9))
+  const returnLegTimeoutMs = timeout(returnDistM / returnParts)
+  const homeMs = returnParts * returnLegTimeoutMs
   if (fixedMs + homeMs > vehicleMissionLimits.maximumMs) throw new RangeError('The return from the last site waypoint alone exceeds the mission time limit')
-  const fits = (chunk: SiteWaypoint[], home: boolean) => 4 + (home ? 1 : 0) + chunk.length <= siteMissionDefaults.tasks
+  const fits = (chunk: SiteWaypoint[], home: boolean) => 4 + (home ? returnParts : 0) + chunk.length <= siteMissionDefaults.tasks
     && fixedMs + (home ? homeMs : 0) + chunk.reduce((sum, w) => sum + timeout(w.legM), 0) <= vehicleMissionLimits.maximumMs
   // The final mission is filled backwards from the end with its return budgeted; the rest is packed forwards.
   let split = waypoints.length
@@ -86,12 +96,29 @@ export function siteCoverageMissions(coverage: SiteCoverage, options: SiteMissio
   for (const [n, chunk] of chunks.entries()) {
     const last = n === chunks.length - 1, id = `${options.idPrefix}-${n + 1}`
     const end = chunk.at(-1)!.pointM
+    const returnSteps: VehicleMissionPlan['tasks'] = !last
+      ? []
+      : [
+          ...Array.from({ length: returnParts - 1 }, (_, i) => {
+            const frac = (i + 1) / returnParts
+            return {
+              id: `return-${i}`,
+              kind: 'waypoint' as const,
+              positionM: [end[0] * (1 - frac), end[1] * (1 - frac), 0] as [number, number, number],
+              ...move,
+              timeoutMs: returnLegTimeoutMs,
+              next: i === returnParts - 2 ? 'home' : `return-${i + 1}`,
+            }
+          }),
+          { id: 'home', kind: 'return' as const, ...move, timeoutMs: returnLegTimeoutMs, next: 'stop' },
+        ]
+    const afterDisable = !last ? 'stop' : returnParts > 1 ? 'return-0' : 'home'
     const tasks: VehicleMissionPlan['tasks'] = [
       { id: 'start', kind: 'start', next: 'enable' },
       { id: 'enable', kind: 'payload', operation: 'mower-enable', containerId: null, timeoutMs: 1000, next: 'site-0' },
       ...chunk.map((w, i) => ({ id: `site-${i}`, kind: 'waypoint' as const, positionM: [w.pointM[0], w.pointM[1], 0] as [number, number, number], ...move, timeoutMs: timeout(w.legM), next: i === chunk.length - 1 ? 'disable' : `site-${i + 1}` })),
-      { id: 'disable', kind: 'payload', operation: 'mower-disable', containerId: null, timeoutMs: 1000, next: last ? 'home' : 'stop' },
-      ...(last ? [{ id: 'home', kind: 'return' as const, ...move, timeoutMs: timeout(Math.hypot(...end)), next: 'stop' }] : []),
+      { id: 'disable', kind: 'payload', operation: 'mower-disable', containerId: null, timeoutMs: 1000, next: afterDisable },
+      ...returnSteps,
       { id: 'stop', kind: 'stop', positionM: last ? [0, 0, 0] : [end[0], end[1], 0], acceptanceM: 0.25, maxArrivalSpeedMps: 0.1, settleMs: 300, timeoutMs: 3000 },
     ]
     const plan: VehicleMissionPlan = { version: 2, vehicle: 'ground', id, frame: 'LOCAL_NED', altitude: 'ORIGIN_RELATIVE_DOWN', terrain: 'DECLARED_MODEL_SURFACE', origin: { latitudeDeg: 0, longitudeDeg: 0, ellipsoidHeightM: 100 }, fence, rallyM: [0, 0, 0], power: { availableWh: 100, maxW: 250, reservePercent: 30 }, start: 'start', tasks }
