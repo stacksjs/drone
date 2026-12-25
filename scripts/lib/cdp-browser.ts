@@ -70,7 +70,12 @@ export async function dispatchClickAt(cdp: CdpPage, x: number, y: number): Promi
     await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
 }
 
+/**
+ * Measure the page as a person sees it. After a click, scripts can find the new page's elements before all its
+ * stylesheets arrive. Chrome paints nothing until they do, but a measurement forces a layout without them.
+ */
 export async function checkViewportFit(cdp: CdpPage, label = 'Page must fit viewport'): Promise<void> {
+  await waitFor(() => cdp.evaluate<boolean>('document.readyState === "complete"'), 15000, { label: 'Loaded page before measuring its width' })
   assert.deepEqual(cdp.errors, [])
   const fit = await cdp.evaluate<{ fits: boolean }>(`(() => {
     const root = document.documentElement, width = root.clientWidth
