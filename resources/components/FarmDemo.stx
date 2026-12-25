@@ -21,9 +21,19 @@ function saveTour() {
   return { frame: player(), map: mapOpen(), profile: profileOpen(), walk: walking(), pests: pestMode(), shared: sharing(), repeat: loop() }
 }
 const pausedTour = state<ReturnType<typeof saveTour> | null>(null)
+const farmStart = useRef<HTMLElement>('farmStart')
+/** Each view replaces the one below the header, so a reader who had scrolled down starts it from the top. */
+function toStart() {
+  void nextTick(() => farmStart.current?.scrollIntoView())
+}
+function closeDiscussion() {
+  discussing.set(false)
+  toStart()
+}
 function revisitTopic(position: number) {
   const item = report()?.revisit[position]
   if (!item) return
+  toStart()
   if (!pausedTour()) pausedTour.set(saveTour())
   mapOpen.set('plan')
   profileOpen.set(false)
@@ -36,6 +46,7 @@ function revisitTopic(position: number) {
   discussing.set(false)
 }
 function openDiscussion() {
+  toStart()
   const saved = pausedTour()
   if (saved) {
     mapOpen.set(saved.map)
@@ -55,6 +66,7 @@ function resetDiscussion() {
   answers.set([])
   pendingChoice.set(-1)
   confirmingResetDiscussion.set(false)
+  toStart()
 }
 function requestResetDiscussion() {
   if (!answers().length) { resetDiscussion(); return }
@@ -320,6 +332,11 @@ function showMaize() {
   player.set({ ...player(), playing: false })
   chooseDay(maizeDates[0]!)
   maizeOpen.set(true)
+  toStart()
+}
+function closeMaize() {
+  maizeOpen.set(false)
+  toStart()
 }
 const checking = state(false)
 const runIndex = state(0)
@@ -330,6 +347,11 @@ function showAlignment() {
   runIndex.set(0)
   expanded.set(false)
   checking.set(true)
+  toStart()
+}
+function closeAlignment() {
+  checking.set(false)
+  toStart()
 }
 const reviewing = state(false)
 const flight = state(0)
@@ -347,6 +369,7 @@ function showFlights(open: boolean) {
   player.set({ ...player(), playing: false })
   selectFlight(0)
   reviewing.set(open)
+  toStart()
 }
 function playFlight() {
   if (step() === 500) step.set(0)
@@ -370,6 +393,7 @@ function showWater(open: boolean) {
   runningWater.set(false)
   waterStep.set(lastWaterStep)
   comparing.set(open)
+  toStart()
 }
 function playWater() {
   if (waterStep() === lastWaterStep) waterStep.set(0)
@@ -403,7 +427,7 @@ effect(() => {
 </script>
 
 <template>
-  <header id="farm-start" class="flex flex-wrap gap-3 items-center justify-between pb-5 border-b border-stone-300">
+  <header id="farm-start" ref="farmStart" class="flex flex-wrap gap-3 items-center justify-between pb-5 border-b border-stone-300">
     <h1 class="font-bold text-xl tracking-tight">stacks / drone <span class="font-normal text-emerald-800">Farm tour</span></h1>
     <span class="font-medium text-sm">{{ checking() || maizeOpen() ? 'Recorded results · No live flight' : 'Synthetic examples · No physical flight or discharge' }}</span>
   </header>
@@ -718,7 +742,7 @@ effect(() => {
     <p class="mt-4 text-emerald-800 text-sm">Select any scene to pause and explore. Each example uses separate training data. The moving line shows presentation time.</p>
   </div>
   <section :if="discussing()" aria-label="Partner debrief" class="mx-auto max-w-2xl">
-    <button type="button" id="back-discussion" @click="discussing.set(false)" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
+    <button type="button" id="back-discussion" @click="closeDiscussion()" class="inline-block py-4 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to tour</button>
     <div :if="promptItem()" class="p-5 bg-white rounded-xl">
       <p id="topic" class="font-semibold text-emerald-800 text-sm">{{ promptItem()?.scene }} · {{ answers().length + 1 }} of 8</p>
       <h2 aria-live="polite" class="mb-5 mt-2 font-bold text-2xl">{{ promptItem()?.ask }}</h2>
@@ -749,7 +773,7 @@ effect(() => {
     </div>
   </section>
   <section :if="maizeOpen()" aria-label="Maize image review">
-    <button type="button" id="back-maize" @click="maizeOpen.set(false)" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
+    <button type="button" id="back-maize" @click="closeMaize()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <p class="font-semibold text-emerald-800 text-sm">Real drone images · Maize · 2023</p>
     <h2 class="mt-2 font-bold text-3xl">How much of the green is maize?</h2>
     <div id="maize-dates" class="flex flex-wrap gap-2 my-5">
@@ -776,7 +800,7 @@ effect(() => {
     <p class="mt-3 text-sm">Derived counts from WeedsGalore · Celikkan et al. (2025) · CC BY 4.0 · GFZ test split</p>
   </section>
   <section :if="checking()" aria-label="Photo alignment review">
-    <button type="button" id="back-alignment" @click="checking.set(false)" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
+    <button type="button" id="back-alignment" @click="closeAlignment()" class="inline-block py-4 font-semibold underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Back to farm tour</button>
     <p class="font-bold text-emerald-800 text-xs tracking-widest uppercase">Helenenschacht · Real photo benchmark</p>
     <h2 class="mt-2 font-semibold text-3xl tracking-tight sm:text-5xl">Can we trust every point?</h2>
     <p class="mt-3 leading-relaxed">We processed the same 35 forest road photos twice. Three surveyed targets aligned each model. We kept two more aside to test it.</p>
