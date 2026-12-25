@@ -372,8 +372,13 @@ test('x500 CLI commands work cleanly through bin/drone.ts', () => {
     expect(JSON.parse(budget.stdout).kind).toBe('x500-budget-estimate-v1')
 
     const cam = runCli('x500:camera-test', '--json')
-    expect(cam.status).toBe(0)
-    expect(JSON.parse(cam.stdout).kind).toBe('x500-camera-test-v1')
+    const camReport = JSON.parse(cam.stdout) as { kind: string, overall: 'pass' | 'review' | 'fail', steps: { id: string, status: string }[] }
+    expect(camReport.kind).toBe('x500-camera-test-v1')
+    expect(camReport.steps.find(step => step.id === 'replay-pipeline')?.status).toBe('pass')
+    // Only Linux checks for a real camera, so a Linux host without one correctly reports what is missing.
+    if (process.platform === 'linux') expect(camReport.steps.map(step => step.id)).toContain('sensor-detect')
+    else expect(camReport.overall).toBe('pass')
+    expect(cam.status).toBe({ pass: 0, review: 2, fail: 1 }[camReport.overall])
 
     const benchOut = join(dir, 'bench-run')
     const bench = runCli('x500:bench', '--output', benchOut, '--json')
