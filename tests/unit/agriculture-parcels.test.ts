@@ -55,7 +55,7 @@ test('unclear or overlapping polygons are refused before a flight', () => {
   const polygon = (polygonM: unknown) => configured({ id: 'odd', name: 'Odd', polygonM } as AgricultureParcel)
   const cases: [unknown, string][] = [
     [polygon([[0, 0], [.5, 0]]), 'corners'],
-    [polygon([[0, 0], [.5, 0], [0, Number.NaN]]), 'config'],
+    [polygon([[0, 0], [.5, 0], [0, Number.NaN]]), 'non-finite'],
     [polygon([[0, 0], [.5, .5], [.5, 0], [0, .5]]), 'crossing edges'],
     [polygon([[0, 0], [.5, 0], [0, .5], [0, 0]]), 'repeated corner'],
     [polygon([[0, 0], [.001, 0], [0, .001]]), 'area'],
