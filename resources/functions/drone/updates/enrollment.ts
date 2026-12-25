@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { parseJsonText } from '@stacksjs/router/json'
 import { Updater } from 'tuf-js'
 import { directory, metadataLimit, regularFile, sha256, syncDirectory, writeExclusive } from './files'
 import { object, validateMetadata } from './metadata'
@@ -32,7 +33,7 @@ function authenticatedRoot(path: string, policy: RuntimeFirmwarePolicy) {
   // The public constructor verifies root self-signatures. Never refresh against the
   // enrollment directory: it is the immutable anchor, not the SDK's writable cache.
   new Updater({ metadataDir: path, metadataBaseUrl: 'http://127.0.0.1/unused-enrollment-only/' })
-  return object(object(JSON.parse(root.toString('utf8'))).signed).version as number
+  return object(object(parseJsonText(root.toString('utf8'), { rejectDuplicateKeys: true })).signed).version as number
 }
 function summary(enrollment: Enrollment, enrollmentSha256: string): Readonly<RuntimeTrustSummary> {
   return Object.freeze({ ...enrollment, schema: 'drone-runtime-trust-v1', enrollmentSha256, metadataState: 'initial-root-only', metadataRefreshPerformed: false, firmwareSelectionPerformed: false, physicalDeploymentAllowed: false })
@@ -65,7 +66,7 @@ export function inspectRuntimeTrust(options: { directory: string, enrollmentSha2
   directory(path)
   const bytes = regularFile(join(path, 'enrollment.json'), 16384)
   if (sha256(bytes) !== expected) throw new Error('Enrollment SHA-256 does not match the independent pin')
-  const record = object(JSON.parse(bytes.toString('utf8')))
+  const record = object(parseJsonText(bytes.toString('utf8'), { rejectDuplicateKeys: true }))
   const keys = ['schema', 'enrollmentId', 'policy', 'rootVersion']
   if (record.schema !== 'drone-runtime-trust-enrollment-v1' || Object.keys(record).length !== keys.length || !keys.every(key => Object.hasOwn(record, key)) || typeof record.enrollmentId !== 'string' || !/^[a-f0-9]{32}$/.test(record.enrollmentId)) throw new Error('Invalid runtime trust enrollment')
   const input = object(record.policy), policyKeys = ['target', 'platform', 'trustedRootSha256', 'minimumReleaseSequence']

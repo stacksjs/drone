@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, unlinkSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { parseJsonText } from '@stacksjs/router/json'
 import { DownloadHTTPError, Updater } from 'tuf-js'
 import { finishRuntimeCandidate, runtimeCandidateOutput } from './candidate-files'
 import { directory, imageLimit, metadataLimit, repositoryFile, safePath, sha256, writeExclusive } from './files'
@@ -40,7 +41,7 @@ export function clockReading(clock: RuntimeUpdateClock, floor: number) {
   return { source, time: new Date(milliseconds) }
 }
 function authorities(bytes: Uint8Array) {
-  const roles = object(object(object(JSON.parse(Buffer.from(bytes).toString('utf8'))).signed).roles)
+  const roles = object(object(object(parseJsonText(Buffer.from(bytes).toString('utf8'), { rejectDuplicateKeys: true })).signed).roles)
   // Per TUF 5.3.10, only timestamp/snapshot authority rotations invalidate anti-rollback epoch floors.
   return JSON.stringify(['timestamp', 'snapshot'].map(name => {
     const role = object(roles[name])
@@ -74,7 +75,7 @@ export function reachableRoles(rows: MetadataRow[]): Set<string> {
     const role = queue.shift()!
     const row = byRole.get(role)
     if (!row) continue
-    const signed = object(object(JSON.parse(checkedMetadataBytes(row).toString('utf8'))).signed)
+    const signed = object(object(parseJsonText(checkedMetadataBytes(row).toString('utf8'), { rejectDuplicateKeys: true })).signed)
     const delegations = signed.delegations ? object(signed.delegations) : null
     const roles = delegations && Array.isArray(delegations.roles) ? delegations.roles : []
     for (const item of roles) {
@@ -87,7 +88,7 @@ export function reachableRoles(rows: MetadataRow[]): Set<string> {
 function commitMetadata(db: Database, binding: Binding, attempt: string, ordinal: number, role: string, bytes: Buffer) {
   validateMetadata(bytes)
   if (bytes.length > metadataLimit || !/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(role)) throw new Error('Invalid verified metadata observation')
-  const version = object(object(JSON.parse(bytes.toString('utf8'))).signed).version as number
+  const version = object(object(parseJsonText(bytes.toString('utf8'), { rejectDuplicateKeys: true })).signed).version as number
   const current = state(db, binding), rows = activeMetadata(db, current.generation), prior = rows.find(row => row.role === role)!
   const root = rows.find(row => row.role === 'root')!
   if (current.generation >= maximumGeneration || (role === 'root' && version !== root.version + 1) || (prior && (version < prior.version || (version === prior.version && sha256(bytes) !== prior.sha256)))) throw new Error('Protected metadata floor or history limit rejected advancement')
@@ -194,7 +195,7 @@ export function candidateDescription({ db, binding, trusted, info, runtime }: Ve
 export async function writePreparedCandidate(selection: VerifiedSelection, output: string, onProgress?: ProgressObserver) {
   const { db, binding, source, info } = selection
   const rows = activeMetadata(db, state(db, binding).generation), root = rows.find(row => row.role === 'root')!
-  const rootBytes = checkedMetadataBytes(root), consistent = object(object(JSON.parse(rootBytes.toString('utf8'))).signed).consistent_snapshot === true
+  const rootBytes = checkedMetadataBytes(root), consistent = object(object(parseJsonText(rootBytes.toString('utf8'), { rejectDuplicateKeys: true })).signed).consistent_snapshot === true
   const path = consistent ? info.path.replace(/([^/]+)$/, `${info.hashes.sha256}.$1`) : info.path
   const image = repositoryFile(source, `targets/${path}`, imageLimit)
   await info.verify(Readable.from(image))

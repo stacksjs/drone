@@ -222,11 +222,44 @@ describe('session lifecycle and operator API', () => {
       else process.env.DRONE_CAMERA_TOKEN = previous
     }
   })
-  test('operator commands reject arbitrary sources and paths', () => {
+  test('operator commands reject arbitrary sources, extra keys, and non-positive sequences', () => {
     const session = createCameraSession()
     expect(() => applyCameraCommand({ command: 'start', source: '/tmp/script' }, session)).toThrow()
+    expect(() => applyCameraCommand({ command: 'stop', extra: true }, session)).toThrow()
     expect(() => applyCameraCommand({ command: 'select', candidateId: 3 }, session)).toThrow()
+    expect(() => applyCameraCommand({ command: 'select', candidateId: '1:0', sequence: 0, sessionId: 'abc' }, session)).toThrow()
     expect(() => applyCameraCommand({ command: 'inject', fault: 'loss' }, session)).toThrow()
+  })
+  test('stale or rejected frames clear retained JPEG image and IMX500 waits for prior close', async () => {
+    let callbacks: CameraSourceCallbacks | undefined
+    let now = 100
+    let spawns = 0
+    let resolveClose!: () => void
+    const closed = new Promise<void>(resolve => { resolveClose = resolve })
+    const session = createCameraSession({
+      now: () => now,
+      liveSource: input => {
+        spawns++
+        callbacks = input
+        return { close() {}, closed }
+      },
+    })
+    session.start('imx500')
+    expect(spawns).toBe(1)
+    callbacks!.onFrame(frame(1, 100), 'data:image/jpeg;base64,AAA')
+    expect(session.snapshot().image).toBe('data:image/jpeg;base64,AAA')
+    // Replayed sequence frame is rejected and must clear the retained image.
+    callbacks!.onFrame(frame(1, 100), 'data:image/jpeg;base64,BBB')
+    expect(session.snapshot().image).toBeNull()
+    session.stop()
+    // Restarting before prior close finishes defers spawning the second worker until closed resolves.
+    session.start('imx500')
+    expect(spawns).toBe(1)
+    resolveClose()
+    await session.whenClosed()
+    await Promise.resolve()
+    expect(spawns).toBe(2)
+    session.stop()
   })
   test('bearer auth is mandatory even in local development', () => {
     const secret = 'a'.repeat(64)

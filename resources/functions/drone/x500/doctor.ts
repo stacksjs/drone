@@ -83,22 +83,26 @@ function versionAtLeast(actual: string, minimum: [number, number, number]): bool
   return true
 }
 
-let cachedModelDigest: { path: string, size: number, mtimeMs: number, sha256: string } | null = null
+let cachedModelDigest: { path: string, dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string } | null = null
 
-function cachedFileSha256(path: string, fallbackBytes: () => Uint8Array | null): string | null {
+function cachedFileSha256(path: string, readBytes: () => Uint8Array | null, useDiskCache: boolean): string | null {
+  if (!useDiskCache) {
+    const bytes = readBytes()
+    return bytes ? createHash('sha256').update(bytes).digest('hex') : null
+  }
   try {
     const stat = statSync(path)
-    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs) {
+    if (cachedModelDigest && cachedModelDigest.path === path && cachedModelDigest.dev === stat.dev && cachedModelDigest.ino === stat.ino && cachedModelDigest.size === stat.size && cachedModelDigest.mtimeMs === stat.mtimeMs && cachedModelDigest.ctimeMs === stat.ctimeMs) {
       return cachedModelDigest.sha256
     }
-    const bytes = fallbackBytes()
+    const bytes = readBytes()
     if (!bytes) return null
     const sha256 = createHash('sha256').update(bytes).digest('hex')
-    cachedModelDigest = { path, size: stat.size, mtimeMs: stat.mtimeMs, sha256 }
+    cachedModelDigest = { path, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256 }
     return sha256
   }
   catch {
-    const bytes = fallbackBytes()
+    const bytes = readBytes()
     return bytes ? createHash('sha256').update(bytes).digest('hex') : null
   }
 }
@@ -441,7 +445,7 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     })
 
     if (probes.fileExists(expectedImx500ModelPath)) {
-      const sha = cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath))
+      const sha = cachedFileSha256(expectedImx500ModelPath, () => probes.readBytes(expectedImx500ModelPath), !options.probes)
       const matchesPinned = sha === expectedImx500ModelSha256
       checks.push({
         id: 'camera-imx500-model',

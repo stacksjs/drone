@@ -1,3 +1,5 @@
+import { parsePx4ParamsText } from '../drivers/px4-params-parser'
+
 export type X500ControllerModel = 'pixhawk-6c' | 'pixhawk-6x'
 
 export interface X500ParamSpec {
@@ -50,11 +52,6 @@ export interface Px4BrowserReviewResult {
   readonly pilotAuthorityVerified: false
   readonly physicalFlightEnabled: false
 }
-
-const manualSources = [
-  'rc-only', 'mavlink-only', 'fallback', 'keep-first', 'disabled',
-  'rc-priority-ascending', 'mavlink-priority-ascending', 'rc-priority-descending', 'mavlink-priority-descending',
-] as const
 
 export const x500CoreParams: readonly X500ParamSpec[] = Object.freeze([
   { name: 'SYS_AUTOSTART', expected: '4019', group: 'core', why: 'Selects the Holybro X500 v2 quadrotor airframe defaults.' },
@@ -229,125 +226,11 @@ export function explainPx4Concerns(concerns: readonly string[]): Px4ConcernGuide
 
 /** Browser-safe QGroundControl 5-column PX4 export reviewer matching inspectPilotSource rules. */
 export function reviewPx4ParamsText(text: string, options: { pm02?: boolean } = {}): Px4BrowserReviewResult {
-  if (typeof text !== 'string' || text.length > 1024 * 1024) throw new RangeError('PX4 parameter export exceeds 1 MiB')
-  const rows = new Map<string, { value: string, type: number }>()
-  const headers = new Map<string, string>()
-  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    if (!line) continue
-    if (line.startsWith('#')) {
-      const header = /^# (Stack: |Version: |Onboard parameters for Vehicle )(.*)$/.exec(line)
-      if (header) {
-        if (headers.has(header[1]!)) throw new Error('Duplicate parameter header')
-        headers.set(header[1]!, header[2]!)
-      }
-      continue
-    }
-    const fields = line.split('\t')
-    const [system, component, name, value, type] = fields
-    if (fields.length !== 5 || system !== '1' || !component || !/^[1-9]\d{0,2}$/.test(component) || Number(component) > 255
-      || !name || !/^[A-Za-z0-9_]{1,16}$/.test(name) || !value || !/^[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)
-      || !Number.isFinite(Number(value)) || !type || !/^(?:[1-9]|10)$/.test(type))
-      throw new Error('Expected five tab-separated QGroundControl fields for vehicle 1')
-    if (component !== '1') continue
-    if (rows.has(name)) throw new Error('Duplicate autopilot parameter')
-    rows.set(name, { value, type: Number(type) })
-  }
-  const version = headers.get('Version: ')?.trim()
-  if (headers.get('Onboard parameters for Vehicle ') !== '1' || !/^PX4(?: Pro)?$/.test(headers.get('Stack: ') ?? '')
-    || !version || !/^v?\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?: [A-Za-z0-9.()_-]+)*$/.test(version))
-    throw new Error('Expected PX4 vehicle 1 export with firmware version')
-
-  function integer(name: string) {
-    const row = rows.get(name)
-    if (row?.type !== 6 || !/^\d{1,10}$/.test(row.value) || Number(row.value) > 2147483647)
-      throw new Error('Missing or invalid nonnegative INT32 ' + name)
-    return Number(row.value)
-  }
-  if (integer('MAV_SYS_ID') !== 1 || integer('MAV_COMP_ID') !== 1) throw new Error('Expected autopilot 1/1')
-  const airframe = integer('SYS_AUTOSTART')
-  const mode = integer('COM_RC_IN_MODE')
-  const source = manualSources[mode]
-  if (!source) throw new Error('Unknown manual source mode')
-
-  function seconds(name: string, limit: number) {
-    const row = rows.get(name)
-    if (row?.type !== 9 || Number(row.value) < 0 || Number(row.value) > limit)
-      throw new Error('Missing or invalid REAL32 ' + name)
-    return Number(row.value)
-  }
-  const lossTimeoutSeconds = seconds('COM_RC_LOSS_T', 35)
-  const actionDelaySeconds = seconds('COM_FAIL_ACT_T', 25)
-  const lossExceptions = integer('COM_RCL_EXCEPT')
-  const lossAction = integer('NAV_RCL_ACT')
-  const optionalInteger = (name: string) => rows.has(name) ? integer(name) : null
-  const usb = {
-    autoStart: optionalInteger('SYS_USB_AUTO'),
-    mavlinkMode: optionalInteger('USB_MAV_MODE'),
-    vehicleType: optionalInteger('MAV_TYPE'),
-    telemetryVerified: false as const,
-  }
-  const concerns: string[] = []
-  if (!/^1\.18\.0(?: Stable)?$/.test(version)) concerns.push('review-firmware-version')
-  if (airframe !== 4019) concerns.push('review-airframe')
-  if (source !== 'rc-only') concerns.push('manual-source-is-not-rc-only')
-  if (lossTimeoutSeconds !== 0.5) concerns.push('review-loss-timeout')
-  if (actionDelaySeconds !== 5) concerns.push('review-action-delay')
-  if (lossExceptions !== 0) concerns.push('review-loss-exceptions')
-  if (lossAction !== 2) concerns.push('review-loss-action')
-  if (usb.autoStart === null) concerns.push('missing-usb-autostart')
-  else if (usb.autoStart === 0) concerns.push('usb-mavlink-autostart-disabled')
-  else if (usb.autoStart === 1) concerns.push('usb-waits-for-host-bytes')
-  else if (usb.autoStart !== 2) concerns.push('review-usb-autostart')
-  if (usb.mavlinkMode !== 2) concerns.push(usb.mavlinkMode === null ? 'missing-usb-mavlink-mode' : 'review-usb-mavlink-mode')
-  if (usb.vehicleType !== 2) concerns.push(usb.vehicleType === null ? 'missing-vehicle-type' : 'review-vehicle-type')
-
-  let battery: Px4BrowserReviewResult['battery']
-  if (options.pm02) {
-    const readPm02 = (name: string, type: 6 | 9, reference: number) => {
-      const row = rows.get(name)
-      if (!row) {
-        concerns.push('missing-' + name)
-        return null
-      }
-      const raw = Number(row.value)
-      const value = type === 6 ? raw : Math.fround(raw)
-      const invalid = type === 6
-        ? !/^-?\d{1,10}$/.test(row.value) || raw < -2147483648 || raw > 2147483647
-        : !Number.isFinite(value) || (value === 0 && /[1-9]/.test(row.value.split(/[eE]/)[0]!))
-      if (row.type !== type || invalid) throw new Error('Invalid PX4 battery parameter ' + name)
-      if (value !== (type === 6 ? reference : Math.fround(reference))) concerns.push('review-' + name)
-      return raw
-    }
-    battery = {
-      reference: 'PM02 V3 / 4S / 5000 mAh',
-      source: readPm02('BAT1_SOURCE', 6, 0),
-      voltageChannel: readPm02('BAT1_V_CHANNEL', 6, -1),
-      cells: readPm02('BAT1_N_CELLS', 6, 4),
-      capacityMah: readPm02('BAT1_CAPACITY', 9, 5000),
-      voltageDivider: readPm02('BAT1_V_DIV', 9, 18.182),
-      ampsPerVolt: readPm02('BAT1_A_PER_V', 9, 36.364),
-      currentOffsetV: readPm02('BAT_V_OFFS_CURR', 9, 0),
-      idleCurrentOverrideA: readPm02('BAT1_I_OVERWRITE', 9, 0),
-      calibrationVerified: false,
-      usableEnergyVerified: false,
-      powerPathVerified: false,
-    }
-  }
-
+  const parsed = parsePx4ParamsText(text, { pm02: options.pm02 })
   return {
     kind: 'x500-px4-params-review-v1',
-    version,
-    airframe,
-    mode,
-    source,
-    lossTimeoutSeconds,
-    actionDelaySeconds,
-    lossExceptions,
-    lossAction,
-    usb,
-    ...(battery ? { battery } : {}),
-    concerns,
-    guidance: explainPx4Concerns(concerns),
+    ...parsed,
+    guidance: explainPx4Concerns(parsed.concerns),
     pilotAuthorityVerified: false,
     physicalFlightEnabled: false,
   }

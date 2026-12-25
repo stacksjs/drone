@@ -46,6 +46,7 @@ function nullableNum(value: unknown): number | null {
 
 /** Extract the final serial-receipt-v1 JSON object from raw JSON or JSONL output (e.g. telemetry:receive --summary). */
 export function parseSerialReceiptText(text: string): Record<string, unknown> {
+  if (typeof text !== 'string' || text.length > 2 * 1024 * 1024) throw new RangeError('Serial receipt exceeds 2 MiB')
   const lines = text.trim().split(/\r?\n/).map(l => l.trim()).filter(Boolean)
   for (let i = lines.length - 1; i >= 0; i--) {
     try {
@@ -93,9 +94,10 @@ export function reviewSerialReceipt(input: string | Record<string, unknown>): Se
   const longestGapMs = num(jf.longestRecoveredGapMs)
   const maxLagGrowthMs = nullableNum(pt.maxLagGrowthMs)
 
-  const overallPercent = durationMs > 0 ? Number(((freshMs / durationMs) * 100).toFixed(1)) : 0
+  const clampPercent = (value: number) => Math.min(100, Math.max(0, Number(value.toFixed(1))))
+  const overallPercent = durationMs > 0 ? clampPercent((freshMs / durationMs) * 100) : 0
   const postStartupMs = firstFreshMs !== null && durationMs > firstFreshMs ? durationMs - firstFreshMs : 0
-  const afterStartupPercent = postStartupMs > 0 ? Number(((freshMs / postStartupMs) * 100).toFixed(1)) : null
+  const afterStartupPercent = postStartupMs > 0 ? clampPercent((freshMs / postStartupMs) * 100) : null
 
   const findings: { severity: 'ok' | 'warn' | 'fail', message: string, action?: string }[] = []
 

@@ -12,14 +12,19 @@ let cachedPayload: ReturnType<typeof publicX500Readiness> | null = null
 
 /**
  * Read-only local readiness report for the /setup workspace.
- * Cached briefly to avoid blocking the event loop on repeated requests, and scrubbed of
+ * Uses a monotonic TTL cache to avoid repeated probe runs and scrubs all
  * secrets, serial numbers, hostnames, token lengths, and filesystem paths.
  */
 export function x500ReadinessResponse(options: { fresh?: boolean } = {}): Response {
-  const now = Date.now()
-  if (options.fresh || !cachedPayload || now - cachedAtMs > cacheTtlMs) {
-    cachedPayload = publicX500Readiness(runX500Doctor())
-    cachedAtMs = now
+  try {
+    const now = performance.now()
+    if (options.fresh || !cachedPayload || now - cachedAtMs > cacheTtlMs) {
+      cachedPayload = publicX500Readiness(runX500Doctor())
+      cachedAtMs = now
+    }
+    return Response.json(cachedPayload, { headers })
   }
-  return Response.json(cachedPayload, { headers })
+  catch {
+    return Response.json({ error: 'Readiness check unavailable' }, { status: 503, headers })
+  }
 }

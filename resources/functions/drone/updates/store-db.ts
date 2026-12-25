@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
 import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { parseJsonText } from '@stacksjs/router/json'
 import { inspectRuntimeTrust } from './enrollment'
 import type { RuntimeTrustSummary } from './enrollment'
 import { directory, imageLimit, metadataLimit, regularFile, safePath, sha256, syncDirectory, writeExclusive } from './files'
@@ -22,6 +23,10 @@ import type {
 } from './store-types'
 
 const activeStores = new Set<string>()
+const slotImageHashCache = new Map<string, { dev: number, ino: number, size: number, mtimeMs: number, ctimeMs: number, sha256: string }>()
+function strictJson(bytes: Buffer | Uint8Array): unknown {
+  return parseJsonText(Buffer.from(bytes).toString('utf8'), { rejectDuplicateKeys: true })
+}
 
 export function protectedFile(path: string, limit: number, allowEmpty = false) {
   const stat = lstatSync(path)
@@ -97,7 +102,7 @@ function admitCarried(value: unknown): Readonly<RuntimeStoreCarried> {
   return Object.freeze({ ...item } as unknown as RuntimeStoreCarried)
 }
 function admitBinding(bytes: Buffer, trusted: Readonly<RuntimeTrustSummary>): Binding {
-  const item = object(JSON.parse(bytes.toString('utf8')))
+  const item = object(strictJson(bytes))
   const signed = item.schema === 'drone-runtime-store-v4', moved = signed ? Object.hasOwn(item, 'carried') : item.schema === 'drone-runtime-store-v3', repaired = signed && moved && Object.hasOwn(item, 'clockRepair')
   const replacement = moved || (signed ? Object.hasOwn(item, 'predecessor') : item.schema === 'drone-runtime-store-v2')
   const keys = ['schema', 'storeId', 'enrollmentId', 'enrollmentSha256', ...signed ? ['timeAuthority'] : [], ...replacement ? ['predecessor'] : [], ...moved ? ['carried'] : [], ...repaired ? ['clockRepair'] : []]
@@ -129,7 +134,7 @@ export function activeMetadata(db: Database, generation: number) {
 export function checkedMetadataBytes(row: MetadataRow) {
   const bytes = Buffer.from(row.bytes)
   validateMetadata(bytes)
-  const signed = object(object(JSON.parse(bytes.toString('utf8'))).signed)
+  const signed = object(object(strictJson(bytes)).signed)
   const kind = ['root', 'timestamp', 'snapshot'].includes(row.role) ? row.role : 'targets'
   if (!/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(row.role) || sha256(bytes) !== row.sha256 || signed.version !== row.version || signed._type !== kind) throw new Error('Protected metadata integrity mismatch')
   return bytes
@@ -222,7 +227,7 @@ export function candidateRows(db: Database) {
 export function ownedDescription(db: Database, row: CandidateRow, trusted: Readonly<RuntimeTrustSummary>): Readonly<RuntimeFirmwareStage> {
   const bytes = Buffer.from(row.description)
   if (!/^[a-f0-9]{32}$/.test(row.id) || sha256(bytes) !== row.sha256) throw new Error('Invalid owned candidate record')
-  const value = object(JSON.parse(bytes.toString('utf8')))
+  const value = object(strictJson(bytes))
   const keys = ['schema', 'target', 'platform', 'trustedRootSha256', 'rootVersion', 'releaseSequence', 'protocolVersion', 'sourceRevision', 'signerDeclaredProfile', 'length', 'sha256', 'trustStatePersisted', 'physicalDeploymentAllowed']
   const root = activeMetadata(db, row.generation).find(item => item.role === 'root')!
   checkedMetadataBytes(root)
@@ -234,42 +239,48 @@ export function candidateIntegrity(db: Database, generation: number, path: strin
   try {
     protectedDirectory(path)
     const rows = activeMetadata(db, generation), root = rows.find(row => row.role === 'root')!
-    const rootBytes = checkedMetadataBytes(root), consistent = object(object(JSON.parse(rootBytes.toString('utf8'))).signed).consistent_snapshot === true
+    const rootBytes = checkedMetadataBytes(root), consistent = object(object(strictJson(rootBytes)).signed).consistent_snapshot === true
     const imagePath = consistent ? description.target.replace(/([^/]+)$/, `${description.sha256}.$1`) : description.target
     const expected = new Map<string, Buffer>([['trust-root.json', rootBytes], ['stage.json', Buffer.from(`${JSON.stringify(description, null, 2)}\n`)]])
     for (const row of rows) {
       if (row.role !== 'root') expected.set(`repository/metadata/${row.role === 'timestamp' || !consistent ? '' : `${row.version}.`}${row.role}.json`, checkedMetadataBytes(row))
     }
-    for (const file of ['image.bin', `repository/targets/${imagePath}`]) {
-      const address = join(path, file)
-      protectedFile(address, imageLimit)
-      const bytes = regularFile(address, imageLimit)
-      if (bytes.length !== description.length || sha256(bytes) !== description.sha256) return 'mismatch'
-      expected.set(file, bytes)
-    }
+    const imageFiles = new Set(['image.bin', `repository/targets/${imagePath}`])
     const directories = new Set<string>()
-    for (const name of expected.keys()) {
+    for (const name of [...expected.keys(), ...imageFiles]) {
       for (let parent = dirname(name); parent !== '.'; parent = dirname(parent)) directories.add(parent)
     }
+    const seen = new Set<string>()
+    let mismatch = false
     const visit = (relative: string): boolean => {
       const base = relative ? join(path, relative) : path
       protectedDirectory(base)
       const names = readdirSync(base)
-      if (names.length > 64) return false
-      return names.every(name => {
+      if (names.length > 64) { mismatch = true; return false }
+      for (const name of names) {
         const child = relative ? `${relative}/${name}` : name
-        if (directories.has(child)) return visit(child)
+        if (directories.has(child)) {
+          if (!visit(child)) return false
+          continue
+        }
+        const address = join(path, child)
+        if (imageFiles.has(child)) {
+          protectedFile(address, imageLimit)
+          const bytes = regularFile(address, imageLimit)
+          if (bytes.length !== description.length || sha256(bytes) !== description.sha256) { mismatch = true; return false }
+          seen.add(child)
+          continue
+        }
         const bytes = expected.get(child)
-        if (!bytes) return false
-        protectedFile(join(path, child), child.endsWith('image.bin') || child.startsWith('repository/targets/') ? imageLimit : metadataLimit)
-        return regularFile(join(path, child), Math.max(bytes.length, 1)).equals(bytes)
-      })
+        if (!bytes) { mismatch = true; return false }
+        protectedFile(address, metadataLimit)
+        if (!regularFile(address, Math.max(bytes.length, 1)).equals(bytes)) { mismatch = true; return false }
+        seen.add(child)
+      }
+      return true
     }
-    if (!visit('')) return 'mismatch'
-    for (const [name, bytes] of expected) {
-      protectedFile(join(path, name), Math.max(bytes.length, 1))
-      if (!regularFile(join(path, name), Math.max(bytes.length, 1)).equals(bytes)) return 'mismatch'
-    }
+    if (!visit('') || mismatch) return 'mismatch'
+    if (seen.size !== expected.size + imageFiles.size) return 'unavailable'
     return 'recorded-bytes-match'
   }
   catch { return 'unavailable' }
@@ -311,7 +322,7 @@ function slotHealth(db: Database, row: HostSlotRow): Readonly<HostSlotHealth> | 
     return null
   }
   if (!row.health || row.completed_ms === null || row.checked_ms !== row.completed_ms) throw new Error('Confirmed host slot lacks health or clock evidence')
-  const value = object(JSON.parse(Buffer.from(row.health).toString('utf8')))
+  const value = object(strictJson(row.health))
   const keys = ['bootId', 'sessionId', 'ticks', 'cleanProcessExit', 'transcriptItems', 'transcriptSha256']
   const transcript = hostTranscript(db, row.id)
   if (Object.keys(value).length !== keys.length || !keys.every(key => Object.hasOwn(value, key))
@@ -320,26 +331,40 @@ function slotHealth(db: Database, row: HostSlotRow): Readonly<HostSlotHealth> | 
   verifyRuntimeHostTranscript(transcript.inputs, { bootId: value.bootId as string, sessionId: value.sessionId as string })
   return Object.freeze(value as unknown as HostSlotHealth)
 }
-export function slotsSummary(db: Database, binding: Binding, trusted: Readonly<RuntimeTrustSummary>, path: string, storeSha256: string): Readonly<RuntimeFirmwareSlots> {
+export function slotsSummary(db: Database, binding: Binding, trusted: Readonly<RuntimeTrustSummary>, path: string, storeSha256: string, options: { checkSlotImages?: boolean } = {}): Readonly<RuntimeFirmwareSlots> {
   const rows = hostRows(db), slots = new Map<string, Readonly<RuntimeHostSlot>>()
+  const candidatesById = new Map(candidateRows(db).map(item => [item.id, item]))
+  const checkSlotImages = options.checkSlotImages !== false
   for (const row of rows) {
     const description = ownedDescription(db, { ...row, phase: 'prepared' }, trusted)
-    const candidate = candidateRows(db).find(item => item.id === row.candidate_id)
+    const candidate = candidatesById.get(row.candidate_id)
     if (!candidate) throw new Error('Host slot candidate is missing')
     const original = ownedDescription(db, candidate, trusted)
     if (description.platform !== 'host-neutral-bench-v1' || original.sha256 !== description.sha256 || original.length !== description.length || original.sourceRevision !== description.sourceRevision || original.releaseSequence !== description.releaseSequence) throw new Error('Host slot does not match its owned candidate')
     let integrity: RuntimeHostSlot['integrity'] = 'unavailable'
-    try {
-      const directory = join(path, 'host-slots', row.id), file = join(directory, 'image.bin')
-      protectedDirectory(directory)
-      if (readdirSync(directory).length !== 1) integrity = 'mismatch'
-      else {
-        protectedFile(file, imageLimit)
-        const image = regularFile(file, imageLimit)
-        integrity = image.length === description.length && sha256(image) === description.sha256 ? 'recorded-bytes-match' : 'mismatch'
+    if (checkSlotImages) {
+      try {
+        const directory = join(path, 'host-slots', row.id), file = join(directory, 'image.bin')
+        protectedDirectory(directory)
+        if (readdirSync(directory).length !== 1) integrity = 'mismatch'
+        else {
+          const stat = protectedFile(file, imageLimit)
+          const cached = slotImageHashCache.get(file)
+          let digest: string
+          if (cached && cached.dev === stat.dev && cached.ino === stat.ino && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs && cached.ctimeMs === stat.ctimeMs) {
+            digest = cached.sha256
+          }
+          else {
+            const image = regularFile(file, imageLimit)
+            digest = sha256(image)
+            if (slotImageHashCache.size >= 256) slotImageHashCache.clear()
+            slotImageHashCache.set(file, { dev: stat.dev, ino: stat.ino, size: image.length, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, sha256: digest })
+          }
+          integrity = stat.size === description.length && digest === description.sha256 ? 'recorded-bytes-match' : 'mismatch'
+        }
       }
+      catch { integrity = 'unavailable' }
     }
-    catch { integrity = 'unavailable' }
     slots.set(row.id, Object.freeze({ id: row.id, candidateId: row.candidate_id, phase: row.phase, clockCheckedMs: row.checked_ms, confirmedClockMs: row.completed_ms, description, health: slotHealth(db, row), integrity, currentTrustValidated: false }))
   }
   let installed: Readonly<RuntimeHostSlot> | null = null, knownGood: Readonly<RuntimeHostSlot> | null = null
@@ -389,7 +414,7 @@ export async function withStore<T>(options: StoreReference, operation: (db: Data
       if (databaseVersion(db) < 3) throw new Error('Host slot files require an owned format3 or later store')
       protectedDirectory(join(path, 'host-slots'))
     }
-    if (databaseVersion(db) >= 3) slotsSummary(db, binding, trusted, path, options.storeSha256)
+    if (databaseVersion(db) >= 3) slotsSummary(db, binding, trusted, path, options.storeSha256, { checkSlotImages: false })
     return await operation(db, binding, trusted, path)
   }
   finally {

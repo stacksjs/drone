@@ -102,6 +102,8 @@ function boundedNumber(value: number | undefined, fallback: number, min: number,
 
 /** Browser-safe X500 v2 + Pi 5 mass, thrust, PM02 V3 lead and conservative hover planning estimate. */
 export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstimate {
+  const piPower = input.piPower ?? defaultX500BudgetInput.piPower
+  if (!Object.hasOwn(piSupplyNotes, piPower)) throw new RangeError(`Invalid piPower: expected ${Object.keys(piSupplyNotes).join(', ')}`)
   const resolved: Required<X500BudgetInput> = {
     airframeGrams: boundedNumber(input.airframeGrams, defaultX500BudgetInput.airframeGrams, 200, 5000, 'airframeGrams'),
     batteryGrams: boundedNumber(input.batteryGrams, defaultX500BudgetInput.batteryGrams, 50, 3000, 'batteryGrams'),
@@ -111,7 +113,7 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
     extraPayloadGrams: boundedNumber(input.extraPayloadGrams, defaultX500BudgetInput.extraPayloadGrams, 0, 5000, 'extraPayloadGrams'),
     reservePercent: boundedNumber(input.reservePercent, defaultX500BudgetInput.reservePercent, 10, 60, 'reservePercent'),
     companionWatts: boundedNumber(input.companionWatts, defaultX500BudgetInput.companionWatts, 0, 60, 'companionWatts'),
-    piPower: input.piPower ?? defaultX500BudgetInput.piPower,
+    piPower,
   }
 
   const totalGrams = resolved.airframeGrams + resolved.batteryGrams + resolved.companionGrams + resolved.extraPayloadGrams
@@ -134,12 +136,17 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
   const nominalWh = Number(((resolved.batteryMah / 1000) * nominalVoltage).toFixed(2))
   const usableWh = Number((nominalWh * (1 - resolved.reservePercent / 100)).toFixed(2))
 
-  const refPropulsionAmpsAt70 = x500Ref.motorCount * x500Ref.seventyPercentAmpsPerMotor
-  const hoverPropulsionAmps = refPropulsionAmpsAt70 * Math.pow(massRatioTo70, 1.5)
+  // Reference propulsion power at 70% thrust on the 4S baseline (14.8 V); mechanical hover power
+  // depends on airframe mass, so lower cell voltage draws proportionally higher current.
+  const refVoltage4s = 4 * x500Ref.nominalCellVolts
+  const refPropulsionWattsAt70 = x500Ref.motorCount * x500Ref.seventyPercentAmpsPerMotor * refVoltage4s
+  const hoverPropulsionWatts = refPropulsionWattsAt70 * Math.pow(massRatioTo70, 1.5)
+  const hoverPropulsionAmps = hoverPropulsionWatts / nominalVoltage
   const companionAmps = resolved.companionWatts / nominalVoltage
   const estimatedHoverCurrentAmps = Number((hoverPropulsionAmps + companionAmps).toFixed(2))
-  const estimatedFullThrottleCurrentAmps = Number((x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor + companionAmps).toFixed(2))
-  const estimatedHoverWatts = Number((estimatedHoverCurrentAmps * nominalVoltage).toFixed(1))
+  const fullThrottlePropulsionWatts = x500Ref.motorCount * x500Ref.fullThrottleAmpsPerMotor * refVoltage4s
+  const estimatedFullThrottleCurrentAmps = Number((fullThrottlePropulsionWatts / nominalVoltage + companionAmps).toFixed(2))
+  const estimatedHoverWatts = Number((hoverPropulsionWatts + resolved.companionWatts).toFixed(1))
   const estimatedHoverMinutes = estimatedHoverWatts > 0 ? Number(((usableWh / estimatedHoverWatts) * 60).toFixed(1)) : 0
 
   const warnings: X500BudgetWarning[] = []
@@ -157,7 +164,7 @@ export function estimateX500Budget(input: X500BudgetInput = {}): X500BudgetEstim
       message: `Estimated thrust-to-weight is ${thrustToWeight}:1 (below 2.0:1 multirotor control margin). Reduce payload or move to X650.`,
     })
   }
-  else if (totalGrams > maxRecommendedTakeoffGrams) {
+  if (totalGrams > maxRecommendedTakeoffGrams) {
     warnings.push({
       severity: 'warn',
       code: 'above-x500-recommended-auw',

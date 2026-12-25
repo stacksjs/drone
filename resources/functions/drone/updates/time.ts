@@ -147,7 +147,7 @@ export function directoryTimeExchange(path: string, options: { timeoutMs?: numbe
       try {
         await options.onRequest?.(paths)
         for (;;) {
-          try { return regularFile(paths.statement, messageLimit) }
+          try { return regularFile(paths.statement, messageLimit, { ownerOnly: true, ownerError: 'Time statement must be an owner-only regular file' }) }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
           if (performance.now() - started > timeoutMs) throw new Error('No signed time statement arrived in time')
           await Bun.sleep(100)

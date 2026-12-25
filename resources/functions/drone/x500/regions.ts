@@ -42,6 +42,9 @@ export const x500RegionProfiles: Readonly<Record<X500RegionId, X500RegionProfile
 })
 
 export function formatX500RegionGuide(region: X500RegionId): string {
+  if (!Object.hasOwn(x500RegionProfiles, region)) {
+    throw new RangeError(`Unsupported region: expected ${Object.keys(x500RegionProfiles).join(' or ')}`)
+  }
   const profile = x500RegionProfiles[region]
   return [
     `Holybro X500 v2 Regional Hardware & Compliance Checklist: ${profile.label}`,
