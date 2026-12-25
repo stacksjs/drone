@@ -56,7 +56,9 @@ struct Bmp280 {
         if (!bus.read(0xd0, &id, 1) || id != 0x58 || !bus.write(0xe0, 0xb6)) return false;
         bus.wait_us(4000);
         if (!bus.read(0xf3, &status, 1) || (status & 1) || !bus.read(0x88, trim, 24)) return false;
-        initialized = (trim[6] || trim[7]) && !(trim[6] == 255 && trim[7] == 255);
+        const bool valid_t1 = (trim[0] || trim[1]) && !(trim[0] == 255 && trim[1] == 255);
+        const bool valid_p1 = (trim[6] || trim[7]) && !(trim[6] == 255 && trim[7] == 255);
+        initialized = valid_t1 && valid_p1;
         return initialized;
     }
     template<class Bus> bool trigger(Bus& bus, uint64_t now) {

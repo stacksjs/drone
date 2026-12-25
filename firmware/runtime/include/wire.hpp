@@ -26,18 +26,25 @@ struct Wire {
         }
         received = 0;
     }
+    void on_rx_fault(drone::Runtime& runtime) {
+        const bool had_session = runtime.active();
+        runtime.invalidate();
+        received = 0;
+        if (had_session) response = true;
+    }
     template<class IO>
     void poll(drone::Runtime& runtime, uint64_t now, IO& io) {
         if (received > 0 && (now < rx_start_us || now - rx_start_us > 20000)) {
-            runtime.invalidate();
-            received = 0;
+            on_rx_fault(runtime);
         }
         // 32 bytes per tick bounds work even under a continuous sender.
         for (unsigned i = 0; i < 32 && io.readable(); ++i) {
             auto byte = io.read();
             if ((received == 0 && byte != 'D') || (received == 1 && byte != 'R')) {
+                const bool had_session = runtime.active();
                 runtime.invalidate(); received = byte == 'D' ? 1 : 0;
                 if (received) { rx[0] = 'D'; rx_start_us = now; }
+                if (had_session) response = true;
                 continue;
             }
             if (received == 0) rx_start_us = now;

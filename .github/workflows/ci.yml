@@ -872,11 +872,13 @@ jobs:
           cmake --build storage/runtime-build/pico2-deltas --parallel 2
           "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-size" storage/runtime-build/pico2-deltas/drone_runtime.elf
           find storage/runtime-build/pico2-deltas -name 'imu_delta*.su' -exec cat {} +
-          # Single-precision and allocation-free kernel check across all firmware runtime objects.
-          kernel_objects=$(find storage/runtime-build/pico2-deltas/CMakeFiles/drone_runtime.dir/src -type f -name '*.o')
-          test -n "$kernel_objects"
-          "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u $kernel_objects | tee "$RUNNER_TEMP/kernel-symbols.txt"
-          if grep -E '__aeabi_d|malloc|_Znw' "$RUNNER_TEMP/kernel-symbols.txt"; then exit 1; fi
+          # Single-precision and allocation-free kernel check across all Pico 2 firmware targets.
+          for target in pico2 pico2-sensors pico2-deltas; do
+            kernel_objects=$(find "storage/runtime-build/$target/CMakeFiles/drone_runtime.dir/src" "storage/runtime-build/$target/CMakeFiles/drone_kernel.dir/src" -type f -name '*.o')
+            test -n "$kernel_objects"
+            "$PICO_TOOLCHAIN_PATH/bin/arm-none-eabi-nm" -u $kernel_objects | tee "$RUNNER_TEMP/kernel-symbols-$target.txt"
+            if grep -E '__aeabi_d|malloc|calloc|realloc|free|_Znw|_Zna|_Zdl|_Zda' "$RUNNER_TEMP/kernel-symbols-$target.txt"; then exit 1; fi
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pico2-neutral-only-bench

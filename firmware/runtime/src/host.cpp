@@ -32,8 +32,8 @@ int main(int argc, char** argv) {
             if (line[5] == 0 || std::strspn(line + 5, "0123456789") != std::strlen(line + 5)) return 2;
             auto next = std::strtoull(line + 5, &end, 10);
             if (errno || end == line + 5 || *end || line[5] == '-') return 2;
-            now = next;
-            runtime.tick(now, now);
+            if (next >= now) now = next;
+            runtime.tick(next, next);
         } else if (std::strncmp(line, "frame ", 6) == 0 && size == 6 + drone::frame_size * 2 + 1) {
             uint8_t bytes[drone::frame_size];
             for (std::size_t i = 0; i < drone::frame_size; ++i) {

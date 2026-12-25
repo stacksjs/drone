@@ -33,37 +33,58 @@ struct PicoBaroBus {
     //   leaving ample headroom below the 500 us hard tick deadline.
     // - Init 24-byte calibration read runs outside the scheduled loop (~568 us, 990 us bound).
     // Always terminate with STOP.
+    bool needs_recovery = false;
+    bool runtime_mode = false;
+    static void release_line(uint pin) {
+        gpio_set_dir(pin, GPIO_IN);
+    }
+    static void drive_low(uint pin) {
+        gpio_put(pin, false);
+        gpio_set_dir(pin, GPIO_OUT);
+    }
     static void recover_bus() {
-        // Release a slave holding SDA low after a watchdog reset mid-transaction (9 SCL clocks + STOP).
+        // Release a slave holding SDA low after a reset mid-transaction (9 open-drain SCL clocks + STOP).
         gpio_init(8); gpio_init(9);
         gpio_pull_up(8); gpio_pull_up(9);
-        gpio_set_dir(8, GPIO_IN);
-        gpio_set_dir(9, GPIO_OUT);
-        gpio_put(9, true);
+        release_line(8); release_line(9);
         busy_wait_us(5);
         for (unsigned pulse = 0; pulse < 9 && !gpio_get(8); ++pulse) {
-            gpio_put(9, false); busy_wait_us(5);
-            gpio_put(9, true); busy_wait_us(5);
+            drive_low(9); busy_wait_us(5);
+            release_line(9); busy_wait_us(5);
         }
-        gpio_set_dir(8, GPIO_OUT);
-        gpio_put(8, false); busy_wait_us(5);
-        gpio_put(9, true); busy_wait_us(5);
-        gpio_put(8, true); busy_wait_us(5);
+        // Lower SCL before SDA so we never emit a spurious START while forming STOP.
+        drive_low(9); busy_wait_us(5);
+        drive_low(8); busy_wait_us(5);
+        release_line(9); busy_wait_us(5);
+        release_line(8); busy_wait_us(5);
         gpio_set_function(8, GPIO_FUNC_I2C); gpio_set_function(9, GPIO_FUNC_I2C);
         gpio_pull_up(8); gpio_pull_up(9);
     }
+    void recover_now() {
+        recover_bus();
+        i2c_init(i2c0, 400000);
+        needs_recovery = false;
+    }
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
+        if (needs_recovery) return false;
         const uint32_t reg_timeout = count > 6 ? 120u : 60u;
         const uint32_t data_timeout = count > 6 ? count * 35u + 150u : count * 28u + 30u;
         const bool ok = i2c_write_timeout_us(i2c0, 0x76, &reg, 1, false, reg_timeout) == 1
             && i2c_read_timeout_us(i2c0, 0x76, data, count, false, data_timeout) == int(count);
-        if (!ok) { recover_bus(); i2c_init(i2c0, 400000); }
+        if (!ok) {
+            if (runtime_mode) needs_recovery = true;
+            else recover_now();
+        }
         return ok;
     }
     bool write(uint8_t reg, uint8_t value) {
+        if (needs_recovery) return false;
         uint8_t bytes[2]{reg, value};
         const bool ok = i2c_write_timeout_us(i2c0, 0x76, bytes, 2, false, 110u) == 2;
-        if (!ok) { recover_bus(); i2c_init(i2c0, 400000); }
+        if (!ok) {
+            if (runtime_mode) needs_recovery = true;
+            else recover_now();
+        }
         return ok;
     }
     void wait_us(uint32_t us) { busy_wait_us(us); }
@@ -86,6 +107,7 @@ struct PicoSensors {
         uart_init(uart1, 115200); gpio_set_function(21, GPIO_FUNC_UART);
         uart_set_hw_flow(uart1, false, false); uart_set_format(uart1, 8, 1, UART_PARITY_NONE); uart_set_fifo_enabled(uart1, true);
         imu.begin(spi); baro.begin(i2c);
+        i2c.runtime_mode = true;
     }
     void publish(unsigned index, SensorFrame& frame, uint64_t now, bool error = false, bool overrun = false) {
         if (sequences[index] == UINT32_MAX) { available[index] = false; return; }
@@ -104,12 +126,21 @@ struct PicoSensors {
         const int result = imu.sample(spi, frame);
         if (result < 0) imu_bus_fault = true;
         if (result > 0 && ++imu_samples % 20 == 0) publish(0, frame, now);
-        else if (imu_bus_fault && cycles % 20 == 0) { imu_bus_fault = false; frame.length = 16; publish(0, frame, now, true); }
-        if (cycles % 100 == 0 && !baro.trigger(i2c, now)) { frame = SensorFrame{}; frame.length = 30; publish(1, frame, now, true); }
-        frame = SensorFrame{};
-        const int pressure = baro.sample(i2c, now, frame);
-        if (pressure > 0) publish(1, frame, now);
-        else if (pressure < 0 && (baro.initialized || cycles % 100 == 10)) { frame.length = 30; publish(1, frame, now, true); }
+        if (imu_bus_fault && cycles % 20 == 0) {
+            imu_bus_fault = false;
+            SensorFrame fault{};
+            fault.length = 16;
+            publish(0, fault, now, true);
+        }
+        if (i2c.needs_recovery) {
+            i2c.recover_now();
+        } else {
+            if (cycles % 100 == 0 && !baro.trigger(i2c, now)) { frame = SensorFrame{}; frame.length = 30; publish(1, frame, now, true); }
+            frame = SensorFrame{};
+            const int pressure = baro.sample(i2c, now, frame);
+            if (pressure > 0) publish(1, frame, now);
+            else if (pressure < 0 && (baro.initialized || cycles % 100 == 10)) { frame.length = 30; publish(1, frame, now, true); }
+        }
         bool gnss_uart_error = false, gnss_uart_overrun = false;
         for (unsigned i = 0; i < 32 && uart_is_readable(uart1); ++i) {
             const uint32_t dr = uart_get_hw(uart1)->dr;
