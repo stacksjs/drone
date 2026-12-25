@@ -12,7 +12,7 @@ function hasExactKeys(body: Record<string, unknown>, keys: readonly string[]): b
 
 /** Stateless bearer authorization. No cookies, ambient development bypass or query-string tokens. */
 export function authorizeCamera(request: Pick<CameraRequest, 'headers'>, secret = process.env.DRONE_CAMERA_TOKEN): Response | undefined {
-  if (!secret || secret.length < 32) return Response.json({ error: 'Configure DRONE_CAMERA_TOKEN with at least 32 characters on the server' }, { status: 503, headers })
+  if (!secret || !/^[\x21-\x7E]{32,}$/.test(secret)) return Response.json({ error: 'Configure DRONE_CAMERA_TOKEN with at least 32 non-whitespace ASCII characters on the server' }, { status: 503, headers })
   const supplied = request.headers.get('authorization') ?? ''
   const expected = `Bearer ${secret}`
   const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest()

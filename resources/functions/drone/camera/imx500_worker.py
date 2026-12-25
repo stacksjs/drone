@@ -17,11 +17,20 @@ WIDTH, HEIGHT = 640, 480
 
 def person_detections(outputs, camera, imx500, metadata, intrinsics):
     """The bundled SSD postprocessed model emits boxes, scores and COCO class indices."""
-    if len(outputs) < 3:
+    if len(outputs) < 3 or len(outputs[0]) < 1 or len(outputs[1]) < 1 or len(outputs[2]) < 1:
         raise ValueError("Expected postprocessed SSD boxes, scores and classes")
     boxes, scores, classes = outputs[0][0], outputs[1][0], outputs[2][0]
     if not (len(boxes) == len(scores) == len(classes)):
         raise ValueError("Detection tensor lengths disagree")
+    if len(boxes) > 256:
+        raise ValueError("Too many raw detections from model")
+    divisor = None
+    if intrinsics and intrinsics.bbox_normalization:
+        input_width, input_height = imx500.get_input_size()
+        input_width, input_height = float(input_width), float(input_height)
+        if not (math.isfinite(input_width) and math.isfinite(input_height) and input_width > 0 and input_height > 0):
+            raise ValueError("Invalid IMX500 input size")
+        divisor = [input_width, input_height, input_width, input_height] if intrinsics.bbox_order == "xy" else [input_height, input_width, input_height, input_width]
     result = []
     for box, score, category in zip(boxes, scores, classes):
         score, category = float(score), float(category)
@@ -32,9 +41,7 @@ def person_detections(outputs, camera, imx500, metadata, intrinsics):
         coords = [float(value) for value in box]
         if len(coords) != 4 or not all(math.isfinite(value) for value in coords) or score > 1:
             raise ValueError("Invalid detection")
-        if intrinsics and intrinsics.bbox_normalization:
-            input_width, input_height = imx500.get_input_size()
-            divisor = [input_width, input_height, input_width, input_height] if intrinsics.bbox_order == "xy" else [input_height, input_width, input_height, input_width]
+        if divisor is not None:
             coords = [value / scale for value, scale in zip(coords, divisor)]
         if intrinsics and intrinsics.bbox_order == "xy":
             coords = [coords[1], coords[0], coords[3], coords[2]]
@@ -97,6 +104,45 @@ def _stdin_selectable():
         return None
 
 
+def _encode_main_jpeg(cv2, request, quality, mapped_array_cls=None):
+    """Prefer zero-copy MappedArray when Picamera2 provides it, avoiding ~37 MiB still copies."""
+    if mapped_array_cls is not None:
+        with mapped_array_cls(request, "main") as mapped:
+            return cv2.imencode(".jpg", mapped.array, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, quality])
+
+
+def _read_command_line(stdin_fd, pending):
+    """Read one newline-terminated command without mixing select() with buffered stdio."""
+    if stdin_fd is None:
+        return sys.stdin.buffer.readline(4097)
+    while _payload_running:
+        nl = pending.find(b"\n")
+        if nl >= 0:
+            if nl >= 4096:
+                raise ValueError("Capture command exceeds packet budget")
+            line = bytes(pending[:nl + 1])
+            del pending[:nl + 1]
+            return line
+        if len(pending) > 4096:
+            raise ValueError("Capture command exceeds packet budget")
+        readable, _, _ = select.select([stdin_fd], [], [], 0.1)
+        if not readable:
+            continue
+        try:
+            chunk = os.read(stdin_fd, 4096)
+        except BlockingIOError:
+            continue
+        if not chunk:
+            if pending:
+                line = bytes(pending)
+                pending.clear()
+                return line
+            return b""
+        pending.extend(chunk)
+    return b""
+
+
 def payload_main(session, full_still=False):
     """Exclusive still acquisition for the Pi AI Camera, without an inference model."""
     global _payload_running
@@ -105,7 +151,9 @@ def payload_main(session, full_still=False):
         raise ValueError("Invalid payload session")
     with contextlib.redirect_stdout(sys.stderr):
         import cv2
-        from picamera2 import Picamera2
+        import picamera2 as picamera2_mod
+        Picamera2 = picamera2_mod.Picamera2
+        mapped_array_cls = getattr(picamera2_mod, "MappedArray", None)
         cameras = [c for c in Picamera2.global_camera_info() if c.get("Model", "").lower() == "imx500"]
         if len(cameras) != 1:
             raise RuntimeError("Select exactly one connected IMX500; stop the tracking worker first")
@@ -134,12 +182,11 @@ def payload_main(session, full_still=False):
         hello = {"version": 1, "kind": "hello", "sessionId": session, "bootId": boot_id, "deviceId": str(info["Id"]), "model": "imx500", "evidence": "hardware", "width": size[0], "height": size[1]}
         print(json.dumps(hello, allow_nan=False), flush=True)
         stdin_fd = _stdin_selectable()
+        pending_stdin = bytearray()
+        if stdin_fd is not None:
+            os.set_blocking(stdin_fd, False)
         while _payload_running:
-            if stdin_fd is not None:
-                readable, _, _ = select.select([stdin_fd], [], [], 0.1)
-                if not readable:
-                    continue
-            line = sys.stdin.buffer.readline(4097)
+            line = _read_command_line(stdin_fd, pending_stdin)
             if not line:
                 break
             if len(line) > 4096 or not line.endswith(b"\n"):
@@ -182,7 +229,7 @@ def payload_main(session, full_still=False):
                     if timing is None:
                         continue
                     with contextlib.redirect_stdout(sys.stderr):
-                        ok, jpeg = cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        ok, jpeg = _encode_main_jpeg(cv2, request, 85, mapped_array_cls)
                     if not ok or len(jpeg) > (8388608 if full_still else 524288):
                         raise ValueError("Capture encoding failed or exceeded image budget")
                     acknowledged_ms = time.monotonic_ns() / 1000000
@@ -241,7 +288,9 @@ def main():
     # Vendor diagnostics must not contaminate the bounded NDJSON protocol on stdout.
     with contextlib.redirect_stdout(sys.stderr):
         import cv2
-        from picamera2 import Picamera2
+        import picamera2 as picamera2_mod
+        Picamera2 = picamera2_mod.Picamera2
+        mapped_array_cls = getattr(picamera2_mod, "MappedArray", None)
         from picamera2.devices import IMX500
         from picamera2.devices.imx500.imx500 import CnnOutputTensorInfoExported
         if (ctypes.sizeof(CnnOutputTensorInfoExported) != 712
@@ -256,7 +305,7 @@ def main():
         camera = Picamera2(imx500.camera_num)
     started = [False]
     try:
-        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2, started)
+        run_inference(camera, imx500, intrinsics, CnnOutputTensorInfoExported, cv2, started, mapped_array_cls)
     finally:
         exc_active = sys.exc_info()[0] is not None
         with contextlib.redirect_stdout(sys.stderr):
@@ -281,12 +330,16 @@ def main():
                             raise
 
 
-def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None):
+def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None, mapped_array_cls=None):
     with contextlib.redirect_stdout(sys.stderr):
         config = camera.create_preview_configuration(main={"size": (WIDTH, HEIGHT), "format": "RGB888"}, controls={"FrameRate": 15}, buffer_count=4)
         camera.start(config, show_preview=False)
         if started is not None:
             started[0] = True
+        negotiated = camera.camera_configuration()
+        stream = negotiated.get("main") if isinstance(negotiated, dict) else None
+        if not isinstance(stream, dict) or stream.get("size") != (WIDTH, HEIGHT) or stream.get("format") != "RGB888":
+            raise RuntimeError("Expected IMX500 preview stream %dx%d RGB888" % (WIDTH, HEIGHT))
         imx500.set_inference_aspect_ratio(imx500.get_input_size())
         # Picamera2 can log an ioctl failure and leave the full sensor ROI in config.
         # A 320 x 320 input requests the centered square of the 4056 x 3040 sensor.
@@ -338,11 +391,15 @@ def run_inference(camera, imx500, intrinsics, tensor_info, cv2, started=None):
                 if outputs is None:
                     continue
                 detections = person_detections(outputs, camera, imx500, metadata, intrinsics)
-                ok, jpeg = cv2.imencode(".jpg", request.make_array("main"), [cv2.IMWRITE_JPEG_QUALITY, 65])
+                ok, jpeg = _encode_main_jpeg(cv2, request, 65, mapped_array_cls)
+                if ok and len(jpeg) > 375000:
+                    ok, jpeg = _encode_main_jpeg(cv2, request, 40, mapped_array_cls)
             if not ok:
                 raise ValueError("Preview encoding failed")
             sequence += 1
-            packet = {"version": 2, "sequence": sequence, "sensorBootNs": str(sensor_timestamp), "inferenceCounter": counter, "detections": detections, "jpeg": base64.b64encode(jpeg).decode("ascii")}
+            packet = {"version": 2, "sequence": sequence, "sensorBootNs": str(sensor_timestamp), "inferenceCounter": counter, "detections": detections}
+            if len(jpeg) <= 375000:
+                packet["jpeg"] = base64.b64encode(jpeg).decode("ascii")
             print(json.dumps(packet, allow_nan=False, separators=(",", ":")), flush=True)
         finally:
             request.release()

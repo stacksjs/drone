@@ -349,11 +349,15 @@ export function formatX500UdevRules(): string {
   ].join('\n')
 }
 
+function escapeSystemdPath(raw: string, label: string, isDefault: boolean): string {
+  if (/[\r\n\0]/.test(raw) || raw.length === 0) throw new RangeError(`Invalid systemd ${label}: must be a single non-empty line without NUL or newline characters`)
+  const escaped = isDefault ? raw : raw.replace(/\\/g, '\\\\').replace(/%/g, '%%')
+  return /[\s"']/.test(escaped) ? `"${escaped.replace(/"/g, '\\"')}"` : escaped
+}
+
 export function formatPiSystemdUnit(options: { workdir?: string, bunPath?: string } = {}): string {
-  const rawWorkdir = options.workdir ?? '%h/drone'
-  const workdir = /\s/.test(rawWorkdir) ? `"${rawWorkdir.replace(/"/g, '\\"')}"` : rawWorkdir
-  const rawBun = options.bunPath ?? '%h/.bun/bin/bun'
-  const bunPath = /\s/.test(rawBun) ? `"${rawBun.replace(/"/g, '\\"')}"` : rawBun
+  const workdir = escapeSystemdPath(options.workdir ?? '%h/drone', 'workdir', options.workdir === undefined)
+  const bunPath = escapeSystemdPath(options.bunPath ?? '%h/.bun/bin/bun', 'bunPath', options.bunPath === undefined)
   return [
     '# ~/.config/systemd/user/drone-companion.service',
     '# Opt-in user service for the Stacks Drone web workspace on Raspberry Pi 5.',

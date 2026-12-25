@@ -141,7 +141,7 @@ export function parsePx4ParamsText(text: string, options: { pm02?: boolean, maxB
     telemetryVerified: false as const,
   }
   const concerns: string[] = []
-  if (!/^1\.18\.0(?: Stable)?$/.test(version)) concerns.push('review-firmware-version')
+  if (!/^v?1\.18\.0(?: Stable)?$/.test(version)) concerns.push('review-firmware-version')
   if (airframe !== 4019) concerns.push('review-airframe')
   if (source !== 'rc-only') concerns.push('manual-source-is-not-rc-only')
   if (lossTimeoutSeconds !== 0.5) concerns.push('review-loss-timeout')
