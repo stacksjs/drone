@@ -18,6 +18,7 @@ struct Frame {
     uint32_t ticks = 0, misses = 0, flags = 0, max_execution_us = 0, state_bytes = 0;
 };
 uint32_t crc32(const uint8_t* data, std::size_t size);
+void encode_into(const Frame& frame, uint8_t* bytes);
 void encode(const Frame& frame, uint8_t (&bytes)[frame_size]);
 bool decode(const uint8_t (&bytes)[frame_size], Frame& frame);
 }

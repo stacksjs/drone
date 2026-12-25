@@ -57,12 +57,13 @@ struct PicoBaroBus {
         drive_low(8); busy_wait_us(5);
         release_line(9); busy_wait_us(5);
         release_line(8); busy_wait_us(5);
+        // Reset and configure I2C0 while pins are still high-Z GPIO inputs so we never glitch SDA/SCL.
+        i2c_init(i2c0, 400000);
         gpio_set_function(8, GPIO_FUNC_I2C); gpio_set_function(9, GPIO_FUNC_I2C);
         gpio_pull_up(8); gpio_pull_up(9);
     }
     void recover_now() {
         recover_bus();
-        i2c_init(i2c0, 400000);
         needs_recovery = false;
     }
     bool read(uint8_t reg, uint8_t* data, unsigned count) {
@@ -95,6 +96,7 @@ struct PicoSensors {
     SensorFrame pending[3]{};
     bool available[3]{};
     bool imu_bus_fault = false;
+    uint8_t imu_missed = 0;
     uint32_t sequences[3]{}, cycles = 0, imu_samples = 0;
     unsigned next = 0;
     uint64_t boot;
@@ -102,8 +104,7 @@ struct PicoSensors {
         spi_init(spi0, 8000000); spi_set_format(spi0, 8, SPI_CPOL_0, SPI_CPHA_0, SPI_MSB_FIRST);
         gpio_set_function(2, GPIO_FUNC_SPI); gpio_set_function(3, GPIO_FUNC_SPI); gpio_set_function(4, GPIO_FUNC_SPI);
         gpio_init(5); gpio_put(5, true); gpio_set_dir(5, GPIO_OUT);
-        PicoBaroBus::recover_bus();
-        i2c_init(i2c0, 400000);
+        i2c.recover_now();
         uart_init(uart1, 115200); gpio_set_function(21, GPIO_FUNC_UART);
         uart_set_hw_flow(uart1, false, false); uart_set_format(uart1, 8, 1, UART_PARITY_NONE); uart_set_fifo_enabled(uart1, true);
         imu.begin(spi); baro.begin(i2c);
@@ -124,8 +125,17 @@ struct PicoSensors {
         SensorFrame frame;
         frame.captured_us = now;
         const int result = imu.sample(spi, frame);
-        if (result < 0) imu_bus_fault = true;
-        if (result > 0 && ++imu_samples % 20 == 0) publish(0, frame, now);
+        if (result < 0) {
+            imu_bus_fault = true;
+            imu_missed = 0;
+        } else if (result > 0) {
+            imu_missed = 0;
+            if (++imu_samples % 20 == 0) publish(0, frame, now);
+        } else if (imu.initialized) {
+            // At 1 kHz ODR, >5 consecutive ticks without DATA_RDY indicates a stalled/disconnected low-MISO IMU.
+            if (imu_missed < 255) ++imu_missed;
+            if (imu_missed > 5) imu_bus_fault = true;
+        }
         if (imu_bus_fault && cycles % 20 == 0) {
             imu_bus_fault = false;
             SensorFrame fault{};

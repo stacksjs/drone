@@ -150,16 +150,30 @@ int main() {
         // Forged sample_time_us inside (sample_at_, now] must be rejected.
         r.receive(command(drone::Kind::lease, 2, 1200, 100000), 1500);
         CHECK(r.status(1500).session == 0 && !r.active());
+        // Replaying the exact same invalidated session ID must be rejected; a fresh session ID succeeds.
         r.receive(h, 1500);
-        CHECK(r.status(1500).session == 456);
-        r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1500);
+        CHECK(r.status(1500).session == 0 && !r.active());
+        h.session = 457;
+        r.receive(h, 1500);
+        CHECK(r.status(1500).session == 457);
+        auto lease = command(drone::Kind::lease, 2, 1000, 100000); lease.session = 457;
+        r.receive(lease, 1500);
         CHECK(r.status(1500).lease_us == 100000 && r.active());
+        // Duplicate hello with active session invalidates it, and sending it again must not re-establish it.
+        r.receive(h, 1600);
+        CHECK(!r.active());
+        r.receive(h, 1700);
+        CHECK(!r.active());
     }
     {
         // RX fault, timeout, and header noise during an active session must reset wire.received and request immediate status.
         drone::Runtime r(123); CHECK(r.tick(1000, 1000));
         drone::Wire w; TestUART u;
-        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1000);
+        auto start_session = [&](uint64_t session, uint64_t now) {
+            auto h = command(drone::Kind::hello, 1, 0); h.boot = 0; h.session = session; r.receive(h, now);
+            auto l = command(drone::Kind::lease, 2, 1000, 100000); l.session = session; r.receive(l, now);
+        };
+        start_session(456, 1000);
         CHECK(r.active());
         u.input[0] = 'D'; u.input[1] = 'R'; u.size = 2; u.read_at = 0;
         w.poll(r, 1000, u);
@@ -171,14 +185,14 @@ int main() {
         w.on_rx_fault(r);
         CHECK(!w.response);
         // Timeout on partial frame during active session triggers immediate response.
-        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 1000);
+        start_session(457, 1000);
         u.read_at = 0; w.poll(r, 1000, u);
         CHECK(w.received == 2 && !w.response);
         u.size = 0; w.poll(r, 25000, u);
         CHECK(w.received == 0 && !r.active() && w.response);
         // Header noise during active session triggers immediate response.
         w.response = false;
-        hello(r); r.receive(command(drone::Kind::lease, 2, 1000, 100000), 25000);
+        start_session(458, 25000);
         u.input[0] = 0xff; u.size = 1; u.read_at = 0;
         w.poll(r, 25000, u);
         CHECK(w.received == 0 && !r.active() && w.response);

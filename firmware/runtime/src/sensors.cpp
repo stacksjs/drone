@@ -35,10 +35,14 @@ bool decode_sensor(const uint8_t (&b)[sensor_frame_size], SensorFrame& f) {
     f.device = device; f.length = length; f.uncertainty_us = uncertainty_us;
     std::memcpy(f.payload, b + 44, 80); return true;
 }
+static bool valid_ubx_nav_pvt_header(const uint8_t* p) {
+    return p[0] == 0xb5 && p[1] == 0x62 && p[2] == 1 && p[3] == 7 && p[4] == 92 && p[5] == 0;
+}
 static unsigned resync_ubx(uint8_t (&bytes)[100], unsigned count) {
     for (unsigned pos = 1; pos < count; ++pos) {
         if (bytes[pos] == 0xb5 && (pos + 1 == count || bytes[pos + 1] == 0x62)) {
             const unsigned remain = count - pos;
+            if (remain >= 6 && !valid_ubx_nav_pvt_header(bytes + pos)) continue;
             std::memmove(bytes, bytes + pos, remain);
             return remain;
         }
@@ -46,26 +50,30 @@ static unsigned resync_ubx(uint8_t (&bytes)[100], unsigned count) {
     return 0;
 }
 bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
-    if (used > 0 && (now < first_us || now - first_us > 48000)) used = 0;
+    if (used > 0 && (now < first_us || now - first_us > 48000)) { used = 0; resynced = false; }
     if ((used == 0 && byte != 0xb5) || (used == 1 && byte != 0x62)) {
-        used = byte == 0xb5 ? 1 : 0; if (used) { bytes[0] = byte; first_us = now; } return false;
+        used = byte == 0xb5 ? 1 : 0; resynced = false; if (used) { bytes[0] = byte; first_us = now; } return false;
     }
-    if (used == 0) first_us = now;
+    if (used == 0) { first_us = now; resynced = false; }
     bytes[used++] = byte;
-    if (used == 6 && (bytes[2] != 1 || bytes[3] != 7 || bytes[4] != 92 || bytes[5] != 0)) {
+    if (used == 6 && !valid_ubx_nav_pvt_header(bytes)) {
         used = resync_ubx(bytes, 6);
+        resynced = used > 0;
         if (used) first_us = now;
         return false;
     }
     if (used != 100) return false;
     uint8_t a = 0, b = 0;
     for (unsigned i = 2; i < 98; ++i) { a = uint8_t(a + bytes[i]); b = uint8_t(b + a); }
-    if (a != bytes[98] || b != bytes[99]) {
+    if (!valid_ubx_nav_pvt_header(bytes) || a != bytes[98] || b != bytes[99]) {
         used = resync_ubx(bytes, 100);
+        resynced = used > 0;
         if (used) first_us = now;
         return false;
     }
+    const bool from_resync = resynced;
     used = 0;
+    resynced = false;
     if (now < first_us || now - first_us > 48000) return false;
     uint32_t tow = uint32_t(get(bytes + 6, 4));
     constexpr uint32_t week_ms = 604800000u, half_week_ms = week_ms / 2u;
@@ -74,7 +82,10 @@ bool UbxNavPvt::feed(uint8_t byte, uint64_t now, SensorFrame& f) {
     const bool reversed = seen && forward > half_week_ms;
     if (!reversed) { seen = true; last_tow = tow; }
     f.kind = SensorKind::gnss; f.device = 3; f.length = 80;
-    f.captured_us = first_us; f.flags = sensor_valid | sensor_estimated_time | (reversed ? sensor_source_time_error : 0);
+    f.captured_us = first_us;
+    f.flags = sensor_valid | sensor_estimated_time
+        | (reversed ? sensor_source_time_error : 0)
+        | (from_resync ? sensor_timing_unvalidated : 0);
     f.uncertainty_us = UINT32_MAX; // Receipt time only; no PPS measurement-time alignment yet.
     std::memcpy(f.payload, bytes + 6, 80);
     return true;

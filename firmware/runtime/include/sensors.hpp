@@ -38,6 +38,8 @@ struct Icm42688 {
         if (!initialized) return -1;
         uint8_t status = 0;
         if (!bus.read(0x2d, &status, 1)) return -1;
+        // Bit 7 of ICM-42688-P INT_STATUS (0x2D) is reserved 0; 0xFF/bit 7 signals a floating/disconnected MISO line.
+        if ((status & 0x80u) != 0) return -1;
         if (!(status & 8)) return 0;
         if (!bus.read(0x1d, f.payload, 14)) return -1;
         f.payload[14] = 0x06; f.payload[15] = 0x06;
@@ -96,6 +98,7 @@ struct UbxNavPvt {
     uint64_t first_us = 0;
     uint32_t last_tow = 0;
     bool seen = false;
+    bool resynced = false;
     bool feed(uint8_t byte, uint64_t now, SensorFrame& frame);
 };
 static_assert(sizeof(SensorFrame) <= 128, "Sensor record budget exceeded");

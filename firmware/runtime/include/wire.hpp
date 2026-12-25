@@ -63,15 +63,18 @@ struct Wire {
                 }
             }
         }
+        flush_tx(io);
+    }
+    template<class IO>
+    void flush_tx(IO& io) {
         for (unsigned i = 0; i < 32 && sent < tx_size && io.writable(); ++i)
             io.write(tx[sent++]);
     }
     void report(drone::Runtime& runtime, uint64_t now, bool periodic) {
         if (periodic) periodic_pending = true;
         if (sent != tx_size || (!response && !periodic_pending)) return;
-        uint8_t bytes[drone::frame_size];
-        drone::encode(runtime.status(now), bytes);
-        std::memcpy(tx, bytes, drone::frame_size); tx_size = drone::frame_size; sent = 0;
+        drone::encode_into(runtime.status(now), tx);
+        tx_size = drone::frame_size; sent = 0;
         response = false; periodic_pending = false;
     }
     bool queue_sensor(const SensorFrame& frame) {
