@@ -3,6 +3,8 @@ import { printAsync, printErrorAsyncSafe } from '@stacksjs/cli/output'
 import { formatX500DoctorReport, runX500Doctor } from '../../resources/functions/drone/x500/doctor'
 import { bootstrapDroneEnv } from '../../resources/functions/drone/x500/env'
 import { formatPiSystemdUnit, formatX500UdevRules } from '../../resources/functions/drone/x500/px4-profile'
+import type { X500RegionId } from '../../resources/functions/drone/x500/regions'
+import { formatX500RegionGuide } from '../../resources/functions/drone/x500/regions'
 
 export default defineCommand({
   name: 'x500:setup',
@@ -12,10 +14,19 @@ export default defineCommand({
     '--show-camera-token': 'Print a newly generated DRONE_CAMERA_TOKEN once for /camera login',
     '--print-udev': 'Print the Linux udev rule that grants dialout access and disables ModemManager on Pixhawk USB ports',
     '--print-service': 'Print an opt-in systemd user service unit for running Drone on Raspberry Pi 5',
+    '--region <region>': 'Print regional radio band and compliance checklist (us or eu-de) and exit',
     '--json': 'Emit structured JSON output without exposing secret values',
   },
   async handle(options) {
     try {
+      if (options.region) {
+        const normalized = options.region === 'eu' || options.region === 'de' ? 'eu-de' : options.region
+        if (normalized !== 'us' && normalized !== 'eu-de') {
+          throw new TypeError('Select --region us or eu-de (eu/de aliases accepted)')
+        }
+        await printAsync(formatX500RegionGuide(normalized as X500RegionId))
+        return
+      }
       if (options.printUdev) {
         await printAsync(formatX500UdevRules().trimEnd())
         return

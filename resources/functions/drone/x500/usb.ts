@@ -32,6 +32,7 @@ export interface SerialDiscoveryReport {
   readonly supported: boolean
   readonly devices: readonly DiscoveredSerialDevice[]
   readonly controllers: readonly DiscoveredSerialDevice[]
+  readonly usbUartAdapters: readonly DiscoveredSerialDevice[]
   /** Set only when exactly one unambiguous flight controller is present and readable. */
   readonly uniqueController: DiscoveredSerialDevice | null
   readonly ambiguous: boolean
@@ -129,6 +130,27 @@ const knownUsbCatalog: Readonly<Record<string, KnownUsbDevice>> = Object.freeze(
     suggestedDriver: 'ardupilot',
     defaultBaud: 115200,
     notes: 'ArduPilot ChibiOS single-port USB serial interface.',
+  }),
+  '3185:003a': Object.freeze({
+    label: 'Holybro Pixhawk 6X-RT / 6X Variant',
+    kind: 'flight-controller',
+    suggestedDriver: 'px4',
+    defaultBaud: 115200,
+    notes: 'Holybro Pixhawk 6X family USB CDC-ACM interface.',
+  }),
+  '3185:003b': Object.freeze({
+    label: 'Holybro Pixhawk 6C / 6X Variant',
+    kind: 'flight-controller',
+    suggestedDriver: 'px4',
+    defaultBaud: 115200,
+    notes: 'Holybro Pixhawk 6-series USB CDC-ACM interface.',
+  }),
+  '0483:5740': Object.freeze({
+    label: 'STM32 Virtual COM Port (Pixhawk / Betaflight / ArduPilot)',
+    kind: 'flight-controller',
+    suggestedDriver: 'px4',
+    defaultBaud: 115200,
+    notes: 'STM32 CDC-ACM flight controller. Specify --driver ardupilot if running ArduCopter.',
   }),
   '10c4:ea60': Object.freeze({
     label: 'CP2102N USB-UART Adapter',
@@ -299,6 +321,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
       supported: false,
       devices: [],
       controllers: [],
+      usbUartAdapters: [],
       uniqueController: null,
       ambiguous: false,
       duplicateSerialZero: false,
@@ -336,6 +359,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
   })
 
   const controllers = devices.filter(d => d.recognized?.kind === 'flight-controller')
+  const usbUartAdapters = devices.filter(d => d.recognized?.kind === 'usb-uart')
   const serialZeroControllers = controllers.filter(d => d.serial === '0')
   const duplicateSerialZero = serialZeroControllers.length > 1
   const ambiguous = controllers.length > 1
@@ -371,6 +395,7 @@ export function discoverSerialControllers(adapters: UsbScanAdapters = createLinu
     supported: true,
     devices,
     controllers,
+    usbUartAdapters,
     uniqueController,
     ambiguous,
     duplicateSerialZero,

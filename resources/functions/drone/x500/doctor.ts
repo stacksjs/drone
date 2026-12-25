@@ -295,8 +295,8 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
         }
         else if (pd5v === null && maxMa === 3000) {
           powerStatus = 'warn'
-          powerSummary = 'No USB-C PD 5 A offer detected (reported 3000 mA). Expected if using a 5 V GPIO regulator (Pololu D24V50F5) without EEPROM override, or a 3 A USB-C supply.'
-          powerFix = 'On bench, use the official Raspberry Pi 27 W USB-C supply. On X500 5 V GPIO rail, validate EXT5V_V voltage under full CPU + camera load.'
+          powerSummary = 'No USB-C PD 5 A offer detected (reported 3000 mA). Expected if using a 5 V GPIO regulator (Pololu D24V50F5) without usb_max_current_enable=1, or a 3 A USB-C supply.'
+          powerFix = 'On bench, use the official Raspberry Pi 27 W USB-C supply. On a verified 5 V / 5 A GPIO regulator, add usb_max_current_enable=1 to /boot/firmware/config.txt so USB ports are not limited to 600 mA, and measure EXT5V_V under full load.'
         }
         else {
           powerStatus = 'warn'
@@ -523,6 +523,7 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
     }
     else {
       const bootloaders = usb.devices.filter(d => d.recognized?.kind === 'bootloader')
+      const uarts = usb.usbUartAdapters ?? []
       checks.push({
         id: 'x500-controller',
         category: 'x500-usb',
@@ -530,8 +531,12 @@ export function runX500Doctor(options: { rootDir?: string, probes?: DoctorProbes
         status: 'warn',
         summary: bootloaders.length > 0
           ? `${bootloaders[0]!.recognized?.label} detected at ${bootloaders[0]!.devPath} (waiting for app boot).`
-          : 'No Pixhawk 6C / 6X / ArduPilot USB controller currently plugged in.',
-        fix: 'With propellers removed, connect your Pixhawk 6C/6X to the Pi 5 over a USB data cable and re-run ./buddy x500:doctor.',
+          : uarts.length > 0
+            ? `No direct Pixhawk USB CDC-ACM found, but ${uarts[0]!.recognized?.label} detected at ${uarts[0]!.preferredPath}.`
+            : 'No Pixhawk 6C / 6X / ArduPilot USB controller currently plugged in.',
+        fix: uarts.length > 0
+          ? `If wired to TELEM2 or SiK radio, run: ./buddy x500:watch --serial ${uarts[0]!.preferredPath} --baud 230400 (or connect Pixhawk USB directly).`
+          : 'With propellers removed, connect your Pixhawk 6C/6X to the Pi 5 over a USB data cable and re-run ./buddy x500:doctor.',
       })
     }
   }
