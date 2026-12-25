@@ -1,4 +1,5 @@
 import type { CacheConfig } from '@stacksjs/types'
+import { env } from '@stacksjs/env'
 
 /**
  * **Cache Configuration**
@@ -11,7 +12,7 @@ export default {
   /**
    * The cache driver to use ('memory' or 'redis')
    */
-  driver: 'memory',
+  driver: env.CACHE_DRIVER === 'redis' ? 'redis' : 'memory',
 
   /**
    * Key prefix for cache namespacing
@@ -47,11 +48,11 @@ export default {
      * Redis driver configuration
      */
     redis: {
-      host: '127.0.0.1',
-      port: 6379,
-      username: '',
-      password: '',
-      database: 0,
+      host: env.REDIS_HOST || '127.0.0.1',
+      port: env.REDIS_PORT ?? 6379,
+      username: env.REDIS_USERNAME || '',
+      password: env.REDIS_PASSWORD || '',
+      database: env.REDIS_DATABASE ?? 0,
       tls: false,
     },
 
@@ -62,11 +63,11 @@ export default {
      * protocol, port 3306). Set `ssl: true` for managed SingleStore (Helios).
      */
     singlestore: {
-      host: '127.0.0.1',
-      port: 3306,
-      username: 'root',
-      password: '',
-      database: 'stacks',
+      host: env.SINGLESTORE_HOST || '127.0.0.1',
+      port: env.SINGLESTORE_PORT ?? 3306,
+      username: env.SINGLESTORE_USERNAME || 'root',
+      password: env.SINGLESTORE_PASSWORD || '',
+      database: env.SINGLESTORE_DATABASE || 'stacks',
       table: 'stacks_cache',
       ssl: false,
     },

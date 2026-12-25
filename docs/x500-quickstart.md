@@ -138,7 +138,7 @@ ssh -L 3000:127.0.0.1:3000 -L 3008:127.0.0.1:3008 pi@raspberrypi.local
 
 Then open `http://localhost:3000/setup` and `http://localhost:3000/camera` on your laptop.
 
-- Open `/setup` for live host readiness, the interactive 5-step bring-up checklist, Pixhawk 6C/6X parameter tables, local browser `.params` + review-patch checker, weight/power/endurance estimator, serial receipt analyzer, wiring safety table, and US vs Germany/EU radio and compliance checklists (`./buddy x500:setup --region us` or `--region eu-de`).
+- Open `/setup` for live host readiness (served read-only from [`GET /api/x500/readiness`](api.md#read-only-http-api) with secrets, paths and serial IDs scrubbed), the interactive 5-step bring-up checklist, Pixhawk 6C/6X parameter tables, local browser `.params` + review-patch checker, weight/power/endurance estimator, serial receipt analyzer, wiring safety table, and US vs Germany/EU radio and compliance checklists (`./buddy x500:setup --region us` or `--region eu-de`).
 - Open `/camera`, enter `DRONE_CAMERA_TOKEN` from your `.env` file, and test **Start replay** or **Start Pi AI Camera** for explicit person selection.
 
 If you want Drone to start as an opt-in user service on the Pi 5, generate and review the systemd unit first:

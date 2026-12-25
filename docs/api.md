@@ -122,6 +122,27 @@ and frame 1. It never encodes arm, takeoff or mode-change commands.
 
 `GET /api/drone/capabilities` returns the adapter names, coordinate frame, default limits and
 `physicalFlightEnabled: false`. It is deliberately public metadata and has no actuator side effects.
+
+`GET /api/x500/readiness` returns a sanitized read-only host readiness snapshot for the `/setup`
+workspace, backed by `runX500Doctor()` and `publicX500Readiness()`. Its JSON response schema is:
+
+- `kind`: `'x500-readiness-v1'`
+- `overall`: `'ready' | 'needs-attention' | 'blocked'`
+- `host`: platform, architecture, Bun runtime version and Raspberry Pi 5 model summary
+- `counts`: `{ pass, warn, fail, skip }`
+- `checks`: array of `{ id, category, title, status, summary, fix? }`
+- `usb`: `{ supported, controllerCount, ambiguous, duplicateSerialZero, modemManagerActive, dialoutMember, uniqueLabel, uniqueDriver, uniqueReadable }`
+- `nextSteps`: ordered remediation hints
+- `physicalFlightEnabled`: `false`
+
+The endpoint scrubs USB device paths (`/dev/ttyACM*`, `/dev/serial/by-id/*`), host filesystem paths,
+secret lengths and `.local` hostnames before responding. Results are cached in memory for 5 seconds
+using a monotonic clock (`performance.now()`), and every response sets
+`Cache-Control: private, no-store`, `Cross-Origin-Resource-Policy: same-origin` and
+`X-Content-Type-Options: nosniff`. It returns HTTP `200` on success and HTTP `503`
+(`{ error: 'Readiness check unavailable' }`) if the readiness probe fails unexpectedly. It never
+opens serial ports for writing or sends actuator commands.
+
 Camera selection/source mutations are bearer-protected and never actuate a vehicle. No web flight-control mutation endpoints exist. The browser simulator state lives in its own tab.
 
 ## Camera and visual interlock

@@ -30,6 +30,18 @@ the Pi does not start it, install camera packages or access hardware. CI rehears
 on Ubuntu ARM64. For a separate physical [still capture](farm-companion.md#check-one-pi-ai-camera-still-on-the-bench), install the vendor packages on the Pi. Open the [packaged workspace](farm-companion.md#open-the-farm-workspace)
 locally or use a laptop over SSH with Pi OS Lite.
 
+## Contents
+
+- [Source installation and hardware checks](#source-installation-and-hardware-checks)
+- [Owned runtime development](#owned-runtime-development)
+- [Check HomeOS startup on a separate Pi 5 card](#check-homeos-startup-on-a-separate-pi-5-card)
+- [Test the HomeOS heartbeat receiver in QEMU](#test-the-homeos-heartbeat-receiver-in-qemu)
+- [Check Pi 5 board identity in a HomeOS guest](#check-pi-5-board-identity-in-a-homeos-guest)
+- [Optional flight-controller telemetry](#optional-flight-controller-telemetry)
+- [Measure the receive-only serial link](#measure-the-receive-only-serial-link)
+- [Review a saved PX4 pilot source](#review-a-saved-px4-pilot-source)
+- [Wiring responsibilities](#wiring-responsibilities)
+
 ## Source installation and hardware checks
 
 1. Install the Active Cooler, microSD and camera cable with power disconnected. Image the card using

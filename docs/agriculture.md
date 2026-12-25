@@ -16,6 +16,19 @@ for raw pixel provenance, visible/index capture views, sample inspection, parcel
 livestock declarations. Default collection completes with 32 acknowledged multi-band frames. An
 incomplete run cannot count as a successful demonstration of a later injected hazard.
 
+## Contents
+
+- [Calibration and raw measurements](#calibration-and-raw-measurements)
+- [Index verification and uncertainty](#index-verification-and-uncertainty)
+- [Map a registered red and near-infrared pair](#map-a-registered-red-and-near-infrared-pair)
+- [Route, timing and field support](#route-timing-and-field-support)
+- [Explicit livestock observations](#explicit-livestock-observations)
+- [Find canopy changes for pest scouting](#find-canopy-changes-for-pest-scouting)
+- [Review overlapping thermal pasture images](#review-overlapping-thermal-pasture-images)
+- [Evidence, export and remaining acceptance](#evidence-export-and-remaining-acceptance)
+- [Review canopy temperatures before a field walk](#review-canopy-temperatures-before-a-field-walk)
+- [Grower coverage exercise](#grower-coverage-exercise)
+
 ## Calibration and raw measurements
 
 Visible RGBA is a separate image. Red and NIR are unsigned 16-bit numeric bands on an explicitly
