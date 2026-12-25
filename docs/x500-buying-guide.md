@@ -108,20 +108,20 @@ Subject: Reseller & OEM Partnership Inquiry - Open Farming (Public Benefit Compa
 
 Hello Holybro Sales & Partnership Team,
 
-My name is Chris Breuer, founder of Open Farming (https://openfarm.ing). We are transitioning Open Farming into a Public Benefit Company focused on building affordable, open-source field scouting, mapping, and autonomy tools for independent farmers in both the United States and Germany / Europe.
+My name is Chris Breuer, founder of Open Farming (https://openfarm.ing). We are transitioning Open Farming into a Public Benefit Company focused on building affordable, open-source field scouting, mapping, and autonomy tools for independent farmers in both the United States and Germany / Europe. We are looking to raise funds early next year to build our initial agricultural fleet and launch grower deployments across both regions.
 
 We have standardized our companion-computer architecture (Raspberry Pi 5 + Pi AI Camera running our open-source Stacks Drone software at https://github.com/stacksjs/drone) around the Holybro X500 V2 Development Kit with the full-size Pixhawk 6C, M10 Standard GPS (12040), PM02 V3, and SiK V3 telemetry radios.
 
-We would like to apply to become an authorized Holybro partner / reseller so we can bundle and resell Holybro X500 V2 kits, Pixhawk 6C/6X flight controllers, M10 GPS units, power modules, and spare parts directly to farmers and agricultural cooperatives in both the US (915 MHz) and EU/Germany (433 MHz).
+We would like to apply to become an authorized Holybro partner / reseller ahead of our initial fleet build so we can source our fleet hardware directly and also bundle, support, and resell Holybro X500 V2 kits, Pixhawk 6C/6X flight controllers, M10 GPS units, power modules, and spare parts to farmers and agricultural cooperatives in both the US (915 MHz) and EU/Germany (433 MHz).
 
 Could you please share what Holybro requires to onboard us as a partner or reseller, including:
 
-1. Required business documentation (especially as we formalize our US Public Benefit Company structure and serve EU/Germany customers).
-2. Wholesale / dealer pricing tiers, minimum order quantities (MOQ), and lead times for:
+1. Required business documentation (for a US Public Benefit Company preparing to raise funds early next year for an initial fleet and serving both US and EU/Germany customers).
+2. Wholesale / dealer and fleet pricing tiers, minimum order quantities (MOQ), and lead times for:
    - PX4 Development Kit X500 V2 (Pixhawk 6C + M10 GPS) in both 915 MHz (SKU 30189) and 433 MHz (SKU 30188)
    - X500 V2 ARF Kit (SKU 30125), Pixhawk 6C (11054 / 11055), PM02 V3 (15010), M10 Standard GPS (12040), and SiK V3 pairs (17012 / 17013)
    - Replacement ESCs (520081), motors (520085 / 520086), PDBs (18069A), and 1045 propellers (530084)
-3. Current stock availability and fulfillment options for both US and Germany/EU delivery (and whether we can start with an initial 2-kit evaluation order: one 915 MHz US unit and one 433 MHz EU unit).
+3. Current stock availability and fulfillment options for both US and Germany/EU delivery (and whether we can start right away with an initial 2-kit evaluation order: one 915 MHz US unit and one 433 MHz EU unit, ahead of our initial fleet order next year).
 4. Hardware revision confirmation for current production lots (specifically confirming ICM-42688-P + BMI088 IMU pairing on Pixhawk 6C, M10 12040 with safety switch/buzzer, and supplied power-module lead ratings).
 5. Warranty, RMA, and spare-parts support terms for partner resellers.
 
