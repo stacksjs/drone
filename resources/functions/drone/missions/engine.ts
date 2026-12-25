@@ -166,7 +166,7 @@ export function createMissionEngine(input: unknown, model: DistanceModel = 'scal
   }
 }
 export type MissionEngine = ReturnType<typeof createMissionEngine>
-function deepEqualJson(a: unknown, b: unknown): boolean {
+export function deepEqualJson(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
   if (Array.isArray(a) !== Array.isArray(b)) return false
@@ -251,7 +251,7 @@ function readinessArray(value: unknown, maximum: number): unknown[] {
 }
 function readinessNumber(value: unknown, min = -1e6, max = 1e6): number { if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || JSON.stringify(value).length > 32) return readinessInvalid(); return value }
 function readinessEpoch(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return readinessInvalid()
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 45000) return readinessInvalid()
   return value
 }
 function readinessId(value: unknown): string { if (typeof value !== 'string' || value.length > 40 || !/^[a-z][a-z0-9-]{0,39}$/.test(value)) return readinessInvalid(); return value }

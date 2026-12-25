@@ -34,7 +34,7 @@ const qualifiedSources = {
   'resources/functions/drone/public-safety/planner.ts': '1abefe65c82dc875539fea39d0365d8cc1a33c38e96a8ee20cfd70621337d04f',
   'resources/functions/drone/public-safety/runtime.ts': 'e843ad8f5706d8aa2da6da45d6866ec7b9e1d30da4ee9175712c6cc6353b0c7c',
   'resources/functions/drone/estimation/simulation-math.ts': 'd435d3af07746458dca1dbde8335a7141695178a28e7bd349e6883e2ce9d45f3',
-  'resources/functions/drone/missions/plan.ts': 'c60dd7c70beeaf211df883e44510d888cfe8d845826f1738efb167b76ce68b81',
+  'resources/functions/drone/missions/plan.ts': 'f117923db3c0457cb3f820207542a72e4922aba56ea2063cf97467e0034a2fab',
   'resources/functions/drone/mapping/planner.ts': '76f0f49d2adebc2f9f9900d0d236efb3caf7d39d128f75322008503357da8ded',
   'resources/functions/drone/mapping/runtime.ts': 'e2b4ba7104ae157bcd7a2524290705194333c060a69272d6f46997d8699766f8',
   'resources/functions/drone/mapping/capture-limits.ts': '4c2145b1a00f4e570ab911b35cabf493d18c1ebbe6d280c0d9769a42c221a860',

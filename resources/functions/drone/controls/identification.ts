@@ -92,15 +92,17 @@ export const rateAutotuneLimits = Object.freeze({ minimumRSquared: 0.8, scale: [
  * either fit is poor or the two axes disagree by more than a third, rather than clamped into a guess.
  */
 export function recommendRateGainScale(fits: RateAxisFit[], nominalInertiaKgM2: readonly number[]): { scale: number } | { refused: string } {
-  if (fits.length !== 3 || nominalInertiaKgM2.length !== 3) throw new RangeError('Rate autotune needs three axis fits and nominal inertia')
+  if (fits.length !== 3 || nominalInertiaKgM2.length !== 3 || !nominalInertiaKgM2.every(n => typeof n === 'number' && Number.isFinite(n) && n > 0)) {
+    throw new RangeError('Rate autotune needs three axis fits and positive finite nominal inertia')
+  }
   const ratios: number[] = []
   for (const axis of [0, 1]) {
     const fit = fits[axis]!
-    if (!Number.isFinite(fit.inertiaKgM2) || fit.inertiaKgM2 <= 0 || fit.rSquared < rateAutotuneLimits.minimumRSquared) return { refused: `axis-${axis}-fit-quality` }
+    if (!Number.isFinite(fit.inertiaKgM2) || !(fit.inertiaKgM2 > 0) || !(fit.rSquared >= rateAutotuneLimits.minimumRSquared)) return { refused: `axis-${axis}-fit-quality` }
     ratios.push(fit.inertiaKgM2 / nominalInertiaKgM2[axis]!)
   }
-  if (Math.abs(ratios[0]! - ratios[1]!) > Math.max(ratios[0]!, ratios[1]!) / 3) return { refused: 'roll-pitch-disagreement' }
+  if (!(Math.abs(ratios[0]! - ratios[1]!) <= Math.max(ratios[0]!, ratios[1]!) / 3)) return { refused: 'roll-pitch-disagreement' }
   const scale = (ratios[0]! + ratios[1]!) / 2
-  if (scale < rateAutotuneLimits.scale[0] || scale > rateAutotuneLimits.scale[1]) return { refused: 'scale-outside-envelope' }
+  if (!(scale >= rateAutotuneLimits.scale[0] && scale <= rateAutotuneLimits.scale[1])) return { refused: 'scale-outside-envelope' }
   return { scale }
 }

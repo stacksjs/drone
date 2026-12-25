@@ -1,5 +1,6 @@
 import type { SensorVector } from '../sensors/types'
 import type { Quaternion } from './frames'
+import { rotateBodyToNed } from './frames'
 
 /**
  * Camera-to-body rotation and latency for visual-inertial odometry.
@@ -65,12 +66,6 @@ function symmetricEigen(input: number[], n: number): { values: number[], vectors
   return { values: Array.from({ length: n }, (_, i) => a[i * n + i]!), vectors: v }
 }
 
-const rotate = (q: Quaternion, x: SensorVector): SensorVector => {
-  const [w, a, b, c] = q
-  const t = [2 * (b * x[2] - c * x[1]), 2 * (c * x[0] - a * x[2]), 2 * (a * x[1] - b * x[0])]
-  return [x[0] + w * t[0]! + b * t[2]! - c * t[1]!, x[1] + w * t[1]! + c * t[0]! - a * t[2]!, x[2] + w * t[2]! + a * t[1]! - b * t[0]!]
-}
-
 /**
  * With `center`, both sets are shifted to zero mean before the fit, so a constant offset such as a
  * residual gyro bias does not bend the rotation. Leave it off for velocities, whose mean is signal.
@@ -113,7 +108,7 @@ export function estimateCameraRotation(pairs: readonly { camera: SensorVector, b
   q = q.map(x => x / norm * (q[0] < 0 ? -1 : 1)) as Quaternion
   let residual = 0
   for (const { camera, body } of usable) {
-    const r = rotate(q, camera)
+    const r = rotateBodyToNed(q, camera)
     residual += (body[0] - r[0]) ** 2 + (body[1] - r[1]) ** 2 + (body[2] - r[2]) ** 2
   }
   return { cameraToBodyWxyz: q, residualRms: Math.sqrt(residual / usable.length), excitationRatio, samples: usable.length }

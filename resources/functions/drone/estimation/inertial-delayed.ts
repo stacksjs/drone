@@ -99,11 +99,17 @@ export function createDelayedInertialFusion(ekf: InertialEkf, options: { history
         ekf.restore(beforeState, { counters: beforeCounters })
         return reject('filter-invalid', delayUs)
       }
-      if (earlier === measurement) own = result
+      if (earlier === measurement) {
+        own = result
+        if (!result.accepted) break
+      }
       else if (!result.accepted) replayRejected++
     }
     if (!own!.accepted) {
-      ekf.restore(beforeState)
+      const restored = measurement.kind === 'heading' && own!.reason === 'innovation-gate'
+        ? { ...beforeState, consecutiveHeadingRejections: beforeState.consecutiveHeadingRejections + 1 }
+        : beforeState
+      ekf.restore(restored)
       return { ...own!, epochUs: entry.atUs, delayUs, replayedSamples: 0, replayRejected: 0 }
     }
     const stagedPredicted: InertialEkfState[] = []

@@ -1,6 +1,7 @@
 import type { SensorVector } from '../sensors/types'
 import type { VehicleMissionAction, VehicleMissionObservation, VehicleMissionPlan, VehicleMissionSnapshot, VehicleMissionTask, VehiclePayloadAck, VehiclePayloadCommand, VehicleVtolTransitionCommand, VehicleVtolTransitionObservation } from '../vehicles/types'
 import type { MissionState } from './engine'
+import { deepEqualJson } from './engine'
 import { vehicleKinds } from '../vehicles/types'
 import { authorityStates } from '../authority/supervisor'
 import { validVector } from '../controls/model'
@@ -393,19 +394,6 @@ export function createVehicleMissionEngine(input: unknown) {
     },
   }
 }
-function deepEqualJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  if (Array.isArray(a)) {
-    const bb = b as unknown[]
-    return a.length === bb.length && a.every((v, i) => deepEqualJson(v, bb[i]))
-  }
-  const ao = a as Record<string, unknown>, bo = b as Record<string, unknown>
-  const ak = Object.keys(ao), bk = Object.keys(bo)
-  return ak.length === bk.length && ak.every(k => Object.hasOwn(bo, k) && deepEqualJson(ao[k], bo[k]))
-}
-
 export function replayVehicleMission(trace: VehicleMissionTrace) {
   if (!object(trace) || !keys(trace, ['version', 'evidence', 'plan', 'rows']) || ![2, 3, 4].includes(trace.version) || trace.evidence !== 'owned-vehicle-mission-simulation' || !Array.isArray(trace.rows) || trace.rows.length > vehicleMissionLimits.rows) throw new TypeError('Invalid vehicle mission trace')
   if (trace.version === 4 && !trace.rows.some(row => row?.revision)) throw new TypeError('Vehicle mission trace version 4 requires a changed plan')

@@ -123,6 +123,7 @@ export function createAntennaTracker(input: AntennaConfig, now: () => number) {
       const failure = angleFailure(c, next)
       if (failure) { halt(failure); return false }
       if (mode !== 'manual') {
+        if (mode === 'tracking' && at - tickAt > c.maxTickGapMs) { halt('tick-gap'); return false }
         if (mode !== 'tracking') velocity = { panDegPerSecond: 0, tiltDegPerSecond: 0 }
         tickAt = at
       }

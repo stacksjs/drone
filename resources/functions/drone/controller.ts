@@ -11,6 +11,7 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
   let enabledUntil = -Infinity
   let enabledAt = Infinity
   let target: Target | undefined
+  let lastValidTargetMs = -Infinity
   let lastNow = -Infinity
   let closed = false
   return {
@@ -23,8 +24,10 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
     },
     setTarget(next: Target) {
       if (closed || next.id !== targetId || !Number.isFinite(next.receivedAtMs)) return
-      const poisonedFuture = target !== undefined && Number.isFinite(lastNow) && target.receivedAtMs > lastNow && next.receivedAtMs <= lastNow
-      if (!target || poisonedFuture || next.receivedAtMs > target.receivedAtMs) target = structuredClone(next)
+      const poisonedFuture = target !== undefined && Number.isFinite(lastNow) && target.receivedAtMs > lastNow && next.receivedAtMs <= lastNow && next.receivedAtMs > lastValidTargetMs
+      if ((!target && next.receivedAtMs > lastValidTargetMs) || poisonedFuture || (target !== undefined && next.receivedAtMs > target.receivedAtMs)) {
+        target = structuredClone(next)
+      }
     },
     tick(nowMs: number): Decision {
       if (closed) return { kind: 'release', reason: 'Controller closed' }
@@ -32,6 +35,9 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
       if (!clockValid) enabledUntil = -Infinity
       else lastNow = nowMs
       if (nowMs < enabledAt) enabledUntil = -Infinity
+      if (clockValid && target && target.receivedAtMs <= nowMs) {
+        lastValidTargetMs = Math.max(lastValidTargetMs, target.receivedAtMs)
+      }
       let telemetry
       try { telemetry = adapter.read() }
       catch (error) {
@@ -41,6 +47,10 @@ export function createController(adapter: FlightAdapter, behavior: Behavior, opt
         throw error
       }
       let decision = decide({ telemetry, target, targetId, enabled: clockValid && nowMs >= enabledAt && nowMs < enabledUntil, nowMs, behavior, limits })
+      if (clockValid && target && target.receivedAtMs > nowMs) {
+        // Clear an untrusted future-dated target after rejecting it so valid pre-tick updates are not locked out.
+        target = undefined
+      }
       if (guard && decision.kind === 'velocity') {
         try {
           const blocked = guard(nowMs)

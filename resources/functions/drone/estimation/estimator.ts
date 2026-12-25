@@ -187,7 +187,12 @@ export function createEstimator(options: { simulationMath?: SimulationMath, orig
     if (samples.length < c.minimumSampleFraction * baselineS / 0.02 || Number(samples[0]!.atUs - first.atUs) / 1e6 > 0.1) return
     const measured = [0, 1, 2].map(i => samples.reduce((sum, row) => sum + row.forceNed[i]!, 0) / samples.length) as SensorVector
     const expected = velocityNed.map((n, i) => (n - first.velocityNed[i]!) / baselineS - (i === 2 ? gravity : 0)) as SensorVector
-    const m = measured.map(n => n / Math.hypot(...measured)), r = expected.map(n => n / Math.hypot(...expected))
+    const measuredNorm = Math.hypot(...measured), expectedNorm = Math.hypot(...expected)
+    if (!Number.isFinite(measuredNorm) || !Number.isFinite(expectedNorm) || measuredNorm < 0.25 * gravity || expectedNorm < 0.25 * gravity) {
+      aidingStats.rejected++
+      return
+    }
+    const m = measured.map(n => n / measuredNorm), r = expected.map(n => n / expectedNorm)
     const error: SensorVector = [m[1]! * r[2]! - m[2]! * r[1]!, m[2]! * r[0]! - m[0]! * r[2]!, m[0]! * r[1]! - m[1]! * r[0]!]
     const dot = m[0]! * r[0]! + m[1]! * r[1]! + m[2]! * r[2]!
     const magnitude = Math.hypot(...error)

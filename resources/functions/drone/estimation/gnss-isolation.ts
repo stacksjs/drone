@@ -19,14 +19,20 @@ import type { InertialGnssSample, InertialUpdateResult } from './inertial-ekf'
  *   is suspect, for example an IMU fault. After `reinitializeAfter` such epochs the isolator asks
  *   the caller to reinitialize position and velocity from the receivers' consensus.
  */
-export const gnssIsolationPolicy = Object.freeze({
+export interface GnssIsolationPolicy {
+  readonly pairGate: number
+  readonly isolateAfter: number
+  readonly rejoinAfter: number
+  readonly reinitializeAfter: number
+}
+
+export const gnssIsolationPolicy: GnssIsolationPolicy = Object.freeze({
   /** chi-square 99.9% for the three-axis position difference of two receivers. */
   pairGate: 16.266,
   isolateAfter: 3,
   rejoinAfter: 25,
   reinitializeAfter: 5,
 })
-export type GnssIsolationPolicy = typeof gnssIsolationPolicy
 
 export interface GnssReceiverEpoch { receiverId: string, sample: InertialGnssSample }
 
@@ -47,6 +53,13 @@ interface ReceiverState { votes: number, clean: number, isolated: boolean }
 
 export function createGnssFaultIsolator(receiverIds: readonly string[], policy: GnssIsolationPolicy = gnssIsolationPolicy) {
   if (receiverIds.length < 2 || new Set(receiverIds).size !== receiverIds.length) throw new RangeError('Fault isolation needs at least two distinct receivers')
+  if (!policy || typeof policy !== 'object'
+    || !Number.isFinite(policy.pairGate) || !(policy.pairGate > 0)
+    || !Number.isSafeInteger(policy.isolateAfter) || policy.isolateAfter < 1
+    || !Number.isSafeInteger(policy.rejoinAfter) || policy.rejoinAfter < 1
+    || !Number.isSafeInteger(policy.reinitializeAfter) || policy.reinitializeAfter < 1) {
+    throw new RangeError('Invalid GNSS isolation policy')
+  }
   const states = new Map<string, ReceiverState>(receiverIds.map(id => [id, { votes: 0, clean: 0, isolated: false }]))
   let commonMode = 0
 
@@ -123,7 +136,7 @@ export function createGnssFaultIsolator(receiverIds: readonly string[], policy: 
       for (const r of results) {
         const state = states.get(r.receiverId)!
         const outvoted = !r.passes && voters.some(p => !agree(r.sample, p.sample, q))
-        const clean = r.passes && consistentWith(r, voters)
+        const clean = r.passes && (!state.isolated || voters.length > 0) && consistentWith(r, voters)
         state.votes = outvoted ? state.votes + 1 : 0
         state.clean = clean ? state.clean + 1 : 0
         if (!state.isolated && state.votes >= policy.isolateAfter) state.isolated = true
