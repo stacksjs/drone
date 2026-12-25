@@ -29,7 +29,8 @@ export interface SerialTelemetryReader {
 const sttyBin = existsSync('/usr/bin/stty') ? '/usr/bin/stty' : existsSync('/bin/stty') ? '/bin/stty' : 'stty'
 
 function terminalSettings(fd: number, args: string[]): string {
-  const settings = spawnSync(sttyBin, args, { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 4096 })
+  // The C locale keeps the report below in the words this file reads.
+  const settings = spawnSync(sttyBin, args, { stdio: [fd, 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' }, encoding: 'utf8', timeout: 1000, killSignal: 'SIGKILL', maxBuffer: 4096 })
   if (settings.error || settings.status !== 0) {
     const detail = (settings.stderr ?? '').trim()
     throw new Error(detail ? `Serial port settings unavailable: ${detail}` : 'Serial port settings unavailable', { cause: settings.error })
@@ -115,7 +116,8 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     if (savedParts.length < 2 || !savedParts.every(part => /^[0-9a-f]+$/i.test(part))) throw new Error('Serial port settings are invalid')
     originalSettings = saved
     terminalSettings(settingsFd, ['raw', '-echo', 'clocal', '-hupcl', '-crtscts', '-ixon', '-ixoff', 'cs8', '-parenb', '-cstopb', String(baud), 'min', '1', 'time', '0'])
-    if (terminalSettings(settingsFd, ['speed']) !== String(baud)) throw new Error('Serial port did not apply requested baud rate')
+    // GNU also prints the rate alone for `speed`. The stty in Ubuntu 26.04 refuses that, and both print it first for `-a`.
+    if (/^speed (\d+) baud/.exec(terminalSettings(settingsFd, ['-a']))?.[1] !== String(baud)) throw new Error('Serial port did not apply requested baud rate')
     // A child can set its standard input to blocking. Give the reader its own open file description.
     readerFd = openSync(path, flags)
     verifyDevice(readerFd)
