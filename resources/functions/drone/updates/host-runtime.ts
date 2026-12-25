@@ -59,7 +59,8 @@ export async function observeRuntimeHostImage(options: {
   let artifact: string | undefined
   let started = 0
   let stop: RuntimeFrame | undefined, last: Readonly<RuntimeFrame> | undefined
-  const report = await runRuntimeBench({ project, ticks: 100, fault: 'none',
+  // A trial runs the build and its checks itself. It never trusts the cached result of an earlier run.
+  const report = await runRuntimeBench({ project, freshBuild: true, ticks: 100, fault: 'none',
     async onBuild(path) {
       await checkSource()
       const built = regularFile(path, imageLimit)

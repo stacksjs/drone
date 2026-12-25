@@ -7,11 +7,11 @@ import { decodeRuntimeFrame, encodeRuntimeFrame, runtimeCrc32, runtimeFlags } fr
 
 export const runtimeBenchFaults = ['none', 'deadline', 'stale', 'expiry', 'replay', 'version'] as const
 export type RuntimeBenchFault = typeof runtimeBenchFaults[number]
-export async function runRuntimeBench(options: { project?: string, ticks?: number, fault?: RuntimeBenchFault, onBuild?: (artifact: string) => Promise<void>, onExit?: (exit: Readonly<RuntimeHarnessEnding>) => void, onRequest?: (line: string, atMs: number) => void | Promise<void>, onStatus?: (status: Readonly<RuntimeFrame>, atMs: number) => void | Promise<void> } = {}) {
+export async function runRuntimeBench(options: { project?: string, freshBuild?: boolean, ticks?: number, fault?: RuntimeBenchFault, onBuild?: (artifact: string) => Promise<void>, onExit?: (exit: Readonly<RuntimeHarnessEnding>) => void, onRequest?: (line: string, atMs: number) => void | Promise<void>, onStatus?: (status: Readonly<RuntimeFrame>, atMs: number) => void | Promise<void> } = {}) {
   const ticks = options.ticks ?? 1000
   const fault = options.fault ?? 'none'
   if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 100000 || !runtimeBenchFaults.includes(fault)) throw new RangeError('Use 1..100000 ticks and a supported bench fault')
-  const build = await buildRuntime({ project: options.project })
+  const build = await buildRuntime({ project: options.project, force: options.freshBuild })
   await options.onBuild?.(build.artifact)
   const harness = openRuntimeHarness(build.artifact)
   const session = createRuntimeSession()
