@@ -250,6 +250,26 @@ export function createSerialStream(options: Omit<AutopilotSessionOptions, 'kind'
       heartbeatSequence, batterySequence, lastFix,
       heartbeats: heartbeat.count, positions: position.count, batteries: battery.count,
     }),
+    /** Read-only per-stream liveness for indoor bench telemetry where GPS/position may not exist yet. */
+    liveStatus() {
+      const elapsed = now() - start
+      const age = (lastMs: number) => Number.isFinite(lastMs) ? Math.max(0, Math.round(elapsed - lastMs)) : null
+      return {
+        bytes: input.bytes,
+        decodedFrames: input.decodedFrames,
+        heartbeats: heartbeat.count,
+        batteries: battery.count,
+        knownBatteries: knownBattery.count,
+        positions: position.count,
+        heartbeatAgeMs: age(heartbeat.last),
+        batteryAgeMs: age(battery.last),
+        positionAgeMs: age(position.last),
+        otherSourceHeartbeats: input.otherSourceHeartbeats,
+        otherAutopilotHeartbeats: input.otherAutopilotHeartbeats,
+        genericVehicleHeartbeats: input.genericVehicleHeartbeats,
+        otherVehicleHeartbeats: input.otherVehicleHeartbeats,
+      }
+    },
     report() {
       if (!terminal) throw new Error('Serial session still active')
       const { durationMs, reason } = terminal

@@ -18,6 +18,7 @@ export interface SerialTelemetryOptions extends Omit<AutopilotSessionOptions, 'k
 export interface SerialTelemetryReader {
   readonly device: string
   report(): ReturnType<ReturnType<typeof createSerialStream>['report']> & { baud: number, settingsRestored: boolean }
+  liveStatus(): ReturnType<ReturnType<typeof createSerialStream>['liveStatus']>
   read(): Telemetry | undefined
   messages(after?: number): VehicleMessage[]
   events(after?: number): VehicleEvent[]
@@ -119,5 +120,5 @@ export function openSerialTelemetry(options: SerialTelemetryOptions): SerialTele
     catch (cleanup) { throw new AggregateError([error, cleanup], 'Serial opening and cleanup failed') }
     throw error
   }
-  return { device, read: stream.read, messages: stream.messages, events: stream.events, eventCounts: stream.eventCounts, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
+  return { device, read: stream.read, liveStatus: stream.liveStatus, messages: stream.messages, events: stream.events, eventCounts: stream.eventCounts, close() { stream.active(); close() }, report: () => ({ ...stream.report(), baud, settingsRestored }) }
 }

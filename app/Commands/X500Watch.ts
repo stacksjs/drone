@@ -9,13 +9,33 @@ import type { AutopilotAdapter } from '../../resources/functions/drone/udp'
 import { createUdpAdapter } from '../../resources/functions/drone/udp'
 import { discoverSerialControllers } from '../../resources/functions/drone/x500/usb'
 
-function formatTelemetryLine(sample: Telemetry, nowMs: number): string {
-  const ageMs = Number.isFinite(sample.receivedAtMs) ? Math.max(0, Math.round(nowMs - sample.receivedAtMs)) : null
-  const link = ageMs === null ? 'WAITING' : ageMs <= 1000 ? 'LIVE' : 'STALE'
+type LiveStatus = ReturnType<SerialTelemetryReader['liveStatus']>
+
+function formatTelemetryLine(sample: Telemetry, nowMs: number, live?: LiveStatus): string {
   const armed = sample.armed ? 'ARMED' : 'DISARMED'
   const battery = sample.batteryPercent >= 0 ? `${sample.batteryPercent}%` : 'n/a'
   const pos = `N=${sample.position.north.toFixed(2)}m E=${sample.position.east.toFixed(2)}m D=${sample.position.down.toFixed(2)}m`
   const speed = Math.hypot(sample.velocity.north, sample.velocity.east, sample.velocity.down).toFixed(2)
+
+  if (live) {
+    if (live.heartbeats === 0) {
+      if (live.genericVehicleHeartbeats > 0) return `[MISMATCH] generic vehicle type 0 (${live.genericVehicleHeartbeats}x) | set SYS_AUTOSTART=4019 in QGC and reboot`
+      if (live.otherAutopilotHeartbeats > 0) return `[MISMATCH] other autopilot firmware (${live.otherAutopilotHeartbeats}x) | retry with --driver ardupilot or --driver px4`
+      if (live.otherSourceHeartbeats > 0) return `[MISMATCH] other MAVLink sys/comp ID (${live.otherSourceHeartbeats}x) | expected MAV_SYS_ID=1, MAV_COMP_ID=1`
+      if (live.bytes > 0 && live.decodedFrames === 0) return `[WAITING] ${live.bytes} bytes, 0 decoded frames | check --baud or disable ModemManager`
+      return `[WAITING] ${live.bytes} bytes received, 0 heartbeats | check USB data cable and SYS_USB_AUTO=2`
+    }
+    const hbFresh = live.heartbeatAgeMs !== null && live.heartbeatAgeMs <= 1000
+    const allFresh = Number.isFinite(sample.receivedAtMs) && nowMs - sample.receivedAtMs <= 1000
+    const tag = allFresh ? 'LIVE' : hbFresh ? 'BENCH LIVE' : 'STALE'
+    const posText = live.positions > 0 ? `${pos} v=${speed}m/s` : 'pos=waiting (indoors/no EKF lock)'
+    const battText = live.knownBatteries > 0 ? battery : live.batteries > 0 ? 'n/a (USB/no pack)' : 'waiting'
+    const hbAge = live.heartbeatAgeMs === null ? 'n/a' : `${live.heartbeatAgeMs}ms`
+    return `[${tag}] ${armed} | mode=${sample.mode} | batt=${battText} | ${posText} | HB=${live.heartbeats} (${hbAge})`
+  }
+
+  const ageMs = Number.isFinite(sample.receivedAtMs) ? Math.max(0, Math.round(nowMs - sample.receivedAtMs)) : null
+  const link = ageMs === null ? 'WAITING' : ageMs <= 1000 ? 'LIVE' : 'STALE'
   const ageText = ageMs === null ? 'no complete sample yet' : `age=${ageMs}ms`
   return `[${link}] ${armed} | mode=${sample.mode} | batt=${battery} | ${pos} | v=${speed}m/s | ${ageText}`
 }
@@ -131,12 +151,14 @@ export default defineCommand({
           await printAsync(JSON.stringify(sample))
         }
         else {
-          await printAsync(formatTelemetryLine(sample, performance.now()))
-          if (!Number.isFinite(sample.receivedAtMs)) {
+          const live = 'liveStatus' in adapter ? adapter.liveStatus() : undefined
+          await printAsync(formatTelemetryLine(sample, performance.now(), live))
+          const noHeartbeatYet = live ? live.heartbeats === 0 : !Number.isFinite(sample.receivedAtMs)
+          if (noHeartbeatYet) {
             secondsWaiting++
             if (secondsWaiting === 4 && !printedHint) {
               printedHint = true
-              await printAsync('  Hint: Still waiting for HEARTBEAT + SYS_STATUS + LOCAL_POSITION_NED. On PX4, verify SYS_USB_AUTO=2, USB_MAV_MODE=2 and SYS_AUTOSTART=4019 (./buddy x500:check --params-reference).')
+              await printAsync('  Hint: Still waiting for matching quadrotor heartbeats. On PX4, verify SYS_USB_AUTO=2, USB_MAV_MODE=2 and SYS_AUTOSTART=4019 (./buddy x500:check --params-reference).')
             }
           }
         }
