@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { spawnDetached } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 import { createReadStream } from 'node:fs'
 import { resolve } from 'node:path'
@@ -54,16 +55,23 @@ async function score(row: string) {
 const sql = `SET threads=1;
 SELECT CASE WHEN image.path = mask.path THEN sha256(image.path) ELSE 'mismatch' END,
        to_base64(image.bytes), to_base64(mask.bytes) FROM 'cofly.parquet'`
-const reader = Bun.spawn(['duckdb', '-noheader', '-list', '-c', sql], {
-  cwd: directory, stdout: 'pipe', stderr: 'inherit',
+const reader = spawnDetached('duckdb', ['-noheader', '-list', '-c', sql], {
+  cwd: directory, stdio: ['ignore', 'pipe', 'inherit'],
 })
+let timedOut = false
+const watchdog = setTimeout(() => {
+  timedOut = true
+  reapProcessGroup(reader, 'SIGKILL')
+}, 10 * 60_000)
 try {
   let pending = ''
+  assert(reader.stdout, 'Expected duckdb stdout stream')
   for await (const chunk of reader.stdout) {
     const lines = (pending + Buffer.from(chunk).toString('ascii')).split('\n')
     pending = lines.pop()!
     for (const line of lines) await score(line)
   }
+  assert(!timedOut, 'duckdb CoFly reader timed out')
   assert.equal(await reader.exited, 0)
   assert.equal(pending, '')
   assert.equal(seen.size, 201)
@@ -76,6 +84,7 @@ try {
   }, null, 2))
 }
 finally {
+  clearTimeout(watchdog)
   if (reader.exitCode === null) {
     reapProcessGroup(reader, 'SIGTERM')
     await Promise.race([reader.exited, Bun.sleep(1000)])

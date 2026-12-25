@@ -11,11 +11,12 @@ import { examplePublicSafetyConfig } from '../resources/functions/drone/public-s
 import { planPublicSafetyMission } from '../resources/functions/drone/public-safety/planner'
 import { simulatePublicSafety } from '../resources/functions/drone/public-safety/runtime'
 import { renderPublicSafetyDataset } from '../resources/functions/drone/public-safety/export'
+import { EXPECTED_BUN_VERSION } from './lib/bun-version'
 // Explicit qualification for the documented pinned profile, not a flight or power-loss test.
 // A version/source change requires reviewing the derivation before updating these assertions.
 const project = resolve(import.meta.dir, '..')
 const hash = (path: string) => createHash('sha256').update(readFileSync(resolve(project, path))).digest('hex')
-assert.equal(Bun.version, '1.4.4', 'Requalify the Bun compression implementation')
+assert.equal(Bun.version, EXPECTED_BUN_VERSION, 'Requalify the Bun compression implementation')
 assert.equal(Bun.revision, '38afee6c84fcf48c0edb2466aa4b27d287a59c30', 'Requalify the Bun source revision')
 assert(['arm64', 'x64'].includes(process.arch), 'Requalify the compression architecture')
 assert.equal(process.versions.zlib, '12731092979c6d07f42da27da673a9f6c7b13586', 'Requalify the zlib implementation')
@@ -28,12 +29,12 @@ const qualifiedSources = {
   'node_modules/ts-images/dist/chunk-927azahd.js': 'ca85fd5321bcdcf22c691ba8c1c9cc9871e851cbe46e34097b2f7781581e0627',
   'node_modules/@stacksjs/ts-png/dist/index.js': '098e5404d7aeaec5596696195c5ef9c3a29cb8ba4a55fc3207f80773ec7b0407',
   'resources/functions/drone/public-safety/export.ts': '89f9bca35bf92c55cd34325fdacd439b5739c8e3f20c983b028a678fa7fc0a45',
-  'resources/functions/drone/public-safety/evidence.ts': 'ca59b0df1db2ad112a88db643129af2998198824c98336e016d02ddfef0db78c',
+  'resources/functions/drone/public-safety/evidence.ts': '1d8a5557f1aedae66a5f063f08452524a8047d349e41d8ca042f2893ce9e3bce',
   'resources/functions/drone/public-safety/camera.ts': 'b38f628adf9ab036ffd1cba7c87789f0284949d2e7c0c88d3be6f8f2577189e7',
   'resources/functions/drone/public-safety/planner.ts': '1abefe65c82dc875539fea39d0365d8cc1a33c38e96a8ee20cfd70621337d04f',
   'resources/functions/drone/public-safety/runtime.ts': 'e843ad8f5706d8aa2da6da45d6866ec7b9e1d30da4ee9175712c6cc6353b0c7c',
-  'resources/functions/drone/estimation/simulation-math.ts': '1105a804af58e80cbe9c6be48cc2ae6d39fadf6ce90738ee083f54afb057990a',
-  'resources/functions/drone/missions/plan.ts': '3757055b439ed503094fe3c39598680f0f1354324ae9e13584f528fb8d0ab8b2',
+  'resources/functions/drone/estimation/simulation-math.ts': 'd435d3af07746458dca1dbde8335a7141695178a28e7bd349e6883e2ce9d45f3',
+  'resources/functions/drone/missions/plan.ts': 'c60dd7c70beeaf211df883e44510d888cfe8d845826f1738efb167b76ce68b81',
   'resources/functions/drone/mapping/planner.ts': '76f0f49d2adebc2f9f9900d0d236efb3caf7d39d128f75322008503357da8ded',
   'resources/functions/drone/mapping/runtime.ts': 'e2b4ba7104ae157bcd7a2524290705194333c060a69272d6f46997d8699766f8',
   'resources/functions/drone/mapping/capture-limits.ts': '4c2145b1a00f4e570ab911b35cabf493d18c1ebbe6d280c0d9769a42c221a860',

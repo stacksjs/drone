@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { saveDownload } from './browser-download'
 import { exportObserverPage } from './export-farm-demo'
+import { dispatchClickAt, saveDownload, setDownloadDirectory, setFileInputFiles, setOffline, type CdpPage } from './lib/cdp-browser'
 import { click, launch, navigate, waitFor } from '@stacksjs/testing/browser'
 import { jpegFrame } from '../resources/functions/drone/agriculture/herd-jpeg'
 import { photoMarks } from '../resources/functions/drone/agriculture/herd-marks'
@@ -58,26 +58,25 @@ function targets(folder: string) {
 }
 const points = directory ? targets(directory) : [{ x: 101, y: 105 }, { x: 514, y: 365 }]
 const scratch = mkdtempSync(join(tmpdir(), 'herd-jpeg-'))
-const { cdp, close } = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
+let activeCdp: CdpPage | undefined
+let close: (() => Promise<void>) | undefined
 try {
+  const browser = await launch({ shared: false, viewport: { width: 375, height: 844, mobile: true } })
+  const { cdp } = browser
+  activeCdp = cdp
+  close = browser.close
   const press = (text: string) => click(cdp, { selector: 'button', text })
   const check = (expression: string) => waitFor(() => cdp.evaluate<boolean>(expression), 6000, { label: expression })
-  const network = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: 0, uploadThroughput: 0 })
   const sizeMessage = 'This JPEG is 16,777,217 bytes. The limit is 16,777,216 bytes (16 MiB). Leave this photo unassessed.'
-  async function open(files: string[], selector = '#herd-jpeg') {
-    const { root } = await cdp.send('DOM.getDocument', {}) as { root: { nodeId: number } }
-    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector }) as { nodeId: number }
-    await cdp.send('DOM.setFileInputFiles', { nodeId, files })
-  }
+  const open = (files: string[], selector = '#herd-jpeg') => setFileInputFiles(cdp, selector, files)
   async function count(n: number) {
     await waitFor(() => cdp.evaluate(`document.querySelector('[data-herd-total]')?.textContent.trim() === '${n} marked'`), 8000, { label: 'Herd count ' + n })
   }
-  await cdp.send('Network.enable', {})
-  if (offline) await network(true)
+  if (offline) await setOffline(cdp, true)
   assert(await navigate(cdp, offline ? base.href : new URL('/herd', base).href))
   await waitFor(() => cdp.evaluate('!!document.querySelector("#herd-jpeg")'), 5000)
-  await network(true)
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: scratch })
+  await setOffline(cdp, true)
+  await setDownloadDirectory(cdp, scratch)
   await open([file])
   await count(0)
   assert(await cdp.evaluate('document.body.innerText.includes("Photo only") && !document.body.innerText.includes("North up")'))
@@ -93,8 +92,7 @@ try {
       const r = image.getBoundingClientRect()
       return { x: r.left + r.width * ${point.x / width}, y: r.top + r.height * ${point.y / height} }
     })()`)
-    for (const type of ['mousePressed', 'mouseReleased'])
-      await cdp.send('Input.dispatchMouseEvent', { type, ...pos, button: 'left', clickCount: 1 })
+    await dispatchClickAt(cdp, pos.x, pos.y)
   }
   const first = { x: 40, y: 40 }
   await tap(first)
@@ -167,11 +165,11 @@ try {
   if (offline) writeFileSync(observer, exportObserverPage(), { flag: 'wx' })
   else {
     assert(['localhost', '127.0.0.1'].includes(observer.hostname))
-    await network(false)
+    await setOffline(cdp, false)
   }
   assert(await navigate(cdp, observer.href))
   await check('!!document.querySelector("#photo-comparison")')
-  await network(true)
+  await setOffline(cdp, true)
   await click(cdp, { selector: '#photo-comparison summary' })
   const second = join(scratch, 'second.json')
   const shifted = [...result.marks.slice(0, -1), { x: 0, y: 0 }]
@@ -228,6 +226,10 @@ try {
   console.log(JSON.stringify({ ...photo, marks: points.length, maxPixelError: Math.max(...errors), corrected: true, compared: true, resumed: true, changedPhotoRejected: true }))
 }
 finally {
-  await close()
+  if (activeCdp) {
+    try { await setDownloadDirectory(activeCdp, null) }
+    catch {}
+  }
+  await close?.()
   rmSync(scratch, { recursive: true, force: true })
 }

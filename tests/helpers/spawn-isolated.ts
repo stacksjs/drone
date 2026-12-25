@@ -2,25 +2,11 @@ import { spawn, spawnSync, type ChildProcess, type SpawnSyncOptions, type SpawnS
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { reapPidGroup } from '../../scripts/reap-process'
+
+export { reapPidGroup }
 
 export const ISOLATED_BUNFIG = 'preload=[]\n[install]\nauto="disable"\n'
-
-export function reapPidGroup(pid: number | undefined, signal: NodeJS.Signals = 'SIGKILL'): void {
-  if (typeof pid !== 'number' || pid <= 0) return
-  try {
-    process.kill(-pid, signal)
-    return
-  }
-  catch {
-    // Fall back to direct PID signaling when the child is not a process-group leader.
-  }
-  try {
-    process.kill(pid, signal)
-  }
-  catch {
-    // Process already exited.
-  }
-}
 
 export interface IsolatedBunOptions {
   prefix: string

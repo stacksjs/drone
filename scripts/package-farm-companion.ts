@@ -1,5 +1,5 @@
 import { checkSurveyReplay } from './check-survey-replay'
-import { checkOfflineExamples, offlineExamples } from './check-offline-examples'
+import { checkOfflineExamples } from './check-offline-examples'
 import { checkPracticeDepths, writePracticeObserver } from './check-practice-depths'
 import { farmCommandResult } from './farm-command-result'
 import { samplingInputs } from './seed-scouting-review'
@@ -12,6 +12,8 @@ import { qualifyStillScout } from './qualify-still-scout'
 import { boundedSurvey } from './scouting-alignment-fixture'
 import { farmGuide, farmGuides } from './farm-guides'
 import { farmInstaller } from './farm-installer'
+import { EXPECTED_BUN_VERSION } from './lib/bun-version'
+import { FARM_COMPANION_FILES } from './lib/farm-companion-manifest'
 import assert from 'node:assert/strict'
 import { runSpawnSync as spawnSync } from './lib/bounded-spawn'
 import { createHash } from 'node:crypto'
@@ -25,41 +27,14 @@ const [revision, receiptPath, output, browserPath, browserDigest] = process.argv
 assert(revision && /^[0-9a-f]{40}$/.test(revision) && receiptPath && output
   && (process.argv.length === 5 || (process.argv.length === 7 && browserPath && browserDigest && /^[a-f0-9]{64}$/.test(browserDigest))),
   'Supply a full build commit, qualification receipt, new output directory and optionally a browser rehearsal directory and manifest digest')
-assert(process.platform === 'linux' && process.arch === 'arm64' && Bun.version === '1.4.4' && process.getuid?.() !== 0)
+assert(process.platform === 'linux' && process.arch === 'arm64' && Bun.version === EXPECTED_BUN_VERSION && process.getuid?.() !== 0)
 const qualification = JSON.parse(readFileSync(receiptPath, 'utf8'))
 const binary = resolve('storage/runtime-build/cli/drone')
 const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 assert(qualification.kind === 'synthetic-farm-install-check' && qualification.platform === 'linux' && qualification.arch === 'arm64'
   && qualification.bun === Bun.version && qualification.physicalFlightEnabled === false && qualification.binarySha256 === sha(binary))
 assert(/^[0-9a-f]{64}$/.test(qualification.compiled.dataset) && qualification.source.dataset === qualification.compiled.dataset)
-const files = [
-  ...offlineExamples,
-  'docs/arducopter-sitl-crosshatch.json', 'LICENSE.md', ...farmGuides, 'resources/functions/drone/camera/imx500_worker.py',
-  ...['earlier', 'later'].flatMap(visit => ['input.json', 'red.f32', 'nir.f32'].map(file => 'examples/index-map/' + visit + '/' + file)),
-  'examples/index-map/input.json', 'examples/index-map/red.f32', 'examples/index-map/nir.f32',
-  'examples/field-camera.json', 'examples/field-stills.json', 'examples/field-plot.geojson',
-  'examples/field-simulation.json', 'examples/field-simulation.geojson', 'examples/field-vga.json', 'examples/field-diagonal.json',
-  'examples/field.geojson', 'examples/field-strip.geojson', 'examples/field-narrow.geojson', 'examples/field-survey.json',
-  'examples/roots/plan.json', 'examples/roots/checks/200.json', 'examples/roots/checks/450.json',
-  'examples/roots/colorado/plan.json', ...[75, 300, 600, 900].map(depth => 'examples/roots/colorado/checks/' + depth + '.json'),
-  'examples/herd/view.json', 'examples/herd/view.png', 'examples/herd/marks.json', 'examples/survey-farm.json', 'examples/farming-plan.json', 'examples/farming-collection.json', 'examples/application-aerial-water.json',
-  'examples/fence/ground-checks.csv', 'examples/visit/survey-packs.json', 'examples/limited-visit/survey-packs.json',
-  'examples/survey-two-packs.json', 'examples/survey-74wh.json', 'examples/survey-packs.json', 'examples/survey-series.json', 'examples/survey-offset.json', 'examples/fence/photos/campaign.json',
-  ...['prior-1', 'prior-2', 'prior-3', 'prior-4', 'today-1', 'today-2', 'today-3'].map(name => 'examples/fence/photos/' + name + '.png'),
-  'examples/farming-costs.csv', 'examples/farming-crew.csv', 'examples/farming-shared-costs.csv', 'examples/farming-fence-costs.csv', 'examples/farming-checks.csv', 'examples/farming-pest-checks.csv', 'examples/farming-pest-counts.csv', 'examples/farming-pest-tillers.csv', 'examples/farming-scouting.csv',
-  'examples/canopy/before.json', 'examples/canopy/after.json', 'examples/canopy/maintenance.json',
-  'examples/canopy/soil-plan.json', 'examples/canopy/soil-checks.json',
-  'examples/canopy/visit-1.json', 'examples/canopy/visit-2.json',
-  'examples/harvest/plan.csv', 'examples/harvest/samples.csv', 'examples/harvest/review.csv', 'examples/harvest/checks.csv',
-  ...['plan', 'samples', 'review'].map(name => 'examples/harvest/repeat/' + name + '.csv'),
-  ...['plan', 'samples', 'review', 'independent', 'outcomes'].map(name => 'examples/harvest/trial/' + name + '.csv'),
-  'examples/harvest/independent.csv', 'examples/harvest/outcomes.csv',
-  ...['fence/route', 'fence/prior', 'fence/today', 'fence/review', 'pests/route', 'pests/history', 'pests/review',
-    'herd/block', 'herd/reference', 'herd/complete', 'herd/occluded', 'herd/history', 'registration/campaign', 'registration/joins'].map(name => 'examples/' + name + '.json'),
-  ...['cameras.txt', 'images.txt', 'survey.json'].map(file => 'examples/photo-checks/' + file),
-  ...['terrain', 'field-map'].flatMap(name => ['metadata.json', 'checkpoints.json', 'field.asc'].map(file => 'examples/' + name + '/' + file)),
-  ...[0, 1, 2].flatMap(i => [0, 4].map(x => 'examples/registration/frame-' + i + '-' + x + '.png')),
-]
+const files = [...FARM_COMPANION_FILES]
 const scratch = mkdtempSync(join(tmpdir(), 'farm-companion-'))
 const label = 'drone-farm-linux-arm64-' + revision.slice(0, 12)
 function run(command: string, args: string[], cwd: string) {

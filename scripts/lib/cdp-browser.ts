@@ -70,6 +70,11 @@ export async function dispatchClickAt(cdp: CdpPage, x: number, y: number): Promi
     await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
 }
 
+export async function dispatchTapAt(cdp: CdpPage, x: number, y: number): Promise<void> {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
 export async function checkViewportFit(cdp: CdpPage, label = 'Page must fit viewport'): Promise<void> {
   assert.deepEqual(cdp.errors, [])
   const fit = await cdp.evaluate<{ fits: boolean }>(`(() => {

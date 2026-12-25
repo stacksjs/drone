@@ -13,6 +13,7 @@ import { fenceFlights, flyFencedMission } from './fence-flight'
 import { flyUploadedMission } from './uploaded-mission-flight'
 import { checkDriverRecovery } from './driver-recovery-checks'
 import { checkDriverServices } from './driver-service-checks'
+import { spawnDetached } from './lib/bounded-spawn'
 import { reapProcessGroup } from './reap-process'
 
 // Pinned Linux SITL only. No configurable remote, device, firmware or mission.
@@ -131,8 +132,8 @@ async function qualifyRecovery(firmware: string) {
     // link uses another port, so this uses the second one.
     const checked = await checkDriverRecovery({
       driver: 'ardupilot', root: keys, options: { transport: 'tcp', port: 5762 }, parameter: 'SIM_WIND_SPD',
-      start: () => Bun.spawn([join(root, 'arducopter'), '--defaults', 'copter.parm', '--model', 'quad', '--home=1,1,10,0',
-        '--serial0=tcp:5760', '--serial1=tcp:5762'], { cwd: root, stdout: 'ignore', stderr: 'inherit' }),
+      start: () => spawnDetached(join(root, 'arducopter'), ['--defaults', 'copter.parm', '--model', 'quad', '--home=1,1,10,0',
+        '--serial0=tcp:5760', '--serial1=tcp:5762'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] }),
     })
     return { evidence: 'disarmed-arducopter-sitl-recovery', revision, firmware, defaults, ...checked, flightValidated: false, hardwareValidated: false }
   }
@@ -146,8 +147,8 @@ async function run() {
   // A camera mount moved by three servos, as ArduPilot's own simulator tests set one up. The date may
   // come from this client only, because the simulated GPS would otherwise set it first.
   if (services) writeFileSync(join(root, 'mount.parm'), 'MNT1_TYPE 1\nSERVO9_FUNCTION 8\nSERVO10_FUNCTION 7\nSERVO11_FUNCTION 6\nBRD_RTC_TYPES 2\n', { flag: 'wx' })
-  const sim = Bun.spawn([join(root, 'arducopter'), '--defaults', services ? 'copter.parm,mount.parm' : 'copter.parm', '--model', 'quad',
-    '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdout: 'ignore', stderr: 'inherit' })
+  const sim = spawnDetached(join(root, 'arducopter'), ['--defaults', services ? 'copter.parm,mount.parm' : 'copter.parm', '--model', 'quad',
+    '--home=1,1,10,0', '--serial0=tcp:5760:wait'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] })
   try {
     await waitFor(() => {
       assert.equal(sim.exitCode, null, 'Simulator exited before opening TCP')

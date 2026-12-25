@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { click, navigate, waitFor } from '@stacksjs/testing/browser'
+import type { FarmBrowserContext } from './context'
+
+export async function runApplicationSuite(ctx: FarmBrowserContext): Promise<void> {
+  const { cdp, participantUrl, visibleText, waitForText, setField, checkPage } = ctx
+  assert(await navigate(cdp, participantUrl('application')), 'Application page must load')
+  const modeledEmission = '[aria-labelledby=application-result] dd:first-of-type'
+  const closure = '[aria-labelledby=application-closure] > p'
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('#application-result', 'dry-completed')
+  assert.equal(Number.parseFloat((await visibleText(modeledEmission)) ?? ''), 0, 'Default dry mode must emit zero water')
+
+  await setField('#application-mode', 'apply')
+  await setField('#application-authority', 'grant')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitFor(async () => await visibleText('#application-result') === 'completed / stopped', 15000, { label: 'Authorized nominal application completes' })
+  assert(Number.parseFloat((await visibleText(modeledEmission)) ?? '') > 0, 'The authorized water model must emit water')
+  await waitForText(closure, 'Modeled closure verified in the independent tail')
+  await waitFor(() => cdp.evaluate('Boolean(document.querySelector("[aria-labelledby=application-dose] img")?.naturalWidth)'), 5000, { label: 'Decoded dose map' })
+
+  await setField('#application-scenario', 'master-stuck')
+  await setField('#application-authority', 'grant')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('#application-result', 'blocked / application-barrier-position-disagreement')
+  await waitForText(closure, 'Modeled closure unverified')
+  await click(cdp, { selector: 'button', text: 'Independent tail end' })
+  await waitForText('[aria-labelledby=application-rate]', 'No host observation at this epoch')
+  assert(Number.parseFloat((await visibleText('[aria-labelledby=application-rate] dd')) ?? '') > 0, 'The independent tail must retain model flow after failed closure')
+  await checkPage()
+  console.log('PASS water dry run, authorized dose map and unverified shutdown on the rendered application page')
+
+  await setField('#application-implement', 'aerial-water')
+  await setField('#application-authority', 'grant')
+  await setField('#application-scenario', 'nominal')
+  assert.equal(await cdp.evaluate('document.querySelector("#application-authority").value'), 'none')
+  await setField('#application-mode', 'test')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('[data-application-grant]', 'Dry test · No grant')
+  await waitForText('[data-application-aircraft]', 'landed')
+  assert.equal(Number.parseFloat((await visibleText(modeledEmission)) ?? ''), 0)
+  await setField('#application-mode', 'apply')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('#application-result', 'dry-completed')
+  assert.equal(Number.parseFloat((await visibleText(modeledEmission)) ?? ''), 0, 'Aerial metering without the separate grant must emit zero')
+  await waitForText('[data-application-aircraft]', 'landed')
+
+  await setField('#application-authority', 'grant')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('#application-result', 'completed / landed')
+  await waitForText('[data-application-grant]', 'Metered model · Grant supplied')
+  await waitForText('[aria-labelledby=application-result]', '2.65 / 24.87')
+  await waitForText('[aria-labelledby=application-closure] dl div:nth-child(2)', '0.000000 L')
+  assert.equal(await cdp.evaluate('document.querySelector("#application-authority").value'), 'none')
+  assert(Number.parseFloat((await visibleText(modeledEmission)) ?? '') > 0, 'The authorized aerial run must meter water')
+  await waitForText('[data-application-aircraft]', 'Energy above reserve')
+  await waitForText(closure, 'Modeled closure verified in the independent tail')
+  await waitFor(() => cdp.evaluate('Boolean(document.querySelector("[aria-labelledby=application-dose] img")?.naturalWidth)'), 5000, { label: 'Decoded aerial dose map' })
+
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('[data-application-grant]', 'Metered model · No grant')
+  await waitForText('#application-result', 'dry-completed')
+  assert.equal(Number.parseFloat((await visibleText(modeledEmission)) ?? ''), 0)
+  await setField('#application-authority', 'grant')
+  await click(cdp, { selector: 'button', text: 'Clear recording' })
+  assert.equal(await cdp.evaluate('document.querySelector("#application-authority").value'), 'none')
+  await setField('#application-scenario', 'master-stuck')
+  await setField('#application-authority', 'grant')
+  await click(cdp, { selector: 'button', text: 'Run modeled route' })
+  await waitForText('#application-result', 'blocked / application-barrier-position-disagreement')
+  await waitForText('[data-application-aircraft]', 'landed')
+  await waitForText(closure, 'Modeled closure unverified')
+  await click(cdp, { selector: 'button', text: 'Independent tail end' })
+  await waitForText('[aria-labelledby=application-rate]', 'No host observation at this epoch')
+  assert(Number.parseFloat((await visibleText('[aria-labelledby=application-rate] dd')) ?? '') > 0)
+  await checkPage()
+  console.log('PASS aerial grant, dose, loaded landing and failed closure on the rendered application page')
+}
