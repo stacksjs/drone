@@ -12,6 +12,7 @@
     "../storage/framework/types/env.d.ts",
     "../database/types.d.ts",
     "../bin/**/*.ts",
+    "../examples/**/*.ts",
     "../scripts/**/*.ts",
     "../app/Commands/**/*.ts",
     "../resources/functions/**/*.ts"

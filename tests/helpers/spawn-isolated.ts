@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess, type SpawnSyncOptions, type SpawnSyncOptionsWithBufferEncoding, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -76,6 +76,131 @@ async function waitForClose(child: ChildProcess): Promise<{ code: number | null,
  * (`process.kill(-pid, 'SIGKILL')`) on timeout, error, or exit so grandchildren
  * and worker threads are never orphaned.
  */
+export interface BoundedProcessOptions {
+  cwd?: string
+  env?: NodeJS.ProcessEnv
+  stdin?: string | Uint8Array | null
+  timeoutMs?: number
+}
+
+/**
+ * Runs any command or native binary inside a detached POSIX process group,
+ * draining stdout and stderr concurrently to avoid pipe deadlocks and always
+ * reaping the entire process group on timeout, error, or exit.
+ */
+function collectBytes(stream: NodeJS.ReadableStream | null): Promise<Uint8Array> {
+  if (!stream) return Promise.resolve(new Uint8Array(0))
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    stream.on('data', (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk))
+    stream.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))))
+    stream.on('error', reject)
+  })
+}
+
+export interface BoundedBinaryResult {
+  code: number | null
+  signal: NodeJS.Signals | null
+  stdout: Uint8Array
+  stderr: string
+  timedOut: boolean
+}
+
+export async function runBoundedBinary(
+  command: string,
+  args: readonly string[] = [],
+  options: BoundedProcessOptions = {},
+): Promise<BoundedBinaryResult> {
+  const hasStdin = options.stdin !== undefined && options.stdin !== null
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    detached: true,
+    stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  })
+  const pid = child.pid
+  let timedOut = false
+  const timeoutMs = options.timeoutMs ?? 60_000
+  const timer = setTimeout(() => {
+    timedOut = true
+    reapPidGroup(pid, 'SIGKILL')
+  }, timeoutMs)
+  try {
+    if (hasStdin && child.stdin) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(options.stdin)
+    }
+    const [closed, stdout, stderr] = await Promise.all([
+      waitForClose(child),
+      collectBytes(child.stdout),
+      collectStream(child.stderr),
+    ])
+    return { code: closed.code, signal: closed.signal, stdout, stderr, timedOut }
+  }
+  finally {
+    clearTimeout(timer)
+    reapPidGroup(pid, 'SIGKILL')
+    await waitForClose(child)
+  }
+}
+
+export async function runBoundedProcess(
+  command: string,
+  args: readonly string[] = [],
+  options: BoundedProcessOptions = {},
+): Promise<IsolatedBunResult> {
+  const hasStdin = options.stdin !== undefined && options.stdin !== null
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    detached: true,
+    stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  })
+  const pid = child.pid
+  let timedOut = false
+  const timeoutMs = options.timeoutMs ?? 60_000
+  const timer = setTimeout(() => {
+    timedOut = true
+    reapPidGroup(pid, 'SIGKILL')
+  }, timeoutMs)
+  try {
+    if (hasStdin && child.stdin) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(options.stdin)
+    }
+    const [closed, stdout, stderr] = await Promise.all([
+      waitForClose(child),
+      collectStream(child.stdout),
+      collectStream(child.stderr),
+    ])
+    return { code: closed.code, signal: closed.signal, stdout, stderr, timedOut }
+  }
+  finally {
+    clearTimeout(timer)
+    reapPidGroup(pid, 'SIGKILL')
+    await waitForClose(child)
+  }
+}
+
+/**
+ * Bounded `spawnSync` for unit/integration tests that always enforces a finite
+ * timeout and `SIGKILL` escalation so stuck test helpers cannot wedge CI.
+ */
+export function runTestSpawnSync(command: string, args: readonly string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string>
+export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptionsWithBufferEncoding): SpawnSyncReturns<Buffer>
+export function runTestSpawnSync(command: string, args?: readonly string[], options?: SpawnSyncOptions): SpawnSyncReturns<string | Buffer>
+export function runTestSpawnSync(
+  command: string,
+  args: readonly string[] = [],
+  options?: SpawnSyncOptions,
+): SpawnSyncReturns<string | Buffer> {
+  return spawnSync(command, [...args], {
+    timeout: 120_000,
+    killSignal: 'SIGKILL',
+    ...options,
+  })
+}
+
 export async function runIsolatedBun(options: IsolatedBunOptions): Promise<IsolatedBunResult> {
   const root = await mkdtemp(join(tmpdir(), options.prefix))
   let child: ChildProcess | undefined

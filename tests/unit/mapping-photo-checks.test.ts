@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'

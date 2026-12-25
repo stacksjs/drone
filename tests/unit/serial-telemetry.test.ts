@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
+import { reapPidGroup, runTestSpawnSync } from '../helpers/spawn-isolated'
 import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -206,14 +207,14 @@ test('an empty serial observation and batched frames have no measurable frequenc
 test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tty bytes with no outbound traffic and ends on detach', async () => {
   const root = await mkdtemp(join(tmpdir(), 'drone-serial-test-'))
   const helper = join(root, 'pty')
-  const compiled = Bun.spawnSync(['cc', '-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'])
-  expect(compiled.stderr.toString()).toBe('')
-  expect(compiled.exitCode).toBe(0)
-  const peer = spawn(helper, { stdio: ['pipe', 'pipe', 'inherit'] })
+  const compiled = runTestSpawnSync('cc', ['-std=c17', '-Wall', '-Wextra', '-Werror', '-o', helper, 'tests/fixtures/serial-telemetry-peer.c', '-lutil'], { encoding: 'utf8', timeout: 30_000 })
+  expect(compiled.stderr).toBe('')
+  expect(compiled.status).toBe(0)
+  const peer = spawn(helper, { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
   const peerExit = once(peer, 'close')
   const peerLines = createInterface({ input: peer.stdout })
   const peerOutput = peerLines[Symbol.asyncIterator]()
-  const deadline = setTimeout(() => peer.kill('SIGKILL'), 30000)
+  const deadline = setTimeout(() => reapPidGroup(peer.pid, 'SIGKILL'), 30000)
   async function peerCommand(text: string) {
     peer.stdin.write(`${text}\n`)
     return (await peerOutput.next()).value
@@ -225,13 +226,13 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     const stdinArgs = ['telemetry:receive', 'px4', '--serial', path, '--baud', String(baud)]
     if (summary) stdinArgs.push('--summary')
     const command = process.env.DRONE_SERIAL_TEST_CLI
-    const child = spawn(command ?? './buddy', stdinArgs, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command ?? './buddy', stdinArgs, { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const exited = once(child, 'close')
     const lines = createInterface({ input: child.stdout })
     const output = lines[Symbol.asyncIterator]()
     let stderr = ''
     child.stderr.on('data', data => { stderr += String(data) })
-    const guard = setTimeout(() => child.kill('SIGKILL'), 18000)
+    const guard = setTimeout(() => reapPidGroup(child.pid, 'SIGKILL'), 18000)
     const exit = async () => { const [code, signal] = await exited; return { code, signal, error: stderr } }
     try {
       let ready = false
@@ -242,7 +243,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
       }
       expect(await peerCommand('rate')).toBe(String(baud))
       await run({
-        stop() { child.kill('SIGTERM') },
+        stop() { reapPidGroup(child.pid, 'SIGTERM') },
         exit,
         async sample() {
           const line = await output.next()
@@ -254,7 +255,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
     finally {
       clearTimeout(guard)
       lines.close()
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      reapPidGroup(child.pid, 'SIGKILL')
       await exited
     }
   }
@@ -374,7 +375,7 @@ test.skipIf(process.platform !== 'linux')('the native receiver consumes Linux tt
   finally {
     clearTimeout(deadline)
     peerLines.close()
-    if (peer.exitCode === null && peer.signalCode === null) peer.kill('SIGKILL')
+    reapPidGroup(peer.pid, 'SIGKILL')
     await peerExit
     await rm(root, { recursive: true, force: true })
   }

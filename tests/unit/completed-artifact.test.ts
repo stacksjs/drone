@@ -238,7 +238,7 @@ test('a destination without enough free space is refused before it is created', 
     const script = `import { writeCompletedArtifact } from ${JSON.stringify(join(process.cwd(), 'resources/functions/artifacts/completed-directory.ts'))}
       await writeCompletedArtifact(${JSON.stringify(target)}, [{ path: 'a.txt', contents: 'a' }], '{}').then(() => console.log('written'), error => console.log(error.name))`
     for (const [fault, expected] of [['full', 'ArtifactSpaceError'], ['', 'written']] as const) {
-      const run = Bun.spawnSync([process.execPath, '--preload', './tests/fixtures/artifacts/storage-fault.ts', '-e', script], { env: { ...process.env, DRONE_STORAGE_FAULT: fault } })
+      const run = Bun.spawnSync([process.execPath, '--preload', './tests/fixtures/artifacts/storage-fault.ts', '-e', script], { env: { ...process.env, DRONE_STORAGE_FAULT: fault }, timeout: 30_000 })
       expect(run.stdout.toString().trim()).toBe(expected)
       expect(await stat(target).then(() => true, () => false)).toBe(expected === 'written')
     }

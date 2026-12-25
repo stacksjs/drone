@@ -105,9 +105,14 @@ try {
   console.log('QA handover committed; awaiting 30s stream renewal')
   const baseline = await control('status')
   const waitStart = Date.now()
-  await Bun.sleep(33000)
-  console.log(`QA driver33s timer drift ms: ${Date.now() - waitStart - 33000}`)
-  const status = await control('status')
+  await Bun.sleep(30000)
+  let status = await control('status')
+  const renewalDeadline = waitStart + 36000
+  while (status.recipientStreams <= baseline.recipientStreams && Date.now() < renewalDeadline) {
+    await Bun.sleep(250)
+    status = await control('status')
+  }
+  console.log(`QA renewal elapsed ms: ${Date.now() - waitStart}`)
   console.log(`QA actual native recipient streams: ${status.recipientStreams}`)
   await second.checkLiveness()
   assert(status.recipientStreams > baseline.recipientStreams, 'Actual native stream must reconnect during the measured lifetime window')

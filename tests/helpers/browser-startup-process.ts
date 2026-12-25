@@ -18,7 +18,13 @@ function rootProbe(pid: number): Probe {
 }
 
 /** Startup-only facts. A PID probe does not establish complete process-group ownership. */
-export function createBrowserStartupObserver(pid: number, began: number, linux: StartupProcessAdapter | null) {
+export function createBrowserStartupObserver(
+  pid: number,
+  began: number,
+  linux: StartupProcessAdapter | null,
+  options?: { observationTimeoutMs?: number },
+) {
+  const observationTimeoutMs = options?.observationTimeoutMs ?? 500
   type Linux = NativeSnapshot | { status: 'unsupported' | 'timeout' | 'unavailable', code: string | null }
   const snapshots: Array<{ label: string, elapsedMs: number, completedAtMs: number, root: { pid: number, probe: Probe }, linux: Linux }> = []
   const milestones = [0, 1000, 5000, 10000, 15000]
@@ -34,7 +40,7 @@ export function createBrowserStartupObserver(pid: number, began: number, linux: 
         timer = setTimeout(() => {
           expired = true; canceled = true; abort.abort()
           console.error(JSON.stringify({ oracle: 'browser-startup-observation-pending', pid, elapsedMs: performance.now() - began }))
-        }, 500)
+        }, observationTimeoutMs)
         // Cancellation requests are not settlement. Own this actual task until it returns.
         observation = await linux.snapshot(abort.signal).catch(error => ({ status: 'unavailable' as const, code: browserFileErrorCode(error) }))
         if (expired) observation = { status: 'timeout', code: 'OBSERVATION_BUDGET' }

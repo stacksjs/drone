@@ -1,6 +1,6 @@
 import { harvestRevisit } from '../../scripts/harvest-revisit-fixture'
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

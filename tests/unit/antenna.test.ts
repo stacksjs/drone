@@ -187,17 +187,18 @@ test('trajectory rate and acceleration stay bounded through a reversing target, 
 
 // Native CLI seam: catches registration, aliases, parsing and JSON output, not packaging/hardware.
 test('native antenna command exposes both names and rejects invalid durations at parse time', async () => {
-  const command = (args: string[]) => Bun.spawn([process.execPath, '--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/antenna/cli.ts'), ...args], { stdout: 'pipe', stderr: 'pipe' })
+  const { runBoundedProcess } = await import('../helpers/spawn-isolated')
+  const command = (args: string[]) => runBoundedProcess(process.execPath, ['--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/antenna/cli.ts'), ...args], { timeoutMs: 60_000 })
   for (const name of ['antenna:bench', 'antenna:simulate']) {
-    const child = command([name, '--seconds', '10'])
-    const [output, errors, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    const { stdout: output, stderr: errors, code: status, timedOut } = await command([name, '--seconds', '10'])
+    expect(timedOut).toBe(false)
     expect(errors).toBe(''); expect(status).toBe(0)
     const report = JSON.parse(output)
     expect(report.evidence).toBe('modeled-bench'); expect(report.seconds).toBe(10)
   }
   for (const value of ['NaN', 'Infinity', '10.5', '9', '61', '1e1', '']) {
-    const child = command(['antenna:bench', '--seconds', value])
-    const [output, errors, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    const { stdout: output, stderr: errors, code: status, timedOut } = await command(['antenna:bench', '--seconds', value])
+    expect(timedOut).toBe(false)
     expect(output).toBe(''); expect(status).toBe(1); expect(errors).toContain(value === '9' || value === '61' ? 'Option "seconds" is out of range' : 'Option "seconds" must be a base-10 integer')
   }
 })

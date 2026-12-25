@@ -1,6 +1,6 @@
 import { test, expect, afterEach } from 'bun:test'
 import { mkdtemp, rm, readFile, writeFile, mkdir, symlink, stat, truncate, chmod } from 'node:fs/promises'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { repository, platform, target } from '../fixtures/updates/repository'

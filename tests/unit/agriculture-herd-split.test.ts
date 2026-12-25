@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { readFileSync } from 'node:fs'
 import { herdDigest } from '../../resources/functions/drone/agriculture/herd'
 import { reviewHerdSplit, scoreHerdBoxes } from '../../resources/functions/drone/agriculture/herd-boxes'

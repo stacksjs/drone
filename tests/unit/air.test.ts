@@ -150,18 +150,19 @@ test('air sensor, position, manual and kill losses release propulsion while inde
 }, 60000)
 
 import { join } from 'node:path'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 
 // Native CLI seam: catches command parsing and report visibility, not packaging or flight qualification.
 test('native air command executes the owned runway mission and rejects invalid inputs', async () => {
-  const command = (args: string[]) => Bun.spawn([process.execPath, '--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/air/cli.ts'), 'air:simulate', ...args], { stdout: 'pipe', stderr: 'pipe' })
-  const child = command(['--seconds', '120'])
-  const [output, errors, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  const command = (args: string[]) => runBoundedProcess(process.execPath, ['--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/air/cli.ts'), 'air:simulate', ...args], { timeoutMs: 60_000 })
+  const { stdout: output, stderr: errors, code: status, timedOut } = await command(['--seconds', '120'])
+  expect(timedOut).toBe(false)
   expect(status).toBe(0); expect(errors).toBe('')
   const report = JSON.parse(output)
   expect(report.status).toBe('completed'); expect(report.physicalFlightEnabled).toBe(false)
   for (const args of [['--seconds', 'NaN'], ['--seconds', '181'], ['--seconds', '1.5'], ['--scenario', 'unmodeled-vtol']]) {
-    const invalid = command(args)
-    const [text, error, code] = await Promise.all([new Response(invalid.stdout).text(), new Response(invalid.stderr).text(), invalid.exited])
+    const { stdout: text, stderr: error, code, timedOut: invalidTimedOut } = await command(args)
+    expect(invalidTimedOut).toBe(false)
     expect(text).toBe(''); expect(code).toBe(1); expect(error.length).toBeGreaterThan(0)
   }
 }, 180000)

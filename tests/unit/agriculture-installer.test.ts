@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+import { runTestSpawnSync as spawnSync } from '../helpers/spawn-isolated'
 import { createHash } from 'node:crypto'
 import { farmInstaller } from '../../scripts/farm-installer'
 

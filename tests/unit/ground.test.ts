@@ -223,17 +223,18 @@ test('ground runtime revokes every declared hazard and keeps manual and host fai
 }, 60000)
 
 import { join } from 'node:path'
+import { runBoundedProcess } from '../helpers/spawn-isolated'
 test('native GroundSimulate command parses real options and reports a bounded modeled mission', async () => {
-  const command = (args: string[]) => Bun.spawn([process.execPath, '--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/ground/cli.ts'), ...args], { stdout: 'pipe', stderr: 'pipe' })
-  const child = command(['ground:simulate', '--scenario', 'logistics', '--seconds', '120'])
-  const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  const command = (args: string[]) => runBoundedProcess(process.execPath, ['--no-env-file', `--config=${join(import.meta.dir, '../fixtures/process/bunfig.toml')}`, join(import.meta.dir, '../fixtures/ground/cli.ts'), ...args], { timeoutMs: 60_000 })
+  const { stdout, stderr, code, timedOut } = await command(['ground:simulate', '--scenario', 'logistics', '--seconds', '120'])
+  expect(timedOut).toBe(false)
   expect(stderr).toBe('')
   expect(code).toBe(0)
   const result = JSON.parse(stdout)
   expect(result.status).toBe('completed')
   expect(result.recordedMissionRows).toBeGreaterThan(10)
-  const invalid = command(['ground:simulate', '--seconds', '1.5'])
-  const [, invalidError, invalidCode] = await Promise.all([new Response(invalid.stdout).text(), new Response(invalid.stderr).text(), invalid.exited])
+  const { stderr: invalidError, code: invalidCode, timedOut: invalidTimedOut } = await command(['ground:simulate', '--seconds', '1.5'])
+  expect(invalidTimedOut).toBe(false)
   expect(invalidCode).toBe(1)
   expect(invalidError).toContain('Option "seconds" must be a base-10 integer')
 }, 180000)
