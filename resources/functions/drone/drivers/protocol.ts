@@ -73,6 +73,12 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
   const { driver, kind, systemId, componentId, now, transmit } = options
   if (!['ardupilot', 'px4'].includes(driver) || !['sitl', 'telemetry-only'].includes(kind) || ![systemId, componentId].every(id => Number.isInteger(id) && id > 0 && id <= 255)) throw new TypeError('Invalid protocol profile or target identity')
   let capabilities: DriverCapabilities | null = null, pending: Pending | null = null, terminal: DriverProtocolError | null = null, lastNow = -Infinity, heartbeatAt = -Infinity, nextHeartbeat = Infinity, plan: DriverPlan | null = null
+  /**
+   * ArduPilot announces a write of an unchanged default with the type of the enclosing group, which reads as a float.
+   * The announcement carries the right value and can also arrive after the write has finished.
+   */
+  const writtenTypes = new Map<string, ParameterType>()
+  const mistyped = (value: DriverParameter) => driver === 'ardupilot' && writtenTypes.has(value.id) && writtenTypes.get(value.id) !== value.type
   let armed = false, customMode = 0, planItems: readonly StoredMissionItem[] | null = null
   // Whether the vehicle has reported the transferred plan yet. Until then, a report can still describe the one before it.
   let planSeen = false
@@ -823,7 +829,7 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
     async readParameter(id: string, operationOptions: DriverOperationOptions = {}) {
       parameterId(id)
       return run<DriverParameter>(`parameter:${id}`, operationOptions, o => {
-        o.receive(frame => { if (frame.id !== 22 || parameterResponseId(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id) o.success(value) })
+        o.receive(frame => { if (frame.id !== 22 || parameterResponseId(frame) !== id) return; const value = parseParameter(frame, capabilities!.parameterEncoding, driver); if (value.id === id && !mistyped(value)) o.success(value) })
         o.phase(() => emit(20, readParameterPayload(id, systemId, componentId)))
       })
     },
@@ -838,10 +844,11 @@ export function createDriverProtocol(options: { driver: AutopilotDriverId, kind:
         o.receive(frame => {
           if (frame.id !== 22 || parameterResponseId(frame) !== id) return
           const current = parseParameter(frame, encoding, driver)
-          if (current.id !== id) return
+          if (current.id !== id || mistyped(current)) return
           if (current.type !== type) return o.fail('rejected', 'Parameter metadata type does not match requested write', false)
           if (!writing) {
             writing = true
+            writtenTypes.set(id, type)
             // Explicit readback also supports ArduPilot versions that omit a PARAM_SET echo.
             o.phase(() => { emit(23, set); emit(20, readParameterPayload(id, systemId, componentId)) })
           }

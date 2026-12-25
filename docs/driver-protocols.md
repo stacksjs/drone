@@ -601,6 +601,11 @@ echoes the request's index of -1 in an unsigned field. The ArduPilot driver
 represents this as `index: null`. A zero count, other out-of-range indices
 and an unsolicited sentinel on the PX4 profile remain invalid.
 
+Writing a value that already is the default makes ArduPilot 4.7.3
+[announce it with the type of the enclosing group](https://github.com/ArduPilot/ardupilot/blob/d9c5097c3d8333435712ffed86bca8ce00c4bb46/libraries/AP_Param/AP_Param.cpp#L1210-L1215),
+so an integer looks like a float. The first simulated fence flight found this, because the driver took it for a
+refused write. The ArduPilot driver now ignores such an announcement and waits for the readback it asked for.
+
 ### Limits and units from the vehicle
 
 PX4 stores a description of every parameter, built with the same firmware. `readParameterCatalog(protocol)`

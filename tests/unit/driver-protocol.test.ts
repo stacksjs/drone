@@ -137,6 +137,26 @@ test('both parameter encodings read by ID and verify writes through explicit met
     if (driver === 'ardupilot') await expect(s.protocol.writeParameter('TEST_INT', 16777217, 6)).rejects.toThrow('precision')
   }
 })
+test('ArduPilot announcing an unchanged default with the wrong type neither fails the write nor confirms it', async () => {
+  const s = session(); await s.discover()
+  const write = s.protocol.writeParameter('TEST_INT', 1, 6)
+  s.value(1); expect(s.sent.at(-2)!.id).toBe(23); expect(s.sent.at(-1)!.id).toBe(20)
+  s.value(1, 9) // The announcement, as a float.
+  expect(s.protocol.snapshot().active?.key).toBe('parameter:TEST_INT')
+  s.value(1); expect(await write).toMatchObject({ value: 1, type: 6 })
+  // It can also arrive late, during the next read or write of the same parameter.
+  const read = s.protocol.readParameter('TEST_INT'); s.value(1, 9); s.value(1)
+  expect((await read).type).toBe(6)
+  const next = s.protocol.writeParameter('TEST_INT', 0, 6); s.value(1, 9); s.value(1); s.value(0)
+  expect(await next).toMatchObject({ value: 0, type: 6 })
+  // Without a correctly typed readback the write stays unconfirmed.
+  const unread = s.protocol.writeParameter('TEST_INT', 0, 6).catch(e => e); s.value(0); s.value(0, 9); s.advance(5000)
+  expect((await unread).code).toBe('timeout')
+  // PX4 has no such announcement, so another type is still refused.
+  const px4 = session('px4'); await px4.discover()
+  const refused = px4.protocol.writeParameter('TEST_INT', 1, 6).catch(e => e); px4.value(1); px4.value(1, 9)
+  expect((await refused).code).toBe('rejected')
+})
 test('mission upload/download/resume use bounded INT waypoints, request ordering and acknowledged current-item selection', async () => {
   const s = session(); await s.discover()
   const items = [waypoint, { ...waypoint, latitudeDeg: 0.003 }], upload = s.protocol.uploadMission(items)
