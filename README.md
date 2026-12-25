@@ -584,6 +584,9 @@ See [the ownership decision](docs/adr/0001-owned-autonomy.md) and [driver contra
 | `firmware/runtime/` | Allocation-free C++17 Pico 2 neutral-only bench firmware and wire protocol |
 | `resources/functions/drone/public-safety/` | Authorized incident access, custody retention, managed exports, handover, purge and execution |
 | `resources/functions/drone/navigation/review/` | Authenticated patrol review, approval and consumption workflows |
+| `resources/functions/drone/x500/` | X500 v2 and Raspberry Pi 5 doctor, USB discovery, PX4 review, budget and bench snapshots |
+| `resources/functions/drone/openfarming/` | Receive-only flight recording and Open Farming upload client |
+| `resources/functions/drone/shared/` | Shared plain-data validation, CSV, SHA-256 and browser file utilities |
 | `resources/components/` | Reusable stx simulator, operating-envelope and hardware components |
 | `resources/views/index.stx` | Mission workspace |
 | `app/Commands/Simulate.ts` | Native Buddy command |

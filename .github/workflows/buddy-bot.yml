@@ -13,10 +13,10 @@ name: Buddy Bot
 
 on:
   schedule:
-    # Look for updates every two hours, then refresh the dashboard 15 minutes
+    # Look for updates twice daily, then refresh the dashboard 15 minutes
     # later so it reflects the pull requests that run just opened.
-    - cron: '0 */2 * * *'
-    - cron: '15 */2 * * *'
+    - cron: '0 3,15 * * *'
+    - cron: '15 3,15 * * *'
     # Daily: close pull requests whose update already landed, and clean up the
     # branches left behind.
     - cron: '0 4 * * *'
@@ -80,23 +80,20 @@ jobs:
         with:
           bun-version: 1.4.4
 
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
-
       - name: Configure Git
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Open and refresh update pull requests
-        if: ${{ github.event.schedule == '0 */2 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "update"]'), inputs.job)) }}
+        if: ${{ github.event.schedule == '0 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "update"]'), inputs.job)) }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
         run: bunx @buddysh/buddy@0.11.23 update --strategy "${{ inputs.strategy || 'patch' }}" ${{ inputs.dry_run && '--dry-run' || '' }}
 
       - name: Update the dependency dashboard
-        if: ${{ github.event.schedule == '15 */2 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
+        if: ${{ github.event.schedule == '15 3,15 * * *' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["all", "dashboard"]'), inputs.job)) }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUDDY_BOT_TOKEN: ${{ secrets.BUDDY_BOT_TOKEN }}
