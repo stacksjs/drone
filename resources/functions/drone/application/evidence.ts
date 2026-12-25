@@ -4,6 +4,7 @@ import type { ApplicationPlantSnapshot } from './types'
 import { authorityStates } from '../authority/supervisor'
 import { replayVehicleMission } from '../missions/vehicle'
 import { createVehicleMeasurementQualifier, observeVehicleBattery } from '../vehicles/measurements'
+import { validatePlainData } from '../shared/plain-data'
 import { multirotorModel } from '../controls/model'
 import { applicationPulseFactor, applicationScaleFactor } from './calibration'
 import { createApplicationController } from './controller'
@@ -42,39 +43,18 @@ const encoder = new TextEncoder()
 
 /** Bounded plain data only; no typed/shared memory, prototypes, accessors or implicit scalar conversion. */
 function bounded(input: unknown) {
-  let bytes = 0, nodes = 0
-  const ancestors = new Set<object>()
-  const add = (n: number) => { bytes += n; if (bytes > applicationEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB') }
-  function visit(v: unknown, depth: number): void {
-    if (++nodes > 4 * 1024 * 1024 || depth > 32) fail('recording structure resource bound')
-    if (typeof v === 'number') { if (!Number.isFinite(v)) fail('non-finite number'); add(String(v).length) }
-    else if (typeof v === 'bigint') { if (v < 0n || v > 0xFFFFFFFFFFFFFFFFn) fail('uint64 diagnostic range'); add(v.toString().length + 25) }
-    else if (typeof v === 'string') { if (v.length > 4096) fail('text resource bound'); add(encoder.encode(JSON.stringify(v)).length) }
-    else if (typeof v === 'boolean' || v === null) add(v === true ? 4 : 5)
-    else if (Array.isArray(v) || record(v)) {
-      const array = Array.isArray(v)
-      if (array && (Object.getPrototypeOf(v) !== Array.prototype || v.length > applicationEvidenceLimits.probes)) fail('array prototype or resource bound')
-      if (ancestors.has(v)) fail('cyclic recording')
-      if (Object.getOwnPropertySymbols(v).length) fail('symbolic recording fields')
-      ancestors.add(v); add(2)
-      let count = 0
-      for (const key in v) {
-        if (!Object.hasOwn(v, key)) fail('inherited recording fields')
-        const descriptor = Object.getOwnPropertyDescriptor(v, key)!
-        if (!('value' in descriptor)) fail('accessor recording fields')
-        if (array && key !== String(count)) fail('sparse or extended recording array')
-        if (++count > applicationEvidenceLimits.probes) fail('object resource bound')
-        if (key.length > 4096) fail('field name resource bound')
-        add((count > 1 ? 1 : 0) + (array ? 0 : encoder.encode(JSON.stringify(key)).length + 1)); visit(descriptor.value, depth + 1)
-      }
-      if (array && count !== v.length) fail('sparse recording array')
-      // Non-enumerable application data has no wire representation and cannot hide a getter or scalar override.
-      for (const key of Object.getOwnPropertyNames(v)) if (!(array && key === 'length') && !Object.getOwnPropertyDescriptor(v, key)!.enumerable) fail('non-enumerable recording fields')
-      ancestors.delete(v)
-    }
-    else fail('unsupported memory, prototype or recording value')
-  }
-  visit(input, 0)
+  validatePlainData(input, {
+    maxNodes: 4 * 1024 * 1024,
+    maxDepth: 32,
+    maxWireBytes: applicationEvidenceLimits.recordingBytes,
+    maxStringLength: 4096,
+    maxKeyLength: 4096,
+    maxArrayLength: applicationEvidenceLimits.probes,
+    maxObjectKeys: applicationEvidenceLimits.probes,
+    allowBigInt: true,
+    allowTypedArrays: 'none',
+    onError: fail,
+  })
 }
 function plant(state: ApplicationPlantSnapshot, config: ApplicationRun['config'], previous?: ApplicationPlantSnapshot) {
   fields(state, ['atMs', 'primaryPosition', 'masterPosition', 'energy', 'flowPerSecond', 'remainingAmount', 'emittedAmount', 'unmeteredLossAmount', 'pulseCount', 'scaleRaw'])

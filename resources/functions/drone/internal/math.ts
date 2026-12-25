@@ -1,5 +1,10 @@
 import type { SensorVector } from '../sensors/types'
 
+/** Wrap an angle in radians to (-pi, pi]. */
+export function wrapAngleRad(angleRad: number): number {
+  return Math.atan2(Math.sin(angleRad), Math.cos(angleRad))
+}
+
 /** Deterministic Mulberry32 32-bit unsigned integer generator. */
 export function mulberry32Uint32(seed: number): () => number {
   let state = seed >>> 0

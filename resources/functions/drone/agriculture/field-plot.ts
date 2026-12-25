@@ -54,7 +54,8 @@ export function pickSite(shapes: Shape[], x: number, y: number) {
 }
 
 export function tappedSite(shapes: Shape[], event: MouseEvent) {
-  const svg = (event.target as Element).closest('svg')
+  if (!(event.target instanceof Element)) return null
+  const svg = event.target.closest('svg')
   const transform = svg?.getScreenCTM()
   if (!svg || !transform) return null
   const point = svg.createSVGPoint()

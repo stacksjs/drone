@@ -4,9 +4,10 @@ import { createVehicleControllerClock } from '../clock'
 import { vehicleReference } from '../measurements'
 import { createTecs } from './tecs'
 import type { AirSoaringConfig } from './soaring'
+import { wrapAngleRad } from '../../internal/math'
 import { airSinkPolarMps, createThermalCentring } from './soaring'
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 const vector = (v: unknown): v is number[] => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)
 /**
  * `bounded-energy-v1` is the recorded proportional energy feedback. `tecs-v1` is the declared total

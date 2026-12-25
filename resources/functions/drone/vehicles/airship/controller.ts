@@ -1,11 +1,12 @@
 import type { SensorVector } from '../../sensors/types'
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
-import { airshipModel } from './plant'
+import { wrapAngleRad } from '../../internal/math'
+import { airshipHeliumMassKg, airshipModel, isaAtmosphere } from './plant'
 import { createVehicleControllerClock } from '../clock'
 import { airshipEnvelopeLimits, qualifyAirshipMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 
 /** Declared gains and bounds. The vehicle is pendulum stable in roll and pitch, so only yaw is actively controlled. */
 export const airshipControl = Object.freeze({
@@ -40,7 +41,8 @@ export function createAirshipController(): VehicleController {
   // Adaptive heaviness: the upward force the vehicle currently needs, learned from vertical velocity error.
   let heavinessN = 0, holdYaw: number | null = null
   const windMps: [number, number] = [0, 0]
-  const mass = airshipModel.structureMassKg + 1.2445, displaced = 8.98
+  const mass = airshipModel.structureMassKg + airshipHeliumMassKg
+  const displaced = isaAtmosphere(airshipModel.originEllipsoidHeightM).densityKgM3 * airshipModel.envelopeVolumeM3
   const surgeMass = mass + airshipModel.addedMassCoefficients[0] * displaced, heaveMass = mass + airshipModel.addedMassCoefficients[1] * displaced
   function result(c: VehicleControllerContext, actuators: number[], reason: string, inhibited: boolean): VehicleControlOutput {
     return { kind: 'simulated-vehicle-control', vehicle: 'airship', atMs: c.nowMs, actuators: [...actuators], inhibited, reason, physicalFlightEnabled: false, boardOutputsInhibited: true }

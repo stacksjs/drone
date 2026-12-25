@@ -1,11 +1,11 @@
+import { sha256HexWeb } from '../shared/digest-web'
 import { photoPixel } from './photo-pixel'
 import { checkHerdJpegSize, jpegFrame } from './herd-jpeg'
 import type { HerdMark, HerdPhoto, HerdSheet } from './herd-marks'
 import { herdMarks, herdSheet, photoMarks } from './herd-marks'
 
 export async function digestPhoto(bytes: ArrayBuffer) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  return Array.from(digest, n => n.toString(16).padStart(2, '0')).join('')
+  return sha256HexWeb(bytes)
 }
 
 export async function openHerdJpeg(files: File[]) {

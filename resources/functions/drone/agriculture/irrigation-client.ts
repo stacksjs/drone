@@ -1,18 +1,11 @@
 import type { RootTiming } from './root-input'
+import { parseStrictUtcIso, readBoundedUtf8File } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { canopyByteLimit, invalid } from './canopy-input'
 import { assessRoots, rootInputs } from './root-input'
 
-async function digest(text: string) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')
-}
-
-async function read(file: File, limit: number) {
-  if (!file.size || file.size > limit) invalid()
-  const bytes = await file.arrayBuffer()
-  if (bytes.byteLength !== file.size) invalid()
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-}
+const digest = sha256HexWeb
+const read = (file: File, limit: number) => readBoundedUtf8File(file, limit, invalid)
 
 const labels: Record<string, string> = {
   'review-irrigation': 'Review irrigation', 'below-trigger': 'Below threshold', recheck: 'Recheck', unavailable: 'Unavailable',
@@ -44,9 +37,8 @@ function timingText(window: RootTiming | undefined, reasons: string[]) {
 }
 
 export async function irrigationReview(files: File[], utc: string) {
-  const asOf = Date.parse(utc)
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(utc) || !Number.isFinite(asOf)
-    || new Date(asOf).toISOString() !== utc.replace(/(:\d\d)Z$/, '$1.000Z') || !files.length || files.length > 13) invalid()
+  const asOf = parseStrictUtcIso(utc)
+  if (asOf === null || !files.length || files.length > 13) invalid()
   const source = files.find(file => file.name === 'plan.json')
   if (!source || files.filter(file => file.name === 'plan.json').length !== 1) invalid()
   const text = await read(source, 65536)

@@ -11,10 +11,11 @@ import { createVtolVehicleHoverController } from './controller'
 import { numericPacket } from './packets'
 import { createVtolBackCaptureResourceObserver, forecastVtolBackCapture, observeVtolBackCaptureMotion, validVtolBackCapturePolicy, vtolBackCaptureModel } from './back-capture'
 import { allocateVtolLift } from './allocation'
+import { wrapAngleRad } from '../../internal/math'
 import { vtolAerodynamics, vtolModel } from './plant'
 
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n))
-const wrap = (n: number) => Math.atan2(Math.sin(n), Math.cos(n))
+const wrap = wrapAngleRad
 const pauseLoiterRadiusM = 60
 const velocityProportionalGain = 1.6
 const brakingPitchesDefault = Object.freeze(Array.from({ length: 41 }, (_, i) => -0.08 + (0.3 + 0.08) * i / 40))

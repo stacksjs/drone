@@ -6,10 +6,11 @@ import type { RotorInflowModel } from './plant'
 import { qualifyHelicopterMeasurement } from './sensors'
 import type { SwashplateProfile } from './swashplate'
 import { createVehicleControllerClock } from '../clock'
+import { wrapAngleRad } from '../../internal/math'
 import { createSwashplateServos } from './swashplate'
 
 const clamp = (n: number, low: number, high = -low) => Math.max(Math.min(low, high), Math.min(Math.max(low, high), n))
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 
 /** Declared gains and limits for the owned single-rotor controller. */
 export const helicopterControl = Object.freeze({

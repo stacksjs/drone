@@ -1,10 +1,11 @@
 import type { VehicleController, VehicleControllerContext, VehicleControlOutput } from '../types'
 import { spacecraftModel, spacecraftPropellantKg, spacecraftThrusters } from './plant'
 import { createVehicleControllerClock } from '../clock'
+import { wrapAngleRad } from '../../internal/math'
 import { qualifySpacecraftMeasurement } from './sensors'
 
 const clamp = (n: number, limit: number) => Math.max(-limit, Math.min(limit, n))
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+const wrap = wrapAngleRad
 const neutral = () => new Array<number>(9).fill(0)
 
 /** Declared gains and bounds. */

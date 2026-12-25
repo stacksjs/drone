@@ -1,4 +1,5 @@
 import type { FenceGap } from './fence-gaps'
+import { readBoundedUtf8File } from '../shared/browser-files'
 import { gapHeader, gapText, measuredGaps, walkChecks } from './fence-gaps'
 import { utmPoint } from '../mapping/utm'
 import type { CountUnit } from './scouting-input'
@@ -44,12 +45,7 @@ function describe(type: unknown, coordinates: unknown, properties: Record<string
   return { paths, lengthMm, task: 'Fence damage', size: lengthMm / 1000 + ' m span', location: start[1] + ', ' + start[0] + ' to ' + end[1] + ', ' + end[0], grid: '' }
 }
 
-async function read(file: File, limit: number) {
-  if (file.size < 1 || file.size > limit) invalid()
-  const bytes = await file.arrayBuffer()
-  if (bytes.byteLength !== file.size) invalid()
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-}
+const read = (file: File, limit: number) => readBoundedUtf8File(file, limit, invalid)
 
 /** The operator retains survey.csv. Accept only its blind point or span export and a complete reference roster. */
 export async function openGroundWalk(files: File[]) {
