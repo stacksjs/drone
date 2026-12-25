@@ -56,8 +56,9 @@ export async function openHerdView(files: File[]) {
 // Use the displayed pixel centres, including any pan and zoom. A nearby
 // mark is only a candidate. The observer must choose the correction.
 export function nearbyHerdMarks(sheet: HerdPhoto, marks: HerdMark[], event: MouseEvent) {
-  if (!(event.target instanceof Element)) return []
-  const rect = event.target.getBoundingClientRect()
+  const target = event.target as Element | null
+  if (typeof target?.getBoundingClientRect !== 'function') return []
+  const rect = target.getBoundingClientRect()
   const x = event.clientX - rect.left, y = event.clientY - rect.top
   if (!(x >= 0 && x < rect.width && y >= 0 && y < rect.height)) return []
   return marks.map((mark, index) => ({
