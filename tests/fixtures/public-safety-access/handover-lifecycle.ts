@@ -64,7 +64,9 @@ try {
   assert.equal(read.offer!.state, 'accepted')
   assert.equal(read.briefing, null)
   const { incidentDeadline } = await import('../../../resources/functions/drone/public-safety/access/deadline')
-  assert.equal(incidentDeadline(later), Date.parse(expiring.config.retention.expiresAt))
+  const credentialExpiry = (await f.tokens.findToken(f.recipientToken))?.expiresAt?.getTime()
+  assert(credentialExpiry && credentialExpiry < Date.parse(expiring.config.retention.expiresAt))
+  assert.equal(incidentDeadline(later), credentialExpiry, 'A historical receipt stops at the credential expiry when it precedes incident retention')
   console.log('PASS new decision withholds content after actual COMMIT crosses offer expiry; historical receipt remains available')
 
   const unavailable = await f.seed('handover-expired-pending')
