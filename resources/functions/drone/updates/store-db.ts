@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { parseJsonText } from '@stacksjs/router/json'
 import { inspectRuntimeTrust } from './enrollment'
@@ -431,32 +431,39 @@ export async function initializeStore(options: TrustReference & { output: string
   if (timeAuthority !== undefined) timeAuthorityKey(timeAuthority)
   const output = resolve(options.output)
   directory(dirname(output)); mkdirSync(output, { mode: 0o700 })
-  const identity = { storeId: randomBytes(16).toString('hex'), enrollmentId: trusted.enrollmentId, enrollmentSha256: trusted.enrollmentSha256 }
-  const shape = timeAuthority ? 'v4' : carry ? 'v3' : predecessor ? 'v2' : 'v1'
-  let binding: Binding = { schema: `drone-runtime-store-${shape}`, ...identity, ...timeAuthority ? { timeAuthority } : {}, ...predecessor ? { predecessor } : {} }
-  const writer = createDatabase(join(output, 'writer.sqlite'), [writerSchema])
-  try { writer.query('INSERT INTO writer VALUES(1, ?)').run(identity.storeId) }
-  finally { writer.close() }
-  const db = createDatabase(join(output, 'state.sqlite'), schema)
   try {
-    const root = regularFile(join(options.enrollmentDirectory, 'root.json'), metadataLimit)
-    if (sha256(root) !== trusted.policy.trustedRootSha256) throw new Error('Enrolled root changed during store initialization')
-    db.transaction(() => {
-      db.query("INSERT INTO metadata VALUES(0, NULL, 0, 'root', ?, 0, ?, ?)").run(trusted.rootVersion, root, sha256(root))
-      db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(identity.storeId, identity.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), initialClockFloor({ ...binding, clockRepair: origin.clockRepair }))
-      carry?.records(db)
-    })()
-    if (carry) {
-      checkCurrentSchema(db)
-      carry.files(db, output)
-      binding = { ...binding, carried: carriedRecords(db), ...origin.clockRepair ? { clockRepair: origin.clockRepair } : {} }
+    const identity = { storeId: randomBytes(16).toString('hex'), enrollmentId: trusted.enrollmentId, enrollmentSha256: trusted.enrollmentSha256 }
+    const shape = timeAuthority ? 'v4' : carry ? 'v3' : predecessor ? 'v2' : 'v1'
+    let binding: Binding = { schema: `drone-runtime-store-${shape}`, ...identity, ...timeAuthority ? { timeAuthority } : {}, ...predecessor ? { predecessor } : {} }
+    const writer = createDatabase(join(output, 'writer.sqlite'), [writerSchema])
+    try { writer.query('INSERT INTO writer VALUES(1, ?)').run(identity.storeId) }
+    finally { writer.close() }
+    const db = createDatabase(join(output, 'state.sqlite'), schema)
+    try {
+      const root = regularFile(join(options.enrollmentDirectory, 'root.json'), metadataLimit)
+      if (sha256(root) !== trusted.policy.trustedRootSha256) throw new Error('Enrolled root changed during store initialization')
+      db.transaction(() => {
+        db.query("INSERT INTO metadata VALUES(0, NULL, 0, 'root', ?, 0, ?, ?)").run(trusted.rootVersion, root, sha256(root))
+        db.query('INSERT INTO store_state VALUES(1, ?, ?, 0, ?, ?)').run(identity.storeId, identity.enrollmentSha256, Math.max(trusted.policy.minimumReleaseSequence, predecessor?.releaseFloor ?? 1), initialClockFloor({ ...binding, clockRepair: origin.clockRepair }))
+        carry?.records(db)
+      })()
+      if (carry) {
+        checkCurrentSchema(db)
+        carry.files(db, output)
+        binding = { ...binding, carried: carriedRecords(db), ...origin.clockRepair ? { clockRepair: origin.clockRepair } : {} }
+      }
     }
+    finally { db.close() }
+    syncDirectory(output)
+    const bytes = Buffer.from(`${JSON.stringify(binding)}\n`), storeSha256 = sha256(bytes)
+    writeExclusive(join(output, 'store.json'), bytes); syncDirectory(output); syncDirectory(dirname(output))
+    return await withStore({ ...options, directory: output, storeSha256 }, (openedDb, openedBinding) => summary(openedDb, openedBinding, storeSha256))
   }
-  finally { db.close() }
-  syncDirectory(output)
-  const bytes = Buffer.from(`${JSON.stringify(binding)}\n`), storeSha256 = sha256(bytes)
-  writeExclusive(join(output, 'store.json'), bytes); syncDirectory(output); syncDirectory(dirname(output))
-  return withStore({ ...options, directory: output, storeSha256 }, (openedDb, openedBinding) => summary(openedDb, openedBinding, storeSha256))
+  catch (error) {
+    try { rmSync(output, { recursive: true, force: true }) }
+    catch { /* preserve original error */ }
+    throw error
+  }
 }
 
 export function acknowledgedUnresolved(db: Database, id: string | undefined): string | null {

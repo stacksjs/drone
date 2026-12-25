@@ -63,7 +63,10 @@ async function runHostTrial(options: RefreshOptions & { project: string }, candi
     const row = candidateRows(db).find(item => item.id === candidateId)
     if (!row || row.phase === 'reserved') throw new Error('A complete owned candidate is required for host trial')
     const description = candidateDescription(selection), original = ownedDescription(db, row, trusted)
-    if (description.platform !== 'host-neutral-bench-v1' || original.sha256 !== description.sha256 || original.length !== description.length || original.sourceRevision !== description.sourceRevision || original.releaseSequence !== description.releaseSequence) throw new Error('Owned candidate is not the currently authorized host image')
+    const sequenceMatches = rollbackSlotId
+      ? description.releaseSequence >= original.releaseSequence
+      : original.releaseSequence === description.releaseSequence
+    if (description.platform !== 'host-neutral-bench-v1' || original.sha256 !== description.sha256 || original.length !== description.length || original.sourceRevision !== description.sourceRevision || !sequenceMatches) throw new Error('Owned candidate is not the currently authorized host image')
     const candidatePath = join(path, 'candidates', row.id)
     if (candidateIntegrity(db, row.generation, candidatePath, original) !== 'recorded-bytes-match') throw new Error('Host trial candidate integrity failed')
     const image = regularFile(join(candidatePath, 'image.bin'), imageLimit)

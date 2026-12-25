@@ -1,5 +1,5 @@
 import type { DiagnosticEvent, DiagnosticExit, DiagnosticHeader, DiagnosticProvenance, DiagnosticFooter } from './types'
-import { mkdir, open } from 'node:fs/promises'
+import { mkdir, open, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { syncDirectory } from './files'
 import { diagnosticLimits } from './types'
@@ -102,18 +102,22 @@ export async function openDiagnosticsRecorder(options: { directory: string, evid
   const header = validateDiagnosticHeader({ kind: 'header', format: 'drone-diagnostics', version: 2, runId: crypto.randomUUID(), evidence: options.evidence, provenance: options.provenance, limits, maxBytes: options.maxBytes ?? diagnosticLimits.fileBytes, maxEvents: options.maxEvents ?? diagnosticLimits.events, privacy: 'runtime-only', physicalFlightEnabled: false })
   const queueDepth = diagnosticInteger(options.queueDepth ?? diagnosticLimits.queue, 1, 64), directory = resolve(options.directory)
   await mkdir(directory, { mode: 0o700 })
-  await syncDirectory(dirname(directory))
-  const path = join(directory, 'journal.ndjson'), file = await open(path, 'wx', 0o600)
+  let file: Awaited<ReturnType<typeof open>> | null = null
   try {
+    await syncDirectory(dirname(directory))
+    const path = join(directory, 'journal.ndjson')
+    file = await open(path, 'wx', 0o600)
     await syncDirectory(directory)
+    const activeFile = file
     const recorder = await createDiagnosticsRecorder({ header, queueDepth, storage: {
-      async write(buffer, offset, length) { return (await file.write(buffer, offset, length)).bytesWritten },
-      sync: () => file.sync(), close: () => file.close(),
+      async write(buffer, offset, length) { return (await activeFile.write(buffer, offset, length)).bytesWritten },
+      sync: () => activeFile.sync(), close: () => activeFile.close(),
     } })
     return { path, ...recorder }
   }
   catch (error) {
-    await file.close().catch(() => {})
+    if (file) await file.close().catch(() => {})
+    await rm(directory, { recursive: true, force: true }).catch(() => {})
     throw error
   }
 }

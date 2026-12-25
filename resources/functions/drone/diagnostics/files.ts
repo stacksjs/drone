@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, mkdir, rename, unlink } from 'node:fs/promises'
+import { open, mkdir, rename, rm, unlink } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
 import { diagnosticLimits } from './types'
 import { hashDiagnostic, parseDiagnosticsJournal } from './journal'
@@ -68,10 +69,11 @@ export async function exportDiagnostics(inputPath: string, outputDirectory: stri
   const directory = resolve(outputDirectory)
   await mkdir(directory, { mode: 0o700 })
   const path = join(directory, 'journal.ndjson')
-  const tmp = join(directory, `.journal.${process.pid}.tmp`)
-  const handle = await open(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600)
+  const tmp = join(directory, `.journal.${process.pid}.${randomBytes(8).toString('hex')}.tmp`)
+  let handle: Awaited<ReturnType<typeof open>> | null = null
   let moved = false
   try {
+    handle = await open(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0), 0o600)
     const encoded = new TextEncoder().encode(verified)
     for (let offset = 0; offset < encoded.length;) {
       const { bytesWritten } = await handle.write(encoded, offset, encoded.length - offset)
@@ -80,15 +82,17 @@ export async function exportDiagnostics(inputPath: string, outputDirectory: stri
     }
     await handle.sync()
     await handle.close()
+    handle = null
     await rename(tmp, path)
     moved = true
     await syncDirectory(directory)
     await syncDirectory(dirname(directory))
   }
   finally {
+    if (handle) await handle.close().catch(() => {})
     if (!moved) {
-      await handle.close().catch(() => {})
       await unlink(tmp).catch(() => {})
+      await rm(directory, { recursive: true, force: true }).catch(() => {})
     }
   }
   return { path, sha256: await hashDiagnostic(verified), completion: journal.completion, loss: journal.loss, discardedTailBytes: journal.discardedTailBytes }

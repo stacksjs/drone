@@ -103,6 +103,23 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
   options = { ...options }
   if (options.acknowledgeClosedStore !== true) throw new Error('Explicit acknowledgement that the old store closes required')
   const output = runtimeCandidateOutput(options.output, [options.directory, options.enrollmentDirectory])
+  let preacquiredRepair: { storeId: string, authority: string, time: Awaited<ReturnType<typeof acquireRuntimeTime>> } | null = null
+  if (options.repairClock) {
+    const preflight = await withOpenStore(options, (db, binding, trusted, path) => {
+      acknowledgedUnresolved(db, options.unresolvedAttemptId)
+      const roles = slotsSummary(db, binding, trusted, path, options.storeSha256), active = candidatesSummary(db, binding, trusted, path, options.storeSha256).candidate
+      if (roles.trial?.phase === 'selected' || roles.trial?.phase === 'running') throw new Error('Abandon the interrupted host trial before moving its store')
+      if (active?.phase === 'reserved') throw new Error('Retire the incomplete candidate before moving its store')
+      if (binding.timeAuthority && options.timeAuthority !== undefined && options.timeAuthority !== binding.timeAuthority) {
+        throw new Error('Cannot change a pinned time authority while repairing the clock floor')
+      }
+      const repairAuthority = binding.timeAuthority ?? options.timeAuthority
+      if (!repairAuthority) throw new Error('A clock floor repair needs a time authority')
+      return { storeId: binding.storeId, authority: repairAuthority }
+    })
+    const time = await acquireRuntimeTime({ authority: preflight.authority, storeId: preflight.storeId, exchange: options.repairClock.exchange })
+    preacquiredRepair = { ...preflight, time }
+  }
   return withOpenStore(options, async (db, binding, trusted, path) => {
     const unresolvedAttemptId = acknowledgedUnresolved(db, options.unresolvedAttemptId)
     const roles = slotsSummary(db, binding, trusted, path, options.storeSha256), active = candidatesSummary(db, binding, trusted, path, options.storeSha256).candidate
@@ -126,7 +143,10 @@ export async function moveRuntimeTrustStore(options: MoveOptions): Promise<Reado
       }
       const repairAuthority = binding.timeAuthority ?? timeAuthority
       if (!repairAuthority) throw new Error('A clock floor repair needs a time authority')
-      const time = await acquireRuntimeTime({ authority: repairAuthority, storeId: binding.storeId, exchange: options.repairClock.exchange })
+      if (!preacquiredRepair || preacquiredRepair.storeId !== binding.storeId || preacquiredRepair.authority !== repairAuthority) {
+        throw new Error('Update-store binding changed during clock floor repair')
+      }
+      const { time } = preacquiredRepair
       if (time.read().getTime() >= current.clock_floor_ms) throw new Error('The clock floor is not ahead of the signed time')
       if (time.timeMs - time.uncertaintyMs < Date.parse('2020-01-01T00:00:00Z')) throw new Error('Clock floor repair cannot lower the floor below minimum epoch')
       repair = { request: time.request, statement: time.statement }

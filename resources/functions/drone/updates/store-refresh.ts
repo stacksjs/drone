@@ -104,6 +104,21 @@ function commitMetadata(db: Database, binding: Binding, attempt: string, ordinal
 
 export async function refreshAndComplete<T>(options: RefreshOptions, complete: (selection: VerifiedSelection) => Promise<T>, before?: (db: Database) => void, previousAttemptId?: string): Promise<{ store: Readonly<RuntimeTrustStoreSummary>, value: T }> {
   options = { ...options }
+  // Run interactive time-authority exchanges outside writer.sqlite BEGIN IMMEDIATE so
+  // concurrent readers/operators are not blocked for up to 10 minutes during manual signing.
+  const preflight = await withOpenStore(options, (db, binding) => {
+    before?.(db)
+    const unresolved = activeAttempts(db)
+    if (previousAttemptId) {
+      if (unresolved.length !== 1 || unresolved[0]!.id !== previousAttemptId) throw new Error('Exact unresolved update attempt required for maintenance continuation')
+    }
+    else if (unresolved.length) throw new Error('An unresolved update attempt requires recovery')
+    if (db.query<{ count: number }, []>('SELECT count(*) AS count FROM attempts').get()!.count >= maximumAttempts) throw new Error('Update attempt history limit reached. Move the store to continue')
+    return { storeId: binding.storeId, timeAuthority: binding.timeAuthority }
+  })
+  const preacquiredClock = preflight.timeAuthority
+    ? await openClock(options.clock, { storeId: preflight.storeId, timeAuthority: preflight.timeAuthority } as Binding)
+    : null
   return withOpenStore(options, async (db, binding, trusted, path) => {
     before?.(db)
     const unresolved = activeAttempts(db)
@@ -113,7 +128,8 @@ export async function refreshAndComplete<T>(options: RefreshOptions, complete: (
     else if (unresolved.length) throw new Error('An unresolved update attempt requires recovery')
     const current = state(db, binding)
     if (db.query<{ count: number }, []>('SELECT count(*) AS count FROM attempts').get()!.count >= maximumAttempts) throw new Error('Update attempt history limit reached. Move the store to continue')
-    const clock = await openClock(options.clock, binding), now = clockReading(clock, current.clock_floor_ms)
+    if (binding.storeId !== preflight.storeId || binding.timeAuthority !== preflight.timeAuthority) throw new Error('Update-store binding changed during time acquisition')
+    const clock = preacquiredClock ?? await openClock(options.clock, binding), now = clockReading(clock, current.clock_floor_ms)
     const source = realpathSync(options.repository); directory(source)
     const cache = workingCache(db, current.generation), attempt = randomBytes(16).toString('hex')
     let requests = 0, received = 0, observations = 0

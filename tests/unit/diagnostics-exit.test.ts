@@ -18,7 +18,7 @@ const provenance = { firmwareSha256: '1'.repeat(64), configurationSha256: '2'.re
 async function recordFailure(statement: string) {
   const root = await folder(), project = join(root, 'project'), host = join(project, 'firmware/runtime/src/host.cpp')
   await cp('firmware/runtime', join(project, 'firmware/runtime'), { recursive: true })
-  const source = await readFile(host, 'utf8'), anchor = 'runtime.tick(now, now);'
+  const source = await readFile(host, 'utf8'), anchor = 'runtime.tick(next, next);'
   expect(source.split(anchor)).toHaveLength(2)
   await writeFile(host, `#include <csignal>\n${source.replace(anchor, `${anchor}\n            if (now >= 8000) ${statement}`)}`)
   const directory = join(root, 'run')
