@@ -106,9 +106,7 @@ function encodeRun(run: AgricultureRun): string {
   return JSON.stringify(run, (_key, value) => value instanceof Uint8Array || value instanceof Uint16Array ? Array.from(value) : value)
 }
 export function parseAgricultureRecording(text: string): AgricultureRun {
-  if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
-  let bytes = 0
-  for (const character of text) { const p = character.codePointAt(0)!; bytes += p < 128 ? 1 : p < 2048 ? 2 : p < 65536 ? 3 : 4; if (bytes > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB') }
+  if (typeof text !== 'string' || text.length > agricultureEvidenceLimits.recordingBytes || Buffer.byteLength(text, 'utf8') > agricultureEvidenceLimits.recordingBytes) fail('recording exceeds 16 MiB')
   let value: unknown
   try { value = JSON.parse(text) }
   catch { throw new TypeError('Invalid agriculture recording JSON') }
@@ -121,8 +119,19 @@ function observationInput(input: unknown): LivestockObservationInput {
   if (![v.id, v.animalId, v.captureId, v.observerId].every(identifier) || !Array.isArray(v.pixel) || v.pixel.length !== 2 || Array.prototype.some.call(v.pixel, (n: number) => !Number.isSafeInteger(n) || n < 0) || !text(v.note) || typeof v.observedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v.observedAt) || !Number.isFinite(Date.parse(v.observedAt)) || new Date(v.observedAt).toISOString() !== v.observedAt) fail('invalid explicit animal observation')
   return structuredClone(v)
 }
-async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture): Promise<string> {
-  const visible = run.survey.captures.find(c => c.id === capture.captureId)!
+interface ObservationContext {
+  camera: ReturnType<typeof createCalibratedCamera>
+  captures: Map<string, AgricultureCapture>
+  visible: Map<string, AgricultureRun['survey']['captures'][number]>
+}
+function observationContext(run: AgricultureRun): ObservationContext {
+  return {
+    camera: createCalibratedCamera(run.plan.config.survey.calibration, run.plan.config.survey.heldOut),
+    captures: new Map(run.captures.map(c => [c.captureId, c])),
+    visible: new Map(run.survey.captures.map(c => [c.id, c])),
+  }
+}
+async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture, visible: AgricultureRun['survey']['captures'][number]): Promise<string> {
   const visibleMetadata = Object.fromEntries(Object.entries(visible).filter(([key]) => key !== 'rgba'))
   const header = new TextEncoder().encode(JSON.stringify({ version: 1, encoding: 'agriculture-metadata-newline-rgba-red-uint16le-nir-uint16le', visitId: run.visitId, config: run.plan.config, visible: visibleMetadata, raw: { ...capture, image: { ...capture.image, rgba: undefined, bands: capture.image.bands.map(band => Object.fromEntries(Object.entries(band).filter(([key]) => key !== 'counts'))) } } }))
   const image = capture.image, bytes = new Uint8Array(header.length + 1 + image.rgba.length + image.width * image.height * 4)
@@ -133,12 +142,12 @@ async function sourceDigest(run: AgricultureRun, capture: AgricultureCapture): P
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')
 }
-async function observe(run: AgricultureRun, input: LivestockObservationInput): Promise<LivestockObservation> {
-  const capture = run.captures.find(c => c.captureId === input.captureId), visible = run.survey.captures.find(c => c.id === input.captureId)
+async function observe(run: AgricultureRun, input: LivestockObservationInput, context = observationContext(run)): Promise<LivestockObservation> {
+  const capture = context.captures.get(input.captureId), visible = context.visible.get(input.captureId)
   if (!capture || !visible) fail('selected capture is absent')
   const [x, y] = input.pixel
   if (x >= capture.image.width || y >= capture.image.height) fail('selected pixel is outside image')
-  const camera = createCalibratedCamera(run.plan.config.survey.calibration, run.plan.config.survey.heldOut), origin = visible.pose.cameraPositionM
+  const camera = context.camera, origin = visible.pose.cameraPositionM
   const ray = rotateBodyToNed(visible.pose.quaternionWxyz, camera.bodyRay([x + 0.5, y + 0.5])), terrain = run.plan.config.survey.terrain
   const denominator = ray[2] - terrain.gradient[0] * ray[0] - terrain.gradient[1] * ray[1]
   const depth = (terrain.downAtOriginM + terrain.gradient[0] * origin[0] + terrain.gradient[1] * origin[1] - origin[2]) / denominator
@@ -150,7 +159,7 @@ async function observe(run: AgricultureRun, input: LivestockObservationInput): P
   if (!parcelIds.length) fail('selected animal pixel is outside a parcel')
   const distance = Math.hypot(...ray) * depth
   const positionSigmaM = visible.pose.positionSigmaM + distance * (visible.pose.attitudeSigmaRad + camera.calibration.uncertainty.rotationSigmaRad + camera.pixelRaySigma) + camera.calibration.uncertainty.modelSigmaM + camera.calibration.uncertainty.depthSigmaM
-  return { ...input, version: 1, visitId: run.visitId, selection: 'explicit-operator-selected-animal', captureSha256: await sourceDigest(run, capture), positionM, geodetic: nedToGeodetic(positionM, config.origin), positionSigmaM, parcelIds, identityAuthenticated: false, physicalAnimalVerified: false }
+  return { ...input, version: 1, visitId: run.visitId, selection: 'explicit-operator-selected-animal', captureSha256: await sourceDigest(run, capture, visible), positionM, geodetic: nedToGeodetic(positionM, config.origin), positionSigmaM, parcelIds, identityAuthenticated: false, physicalAnimalVerified: false }
 }
 /** An animal identifier is an operator label. No detector or model truth assigns species, identity or presence. */
 export async function createLivestockObservation(input: AgricultureRun, declaration: LivestockObservationInput): Promise<LivestockObservation> {
@@ -162,8 +171,8 @@ function declaredObservation(input: unknown) {
   const v = input as LivestockObservation
   return { original: observationInput({ id: v.id, animalId: v.animalId, captureId: v.captureId, pixel: v.pixel, observerId: v.observerId, observedAt: v.observedAt, note: v.note }), declared: structuredClone(v) }
 }
-async function checkedObservation(run: AgricultureRun, item: ReturnType<typeof declaredObservation>) {
-  const expected = await observe(run, item.original)
+async function checkedObservation(run: AgricultureRun, item: ReturnType<typeof declaredObservation>, context?: ObservationContext) {
+  const expected = await observe(run, item.original, context)
   if (!same(expected, item.declared)) fail('animal observation differs from source digest, pixel or explicit label')
   return expected
 }
@@ -187,7 +196,8 @@ async function checkedObservations(run: AgricultureRun, declarations: unknown): 
   bounded(declarations)
   const items = declarations.map(declaredObservation), ids = new Set<string>()
   for (const item of items) { if (ids.has(item.original.id)) fail('duplicate animal observation identity'); ids.add(item.original.id) }
+  const context = items.length ? observationContext(run) : undefined
   const result: LivestockObservation[] = []
-  for (const item of items) result.push(await checkedObservation(run, item))
+  for (const item of items) result.push(await checkedObservation(run, item, context))
   return result
 }

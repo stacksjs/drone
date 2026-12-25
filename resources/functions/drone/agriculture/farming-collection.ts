@@ -2,7 +2,6 @@ import type { AgricultureConfig, AgricultureLayer, AgricultureRun, AgricultureSc
 import type { MissionSnapshot } from '../missions/engine'
 import type { FarmingProducerObservation } from './farming-producer'
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, mkdir, open, opendir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -11,6 +10,8 @@ import { readMissionFile } from '../missions/files'
 import { assertMissionSimulationOrigin } from '../missions/simulation'
 import { compileSurveyMission } from '../mapping/runtime'
 import { surveyDatasetLimits } from '../mapping/quality'
+import { sha256Hex } from '../shared/digest'
+import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
 import { agricultureEvidenceLimits, agricultureRecordingJson, parseAgricultureRecording } from './evidence'
 import { buildAgricultureDataset, writeAgricultureDataset } from './export'
 import { farmingProducerSourcePaths, observeFarmingProducer } from './farming-producer'
@@ -83,30 +84,17 @@ export interface FarmingCollectionDelivery {
 }
 
 function unavailable(): never { throw new Error('farming-collection-unavailable') }
-function hash(value: string | Uint8Array): string { return createHash('sha256').update(value).digest('hex') }
-function ordinary(value: unknown, active = new Set<object>()): void {
-  if (typeof value === 'number') { if (!Number.isFinite(value)) unavailable(); return }
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return
-  if (typeof value !== 'object' || active.has(value)) unavailable()
-  const array = Array.isArray(value)
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) unavailable()
-  active.add(value)
-  const descriptors = Object.getOwnPropertyDescriptors(value)
-  const keys = Reflect.ownKeys(descriptors)
-  if (array) {
-    const length = Object.getOwnPropertyDescriptor(value, 'length')
-    if (!length || !Object.hasOwn(length, 'value') || !Number.isSafeInteger(length.value) || length.value < 0 || keys.length !== length.value + 1) unavailable()
-    for (let index = 0; index < length.value; index++) if (!Object.hasOwn(descriptors, String(index))) unavailable()
-  }
-  for (const key of keys) {
-    if (array && key === 'length') continue
-    if (typeof key !== 'string') unavailable()
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) unavailable()
-    if (array && (!/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)) unavailable()
-    ordinary(descriptor.value, active)
-  }
-  active.delete(value)
+const hash = sha256Hex
+function ordinary(value: unknown): void {
+  validatePlainData(value, {
+    maxNodes: 2000000,
+    maxDepth: 64,
+    maxStringLength: 1000000,
+    maxKeyLength: 4096,
+    maxArrayLength: 262144,
+    maxObjectKeys: 4096,
+    onError: unavailable,
+  })
 }
 function json(value: unknown, maxBytes: number, pretty = false): string {
   ordinary(value)
@@ -130,14 +118,7 @@ function rowId(value: unknown): asserts value is number {
 function declaration(text: string): { request: FarmingCollectionRequest, bytes: Uint8Array } {
   if (typeof text !== 'string' || text.length === 0) invalid()
   if (text.length > 262144) throw new RangeError('farming-collection-limit')
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index)
-    if (code >= 0xD800 && code <= 0xDBFF) {
-      const low = text.charCodeAt(++index)
-      if (!(low >= 0xDC00 && low <= 0xDFFF)) invalid()
-    }
-    else if (code >= 0xDC00 && code <= 0xDFFF) invalid()
-  }
+  assertWellFormedUtf16(text, invalid)
   let bytes: Uint8Array
   try { bytes = new TextEncoder().encode(text) }
   catch { return unavailable() }
@@ -240,12 +221,14 @@ export async function collectFarmingObservation(requestJson: string, directory: 
     const recording = agricultureRecordingJson(simulateAgriculture({ config: request.config, ...request.simulation }))
     const run = parseAgricultureRecording(recording)
     const layer = processAgriculture(run)
+    const layerJson = json(layer, 16777216, true)
     const record = collectionRecord(request, bytes, run, layer, producerJson, recording)
-    json(record, 16776192)
-    const dataset = await writeAgricultureDataset(join(root, 'dataset'), run)
+    const preflightResultJson = json(record, 16776192)
+    if (!preflightResultJson) return unavailable()
+    const dataset = await writeAgricultureDataset(join(root, 'dataset'), run, [], { recording, layer, layerJson })
     // Read back sequentially. These compare exact retained bytes, not only intended in-memory hashes.
     if (await readMissionFile(join(root, 'dataset/recording.json'), { maxBytes: 16777216, preserveBom: true }) !== recording) return unavailable()
-    if (await readMissionFile(join(root, 'dataset/layer.json'), { maxBytes: 16777216, preserveBom: true }) !== json(layer, 16777216, true)) return unavailable()
+    if (await readMissionFile(join(root, 'dataset/layer.json'), { maxBytes: 16777216, preserveBom: true }) !== layerJson) return unavailable()
     const datasetManifest = await readMissionFile(join(root, 'dataset/manifest.json'), { maxBytes: 16777216, preserveBom: true })
     if (hash(datasetManifest) !== dataset.manifestSha256) return unavailable()
     const after = await observeFarmingProducer()

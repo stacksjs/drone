@@ -1,7 +1,7 @@
 import { lstat, opendir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readMissionFile } from '../missions/files'
-import { partnerReview, prompts } from './demo-review'
+import { partnerReview, prompts } from './review-prompts'
 
 function answers(text: string) {
   const rows = JSON.parse(text)?.rows

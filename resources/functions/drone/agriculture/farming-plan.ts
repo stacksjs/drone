@@ -1,4 +1,5 @@
 import type { AgricultureConfig, AgriculturePlan } from './types'
+import { assertWellFormedUtf16, validatePlainData } from '../shared/plain-data'
 import { createAgriculturePlan } from './planner'
 
 export interface FarmingPlanningRequest {
@@ -47,47 +48,24 @@ function identifier(value: unknown): asserts value is string {
 function rowId(value: unknown): asserts value is number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) invalid()
 }
-function wellFormed(text: string): void {
-  for (let index = 0; index < text.length; index++) {
-    const code = text.charCodeAt(index)
-    if (code >= 0xD800 && code <= 0xDBFF) {
-      const low = text.charCodeAt(++index)
-      if (!(low >= 0xDC00 && low <= 0xDFFF)) invalid()
-    }
-    else if (code >= 0xDC00 && code <= 0xDFFF) invalid()
-  }
-}
 /** Only privately parsed data and the owned planner result cross this serializer check. */
-function ordinary(value: unknown, active = new Set<object>()): void {
-  if (typeof value === 'number') { if (!Number.isFinite(value)) unavailable(); return }
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return
-  if (typeof value !== 'object' || active.has(value)) unavailable()
-  const array = Array.isArray(value)
-  if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) unavailable()
-  active.add(value)
-  const descriptors = Object.getOwnPropertyDescriptors(value)
-  const keys = Reflect.ownKeys(descriptors)
-  if (array) {
-    const length = Object.getOwnPropertyDescriptor(value, 'length')
-    if (!length || !Object.hasOwn(length, 'value') || !Number.isSafeInteger(length.value) || length.value < 0 || keys.length !== length.value + 1) unavailable()
-    for (let index = 0; index < length.value; index++) if (!Object.hasOwn(descriptors, String(index))) unavailable()
-  }
-  for (const key of keys) {
-    if (array && key === 'length') continue
-    if (typeof key !== 'string') unavailable()
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)
-    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) unavailable()
-    if (array && (!/^(?:0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length)) unavailable()
-    ordinary(descriptor.value, active)
-  }
-  active.delete(value)
+function ordinary(value: unknown): void {
+  validatePlainData(value, {
+    maxNodes: 200000,
+    maxDepth: 64,
+    maxStringLength: 100000,
+    maxKeyLength: 4096,
+    maxArrayLength: 65536,
+    maxObjectKeys: 4096,
+    onError: unavailable,
+  })
 }
 
 /** Explicit declared-field planning only. No observations, dispatch or authenticated ownership. */
 export async function planFarmingObservation(requestJson: string): Promise<FarmingPlanningPreview> {
   if (typeof requestJson !== 'string' || requestJson.length === 0) invalid()
   if (requestJson.length > requestLimit) throw new RangeError('farming-plan-limit')
-  wellFormed(requestJson)
+  assertWellFormedUtf16(requestJson, invalid)
   let bytes: Uint8Array<ArrayBuffer>
   try { bytes = new TextEncoder().encode(requestJson) }
   catch { return unavailable() }

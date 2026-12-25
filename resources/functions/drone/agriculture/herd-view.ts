@@ -1,6 +1,5 @@
 import { dirname, join } from 'node:path'
-import { decode } from 'ts-images'
-import { checkPng, readBytes } from '../mapping/photo'
+import { checkOpaquePng, readBytes } from '../mapping/photo'
 import { readMissionFile } from '../missions/files'
 import { analyzeHerd, herdDigest } from './herd'
 import { herdMarks, herdSheet } from './herd-marks'
@@ -21,13 +20,10 @@ export async function prepareHerdView(report: ReturnType<typeof analyzeHerd>['re
     || observedAtMs + clockBoundMs > Math.min(report.asOfMs, report.validUntilMs)) invalid()
   const photo = await readBytes(join(dirname(path), 'view.png'), 16 * 1024 * 1024, 57)
   if (herdDigest(photo) !== view.photoSha256) invalid()
-  const { width, height } = checkPng(photo)
+  const { width, height } = checkOpaquePng(photo)
   if (report.width * height !== report.height * width) invalid()
   const pitch = report.width * report.cellMm / width
   if (pitch < 1 || positionBoundMm < Math.ceil(Math.SQRT1_2 * pitch + Math.SQRT2)) invalid()
-  const decoded = await decode(photo)
-  if (decoded.width !== width || decoded.height !== height || decoded.data.length !== width * height * 4
-    || decoded.data.some((v, i) => i % 4 === 3 && v !== 255)) invalid()
   const sheet = herdSheet({ profile: 'blind-herd-v1', source: report.source, photoSha256: view.photoSha256,
     viewSha256: herdDigest(text), width, height })
   const entries = [

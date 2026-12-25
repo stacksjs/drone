@@ -95,7 +95,10 @@ function uint64(value: unknown): value is bigint {
 }
 /** Replay recorded mission and implement inputs. This verifies unsigned consistency, not producer authenticity or full sensor/plant replay. */
 export function validateApplicationRun(input: unknown): RecordedApplicationRun {
-  bounded(input)
+  return checkedRun(input, 'caller')
+}
+function checkedRun(input: unknown, origin: 'caller' | 'json'): RecordedApplicationRun {
+  if (origin === 'caller') bounded(input)
   fields(input, ['version', 'evidence', 'physicalFlightEnabled', 'physicalApplicationVerified', 'physicalTrialEligible', 'options', 'config', 'plan', 'vehicle', 'inputs', 'decisions', 'releases', 'probes', 'final', 'shutdown', 'status', 'reason', 'faultDemonstrated'])
   const source = input as ApplicationRun<ApplicationHostInput, ApplicationProbe | AerialApplicationProbe>
   if (source.version !== 1 || source.evidence !== 'owned-application-physics-simulation' || source.physicalFlightEnabled !== false || source.physicalApplicationVerified !== false || source.physicalTrialEligible !== false || !['dry-completed', 'completed', 'blocked', 'host-lost', 'incomplete'].includes(source.status) || !text(source.reason) || typeof source.faultDemonstrated !== 'boolean') fail('unsupported application evidence')
@@ -108,7 +111,7 @@ export function validateApplicationRun(input: unknown): RecordedApplicationRun {
   const plan = aerial ?? planApplication(config)
   const carrier = plan.mission.vehicle
   if (!equivalent(source.plan, plan) || !Array.isArray(source.inputs) || !source.inputs.length || source.inputs.length > applicationEvidenceLimits.hostRows || !Array.isArray(source.decisions) || source.decisions.length !== source.inputs.length || !Array.isArray(source.probes) || !source.probes.length || source.probes.length > applicationEvidenceLimits.probes || !Array.isArray(source.releases) || source.releases.length > applicationEvidenceLimits.releases) fail('plan or recording counts')
-  const run = structuredClone(source), vehicle = run.vehicle
+  const run = origin === 'json' ? source : structuredClone(source), vehicle = run.vehicle
   fields(vehicle, ['version', 'evidence', 'physicalFlightEnabled', 'boardOutputsInhibited', 'vehicle', 'scenario', 'status', 'fault', 'navigationEvidence', 'mission', 'trace', 'path', 'transitions', 'budget', 'authority', 'board', 'finalTruthPositionM', ...(aerial ? ['energy'] : [])])
   if (vehicle.version !== 1 || vehicle.evidence !== 'owned-vehicle-physics-simulation' || vehicle.physicalFlightEnabled !== false || vehicle.boardOutputsInhibited !== true || vehicle.vehicle !== carrier || vehicle.scenario !== run.options.scenario || !['completed', 'blocked', 'host-lost', 'duration-exhausted'].includes(vehicle.status) || (vehicle.fault !== null && !text(vehicle.fault)) || !vector(vehicle.finalTruthPositionM, 3) || !equivalent(vehicle.trace.plan, plan.mission) || !Array.isArray(vehicle.trace.rows) || vehicle.trace.rows.length !== run.inputs.length || !Array.isArray(vehicle.path) || vehicle.path.length !== run.inputs.length) fail('vehicle profile, trace or host epochs')
   const mission = replayVehicleMission(vehicle.trace).snapshot()
@@ -276,5 +279,5 @@ export function parseApplicationRecording(text: string): RecordedApplicationRun 
     if (!uint64(n)) fail('uint64 diagnostic range')
     diagnostics[key] = n
   }
-  return validateApplicationRun(run)
+  return checkedRun(run, 'json')
 }

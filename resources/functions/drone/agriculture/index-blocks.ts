@@ -40,7 +40,7 @@ export function indexBlocks(raw: string, values: Buffer, grid: IndexGrid) {
       for (let j = y; j < bottom; j++) {
         for (let i = x; i < right; i++) {
           const value = values.readFloatLE(4 * (j * width + i))
-          if (Number.isNaN(value)) continue
+          if (!Number.isFinite(value)) continue
           observed++
           sum += value
         }
@@ -77,9 +77,17 @@ function blockPreview(grid: IndexGrid, blocks: Block[], summary: { pixels: numbe
   const ratio = (grid.rowPitchM ?? pitchM) / pitchM
   const scale = Math.min(510 / width, 660 / (height * ratio))
   const left = 292 - scale * width / 2, top = 433 - scale * height * ratio / 2
-  const means = blocks.flatMap(b => b.properties.mean ?? [])
-  const range = Math.max(0, ...means.map(Math.abs))
-  const low = change ? -range : Math.min(...means), high = change ? range : Math.max(...means)
+  let range = 0, minMean = Infinity, maxMean = -Infinity, meanCount = 0
+  for (const block of blocks) {
+    const mean = block.properties.mean
+    if (mean === null) continue
+    meanCount++
+    const abs = Math.abs(mean)
+    if (abs > range) range = abs
+    if (mean < minMean) minMean = mean
+    if (mean > maxMean) maxMean = mean
+  }
+  const low = change ? -range : minMean, high = change ? range : maxMean
   const palette = ['#813b1e', '#b56830', '#da9e50', '#efce82', '#f3e8b0', '#bcd69c', '#79b983', '#38896a', '#135949']
   const colour = (value: number) => palette[high === low ? 4 : Math.round(8 * (value - low) / (high - low))]
   const text = (x: number, y: number, size: number, value: string, weight = 400) =>
@@ -106,7 +114,7 @@ ${text(612, 638, 15, 'Northing ' + p.southM.toFixed(3) + ' to ' + p.northM.toFix
   const legend = low < high
     ? palette.map((fill, i) => `<rect x="${602 + 36 * i}" y="309" width="36" height="18" fill="${fill}"/>`).join('')
       + text(602, 351, 15, low.toFixed(4)) + text(865, 351, 15, high.toFixed(4))
-    : text(602, 331, 17, means.length ? 'All complete blocks ' + low.toFixed(4) : 'No complete blocks')
+    : text(602, 331, 17, meanCount ? 'All complete blocks ' + low.toFixed(4) : 'No complete blocks')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 810" font-family="system-ui,sans-serif" fill="#132e2a">
 <title>${change ? 'NDVI change, ' + grid.visit + ' minus ' + change.baselineVisit : 'NDVI scouting blocks'}, north up</title>
 <defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="#edf3fa"/><path d="M0 6L6 0" stroke="#435777" stroke-width="2"/></pattern></defs>

@@ -5,7 +5,7 @@ import type { ParcelBounds } from './parcels'
 import { createCalibratedCamera } from '../camera/calibrated'
 import { nearestView } from '../mapping/nearest-view'
 import { nedToGeodetic } from '../estimation/frames'
-import { volumeBounds, volumeInsideRing } from '../volumes/geometry'
+import { volumeBounds, volumeBoundsOverlap, volumeInsideRing } from '../volumes/geometry'
 import { areaPieces, intersectPieces, piecesArea } from './parcels'
 import { validateAgricultureRun } from './evidence'
 import { calibrateAgricultureImage } from './radiometry'
@@ -19,14 +19,19 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
   const field = areaPieces(survey.boundary, survey.holes)
   function support(bounds: ParcelBounds, pieces = field) {
     const [n0, e0, n1, e1] = bounds
-    if (n0 >= n1 || e0 >= e1) return 0
-    return piecesArea(intersectPieces(pieces, [{ ring: [[n0, e0], [n1, e0], [n1, e1], [n0, e1]], weight: 1 }]))
+    if (n0 >= n1 || e0 >= e1 || !pieces.length) return 0
+    return piecesArea(intersectPieces(pieces, [{ ring: [[n0, e0], [n1, e0], [n1, e1], [n0, e1]], weight: 1, bounds }]))
   }
   // Clip each parcel polygon to the field once, then each cell to the result.
-  const shapes = config.parcels.map(parcel => 'polygonM' in parcel ? intersectPieces(field, areaPieces(parcel.polygonM)) : null)
+  const shapes = config.parcels.map(parcel => {
+    if (!('polygonM' in parcel)) return null
+    const pieces = intersectPieces(field, areaPieces(parcel.polygonM))
+    return { pieces, bounds: volumeBounds(parcel.polygonM) }
+  })
   const camera = createCalibratedCamera(survey.calibration, survey.heldOut)
+  const visibleById = new Map(run.survey.captures.map(capture => [capture.id, capture]))
   // One calibration per retained frame. No radiometric recomputation in the cell loop.
-  const frames = run.captures.map(raw => ({ raw, visible: run.survey.captures.find(capture => capture.id === raw.captureId)!, calibrated: calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
+  const frames = run.captures.map(raw => ({ raw, visible: visibleById.get(raw.captureId)!, calibrated: calibrateAgricultureImage(config.radiometry, raw.image, raw.capturedAtMs) }))
   const views = frames.filter(frame => frame.calibrated.qualified).map(frame => ({ ...frame.visible.pose, frame }))
   const parcels = config.parcels.map(parcel => ({ id: parcel.id, name: parcel.name, areaM2: 0, observedAreaM2: 0, weightedNdvi: 0 }))
   const cells: AgricultureCell[] = []
@@ -36,7 +41,14 @@ export function processAgriculture(input: AgricultureRun): AgricultureLayer {
     const north = (n0 + n1) / 2, east = (e0 + e1) / 2
     const positionM: SensorVector = [north, east, survey.terrain.downAtOriginM + survey.terrain.gradient[0] * north + survey.terrain.gradient[1] * east]
     const bounds: ParcelBounds = [n0, e0, n1, e1], areaM2 = support(bounds)
-    const parcelAreas = config.parcels.map((parcel, i) => 'polygonM' in parcel ? support(bounds, shapes[i]!) : support([Math.max(n0, parcel.boundsM[0]), Math.max(e0, parcel.boundsM[1]), Math.min(n1, parcel.boundsM[2]), Math.min(e1, parcel.boundsM[3])]))
+    const parcelAreas = config.parcels.map((parcel, i) => {
+      if ('polygonM' in parcel) {
+        const shape = shapes[i]!
+        if (!volumeBoundsOverlap(bounds, shape.bounds)) return 0
+        return support(bounds, shape.pieces)
+      }
+      return support([Math.max(n0, parcel.boundsM[0]), Math.max(e0, parcel.boundsM[1]), Math.min(n1, parcel.boundsM[2]), Math.min(e1, parcel.boundsM[3])])
+    })
     const parcelIds = parcelAreas.flatMap((area, i) => area > 1e-10 ? [config.parcels[i]!.id] : [])
     const cell: AgricultureCell = { id: `cell-${row}-${column}`, positionM, geodetic: nedToGeodetic(positionM, survey.origin), areaM2, parcelIds, ndvi: null, bounds: null, redReflectance: null, nirReflectance: null, source: null, reason: 'uncovered' }
     // Partial support does not imply the centre is inside the clipped field. Such cells remain missing.

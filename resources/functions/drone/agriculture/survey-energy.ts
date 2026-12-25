@@ -1,5 +1,24 @@
-import seed from './demo-seed.json'
-import survey from '../../../../examples/survey-74wh.json'
+export interface SurveyEnergyLayout {
+  longestSeconds: number
+  hoverW: number
+  packs: number
+  photos: number
+}
+
+export interface SurveyEnergyPackModel {
+  availableWh: number
+  reservePercent: number
+}
+
+const defaultSurveyLayouts: Record<7 | 12, SurveyEnergyLayout> = {
+  7: { longestSeconds: 713, hoverW: 259, packs: 28, photos: 560 },
+  12: { longestSeconds: 697, hoverW: 259, packs: 24, photos: 480 },
+}
+
+const defaultSurveyPack: SurveyEnergyPackModel = {
+  availableWh: 74,
+  reservePercent: 30,
+}
 
 interface Sample { offsetUs: number, watts: number }
 
@@ -56,12 +75,19 @@ export function peakEnergyWindow(samples: readonly Sample[], durationUs: number)
   return { startOffsetUs: bestStart, endOffsetUs: bestStart + durationUs, energyWh: best / 3.6e9, meanWatts: best / durationUs }
 }
 
-export function compareSurveyEnergy(scope: string, samples: readonly Sample[], completeSpan: boolean, sites: 7 | 12 = 7, capacityWh?: number) {
+export function compareSurveyEnergy(
+  scope: string,
+  samples: readonly Sample[],
+  completeSpan: boolean,
+  sites: 7 | 12 = 7,
+  capacityWh?: number,
+  options?: { layout?: SurveyEnergyLayout, pack?: SurveyEnergyPackModel },
+) {
   if (scope !== 'whole-pack' && scope !== 'branch' && scope !== 'unknown') throw new TypeError('Invalid measurement scope')
   if (sites !== 7 && sites !== 12) throw new TypeError('Invalid survey layout')
-  const plan = sites === 7 ? seed.capacity.seven : seed.capacity.twelve
+  const plan = options?.layout ?? defaultSurveyLayouts[sites]
   const { longestSeconds, hoverW, packs, photos } = plan
-  const { availableWh: nominalWh, reservePercent } = survey.power
+  const { availableWh: nominalWh, reservePercent } = options?.pack ?? defaultSurveyPack
   // Stress the existing pack model without changing the pack mass or reserve.
   const availableWh = capacityWh === undefined ? nominalWh : capacityWh
   if (!Number.isFinite(availableWh) || availableWh <= 0 || availableWh > nominalWh)

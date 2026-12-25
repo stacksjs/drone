@@ -46,17 +46,27 @@ export function fitQuadrilateral(source: VolumeXY[], target: VolumeXY[]) {
     }
   }
   const h = rows.map(row => row[8]!)
+  const h0 = h[0]!, h1 = h[1]!, h2 = h[2]!, h3 = h[3]!, h4 = h[4]!, h5 = h[5]!, h6 = h[6]!, h7 = h[7]!
+  const invScale = 1 / a.scale
   const project = (point: VolumeXY): VolumeXY => {
-    const x = (point[0] - a.x) / a.scale, y = (point[1] - a.y) / a.scale
-    const w = 1 + h[6]! * x + h[7]! * y
+    const x = (point[0] - a.x) * invScale, y = (point[1] - a.y) * invScale
+    const w = 1 + h6 * x + h7 * y
     if (!(w > 1e-6)) invalid()
-    return [b.x + b.scale * (h[0]! * x + h[1]! * y + h[2]!) / w, b.y + b.scale * (h[3]! * x + h[4]! * y + h[5]!) / w]
+    return [b.x + b.scale * (h0 * x + h1 * y + h2) / w, b.y + b.scale * (h3 * x + h4 * y + h5) / w]
   }
   for (const [i, p] of source.entries()) {
     const result = project(p)
     if (!(Math.hypot(result[0] - target[i]![0], result[1] - target[i]![1]) < 1e-5)) invalid()
   }
-  return project
+  return Object.assign(project, {
+    projectXY(px: number, py: number, out: { u: number, v: number }) {
+      const x = (px - a.x) * invScale, y = (py - a.y) * invScale
+      const w = 1 + h6 * x + h7 * y
+      if (!(w > 1e-6)) invalid()
+      out.u = b.x + b.scale * (h0 * x + h1 * y + h2) / w
+      out.v = b.y + b.scale * (h3 * x + h4 * y + h5) / w
+    },
+  })
 }
 
 export interface PlanarMark {
@@ -137,20 +147,38 @@ export function registerPlane(input: unknown, width: number, height: number, tol
     if (gy > maxSouth) maxSouth = gy
   }
   const invMaxSide = 1 / Math.max(width, height)
-  function sample(eastMm: number, northMm: number) {
+  // Precompute convex 4-gon directed edges and boundary tolerances for allocation-free sampling.
+  const g0x = ground[0]![0], g0y = ground[0]![1], g1x = ground[1]![0], g1y = ground[1]![1]
+  const g2x = ground[2]![0], g2y = ground[2]![1], g3x = ground[3]![0], g3y = ground[3]![1]
+  const e0x = g1x - g0x, e0y = g1y - g0y, t0 = -1e-9 * Math.hypot(e0x, e0y)
+  const e1x = g2x - g1x, e1y = g2y - g1y, t1 = -1e-9 * Math.hypot(e1x, e1y)
+  const e2x = g3x - g2x, e2y = g3y - g2y, t2 = -1e-9 * Math.hypot(e2x, e2y)
+  const e3x = g0x - g3x, e3y = g0y - g3y, t3 = -1e-9 * Math.hypot(e3x, e3y)
+  const orient = volumeCross2D(ground[0]!, ground[1]!, ground[2]!) >= 0 ? 1 : -1
+  function sampleInto(eastMm: number, northMm: number, out: { u: number, v: number, x: number, y: number, margin: number }): boolean {
     const southMm = -northMm
-    if (eastMm < minEast || eastMm > maxEast || southMm < minSouth || southMm > maxSouth) return null
-    const point: VolumeXY = [eastMm, southMm]
-    if (!volumeInsideRing(point, ground)) return null
-    const [u, v] = forward(point)
-    if (u < 0 || u >= width || v < 0 || v >= height) return null
-    return { u, v, x: Math.floor(u), y: Math.floor(v), margin: Math.min(u, width - u, v, height - v) * invMaxSide }
+    if (eastMm < minEast - 1e-9 || eastMm > maxEast + 1e-9 || southMm < minSouth - 1e-9 || southMm > maxSouth + 1e-9) return false
+    if (orient * (e0x * (southMm - g0y) - e0y * (eastMm - g0x)) < t0) return false
+    if (orient * (e1x * (southMm - g1y) - e1y * (eastMm - g1x)) < t1) return false
+    if (orient * (e2x * (southMm - g2y) - e2y * (eastMm - g2x)) < t2) return false
+    if (orient * (e3x * (southMm - g3y) - e3y * (eastMm - g3x)) < t3) return false
+    forward.projectXY(eastMm, southMm, out)
+    const u = out.u, v = out.v
+    if (u < 0 || u >= width || v < 0 || v >= height) return false
+    out.x = Math.floor(u)
+    out.y = Math.floor(v)
+    out.margin = Math.min(u, width - u, v, height - v) * invMaxSide
+    return true
+  }
+  function sample(eastMm: number, northMm: number) {
+    const out = { u: 0, v: 0, x: 0, y: 0, margin: 0 }
+    return sampleInto(eastMm, northMm, out) ? out : null
   }
   function pixelCentre(x: number, y: number) {
     const [eastMm, southMm] = reverse([x + 0.5, y + 0.5])
     return { eastMm, northMm: -southMm }
   }
-  return { sample, pixelCentre, residuals, maxControl, control, checks, offsets }
+  return { sample, sampleInto, pixelCentre, residuals, maxControl, control, checks, offsets }
 }
 
 /** Compare the same surveyed location across visits, even under different point IDs. */

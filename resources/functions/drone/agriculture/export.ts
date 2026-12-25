@@ -1,28 +1,37 @@
-import type { AgricultureRun, LivestockObservation } from './types'
-import { createHash } from 'node:crypto'
+import type { AgricultureLayer, AgricultureRun, LivestockObservation } from './types'
 import { join } from 'node:path'
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { sha256Hex } from '../shared/digest'
 import { agricultureEvidenceLimits, prepareAgricultureExport } from './evidence'
 import { processAgriculture } from './layer'
 
-function hash(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
 function json(value: unknown) { return `${JSON.stringify(value, null, 2)}\n` }
+export interface PrecomputedAgricultureExport {
+  recording: string
+  layer: AgricultureLayer
+  layerJson?: string
+}
 /** Compute the exact version 1 dataset files and manifest for publication or readback. */
-export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = []) {
-  const { run, observations, recording } = await prepareAgricultureExport(input, declarations)
-  const layer = processAgriculture(run)
+export async function buildAgricultureDataset(input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport) {
+  const prepared = precomputed && declarations.length === 0
+    ? { run: input, observations: [] as LivestockObservation[], recording: precomputed.recording }
+    : await prepareAgricultureExport(input, declarations)
+  const { run, observations, recording } = prepared
+  const layer = precomputed?.layer ?? processAgriculture(run)
+  const layerJson = precomputed?.layerJson ?? json(layer)
   const entries: { path: string, contents: string | Uint8Array }[] = [
     { path: 'recording.json', contents: recording },
     { path: 'livestock-observations.json', contents: json(observations) },
-    { path: 'layer.json', contents: json(layer) },
+    { path: 'layer.json', contents: layerJson },
     { path: 'parcels.json', contents: json({ version: 1, visitId: run.visitId, fieldAreaM2: layer.fieldAreaM2, observedAreaM2: layer.observedAreaM2, meanNdvi: layer.meanNdvi, parcels: layer.parcels, statistic: 'area-weighted-observed-cell-centre-samples', physicalAgronomyVerified: false }) },
     { path: 'layer.geojson', contents: json({ type: 'FeatureCollection', features: layer.cells.map(cell => ({ type: 'Feature', id: cell.id, geometry: { type: 'Point', coordinates: [cell.geodetic.longitudeDeg, cell.geodetic.latitudeDeg, cell.geodetic.ellipsoidHeightM] }, properties: { localPositionM: cell.positionM, localFrame: 'LOCAL_NED', heightDatum: 'WGS84_ELLIPSOID', areaSupportM2: cell.areaM2, parcelIds: cell.parcelIds, ndvi: cell.ndvi, ndviBounds: cell.bounds, redReflectance: cell.redReflectance, nirReflectance: cell.nirReflectance, source: cell.source, reason: cell.reason } })) }) },
   ]
+  const visibleById = new Map(run.survey.captures.map(frame => [frame.id, frame]))
   const images: Record<string, unknown>[] = []
   let encodedBytes = 0
   for (const capture of run.captures) {
-    const raw = capture.image, visible = run.survey.captures.find(frame => frame.id === capture.captureId)!
+    const raw = capture.image, visible = visibleById.get(capture.captureId)!
     const image = createImageData(raw.width, raw.height, { hasAlpha: true, bitDepth: 8 }); image.data.set(raw.rgba)
     const png = await encode(image, 'png'), visiblePath = `images/${capture.captureId}.png`
     entries.push({ path: visiblePath, contents: png }); encodedBytes += png.length
@@ -32,7 +41,7 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
       for (let i = 0; i < band.counts.length; i++) view.setUint16(i * 2, band.counts[i]!, true)
       const path = `bands/${capture.captureId}-${band.band}.uint16le`
       entries.push({ path, contents: bytes }); encodedBytes += bytes.length
-      bands.push({ path, band: band.band, wavelengthNm: calibration.wavelengthNm, bandwidthNm: calibration.bandwidthNm, capturedAtMs: band.capturedAtMs, exposureTimeUs: band.exposureTimeUs, gain: band.gain, irradiance: band.irradiance, encoding: 'uint16-little-endian-row-major-top-left', unit: 'raw-digital-number', byteLength: bytes.length, sha256: hash(bytes), calibration })
+      bands.push({ path, band: band.band, wavelengthNm: calibration.wavelengthNm, bandwidthNm: calibration.bandwidthNm, capturedAtMs: band.capturedAtMs, exposureTimeUs: band.exposureTimeUs, gain: band.gain, irradiance: band.irradiance, encoding: 'uint16-little-endian-row-major-top-left', unit: 'raw-digital-number', byteLength: bytes.length, sha256: sha256Hex(bytes), calibration })
     }
     if (encodedBytes > agricultureEvidenceLimits.rawBytes) throw new RangeError('Agriculture encoded dataset resource bound')
     const metadataPath = `bands/${capture.captureId}.json`
@@ -64,7 +73,7 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
     reflectanceUnit: 'unitless-ratio', radianceUnit: 'W/m2/sr/nm', irradianceUnit: 'W/m2/nm', ndviDefinition: '(nir-red)/(nir+red)',
     rtk: { status: 'unavailable' }, ppk: { status: 'unavailable' }, gcps: { status: 'unavailable' }, observationCount: observations.length,
     persistence: { protocol: 'exclusive-files-and-directory-fsync-before-manifest-link', hardwarePowerLossTested: false },
-    files: entries.map(entry => ({ path: entry.path, bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length, sha256: hash(entry.contents) })),
+    files: entries.map(entry => ({ path: entry.path, bytes: typeof entry.contents === 'string' ? Buffer.byteLength(entry.contents) : entry.contents.length, sha256: sha256Hex(entry.contents) })),
   }
   const manifestJson = json(manifest)
   if (Buffer.byteLength(manifestJson) > 16 * 1024 * 1024) throw new RangeError('Agriculture manifest resource bound')
@@ -72,9 +81,9 @@ export async function buildAgricultureDataset(input: AgricultureRun, declaration
 }
 
 /** Exclusive private source, point-sample layer and explicit operator records, published with a completion manifest last. */
-export async function writeAgricultureDataset(directory: string, input: AgricultureRun, declarations: readonly LivestockObservation[] = []): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
+export async function writeAgricultureDataset(directory: string, input: AgricultureRun, declarations: readonly LivestockObservation[] = [], precomputed?: PrecomputedAgricultureExport): Promise<{ directory: string, manifest: string, recording: string, images: number, manifestSha256: string }> {
   if (typeof directory !== 'string' || directory.length < 1 || directory.length > 4096 || directory.includes('\0')) throw new TypeError('Invalid agriculture export directory')
-  const { entries, manifestJson, images } = await buildAgricultureDataset(input, declarations)
+  const { entries, manifestJson, images } = await buildAgricultureDataset(input, declarations, precomputed)
   const output = await writeCompletedArtifact(directory, entries, manifestJson, { directories: ['images', 'bands'] })
-  return { ...output, recording: join(output.directory, 'recording.json'), images, manifestSha256: hash(manifestJson) }
+  return { ...output, recording: join(output.directory, 'recording.json'), images, manifestSha256: sha256Hex(manifestJson) }
 }

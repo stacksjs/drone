@@ -110,12 +110,13 @@ function compareInPlace(current: Visit, previous: Visit) {
 
 export async function writeIndexMap(metadata: string, destination: string, blocks?: string, baseline?: string) {
   const current = await readIndex(metadata)
-  const previous = baseline === undefined ? undefined : await readIndex(baseline)
+  let previous = baseline === undefined ? undefined : await readIndex(baseline)
   const baselineInput = previous?.input
   const delta = previous ? compareInPlace(current, previous) : undefined
+  previous = undefined
   const { input, grid } = current
   const values = delta?.values ?? current.values
-  const preview = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
+  let preview: ReturnType<typeof createImageData> | undefined = createImageData(grid.width, grid.height, { hasAlpha: true, bitDepth: 8 })
   const out = preview.data
   if (delta) {
     for (let i = 0; i < values.length; i += 4) writeChangeColour(out, i, values.readFloatLE(i))
@@ -124,6 +125,8 @@ export async function writeIndexMap(metadata: string, destination: string, block
     for (let i = 0; i < values.length; i += 4) writeIndexColour(out, i, values.readFloatLE(i))
   }
   const pngBytes = await encode(preview, 'png')
+  preview = undefined
+  if (values.length > 4 * 1024 * 1024 && typeof Bun !== 'undefined' && typeof Bun.gc === 'function') Bun.gc(true)
   const entries = [
     { path: 'input.json', contents: input }, { path: delta ? 'change.tif' : 'index.tif', contents: raster(current, values) },
     { path: 'preview.png', contents: pngBytes },
@@ -141,7 +144,7 @@ export async function writeIndexMap(metadata: string, destination: string, block
     files: entries.map(entry => ({ path: entry.path, bytes: entry.contents.length, sha256: pestHash(entry.contents) })),
   }
   const manifest = JSON.stringify(report) + '\n'
-  await writeCompletedArtifact(destination, entries, manifest)
+  await writeCompletedArtifact(destination, entries, manifest, { owned: true })
   return { ...report, manifestSha256: pestHash(manifest) }
 }
 
@@ -156,7 +159,7 @@ function writeIndexColour(out: Uint8Array | Uint8ClampedArray, offset: number, v
 
 // Fixed diverging scale. Saturation begins at +/-0.5. TIFF values remain unclipped.
 function writeChangeColour(out: Uint8Array | Uint8ClampedArray, offset: number, value: number) {
-  if (Number.isNaN(value)) { out[offset] = 38; out[offset + 1] = 38; out[offset + 2] = 38; out[offset + 3] = 255; return }
+  if (!Number.isFinite(value)) { out[offset] = 38; out[offset + 1] = 38; out[offset + 2] = 38; out[offset + 3] = 255; return }
   const t = Math.min(1, Math.abs(value) * 2)
   const r = value < 0 ? 129 : 19, g = value < 0 ? 59 : 89, b = value < 0 ? 30 : 73
   out[offset] = Math.round(245 + t * (r - 245))

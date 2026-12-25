@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { checkPackPrice, defaultPackCents, type MarkerPlan, modeledPackSeconds, priceMarkerLayouts, priceSiteLayouts, siteShortfalls, validMarkerTimes } from './demo-site-costs'
+import { checkPackPrice, defaultPackCents, type MarkerPlan, modeledPackSeconds, priceMarkerLayouts, priceSiteLayouts, siteShortfalls, validMarkerTimes } from './site-costs'
 
 // Pin both the storefront option and the manufacturer's part identity.
 // NewBeeDrone records the latter in the barcode, not the store SKU.

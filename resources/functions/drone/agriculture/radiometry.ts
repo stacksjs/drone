@@ -128,8 +128,21 @@ function raster(value: unknown, length: number, kind: 'rgba' | 'counts') {
   if (typedLength.call(value) !== length) fail('typed raster dimensions')
   if (typeof SharedArrayBuffer !== 'undefined' && typedBuffer.call(value) instanceof SharedArrayBuffer) fail('shared raster memory is unsupported')
 }
+function pixelScaleDirect(b: AgricultureBandCalibration, x: number, y: number, factor: number, row: number): number {
+  const r = Math.hypot(x - b.vignetteCenterPx[0], y - b.vignetteCenterPx[1])
+  let polynomial = 0
+  for (let i = b.vignettePolynomial.length - 1; i >= 0; i--) polynomial = (polynomial + b.vignettePolynomial[i]!) * r
+  polynomial += 1
+  if (!(polynomial > 1e-12) || !(row > 1e-12)) fail('nonpositive row or vignette denominator')
+  const result = factor / (polynomial * row)
+  if (!Number.isFinite(result) || result < 0) fail('nonfinite radiance')
+  return result
+}
 function pixelScale(b: AgricultureBandCalibration, pixel: [number, number], timeUs: number, gain: number) {
-  return radiance(b, b.blackLevelDn + 1, pixel, timeUs, gain)
+  const seconds = timeUs / 1e6, [a1, a2, a3] = b.coefficients
+  const row = 1 + a2 * pixel[1] / seconds - a3 * pixel[1]
+  const factor = a1 / (65536 * gain * seconds)
+  return pixelScaleDirect(b, pixel[0], pixel[1], factor, row)
 }
 /** Registered, synchronized band processing. Invalid pixels stay masked; metadata faults reject the entire frame. */
 export function calibrateAgricultureImage(calibration: AgricultureRadiometry, input: AgricultureImage, capturedAtMs: number): AgricultureCalibratedImage {
@@ -173,35 +186,44 @@ export function calibrateAgricultureImage(calibration: AgricultureRadiometry, in
   const invalidReasons: Record<string, number> = {}
   const invalid = (reason: string) => { invalidReasons[reason] = (invalidReasons[reason] ?? 0) + 1 }
   let validCount = 0
-  const pixel: [number, number] = [0, 0]
   const values: [number, number] = [0, 0], lows: [number, number] = [0, 0], highs: [number, number] = [0, 0]
-  for (let index = 0; index < size; index++) {
-    pixel[0] = index % width
-    pixel[1] = Math.floor(index / width)
-    let rejected = false
-    for (let bi = 0; bi < 2; bi++) {
-      const { b, frame, ratio, lowerRatio, upperRatio } = profiles[bi]!
-      // Invalid calibration remains a whole-frame failure independently of
-      // whether the sample's own DN will subsequently be masked.
-      const scale = pixelScale(b, pixel, frame.exposureTimeUs, frame.gain)
-      const quantization = .5 * scale
-      const dn = frame.counts[index]!
-      if (dn === 65535 || dn < b.blackLevelDn) { invalid(`${b.name}-${dn === 65535 ? 'saturated' : 'below-black'}`); rejected = true; continue }
-      const l = Math.max(0, dn - b.blackLevelDn) * scale, rho = l * ratio
-      if (!Number.isFinite(rho) || rho < 0 || rho > 1) { invalid(`${b.name}-reflectance-out-of-range`); rejected = true; continue }
-      values[bi] = rho
-      lows[bi] = Math.max(0, l * (1 - c.relativeRadianceUncertainty) - quantization) * lowerRatio
-      highs[bi] = Math.min(1, (l * (1 + c.relativeRadianceUncertainty) + quantization) * upperRatio)
+  const height = input.height
+  const bandParams = profiles.map(({ b, frame, ratio, lowerRatio, upperRatio }) => {
+    const seconds = frame.exposureTimeUs / 1e6, [a1, a2, a3] = b.coefficients
+    return { b, frame, ratio, lowerRatio, upperRatio, seconds, a2, a3, factor: a1 / (65536 * frame.gain * seconds) }
+  })
+  for (let y = 0; y < height; y++) {
+    const row0 = 1 + bandParams[0]!.a2 * y / bandParams[0]!.seconds - bandParams[0]!.a3 * y
+    const row1 = 1 + bandParams[1]!.a2 * y / bandParams[1]!.seconds - bandParams[1]!.a3 * y
+    const rows = [row0, row1] as const
+    const rowOffset = y * width
+    for (let x = 0; x < width; x++) {
+      const index = rowOffset + x
+      let rejected = false
+      for (let bi = 0; bi < 2; bi++) {
+        const { b, frame, ratio, lowerRatio, upperRatio, factor } = bandParams[bi]!
+        // Invalid calibration remains a whole-frame failure independently of
+        // whether the sample's own DN will subsequently be masked.
+        const scale = pixelScaleDirect(b, x, y, factor, rows[bi]!)
+        const quantization = .5 * scale
+        const dn = frame.counts[index]!
+        if (dn === 65535 || dn < b.blackLevelDn) { invalid(`${b.name}-${dn === 65535 ? 'saturated' : 'below-black'}`); rejected = true; continue }
+        const l = Math.max(0, dn - b.blackLevelDn) * scale, rho = l * ratio
+        if (!Number.isFinite(rho) || rho < 0 || rho > 1) { invalid(`${b.name}-reflectance-out-of-range`); rejected = true; continue }
+        values[bi] = rho
+        lows[bi] = Math.max(0, l * (1 - c.relativeRadianceUncertainty) - quantization) * lowerRatio
+        highs[bi] = Math.min(1, (l * (1 + c.relativeRadianceUncertainty) + quantization) * upperRatio)
+      }
+      if (rejected) continue
+      const [r, n] = values as [number, number]
+      const value = vegetationIndex(r, n)
+      if (value === null) { invalid('near-zero-ndvi-denominator'); continue }
+      red[index] = r; nir[index] = n; ndvi[index] = value
+      const lowerSum = lows[1]! + highs[0]!, upperSum = highs[1]! + lows[0]!
+      lower[index] = lowerSum > 1e-10 ? (lows[1]! - highs[0]!) / lowerSum : -1
+      upper[index] = upperSum > 1e-10 ? (highs[1]! - lows[0]!) / upperSum : 1
+      valid[index] = 1; validCount++
     }
-    if (rejected) continue
-    const [r, n] = values as [number, number]
-    const value = vegetationIndex(r, n)
-    if (value === null) { invalid('near-zero-ndvi-denominator'); continue }
-    red[index] = r; nir[index] = n; ndvi[index] = value
-    const lowerSum = lows[1]! + highs[0]!, upperSum = highs[1]! + lows[0]!
-    lower[index] = lowerSum > 1e-10 ? (lows[1]! - highs[0]!) / lowerSum : -1
-    upper[index] = upperSum > 1e-10 ? (highs[1]! - lows[0]!) / upperSum : 1
-    valid[index] = 1; validCount++
   }
   const validFraction = validCount / size
   return { width: input.width, height: input.height, red, nir, ndvi, lower, upper, valid, invalidReasons, qualified: validFraction >= .5, validFraction, uncertaintyEvidence: 'conditional-declared-input-bounds' }

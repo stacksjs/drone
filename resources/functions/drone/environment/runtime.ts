@@ -7,6 +7,7 @@ import { parseMissionTrace } from '../missions/engine'
 import { missionContains } from '../missions/plan'
 import { createPayloadPoseTimeline } from '../payloads/pose'
 import { nedToGeodetic } from '../estimation/frames'
+import { quotedJsonBytes } from '../shared/plain-data'
 import { compact, dataRecord, denseArray, environmentLimits, environmentMission, environmentModel, environmentPolicy, finite, integer, normalizeEnvironmentInput, sha256, unavailable, vector } from './plan'
 import { createEnvironmentDetector, fitEnvironmentCalibration, reduceEnvironmentCount, validateRawEnvironmentPacket } from './sensor'
 import { createWildlifeGuard } from './wildlife'
@@ -226,7 +227,7 @@ export function validateEnvironmentRun(value: unknown): asserts value is Environ
   // Encoded JSON string-token subtotal only, not complete JSON, peak RSS, CPU or preallocation accounting.
   function chargeString(text: string, maxLength: number): void {
     if (text.length > maxLength) return unavailable()
-    const bytes = Buffer.byteLength(compact(text), 'utf8')
+    const bytes = quotedJsonBytes(text)
     if (bytes > environmentLimits.totalBytes - encodedTextBytes) return unavailable()
     encodedTextBytes += bytes
   }

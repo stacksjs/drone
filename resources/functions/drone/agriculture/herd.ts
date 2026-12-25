@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { id, int, record } from './patrol-input'
+import { id, int, isCanonicalBase64, record } from './patrol-input'
 
 export const herdByteLimit = 8 * 1024 * 1024
 export function herdDigest(bytes: string | Uint8Array) { return createHash('sha256').update(bytes).digest('hex') }
@@ -50,9 +50,10 @@ function frames(text: string, plan: Block, asOfMs: number) {
     if (taken.has(tileId) || used.has(captureId) || typeof c.data !== 'string') invalid()
     taken.add(tileId)
     used.add(captureId)
-    const bytes = Buffer.from(c.data, 'base64'), pixelSha256 = herdDigest(bytes)
     const pixels = tile.width * tile.height
-    if (bytes.length !== pixels * 3 || bytes.toString('base64') !== c.data) invalid()
+    if (!isCanonicalBase64(c.data, pixels * 3)) invalid()
+    const bytes = Buffer.from(c.data, 'base64'), pixelSha256 = herdDigest(bytes)
+    if (bytes.length !== pixels * 3) invalid()
     let min = Infinity, max = -Infinity
     for (let i = 0; i < pixels; i++) {
       const ck = bytes.readUInt16LE(2 * i), mask = bytes[2 * pixels + i]!

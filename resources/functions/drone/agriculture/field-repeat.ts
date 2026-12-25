@@ -1,5 +1,5 @@
 import { calculateFarmCosts } from './cost-ledger'
-import { siteLedger, type priceSiteVisits } from './demo-site-costs'
+import { siteLedger, type priceSiteVisits } from './site-costs'
 
 // A lost camera run still consumes the flight, review time and one pack.
 // This schedules a single immediate repeat at the same synthetic centre.

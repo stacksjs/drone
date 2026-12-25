@@ -374,38 +374,39 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       const bottom = wide ? Math.min(height, Math.ceil(Math.max(...row)) + 1) : height
       work += Math.max(0, right - left) * Math.max(0, bottom - top)
       if (work > 32000000) invalid()
+      const pt = { u: 0, v: 0, x: 0, y: 0, margin: 0 }
+      const sub = { u: 0, v: 0, x: 0, y: 0, margin: 0 }
+      const sampleInto = plane.sampleInto
       for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
         const i = y * width + x
         const east = plan.westMm + (x + 0.5) * pitch, north = plan.northMm - (y + 0.5) * pitch
-        const point = sample(east, north)
-        if (!point) continue
-        const index = channels * (point.y * size.width + point.x)
+        if (!sampleInto(east, north, pt)) continue
+        const index = channels * (pt.y * size.width + pt.x)
         if (channels === 4 && raster.data[index + 3] !== 255) continue
         counts[i] = counts[i]! + 1
         // Prefer the most interior supported view. The declared image order breaks ties.
         // Linked full stills may share a projected edge. Suppress
         // sub-micropixel roundoff when comparing separately fitted planes.
         const tie = archive ? 1e-7 / fullStill.width : 0
-        if (point.margin <= margin[i]! + tie) continue
-        margin[i] = point.margin
+        if (pt.margin <= margin[i]! + tie) continue
+        margin[i] = pt.margin
         sources[i] = evidence.length
-        positions[i] = point.y * size.width + point.x
-        if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: point.x, y: point.y, bytes }
+        positions[i] = pt.y * size.width + pt.x
+        if (i === target) winner = { frame: evidence[evidence.length - 1]!, x: pt.x, y: pt.y, bytes }
         for (let k = 0; k < 3; k++) pixels[4 * i + k] = raster.data[index + k]!
         pixels[4 * i + 3] = 1
         // A replacement winner must replace all surrounding readings as well.
         let sum = 0, weightedSum = 0
         quadrant: for (const dx of offsets) for (const dy of offsets) {
-          const q = sample(east + dx, north + dy)
-          if (!q) { sum = missingColour; break quadrant }
-          const j = channels * (q.y * size.width + q.x)
+          if (!sampleInto(east + dx, north + dy, sub)) { sum = missingColour; break quadrant }
+          const j = channels * (sub.y * size.width + sub.x)
           const r = raster.data[j]!, g = raster.data[j + 1]!, b = raster.data[j + 2]!
           if ((channels === 4 && raster.data[j + 3] !== 255) || greenSample(r, g, b, plan.excessGreenDn) < 0) {
             sum = missingColour
             break quadrant
           }
           sum += 2 * g - r - b
-          weightedSum += weightedGreen(raster.data, size.width, channels, q.u, q.v)
+          weightedSum += weightedGreen(raster.data, size.width, channels, sub.u, sub.v)
         }
         // Keep the winning camera for every reading. A missing subpixel
         // prevents a loss decision, even if an earlier winner was complete.
@@ -414,9 +415,8 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
           const vertical = pass ? phases[x % phases.length]! : detail
           let total = 0
           dense: for (const dx of horizontal) for (const dy of vertical) {
-            const q = sample(east + dx, north + dy)
-            if (!q) { total = missingColour; break dense }
-            const j = channels * (q.y * size.width + q.x)
+            if (!sampleInto(east + dx, north + dy, sub)) { total = missingColour; break dense }
+            const j = channels * (sub.y * size.width + sub.x)
             const r = raster.data[j]!, g = raster.data[j + 1]!, b = raster.data[j + 2]!
             if ((channels === 4 && raster.data[j + 3] !== 255) || greenSample(r, g, b, plan.excessGreenDn) < 0) {
               total = missingColour
@@ -439,11 +439,12 @@ async function renderCampaign(routePath: string, campaignPath: string, mode: 'pu
       if (counts[i]! > 1) overlap++
     }
     if (unknown === sources.length || log.size) invalid()
-    const preview = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
+    let preview: ReturnType<typeof createImageData> | undefined = createImageData(width, height, { hasAlpha: true, bitDepth: 8 })
     preview.data.set(pixels)
     for (let i = 0; i < sources.length; i++) preview.data[i * 4 + 3] = sources[i] ? 255 : 0
     emit({ path: visitId + '.tif', contents: registeredGeoTiff(plan, preview.data) })
     const png = await encode(preview, 'png')
+    preview = undefined
     // Keep the observed map and original photo available for inspection.
     // The scouting history uses validity bits to withhold unsupported cells.
     const reusedCells = checkSampleSupport(plan, sources, positions, pixels)
