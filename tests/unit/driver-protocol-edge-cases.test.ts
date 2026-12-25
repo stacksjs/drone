@@ -69,11 +69,14 @@ describe('Wave 4 MAVLink and driver protocol hardening', () => {
     expect(session.telemetryWindow().systemStatus.frames).toBe(0)
   })
 
-  it('rejects . and .. entries in MAVLink FTP directory listings', () => {
+  it('never offers . and .. from MAVLink FTP directory listings', () => {
     const dot = new TextEncoder().encode('D.\0')
     const dotdot = new TextEncoder().encode('D..\0')
-    expect(() => parseFileEntries(dot)).toThrow('Invalid directory entry')
-    expect(() => parseFileEntries(dotdot)).toThrow('Invalid directory entry')
+    expect(parseFileEntries(dot)).toEqual({ count: 1, files: [] })
+    expect(parseFileEntries(dotdot)).toEqual({ count: 1, files: [] })
+    // ArduCopter opens every listing with both. They count towards the next offset but are never offered.
+    expect(parseFileEntries(new TextEncoder().encode('D.\0\0D..\0\0Fa\t1\0\0'))).toEqual({ count: 3, files: [{ name: 'a', kind: 'file', sizeBytes: 1 }] })
+    for (const file of ['F.\t1\0', 'F..\t1\0']) expect(() => parseFileEntries(new TextEncoder().encode(file))).toThrow('Invalid directory entry')
   })
 
   it('supports signed negative enum keys and nested <profile> tags in event catalogs', () => {

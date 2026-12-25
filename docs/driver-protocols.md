@@ -925,7 +925,7 @@ disarmed vehicle the date and reads it back, because neither firmware answers th
 
 These read the vehicle's files over MAVLink FTP. The driver cannot write, create, rename or delete one.
 
-- `listFiles(directory)` returns up to 1024 names with their sizes.
+- `listFiles(directory)` returns up to 1024 names with their sizes, without the `.` and `..` that ArduPilot adds.
 - `readFile(path, offset, length)` returns up to 64 KiB. `ended` means the vehicle had no more bytes.
 - `readFileChecksum(path)` asks the vehicle to calculate the CRC32 of its own copy.
 - `downloadVehicleFile(protocol, path, write)` copies a file of up to 16 MiB and compares that checksum.

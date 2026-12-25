@@ -41,6 +41,7 @@ export function parseFileReply(frame: MavlinkFrame) {
 /**
  * A listing is a run of zero-terminated entries. Skipped entries still count towards the next offset.
  * ArduPilot ends each entry with two zeros and PX4 with one, so empty text between them is not an entry.
+ * ArduPilot also lists the folder itself and its parent, which are skipped so nobody follows them.
  */
 export function parseFileEntries(data: Uint8Array): { count: number, files: DriverFile[] } {
   if (data.length === 0 || data.at(-1) !== 0) throw new Error('Directory listing is cut short')
@@ -48,7 +49,7 @@ export function parseFileEntries(data: Uint8Array): { count: number, files: Driv
   if (!entries.length) throw new Error('Directory listing has no entries')
   for (const entry of entries) {
     const kind = entry[0], [name = '', size, ...rest] = entry.slice(1).split('\t')
-    if (kind === 'S') continue
+    if (kind === 'S' || entry === 'D.' || entry === 'D..') continue
     if ((kind !== 'F' && kind !== 'D') || !name || name === '.' || name === '..' || name.includes('/') || rest.length || (kind === 'F') !== (size !== undefined) || size !== undefined && (!/^\d{1,10}$/.test(size) || Number(size) > 0xFFFFFFFF)) throw new Error('Invalid directory entry')
     files.push({ name, kind: kind === 'F' ? 'file' : 'directory', sizeBytes: size === undefined ? null : Number(size) })
   }
