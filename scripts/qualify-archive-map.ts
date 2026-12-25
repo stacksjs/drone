@@ -15,9 +15,11 @@ import { makeVisit } from './qualify-visit-archive'
 const retain = process.argv[2] === '--distinct' && process.argv[5] === '--retain'
 const root = mkdtempSync(join(tmpdir(), 'archive-map-'))
 if (retain) console.error(JSON.stringify({ privateDirectory: root }))
+// Registering the whole survey takes about 700 seconds on Linux ARM64.
+const commandLimitMs = 1_800_000
 function run(args: string[], expected = 0) {
   const started = performance.now()
-  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 600_000, killSignal: 'SIGKILL' })
+  const result = Bun.spawnSync([process.execPath, '--smol', '--no-install', '--config=bin/bunfig.toml', 'bin/drone.ts', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: commandLimitMs, killSignal: 'SIGKILL' })
   console.error(JSON.stringify({ command: args[0], exit: result.exitCode, signal: result.signalCode,
     elapsedMs: Math.round(performance.now() - started), maxRSS: result.resourceUsage.maxRSS }))
   assert.equal(result.exitCode, expected, result.stderr.toString())
