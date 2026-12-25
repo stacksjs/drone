@@ -86,12 +86,11 @@ function receiverDetour(outM: SensorVector[], backM: SensorVector[], grounded: b
     ...plan.tasks.filter(task => ['home', 'land', 'alternate-approach', 'alternate-land'].includes(task.id)),
   ] }
 }
-/** What the source's own operator tells it after the handover: wait beside the receiver's route before going home, if asked first at a clear place. */
-function sourceBlockingMission(plan: VehicleMissionPlan, standby: boolean): VehicleMissionPlan {
-  return { ...plan, start: 'block-start', tasks: [
-    { id: 'block-start', kind: 'start', next: standby ? 'block-standby' : 'block' },
-    ...(standby ? [{ id: 'block-standby', kind: 'waypoint' as const, positionM: [...standbyM] as SensorVector, ...spatial, next: 'block' }] : []),
-    { id: 'block', kind: 'waypoint', positionM: [...blockingM], ...spatial, timeoutMs: 60000, next: 'home' },
+/** What the source's own operator tells it after the handover: go to a place, wait there, and only then fly home. */
+function sourceWaitingMission(plan: VehicleMissionPlan, id: 'standby' | 'block'): VehicleMissionPlan {
+  return { ...plan, start: `${id}-start`, tasks: [
+    { id: `${id}-start`, kind: 'start', next: id },
+    { id, kind: 'waypoint', positionM: [...(id === 'block' ? blockingM : standbyM)], ...spatial, timeoutMs: 60000, next: 'home' },
     ...plan.tasks.filter(task => ['home', 'land'].includes(task.id)),
   ] }
 }
@@ -233,16 +232,17 @@ export function openCargoFleetWorld(scenario: CargoFleetScenario, operatorContex
     return { ...base, linkObservation: linksA.observe, createPlant: () => plantA, createPayload: () => sourceCoordinator.port, missionAction(c) {
       const own = link.observe(c)
       if (blockingScenarios.includes(scenario)) {
-        const standingAt = (placeM: SensorVector) => !!own && Math.hypot(own.positionM[0] - placeM[0], own.positionM[1] - placeM[1]) <= .15 && Math.hypot(...own.velocityMps) <= .15
+        const standingAt = (placeM: SensorVector, withinM: number) => !!own && Math.hypot(own.positionM[0] - placeM[0], own.positionM[1] - placeM[1]) <= withinM && Math.hypot(...own.velocityMps) <= .15
         const { taskId, state } = c.mission, waitingSinceMs = faultInjection!.triggeredAtMs
         if (taskId === 'home' && state === 'running' && faultInjection!.anchoredAtMs === null) { faultInjection!.anchoredAtMs = c.nowMs; return 'pause' }
-        if (taskId === 'home' && state === 'paused') return { replan: sourceBlockingMission(profileA.mission, scenario === 'source-blocks-route-in-flight') }
-        if (taskId === 'block-start' && state === 'paused') return 'resume'
+        if (taskId === 'home' && state === 'paused') return { replan: sourceWaitingMission(profileA.mission, scenario === 'source-blocks-route-in-flight' ? 'standby' : 'block') }
+        if ((taskId === 'standby-start' || taskId === 'block-start') && state === 'paused') return 'resume'
         // It waits clear of the route, and is called into it once the receiver flies its delivery leg.
         sourceCalled ||= progressB?.mission.taskId === 'site' && progressB.mission.state === 'running'
-        if (taskId === 'block-standby' && !sourceCalled) return state === 'running' && standingAt(standbyM) ? 'pause' : undefined
-        if (taskId === 'block-standby' && state === 'paused') return 'resume'
-        if (taskId === 'block' && state === 'running' && waitingSinceMs === null && standingAt(blockingM)) { faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
+        if (taskId === 'standby' && state === 'running') return standingAt(standbyM, spatial.acceptanceM) ? 'pause' : undefined
+        // A new plan starts its leg at once. Resuming the old one would first settle at the waiting place again.
+        if (taskId === 'standby' && state === 'paused') return sourceCalled ? { replan: sourceWaitingMission(profileA.mission, 'block') } : undefined
+        if (taskId === 'block' && state === 'running' && waitingSinceMs === null && standingAt(blockingM, .15)) { faultInjection!.triggeredAtMs = c.nowMs; return 'pause' }
         return taskId === 'block' && state === 'paused' && c.nowMs - waitingSinceMs! >= cargoFleetSeparation.sourceBlockMs ? 'resume' : undefined
       }
       // A slow source is still flying when the receiver leaves, so its silence matters.

@@ -268,6 +268,7 @@ test('a loaded receiver already on its way holds in the air, then flies round th
   const siteFrom = runtime.transitions.find(row => row.taskId === 'site')!.atMs, held = runtime.transitions.find(row => row.taskId === 'site' && row.state === 'paused')!.atMs
   const blockedFrom = source.transitions.find(row => row.taskId === 'block' && row.state === 'paused')!.atMs, blockedUntil = source.transitions.find(row => row.taskId === 'block' && row.state === 'running' && row.atMs > blockedFrom)!.atMs
   // The source moved into the route only after the receiver had started its delivery leg.
+  expect(source.mission.revision).toMatchObject({ count: 2, interruptedTaskId: 'standby' })
   expect(source.transitions.find(row => row.taskId === 'block')!.atMs).toBeGreaterThan(siteFrom)
   const revision = runtime.mission.revision!
   expect(revision).toMatchObject({ count: 1, interruptedTaskId: 'site' })
