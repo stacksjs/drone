@@ -5,14 +5,14 @@ import { crc32 } from 'node:zlib'
  * Bun has no decoder for this format. Only plain LZMA2 blocks are accepted, output never exceeds
  * `maximumBytes`, and every checksum in the file has to match.
  */
-export function unpackXz(input: Uint8Array, maximumBytes: number): Uint8Array {
+export function unpackXz(input: Uint8Array, maximumBytes: number, options?: { requireCheck?: boolean }): Uint8Array {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > 64 * 1024 * 1024) throw new RangeError('Unpacked size must be bounded by 1 byte to 64 MiB')
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength), end = input.length
   const bad = (what: string): never => { throw new Error(`Invalid xz file: ${what}`) }
   if (end < 32 || end % 4 || [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0].some((byte, i) => input[i] !== byte)) bad('not an xz file')
   if (input[6] !== 0 || crc32(input.subarray(6, 8)) !== view.getUint32(8, true)) bad('damaged header')
   const check = input[7]!, checkBytes = ({ 0: 0, 1: 4, 4: 8 } as Record<number, number>)[check]
-  if (checkBytes === undefined) return bad(`unsupported check ${check}`)
+  if (checkBytes === undefined || (options?.requireCheck && check === 0)) return bad(`unsupported check ${check}`)
   if (input[end - 2] !== 0x59 || input[end - 1] !== 0x5A || crc32(input.subarray(end - 8, end - 2)) !== view.getUint32(end - 12, true) || input[end - 4] !== 0 || input[end - 3] !== check) bad('damaged footer')
   const indexAt = end - 12 - (view.getUint32(end - 8, true) + 1) * 4
   if (indexAt < 12) bad('index is out of place')
@@ -36,11 +36,15 @@ export function unpackXz(input: Uint8Array, maximumBytes: number): Uint8Array {
     at += 2
     if (flags & 0x3F) bad('unsupported filters')
     const packed = flags & 0x40 ? integer(headerEnd - 4) : null, unpacked = flags & 0x80 ? integer(headerEnd - 4) : null
-    if (integer(headerEnd - 4) !== 0x21 || integer(headerEnd - 4) !== 1 || input[at++]! > 40) bad('unsupported filters')
+    if (integer(headerEnd - 4) !== 0x21 || integer(headerEnd - 4) !== 1) bad('unsupported filters')
+    if (at >= headerEnd - 4) bad('cut short')
+    const dictProp = input[at++]!
+    if (dictProp > 40) bad('unsupported filters')
+    const dictionarySize = dictProp === 40 ? 0xFFFFFFFF : (2 | (dictProp & 1)) * 2 ** (Math.floor(dictProp / 2) + 11)
     while (at < headerEnd - 4) if (input[at++] !== 0) bad('block header padding')
     at = headerEnd
     const first = output.length
-    at = unpackLzma2(input, at, indexAt, output)
+    at = unpackLzma2(input, at, indexAt, output, dictionarySize)
     const size = output.length - first
     if (packed !== null && packed !== at - headerEnd || unpacked !== null && unpacked !== size) bad('block size does not match')
     records.push({ unpadded: at - start + checkBytes, unpacked: size })
@@ -100,7 +104,7 @@ const model = (lc: number, lp: number) => ({
   state: 0, reps: [0, 0, 0, 0] as [number, number, number, number],
 })
 
-function unpackLzma2(input: Uint8Array, from: number, limit: number, output: Output): number {
+function unpackLzma2(input: Uint8Array, from: number, limit: number, output: Output, dictionarySize: number): number {
   const bad = (what: string): never => { throw new Error(`Invalid xz file: ${what}`) }
   let at = from, properties: { lc: number, lp: number, pb: number } | null = null, coder: ReturnType<typeof model> | null = null, dictionaryStart = -1
   const need = (count: number) => { if (at + count > limit) bad('cut short') }
@@ -132,12 +136,12 @@ function unpackLzma2(input: Uint8Array, from: number, limit: number, output: Out
     if (reset >= 1) { if (!properties) return bad('chunk has no properties'); coder = model(properties.lc, properties.lp) }
     if (!coder || !properties) return bad('chunk continues nothing')
     need(packed)
-    unpackChunk(input.subarray(at, at + packed), unpacked, coder, properties, output, dictionaryStart)
+    unpackChunk(input.subarray(at, at + packed), unpacked, coder, properties, output, dictionaryStart, dictionarySize)
     at += packed
   }
 }
 
-function unpackChunk(input: Uint8Array, unpacked: number, m: ReturnType<typeof model>, { lc, lp, pb }: { lc: number, lp: number, pb: number }, output: Output, dictionaryStart: number) {
+function unpackChunk(input: Uint8Array, unpacked: number, m: ReturnType<typeof model>, { lc, lp, pb }: { lc: number, lp: number, pb: number }, output: Output, dictionaryStart: number, dictionarySize: number) {
   const bad = (what: string): never => { throw new Error(`Invalid xz file: ${what}`) }
   if (input.length < 5 || input[0] !== 0) bad('damaged data')
   let range = 0xFFFFFFFF, code = (input[1]! << 24 | input[2]! << 16 | input[3]! << 8 | input[4]!) >>> 0, at = 5
@@ -212,7 +216,7 @@ function unpackChunk(input: Uint8Array, unpacked: number, m: ReturnType<typeof m
     else {
       if (bit(m.isRep0, state) === 0) {
         if (bit(m.isRep0Long, state * 16 + position) === 0) {
-          if (reps[0] >= written) bad('repeats data it does not have')
+          if (reps[0] >= written || reps[0] >= dictionarySize) bad('repeats data it does not have')
           m.state = state < 7 ? 9 : 11
           output.push(output.at(reps[0] + 1))
           continue
@@ -226,7 +230,7 @@ function unpackChunk(input: Uint8Array, unpacked: number, m: ReturnType<typeof m
       length = matchLength(m.repeatLength, position)
       m.state = state < 7 ? 8 : 11
     }
-    if (reps[0] >= written) bad('repeats data it does not have')
+    if (reps[0] >= written || reps[0] >= dictionarySize) bad('repeats data it does not have')
     if (output.length + length > target) bad('chunk is longer than declared')
     for (let i = 0; i < length; i++) output.push(output.at(reps[0] + 1))
   }

@@ -15,6 +15,7 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   let imageAt = -Infinity
   let sessionId: string | null = null
   let handle: CameraSource | undefined
+  let lastClosed: Promise<void> = Promise.resolve()
   let timer: ReturnType<typeof setInterval> | undefined
   let replayFault: 'none' | 'loss' | 'ambiguity' = 'none'
   let replaySequence = 0
@@ -25,7 +26,11 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   }
   function stop() {
     sessionId = null
-    handle?.close(); handle = undefined
+    if (handle) {
+      lastClosed = handle.closed ?? Promise.resolve()
+      handle.close()
+      handle = undefined
+    }
     if (timer) clearInterval(timer)
     timer = undefined
     tracker = createVisualTracker()
@@ -76,6 +81,7 @@ export function createCameraSession(options: { now?: () => number, liveSource?: 
   }
   return {
     snapshot, start, stop,
+    whenClosed: () => lastClosed,
     select(id: string, sequence: number, epoch: string) {
       if (status !== 'running' || epoch !== sessionId) throw new RangeError('Camera session changed or is unavailable')
       tracker.select(id, sequence, now())

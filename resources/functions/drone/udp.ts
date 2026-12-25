@@ -17,12 +17,14 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
   if (!(options.listenPort === 0 || portValid(options.listenPort)) || (options.sitlPort !== undefined && !portValid(options.sitlPort))) throw new RangeError('Invalid UDP port')
   const signing = options.signing ? createMavlinkSigning(options.signing) : undefined
   let peerPort = options.sitlPort, closed = false
+  let timer: ReturnType<typeof setInterval> | undefined
+  const stopPolling = () => { if (timer) { clearInterval(timer); timer = undefined } }
   const socket = createSocket('udp4')
   const session = createAutopilotSession(options, signing, {
     available: () => !closed && peerPort !== undefined,
-    write(bytes) { socket.send(bytes, peerPort!, '127.0.0.1', error => { if (error) session.transportLost() }) },
+    write(bytes) { socket.send(bytes, peerPort!, '127.0.0.1', error => { if (error) { stopPolling(); session.transportLost() } }) },
   })
-  socket.on('error', () => session.transportLost())
+  socket.on('error', () => { stopPolling(); session.transportLost() })
   socket.on('message', (bytes, remote) => {
     if (remote.address !== '127.0.0.1' || (peerPort !== undefined && remote.port !== peerPort)) return
     const readAt = session.beginRead()
@@ -38,12 +40,16 @@ export async function createUdpAdapter(options: UdpOptions): Promise<AutopilotAd
     })
   }
   catch (error) { session.close(); try { socket.close() } catch {} throw error }
-  const timer = setInterval(() => session.protocol.tick(), 25)
+  timer = setInterval(() => {
+    if (closed || session.protocol.faulted) { stopPolling(); return }
+    session.protocol.tick()
+    if (session.protocol.faulted) stopPolling()
+  }, 25)
   timer.unref()
   return {
     kind: session.kind, driver: session.driver, read: session.read, protocol: session.protocol, localPort: socket.address().port,
     send: session.send, primeOffboard: session.primeOffboard,
     startTelemetryWindow: session.startTelemetryWindow, telemetryWindow: session.telemetryWindow,
-    close() { if (!closed) { closed = true; clearInterval(timer); session.close(); socket.close() } },
+    close() { if (!closed) { closed = true; stopPolling(); session.close(); try { socket.close() } catch {} } },
   }
 }

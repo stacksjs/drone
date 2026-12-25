@@ -44,8 +44,8 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     try { child.stdin.end() } catch { /* stdin may already be broken */ }
     if (activeReader) { void activeReader.cancel().catch(() => {}) }
     if (exited) return
-    child.kill()
-    killTimer = setTimeout(() => child.kill('SIGKILL'), 1000); killTimer.unref()
+    try { child.kill() } catch { /* already exited */ }
+    killTimer = setTimeout(() => { if (!exited) { try { child.kill('SIGKILL') } catch { /* already exited */ } } }, 1000); killTimer.unref()
   }
   function fail(error: unknown) {
     if (closed) return
@@ -154,10 +154,10 @@ export async function openCameraPayloadProcess(options: { command: readonly stri
     catch (error) { fail(error) }
     finally { activeReader = null; reader.releaseLock() }
   })()
-  void child.exited.then(code => { exited = true; if (killTimer) clearTimeout(killTimer); if (!closed) fail(new PayloadCaptureError('device', `Camera process exited (${code})`)) })
+  const closedPromise = child.exited.then(code => { exited = true; if (killTimer) clearTimeout(killTimer); if (!closed) fail(new PayloadCaptureError('device', `Camera process exited (${code})`)) }).catch(() => { exited = true; if (killTimer) clearTimeout(killTimer) })
   await ready
   return {
-    describe() { return { ...descriptor! } }, close,
+    describe() { return { ...descriptor! } }, close, closed: closedPromise,
     capture(c, signal) {
       if (closed) return Promise.reject(new PayloadCaptureError('closed', 'Camera process closed'))
       if (pending) return Promise.reject(new PayloadCaptureError('busy', 'Camera capture already pending'))

@@ -2,17 +2,18 @@ import type { CameraFrame } from './types'
 import { fileURLToPath } from 'node:url'
 import { openCameraBootClock } from './boot-clock'
 import { createCameraPacketReader } from './protocol'
+import { resolveCameraPython } from './python'
 
 export interface CameraSourceCallbacks {
   onFrame: (frame: CameraFrame, image: string | null) => void
   onError: (message: string) => void
 }
-export interface CameraSource { close: () => void }
+export interface CameraSource { close: () => void, closed?: Promise<void> }
 
 /** Hardware acquisition only. Target policy remains in tracker.ts. No shell is invoked. */
 export function startImx500(callbacks: CameraSourceCallbacks): CameraSource {
   const worker = fileURLToPath(new URL('./imx500_worker.py', import.meta.url))
-  const python = process.env.DRONE_CAMERA_PYTHON ?? '/usr/bin/python3'
+  const python = resolveCameraPython()
   return startCameraProcess(callbacks, [python, '-u', worker])
 }
 
@@ -45,8 +46,8 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
     if (activeReader) { void activeReader.cancel().catch(() => {}) }
     if (stderrReader) { void stderrReader.cancel().catch(() => {}) }
     if (exited) return
-    child.kill()
-    termination = setTimeout(() => { if (!exited) child.kill('SIGKILL') }, 1000)
+    try { child.kill() } catch { /* already exited */ }
+    termination = setTimeout(() => { if (!exited) { try { child.kill('SIGKILL') } catch { /* already exited */ } } }, 1000)
     termination.unref()
   }
   function fail(message: string) {
@@ -102,12 +103,15 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
           : 'Camera worker ended; inspect Pi diagnostics and restart explicitly')
       }
     }
-    catch {
-      fail('Camera worker failed or supplied invalid/stale inference; restart explicitly')
+    catch (error) {
+      const detail = sanitizeWorkerStderr(stderrTail) ?? (error instanceof Error ? sanitizeWorkerStderr(error.message) : null)
+      fail(detail
+        ? `Camera worker failed or supplied invalid/stale inference (${detail}); restart explicitly`
+        : 'Camera worker failed or supplied invalid/stale inference; restart explicitly')
     }
     finally { activeReader = null; reader.releaseLock() }
   })()
-  void child.exited.then(async (code) => {
+  const closed = child.exited.then(async (code) => {
     exited = true
     if (termination) clearTimeout(termination)
     if (!stopped) {
@@ -117,6 +121,6 @@ export function startCameraProcess(callbacks: CameraSourceCallbacks, command: st
         ? `Camera worker exited (${code}): ${detail}`
         : `Camera worker exited (${code}); inspect Pi diagnostics`)
     }
-  })
-  return { close() { if (!stopped) { stopped = true; terminate() } } }
+  }).catch(() => { exited = true; if (termination) clearTimeout(termination) })
+  return { close() { if (!stopped) { stopped = true; terminate() } }, closed }
 }

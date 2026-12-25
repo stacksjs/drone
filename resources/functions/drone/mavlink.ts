@@ -93,6 +93,33 @@ function messageId(bytes: Uint8Array, offset: number, v2: boolean) {
   return v2 ? bytes[offset + 7]! | (bytes[offset + 8]! << 8) | (bytes[offset + 9]! << 16) : bytes[offset + 5]!
 }
 
+function decodeExactFrame(bytes: Uint8Array, offset: number, signing?: MavlinkSigning): { frame: MavlinkFrame, total: number } | null {
+  const magic = bytes[offset]
+  if (magic !== 0xFE && magic !== 0xFD) return null
+  const v2 = magic === 0xFD
+  const header = v2 ? 10 : 6
+  if (offset + header > bytes.length) return null
+  const length = bytes[offset + 1]!
+  const incompatibilityFlags = v2 ? bytes[offset + 2]! : 0
+  const signed = (incompatibilityFlags & 1) !== 0
+  const total = header + length + 2 + (signed ? 13 : 0)
+  if (offset + total > bytes.length) return null
+  const id = messageId(bytes, offset, v2)
+  const definition = definitions[id]
+  const flagsSupported = incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)
+  const lengthValid = definition ? (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
+  if (!definition || !flagsSupported || (signing && !signed) || !lengthValid) return null
+  const expected = bytes[offset + header + length]! | (bytes[offset + header + length + 1]! << 8)
+  const actual = checksum(bytes.subarray(offset + 1, offset + header + length), definition.crc)
+  if (expected !== actual || (signed && !signing!.verify(bytes.subarray(offset, offset + total)))) return null
+  const payload = new Uint8Array(Math.max(v2 ? (definition.maxLength ?? definition.length) : definition.length, length))
+  payload.set(bytes.subarray(offset + header, offset + header + length))
+  return {
+    frame: { version: v2 ? 2 : 1, sequence: bytes[offset + (v2 ? 4 : 2)]!, signed, id, payload, systemId: bytes[offset + (v2 ? 5 : 3)]!, componentId: bytes[offset + (v2 ? 6 : 4)]! },
+    total,
+  }
+}
+
 /** Handles multiple v1/v2 frames in one datagram. Signed v2 is refused without a verifier. */
 export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): MavlinkFrame[] {
   const result: MavlinkFrame[] = []
@@ -111,19 +138,18 @@ export function decodeDatagram(bytes: Uint8Array, signing?: MavlinkSigning): Mav
       offset++
       continue
     }
-    const id = messageId(bytes, offset, v2)
-    const definition = definitions[id]
-    if (definition && (incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)) && (!signing || signed) && (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length)) {
-      const expected = bytes[offset + header + length]! | (bytes[offset + header + length + 1]! << 8)
-      const actual = checksum(bytes.subarray(offset + 1, offset + header + length), definition.crc)
-      if (expected === actual && (!signed || signing!.verify(bytes.subarray(offset, offset + total)))) {
-        const payload = new Uint8Array(Math.max(v2 ? (definition.maxLength ?? definition.length) : definition.length, length))
-        payload.set(bytes.subarray(offset + header, offset + header + length))
-        result.push({ version: v2 ? 2 : 1, sequence: bytes[offset + (v2 ? 4 : 2)]!, signed, id, payload, systemId: bytes[offset + (v2 ? 5 : 3)]!, componentId: bytes[offset + (v2 ? 6 : 4)]! })
-        offset += total
-        continue
-      }
-      if (!signed) { offset++; continue }
+    const decoded = decodeExactFrame(bytes, offset, signing)
+    if (decoded) {
+      result.push(decoded.frame)
+      offset += decoded.total
+      continue
+    }
+    const definition = definitions[messageId(bytes, offset, v2)]
+    const flagsSupported = incompatibilityFlags === 0 || (incompatibilityFlags === 1 && signing !== undefined)
+    const lengthValid = definition ? (v2 ? length >= 1 && length <= (definition.maxLength ?? definition.length) : length === definition.length) : false
+    if (!signed && (definition || (!flagsSupported && (incompatibilityFlags & ~1) !== 0))) {
+      if (definition && (!lengthValid || flagsSupported)) { offset++; continue }
+      if (!flagsSupported && (incompatibilityFlags & ~1) !== 0) { offset++; continue }
     }
     offset += total
   }
@@ -167,9 +193,9 @@ export function createMavlinkStreamDecoder(signing?: MavlinkSigning) {
           // and checksum can contain start bytes or entire nested frames; only
           // skip the full envelope when already synchronized (recovering === 0).
           if (!definitions[messageId(pending, 0, v2)]) { discard(recovering ? 1 : length); continue }
-          const decoded = decodeDatagram(pending.subarray(0, length), signing)
-          if (decoded.length === 1) {
-            const frame = decoded[0]!
+          const decoded = decodeExactFrame(pending.subarray(0, length), 0, signing)
+          if (decoded && decoded.total === length) {
+            const frame = decoded.frame
             frames.push(times && Number.isFinite(times[0]) ? { ...frame, firstByteMs: times[0]! } : frame)
             discard(length)
           }

@@ -101,6 +101,13 @@ class PayloadContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.payload_timestamp(meta, 1040000000, 1040000000, 1030000000, 1000)
 
+    def test_long_exposure_up_to_one_second_is_accepted_within_staleness_budget(self):
+        # 800 ms exposure means SensorTimestamp (start-of-exposure) precedes readout BOOTTIME by ~820 ms.
+        meta = {"SensorTimestamp": 10_200_000_000, "ExposureTime": 800_000}
+        timing = bridge.payload_timestamp(meta, 11_020_000_000, 2_020_000_000, 2_022_000_000, 0)
+        self.assertIsNotNone(timing)
+        self.assertEqual(timing[2], 800_000)
+
 
 class PayloadSdkBoundary(unittest.TestCase):
     def run_worker(self, broken_metadata=False, no_camera=False, attempts=(1,), timeout=False, transient_timeouts=0, encoding_failure=False, negotiated=None, model="imx500"):
