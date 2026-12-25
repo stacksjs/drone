@@ -48,7 +48,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # A passing run takes about 105 minutes.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
