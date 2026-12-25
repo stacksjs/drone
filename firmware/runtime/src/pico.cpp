@@ -24,7 +24,7 @@ constexpr uint baud = 115200;
 #endif
 // Allocation-free IRQ-fed UART0 RX ring buffer prevents 32-byte PL011 FIFO overrun at 460800 baud (46 B/ms).
 constexpr uint16_t rx_ring_size = 256, rx_ring_mask = rx_ring_size - 1;
-uint8_t rx_ring[rx_ring_size]{};
+volatile uint8_t rx_ring[rx_ring_size]{};
 volatile uint16_t rx_head = 0, rx_tail = 0;
 volatile bool rx_fault = false;
 
@@ -32,6 +32,10 @@ void on_uart0_rx() {
     auto* hw = uart_get_hw(uart0);
     while (uart_is_readable(uart0)) {
         const uint32_t dr = hw->dr;
+        if (rx_fault) {
+            hw->rsr = 0;
+            continue;
+        }
         if (dr & 0xf00u) {
             rx_fault = true;
             hw->rsr = 0;
@@ -50,9 +54,14 @@ void on_uart0_rx() {
 }
 
 struct UartIO {
-    bool readable() const { return rx_head != rx_tail; }
+    bool readable() const {
+        const bool avail = rx_head != rx_tail;
+        if (avail) __dmb();
+        return avail;
+    }
     uint8_t read() {
         const uint16_t tail = rx_tail;
+        __dmb();
         const uint8_t byte = rx_ring[tail];
         __dmb();
         rx_tail = uint16_t((tail + 1u) & rx_ring_mask);
@@ -97,14 +106,20 @@ int main() {
     gpio_set_function(0, GPIO_FUNC_UART); gpio_set_function(1, GPIO_FUNC_UART);
     uart_set_hw_flow(uart0, false, false); uart_set_format(uart0, 8, 1, UART_PARITY_NONE);
     uart_set_fifo_enabled(uart0, true);
-    irq_set_exclusive_handler(UART0_IRQ, on_uart0_rx);
-    irq_set_enabled(UART0_IRQ, true);
-    uart_set_irq_enables(uart0, true, false);
     auto boot = get_rand_64();
     if (!boot) boot = 1;
 #if DRONE_SENSOR_BENCH
     auto& sensors = *new (sensors_storage) drone::PicoSensors(boot);
 #endif
+    // Drain any stale UART0 RX FIFO bytes before enabling interrupts so >51 ms sensor init never overflows rx_ring.
+    {
+        auto* hw = uart_get_hw(uart0);
+        while (uart_is_readable(uart0)) (void)hw->dr;
+        hw->rsr = 0;
+    }
+    irq_set_exclusive_handler(UART0_IRQ, on_uart0_rx);
+    irq_set_enabled(UART0_IRQ, true);
+    uart_set_irq_enables(uart0, true, false);
     const auto origin = time_us_64();
     auto& runtime = *new (runtime_storage) drone::Runtime(boot, watchdog_caused_reboot(), origin);
 #if DRONE_DELTA_BENCH
@@ -130,16 +145,21 @@ int main() {
 #endif
         if (io.take_fault()) wire.on_rx_fault(runtime);
         wire.poll(runtime, start, io);
+        if (io.take_fault()) wire.on_rx_fault(runtime);
 #if DRONE_SENSOR_BENCH
         sensors.poll(start);
 #endif
-        const bool completed = runtime.finish_tick(start, time_us_64());
+        const auto pre_report = time_us_64();
+        bool completed = runtime.finish_tick(start, pre_report);
         if (!completed) wire.response = true;
-        wire.report(runtime, start, ++iterations % 100 == 0);
+        wire.report(runtime, pre_report, ++iterations % 100 == 0);
 #if DRONE_SENSOR_BENCH
         sensors.report(wire);
 #endif
         wire.flush_tx(io);
+        // Include CRC32 framing and UART TX inside the hard 500 us deadline check and max_execution_us.
+        completed = runtime.finish_tick(start, time_us_64()) && completed;
+        if (!completed) wire.response = true;
         gpio_put(trace_pin, false);
         if (healthy && completed) watchdog_update();
 #if DRONE_WATCHDOG_TEST

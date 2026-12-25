@@ -39,14 +39,20 @@ async function hashFirmwareInputs(firmwareDir: string, env: NodeJS.ProcessEnv): 
 }
 
 const buildLockTimeoutMs = 420_000
-const staleLockGraceMs = 2_000
+const staleLockGraceMs = 5_000
 
 async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promise<T> {
   const deadline = performance.now() + buildLockTimeoutMs
   while (true) {
     try {
       await mkdir(lockDir)
-      await writeFile(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() }), 'utf8').catch(() => {})
+      try {
+        await writeFile(join(lockDir, 'owner.json'), JSON.stringify({ pid: process.pid, startedAtMs: Date.now() }), 'utf8')
+      }
+      catch (writeError) {
+        await rm(lockDir, { recursive: true, force: true }).catch(() => {})
+        throw writeError
+      }
       break
     }
     catch (error) {
@@ -56,18 +62,24 @@ async function withBuildLock<T>(lockDir: string, work: () => Promise<T>): Promis
       if (info && ageMs > staleLockGraceMs) {
         const ownerRaw = await readFile(join(lockDir, 'owner.json'), 'utf8').catch(() => '')
         let deadOwner = false
-        try {
-          const parsed = JSON.parse(ownerRaw) as { pid?: number }
-          if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-            try { process.kill(parsed.pid, 0); deadOwner = false }
-            catch (signalError) { deadOwner = (signalError as NodeJS.ErrnoException).code === 'ESRCH' }
+        if (!ownerRaw.trim()) {
+          // A lock directory with missing/empty owner.json past the grace window was abandoned mid-acquire.
+          deadOwner = true
+        }
+        else {
+          try {
+            const parsed = JSON.parse(ownerRaw) as { pid?: number }
+            if (typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0) {
+              try { process.kill(parsed.pid, 0); deadOwner = false }
+              catch (signalError) { deadOwner = (signalError as NodeJS.ErrnoException).code === 'ESRCH' }
+            }
+            else {
+              deadOwner = true
+            }
           }
-          else if (ageMs > buildLockTimeoutMs) {
+          catch {
             deadOwner = true
           }
-        }
-        catch {
-          deadOwner = ageMs > buildLockTimeoutMs
         }
         if (deadOwner) {
           const current = await stat(lockDir).catch(() => null)
@@ -117,11 +129,15 @@ export async function buildRuntime(options: RuntimeBuildOptions = {}) {
   if (options.watchdogTest || options.sensors || options.deltas) throw new Error('Sensor, delta and watchdog firmware profiles are only available for pico2')
 
   const prebuiltDir = env.DRONE_HOST_RUNTIME_DIR?.trim()
-  if (prebuiltDir && !options.force && !options.project) {
+  if (prebuiltDir && !sanitizers && !options.force && !options.project) {
     const resolvedPrebuilt = resolve(prebuiltDir)
     const prebuiltArtifact = join(resolvedPrebuilt, artifactName)
     if (await Bun.file(prebuiltArtifact).exists()) {
-      return { target, directory: resolvedPrebuilt, artifact: prebuiltArtifact, physicalFlightEnabled: false as const }
+      const prebuiltStamp = await readFile(join(resolvedPrebuilt, '.drone-host-stamp'), 'utf8').catch(() => '')
+      const inputDigest = await hashFirmwareInputs(firmwareDir, env)
+      if (prebuiltStamp.trim() === inputDigest) {
+        return { target, directory: resolvedPrebuilt, artifact: prebuiltArtifact, physicalFlightEnabled: false as const }
+      }
     }
   }
 
