@@ -1,5 +1,6 @@
 import { createImageData, encode } from 'ts-images'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
+import { escapeXml } from '../shared/browser-files'
 import { compareFence, fenceDecisions, fenceDigest } from './fence'
 import { fenceMaps } from './fence-map'
 import { extractFencePhotos } from './fence-photos'
@@ -10,7 +11,7 @@ const metres = (mm: number) => Number((mm / 1000).toFixed(3)) + ' m'
 
 async function sheet({ report, reference, current }: Inspection, decisions: Decisions) {
   const text = (x: number, y: number, label: string, size = 15, color = '#213b38') =>
-    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${label}</text>`
+    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}">${escapeXml(label)}</text>`
   const height = 218 + report.segments.length * 128
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="${height}" viewBox="0 0 1060 ${height}" font-family="system-ui,sans-serif">`,

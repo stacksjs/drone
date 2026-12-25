@@ -1,30 +1,36 @@
-import { digestPhoto } from '../agriculture/herd-client'
+import { createObjectUrl, readBoundedBytes, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { capturePixel } from '../agriculture/photo-pixel'
 import { fullStill } from '../payloads/types'
 import { readMarkerLabels, type MarkerPoint } from './marker-labels'
+
+export { releaseObjectUrl as releaseMarkerUrl }
 
 export type LabelFrame = ReturnType<typeof readMarkerLabels>[number]
 export type LabelPhoto = Omit<LabelFrame, 'marks'> & { url: string }
 const limit = 8 * 1024 * 1024
 
+function fail(): never {
+  throw new TypeError('Invalid marker worksheet')
+}
 function check(ok: unknown): asserts ok {
-  if (!ok) throw new TypeError('Invalid marker worksheet')
+  if (!ok) fail()
 }
 
 export async function openLabelPhoto(files: File[]) {
   const photo = files.find(f => f.name === 'image.png'), manifest = files.find(f => f.name === 'manifest.json')
   check(files.length === 2 && photo && manifest && photo.size <= 32 * 1024 * 1024 && manifest.size <= 65536)
-  const bytes = await manifest.arrayBuffer()
+  const bytes = await readBoundedBytes(manifest, 65536, fail)
   const saved = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes))
   check(saved.profile === 'brown5-nearest-v1' && saved.width === fullStill.width && saved.height === fullStill.height)
-  const png = await photo.arrayBuffer()
+  const png = await readBoundedBytes(photo, 32 * 1024 * 1024, fail)
   check(png.byteLength >= 24)
   const header = new DataView(png)
   check(header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a && header.getUint32(8) === 13
     && header.getUint32(12) === 0x49484452 && header.getUint32(16) === fullStill.width && header.getUint32(20) === fullStill.height)
-  const imageSha256 = await digestPhoto(png), manifestSha256 = await digestPhoto(bytes)
+  const imageSha256 = await sha256HexWeb(png), manifestSha256 = await sha256HexWeb(bytes)
   check(imageSha256 === saved.imageSha256)
-  const url = URL.createObjectURL(new Blob([png], { type: 'image/png' }))
+  const url = createObjectUrl(new Blob([png], { type: 'image/png' }))
   try {
     const img = new Image()
     img.src = url
@@ -32,7 +38,7 @@ export async function openLabelPhoto(files: File[]) {
     check(img.naturalWidth === fullStill.width && img.naturalHeight === fullStill.height)
     return { imageSha256, manifestSha256, url }
   }
-  catch (error) { URL.revokeObjectURL(url); throw error }
+  catch (error) { releaseObjectUrl(url); throw error }
 }
 
 export function markerDetail(url: string, event: MouseEvent) {
@@ -64,14 +70,13 @@ export function frameLabels(photo: LabelPhoto, marks: MarkerPoint[] | null) {
 }
 
 export async function resumeLabels(file: File) {
-  check(file.size <= limit)
-  return readMarkerLabels(new TextDecoder('utf8', { fatal: true }).decode(await file.arrayBuffer()))
+  return readMarkerLabels(await readBoundedUtf8File(file, limit, fail))
 }
 
 export function labelDownload(frames: LabelFrame[]) {
   const blob = new Blob([JSON.stringify({ profile: 'field-6-annotations-v1', frames }) + '\n'], { type: 'application/json' })
   check(blob.size <= limit)
-  return URL.createObjectURL(blob)
+  return createObjectUrl(blob)
 }
 
 // A reviewer folder contains just the two files per photo. Read the small
@@ -93,13 +98,13 @@ export async function labelQueue(files: File[], completed: LabelFrame[]) {
   for (const [name, pair] of Array.from(groups).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
     const png = pair.find(f => f.name === 'image.png'), json = pair.find(f => f.name === 'manifest.json')
     check(pair.length === 2 && png && png.size && png.size <= 32 * 1024 * 1024 && json && json.size <= 65536)
-    const bytes = await json.arrayBuffer(), digest = await digestPhoto(bytes)
+    const bytes = await readBoundedBytes(json, 65536, fail), digest = await sha256HexWeb(bytes)
     const { imageSha256 } = JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(bytes))
     check(typeof imageSha256 === 'string' && /^[a-f0-9]{64}$/.test(imageSha256) && !images.has(imageSha256) && !sources.has(digest))
     images.add(imageSha256)
     sources.add(digest)
     if (known.has(digest)) {
-      check(known.get(digest) === imageSha256 && await digestPhoto(await png.arrayBuffer()) === imageSha256)
+      check(known.get(digest) === imageSha256 && await sha256HexWeb(await readBoundedBytes(png, 32 * 1024 * 1024, fail)) === imageSha256)
       known.delete(digest)
     }
     else queue.push({ name, pair, digest })

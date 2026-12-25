@@ -55,10 +55,11 @@ async function compare(event: Event) {
       <label>Count B<input id="compare-second" required type="file" name="second" accept=".json" class="block mt-1 p-2 w-full border border-neutral-600 rounded"></label>
       <label>Maximum distance in pixels<input id="compare-radius" required name="radius" inputmode="numeric" pattern="0|[1-9][0-9]{0,4}" class="block mt-1 p-2 w-32 bg-neutral-900 border border-neutral-600 rounded"></label>
       <div class="flex gap-4">
-        <button id="compare-counts" type="submit" :disabled="comparing()" class="px-4 py-3 font-medium text-neutral-950 bg-emerald-200 rounded">Compare counts</button>
-        <button type="reset" class="underline">Clear comparison</button>
+        <button id="compare-counts" type="submit" :disabled="comparing()" class="px-4 py-3 min-h-11 font-medium text-neutral-950 bg-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-50">{{ comparing() ? 'Comparing...' : 'Compare counts' }}</button>
+        <button type="reset" class="px-3 py-3 min-h-11 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Clear comparison</button>
       </div>
     </form>
+    <p :if="comparing()" role="status" class="mt-4 text-emerald-200 text-sm">Hashing JPEG and comparing marks...</p>
     <p :if="rejected()" data-compare-error role="alert" class="mt-4 text-amber-200">{{ rejected() }}</p>
     <div :if="comparison()" class="mt-6">
       <h2 data-pairs class="font-semibold text-emerald-200 text-xl">{{ report()?.paired }} pairs · {{ report()?.unresolvedMarks }} marks to review</h2>

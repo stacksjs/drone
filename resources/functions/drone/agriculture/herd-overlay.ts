@@ -1,3 +1,4 @@
+import { escapeXml } from '../shared/browser-files'
 import type { analyzeHerd } from './herd'
 import { type compareHerdReference, herdMapMatches } from './herd-reference'
 import type { prepareHerdView } from './herd-view'
@@ -27,7 +28,7 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
   const scale = Math.min(880 / width, 550 / height)
   const w = scale * width, h = scale * height, x = (960 - w) / 2, y = 140 + (550 - h) / 2
   const text = (left: number, top: number, value: string, size = 18, color = '#243e42') =>
-    `<text x="${left}" y="${top}" font-size="${size}" fill="${color}">${value}</text>`
+    `<text x="${left}" y="${top}" font-size="${size}" fill="${color}">${escapeXml(value)}</text>`
   const paths = herdGridPaths(report)
   const { scores } = comparison
   const matches = herdMapMatches(comparison)
@@ -58,7 +59,7 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
     const result = !scores ? 'unscored' : pair ? 'matched' : 'false-positive'
     const color = result === 'matched' ? '#6fffe0' : result === 'false-positive' ? '#ff6374' : '#ffffff'
     const ring = `cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke-dasharray="${scores ? 'none' : '5 4'}"`
-    parts.push(`<g data-thermal="${group.label}" data-result="${result}"><title>Thermal group ${group.label} / ${group.reason ?? result}${separation(pair)}</title>`,
+    parts.push(`<g data-thermal="${group.label}" data-result="${result}"><title>Thermal group ${group.label} / ${escapeXml(group.reason ?? result)}${escapeXml(separation(pair))}</title>`,
       `<circle ${ring} stroke="#102324" stroke-width="6"/><circle ${ring} stroke="${color}" stroke-width="3"/></g>`)
   }
   for (const [i, mark] of view.marks.entries()) {
@@ -67,7 +68,7 @@ export function herdOverlay(report: Report, view: Overlay, comparison: Compariso
     const pair = matches.get(id)
     const result = !scores ? 'unscored' : pair ? 'matched' : 'missed'
     const cross = `M${cx - 7} ${cy}h14M${cx} ${cy - 7}v14`
-    parts.push(`<g data-mark="${id}" data-result="${result}"><title>${id} / ${result}${separation(pair)}</title>`,
+    parts.push(`<g data-mark="${id}" data-result="${result}"><title>${escapeXml(id)} / ${escapeXml(result)}${escapeXml(separation(pair))}</title>`,
       `<path d="${cross}" stroke="#102324" stroke-width="6"/><path d="${cross}" stroke="${result === 'missed' ? '#ffe566' : '#ffffff'}" stroke-width="3"/></g>`)
   }
   parts.push(text(40, 728, scores ? 'Teal ring with cross   /   Match' : 'Dashed ring   /   Thermal group'),

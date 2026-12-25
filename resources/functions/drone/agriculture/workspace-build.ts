@@ -83,8 +83,8 @@ export function exportObserverPage() {
 function offlinePage(page: FarmDemoPage | 'trial') {
   const files = buildFarmPages([page])
   const inline = inlineAssets(files)
-  // A single offline page has no sibling workspace routes.
-  if (page !== 'demo') inline.on('nav[aria-label="Farm workspace"]', { element(node) { node.remove() } })
+  // A single offline page has no sibling workspace routes; strip the enclosing site header.
+  inline.on('header', { element(node) { node.remove() } })
   return inline.transform(files['/' + page]!)
 }
 

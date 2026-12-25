@@ -1,3 +1,4 @@
+import { createObjectUrl, readBoundedUtf8File, releaseObjectUrl } from '../shared/browser-files'
 import { landingDwellMs } from './mission-budget'
 import { importSurveyField, surveyFieldGaps, surveyFieldPreview } from './field'
 import { headingSummary, prepareDirections } from './headings'
@@ -11,11 +12,13 @@ export async function planFieldFiles(files: File[]) {
   if (files.length !== 2 + Number(!!costs) + Number(!!disk) || !field || !settings || field.size > 262144 || settings.size > 8 * 1024 * 1024
     || (costs && costs.size > 4096) || (disk && disk.size > 4096))
     throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optional survey-packs.json and survey-series.json files up to 4 KiB each.')
-  const decode = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-  const config = JSON.parse(decode.decode(await settings.arrayBuffer()))
-  const series = disk ? JSON.parse(decode.decode(await disk.arrayBuffer())) : undefined
-  const packs = costs ? JSON.parse(decode.decode(await costs.arrayBuffer())) : undefined
-  const input = importSurveyField(config, decode.decode(await field.arrayBuffer()))
+  const fail = (): never => {
+    throw new TypeError('Select one .geojson field up to 256 KiB, one .json configuration up to 8 MiB and optional survey-packs.json and survey-series.json files up to 4 KiB each.')
+  }
+  const config = JSON.parse(await readBoundedUtf8File(settings, 8 * 1024 * 1024, fail))
+  const series = disk ? JSON.parse(await readBoundedUtf8File(disk, 4096, fail)) : undefined
+  const packs = costs ? JSON.parse(await readBoundedUtf8File(costs, 4096, fail)) : undefined
+  const input = importSurveyField(config, await readBoundedUtf8File(field, 262144, fail))
   return {
     ...fieldSource(input, series, packs),
     split: (headingDeg: number) => fieldSource({ ...input, headingDeg, simulatorSplit: true }, series, packs),
@@ -111,23 +114,23 @@ export async function fieldChoices(source: Awaited<ReturnType<typeof planFieldFi
 }
 
 export function fieldDownloads(plan: ReturnType<typeof displayField>) {
-  const map = URL.createObjectURL(new Blob([plan.geojson], { type: 'application/geo+json' }))
+  const map = createObjectUrl(new Blob([plan.geojson], { type: 'application/geo+json' }))
   let gaps: string | null = null
   try {
-    if (plan.gapMap) gaps = URL.createObjectURL(new Blob([plan.gapMap], { type: 'application/geo+json' }))
-    const config = URL.createObjectURL(new Blob([plan.settings], { type: 'application/json' }))
+    if (plan.gapMap) gaps = createObjectUrl(new Blob([plan.gapMap], { type: 'application/geo+json' }))
+    const config = createObjectUrl(new Blob([plan.settings], { type: 'application/json' }))
     return { map, config, gaps }
   }
   catch (error) {
-    URL.revokeObjectURL(map)
-    if (gaps) URL.revokeObjectURL(gaps)
+    releaseObjectUrl(map)
+    releaseObjectUrl(gaps)
     throw error
   }
 }
 
 export function releaseField(urls: ReturnType<typeof fieldDownloads> | null) {
   if (!urls) return
-  URL.revokeObjectURL(urls.map)
-  URL.revokeObjectURL(urls.config)
-  if (urls.gaps) URL.revokeObjectURL(urls.gaps)
+  releaseObjectUrl(urls.map)
+  releaseObjectUrl(urls.config)
+  releaseObjectUrl(urls.gaps)
 }

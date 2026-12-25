@@ -4,6 +4,7 @@ import type { SectorCommandInput, SectorOpenInput } from '../access/sector-types
 import type { ObservationProjection, RecordPage, ReviewProjection, SourceRead } from '../access/record-types'
 import type { AssignableIncidentRole } from '../access/types'
 import type { WorkspaceOptions, WorkspaceRecipient, WorkspaceSnapshot } from './types'
+import { isValidBearerToken } from '../../shared/browser-files'
 import { openIncidentExecution } from '../execution/client'
 import { useBroadcastStream } from '@stacksjs/stx/composables/use-broadcast-stream'
 
@@ -162,7 +163,7 @@ export function openIncidentWorkspace(settings: WorkspaceClientOptions = {}) {
   }
   function connect(key: string, token: string): void {
     disconnect()
-    if (!/^[a-z][a-z0-9-]{0,63}$/.test(key) || !token || token.length > 4096 || /[\r\n]/.test(token)) { publish({ error: 'Enter a valid incident key and personal credential.' }); return }
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(key) || !isValidBearerToken(token)) { publish({ error: 'Enter a valid incident key and personal credential.' }); return }
     incident = key; credential = token; const generation = identity
     publish({ status: 'connecting', error: '' })
     stream = createStream({

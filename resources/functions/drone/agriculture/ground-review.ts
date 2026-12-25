@@ -1,3 +1,5 @@
+import { readBoundedBytes } from '../shared/browser-files'
+import { sha256HexWeb } from '../shared/digest-web'
 import { fenceCoverage } from './fence-coverage'
 import { fieldPlot } from './field-plot'
 import { matchPlan, savedSelection, worksheetReceipt } from './scouting-plan'
@@ -6,16 +8,9 @@ import { fenceProgress, groundWalk } from './ground-client'
 import { countPests, countScouting } from './scouting-counts'
 import { invalid, parseSurvey, pestChecksLimit, scoutingByteLimit } from './scouting-input'
 
-async function hash(bytes: ArrayBuffer) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
-}
-
 async function read(file: File, max: number) {
-  if (!file.size || file.size > max) invalid()
-  const bytes = await file.arrayBuffer()
-  if (bytes.byteLength !== file.size) invalid()
-  const sha256 = await hash(bytes)
+  const bytes = await readBoundedBytes(file, max, invalid)
+  const sha256 = await sha256HexWeb(bytes)
   return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes), sha256 }
 }
 
@@ -102,14 +97,14 @@ export async function reviewGround(files: File[], expected: string) {
         : prediction === 'flagged' ? (present ? 'Found' : 'False alarm') : (present ? 'Miss' : 'Absent')
     const color = { 'Unknown survey': '#a78bfa', Unchecked: '#6b7280', Found: '#fb923c', 'False alarm': '#facc15', Miss: '#fb7185', Absent: '#5eead4' }[status]
     const priority = status === 'Miss' ? 0 : status === 'False alarm' ? 1 : present ? 2 : prediction === 'flagged' ? 3 : 4
-    return { ...site, unsupportedLoss: unsupported?.has(site.sample), pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, section: coverage?.sections.get(site.sample) }
+    return { ...site, unsupportedLoss: unsupported?.has(site.sample), pixelReuse: repeated?.get(site.sample), prediction, status, color, priority, path: paths[i]!.path, shape: paths[i]!, section: coverage?.sections.get(site.sample) }
   })
   sites.sort((a, b) => a.priority - b.priority)
   let saved
   if (plan) {
     const { text } = await read(plan, 1024)
     const content = savedSelection(survey.sha256, [...observations.keys()], text)
-    const digest = (value: string) => hash(new TextEncoder().encode(value).buffer)
+    const digest = (value: string) => sha256HexWeb(new TextEncoder().encode(value))
     saved = matchPlan(text, worksheetReceipt(content, await digest(content.csv), await digest(content.selection)))
   }
   return { saved, source, crop, counts, detailed: walk.detailed, unsupportedLossCells: unsupported?.size, repeatedCells: repeated?.size, progress: fenceProgress(walk), coverage, totals, sites, checksSha256: checks.sha256, surveySha256: survey.sha256 }

@@ -132,7 +132,7 @@ function reset(event: Event) {
     </form>
     <div :if="phase() !== 'setup'" class="mt-6">
       <p class="mb-2 font-semibold">{{ header()?.profile === irrigationProfile ? 'Soil and irrigation review' : header()?.profile === waterProfile ? 'Aerial water review' : header()?.profile === reviewProfile ? 'Interpret field results' : header()?.profile === groundProfile ? 'Harvest and ground checks' : 'Survey and water simulation' }}</p>
-      <p data-trial-progress class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ tasks().length }} recorded</p>
+      <p data-trial-progress aria-live="polite" class="text-emerald-200 text-sm">{{ header()?.mode === 'rehearsal' ? 'Practice run' : 'Observed grower' }} · {{ steps().length }} of {{ tasks().length }} recorded</p>
       <div :if="phase() !== 'finish'" class="mt-5">
         <h2 data-trial-task class="font-semibold text-xl">{{ current()?.title }}</h2>
         <p class="mt-2 font-mono text-emerald-200 text-sm">{{ current()?.page }}</p>
@@ -164,7 +164,7 @@ function reset(event: Event) {
         </select></label>
         <button type="submit" class="py-3 font-semibold text-neutral-950 bg-emerald-200 rounded">Prepare report</button>
       </form>
-      <p :if="summary()" data-trial-summary class="mt-4">{{ summary() }}</p>
+      <p :if="summary()" data-trial-summary role="status" aria-live="polite" class="mt-4">{{ summary() }}</p>
       <a :if="download()" data-trial-download :href="download()" download="grower-walkthrough.json" class="inline-block py-3 text-emerald-200 underline">Download walkthrough</a>
       <button :if="!confirm()" type="button" @click="confirm.set(true)" class="block mt-5 py-3 underline">Clear session</button>
       <div :if="confirm()" class="flex flex-wrap gap-4 items-center mt-5">

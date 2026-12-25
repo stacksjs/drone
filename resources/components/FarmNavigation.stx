@@ -1,17 +1,32 @@
+<script server>
+declare const current: string | undefined
+const activePath = typeof current === 'undefined' ? '' : current
+const links = [
+  { href: '/', label: 'Farm workspace', primary: true },
+  { href: '/mapping', label: 'Mapping', primary: false },
+  { href: '/agriculture', label: 'Crop survey', primary: false },
+  { href: '/harvest', label: 'Harvest', primary: false },
+  { href: '/irrigation', label: 'Irrigation', primary: false },
+  { href: '/moisture', label: 'Moisture walk', primary: false },
+  { href: '/soil', label: 'Soil walk', primary: false },
+  { href: '/ground', label: 'Ground checks', primary: false },
+  { href: '/scouting', label: 'Scout review', primary: false },
+  { href: '/herd', label: 'Herd count', primary: false },
+  { href: '/application', label: 'Water simulation', primary: false },
+]
+</script>
 <template>
-  <header class="py-6 border-b border-neutral-700">
-    <nav aria-label="Farm workspace" class="flex flex-wrap gap-5 text-sm">
-      <a href="/" class="font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Farm workspace</a>
-      <a href="/mapping" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Mapping</a>
-      <a href="/agriculture" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Crop survey</a>
-      <a href="/harvest" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Harvest</a>
-      <a href="/irrigation" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Irrigation</a>
-      <a href="/moisture" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Moisture walk</a>
-      <a href="/soil" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Soil walk</a>
-      <a href="/ground" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Ground checks</a>
-      <a href="/scouting" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Scout review</a>
-      <a href="/herd" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Herd count</a>
-      <a href="/application" class="rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>Water simulation</a>
+  <header class="py-4 border-b border-neutral-700">
+    <nav aria-label="Farm workspace" class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      @foreach(links as link)
+        @if(link.href === activePath)
+          <a href="{{ link.href }}" aria-current="page" class="inline-block py-2 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+        @elseif(link.primary)
+          <a href="{{ link.href }}" class="inline-block py-2 font-semibold text-emerald-200 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+        @else
+          <a href="{{ link.href }}" class="inline-block py-2 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2" data-no-router>{{ link.label }}</a>
+        @endif
+      @endforeach
     </nav>
   </header>
 </template>

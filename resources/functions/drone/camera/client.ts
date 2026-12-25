@@ -1,3 +1,4 @@
+import { isValidBearerToken } from '../shared/browser-files'
 import type { CameraSnapshot } from './types'
 
 export class CameraRequestError extends Error {
@@ -8,6 +9,7 @@ export class CameraRequestError extends Error {
 }
 
 export async function cameraRequest(token: string, command?: Record<string, unknown>, signal?: AbortSignal): Promise<CameraSnapshot> {
+  if (!isValidBearerToken(token)) throw new CameraRequestError('Enter a valid operator token.', 401)
   const timeout = AbortSignal.timeout(10000)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   const response = await fetch(command ? '/api/camera/command' : '/api/camera/state', {

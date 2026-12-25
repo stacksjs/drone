@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  @include('head')
+</head>
+<body class="min-h-[100dvh] antialiased font-sans text-emerald-950 bg-stone-100">
+  <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-white focus:bg-emerald-950 focus:rounded sr-only focus:not-sr-only">Skip to content</a>
+  @yield('header')
+  <main id="main" tabindex="-1" class="mx-auto px-4 py-6 sm:px-8 max-w-6xl">
+    @yield('content')
+  </main>
+  @yield('footer')
+  @stack('scripts')
+</body>
+</html>

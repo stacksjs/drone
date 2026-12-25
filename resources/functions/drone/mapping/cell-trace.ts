@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { writeCompletedArtifact } from '../../artifacts/completed-directory'
 import { pestHash } from '../agriculture/pests'
+import { escapeXml } from '../shared/browser-files'
 import { csvRow } from '../shared/csv'
 import { traceRgbCell } from './registered-rgb'
 
@@ -29,9 +30,9 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
       const address = photo ? ' · ' + photo.captureId + ' (' + photo.x + ', ' + photo.y + ')' : ''
       const title = 'Map (' + column + ', ' + row + ') · ' + state + address
       const stroke = state === 'repeated' || state === 'clipped' ? '#f6ba35' : '#ffffff'
-      const tile = `<rect x="${i % side}" y="${Math.floor(i / side)}" width="1" height="1" fill="${fill}" stroke="${stroke}" stroke-width=".04"><title>${title}</title></rect>`
+      const tile = `<rect x="${i % side}" y="${Math.floor(i / side)}" width="1" height="1" fill="${fill}" stroke="${stroke}" stroke-width=".04"><title>${escapeXml(title)}</title></rect>`
       if (photo) {
-        tiles.push(`<a href="images/${photo.captureId}.png" tabindex="${linked.has(photo.captureId) ? -1 : 0}">${tile}</a>`)
+        tiles.push(`<a href="images/${escapeXml(photo.captureId)}.png" tabindex="${linked.has(photo.captureId) ? -1 : 0}">${tile}</a>`)
         linked.add(photo.captureId)
       }
       else tiles.push(tile)
@@ -44,13 +45,13 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
     const fine = fineMeanDn === null ? 'unavailable' : fineMeanDn.toFixed(2)
     const weighted = weightedMeanDn === null ? 'unavailable' : weightedMeanDn.toFixed(2)
     panels.push(`<g transform="translate(${32 + 426 * index} 0)">
-<text y="137" font-size="22" font-weight="bold">${role} · ${label}</text>
+<text y="137" font-size="22" font-weight="bold">${escapeXml(role)} · ${escapeXml(label)}</text>
 <svg y="158" width="390" height="390" viewBox="0 0 ${side} ${side}">${tiles.join('')}</svg>
 <text y="574" font-size="18">${missing} missing · ${repeated} repeated · ${clipped} clipped</text>
-<text y="600" font-size="18">Nearby excess green · ${mean}</text>
-<text y="626" font-size="18">Weighted excess green · ${weighted}</text>
-<text y="652" font-size="18">Fine grid excess green · ${fine}</text>
-<text y="678" font-size="18">Staggered excess green · ${staggered}</text>
+<text y="600" font-size="18">Nearby excess green · ${escapeXml(mean)}</text>
+<text y="626" font-size="18">Weighted excess green · ${escapeXml(weighted)}</text>
+<text y="652" font-size="18">Fine grid excess green · ${escapeXml(fine)}</text>
+<text y="678" font-size="18">Staggered excess green · ${escapeXml(staggered)}</text>
 </g>`)
   }
   const available = visits.every(v => v.green !== null)
@@ -58,12 +59,12 @@ export async function writeCellTrace(maps: string, digest: string, sample: strin
   const note = partial ? `Light fits ${partial.ambiguousLosses} losses. Net loss left · ${partial.remainingNetLoss}. Required · ${partial.requiredLoss}.`
     : 'Changing light can mimic loss. Check all four green measures.'
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 816" font-family="system-ui,sans-serif" fill="#18342c">
-<title>Scouting sample ${sample}</title>
+<title>Scouting sample ${escapeXml(sample)}</title>
 <rect width="880" height="816" fill="#f7f7ef"/>
-<text x="32" y="46" font-size="20" font-weight="bold">${receipt.source.toUpperCase()} · PRIVATE PHOTO REVIEW · NORTH UP</text>
-<text x="32" y="90" font-size="33" font-weight="bold">${sample} · ${available ? 'Review both visits' : 'Check on the ground'}</text>
+<text x="32" y="46" font-size="20" font-weight="bold">${escapeXml(receipt.source.toUpperCase())} · PRIVATE PHOTO REVIEW · NORTH UP</text>
+<text x="32" y="90" font-size="33" font-weight="bold">${escapeXml(sample)} · ${available ? 'Review both visits' : 'Check on the ground'}</text>
 ${panels.join('\n')}
-<text x="32" y="708" font-size="19">${note}</text>
+<text x="32" y="708" font-size="19">${escapeXml(note)}</text>
 <text x="32" y="742" font-size="19">Select a color for its photo. Gold marks repeats or clipping. Green can include weeds.</text>
 <text x="32" y="781" font-size="18">Observed samples only. No pest diagnosis, treatment or field accuracy verified.</text>
 </svg>\n`

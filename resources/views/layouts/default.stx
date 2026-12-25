@@ -1,5 +1,17 @@
-@yield('content')
-
-@yield('footer')
-
-@stack('scripts')
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  @include('head')
+</head>
+<body class="min-h-[100dvh] antialiased font-sans text-neutral-100 bg-neutral-950">
+  <a href="#main" class="focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:px-4 focus:py-2 focus:text-neutral-950 focus:bg-emerald-200 focus:rounded sr-only focus:not-sr-only">Skip to content</a>
+  <div class="mx-auto px-5 sm:px-8 max-w-6xl">
+    @yield('header')
+    <main id="main" tabindex="-1" class="py-10 sm:py-14">
+      @yield('content')
+    </main>
+    @yield('footer')
+  </div>
+  @stack('scripts')
+</body>
+</html>

@@ -38,7 +38,19 @@ const operatorActions = derived(() => rows().filter(row => row.vtol?.action && r
 const events = derived(() => recording()?.transitions.filter(row => row.atMs <= playbackTime()) ?? [])
 const requests = derived(() => recording()?.payloads.filter(row => row.issuedAtMs <= playbackTime()) ?? [])
 const acknowledgements = derived(() => rows().filter(row => row.payloadAck).map(row => row.payloadAck!))
-const inspectionFrames = derived(() => recording()?.inspection?.frames.filter(frame => acknowledgements().some(ack => ack.eventId === frame.eventId && ack.outcome === 'confirmed' && ack.correlated)).map(frame => ({ ...frame, pixels: frame.camera.pixels.map((value, index) => ({ value, index })) })) ?? [])
+const confirmedEventIds = derived(() => {
+  const ids = new Set<string>()
+  for (const ack of acknowledgements()) {
+    if (ack.outcome === 'confirmed' && ack.correlated) ids.add(ack.eventId)
+  }
+  return ids
+})
+const inspectionFrames = derived(() => {
+  const confirmed = confirmedEventIds()
+  return recording()?.inspection?.frames
+    .filter(frame => confirmed.has(frame.eventId))
+    .map(frame => ({ ...frame, pixels: frame.camera.pixels.map((value, index) => ({ value, index })) })) ?? []
+})
 const plot = derived(() => missionWorkspacePlot(definition(), rows()))
 const computation = useTimeout(() => {
   try {

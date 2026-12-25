@@ -1,0 +1,14 @@
+<script server>
+declare const pageTitle: string | undefined
+declare const pageDescription: string | undefined
+
+const headTitle = typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : 'Drone / Stacks'
+const headDescription = typeof pageDescription !== 'undefined' && pageDescription
+  ? pageDescription
+  : 'Build owned vehicle autonomy with Stacks: runtime, sensors, estimation, controls, missions and Pi AI Camera tracking.'
+</script>
+<meta charset="utf-8">
+<link rel="icon" href="/images/logos/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="{{ headDescription }}">
+<title>{{ headTitle }}</title>

@@ -1,4 +1,5 @@
 import type { readPatrolReviewSchedule } from './service'
+import { isValidBearerToken } from '../../shared/browser-files'
 
 /** The owner's stored schedule exactly as the read endpoint returns it. */
 export type PatrolReviewRecord = Awaited<ReturnType<typeof readPatrolReviewSchedule>>
@@ -127,7 +128,7 @@ export function openPatrolReview(settings: PatrolReviewClientOptions = {}) {
   }
   function begin(key: string, token: string): boolean {
     disconnect()
-    if (!/^[a-z][a-z0-9-]{0,39}$/.test(key) || !token || token.length > 4096 || /\s/.test(token)) { publish({ error: 'Enter a valid schedule key and credential.' }); return false }
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(key) || !isValidBearerToken(token)) { publish({ error: 'Enter a valid schedule key and credential.' }); return false }
     credential = token
     publish({ status: 'connecting', scheduleKey: key, error: '' })
     poll = setInterval(() => {

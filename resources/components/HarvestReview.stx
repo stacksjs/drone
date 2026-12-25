@@ -49,7 +49,7 @@ async function openFiles(event: Event) {
   const token = generation
   busy.set(true)
   try {
-    const report = await readHarvestVisit(files, cutoff())
+    const report = await readHarvestVisit(files, cutoff().trim())
     if (token === generation) {
       const baseline = previous()
       const history = baseline ? compareHarvestVisits(baseline, report) : null

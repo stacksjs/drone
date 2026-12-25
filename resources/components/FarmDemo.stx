@@ -27,6 +27,7 @@ function toStart() {
   void nextTick(() => farmStart.current?.scrollIntoView())
 }
 function closeDiscussion() {
+  confirmingResetDiscussion.set(false)
   discussing.set(false)
   toStart()
 }
@@ -524,7 +525,7 @@ effect(() => {
           <button id="pest-walk" type="button" :aria-pressed="onWalk()" @click="changePestExample('walk')" class="px-3 py-3 text-emerald-950 bg-white rounded-lg">{{ onWalk() ? 'Back to two patches' : 'Try a two-stop walk' }}</button>
         </div>
         <figcaption class="text-emerald-100 text-sm">{{ chapter().legend }}</figcaption>
-        <p :if="costScene() && comparison()" id="savings" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
+        <p :if="costScene() && comparison()" id="savings" aria-live="polite" class="mt-4 text-lime-200">{{ comparison()?.savings }}</p>
         <section :if="costScene()" id="mapping-capacity" class="mt-4 p-4 text-emerald-50 text-sm bg-emerald-900 rounded-xl">
           <h3 class="font-semibold text-lime-200">Can one visit cover 10 ha?</h3>
           <p class="mt-2">The prices assume it can. On a 400 × 250 m test field, none of 24 directions produced a plan. {{ seed.capacity.imageLimit }} exceeded the image limit and {{ seed.capacity.laneLimit }} exceeded the lane limit.</p>
@@ -695,30 +696,30 @@ effect(() => {
           </div>
         </section>
       </figure>
-      <article class="flex flex-col gap-5 p-6 sm:p-8" aria-live="polite">
+      <article class="flex flex-col gap-5 p-6 sm:p-8">
         <h2 class="font-semibold text-3xl tracking-tight">{{ chapter().title }}</h2>
         <div :if="costScene()" class="flex flex-wrap gap-2" role="group" aria-label="Cost comparison">
-          <button type="button" id="custom-costs" :aria-pressed="forecast() < 0" @click="selectForecast(-1)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Try prices</button>
-          <button type="button" id="shared-costs" :aria-pressed="forecast() >= 0" @click="selectForecast(0)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">Four farms</button>
+          <button type="button" id="custom-costs" :aria-pressed="forecast() < 0" @click="selectForecast(-1)" class="px-3 py-2.5 min-h-11 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Try prices</button>
+          <button type="button" id="shared-costs" :aria-pressed="forecast() >= 0" @click="selectForecast(0)" class="px-3 py-2.5 min-h-11 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Four farms</button>
         </div>
         <div :if="costScene() && forecast() >= 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">How long does each return to farm four take?</span>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Shared X500 repeat survey">
-            <button type="button" id="short-repeat" :aria-pressed="!remap()" @click="remap.set(false)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">One-hour correction</button>
-            <button type="button" id="full-repeat" :aria-pressed="remap()" @click="remap.set(true)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Full remap</button>
+            <button type="button" id="short-repeat" :aria-pressed="!remap()" @click="remap.set(false)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">One-hour correction</button>
+            <button type="button" id="full-repeat" :aria-pressed="remap()" @click="remap.set(true)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Full remap</button>
           </div>
           <span class="font-medium text-sm">What happens at the fourth farm?</span>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Fourth farm outcome">
-            <button type="button" id="planned-costs" :aria-pressed="forecast() === 0" @click="selectForecast(0)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map accepted</button>
-            <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Map rejected</button>
-            <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg">Extra visit</button>
+            <button type="button" id="planned-costs" :aria-pressed="forecast() === 0" @click="selectForecast(0)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Map accepted</button>
+            <button type="button" id="missed-costs" :aria-pressed="forecast() === 1" @click="selectForecast(1)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Map rejected</button>
+            <button type="button" id="return-costs" :aria-pressed="forecast() === 2" @click="selectForecast(2)" class="px-3 py-2.5 min-h-11 text-sm aria-pressed:bg-lime-200 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Extra visit</button>
           </div>
-          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="font-semibold text-emerald-900 text-sm underline">Save forecast CSV with adjusted X500 costs</a>
+          <a id="save-bid" :href="sharedBid()?.csv" :download="sharedBid()?.filename" class="inline-block py-2 font-semibold text-emerald-900 text-sm underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Save forecast CSV with adjusted X500 costs</a>
         </div>
         <div :if="costScene() && forecast() < 0" class="flex flex-col gap-2">
           <span class="font-medium text-sm">Mapped hectares per season</span>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Mapped hectares per season">
-            <button :for="scenario in seasons" :key="scenario.hectares" type="button" :aria-pressed="workload() === scenario.hectares" @click="selectWorkload(scenario.hectares)" class="px-3 py-2 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg">{{ scenario.hectares }} ha</button>
+            <button :for="scenario in seasons" :key="scenario.hectares" type="button" :aria-pressed="workload() === scenario.hectares" @click="selectWorkload(scenario.hectares)" class="px-3 py-2.5 min-h-11 font-semibold text-sm aria-pressed:text-white aria-pressed:bg-emerald-900 border border-stone-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">{{ scenario.hectares }} ha</button>
           </div>
           <fieldset class="grid gap-2 mt-2 min-w-0 text-sm">
             <legend class="mb-2 font-semibold">Compare prices in USD</legend>
@@ -726,14 +727,14 @@ effect(() => {
             <label class="flex gap-2 items-center justify-between">Shared gear once<input id="common" x-model="common" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
             <label class="flex gap-2 items-center justify-between">Service per 10 ha<input id="contractor" x-model="contractor" @focus="pauseCostTour()" inputmode="decimal" class="p-2 w-28 border border-stone-300 rounded-lg"></label>
             <p>Service also needs $8 of staff time per visit.</p>
-            <button id="reset-prices" type="button" @click="resetPrices()" class="justify-self-start py-1 text-emerald-800 underline">Reset prices</button>
+            <button id="reset-prices" type="button" @click="resetPrices()" class="justify-self-start py-2.5 min-h-11 text-emerald-800 underline rounded focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Reset prices</button>
           </fieldset>
         </div>
         <button type="button" :if="player().index === 0" id="flights" @click="showFlights(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Replay separate PX4 flights</button>
         <button type="button" :if="player().index === 0" id="alignment" @click="showAlignment()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Check real survey errors</button>
         <button type="button" :if="pestScene()" id="maize" @click="showMaize()" class="px-4 py-3 font-semibold text-emerald-900 border border-emerald-900 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare green cover with real maize labels</button>
         <button type="button" :if="player().index === 6" id="water-runs" @click="showWater(true)" class="px-4 py-3 font-semibold bg-lime-300 rounded-lg focus-visible:outline-2 focus-visible:outline-emerald-800 focus-visible:outline-offset-2">Compare three simulated shutoffs</button>
-        <p id="metric" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
+        <p id="metric" aria-live="polite" class="font-semibold text-emerald-800 text-xl">{{ chapter().metric }}</p>
         <p class="leading-relaxed text-base">{{ chapter().detail }}</p>
         <div class="mt-auto pt-4 border-stone-200 border-t"><h3 class="mb-2 font-bold text-emerald-700 text-xs tracking-widest uppercase">Next farm check</h3><p id="farm-check">{{ chapter().action }}</p></div>
       </article>

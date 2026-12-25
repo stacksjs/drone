@@ -77,6 +77,7 @@ async function refresh() {
 async function command(body: Record<string, unknown>) {
   if (busy()) return
   busy.set(true)
+  refreshing.set(false)
   const requestedRevision = ++revision
   abortActive()
   const controller = new AbortController()
@@ -88,6 +89,10 @@ async function command(body: Record<string, unknown>) {
   }
   catch (failure) {
     if (requestedRevision !== revision) return
+    const authLost = failure instanceof CameraRequestError && (failure.status === 401 || failure.status === 403)
+    if (authLost) {
+      current.set(null); connected.set(false)
+    }
     error.set(failure instanceof Error ? failure.message : 'Camera command failed')
   }
   finally {
@@ -130,6 +135,11 @@ useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() 
           </button>
         </div>
         <p class="mt-3 text-neutral-400 text-xs">{{ current()?.source === 'imx500' ? 'IMX500 / SSD MobileNet / 640 x 480' : 'Camera replay / deterministic test source' }}</p>
+        <div :if="(current()?.tracking.candidates || []).length > 0" class="flex flex-wrap gap-2 mt-4" role="group" aria-label="Detected people">
+          <button :for="candidate in current()?.tracking.candidates || []" :key="'list-' + candidate.id" type="button" @click="select(candidate.id)" :disabled="busy()" :aria-pressed="isLocked(candidate.id)" :class="`min-h-11 px-3 py-2.5 text-xs font-mono border rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2 disabled:opacity-40 ${isLocked(candidate.id) ? 'text-neutral-950 bg-amber-300 border-amber-300' : 'text-emerald-200 border-neutral-600'}`">
+            {{ isLocked(candidate.id) ? 'Locked' : 'Select' }} {{ candidate.id }} ({{ Math.round(candidate.confidence * 100) }}%)
+          </button>
+        </div>
       </div>
       <div>
         <div role="status" aria-live="polite" class="p-4 border border-neutral-700 rounded">
@@ -146,8 +156,8 @@ useInterval(() => { if (connected() && !busy() && !refreshing()) void refresh() 
           <button type="button" @click="command({ command: 'clear' })" :disabled="busy() || !current()?.tracking.selected" class="px-4 py-3 border border-neutral-600 rounded disabled:opacity-40">Clear selection</button>
           <button type="button" @click="command({ command: 'stop' })" :disabled="busy() || current()?.source === 'stopped'" class="px-4 py-3 border border-neutral-600 rounded disabled:opacity-40">Stop source</button>
         </div>
-        <div :if="current()?.source === 'replay'" class="mt-6 pt-5 border-neutral-700 border-t"><h2 class="mb-3 text-sm">Test loss handling</h2><div class="flex flex-wrap gap-2"><button type="button" @click="command({ command: 'inject', fault: 'loss' })" :disabled="busy()" class="px-3 py-2 text-sm border border-neutral-600 rounded">Lose detections</button><button type="button" @click="command({ command: 'inject', fault: 'ambiguity' })" :disabled="busy()" class="px-3 py-2 text-sm border border-neutral-600 rounded">Ambiguous people</button><button type="button" @click="command({ command: 'inject', fault: 'none' })" :disabled="busy()" class="px-3 py-2 text-sm border border-neutral-600 rounded">Restore detections</button></div></div>
-        <button type="button" @click="disconnect()" class="mt-5 text-neutral-400 text-sm underline underline-offset-4">Disconnect this tab</button>
+        <div :if="current()?.source === 'replay'" class="mt-6 pt-5 border-neutral-700 border-t"><h2 class="mb-3 text-sm">Test loss handling</h2><div class="flex flex-wrap gap-2"><button type="button" @click="command({ command: 'inject', fault: 'loss' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Lose detections</button><button type="button" @click="command({ command: 'inject', fault: 'ambiguity' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Ambiguous people</button><button type="button" @click="command({ command: 'inject', fault: 'none' })" :disabled="busy()" class="px-3 py-2.5 min-h-11 text-sm border border-neutral-600 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Restore detections</button></div></div>
+        <button type="button" @click="disconnect()" class="mt-5 py-3 min-h-11 text-neutral-400 text-sm underline underline-offset-4 rounded focus-visible:outline-2 focus-visible:outline-emerald-200 focus-visible:outline-offset-2">Disconnect this tab</button>
         <p class="mt-5 leading-relaxed text-neutral-400 text-xs">Visual association is not biometric identity. A 2D box supplies no metric distance or flight position. This screen never arms or commands a vehicle.</p>
       </div>
     </div>
