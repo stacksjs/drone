@@ -5,14 +5,16 @@ import { detectNavigationMap } from '../../resources/functions/drone/navigation/
 import { createRigidBody } from '../../resources/functions/drone/controls/physics'
 
 describe('selected-person follow campaigns', () => {
-  test('the target guard withholds a missing, jumping or ambiguous track and latches ambiguity until reselection', () => {
+  test('the target guard withholds a missing, jumping or ambiguous track and latches a jump or ambiguity until reselection', () => {
     const guard = createSelectedTargetGuard()
     expect(guard.admit([{ id: 'a', positionM: [0, 0, 0], capturedAtMs: 0 }]).reason).toBe('no-selection')
     guard.select('a')
     expect(guard.admit([{ id: 'a', positionM: [0, 0, 0], capturedAtMs: 0 }]).reason).toBe('admitted')
     expect(guard.admit([{ id: 'b', positionM: [0, 0, 0], capturedAtMs: 100 }]).reason).toBe('selected-track-missing')
-    // 2 m in 100 ms is beyond the walking bound plus noise; the guard keeps the last accepted report.
+    // 2 m in 100 ms is beyond the walking bound plus noise. A plausible report afterwards does not clear it.
     expect(guard.admit([{ id: 'a', positionM: [2, 0, 0], capturedAtMs: 100 }]).reason).toBe('selected-track-jump')
+    expect(guard.admit([{ id: 'a', positionM: [0.1, 0, 0], capturedAtMs: 200 }]).reason).toBe('selected-track-jump')
+    guard.select('a')
     expect(guard.admit([{ id: 'a', positionM: [0.1, 0, 0], capturedAtMs: 200 }]).reason).toBe('admitted')
     expect(guard.admit([{ id: 'a', positionM: [0.1, 0, 0], capturedAtMs: 300 }, { id: 'b', positionM: [0.6, 0.3, 0], capturedAtMs: 300 }]).reason).toBe('selected-track-ambiguous')
     // Separation alone never clears ambiguity.

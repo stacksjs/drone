@@ -45,8 +45,8 @@ export const followCampaignModel = Object.freeze({
 /**
  * Selected-target guard between the tracker and the navigator. It withholds the selected track, so
  * the navigator holds, when another track comes within `ambiguityM` of it, or when the selected track
- * jumps further than `maxSpeedMps` allows since its last accepted report plus `noiseM`. Ambiguity
- * latches until an explicit operator reselection, so an identity swap is never followed silently.
+ * jumps further than `maxSpeedMps` allows since its last accepted report plus `noiseM`. Both
+ * latch until an explicit operator reselection, so an identity swap is never followed silently.
  */
 export interface SelectedTargetGuardPolicy {
   readonly ambiguityM: number
